@@ -3,16 +3,17 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, Context, ElementId, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 
-use super::composer::{Shown, Trigger};
+use super::composer::{PopoverTrigger, Shown, interactive_chip};
 use super::{ChatView, ComposerMenu, PickComposerRow};
 use crate::design::choice::ChoiceExt as _;
 use crate::design::{self, SpaceStep, control_height, geometry::composer as geo, radius, space};
@@ -125,25 +126,20 @@ fn value_chip(
     } else {
         cx.theme().foreground
     };
-    let button = h_flex()
-        .id(SharedString::from(button_id))
-        .cursor_pointer()
+    // A mode takes no ceiling from its text, so without MODE_MAX it pushes the chip and Send out;
+    // 220 leaves the chip and the 24pt Send room in the narrowest bar.
+    let button = interactive_chip(SharedString::from(button_id), &focus, cx)
         .h(px(control_height(cx)))
         .min_w_0()
         .flex_shrink(0.)
         .max_w(px(geo::MODE_MAX))
         .px(px(space(SpaceStep::Sm, cx)))
         .gap(px(space(SpaceStep::Xs, cx)))
-        .items_center()
         .rounded(px(radius(cx)))
         .type_caption(cx)
         .text_color(ink)
         .hover(|chip| chip.bg(cx.theme().list_hover))
-        .focus_visible(|chip| chip.border_1().border_color(cx.theme().ring))
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-        })
-        .track_focus(&focus)
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .when(risky, |chip| {
             chip.child(Icon::new(IconName::TriangleAlert).xsmall().text_color(ink))
         })
@@ -225,7 +221,7 @@ fn mode_opener(
                         _ = closed.update(cx, ChatView::close_composer_menu);
                     }
                 })
-                .trigger(Trigger(button))
+                .trigger(PopoverTrigger(button))
                 .content(move |_, _window, cx| {
                     content
                         .update(cx, |this, cx| {
@@ -277,11 +273,8 @@ fn mode_row(
                     .text_color(cx.theme().muted_foreground),
             )
         });
-    let button = h_flex()
-        .id(ElementId::Name(format!("{id}-button").into()))
-        .cursor_pointer()
+    let button = interactive_chip(ElementId::Name(format!("{id}-button").into()), focus, cx)
         .w_full()
-        .items_center()
         .rounded(px(radius(cx)))
         .h(px(if value.description.is_some() {
             design::ROW_TWO_LINE
@@ -294,8 +287,6 @@ fn mode_row(
         .when(!chosen, |row| {
             row.hover(|row| row.bg(cx.theme().list_hover))
         })
-        .focus_visible(|row| row.border_1().border_color(cx.theme().ring))
-        .track_focus(focus)
         .on_click(move |_, window, cx| {
             pick_mode(&row_weak, &row_option, &row_value, &chip, window, cx);
         })
@@ -344,6 +335,7 @@ fn mode_menu(
     .key_context(crate::kagan::keys::CHAT_MENU)
     .track_scroll(scroll)
     .overflow_y_scroll()
+    // Past 320 a long mode list ran off the window, and rows the keyboard reached were never on screen.
     .max_h(px(geo::MODE_MENU_MAX))
     .on_action(move |_: &PickComposerRow, window, cx| {
         if let Some(value) = action_handles
@@ -480,7 +472,7 @@ fn switch_chip(
     let (target_value, target_name) = (target.value.clone(), target.name.clone());
     let option_id = option.id.clone();
     let confirm_focus = focus.clone();
-    let flip = move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+    let flip = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
         if confirm {
             ask(
                 &weak,
@@ -510,16 +502,13 @@ fn switch_chip(
             .xsmall()
             .text_color(if live { ink } else { cx.theme().warning })
     });
-    let toggle = h_flex()
-        .id(ElementId::Name(format!("{id}-button").into()))
-        .cursor_pointer()
+    let toggle = interactive_chip(ElementId::Name(format!("{id}-button").into()), &focus, cx)
         .h(px(control_height(cx)))
         .min_w_0()
         .flex_shrink(0.)
         .max_w(px(geo::MODE_MAX))
         .px(px(space(SpaceStep::Sm, cx)))
         .gap(px(space(SpaceStep::Xs, cx)))
-        .items_center()
         .rounded(px(radius(cx)))
         .type_caption(cx)
         .when(live, |chip| chip.bg(fill).text_color(ink))
@@ -527,11 +516,7 @@ fn switch_chip(
             chip.text_color(cx.theme().foreground)
                 .hover(|chip| chip.bg(cx.theme().list_hover))
         })
-        .focus_visible(|chip| chip.border_1().border_color(cx.theme().ring))
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-        })
-        .track_focus(&focus)
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .on_click(flip)
         .child(Icon::new(icon(option)).xsmall().text_color(icon_color))
         .child(

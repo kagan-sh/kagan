@@ -6,9 +6,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    AnyElement, App, Bounds, Context, ElementId, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
@@ -18,10 +18,16 @@ use super::ChatView;
 use super::card;
 use super::embed;
 pub(super) use crate::design::geometry::composer::COLUMN;
+use crate::design::{self, SpaceStep, alpha, geometry::composer as geo, note::ComposerNote, space};
+use crate::kagan::SaveDiagnostics;
+use crate::kagan::controls::{control, dispatch, menu_item, reported};
+use crate::theme::{SpaceScale as _, TypeScale as _};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 
-pub(super) struct Trigger<E>(pub(super) E);
+pub(super) struct PopoverTrigger<E>(pub(super) E);
 
-impl<E> gpui_kit::component::Selectable for Trigger<E> {
+impl<E> gpui_kit::component::Selectable for PopoverTrigger<E> {
     fn selected(self, _: bool) -> Self {
         self
     }
@@ -31,19 +37,30 @@ impl<E> gpui_kit::component::Selectable for Trigger<E> {
     }
 }
 
-impl<E: IntoElement + 'static> IntoElement for Trigger<E> {
+impl<E: IntoElement + 'static> IntoElement for PopoverTrigger<E> {
     type Element = E::Element;
 
     fn into_element(self) -> Self::Element {
         self.0.into_element()
     }
 }
-use crate::design::{self, SpaceStep, alpha, geometry::composer as geo, note::ComposerNote, space};
-use crate::kagan::SaveDiagnostics;
-use crate::kagan::controls::{control, dispatch, menu_item, reported};
-use crate::theme::{SpaceScale as _, TypeScale as _};
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
+
+// Permanent 1pt transparent border keeps keyboard focus from shifting layout by 1pt.
+pub(super) fn interactive_chip(
+    id: impl Into<ElementId>,
+    focus: &FocusHandle,
+    cx: &App,
+) -> Stateful<gpui_kit::Div> {
+    let ring = cx.theme().ring;
+    h_flex()
+        .id(id)
+        .cursor_pointer()
+        .items_center()
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
+        .focus_visible(move |chip| chip.border_color(ring))
+        .track_focus(focus)
+}
 
 impl ChatView {
     pub(super) fn choose(&mut self, option: String, value: String, cx: &mut Context<Self>) {
@@ -124,6 +141,8 @@ impl Turn {
     }
 }
 
+// One box per thread on screen: the center's chat owns it, else the first embed. The first embed
+// shows the way to the center's box when the center has it; any other embed draws nothing.
 pub(super) fn bottom(
     view: &mut ChatView,
     answering: bool,
@@ -540,20 +559,27 @@ fn send(
         "Send (Enter). Shift+Enter adds a line.".to_owned()
     };
     let focus = crate::kagan::tab_stop(window, cx, "chat-send-focus");
-    let button = if shown.ready {
+    // Ready, the button takes the theme's action; with nothing to send it keeps a 1-point `line`
+    // ring and its arrow in the disabled ink, so the quiet slot never reads as the box.
+    let button = if view.sending.is_some() {
         design::IconButton::primary("chat-send-button", IconName::ArrowUp, "Send")
             .tooltip(tip)
             .focus(&focus)
-            .when(view.sending.is_some(), design::IconButton::loading)
+            .loading()
+            .into_any_element()
+    } else if shown.ready {
+        design::IconButton::primary("chat-send-button", IconName::ArrowUp, "Send")
+            .tooltip(tip)
+            .focus(&focus)
             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
             .into_any_element()
     } else {
         h_flex()
             .id("chat-send-button")
-            .size(px(design::control_height(cx)))
+            .size(px(design::fixed::ICON_SLOT))
             .items_center()
             .justify_center()
-            .rounded_full()
+            .rounded(cx.theme().radius)
             .border_1()
             .border_color(cx.theme().border)
             .text_color(crate::theme::disabled_ink(cx))
@@ -571,6 +597,8 @@ fn send(
         },
         button,
     )
+    // The button has no outer padding of its own, so it takes the chip's 8px to land on the line
+    // the text and the chip's icon share.
     .mr(px(space(SpaceStep::Sm, cx)))
     .into_any_element()
 }
@@ -600,6 +628,12 @@ impl ChatView {
         let thread = thread.read(cx);
         let place = super::super::place::of(thread.record(), cx)?;
         Some((place.folder(), place.branch()))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pretend_sending(&mut self, cx: &mut Context<Self>) {
+        self.sending = Some(cx.spawn(async move |_, _| std::future::pending::<()>().await));
+        cx.notify();
     }
 }
 

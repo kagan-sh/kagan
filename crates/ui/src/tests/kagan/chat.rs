@@ -6011,6 +6011,58 @@ fn send_is_a_line_ring_until_there_is_something_to_say(cx: &mut TestAppContext) 
     wait_until(cx, |cx| filled_with(cx, window, "chat-send", ready));
 }
 
+#[gpui_kit::test]
+fn send_shows_loading_while_a_send_is_in_flight(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let (chat, window, _data) = typing_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-send"));
+    let (ring, ready) = cx.update(|cx| (cx.theme().border, cx.theme().button_primary));
+
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "hello");
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        filled_with(cx, window, "chat-send", ready)
+            && disabled(cx, window, "chat-send") == Some(false)
+    });
+
+    cx.update(|cx| chat.update(cx, crate::kagan::chat::ChatView::pretend_sending));
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(true));
+    let has_fill = cx
+        .update_window(window, |_, window, _| {
+            let bounds = crate::ui_registry::find(window, &ElementId::Name("chat-send".into()))
+                .expect("chat-send")
+                .bounds;
+            let scale = window.scale_factor();
+            let (left, top) = (
+                f32::from(bounds.origin.x) * scale,
+                f32::from(bounds.origin.y) * scale,
+            );
+            let (right, bottom) = (
+                left + f32::from(bounds.size.width) * scale,
+                top + f32::from(bounds.size.height) * scale,
+            );
+            window.painted_quads().iter().any(|quad| {
+                let middle = quad.bounds.center();
+                let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
+                quad.background != gpui_kit::transparent_black().into()
+                    && x > left
+                    && x < right
+                    && y > top
+                    && y < bottom
+            })
+        })
+        .unwrap();
+    assert!(
+        has_fill,
+        "an in-flight send keeps the filled primary loading button, not the empty ring"
+    );
+    assert!(
+        !ringed_with(cx, window, "chat-send", ring),
+        "an in-flight send does not fall back to the empty 1-point ring"
+    );
+}
+
 // One note in one tone: an empty send is a Hint, not a failure, and the first keystroke clears it
 // because it was about the box as it stood before the person typed.
 #[gpui_kit::test]

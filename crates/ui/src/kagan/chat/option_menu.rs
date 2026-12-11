@@ -14,7 +14,7 @@ use gpui_kit::{
 use kg_domain::{ThreadOption, ThreadOptionValue};
 
 use super::ChatView;
-use super::composer::Trigger;
+use super::composer::{PopoverTrigger, interactive_chip};
 use super::mode;
 use crate::design::{
     self, SpaceStep, choice::ChoiceExt as _, control_height, fixed, geometry::composer as geo,
@@ -233,22 +233,17 @@ pub(super) fn model_chip(
     } = headline(primary, rest);
     let focus = crate::kagan::tab_stop(window, cx, "chat-model-chip-focus");
     let muted = cx.theme().muted_foreground;
-    let button = h_flex()
-        .id("chat-model-chip-button")
-        .cursor_pointer()
+    let button = interactive_chip("chat-model-chip-button", &focus, cx)
         .h(px(control_height(cx)))
         .min_w_0()
         .flex_shrink(1.)
         .px(px(space(SpaceStep::Sm, cx)))
         .gap(px(space(SpaceStep::Xs, cx)))
-        .items_center()
         .rounded(px(radius(cx)))
         .type_caption(cx)
         .text_color(cx.theme().foreground)
         .hover(|chip| chip.bg(cx.theme().list_hover))
-        .focus_visible(|chip| chip.border_1().border_color(cx.theme().ring))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .track_focus(&focus)
         .child(chip_label(primary, &value, effort.as_ref(), cx))
         .child(
             Icon::new(gpui_kit::assets::IconName::ChevronDown)
@@ -294,7 +289,7 @@ pub(super) fn model_chip(
                         }
                     });
                 })
-                .trigger(Trigger(button))
+                .trigger(PopoverTrigger(button))
                 .content(move |_, window, cx| {
                     content
                         .update(cx, |this, cx| {
@@ -334,24 +329,22 @@ fn toggle_row(
         if live { "Turn it off." } else { "Turn it on." }
     );
     let muted = cx.theme().muted_foreground;
-    let toggle = div()
-        .id(ElementId::Name(
-            format!("chat-toggle-{}-switch", option.id).into(),
-        ))
-        .cursor_pointer()
-        .rounded_full()
-        .focus_visible(|switch| switch.border_1().border_color(cx.theme().ring))
-        .track_focus(&focus)
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .on_click(move |_, _, cx| mode::send(&weak, &option_id, &target_value, cx))
-        .child(design::popover::switch(
-            if live {
-                design::popover::Switch::On
-            } else {
-                design::popover::Switch::Off
-            },
-            cx,
-        ));
+    let toggle = interactive_chip(
+        ElementId::Name(format!("chat-toggle-{}-switch", option.id).into()),
+        &focus,
+        cx,
+    )
+    .rounded_full()
+    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+    .on_click(move |_, _, cx| mode::send(&weak, &option_id, &target_value, cx))
+    .child(design::popover::switch(
+        if live {
+            design::popover::Switch::On
+        } else {
+            design::popover::Switch::Off
+        },
+        cx,
+    ));
     h_flex()
         .id(format!("chat-toggle-row-{}", option.id))
         .min_h(px(design::ROW_ONE_LINE))
@@ -407,11 +400,8 @@ fn section(
                 .description
                 .clone()
                 .unwrap_or_else(|| value.name.clone());
-            let pill_button = h_flex()
-                .id(toggle_id)
-                .cursor_pointer()
-                .items_center()
-                .h(px(fixed::SEGMENT_ITEM))
+            let pill_button = interactive_chip(toggle_id, &focus, cx)
+                .h(px(fixed::PILL))
                 .px(px(space(SpaceStep::Sm, cx)))
                 .rounded(px(radius(cx) / 2.))
                 .type_caption(cx)
@@ -420,23 +410,16 @@ fn section(
                 } else {
                     cx.theme().muted_foreground
                 })
-                .border_1()
-                .border_color(if chosen {
-                    cx.theme().border
-                } else {
-                    cx.theme().transparent
-                })
                 .when(chosen, |button| {
                     button
+                        .border_color(cx.theme().border)
                         .bg(cx.theme().secondary)
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 })
                 .when(!chosen, |button| {
                     button.hover(|button| button.bg(cx.theme().list_hover))
                 })
-                .focus_visible(|button| button.border_1().border_color(cx.theme().ring))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .track_focus(&focus)
                 .on_click(move |_, _, cx| mode::send(&picked, &option_id, &picked_value, cx))
                 .child(name);
             reported(
@@ -525,6 +508,8 @@ fn model_list(
                 .overflow_y_scroll()
                 .max_h(px(geo::OPTION_LIST_MAX))
                 .when(menu.list_h > px(0.), |list| list.min_h(menu.list_h))
+                // The scroll bar is an overlay on the list's right edge, so OPTION_GUTTER keeps a
+                // row's check clear of the bar.
                 .pr(px(geo::OPTION_GUTTER))
                 .children(rows)
                 .vertical_scrollbar(&menu.scroll)

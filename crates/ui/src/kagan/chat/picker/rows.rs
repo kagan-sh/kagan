@@ -213,6 +213,7 @@ fn row(
                     format!("chat-{}-hint-{}", choice.kind.prefix(), choice.key).into(),
                 ))
                 .ui_observe_as(Facts::label(hint.clone(), hint.clone()))
+                // The agent's hint gives way before the command's name: it is cut at PICKER_HINT.
                 .max_w(px(geo::PICKER_HINT))
                 .min_w_0()
                 .overflow_hidden()

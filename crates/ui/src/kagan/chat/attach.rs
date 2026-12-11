@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
 
-use super::composer::{Shown, Trigger};
+use super::composer::{PopoverTrigger, Shown, interactive_chip};
 use super::{ChatView, ComposerMenu, PickComposerRow};
 use crate::design::{
     self, SpaceStep, control_height, fixed, geometry::composer as geo, note::ComposerNote, radius,
@@ -129,7 +129,7 @@ pub(super) fn plus(
                                 _ = closed.update(cx, ChatView::close_composer_menu);
                             }
                         })
-                        .trigger(Trigger(button))
+                        .trigger(PopoverTrigger(button))
                         .content(move |_, _window, cx| {
                             content
                                 .update(cx, |_, cx| {
@@ -162,18 +162,13 @@ fn attach_menu(
     let picked = weak.clone();
     let focus = row.clone();
     let muted = cx.theme().muted_foreground;
-    let item = h_flex()
-        .id("chat-attach-files-button")
-        .cursor_pointer()
+    let item = interactive_chip("chat-attach-files-button", &focus, cx)
         .w_full()
         .h(px(design::ROW_TWO_LINE))
         .px(px(space(SpaceStep::Sm, cx)))
         .gap(px(space(SpaceStep::Sm, cx)))
-        .items_center()
         .rounded(px(radius(cx)))
         .hover(|row| row.bg(cx.theme().list_hover))
-        .focus_visible(|row| row.border_1().border_color(cx.theme().ring))
-        .track_focus(&focus)
         .on_click(move |_, window, cx| pick_attachments(&picked, window, cx))
         .child(Icon::new(IconName::Paperclip).xsmall())
         .child(
@@ -280,20 +275,19 @@ fn staged_card(
     let tip = format!("Remove {name}");
     // Video's play mark sits at center, so the remove control uses a compact 20pt chip at the corner.
     let (mark, inset) = if staged.video() {
-        let mark = h_flex()
-            .id(ElementId::Name(format!("{remove_id}-button").into()))
-            .cursor_pointer()
-            .size(px(fixed::SEGMENT_ITEM))
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .hover(|button| button.bg(cx.theme().list_hover))
-            .focus_visible(|button| button.border_1().border_color(cx.theme().ring))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            .track_focus(&focus)
-            .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx)))
-            .child(Icon::new(IconName::X).xsmall())
-            .into_any_element();
+        let mark = interactive_chip(
+            ElementId::Name(format!("{remove_id}-button").into()),
+            &focus,
+            cx,
+        )
+        .size(px(fixed::PILL))
+        .justify_center()
+        .rounded_full()
+        .hover(|button| button.bg(cx.theme().list_hover))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx)))
+        .child(Icon::new(IconName::X).xsmall())
+        .into_any_element();
         (mark, -space(SpaceStep::Xs, cx))
     } else {
         let mark = design::IconButton::new(
@@ -401,6 +395,8 @@ fn image_card(
         )
 }
 
+// Kagan has no video decoder, so a video gets the tile place with a play mark and its name and
+// size, rather than a frame it cannot draw.
 fn video_card(
     name: &str,
     size: &str,
