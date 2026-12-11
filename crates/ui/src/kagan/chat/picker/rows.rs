@@ -10,23 +10,12 @@ use gpui_kit::{
 
 use super::super::{ChatView, option_menu};
 use super::{Choice, Kind, Line, Picker, Trigger};
-use crate::design;
-use crate::theme::{TypeScale as _, control_height};
+use crate::design::{self, SpaceStep, control_height, geometry::composer as geo, radius, space};
+use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-const ROW: f32 = 28.;
-// The rows the card shows before it scrolls.
-const ROWS: u8 = 10;
-// The list's cap: the rows it shows, which is the frame's less the count line and the inset at
-// each end.
-const LIST: f32 = ROW * ROWS as f32;
-// The lines a capped list holds, for the count line's "shown".
-const SHOWN: usize = ROWS as usize;
-// The card's own frame leaves at least this much for its rows.
-const _: () = assert!(LIST <= option_menu::HEIGHT);
-// The agent's hint gives way before the command's name: it is cut at this width.
-const HINT: f32 = 160.;
+const SHOWN: usize = geo::PICKER_ROWS as usize;
 const NO_COMMAND: &str = "No command matches.";
 const NO_FILE: &str = "No file matches.";
 
@@ -69,12 +58,10 @@ pub(crate) fn card(
             },
         )
         .flex_none()
-        // The rows have one height, so the list's own height is known: they stack to their count,
-        // capped at the card's, and the part past the cap scrolls.
         .h(px((f32::from(
             u16::try_from(picker.lines.len()).unwrap_or(u16::MAX),
-        ) * ROW)
-            .min(LIST)))
+        ) * geo::PICKER_ROW)
+            .min(geo::PICKER_LIST)))
         .track_scroll(&picker.scroll)
         .into_any_element()
     };
@@ -84,8 +71,6 @@ pub(crate) fn card(
     Some(option_menu::overlay("chat-picker-overlay", cx, children))
 }
 
-// The line over the rows: how many the query leaves, or, with no query, the whole count and how
-// many of it the card is showing, so a list cut at the cap never looks complete.
 fn count(picker: &Picker, cx: &App) -> AnyElement {
     let text = if picker.search.query.is_empty() {
         let shown = picker
@@ -113,23 +98,22 @@ fn nothing(text: &'static str, cx: &App) -> AnyElement {
     div()
         .id("chat-picker-empty")
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
-        .py_2()
-        .px_2()
+        .py(px(space(SpaceStep::Sm, cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
 }
 
-// A file list's own line about its folder, under the groups: it keeps the row height the list
-// assumes of every line.
+// Keeps the uniform_list row height assumed of every line.
 fn note(text: &'static str, cx: &App) -> AnyElement {
     div()
         .id("chat-picker-empty")
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
-        .h(px(ROW))
+        .h(px(geo::PICKER_ROW))
         .w_full()
-        .px_2()
+        .px(px(space(SpaceStep::Sm, cx)))
         .flex()
         .items_center()
         .type_caption(cx)
@@ -144,9 +128,9 @@ fn header(group: &'static str, cx: &App) -> AnyElement {
             format!("chat-picker-group-{}", group.to_lowercase()).into(),
         ))
         .ui_observe_as(Facts::label(group.to_owned(), group.to_owned()))
-        .h(px(ROW))
+        .h(px(geo::PICKER_ROW))
         .w_full()
-        .px_2()
+        .px(px(space(SpaceStep::Sm, cx)))
         .flex()
         .items_center()
         .type_caption(cx)
@@ -178,13 +162,13 @@ fn row(
             format!("chat-{}-row-{}", choice.kind.prefix(), choice.key).into(),
         ))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .h(px(ROW))
+        .h(px(geo::PICKER_ROW))
         .w_full()
         .overflow_hidden()
-        .px_2()
+        .px(px(space(SpaceStep::Sm, cx)))
         .flex()
         .items_center()
-        .gap_2()
+        .gap(px(space(SpaceStep::Sm, cx)))
         .when(selected, |row| row.bg(cx.theme().sidebar_accent))
         .when(!selected, |row| {
             row.hover(|row| row.bg(cx.theme().list_hover))
@@ -229,7 +213,8 @@ fn row(
                     format!("chat-{}-hint-{}", choice.kind.prefix(), choice.key).into(),
                 ))
                 .ui_observe_as(Facts::label(hint.clone(), hint.clone()))
-                .max_w(px(HINT))
+                // The agent's hint gives way before the command's name: it is cut at PICKER_HINT.
+                .max_w(px(geo::PICKER_HINT))
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
@@ -261,8 +246,8 @@ fn kind_badge(kind: Kind, key: &str, text: &'static str, selected: bool, cx: &Ap
         .flex_none()
         .items_center()
         .h(px(control_height(cx)))
-        .px_2()
-        .rounded(px(crate::theme::radius(cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .rounded(px(radius(cx)))
         // The picked row is filled with the badge's own token, so the badge takes the window's
         // fill there to keep its pill.
         .bg(if selected {

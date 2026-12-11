@@ -15,6 +15,7 @@ use super::ChatView;
 use super::body;
 use super::kind;
 use super::work;
+use crate::design::{SpaceStep, space};
 use crate::theme::{Tone, TypeScale as _, control_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -59,8 +60,8 @@ pub(super) fn stack(
         let body = open.then(|| {
             div()
                 .id("chat-card-plan-body")
-                .px_2()
-                .pb_2()
+                .px(px(space(SpaceStep::Sm, cx)))
+                .pb(px(space(SpaceStep::Sm, cx)))
                 .ui_container()
                 .child(body::plan_body(id, entries, cx))
                 .into_any_element()
@@ -100,8 +101,8 @@ fn children_body(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView
                 .id(row)
                 .track_focus(&focus)
                 .h(px(control_height(cx)))
-                .gap_2()
-                .px_2()
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .px(px(space(SpaceStep::Sm, cx)))
                 .items_center()
                 .rounded(cx.theme().radius)
                 .hover(|line| line.bg(cx.theme().list_hover))
@@ -122,7 +123,7 @@ fn children_body(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView
         .collect();
     v_flex()
         .id("chat-card-children-body")
-        .pb_1()
+        .pb(px(space(SpaceStep::Xs, cx)))
         .ui_container()
         .children(rows)
         .into_any_element()
@@ -173,8 +174,8 @@ fn card(
                 })
                 .h(px(control_height(cx)))
                 .flex()
-                .gap_2()
-                .px_2()
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .px(px(space(SpaceStep::Sm, cx)))
                 .items_center()
                 .border_1()
                 .border_color(gpui_kit::transparent_black())
