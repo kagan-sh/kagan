@@ -22,7 +22,7 @@ pub(super) fn font_row(
         .unwrap_or_else(|| "Default".to_owned());
     let picker = Select::new(state)
         .id(format!("{id}-select"))
-        .menu_width(px(280.))
+        .menu_width(px(crate::design::geometry::forms::FONT_MENU_WIDTH))
         .placeholder("Default")
         .accessibility_label(title.to_owned());
     let picker = control(

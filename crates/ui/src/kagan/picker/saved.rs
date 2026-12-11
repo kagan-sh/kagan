@@ -1,9 +1,6 @@
-// Saved programs in the new thread picker: pin, rename and delete; the rows come from `Discover`.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
@@ -16,7 +13,7 @@ use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
 use super::list::custom_command;
 use super::{Mode, Picker};
 use crate::kagan::SaveSavedProgram;
-use crate::kagan::controls::{control, dispatch, program_key};
+use crate::kagan::controls::{dispatch, program_key};
 use crate::theme::TypeScale as _;
 use crate::theme::fixed::PROGRAM_ACTION;
 use crate::ui_observe::UiObserveExt as _;
@@ -142,18 +139,10 @@ impl Picker {
     }
 }
 
-// Save, or Rename while a saved program is being renamed. Its key is the same action.
 pub(super) fn save_control(editing: bool) -> impl IntoElement {
     let label = if editing { "Rename" } else { "Save program" };
-    control(
-        "saved-program-save",
-        Facts::button(label),
-        Button::new("saved-program-save-button")
-            .small()
-            .outline()
-            .label(label)
-            .on_click(dispatch(SaveSavedProgram)),
-    )
+    crate::design::Button::secondary("saved-program-save", label)
+        .on_click(dispatch(SaveSavedProgram))
 }
 
 pub(super) fn notice(text: SharedString, cx: &gpui_kit::App) -> impl IntoElement {
@@ -195,19 +184,10 @@ pub(super) fn card_actions(
         .group_hover(card_group.to_owned(), gpui_kit::Styled::visible);
     let picker = picker.clone();
     let menu_key = key.clone();
-    let button = Button::new(format!("program-actions-{key}-button"))
-        .ghost()
-        .p_0()
-        .size(px(PROGRAM_ACTION))
-        .min_w(px(PROGRAM_ACTION))
-        .min_h(px(PROGRAM_ACTION))
-        .child(Icon::new(IconName::Ellipsis).with_size(px(crate::theme::fixed::PROGRAM_ROW_MARK)))
-        .accessibility_label(format!("Actions for {name}"))
+    let mut button = crate::design::Button::quiet(format!("program-actions-{key}"), "")
+        .icon(Icon::new(IconName::Ellipsis).with_size(px(crate::theme::fixed::PROGRAM_ROW_MARK)))
         .tooltip("Program actions")
-        // Only the selected card shows the button, and only then is it a Tab stop: Enter opens the
-        // menu, so Pin, Rename and Delete are reachable without a pointer.
-        .tab_stop(selected)
-        .dropdown_menu(move |menu, _, _| {
+        .menu(move |menu, _, _| {
             let pin = if pinned {
                 ("Unpin", false)
             } else {
@@ -235,13 +215,12 @@ pub(super) fn card_actions(
                 move |this, window, cx| this.remove_saved(delete_name.clone(), window, cx),
             ))
         });
+    if !selected {
+        button = button.skip_tab();
+    }
     Some(
         if selected { shown.visible() } else { shown }
-            .child(control(
-                format!("program-actions-{key}"),
-                Facts::button("Program actions"),
-                button,
-            ))
+            .child(button)
             .into_any_element(),
     )
 }

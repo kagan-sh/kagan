@@ -1,4 +1,3 @@
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{
@@ -10,8 +9,8 @@ use kg_core::Workspace;
 use kg_domain::{EnvironmentSpec, Op, OpResult, ProgramOp, ProjectId, Run, ThreadOp};
 
 use super::{NO_AGENT, follow_prompt};
+use crate::design::{self, SpaceStep, fixed::FORM_CONTROL_HEIGHT, space};
 use crate::kagan::Kagan;
-use crate::kagan::controls::CONTROL_HEIGHT;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -130,7 +129,7 @@ impl Kagan {
             Textarea::new(&ask.text)
                 .bordered(false)
                 .small()
-                .min_h(px(CONTROL_HEIGHT)),
+                .min_h(px(FORM_CONTROL_HEIGHT)),
             cx,
         )
     }
@@ -251,17 +250,17 @@ impl Kagan {
         h_flex()
             .id("prompt-notice")
             .ui_container()
-            .px_4()
-            .py_2()
+            .px(px(space(SpaceStep::Lg, cx)))
+            .py(px(space(SpaceStep::Sm, cx)))
             .child(format!("Copy this prompt: {text}"))
             .child(
-                Button::new("copy-prompt")
-                    .label("Copy")
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                design::Button::secondary("copy-prompt", "Copy").on_click(cx.listener(
+                    move |this, _, _, cx| {
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()));
                         this.prompt_notice = None;
                         cx.notify();
-                    })),
+                    },
+                )),
             )
     }
 

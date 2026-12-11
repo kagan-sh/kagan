@@ -1,6 +1,4 @@
 use gpui_kit::component::FocusableExt as _;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
     AnyElement, Context, Entity, EventEmitter, FocusHandle, Focusable as _, IntoElement,
@@ -9,7 +7,8 @@ use gpui_kit::{
 use kg_domain::{Program, split_program};
 
 use super::{CloseCustomCommand, RetryPrograms};
-use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch};
+use crate::design::fixed::FORM_CONTROL_HEIGHT;
+use crate::kagan::controls::dispatch;
 use crate::ui_registry::Facts;
 
 pub(crate) const CONTEXT: &str = "ProgramPicker";
@@ -221,21 +220,14 @@ impl Picker {
                         .bordered(false)
                         .focus_ring(false)
                         .text_size(px(crate::theme::type_body(cx)))
-                        .min_h(px(CONTROL_HEIGHT)),
+                        .min_h(px(FORM_CONTROL_HEIGHT)),
                     cx,
                 ),
             )
         };
-        let cancel = control(
-            "custom-cancel",
-            Facts::button("Cancel"),
-            Button::new("custom-cancel-button")
-                .small()
-                .ghost()
-                .label("Cancel")
-                .on_click(dispatch(crate::kagan::CloseCustomCommand)),
-        )
-        .into_any_element();
+        let cancel = crate::design::Button::quiet("custom-cancel", "Cancel")
+            .on_click(dispatch(crate::kagan::CloseCustomCommand))
+            .into_any_element();
         if self.editing.is_some() {
             return crate::design::inline_form(
                 "custom-form",

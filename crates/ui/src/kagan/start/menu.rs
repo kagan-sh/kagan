@@ -1,17 +1,18 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Context, Edges, ElementId, Focusable as _,
+    Anchor, AnyElement, App, AppContext as _, Context, Edges, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, actions, anchored, deferred, div, px,
 };
 
 use super::{BranchPick, Branches, ProjectIntent, StartFolder, base_label};
+use crate::design::{FOCUS_WIDTH, SpaceScale as _, fixed};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{CONTROL_HEIGHT, control, hint, reported};
+use crate::kagan::controls::{control, hint};
 use crate::theme::{SpaceStep, TypeScale as _, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -42,93 +43,104 @@ impl Kagan {
             Some(branch)
         };
         let focus = crate::kagan::tab_stop(window, cx, "branch-from-focus");
+        let has_value = value.is_some();
+        let hover = cx.theme().list_hover;
+        let ring_color = cx.theme().ring;
+        let starting = self.start.starting;
         div()
             .relative()
             .w_full()
-            .child(reported(
-                "branch-from",
-                Facts {
-                    focus: Some(focus.clone()),
-                    selected: Some(open),
-                    disabled: self.start.starting,
-                    ..Facts::button(label.clone())
-                },
-                Button::new("branch-from-button")
-                    .small()
-                    .outline()
-                    .h(px(CONTROL_HEIGHT))
+            .child(
+                h_flex()
+                    .id("branch-from")
+                    .occlude()
+                    .ui_report_as(Facts {
+                        focus: Some(focus.clone()),
+                        selected: Some(open),
+                        disabled: starting,
+                        ..Facts::button(label.clone())
+                    })
+                    .h(px(fixed::FORM_CONTROL_HEIGHT))
                     .px(px(space(SpaceStep::Md, cx)))
                     .w_full()
-                    .disabled(self.start.starting)
-                    .tooltip(label.clone())
+                    .items_center()
+                    .gap(px(space(SpaceStep::Xs, cx)))
+                    .rounded(cx.theme().radius)
+                    .border_1()
+                    .border_color(cx.theme().border)
                     .track_focus(&focus)
-                    .child({
-                        let split = value.is_some();
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .gap_1()
-                            .when_some(value, |row, value| {
-                                row.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .type_body(cx)
-                                        .text_color(muted)
-                                        .child("Branch from"),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_ellipsis()
-                                        .type_body(cx)
-                                        .child(value),
-                                )
-                            })
-                            .when(!split, |row| {
-                                row.child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_ellipsis()
-                                        .type_body(cx)
-                                        .child(label.clone()),
-                                )
-                            })
-                            .child(
-                                Icon::new(IconName::ChevronDown)
-                                    .with_size(px(12.))
-                                    .text_color(muted),
-                            )
+                    .tab_stop(!starting)
+                    .when(!starting, |row| row.hover(move |row| row.bg(hover)))
+                    .in_focus(move |ring| ring.border(px(FOCUS_WIDTH)).border_color(ring_color))
+                    .tooltip({
+                        let tip = label.clone();
+                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
                     })
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.toggle_branch_menu(window, cx)),
-                    ),
-            ))
+                    .when_some(value, |row, value| {
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .type_body(cx)
+                                .text_color(muted)
+                                .child("Branch from"),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_ellipsis()
+                                .type_body(cx)
+                                .child(value),
+                        )
+                    })
+                    .when(!has_value, |row| {
+                        row.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_ellipsis()
+                                .type_body(cx)
+                                .child(label.clone()),
+                        )
+                    })
+                    .child(
+                        Icon::new(IconName::ChevronDown)
+                            .with_size(px(fixed::KIND_COLUMN))
+                            .text_color(muted),
+                    )
+                    .when(!starting, |row| {
+                        row.on_click(
+                            cx.listener(|this, _, window, cx| this.toggle_branch_menu(window, cx)),
+                        )
+                    }),
+            )
             // The picker is its own card under the control, kept inside the window rather than
             // growing the form under it.
             .when(open, |anchor| {
-                anchor.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .w_0()
-                        .h_0()
-                        .child(deferred(
-                            anchored()
-                                .anchor(Anchor::BottomLeft)
-                                .snap_to_window_with_margin(Edges::all(px(8.)))
-                                .child(
-                                    div()
-                                        .id("branch-popover")
-                                        .ui_container()
-                                        .w(px(crate::theme::fixed::BRANCH_MENU))
-                                        .child(self.branch_menu(branches, cx)),
-                                ),
-                        )),
-                )
+                anchor.child(self.branch_popover(branches, cx))
             })
+            .into_any_element()
+    }
+
+    fn branch_popover(&self, branches: &BranchList, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_0()
+            .h_0()
+            .child(deferred(
+                anchored()
+                    .anchor(Anchor::BottomLeft)
+                    .snap_to_window_with_margin(Edges::all(px(space(SpaceStep::Sm, cx))))
+                    .child(
+                        div()
+                            .id("branch-popover")
+                            .ui_container()
+                            .w(px(crate::theme::fixed::BRANCH_MENU))
+                            .child(self.branch_menu(branches, cx)),
+                    ),
+            ))
             .into_any_element()
     }
 
@@ -301,8 +313,8 @@ impl Kagan {
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius)
             .bg(cx.theme().background)
-            .p_1()
-            .gap_1()
+            .p(px(space(SpaceStep::Xs, cx)))
+            .gap(px(space(SpaceStep::Xs, cx)))
             .when(project, |rows| {
                 rows.child(section("Start from:", cx))
                     .child(self.intent_row(
@@ -451,7 +463,7 @@ fn current_intent_label(branches: &BranchList) -> SharedString {
 
 fn section(label: &'static str, cx: &App) -> AnyElement {
     div()
-        .px_2()
+        .px_sm(cx)
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(label)
@@ -480,9 +492,9 @@ fn branch_row(
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let button = format!("{id}-button");
     let muted = cx.theme().muted_foreground;
-    div()
+    let hover = cx.theme().list_hover;
+    h_flex()
         .id(SharedString::from(id))
         .ui_observe_as(Facts {
             disabled,
@@ -490,34 +502,30 @@ fn branch_row(
             ..Facts::button(SharedString::from(label))
         })
         .w_full()
+        .min_h(px(row_height(cx)))
+        .px_sm(cx)
+        .rounded(cx.theme().radius)
+        .items_center()
+        .gap_sm(cx)
+        .when(selected, |row| row.bg(cx.theme().secondary))
+        .when(!selected && !disabled, |row| {
+            row.hover(move |row| row.bg(hover))
+        })
         .child(
-            Button::new(ElementId::Name(button.into()))
-                .small()
-                .ghost()
-                .w_full()
-                .disabled(disabled)
-                .when(selected, |button| button.bg(cx.theme().secondary))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_ellipsis()
-                                .child(SharedString::from(label)),
-                        )
-                        .when(selected, |row| {
-                            row.child(Icon::new(IconName::Check).small().text_color(muted))
-                        }),
-                )
-                .on_click(move |event, window, cx| {
-                    if !disabled {
-                        on_click(event, window, cx);
-                    }
-                }),
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_ellipsis()
+                .type_body(cx)
+                .child(SharedString::from(label)),
         )
+        .when(selected, |row| {
+            row.child(Icon::new(IconName::Check).small().text_color(muted))
+        })
+        .on_click(move |event, window, cx| {
+            if !disabled {
+                on_click(event, window, cx);
+            }
+        })
         .into_any_element()
 }

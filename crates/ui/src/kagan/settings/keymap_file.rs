@@ -45,7 +45,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let picker = Select::new(&contexts)
         .id("keymap-reset-context-select-input")
         .small()
-        .menu_width(px(200.))
+        .menu_width(px(crate::design::geometry::forms::KEYMAP_MENU_WIDTH))
         .placeholder("Choose a context")
         .accessibility_label("Context to reset");
     let picker = control(
@@ -67,7 +67,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let control = div()
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(crate::design::space(crate::design::SpaceStep::Sm, cx)))
         .child(picker)
         .child(reset_context)
         .into_any_element();
