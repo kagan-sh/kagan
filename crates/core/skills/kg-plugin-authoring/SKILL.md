@@ -25,6 +25,6 @@ Build a plugin in this order.
 
 9. **Share it.** Commit and push the plugin, then run `kg plugin share <path>`. `references/share.md` has the index entry, the team index, and how teammates install it.
 
-Do not invent an API: if a call is not in `kagan.d.ts`, it does not exist in this version, and an unavailable host area fails explicitly.
+Rely only on APIs present in `kagan.d.ts`; unavailable host areas fail explicitly.
 
-Never answer an approval and never approve powers for them. A chat plugin draws; the host types and answers.
+Only the person approves plugin powers in the app during preview and install; do not answer approvals on their behalf. A chat plugin draws; the host handles input and approvals.

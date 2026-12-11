@@ -25,12 +25,14 @@ description: Write release notes from the git log. Use when the person asks for 
 ```
 
 - `name` is lowercase, hyphenated, and matches the folder.
-- `description` says what the skill does and the requests or symptoms that should trigger it, in one or two sentences. It is the only text an agent sees before it loads the skill, so it carries every word that should make the skill fire.
-- Put the steps after the frontmatter. State the outcome first, then the commands in order, then the checks. Name exact `kg` commands and flags; do not invent an API.
-- Move long examples, tables and reference material into files beside `SKILL.md` and point to them; the agent reads those only when it loads the skill.
-- Do not write a path from one machine (`/Users/...`, `/opt/...`) unless the skill is for that machine. Use the variables kagan sets (`KG_THREAD_ID`, `KG_PROJECT_ID`, `KG_ENVIRONMENT_ID`, `KG_SOCKET`) and the data folder from `kg status --json`.
+- `description` says what the skill does and when it applies, in one or two sentences. It is the only text an agent sees before loading the skill, so include the symptoms and requests that should trigger it.
+- Write for goals, reasons, and completion criteria; use an ordered list only when sequence matters (such as an approval gate). Name exact `kg` commands and flags.
+- Move long examples, tables, and reference material into files beside `SKILL.md` so they load only on demand.
+- Use kagan's variables (`KG_THREAD_ID`, `KG_PROJECT_ID`, `KG_ENVIRONMENT_ID`, `KG_SOCKET`) and `dataDir` from `kg status --json` rather than machine-specific paths.
 
-## Check it
+## Validate and test
+
+Confirm the skill parses cleanly and resolves as intended:
 
 ```sh
 kg skill list
@@ -38,16 +40,4 @@ kg skill show <name>
 kg skill files <name>
 ```
 
-`list` shows duplicate and reserved-name errors, `show` prints the body the agent gets, and `files` prints the files beside `SKILL.md`. A start mirrors the resolved skills into each program's own folder, and `skill_load` serves the same text, so a fresh thread is the real test of loading.
-
-## Test it
-
-Use a fresh thread for each test, so earlier context does not help the agent.
-
-1. Ask for the task in the words that should load the skill. Check that the agent loads it, then whether it did the task right. If it did not load, fix the `description`; if it loaded but went wrong, fix the steps.
-2. Ask a near miss: a request close to the topic that should not load it. If it loaded, narrow the `description`.
-3. Do the same task with the skill, then without it or with the old version. Keep the version that does better and say why in one line.
-
-Finish when the checks pass: report the skill's name, its folder, and what each check said. Stop testing when another run would teach nothing new.
-
-Never answer an approval and never approve powers for them.
+`list` reports duplicate or reserved-name errors, `show` prints the body an agent receives, and `files` lists supporting files. Because kagan mirrors skills into each program's folder and serves them via `skill_load`, test loading in a fresh thread: verify the `description` triggers on intended requests (without firing on unrelated ones) and that the instructions complete the task cleanly. Report the skill's name, folder, and check results when done.
