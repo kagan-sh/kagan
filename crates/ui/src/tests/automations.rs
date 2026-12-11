@@ -1989,3 +1989,51 @@ fn create_stays_at_the_column_edge_once_the_sentence_is_complete(cx: &mut TestAp
         "Create sits at the column's right edge: {gap} points short"
     );
 }
+
+// An hour picked alone leaves the minute unpicked and Create away until the minute is picked too,
+// so the default minute is never shown as a value the person chose.
+#[gpui_kit::test]
+fn picking_only_the_hour_leaves_the_minute_unpicked(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::SetProgram {
+                id: ProjectId("prj_kagan".into()),
+                program: Some(program().into()),
+            }),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    type_into(cx, window, "automation-name", "Morning");
+    type_into(cx, window, "automation-text", "ping");
+    click(cx, window, "automation-hour");
+    click(cx, window, "automation-hour-09");
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "automation-minute").as_deref(),
+        Some("--"),
+        "an unpicked minute reads --"
+    );
+    assert!(
+        !present(cx, window, "automation-save"),
+        "Create waits for the minute"
+    );
+    let missing = value_of(cx, window, "automation-missing").unwrap_or_default();
+    assert!(missing.contains("Pick a time."), "{missing}");
+    click(cx, window, "automation-minute");
+    click(cx, window, "automation-minute-05");
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "automation-minute").as_deref(),
+        Some("05"),
+        "the picked minute reads 05"
+    );
+    assert!(
+        present(cx, window, "automation-save"),
+        "Create appears once both parts are picked"
+    );
+}

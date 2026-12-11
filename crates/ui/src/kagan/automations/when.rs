@@ -10,10 +10,9 @@ use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window, div, px,
 };
-use kg_domain::Clock;
 
 use super::Page;
-use super::draft::Draft;
+use super::draft::{Draft, Picked};
 use super::sentence::{bracket, quiet, word};
 use super::words::Kind;
 use crate::design::almanac;
@@ -108,9 +107,8 @@ fn cron_input(edit: &Draft, window: &Window, cx: &mut Context<Page>) -> AnyEleme
 
 /// The hour and the minute, each a menu of its own range, so the time cannot be typed wrong.
 fn clock_pickers(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
-    let clock = edit.clock(cx);
-    let hour = clock_menu(edit, cx, ClockPart::Hour, clock);
-    let minute = clock_menu(edit, cx, ClockPart::Minute, clock);
+    let hour = clock_menu(edit, cx, ClockPart::Hour);
+    let minute = clock_menu(edit, cx, ClockPart::Minute);
     h_flex()
         .items_center()
         .gap_0()
@@ -142,43 +140,28 @@ impl ClockPart {
         }
     }
 
-    fn current(self, clock: Clock) -> u8 {
+    fn picked(self, value: u8) -> Picked {
         match self {
-            Self::Hour => clock.hour,
-            Self::Minute => clock.minute,
-        }
-    }
-
-    fn with(self, clock: Clock, value: u8) -> Clock {
-        match self {
-            Self::Hour => Clock {
-                hour: value,
-                minute: clock.minute,
-            },
-            Self::Minute => Clock {
-                hour: clock.hour,
-                minute: value,
-            },
+            Self::Hour => Picked::Hour(value),
+            Self::Minute => Picked::Minute(value),
         }
     }
 }
 
-/// One part's menu. A part that is not picked yet says `--`, and picking it starts from 09:00.
-fn clock_menu(
-    edit: &Draft,
-    cx: &mut Context<Page>,
-    part: ClockPart,
-    clock: Option<Clock>,
-) -> AnyElement {
+/// One part's menu. A part that is not picked yet says `--`; picking one part keeps the other.
+fn clock_menu(edit: &Draft, cx: &mut Context<Page>, part: ClockPart) -> AnyElement {
     let id = part.id();
-    let current = clock.map(|clock| part.current(clock));
-    let base = clock.unwrap_or(Clock { hour: 9, minute: 0 });
+    let (hour, minute) = edit.held(cx);
+    let current = match part {
+        ClockPart::Hour => hour,
+        ClockPart::Minute => minute,
+    };
     let page = cx.entity().downgrade();
     let label = current.map_or("--".to_owned(), |current| format!("{current:02}"));
     let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
         part.range().fold(menu.scrollable(true), |menu, value| {
             let page = page.clone();
-            let chosen = part.with(base, value);
+            let picked = part.picked(value);
             menu.item(
                 choice_item(
                     format!("{id}-{value:02}"),
@@ -188,7 +171,7 @@ fn clock_menu(
                 .on_click(move |_, window, cx| {
                     _ = page.update(cx, |page, cx| {
                         if let Some(open) = &mut page.open {
-                            open.edit.set_clock(chosen, window, cx);
+                            open.edit.pick_clock(picked, window, cx);
                         }
                         cx.notify();
                     });
