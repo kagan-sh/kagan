@@ -450,3 +450,47 @@ fn the_keyboard_walks_the_usage_popover_and_escape_returns_to_the_pie(cx: &mut T
         "Escape gives the pie back"
     );
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn antigravity_limits_and_signed_out_door_render_in_the_popover(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    point_at(cx, data.path().join("no-codex"));
+    let folder = data.path().join("agy-bin");
+    std::fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("agy");
+    let now = kg_domain::unix_now();
+    let five_hour = now + 2 * 3_600;
+    let at = jiff::Timestamp::from_second(five_hour).map_or_default(|time| time.to_string());
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' '{{\"status\":\"SUCCESS\",\"command\":{{\"name\":\"usage\",\"data\":{{\"groups\":[{{\"name\":\"Gemini Models\",\"buckets\":[{{\"id\":\"g-w\",\"window\":\"weekly\",\"remaining_fraction\":0.9}},{{\"id\":\"g-5h\",\"window\":\"5h\",\"remaining_fraction\":0.75,\"reset_time\":\"{at}\"}}]}}]}}}}}}'\n"
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cx.update(|cx| kg_core::use_agy_path(cx, Some(folder.clone().into_os_string()), None));
+    set_preference(cx, "usage-limits", json!(true));
+    wait_until(cx, |cx| present(cx, window, "usage"));
+    click(cx, window, "usage");
+    wait_until(cx, |cx| present(cx, window, "usage-limit-antigravity-0"));
+    assert_eq!(
+        label(cx, window, "usage-limit-antigravity-0"),
+        format!(
+            "5 hours · Gemini 25%, {} left",
+            kg_domain::resets_in(five_hour, kg_domain::unix_now())
+        )
+    );
+    assert_eq!(
+        label(cx, window, "usage-limit-antigravity-1"),
+        "Week · Gemini 10%, no reset time"
+    );
+
+    std::fs::write(
+        &program,
+        "#!/bin/sh\necho 'Error: Please sign in to view account usage.' >&2\nexit 1\n",
+    )
+    .unwrap();
+    cx.update(|cx| kg_core::advance_usage_clock(cx, std::time::Duration::from_secs(31)));
+    click(cx, window, "usage-refresh");
+    wait_until(cx, |cx| shows(cx, window, "usage-signed-out-antigravity"));
+    assert!(shows(cx, window, "usage-sign-in-antigravity"));
+}
