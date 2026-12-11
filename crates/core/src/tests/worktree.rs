@@ -585,6 +585,76 @@ async fn deleting_the_thread_is_refused_until_the_worktree_is_removed(cx: &mut T
     assert!(kept.error.is_some(), "{kept:?}");
 }
 
+// Git drops its record of the worktree and the folder stays: what a removal git refused leaves.
+#[cfg(unix)]
+fn forget_worktree(fixture: &Fixture) {
+    let registrations = repo_dir(fixture).join(".git/worktrees");
+    for entry in std::fs::read_dir(&registrations).expect("a registered worktree") {
+        std::fs::remove_dir_all(entry.expect("a directory entry").path())
+            .expect("the registration goes");
+    }
+}
+
+// A folder git no longer lists, holding only a tool's dot-directory, is removed, and the removal
+// finishes instead of failing on every retry.
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_forgotten_folder_with_only_tool_leftovers_is_removed(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await.path;
+    forget_worktree(&fixture);
+    std::fs::remove_file(folder.join("kept-marker")).unwrap();
+    std::fs::create_dir(folder.join(".claude")).unwrap();
+    std::fs::write(folder.join(".claude/session.json"), "{}").unwrap();
+
+    op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(!folder.exists(), "{}", folder.display());
+    let gone = environment_of(&environment_id, cx).await;
+    assert_eq!(gone.status, EnvironmentStatus::Destroyed, "{gone:?}");
+    assert!(gone.error.is_none(), "{gone:?}");
+}
+
+// A forgotten folder that holds a real file is kept with its file, the removal finishes, and the
+// thread says which folder it kept.
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_forgotten_folder_with_a_file_is_kept_and_named(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await.path;
+    forget_worktree(&fixture);
+    std::fs::write(folder.join("notes.txt"), "keep me").unwrap();
+
+    op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(folder.join("notes.txt")).unwrap(),
+        "keep me"
+    );
+    let named = folder.display().to_string();
+    assert!(
+        events(&thread, cx).await.iter().any(|event| matches!(
+            &event.kind,
+            EventKind::Notice { text, .. } if text.contains(&named)
+        )),
+        "no notice names the kept folder {named}"
+    );
+}
+
 #[cfg(unix)]
 async fn refused_worktree(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, EnvironmentId) {
     let repo = repo_dir(fixture);
