@@ -318,7 +318,12 @@ impl Kagan {
         if opening {
             self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
             if !self.screen.drawn(Side::Right) {
-                self.open_question_overlay(window, cx);
+                let activation = if self.screen.take_page_question() {
+                    super::screen::Activation::Focus
+                } else {
+                    super::screen::Activation::Quiet
+                };
+                self.open_question_overlay(activation, window, cx);
             }
         }
     }

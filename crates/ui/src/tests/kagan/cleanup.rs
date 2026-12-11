@@ -102,6 +102,29 @@ fn a_thread_restored_while_the_delete_waits_is_kept(cx: &mut TestAppContext) {
     assert!(gone(cx, &second), "the archived thread was kept");
 }
 
+// A question the person raises with a page's own button opens with the keyboard on its safe
+// answer, so Enter answers it, Escape closes it and the page stays.
+#[gpui_kit::test]
+fn a_question_from_archived_delete_opens_on_cancel(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    archive(cx, &first);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    click(cx, window, "archived-delete");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    let id = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .map(|asked| asked.id.clone())
+    });
+    let id = id.expect("a waiting approval");
+    let cancel = format!("answer-{}-decline", id.0);
+    wait_until(cx, |cx| focused_of(cx, window, &cancel) == Some(true));
+}
+
 // One Tab stop per row: the row, never its Restore. The page's ring walks the controls in the
 // order it draws them — Close, the search, the note's Delete, the rows — and wraps through Close,
 // so Tab never leaves the page and no step lands on nothing.

@@ -122,10 +122,12 @@ impl Kagan {
     }
 
     fn delete_archived(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.screen.expect_page_question();
         self.run_then(
             Op::Thread(ThreadOp::DeleteArchived),
             cx,
             |this, result, window, cx| {
+                this.screen.take_page_question();
                 if let Ok(OpResult::Text(ref said)) = result {
                     this.show_toast(Toast::said(said.clone()), cx);
                 }
