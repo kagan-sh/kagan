@@ -42,6 +42,9 @@ pub(crate) mod fixed {
     pub(crate) const SCROLL_GUTTER: f32 = 6.;
     /// The thread list's scroll thumb, a hairline at rest.
     pub(crate) const SCROLL_THUMB: f32 = 2.;
+    /// The slack a scroll offset gets at its far edge: within it, a list counts as scrolled to
+    /// that edge, so rounding never draws a cut edge that is not there.
+    pub(crate) const SCROLL_EDGE: f32 = 1.;
     /// The rows a frame of the thread list draws past its window, each side, so a nudge of the
     /// wheel never shows a gap before the next frame fills it.
     pub(crate) const LIST_OVERSCAN: usize = 3;

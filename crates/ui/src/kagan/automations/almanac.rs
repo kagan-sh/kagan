@@ -11,11 +11,11 @@ use gpui_kit::{
 use kg_domain::{Link, Project, acp_command};
 
 use super::Page;
-use super::doors;
 use super::list::Pick;
 use super::{Open, sentence};
 use crate::design::{
     Field, FieldNote, PageClose, PageHeader, almanac as geometry, flush_body, flush_input, prose,
+    quiet, quiet_as,
 };
 use crate::kagan::controls::choice_item;
 use crate::theme::{SpaceStep, TypeScale as _, control_height, mono_font, space};
@@ -115,7 +115,7 @@ fn crumb(
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let focus = open.edit.back_focus();
-    let back = doors::quiet("Automations", &focus, cx)
+    let back = quiet("Automations", &focus, cx)
         .tooltip("All automations")
         .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)));
     let mut line = h_flex()
@@ -186,7 +186,7 @@ fn project_picker(
             })
     };
     let focus = open.edit.project_focus();
-    let trigger = doors::quiet_as("button-automation-project-quiet", shown.clone(), &focus, cx)
+    let trigger = quiet_as("button-automation-project-quiet", shown.clone(), &focus, cx)
         .tooltip("Project")
         .dropdown_menu(menu);
     div()
@@ -444,7 +444,7 @@ fn all_runs_toggle(open: &Open, cx: &mut Context<Page>) -> AnyElement {
             "automation-all-runs",
             label,
             &focus,
-            doors::quiet(label, &open.edit.runs_focus(), cx)
+            quiet(label, &open.edit.runs_focus(), cx)
                 .tooltip("Every run, newest first")
                 .on_click(cx.listener(move |this, _, _, cx| this.show_runs(!runs, cx))),
             move |this, _, cx| this.show_runs(!runs, cx),

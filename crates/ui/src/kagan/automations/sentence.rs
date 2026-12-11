@@ -13,13 +13,13 @@ use kg_domain::{
 };
 
 use super::Page;
-use super::doors::{bracket, quiet, word};
+use super::doors::{bracket, word};
 use super::draft::Draft;
 use super::runs::when;
 use super::when::{kind_bracket, time_controls};
 use super::words::Folder;
 
-use crate::design::{Field, almanac, flush_input};
+use crate::design::{Field, almanac, flush_input, quiet};
 use crate::kagan::controls::{choice_item, reported};
 use crate::theme::{SpaceStep, control_height, mono_font, space};
 use crate::ui_observe::UiObserveExt as _;

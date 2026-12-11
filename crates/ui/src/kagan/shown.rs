@@ -475,7 +475,7 @@ impl Kagan {
         // A cut edge fades into the card, so a row that runs past the window reads as more rows.
         let offset = card.scroll.offset().y;
         let above = offset < px(0.);
-        let below = offset > -card.scroll.max_offset().y + px(1.);
+        let below = offset > -card.scroll.max_offset().y + px(crate::design::fixed::SCROLL_EDGE);
         div()
             .relative()
             .child(rows.vertical_scrollbar(&card.scroll))

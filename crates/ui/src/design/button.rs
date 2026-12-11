@@ -2,7 +2,9 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
+};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement as _,
     IntoElement, ParentElement as _, RenderOnce, Role, SharedString, Styled as _, Window, div, px,
@@ -214,4 +216,32 @@ impl RenderOnce for Button {
             .ui_report_as(facts)
             .child(element)
     }
+}
+
+/// The sentence's quiet door: its words in ink over a dashed hairline, with its own Tab stop.
+pub(crate) fn quiet(label: impl Into<SharedString>, focus: &FocusHandle, cx: &App) -> KitButton {
+    let label: SharedString = label.into();
+    quiet_as(
+        ElementId::Name(format!("button-quiet-{label}").into()),
+        label,
+        focus,
+        cx,
+    )
+}
+
+/// The same door under an id of its own, for a label a person can set.
+pub(crate) fn quiet_as(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    focus: &FocusHandle,
+    cx: &App,
+) -> KitButton {
+    KitButton::new(id)
+        .text()
+        .label(label)
+        .border_b_1()
+        .border_dashed()
+        .border_color(cx.theme().muted_foreground)
+        .track_focus(focus)
+        .tab_stop(true)
 }

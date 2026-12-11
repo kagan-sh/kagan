@@ -24,7 +24,7 @@ mod row;
 mod seal;
 mod segmented;
 
-pub(crate) use button::{Button, Height};
+pub(crate) use button::{Button, Height, quiet, quiet_as};
 pub(crate) use diamond::Diamond;
 pub(crate) use field::{
     FORM_LABEL, Field, FieldNote, flush_body, flush_input, inline_form, search_field,

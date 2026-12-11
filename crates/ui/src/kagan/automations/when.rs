@@ -12,10 +12,10 @@ use gpui_kit::{
 };
 
 use super::Page;
-use super::doors::{bracket, quiet, word};
+use super::doors::{bracket, word};
 use super::draft::{Draft, Picked};
 use super::words::Kind;
-use crate::design::almanac;
+use crate::design::{almanac, quiet};
 use crate::kagan::controls::choice_item;
 use crate::theme::{control_height, mono_font};
 use crate::ui_observe::UiObserveExt as _;

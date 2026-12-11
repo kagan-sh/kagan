@@ -135,20 +135,10 @@ impl Preview {
                 .child("Runs script")
                 .into_any_element();
         }
-        control(
-            "preview-run-scripts",
-            Facts {
-                focus: Some(self.scripts_focus.clone()),
-                ..Facts::button("Run scripts")
-            },
-            gpui_kit::component::button::Button::new("preview-run-scripts-button")
-                .small()
-                .ghost()
-                .track_focus(&self.scripts_focus)
-                .label("Run scripts")
-                .on_click(cx.listener(|kagan, _, _, cx| kagan.run_preview_scripts(cx))),
-        )
-        .into_any_element()
+        crate::design::Button::quiet("preview-run-scripts", "Run scripts")
+            .focus(&self.scripts_focus)
+            .on_click(cx.listener(|kagan, _, _, cx| kagan.run_preview_scripts(cx)))
+            .into_any_element()
     }
 
     fn body(&self, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {

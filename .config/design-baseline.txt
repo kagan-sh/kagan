@@ -33,7 +33,7 @@ crates/ui/src/kagan/automations/almanac.rs button: 2
 crates/ui/src/kagan/automations/list.rs button: 2
 crates/ui/src/kagan/automations/mod.rs button: 1
 crates/ui/src/kagan/automations/runs.rs button: 1
-crates/ui/src/kagan/automations/sentence.rs button: 2
+crates/ui/src/kagan/automations/sentence.rs button: 1
 crates/ui/src/kagan/browser.rs button: 1
 crates/ui/src/kagan/browser.rs shorthand: 10
 crates/ui/src/kagan/browser/chrome.rs button: 2
@@ -179,7 +179,6 @@ crates/ui/src/kagan/setup_guide.rs button: 3
 crates/ui/src/kagan/setup_guide.rs px: 3
 crates/ui/src/kagan/setup_guide.rs shorthand: 4
 crates/ui/src/kagan/shell.rs button: 1
-crates/ui/src/kagan/shell.rs opacity: 1
 crates/ui/src/kagan/shown.rs button: 8
 crates/ui/src/kagan/shown.rs px: 1
 crates/ui/src/kagan/shown.rs shorthand: 8
