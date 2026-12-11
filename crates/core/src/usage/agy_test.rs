@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use kg_domain::{UsageProvider, UsageStatus};
 
 use super::{ARGS, Search, Source, TIMEOUT, answer, read};
@@ -114,7 +112,7 @@ fn a_missing_binary_returns_none() {
             path: Some(empty_path.into_os_string()),
             home: Some(empty_home),
         },
-        timeout: Duration::from_secs(1),
+        timeout: TIMEOUT,
     };
     assert!(read(&source, 1).is_none());
 }
