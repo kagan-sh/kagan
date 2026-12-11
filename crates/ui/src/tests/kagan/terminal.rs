@@ -25,9 +25,11 @@ use crate::kagan::{
 use crate::theme::{Source, SpaceStep, ThemeState, space};
 
 use super::{
-    bounds_of, click, committed_repo, contrast, grid_text, input, notice_of, open, repo_thread,
-    run_shell, shows, thread_record, value_of, wait_for_output, wait_for_screen, wait_until,
+    bounds_of, click, committed_repo, contrast, grid_text, input, open, repo_thread, run_shell,
+    shows, value_of, wait_for_output, wait_for_screen,
 };
+#[cfg(unix)]
+use super::{notice_of, thread_record, wait_until};
 
 #[gpui_kit::test]
 fn the_header_names_the_folder_a_terminal_runs_in(cx: &mut TestAppContext) {
