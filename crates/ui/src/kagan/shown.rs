@@ -21,7 +21,7 @@ use super::controls::{
     MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item, menu_item_with_keys,
     menu_popup, reported, state_mark, tip,
 };
-use super::sidebar::{THREAD_ROW, parent_suffixes, project_name};
+use super::sidebar::{parent_suffixes, project_name, thread_row};
 use super::{
     AddProject, ArchiveThread, CopyThreadId, Kagan, MoveThread, NewThread, RenameThread,
     SaveDiagnostics, StartAgain, StopThread, ThreadActions, TogglePinned,
@@ -360,9 +360,7 @@ impl Kagan {
         }
         let sidebar = self.sidebar.read(cx);
         if sidebar.holds_row(&thread.id, window, cx) {
-            return sidebar
-                .row_focus(&format!("{THREAD_ROW}{}", thread.id))
-                .cloned();
+            return sidebar.row_focus(&thread_row(&thread.id)).cloned();
         }
         window.focused(cx)
     }
