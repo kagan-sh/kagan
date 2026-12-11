@@ -4,7 +4,6 @@ use std::time::Duration;
 use crate::theme::TypeScale as _;
 use gpui_kit::base::TextSelection;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::scroll::Scrollbar;
@@ -22,8 +21,9 @@ use kg_domain::{
     ThreadOp, program_label,
 };
 
+use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
 use crate::design::note::ComposerNote;
-use crate::design::{SpaceStep, space};
+use crate::design::{IconButton, SpaceStep, fixed, space};
 use crate::kagan::attention;
 use crate::kagan::controls::reported;
 use crate::kagan::{CancelTurn, Kagan, SendChat, Shown, screen};
@@ -106,9 +106,6 @@ struct Page {
 
 // A block can hold a heredoc, so its lines get more room than a row's two blocks need.
 const PARTS: u32 = 1 << 20;
-
-// The inset each transcript row carries, so the kit's bar at the panel's edge never sits on a word.
-const ROW_INSET: f32 = 16.;
 
 // The prompt box draws one line and grows to this many before it scrolls on its own.
 const BOX_ROWS: usize = 6;
@@ -957,8 +954,8 @@ impl ChatView {
                         .id("chat-embedded-thread")
                         .ui_observe_as(Facts::label("Thread", title.clone()))
                         .flex_none()
-                        .px_4()
-                        .pt_2()
+                        .px(px(space(SpaceStep::Lg, cx)))
+                        .pt(px(space(SpaceStep::Sm, cx)))
                         .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .child(title),
@@ -1000,8 +997,16 @@ impl ChatView {
         let list = MessageScroller::new("chat-rows", scroller.clone(), move |index, window, cx| {
             row_at(&weak, index, window, cx)
         })
-        .with_row_style(StyleRefinement::default().px(px(ROW_INSET)).pb(px(0.)))
-        .with_list_style(StyleRefinement::default().pt(px(8.)).pb(px(8.)))
+        .with_row_style(
+            StyleRefinement::default()
+                .px(px(TRANSCRIPT_ROW_INSET))
+                .pb(px(0.)),
+        )
+        .with_list_style(
+            StyleRefinement::default()
+                .pt(px(space(SpaceStep::Sm, cx)))
+                .pb(px(space(SpaceStep::Sm, cx))),
+        )
         .with_bottom_fade(cx.theme().background)
         // The way back to the live end is kagan's own control, so it is in the accessibility tree
         // and on the Tab path; the kit's is drawn outside both.
@@ -1040,13 +1045,13 @@ impl ChatView {
                 v_flex()
                     .flex_1()
                     .min_h_0()
-                    .gap_1()
+                    .gap(px(space(SpaceStep::Xs, cx)))
                     .when(empty, |column| {
                         column
                             .max_w(px(composer::COLUMN))
                             .mx_auto()
                             .w_full()
-                            .px_4()
+                            .px(px(space(SpaceStep::Lg, cx)))
                             .items_center()
                             .justify_center()
                             .child(nothing_yet(empty_text.clone().into(), cx))
@@ -1061,9 +1066,9 @@ impl ChatView {
                                 .min_h_0()
                                 .on_children_prepainted(
                                     move |bounds: Vec<Bounds<Pixels>>, _, cx| {
-                                        let width = bounds
-                                            .first()
-                                            .map(|b| b.size.width.as_f32() - 2. * ROW_INSET);
+                                        let width = bounds.first().map(|b| {
+                                            b.size.width.as_f32() - 2. * TRANSCRIPT_ROW_INSET
+                                        });
                                         let height = bounds.first().map(|b| b.size.height.as_f32());
                                         _ = measured.update(cx, |this, cx| {
                                             if this.row_width != width
@@ -1166,19 +1171,15 @@ fn jump_to_latest(
                 focus: Some(focus.clone()),
                 ..Facts::button("Jump to latest")
             },
-            Button::new("chat-jump-button")
-                .secondary()
-                .icon(gpui_kit::assets::IconName::ArrowDown)
-                .rounded(cx.theme().radius_full())
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().background)
-                .text_color(cx.theme().foreground)
-                .tooltip("Jump to latest")
-                .track_focus(&focus)
-                .on_click(move |_, _, cx| {
-                    scroller.update(cx, MessageScrollerState::scroll_to_end);
-                }),
+            IconButton::secondary(
+                "chat-jump-button",
+                gpui_kit::assets::IconName::ArrowDown,
+                "Jump to latest",
+            )
+            .focus(&focus)
+            .on_click(move |_, _, cx| {
+                scroller.update(cx, MessageScrollerState::scroll_to_end);
+            }),
         ))
         .into_any_element()
 }
@@ -1327,7 +1328,7 @@ fn row_at(
         })
         .unwrap_or((None, 0, false, None));
     let tail = index + 1 == rows + usize::from(working) + usize::from(waiting.is_some());
-    let gap = if tail { 0. } else { 8. };
+    let gap = if tail { 0. } else { space(SpaceStep::Sm, cx) };
     let Some(row) = row else {
         let child = if index == rows && working {
             working_row(cx)
@@ -1375,7 +1376,7 @@ fn working_row(cx: &mut App) -> AnyElement {
         .h(px(crate::theme::row_height(cx)))
         .flex()
         .items_center()
-        .gap(px(6.))
+        .gap(px(fixed::GAP_ICON))
         .text_color(muted)
         .type_caption(cx)
         .child(crate::theme::Tone::Busy.mark(cx))

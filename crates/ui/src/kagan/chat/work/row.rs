@@ -5,7 +5,7 @@ use gpui_kit::WeakEntity;
 use super::super::ChatView;
 use super::super::part::RowKey;
 use crate::design::geometry::chat as geo;
-use crate::design::{SpaceStep, fixed, radius, space};
+use crate::design::{SpaceScale as _, SpaceStep, fixed, space};
 use crate::theme::{Tone, TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -24,6 +24,8 @@ use super::pick;
 use crate::kagan::chat::kind::cut;
 use crate::kagan::controls::text_width;
 
+// The points a row's body sets its steps in from the row's own edge: the rail's 10-point margin,
+// its 1-point border and its 13-point padding, or a nested body's own 12-point padding.
 pub(super) fn body_indent(rail: bool) -> f32 {
     if rail {
         geo::RAIL_MARGIN + 1. + geo::RAIL_PAD
@@ -105,23 +107,28 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
     cut(title, lo)
 }
 
+// The row's own geometry: its 16-point leading slot, the 8-point gaps (scaled by density)
+// between its parts and the inset at its right. A title's cut needs what its own row has left.
+// The right-hand slot's 12-point left padding, the 6 between its word and its time, and the
+// badge's 4-point padding (scaled by density) either side plus its 1-point border.
 // The points a row's title has: the row's width less the points it sits in, its 16-point slot,
-// its label, its badge and its right-hand slot, and the 8-point gap in front of each.
+// its label, its badge and its right-hand slot, and the gap in front of each.
 fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
     let ui = cx.theme().font_family.clone();
     let small = crate::theme::type_caption(cx);
     let caption = crate::theme::type_caption(cx);
-    let mut spare = width - face.indent - geo::ROW_INSET - geo::ROW_LEAD - geo::ROW_GAP;
+    let row_gap = space(SpaceStep::Sm, cx);
+    let row_inset = space(SpaceStep::Sm, cx);
+    let badge_pad = space(SpaceStep::Xs, cx) * 2. + 2.;
+    let mut spare = width - face.indent - row_inset - geo::ROW_LEAD - row_gap;
     if let Some(label) = face.label.as_deref() {
-        spare -= text_width(label, &ui, small, face.weight, window) + geo::ROW_GAP;
+        spare -= text_width(label, &ui, small, face.weight, window) + row_gap;
     }
     if let Some(badge) = face.badge.as_deref() {
-        spare -= geo::ROW_GAP
-            + geo::BADGE_PAD
-            + text_width(badge, &ui, caption, FontWeight::NORMAL, window);
+        spare -= row_gap + badge_pad + text_width(badge, &ui, caption, FontWeight::NORMAL, window);
     }
     if face.state.is_some() || face.meta.is_some() {
-        spare -= geo::ROW_GAP + geo::SLOT_PAD;
+        spare -= row_gap + geo::SLOT_PAD;
         if let Some(word) = face.state {
             spare -= text_width(word, &ui, caption, FontWeight::NORMAL, window);
         }
@@ -182,7 +189,7 @@ pub(super) fn face(
         .when_some(body, |row, body| {
             row.child(
                 div()
-                    .pt(px(fixed::GAP_ICON))
+                    .pt(px(space(SpaceStep::Xs, cx)))
                     .when(rail, |body| {
                         body.ml(px(geo::RAIL_MARGIN))
                             .pl(px(geo::RAIL_PAD))
@@ -249,7 +256,7 @@ fn line(
         .h(px(row_height(cx)))
         .flex()
         .items_center()
-        .gap(px(space(SpaceStep::Sm, cx)))
+        .gap_sm(cx)
         .pr(px(space(SpaceStep::Sm, cx)))
         .rounded(cx.theme().radius)
         .overflow_hidden()
@@ -401,7 +408,7 @@ fn content(
                 .px(px(space(SpaceStep::Xs, cx)))
                 .flex()
                 .items_center()
-                .rounded(px(radius(cx)))
+                .rounded(px(geo::BADGE_RADIUS))
                 .border_1()
                 .border_color(cx.theme().border)
                 .type_caption(cx)

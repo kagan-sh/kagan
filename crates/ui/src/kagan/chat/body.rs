@@ -80,7 +80,7 @@ pub(super) fn work_body(
         .id(gpui_kit::ElementId::Name(
             format!("chat-work-body-{row}").into(),
         ))
-        .py(px(fixed::GAP_TIGHT))
+        .py(px(space(SpaceStep::Xs, cx)))
         .gap(px(space(SpaceStep::Xs, cx)))
         .flex()
         .flex_col()
@@ -291,7 +291,7 @@ pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl I
         .id(gpui_kit::ElementId::Name(
             format!("chat-plan-body-{row}").into(),
         ))
-        .py(px(fixed::GAP_TIGHT))
+        .py(px(space(SpaceStep::Xs, cx)))
         .children(steps)
         .ui_container()
 }
@@ -325,7 +325,7 @@ fn args(
         .take(shown)
         .map(|(key, value)| {
             h_flex()
-                .gap(px(fixed::GAP_ICON))
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .type_caption(cx)
                 .font_family(mono.clone())
                 .child(
@@ -364,7 +364,7 @@ fn args(
     Some(
         div()
             .id(gpui_kit::ElementId::Name(format!("chat-args-{row}").into()))
-            .py(px(fixed::GAP_TIGHT))
+            .py(px(space(SpaceStep::Xs, cx)))
             .flex()
             .flex_col()
             .children(lines)
@@ -395,6 +395,7 @@ struct Block<'a> {
     name: &'a str,
     word: &'static str,
     row: u64,
+    // The block's own slot in the row, so a command's lines all come before its output's.
     place: u32,
     more: bool,
     terminal: bool,
@@ -640,7 +641,7 @@ fn diff_out(
                 ))
                 .flex()
                 .flex_col()
-                .gap(px(crate::design::fixed::GAP_TIGHT))
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .child(diff_header(row, index, &file.path, folder, cx))
                 .child(output_block(
                     Block {
@@ -663,7 +664,7 @@ fn diff_out(
         div()
             .flex()
             .flex_col()
-            .gap(px(crate::design::fixed::GAP_ICON))
+            .gap(px(space(SpaceStep::Xs, cx)))
             .children(blocks)
             .into_any_element(),
     )

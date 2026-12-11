@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
-use crate::design::{SpaceStep, space};
+use crate::design::{SpaceScale as _, SpaceStep, space};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -98,6 +99,7 @@ fn refused(text: &'static str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+// The same grant `kagan/chat` needs: the component draws the transcript that module reads.
 fn allowed(window: &Window, cx: &App) -> bool {
     let Some(host) = PluginHost::try_global(cx) else {
         return false;
@@ -334,7 +336,7 @@ impl Card {
         let open_name = format!("Open {title}");
         h_flex()
             .items_center()
-            .gap(px(space(SpaceStep::Sm, cx)))
+            .gap_sm(cx)
             .child(tone.mark(cx))
             .child(
                 div()
@@ -347,7 +349,7 @@ impl Card {
             .children(detail.map(|detail| {
                 h_flex()
                     .min_w_0()
-                    .gap(px(space(SpaceStep::Sm, cx)))
+                    .gap_sm(cx)
                     .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .child("·")
@@ -368,12 +370,15 @@ impl Card {
                     .id(ElementId::Name(
                         format!("thread-chat-{}-open", self.id.0).into(),
                     ))
-                    .ui_observe_as(Facts::button(open_name))
+                    .ui_observe_as(Facts::button(open_name.clone()))
                     .child(
-                        crate::design::Button::secondary(
-                            format!("thread-chat-{}-open-button", self.id.0),
-                            "Open",
-                        )
+                        Button::new(ElementId::Name(
+                            format!("thread-chat-{}-open-button", self.id.0).into(),
+                        ))
+                        .small()
+                        .outline()
+                        .label("Open")
+                        .accessibility_label(open_name)
                         .tooltip("Open the thread in the center")
                         .on_click(move |_, window, cx| {
                             kagan.update(cx, |kagan, cx| {

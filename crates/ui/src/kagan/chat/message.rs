@@ -262,7 +262,8 @@ impl Chip {
     fn of(available: Option<f32>, ending: prose::Ending) -> Self {
         match available {
             Some(width)
-                if width + 2. * super::ROW_INSET >= composer::COLUMN
+                if width + 2. * crate::design::geometry::chat::TRANSCRIPT_ROW_INSET
+                    >= composer::COLUMN
                     && ending == prose::Ending::Words =>
             {
                 Self::Margin

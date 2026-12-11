@@ -10,7 +10,7 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::PendingInteraction;
 
-use crate::design::{SpaceStep, fixed, space};
+use crate::design::{SpaceStep, space};
 use crate::kagan::ask_form;
 use crate::kagan::attention;
 use crate::kagan::chat::ChatView;
@@ -160,7 +160,7 @@ fn detail(
     div()
         .flex()
         .flex_col()
-        .gap(px(fixed::GAP_ICON))
+        .gap(px(space(SpaceStep::Xs, cx)))
         .when_some(tool_title.map(str::to_owned), |detail, title| {
             let tip = title.clone();
             let fact = Facts {

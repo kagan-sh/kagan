@@ -21,8 +21,11 @@ pub(super) const NAME: &str = "prototype";
 
 const OVER_LIMIT: &str = "This prototype is over the 64 KB limit, so it stays as text.";
 
+// The page is the person's ground: no background of its own, and no network to reach.
 const PAGE_CSS: &str = "html,body{background:transparent}body{overflow:auto}";
 
+// A reply's page runs no script; only the Preview tab, after the person's press, lets its own
+// inline script run, and nothing else in the policy changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scripts {
     Inert,

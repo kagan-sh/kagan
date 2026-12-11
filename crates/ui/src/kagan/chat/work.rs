@@ -10,8 +10,8 @@ use gpui_kit::{
 };
 use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
 
-use crate::design::fixed;
 use crate::design::geometry::chat::LIVE_PREVIEW_INDENT;
+use crate::design::{SpaceStep, space};
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::body;
 use crate::kagan::chat::kind::{self, pick, plural, span_text};
@@ -481,7 +481,7 @@ fn members_under(
     div()
         .flex()
         .flex_col()
-        .gap(px(fixed::GAP_ICON))
+        .gap(px(space(SpaceStep::Xs, cx)))
         .children(children)
         .into_any_element()
 }

@@ -7145,6 +7145,83 @@ fn the_painted_title_keeps_the_cut_titles_whole_width(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui_kit::test]
+fn a_row_truncates_its_title_to_fit_its_layout_at_compact_density(cx: &mut TestAppContext) {
+    let command = "cargo test --workspace --locked --all-targets";
+    let (window, _data) = chat_window(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::InProgress,
+            "Ran command",
+            Some(serde_json::json!({ "command": command })),
+            None,
+        )],
+    );
+    cx.update(|cx| {
+        crate::theme::set_look_for_test(
+            kg_domain::Look {
+                row: 21,
+                control: 18,
+                space: kg_domain::Space {
+                    xs: 3,
+                    sm: 6,
+                    md: 9,
+                    lg: 12,
+                    xl: 18,
+                    xxl: 21,
+                },
+                ..kg_domain::Look::default()
+            },
+            cx,
+        );
+    });
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at: Timestamp(29_000),
+            kind: tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                "Ran command",
+                Some(serde_json::json!({ "command": command })),
+                Some("one\nexit code 0"),
+            ),
+        },
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-row-title-1"));
+    let name = label(cx, window, "chat-work-1");
+    let title = name
+        .strip_prefix("Running command ")
+        .and_then(|rest| rest.strip_suffix(" busy"))
+        .unwrap_or_default();
+    assert!(
+        title.ends_with('…'),
+        "compact density still truncates the long command: {name:?}"
+    );
+    let painted = bounds_of(cx, window, "chat-row-title-1");
+    let shaped = mono_width(cx, window, title);
+    assert!(
+        (painted.size.width.as_f32() - shaped).abs() < 1.,
+        "compact density paints the whole cut title ({title:?}: {} points, shaped {shaped})",
+        painted.size.width.as_f32()
+    );
+    let word = bounds_of(cx, window, "chat-row-word-1");
+    assert!(
+        painted.origin.x + painted.size.width <= word.origin.x,
+        "compact density keeps the title clear of the state word"
+    );
+}
+
 // A step sits inside its group's body: the cut must use the row's own room, never the
 // transcript's, or the row's edge halves the last word the name kept.
 #[gpui_kit::test]
