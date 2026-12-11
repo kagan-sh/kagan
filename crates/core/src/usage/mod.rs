@@ -1,3 +1,4 @@
+mod agy;
 mod claude;
 mod codex;
 mod http;
@@ -32,6 +33,7 @@ pub(super) struct Answer {
 pub(super) struct Sources {
     claude: claude::Source,
     codex: codex::Source,
+    agy: agy::Source,
 }
 
 pub(crate) struct Cache {
@@ -49,6 +51,7 @@ impl Cache {
             sources: Sources {
                 claude: claude::Source::initial(),
                 codex: codex::Source::initial(),
+                agy: agy::Source::initial(),
             },
             skew: Duration::ZERO,
         }
@@ -159,6 +162,16 @@ impl Cache {
     }
 
     #[cfg(any(test, feature = "test"))]
+    fn use_agy_path(&mut self, path: Option<std::ffi::OsString>, home: Option<std::path::PathBuf>) {
+        self.sources.agy.search = agy::Search::Path { path, home };
+    }
+
+    #[cfg(any(test, feature = "test"))]
+    fn use_agy_timeout(&mut self, timeout: Duration) {
+        self.sources.agy.timeout = timeout;
+    }
+
+    #[cfg(any(test, feature = "test"))]
     fn advance(&mut self, by: Duration) {
         self.skew += by;
     }
@@ -168,6 +181,7 @@ fn read(provider: UsageProvider, sources: &Sources, now: i64) -> Option<Answer> 
     match provider {
         UsageProvider::Claude => claude::read(&sources.claude, now),
         UsageProvider::Codex => codex::read(&sources.codex, now),
+        UsageProvider::Agy => agy::read(&sources.agy, now),
     }
 }
 
@@ -196,6 +210,14 @@ pub(super) fn as_text(value: &serde_json::Value) -> Option<String> {
         .as_str()
         .filter(|text| !text.is_empty())
         .map(str::to_owned)
+}
+
+pub(super) fn as_time(value: &serde_json::Value) -> Option<i64> {
+    value
+        .as_str()?
+        .parse::<jiff::Timestamp>()
+        .ok()
+        .map(jiff::Timestamp::as_second)
 }
 
 #[cfg(any(test, feature = "test"))]
@@ -229,6 +251,22 @@ pub fn use_claude_timeout(cx: &mut gpui_kit::App, timeout: Duration) {
 pub fn use_codex_timeout(cx: &mut gpui_kit::App, timeout: Duration) {
     let workspace = Workspace::global(cx);
     workspace.update(cx, |workspace, _| workspace.usage.use_timeout(timeout));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_agy_path(
+    cx: &mut gpui_kit::App,
+    path: Option<std::ffi::OsString>,
+    home: Option<std::path::PathBuf>,
+) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.use_agy_path(path, home));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_agy_timeout(cx: &mut gpui_kit::App, timeout: Duration) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.use_agy_timeout(timeout));
 }
 
 #[cfg(any(test, feature = "test"))]

@@ -60,6 +60,7 @@ crates/core/src/thread/terminal/turn.rs 7
 crates/core/src/thread/turn_state.rs 12
 crates/core/src/update.rs 10
 crates/core/src/update/install.rs 20
+crates/core/src/usage/agy.rs 2
 crates/core/src/usage/claude.rs 4
 crates/core/src/usage/mod.rs 3
 crates/core/src/workspace/approval.rs 7

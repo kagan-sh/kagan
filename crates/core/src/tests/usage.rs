@@ -707,3 +707,85 @@ async fn two_quick_asks_start_one_claude(cx: &mut TestAppContext) {
         "the second ask waits for the first"
     );
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn antigravity_bars_come_from_agy_when_installed_and_hide_when_absent(
+    cx: &mut TestAppContext,
+) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixture = Fixture::new(cx).await;
+    let empty = fixture.dir.path().join("no-agy");
+    std::fs::create_dir_all(&empty).unwrap();
+    cx.update(|cx| {
+        crate::use_agy_path(cx, Some(empty.clone().into_os_string()), Some(empty));
+    });
+    set_enabled(cx, true).await;
+
+    let view = show(cx, UsageOp::Refresh).await;
+    assert!(
+        view.accounts
+            .iter()
+            .all(|account| account.provider != UsageProvider::Agy),
+        "missing agy shows no account"
+    );
+
+    let bin = fixture.dir.path().join("agy-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let reply = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.9,"reset_time":"2099-01-08T00:00:00Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.75,"reset_time":"2099-01-01T05:00:00Z"}]}]}}}"#;
+    let script = format!("#!/bin/sh\ncat <<'JSON'\n{reply}\nJSON\n");
+    let program = bin.join("agy");
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cx.update(|cx| {
+        crate::use_agy_path(cx, Some(bin.into_os_string()), None);
+        crate::advance_usage_clock(cx, Duration::from_secs(31));
+    });
+
+    let view = show(cx, UsageOp::Refresh).await;
+    let account = view
+        .accounts
+        .iter()
+        .find(|account| account.provider == UsageProvider::Agy)
+        .expect("installed agy appears in usage accounts");
+    assert_eq!(account.status, UsageStatus::Ok);
+    let labels: Vec<&str> = account.windows.iter().map(|w| w.label.as_str()).collect();
+    assert_eq!(labels, ["5h · Gemini", "7d · Gemini"]);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_slow_agy_is_stopped_and_says_so(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixture = Fixture::new(cx).await;
+    let folder = fixture.dir.path().join("slow-agy");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("agy");
+    std::fs::write(&path, "#!/bin/sh\nsleep 30\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cx.update(|cx| {
+        crate::use_agy_path(cx, Some(folder.into_os_string()), None);
+        crate::use_agy_timeout(cx, Duration::from_millis(100));
+    });
+    set_enabled(cx, true).await;
+
+    let started = std::time::Instant::now();
+    let view = show(cx, UsageOp::Refresh).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the wait is cut short"
+    );
+    let account = view
+        .accounts
+        .iter()
+        .find(|account| account.provider == UsageProvider::Agy)
+        .unwrap();
+    assert_eq!(
+        account.status,
+        UsageStatus::Error {
+            message: "Antigravity did not answer in time.".to_owned()
+        }
+    );
+}

@@ -139,6 +139,7 @@ impl Usage {
         let program = match provider {
             UsageProvider::Claude => "claude",
             UsageProvider::Codex => "codex login",
+            UsageProvider::Agy => "agy login",
         }
         .to_owned();
         let title = format!("Sign in to {}", provider.label());

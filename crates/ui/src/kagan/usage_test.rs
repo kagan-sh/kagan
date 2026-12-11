@@ -20,6 +20,8 @@ fn a_limit_reads_in_words_and_never_as_raw_hours() {
     assert_eq!(limit_words("720h"), "Month");
     assert_eq!(limit_words("30d"), "Month");
     assert_eq!(limit_words("7d · Fable"), "Week · Fable");
+    assert_eq!(limit_words("5h · Gemini"), "5 hours · Gemini");
+    assert_eq!(limit_words("7d · Claude/GPT"), "Week · Claude/GPT");
     // A window kagan cannot read is neither invented nor cut: it stays as the provider wrote it.
     assert_eq!(limit_words("Limit"), "Limit");
     assert_eq!(limit_words("3d"), "3d");

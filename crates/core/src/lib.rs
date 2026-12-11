@@ -29,7 +29,8 @@ pub use settings::{fixed_owner, keymap_file, keymap_warnings};
 pub use update::{Target, Updater};
 #[cfg(any(test, feature = "test"))]
 pub use usage::{
-    advance_usage_clock, use_claude_path, use_claude_timeout, use_codex_source, use_codex_timeout,
+    advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
+    use_codex_source, use_codex_timeout,
 };
 pub use workspace::approval::{Approval, Requester};
 pub use workspace::entity::{Environment, Project, Thread};

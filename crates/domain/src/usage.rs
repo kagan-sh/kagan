@@ -16,16 +16,18 @@ pub enum UsageOp {
 pub enum UsageProvider {
     Claude,
     Codex,
+    Agy,
 }
 
 impl UsageProvider {
-    pub const ALL: [Self; 2] = [Self::Claude, Self::Codex];
+    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Agy];
 
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::Claude => "Claude",
             Self::Codex => "Codex",
+            Self::Agy => "Antigravity",
         }
     }
 }

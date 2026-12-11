@@ -6,7 +6,7 @@ use std::time::Duration;
 use kg_domain::{UsageAccount, UsageProvider, UsageStatus, UsageWindow};
 use serde_json::{Value, json};
 
-use super::{Answer, as_text, error, plain};
+use super::{Answer, as_text, as_time, error, plain};
 
 const PROGRAM: &str = "claude";
 const ARGS: &[&str] = &[
@@ -238,14 +238,6 @@ fn window(value: &Value, label: String) -> Option<UsageWindow> {
         percent: percent.clamp(0.0, 100.0),
         resets_at: value.get("resets_at").and_then(as_time),
     })
-}
-
-fn as_time(value: &Value) -> Option<i64> {
-    value
-        .as_str()?
-        .parse::<jiff::Timestamp>()
-        .ok()
-        .map(jiff::Timestamp::as_second)
 }
 
 fn badge(raw: &str) -> Option<String> {
