@@ -8,6 +8,7 @@ mod op;
 mod runs;
 mod sentence;
 mod store;
+mod when;
 mod words;
 
 use gpui_kit::component::button::Button;
