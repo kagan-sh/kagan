@@ -14,8 +14,7 @@ pub(super) fn buttons(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     placed(cx, |command| command.header)
         .into_iter()
         .map(|command| {
-            let id =
-                SharedString::from(format!("header/{}", encoded(&command.plugin, &command.id)));
+            let id = id_for(&command.plugin, &command.id);
             row(&command, id, window, cx)
         })
         .collect()
@@ -27,7 +26,7 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .take(MOST_PROMPT)
         .map(|command| {
             let id =
-                SharedString::from(format!("prompt/{}", encoded(&command.plugin, &command.id)));
+                ElementId::Name(format!("prompt/{}", encoded(&command.plugin, &command.id)).into());
             row(&command, id, window, cx)
         })
         .collect()
@@ -50,7 +49,6 @@ pub(super) fn menu(cx: &App) -> Vec<CommandContribution> {
     placed(cx, |command| command.menu)
 }
 
-#[cfg(test)]
 pub(crate) fn id_for(plugin: &PluginId, id: &str) -> ElementId {
     ElementId::Name(format!("header/{}", encoded(plugin, id)).into())
 }
@@ -61,15 +59,18 @@ pub(crate) fn menu_id_for(plugin: &PluginId, id: &str) -> ElementId {
 
 fn row(
     command: &CommandContribution,
-    id: SharedString,
+    id: ElementId,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let run = RunCommand::new(command.plugin.clone(), command.id.clone());
     let tip = command.description.as_deref().unwrap_or(&command.title);
     let tooltip = super::controls::tip(tip, &run, cx);
-    let button_id = SharedString::from(format!("{id}-button"));
-    let focus = super::tab_stop(window, cx, ElementId::Name(id.clone()));
+    let button_id = match &id {
+        ElementId::Name(name) => SharedString::from(format!("{name}-button")),
+        _ => SharedString::from("header-button"),
+    };
+    let focus = super::tab_stop(window, cx, id.clone());
     let button = crate::design::Button::quiet(button_id, command.title.clone())
         .tooltip(tooltip.clone())
         .focus(&focus)
@@ -80,7 +81,7 @@ fn row(
         .min_w_0()
         .max_w(px(crate::design::geometry::shell::HEADER_COMMAND_MAX_W))
         .child(super::controls::reported(
-            ElementId::Name(id),
+            id,
             Facts {
                 hint: Some(SharedString::from(tooltip)),
                 focus: Some(focus),
