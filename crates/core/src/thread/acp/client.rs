@@ -275,7 +275,7 @@ async fn talk(
             embedded: capabilities.embedded_context,
         };
         let prompt = guard::prompt(note.as_deref(), advertised);
-        let meta = guard::meta(note.as_deref(), plugin.as_deref());
+        let meta = guard::meta(note.is_some(), plugin.as_deref());
         let new = async {
             let request = NewSessionRequest::new(&folder)
                 .mcp_servers(servers.clone())

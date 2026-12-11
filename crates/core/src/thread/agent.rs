@@ -467,6 +467,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         args.extend(conversation);
         notice = picked;
     }
+    let claude_chat = record.link == Link::Acp && matches!(known, Known::Claude);
     Ok(Configured {
         args,
         notice,
@@ -474,11 +475,10 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         hooks,
         // A chat appends the note and refuses its own subagent in the session; a codex chat has
         // no session option for its multi-agent tools, so it keeps the MCP server's note (303).
-        note: (record.link == Link::Acp && matches!(known, Known::Claude)).then_some(note),
+        note: claude_chat.then_some(note),
         // A chat's launch command is fixed, so the skills folder a terminal `claude` line names
         // with `--plugin-dir` rides in the session's options (decision 446).
-        plugin: (record.link == Link::Acp && matches!(known, Known::Claude))
-            .then(|| files::plugin_dir(&agent, &skills_root).to_path_buf()),
+        plugin: claude_chat.then(|| files::plugin_dir(&agent, &skills_root).to_path_buf()),
     })
 }
 

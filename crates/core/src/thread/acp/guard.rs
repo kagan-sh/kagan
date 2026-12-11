@@ -15,10 +15,11 @@ pub(super) fn prompt(note: Option<&str>, advertised: bool) -> Option<SystemPromp
     )]))
 }
 
-/// The pinned claude adapter's per-session options: the two tools `--disallowed-tools Task,Agent`
-/// takes away from a terminal claude thread, and the plugin folder its `--plugin-dir` names.
-pub(super) fn meta(note: Option<&str>, plugin: Option<&Path>) -> Option<Meta> {
-    note.map(|_| {
+/// The pinned claude adapter's per-session options, when the thread carries a note: the two tools
+/// `--disallowed-tools Task,Agent` takes away from a terminal claude thread, and the plugin folder
+/// its `--plugin-dir` names.
+pub(super) fn meta(note: bool, plugin: Option<&Path>) -> Option<Meta> {
+    note.then(|| {
         let mut options = json!({ "disallowedTools": ["Task", "Agent"] });
         if let Some(plugin) = plugin {
             options["plugins"] = json!([{ "type": "local", "path": plugin.to_string_lossy() }]);
