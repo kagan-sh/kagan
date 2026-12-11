@@ -40,7 +40,6 @@ pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
-/// The design layer's button kinds, in the order the gallery lists them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Primary,
@@ -70,7 +69,6 @@ impl Kind {
         }
     }
 
-    // The registered id of the gallery's ready button for this kind, and its Tab stop's key.
     fn normal_id(self) -> String {
         format!("design-button-{}-normal", self.id())
     }

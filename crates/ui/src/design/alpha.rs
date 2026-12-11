@@ -7,7 +7,6 @@ pub(crate) const FAINT: f32 = 0.55;
 /// A control brought to full: the one a hover reveals.
 pub(crate) const SHOWN: f32 = 1.;
 
-/// A row being dragged.
 pub(crate) const DRAGGED: f32 = 0.5;
 
 /// The bar over a folded run of unmodified lines.
@@ -19,7 +18,6 @@ pub(crate) const TINT: f32 = 0.10;
 /// The gutter's stronger mark over that tint.
 pub(crate) const GUTTER_TINT: f32 = 0.09;
 
-/// A changed word inside a line.
 pub(crate) const WORD_TINT: f32 = 0.30;
 
 /// The glow around a chosen program's seal.
@@ -32,5 +30,4 @@ pub(crate) const BANNER_EDGE: f32 = 0.35;
 /// A terminal cursor while its window has no focus: a 1 px outline, not a fill.
 pub(crate) const CURSOR_REST: f32 = 0.6;
 
-/// A dim cell's text.
 pub(crate) const DIM_TEXT: f32 = 0.6;

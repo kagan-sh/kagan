@@ -1,6 +1,3 @@
-//! One text button, built by kind: the height, label size, focus handle and disabled reason are
-//! fixed here, so a view never rebuilds a kit chain by hand.
-
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};

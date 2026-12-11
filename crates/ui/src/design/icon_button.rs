@@ -1,5 +1,3 @@
-//! One 24-point icon button, named and tooltipped, for a row or the foot.
-
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -8,7 +6,6 @@ use gpui_kit::{
     App, ClickEvent, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString, Window,
 };
 
-/// The callback one icon button runs when pressed.
 type Pressed = dyn Fn(&ClickEvent, &mut Window, &mut App);
 
 #[derive(Clone, Copy)]

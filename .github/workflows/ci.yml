@@ -346,6 +346,7 @@ jobs:
           --workspace-remap . --profile ci --failure-output=immediate --status-level=all
           -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
+        if: '!cancelled()'
         run: sh scripts/browser.sh
 
   windows-build:
