@@ -1,7 +1,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -16,7 +15,7 @@ use super::Page;
 use super::sentence;
 use super::words::Folder;
 use crate::design::{Empty, almanac, popover};
-use crate::kagan::controls::{control, reported};
+use crate::kagan::controls::control;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -39,19 +38,11 @@ fn empty(focus: &gpui_kit::FocusHandle, cx: &mut Context<Page>) -> AnyElement {
         "New automation starts one at a time you choose.",
         IconName::Clock,
     )
-    .action(reported(
-        "automations-empty-new",
-        Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button("New automation")
-        },
-        Button::new("button-automations-empty-new")
-            .small()
-            .outline()
-            .label("New automation")
-            .track_focus(focus)
+    .action(
+        crate::design::Button::secondary("automations-empty-new", "New automation")
+            .focus(focus)
             .on_click(cx.listener(|this, _, window, cx| this.new_one(window, cx))),
-    ))
+    )
     .into_any_element()
 }
 
@@ -334,19 +325,19 @@ pub(super) fn menu(
         )
     };
     let name = format!("Actions for {}", automation.name);
-    let mut trigger = Button::new(ElementId::Name(
-        format!("button-automation-menu-{id}").into(),
-    ))
-    .small()
-    .ghost()
-    .icon(IconName::Ellipsis)
-    .accessibility_label(name.clone())
+    let mut trigger = crate::design::IconButton::new(
+        format!("button-automation-menu-{id}"),
+        IconName::Ellipsis,
+        name.clone(),
+    )
     .tooltip("Automation actions")
-    .tab_stop(ring == Ring::Inside);
-    if let Some(focus) = focus {
-        trigger = trigger.track_focus(focus);
+    .menu(menu);
+    if ring != Ring::Inside {
+        trigger = trigger.skip_tab();
     }
-    let trigger = trigger.dropdown_menu(menu);
+    if let Some(focus) = focus {
+        trigger = trigger.focus(focus);
+    }
     div()
         .id(ElementId::Name(format!("automation-menu-{id}").into()))
         .flex_shrink_0()

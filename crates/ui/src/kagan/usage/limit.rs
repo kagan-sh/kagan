@@ -110,15 +110,15 @@ fn meter(fraction: f32, tone: Hsla, line: Hsla) -> AnyElement {
             let end = bounds.origin.x + bounds.size.width;
             let mut at = bounds.origin.x;
             while at < end {
-                let width = px(2.).min(end - at);
+                let width = px(fixed::USAGE_LINE).min(end - at);
                 window.paint_quad(fill(
                     Bounds {
                         origin: point(at, middle),
-                        size: size(width, px(1.)),
+                        size: size(width, px(fixed::HAIRLINE)),
                     },
                     line,
                 ));
-                at += px(4.);
+                at += px(2. * fixed::USAGE_LINE);
             }
         },
     )

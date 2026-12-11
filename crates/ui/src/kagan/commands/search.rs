@@ -11,6 +11,7 @@ use kg_core::Workspace;
 use kg_domain::{Found, Op, OpResult, SEARCH_DEFAULT, ThreadOp};
 
 use super::CommandList;
+use crate::design::geometry::pages;
 use crate::kagan::Kagan;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -123,7 +124,7 @@ pub(super) fn threads(
             .iter()
             .map(|found| if found.snippet.is_some() { 44. } else { 28. })
             .sum::<f32>()
-        > super::HEIGHT
+        > pages::COMMAND_HEIGHT
     {
         crate::design::overlay::Fade::Cut
     } else {
@@ -144,14 +145,14 @@ pub(super) fn threads(
     let mut command = Command::new(&list.state)
         .searchable(false)
         .bordered(false)
-        .max_h(px(super::HEIGHT))
+        .max_h(px(pages::COMMAND_HEIGHT))
         .header(move |_, window, cx| super::search_row(super::Mode::Threads, &query, window, cx))
         .empty(move |_, _, cx| {
             div()
                 .id("command-threads-empty")
                 .ui_container()
                 .aria_label(empty.clone())
-                .p_3()
+                .p(px(space(SpaceStep::Md, cx)))
                 .text_color(cx.theme().muted_foreground)
                 .child(empty.clone())
         })
@@ -204,9 +205,9 @@ fn found_item(found: Found, suffix: Option<String>) -> CommandItem {
                 .min_w_0()
                 .line_height(relative(1.2))
                 .h(px(if found.snippet.is_some() {
-                    super::ROW_TWO_CONTENT
+                    pages::COMMAND_ROW_TWO_CONTENT
                 } else {
-                    super::ROW_ONE_CONTENT
+                    pages::COMMAND_ROW_ONE_CONTENT
                 }))
                 .child(
                     h_flex()

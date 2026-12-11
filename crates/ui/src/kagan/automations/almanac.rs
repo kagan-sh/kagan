@@ -1,7 +1,6 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
@@ -13,7 +12,7 @@ use super::list::Pick;
 use super::{Open, sentence};
 use crate::design::{
     Field, FieldNote, PageClose, PageHeader, almanac as geometry, flush_body, flush_input, prose,
-    quiet, quiet_as,
+    quiet_as,
 };
 use crate::kagan::controls::choice_item;
 use crate::theme::{SpaceStep, TypeScale as _, control_height, mono_font, space};
@@ -110,20 +109,14 @@ fn crumb(
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let focus = open.edit.back_focus();
-    let back = quiet("Automations", &focus, cx)
+    let back = crate::design::Button::quiet("automation-back", "Automations")
+        .focus(&focus)
         .tooltip("All automations")
         .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)));
     let mut line = h_flex()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(door(
-            "automation-back",
-            "Automations",
-            &focus,
-            back,
-            Page::back,
-            cx,
-        ))
+        .child(door(back, Page::back, cx))
         .child(div().text_color(cx.theme().muted_foreground).child("/"));
     match (open.edit.editing().is_none(), project) {
         (true, Some(project)) => line = line.child(project_picker(view, open, project, cx)),
@@ -256,13 +249,8 @@ fn foot(open: &Open, cx: &mut Context<Page>) -> AnyElement {
     if changed || draft {
         let focus = open.edit.cancel_focus();
         actions = actions.child(door(
-            "automation-cancel",
-            "Cancel",
-            &focus,
-            Button::new("button-automation-cancel")
-                .small()
-                .ghost()
-                .label("Cancel")
+            crate::design::Button::quiet("automation-cancel", "Cancel")
+                .focus(&focus)
                 .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
             Page::cancel,
             cx,
@@ -272,13 +260,8 @@ fn foot(open: &Open, cx: &mut Context<Page>) -> AnyElement {
         let focus = open.edit.save_focus();
         let label = if draft { "Create" } else { "Save" };
         actions = actions.child(door(
-            "automation-save",
-            label,
-            &focus,
-            Button::new("button-automation-save")
-                .small()
-                .primary()
-                .label(label)
+            crate::design::Button::primary("automation-save", label)
+                .focus(&focus)
                 .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
             Page::save,
             cx,
@@ -300,44 +283,29 @@ fn foot(open: &Open, cx: &mut Context<Page>) -> AnyElement {
         .into_any_element()
 }
 
-// A page control with its own Tab stop and its own focus. The button tracks the handle and takes
-// its own Enter and Space; the frame only reports it, so one handle never sits on two painted
-// elements. The explicit key handler is PageClose's reason: a page's own Tab walk moves the
-// keyboard past the button's prepaint, which the kit's key-up activation needs.
+// A page control with its own Tab stop and its own focus: the button reports itself, so the
+// frame only places the key handler. The explicit key handler is PageClose's reason: a page's own
+// Tab walk moves the keyboard past the button's prepaint, which the kit's key-up activation needs.
 pub(super) fn door(
-    id: &'static str,
-    name: &'static str,
-    focus: &gpui_kit::FocusHandle,
-    button: Button,
+    button: crate::design::Button,
     run: impl Fn(&mut Page, &mut Window, &mut Context<Page>) + 'static,
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let run = std::rc::Rc::new(run);
     let keyed = run.clone();
     div()
-        .id(id)
-        .ui_report_as(Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button(name)
-        })
-        .child(
-            button
-                .track_focus(focus)
-                .tab_stop(true)
-                .on_key_down(cx.listener(
-                    move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                        let stroke = &event.keystroke;
-                        if stroke.modifiers.modified()
-                            || (stroke.key != "enter" && stroke.key != "space")
-                        {
-                            return;
-                        }
-                        window.prevent_default();
-                        cx.stop_propagation();
-                        keyed(this, window, cx);
-                    },
-                )),
+        .on_key_down(
+            cx.listener(move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                let stroke = &event.keystroke;
+                if stroke.modifiers.modified() || (stroke.key != "enter" && stroke.key != "space") {
+                    return;
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+                keyed(this, window, cx);
+            }),
         )
+        .child(button)
         .into_any_element()
 }
 
@@ -436,10 +404,8 @@ fn all_runs_toggle(open: &Open, cx: &mut Context<Page>) -> AnyElement {
     let focus = open.edit.runs_focus();
     h_flex()
         .child(door(
-            "automation-all-runs",
-            label,
-            &focus,
-            quiet(label, &open.edit.runs_focus(), cx)
+            crate::design::Button::quiet("automation-all-runs", label)
+                .focus(&focus)
                 .tooltip("Every run, newest first")
                 .on_click(cx.listener(move |this, _, _, cx| this.show_runs(!runs, cx))),
             move |this, _, cx| this.show_runs(!runs, cx),

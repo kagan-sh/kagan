@@ -1,4 +1,4 @@
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use gpui_kit::FocusHandle;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -6,12 +6,11 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, Styled as _, Subscription, Window, div,
+    IntoElement, ParentElement as _, Role, Styled as _, Subscription, Window, div, px,
 };
 use kg_domain::ThreadId;
 
 use super::Kagan;
-use super::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -22,8 +21,6 @@ use gpui_kit::Task;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::h_flex;
 
 use crate::web_page::WebPage;
@@ -339,8 +336,8 @@ impl Kagan {
             .id("browser")
             .ui_container()
             .size_full()
-            .gap_2()
-            .p_2()
+            .gap_sm(cx)
+            .p(px(space(SpaceStep::Sm, cx)))
             .child(self.address_row(cx))
             .children(note)
             .child(match page {
@@ -368,7 +365,7 @@ impl Kagan {
             .id("browser")
             .ui_container()
             .size_full()
-            .p_2()
+            .p(px(space(SpaceStep::Sm, cx)))
             .child(
                 div()
                     .id("browser-held")
@@ -394,16 +391,16 @@ impl Kagan {
         let row = v_flex()
             .id("browser-driven")
             .flex_none()
-            .gap_1()
-            .px_2()
-            .pt_2()
+            .gap(px(space(SpaceStep::Xs, cx)))
+            .px(px(space(SpaceStep::Sm, cx)))
+            .pt(px(space(SpaceStep::Sm, cx)))
             .track_focus(&self.browser.driven_focus)
             .tab_stop(true)
             // The thread takes the width it has, so its name is not cut short.
             .child(
                 h_flex()
                     .items_center()
-                    .gap_1()
+                    .gap(px(space(SpaceStep::Xs, cx)))
                     .child(self.browser_nav(cx))
                     .child(
                         div()
@@ -423,7 +420,7 @@ impl Kagan {
             .child(
                 h_flex()
                     .items_center()
-                    .gap_1()
+                    .gap(px(space(SpaceStep::Xs, cx)))
                     .child(
                         div()
                             .id("browser-driven-url")
@@ -437,18 +434,13 @@ impl Kagan {
                     )
                     .when(secure(&url), |line| line.child(Self::secure_mark(cx)))
                     .child(
-                        div().flex_none().child(control(
-                            "browser-take-back",
-                            Facts::button("Take back page"),
-                            Button::new("browser-take-back-button")
-                                .small()
-                                .outline()
-                                .label("Take back page")
+                        div().flex_none().child(
+                            crate::design::Button::secondary("browser-take-back", "Take back page")
                                 .tooltip("Take the page back from this thread")
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.stop_agent(window, cx)),
                                 ),
-                        )),
+                        ),
                     ),
             );
         let page = self.browser.page.clone();
@@ -462,8 +454,8 @@ impl Kagan {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px_2()
-                    .pb_2()
+                    .px(px(space(SpaceStep::Sm, cx)))
+                    .pb(px(space(SpaceStep::Sm, cx)))
                     .child(
                         div()
                             .id("browser-page")

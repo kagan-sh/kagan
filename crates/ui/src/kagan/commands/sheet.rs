@@ -9,10 +9,11 @@ use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, KeyPlatform, SHORTCUTS, ShortcutGroup};
 
 use super::{CommandList, holds, key_item, strokes};
+use crate::design::geometry::pages;
 use crate::kagan::Kagan;
 use crate::kagan::controls::search_words;
 use crate::kagan::keys::chord_for;
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 
 const GROUPS: [(ShortcutGroup, &str); 5] = [
@@ -59,7 +60,7 @@ pub(super) fn view(
         .iter()
         .map(|(_, items)| 24. + f32::from(u16::try_from(items.len()).unwrap_or(u16::MAX)) * 28.)
         .sum::<f32>()
-        > super::HEIGHT
+        > pages::COMMAND_HEIGHT
     {
         crate::design::overlay::Fade::Cut
     } else {
@@ -76,14 +77,14 @@ pub(super) fn view(
         command
             .searchable(false)
             .bordered(false)
-            .max_h(px(super::HEIGHT))
+            .max_h(px(pages::COMMAND_HEIGHT))
             .header(move |_, window, cx| {
                 v_flex()
                     .id("shortcut-sheet-head")
                     .ui_container()
                     .px(px(space(SpaceStep::Lg, cx)))
                     .pt(px(space(SpaceStep::Lg, cx)))
-                    .gap(px(2.))
+                    .gap(px(fixed::GAP_TIGHT))
                     .child(div().type_title(cx).font_semibold().child("Shortcut sheet"))
                     .child(
                         div()

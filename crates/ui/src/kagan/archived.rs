@@ -1,12 +1,9 @@
 use crate::design::{Empty, PageClose, PageHeader, scroll_port};
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, row_height, space};
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable as _,
@@ -20,7 +17,6 @@ use kg_domain::{
 };
 
 use super::Kagan;
-use super::controls::control;
 use super::sidebar::{parent_suffixes, project_name};
 use super::toast::Toast;
 use crate::ui_observe::UiObserveExt as _;
@@ -398,29 +394,17 @@ fn archived_body(
         .filter(|thread| query.is_empty() || thread.title.to_lowercase().contains(query))
         .collect();
     if threads.is_empty() {
-        return (
-            Empty::new(
-                "archived-empty",
-                "No archived threads.",
-                "Archive a thread from its menu; Restore brings it back.",
-                gpui_kit::assets::IconName::Archive,
-            )
-            .page()
-            .into_any_element(),
-            Vec::new(),
+        return archived_empty(
+            "No archived threads.",
+            "Archive a thread from its menu; Restore brings it back.",
+            gpui_kit::assets::IconName::Archive,
         );
     }
     if matched.is_empty() {
-        return (
-            Empty::new(
-                "archived-empty",
-                "No archived threads match.",
-                "Clear the search to see them all.",
-                gpui_kit::assets::IconName::Search,
-            )
-            .page()
-            .into_any_element(),
-            Vec::new(),
+        return archived_empty(
+            "No archived threads match.",
+            "Clear the search to see them all.",
+            gpui_kit::assets::IconName::Search,
         );
     }
     let shown = kagan.shown_thread(cx);
@@ -489,8 +473,24 @@ fn archived_body(
         })
         .collect();
     (
-        v_flex().gap_0p5().children(rows).into_any_element(),
+        v_flex()
+            .gap(px(fixed::GAP_TIGHT))
+            .children(rows)
+            .into_any_element(),
         focuses,
+    )
+}
+
+fn archived_empty(
+    title: &'static str,
+    body: &'static str,
+    icon: gpui_kit::assets::IconName,
+) -> (AnyElement, Vec<FocusHandle>) {
+    (
+        Empty::new("archived-empty", title, body, icon)
+            .page()
+            .into_any_element(),
+        Vec::new(),
     )
 }
 
@@ -514,22 +514,13 @@ fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
         format!("Delete all {count}…").into()
     };
     let focus = kagan.archive_delete_focus.clone();
-    control(
-        "archived-delete",
-        Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button(label.clone())
-        },
-        Button::new("archived-delete-button")
-            .small()
-            .outline()
-            .label(label)
-            .track_focus(&focus)
-            .tab_stop(!busy)
-            .disabled(busy)
-            .on_click(cx.listener(|this, _, window, cx| this.delete_archived(window, cx))),
-    )
-    .into_any_element()
+    let mut delete = crate::design::Button::secondary("archived-delete", label)
+        .focus(&focus)
+        .on_click(cx.listener(|this, _, window, cx| this.delete_archived(window, cx)));
+    if busy {
+        delete = delete.disabled("Deleting archived threads").skip_tab();
+    }
+    delete.into_any_element()
 }
 
 fn action_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
@@ -558,7 +549,7 @@ fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
         .id(id)
         .ui_container()
         .aria_label(text)
-        .py_2()
+        .py(px(space(SpaceStep::Sm, cx)))
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
@@ -670,18 +661,9 @@ fn retired_row(
                                 .child(project),
                         ),
                 )
-                .child(control(
-                    ElementId::Name(format!("restore-{restore}").into()),
-                    Facts {
-                        focus: Some(restore_focus.clone()),
-                        ..Facts::button("Restore")
-                    },
-                    Button::new(SharedString::from(format!("restore-control-{restore}")))
-                        .small()
-                        .ghost()
-                        .label("Restore")
-                        .track_focus(&restore_focus)
-                        .tab_stop(true)
+                .child(
+                    crate::design::Button::quiet(format!("restore-{restore}"), "Restore")
+                        .focus(&restore_focus)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let said = said.clone();
                             this.run_then(
@@ -697,24 +679,14 @@ fn retired_row(
                                 },
                             );
                         })),
-                ))
-                .child(control(
-                    ElementId::Name(format!("delete-{id}").into()),
-                    Facts {
-                        focus: Some(delete_focus.clone()),
-                        ..Facts::button("Delete")
-                    },
-                    Button::new(SharedString::from(format!("delete-control-{id}")))
-                        .small()
-                        .ghost()
-                        .label("Delete")
-                        .text_color(cx.theme().muted_foreground)
-                        .track_focus(&delete_focus)
-                        .tab_stop(true)
+                )
+                .child(
+                    crate::design::Button::quiet(format!("delete-{id}"), "Delete")
+                        .focus(&delete_focus)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.delete_thread(remove.clone(), cx);
                         })),
-                )),
+                ),
         )
         .when_some(
             removal.zip(retry),
@@ -746,8 +718,8 @@ fn removal_line(
     let details = message;
     v_flex()
         .w_full()
-        .gap_1()
-        .px_2()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
         .items_start()
         .child(
             div()

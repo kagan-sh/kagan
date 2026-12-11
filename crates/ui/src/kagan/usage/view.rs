@@ -1,5 +1,4 @@
-use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window, div, px,
@@ -306,28 +305,20 @@ fn section(
                             .child("Signed out."),
                     )
                     .child(div().flex_1())
-                    .child(control(
-                        ElementId::Name(format!("usage-sign-in-{slug}").into()),
-                        Facts {
-                            focus: door.cloned(),
-                            ..Facts::button(format!("Sign in to {}", provider.label()))
-                        },
-                        {
-                            let mut button = gpui_kit::component::button::Button::new(
-                                ElementId::Name(format!("usage-sign-in-{slug}-button").into()),
-                            )
-                            .small()
-                            .ghost()
-                            .label("Sign in…")
-                            .on_click(move |_, _, cx| {
-                                owner.update(cx, |usage, cx| usage.sign_in(provider, cx));
-                            });
-                            if let Some(door) = door {
-                                button = button.track_focus(door);
-                            }
-                            button
-                        },
-                    )),
+                    .child({
+                        let mut button = crate::design::Button::secondary(
+                            format!("usage-sign-in-{slug}"),
+                            "Sign in…",
+                        )
+                        .accessible_name(format!("Sign in to {}", provider.label()))
+                        .on_click(move |_, _, cx| {
+                            owner.update(cx, |usage, cx| usage.sign_in(provider, cx));
+                        });
+                        if let Some(door) = door {
+                            button = button.focus(door);
+                        }
+                        button
+                    }),
             )
         }
         UsageStatus::NoLimits => body.child(issue_line(

@@ -1,7 +1,6 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
@@ -289,20 +288,16 @@ pub(super) fn all_runs(
         .children(runs.into_iter().enumerate().map(|(index, run)| {
             let word = run_word(run, threads);
             let thread = run.thread_id.clone();
-            let open = run.thread_id.clone();
             let focus = opens.get(index).cloned();
-            let mut button = Button::new(ElementId::Name(
-                format!("button-automation-open-{open}").into(),
-            ))
-            .small()
-            .ghost()
-            .label("Open")
-            .on_click(cx.listener(move |_, _, _, cx| {
-                let thread = thread.clone();
-                cx.defer(move |cx| open_thread(&thread, cx));
-            }));
+            let mut button =
+                crate::design::Button::quiet(format!("automation-open-{}", run.thread_id), "Open")
+                    .accessible_name("Open thread")
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        let thread = thread.clone();
+                        cx.defer(move |cx| open_thread(&thread, cx));
+                    }));
             if let Some(handle) = &focus {
-                button = button.track_focus(handle);
+                button = button.focus(handle);
             }
             h_flex()
                 .w_full()
@@ -319,14 +314,7 @@ pub(super) fn all_runs(
                         .ui_observe_as(Facts::label("Run", word.clone()))
                         .child(word),
                 )
-                .child(super::super::controls::reported(
-                    format!("automation-open-{}", run.thread_id),
-                    Facts {
-                        focus: focus.clone(),
-                        ..Facts::button("Open thread")
-                    },
-                    button,
-                ))
+                .child(button)
                 .into_any_element()
         }))
         .into_any_element()
