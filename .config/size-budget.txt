@@ -116,7 +116,7 @@ crates/ui/src/kagan/shown.rs 864
 crates/ui/src/kagan/commands.rs 1064
 crates/ui/src/kagan/chat/option_menu.rs 827
 crates/ui/src/kagan/commands/saved.rs 966
-crates/ui/src/kagan/design.rs 1687
+crates/ui/src/kagan/design.rs 1679
 crates/ui/src/kagan/settings.rs 624
 crates/ui/src/kagan/tabs.rs 601
 crates/ui/src/terminal.rs 662
