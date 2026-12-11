@@ -135,18 +135,18 @@ impl Kagan {
         );
     }
 
-    // The page's ring in the order the keyboard walks it: Close, the note's Delete, the search, then
-    // the rows. A control the frame does not draw is not a step: while the delete frees space the
-    // search and the note go, and an empty list draws neither.
+    // The page's ring in the order the keyboard walks it: Close, the search, the note's Delete,
+    // then the rows. A control the frame does not draw is not a step: while the delete frees space
+    // the search and the note go, and an empty list draws neither.
     fn ring(&self, cx: &App) -> Vec<FocusHandle> {
         let mut ring = vec![self.archive_close_focus.clone()];
         let listed = self.archived_listed();
         let empty = listed.is_some_and(<[Thread]>::is_empty);
         if !Workspace::global(cx).read(cx).freeing_space() && !empty {
+            ring.push(self.archive_query.focus_handle(cx));
             if listed.is_some_and(|threads| !threads.is_empty()) {
                 ring.push(self.archive_delete_focus.clone());
             }
-            ring.push(self.archive_query.focus_handle(cx));
         }
         ring.extend(self.archive_rows.iter().cloned());
         ring
