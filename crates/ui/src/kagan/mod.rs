@@ -206,7 +206,7 @@ pub(crate) struct Kagan {
     header_group: FocusHandle,
     surface_close_focus: FocusHandle,
     archive_close_focus: FocusHandle,
-    // The note's Delete archived… is the page's one other button, and part of its ring.
+    // The page's Delete all… is its one other button, and part of its ring.
     archive_delete_focus: FocusHandle,
     slots: surface::SlotState,
     typing: bool,

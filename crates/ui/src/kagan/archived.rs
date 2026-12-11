@@ -503,7 +503,7 @@ fn archived_count(count: usize) -> String {
 }
 
 // The page's one delete. It names every archived thread, so the person reads the count before the
-// question asks. It reads Deleting… only once the delete runs, and takes no input while it waits or runs.
+// question asks. It reads Deleting… only once the delete runs, and takes no input while either runs.
 fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
     let freeing = Workspace::global(cx).read(cx).freeing_space();
     let busy = kagan.archive_deleting || freeing;

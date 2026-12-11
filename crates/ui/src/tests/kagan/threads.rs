@@ -1547,12 +1547,13 @@ fn a_restore_toast_keeps_clear_of_the_empty_archived_state(cx: &mut TestAppConte
     click(cx, window, &format!("restore-{}", id.0));
     wait_until(cx, |cx| shows(cx, window, "archived-empty"));
     wait_until(cx, |cx| shows(cx, window, "toast"));
-    // The list loads in a frame nothing else draws; the stack measures the empty band on the
-    // frame after and settles on the one after that. Three frames is that chain, fixed.
-    for _ in 0..3 {
-        cx.executor().advance_clock(Duration::from_millis(16));
-        cx.run_until_parked();
-    }
+    // The stack measures the empty band a frame after the list loads; the toast waits for it, so
+    // the test waits until the toast clears the empty state.
+    wait_until(cx, |cx| {
+        let toast = bounds_of(cx, window, "toast");
+        let empty = bounds_of(cx, window, "archived-empty");
+        !toast.intersects(&empty)
+    });
     let toast = bounds_of(cx, window, "toast");
     let empty = bounds_of(cx, window, "archived-empty");
     assert!(
