@@ -413,7 +413,7 @@ impl Kagan {
 
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "the pick comes from a menu closure that hands it over; no arm keeps a reference"
+        reason = "events.rs (L2's file, outside this lane) passes a clone by value; taking &ThreadPick follows that file"
     )]
     pub(super) fn thread_pick(
         &mut self,

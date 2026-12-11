@@ -475,6 +475,53 @@ fn the_move_card_finds_one_project_among_sixteen(cx: &mut TestAppContext) {
     wait_until(cx, |cx| thread_record(cx, &id).project_id == target);
 }
 
+// Eight rows show at once, so the cursor's row scrolls into view as it moves and Enter takes that row.
+#[gpui_kit::test]
+fn the_move_card_keeps_the_cursor_row_in_view(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    let mut candidates = vec![ProjectId::personal()];
+    for index in 0..12 {
+        let folder = data.path().join(format!("review-{index:02}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        candidates.push(add_project(cx, &folder).id);
+    }
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "down down down down down down down down down");
+    cx.run_until_parked();
+    let cursor = candidates
+        .iter()
+        .find(|project| {
+            selected_of(cx, window, &format!("thread-move-{}", project.0)) == Some(true)
+        })
+        .cloned()
+        .expect("no row reports the cursor");
+    assert!(
+        shows(cx, window, &format!("thread-move-{}", cursor.0)),
+        "the cursor's row is scrolled out of the card"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &id).project_id == cursor);
+}
+
+// A search that finds nothing says why and how to see the projects again.
+#[gpui_kit::test]
+fn the_move_card_says_how_to_clear_a_search_with_no_match(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    cx.simulate_input(window, "zzz");
+    wait_until(cx, |cx| value_of(cx, window, "thread-move-empty").is_some());
+    assert_eq!(
+        value_of(cx, window, "thread-move-empty").as_deref(),
+        Some("No project matches “zzz”. Clear the search to see them all.")
+    );
+}
+
 // Escape closes the card and gives the keyboard back to the control that opened it.
 #[gpui_kit::test]
 fn escape_closes_the_move_card_and_returns_the_keyboard(cx: &mut TestAppContext) {

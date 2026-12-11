@@ -4,13 +4,14 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Edges, ElementId,
     Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    anchored, deferred, div, px,
+    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Window, anchored, deferred, div, px,
 };
 use kg_core::{Color, Workspace};
 use kg_domain::{Op, Project, ProjectId, Thread, ThreadId, ThreadNotify, ThreadOp};
@@ -71,6 +72,7 @@ pub(super) struct MoveCard {
     projects: Vec<Project>,
     suffixes: std::collections::BTreeMap<ProjectId, String>,
     search: crate::kagan::search::Search<Project>,
+    scroll: ScrollHandle,
     input: Entity<InputState>,
     // The control the keyboard goes back to on close; `None` hands it to the terminal.
     back: Option<FocusHandle>,
@@ -341,6 +343,7 @@ impl Kagan {
             projects,
             suffixes,
             search,
+            scroll: ScrollHandle::new(),
             input,
             back,
             _watch: watch,
@@ -372,6 +375,7 @@ impl Kagan {
         };
         let query = card.input.read(cx).value().to_string();
         card.search.search(&query, destination);
+        card.scroll.scroll_to_item(card.search.cursor);
         cx.notify();
     }
 
@@ -380,6 +384,11 @@ impl Kagan {
             return;
         };
         card.search.move_by(step);
+        // The row one step past the cursor is brought into view, so the cursor row is never the one
+        // a fade cuts.
+        let last = card.search.matches.len().saturating_sub(1);
+        let ahead = card.search.cursor.saturating_add_signed(step).min(last);
+        card.scroll.scroll_to_item(ahead);
         cx.notify();
     }
 
@@ -418,15 +427,13 @@ impl Kagan {
 
     // The project rows of the card: the matches the query leaves, the cursor's row marked, and a
     // line when nothing matches.
-    fn move_card_rows(
-        card: &MoveCard,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+    fn move_card_rows(card: &MoveCard, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let mut rows = v_flex()
             .id("thread-move-rows")
             .w_full()
             .max_h(px(crate::design::ROW_ONE_LINE * 8.))
+            .track_scroll(&card.scroll)
             .overflow_y_scroll();
         for (index, project) in card.search.matches.iter().enumerate() {
             let label = project_name(&card.projects, &card.suffixes, &project.id);
@@ -447,11 +454,15 @@ impl Kagan {
                 }));
             rows = rows.child(control(
                 ElementId::Name(format!("thread-move-{}", project.id.0).into()),
-                Facts::button(label),
+                Facts {
+                    selected: Some(index == card.search.cursor),
+                    ..Facts::button(label)
+                },
                 row,
             ));
         }
         if card.search.matches.is_empty() {
+            let text = empty_projects(&card.search.query);
             rows = rows.child(
                 div()
                     .id("thread-move-empty")
@@ -459,11 +470,36 @@ impl Kagan {
                     .py(px(crate::theme::space(crate::theme::SpaceStep::Xs, cx)))
                     .type_caption(cx)
                     .text_color(muted)
-                    .ui_container()
-                    .child("No other project matches."),
+                    .ui_observe_as(Facts::label("Projects", text.clone()))
+                    .child(text),
             );
         }
-        rows
+        // A cut edge fades into the card, so a row that runs past the window reads as more rows.
+        let offset = card.scroll.offset().y;
+        let above = offset < px(0.);
+        let below = offset > -card.scroll.max_offset().y + px(1.);
+        div()
+            .relative()
+            .child(rows.vertical_scrollbar(&card.scroll))
+            .when(above, |list| {
+                list.child(
+                    crate::design::popover::fade(crate::design::popover::Edge::Top, cx)
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0(),
+                )
+            })
+            .when(below, |list| {
+                list.child(
+                    crate::design::popover::fade(crate::design::popover::Edge::Bottom, cx)
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .right_0(),
+                )
+            })
+            .into_any_element()
     }
 
     // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
@@ -554,7 +590,7 @@ impl Kagan {
                                     .build(window, cx)
                             }
                         })
-                        .child(card.title.clone()),
+                        .child(heading_title(&card.title)),
                 )
                 .child(div().flex_shrink_0().child("” to…")),
         ))
@@ -1073,4 +1109,60 @@ fn welcome_keycap(
         .aria_label(SharedString::from(text.clone()))
         .text_color(color)
         .child(text)
+}
+
+// The heading keeps whole words up to its budget and ends in an ellipsis. The full title stays in
+// the tooltip, and in the heading's name for `kg ui`.
+const HEADING_TITLE_CHARS: usize = 28;
+
+fn heading_title(title: &str) -> String {
+    if title.chars().count() <= HEADING_TITLE_CHARS {
+        return title.to_owned();
+    }
+    let mut shown = String::new();
+    for word in title.split_whitespace() {
+        let next = if shown.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{shown} {word}")
+        };
+        if next.chars().count() > HEADING_TITLE_CHARS {
+            break;
+        }
+        shown = next;
+    }
+    if shown.is_empty() {
+        shown = title
+            .trim_start()
+            .chars()
+            .take(HEADING_TITLE_CHARS)
+            .collect();
+    }
+    format!("{shown}…")
+}
+
+fn empty_projects(query: &str) -> String {
+    if query.is_empty() {
+        "No other project matches.".to_owned()
+    } else {
+        format!("No project matches “{query}”. Clear the search to see them all.")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::heading_title;
+
+    #[test]
+    fn a_short_heading_title_is_shown_whole() {
+        assert_eq!(heading_title("Fix login"), "Fix login");
+    }
+
+    #[test]
+    fn a_long_heading_title_is_cut_on_a_word() {
+        assert_eq!(
+            heading_title("Investigate the flaky checkout test"),
+            "Investigate the flaky…"
+        );
+    }
 }

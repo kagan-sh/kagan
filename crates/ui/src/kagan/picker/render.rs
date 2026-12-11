@@ -29,7 +29,7 @@ use crate::ui_registry::Facts;
 
 const RING: f32 = 2.;
 // The rows the card shows before it scrolls.
-const VISIBLE_ROWS: usize = 4;
+const VISIBLE_ROWS: u16 = 4;
 
 // What a program says under its name: an installed agent's version, or the line a shell or saved
 // program runs. It stays off the seal's face, in its tip and its value.
@@ -201,7 +201,13 @@ fn seal_name(key: &str, label: &str, selected: bool, cx: &App) -> AnyElement {
 fn card_rest_height(cx: &App) -> f32 {
     let inset = space(SpaceStep::Sm, cx);
     let row = crate::theme::row_height(cx);
-    2. * inset + crate::theme::fixed::FORM_CONTROL_HEIGHT + 4. * row + 1. + row + 3. * inset + row
+    2. * inset
+        + crate::theme::fixed::FORM_CONTROL_HEIGHT
+        + f32::from(VISIBLE_ROWS) * row
+        + 1.
+        + row
+        + 3. * inset
+        + row
 }
 
 // The card opens under its opener, or over it when the form's foot — Cancel and Start — is
@@ -517,7 +523,7 @@ impl Picker {
     }
 
     fn rows(&self, cx: &mut Context<Self>) -> AnyElement {
-        let rows = f32::from(u16::try_from(VISIBLE_ROWS).unwrap_or(1));
+        let rows = f32::from(VISIBLE_ROWS);
         let height = ROW_ONE_LINE * rows;
         let picker: WeakEntity<Picker> = cx.weak_entity();
         let mut list = v_flex()
