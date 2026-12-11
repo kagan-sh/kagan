@@ -1,16 +1,18 @@
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::{PlanEntry, PlanStatus};
 
-use crate::design::{SpaceStep, space, terminal_ground};
+use crate::design::geometry::chat::BODY_MAX;
+use crate::design::{
+    Button as DesignButton, IconButton, SpaceStep, control_height, fixed, space, terminal_ground,
+};
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::kind;
 use crate::kagan::chat::part::ToolRow;
@@ -24,9 +26,7 @@ use kg_domain::WorkKind;
 
 const OUTPUT_LINES: usize = 40;
 const ARG_LINES: usize = 3;
-const BODY_MAX: f32 = 240.;
 
-// Where a block keeps its Copy: on a chip over its top right, or on the header a diff draws.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CopyChip {
     Overlay,
@@ -80,8 +80,8 @@ pub(super) fn work_body(
         .id(gpui_kit::ElementId::Name(
             format!("chat-work-body-{row}").into(),
         ))
-        .py(px(2.))
-        .gap(px(4.))
+        .py(px(space(SpaceStep::Xs, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
         .flex()
         .flex_col()
         .min_w_0()
@@ -203,7 +203,7 @@ fn mcp_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .children(count)
                 .children(text)
                 .into_any_element(),
@@ -271,10 +271,10 @@ pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl I
                 .id(gpui_kit::ElementId::Name(
                     format!("chat-plan-{row}-{index}").into(),
                 ))
-                .h(px(24.))
+                .h(px(control_height(cx)))
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(space(SpaceStep::Sm, cx)))
                 .child(Icon::new(icon).xsmall().text_color(color))
                 .child(text)
                 .child(
@@ -291,7 +291,7 @@ pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl I
         .id(gpui_kit::ElementId::Name(
             format!("chat-plan-body-{row}").into(),
         ))
-        .py(px(2.))
+        .py(px(space(SpaceStep::Xs, cx)))
         .children(steps)
         .ui_container()
 }
@@ -325,7 +325,7 @@ fn args(
         .take(shown)
         .map(|(key, value)| {
             h_flex()
-                .gap(px(6.))
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .type_caption(cx)
                 .font_family(mono.clone())
                 .child(
@@ -357,22 +357,14 @@ fn args(
         let click = move |cx: &mut App| {
             _ = weak.update(cx, |this, cx| this.toggle_more(row, cx));
         };
-        div()
-            .id(gpui_kit::ElementId::Name(id.clone().into()))
-            .ui_observe_as(Facts::button(label.clone()))
-            .child(
-                Button::new(SharedString::from(format!("{id}-button")))
-                    .small()
-                    .ghost()
-                    .label(label)
-                    .on_click(move |_, _, cx| click(cx)),
-            )
+        DesignButton::quiet(id, label)
+            .on_click(move |_, _, cx| click(cx))
             .into_any_element()
     });
     Some(
         div()
             .id(gpui_kit::ElementId::Name(format!("chat-args-{row}").into()))
-            .py(px(2.))
+            .py(px(space(SpaceStep::Xs, cx)))
             .flex()
             .flex_col()
             .children(lines)
@@ -396,10 +388,8 @@ fn output_fact(text: &str, word: &'static str) -> Facts {
     }
 }
 
-// One line of a block: what it says, and the colour a diff gives it.
 type Line = (String, Option<Hsla>);
 
-// What a block is, apart from the lines it holds.
 #[derive(Clone, Copy)]
 struct Block<'a> {
     name: &'a str,
@@ -407,11 +397,8 @@ struct Block<'a> {
     row: u64,
     // The block's own slot in the row, so a command's lines all come before its output's.
     place: u32,
-    // A body the row kept short, so its end says there was more.
     more: bool,
-    // A command's output fills with the terminal's colours rather than the window's.
     terminal: bool,
-    // Where the block's Copy sits, when it has one.
     copy: CopyChip,
 }
 
@@ -435,8 +422,8 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         .max_h(px(BODY_MAX))
         .overflow_y_scrollbar()
         .id(gpui_kit::ElementId::Name(format!("{name}-scroll").into()))
-        .px_2()
-        .py_1()
+        .px(px(space(SpaceStep::Sm, cx)))
+        .py(px(space(SpaceStep::Xs, cx)))
         .whitespace_nowrap()
         .rounded(cx.theme().radius)
         .font_family(cx.theme().mono_font_family.clone())
@@ -508,21 +495,21 @@ fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> Any
         .id(gpui_kit::ElementId::Name(id.clone().into()))
         .ui_observe_as(Facts::button(label.clone()))
         .absolute()
-        .top(px(2.))
-        .right(px(2.))
+        .top(px(fixed::GAP_TIGHT))
+        .right(px(fixed::GAP_TIGHT))
         .invisible()
         .group_hover("chat-block", gpui_kit::Styled::visible)
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
         .child(
-            Button::new(SharedString::from(format!("{id}-button")))
-                .small()
-                .ghost()
-                .icon(gpui_kit::assets::IconName::Copy)
-                .tooltip(label)
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
-                }),
+            IconButton::new(
+                format!("{id}-button"),
+                gpui_kit::assets::IconName::Copy,
+                label,
+            )
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
+            }),
         )
         .into_any_element()
 }
@@ -654,7 +641,7 @@ fn diff_out(
                 ))
                 .flex()
                 .flex_col()
-                .gap(px(crate::design::fixed::GAP_TIGHT))
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .child(diff_header(row, index, &file.path, folder, cx))
                 .child(output_block(
                     Block {
@@ -677,14 +664,12 @@ fn diff_out(
         div()
             .flex()
             .flex_col()
-            .gap(px(crate::design::fixed::GAP_ICON))
+            .gap(px(space(SpaceStep::Xs, cx)))
             .children(blocks)
             .into_any_element(),
     )
 }
 
-// The file above its patch: its folder in muted type, its name in semibold, and the path's own
-// Copy, which stays on the line instead of over the first hunk.
 fn diff_header(
     row: u64,
     index: usize,
@@ -739,14 +724,11 @@ fn diff_header(
             div().ml_auto().flex_none().child(control(
                 format!("chat-diff-copy-{row}-{index}"),
                 Facts::button("Copy path"),
-                Button::new(SharedString::from(format!(
-                    "chat-diff-copy-{row}-{index}-button"
-                )))
-                .xsmall()
-                .ghost()
-                .icon(gpui_kit::assets::IconName::Copy)
-                .accessibility_label("Copy path")
-                .tooltip("Copy path")
+                IconButton::new(
+                    format!("chat-diff-copy-{row}-{index}-button"),
+                    gpui_kit::assets::IconName::Copy,
+                    "Copy path",
+                )
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(full.clone()));
                 }),

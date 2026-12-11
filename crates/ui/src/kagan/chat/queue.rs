@@ -1,9 +1,8 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Placement, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -14,6 +13,7 @@ use kg_domain::{Op, QueuedMessage, ThreadOp};
 
 use super::{ChatView, Editing};
 use crate::design::note::ComposerNote;
+use crate::design::{Button, IconButton, SpaceStep, space};
 use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
@@ -37,16 +37,18 @@ pub(super) fn rows(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<An
         view.editing = None;
     }
     let editing = view.editing.as_ref().map(|editing| editing.message);
-    // The word over the block: a row above the box is a message that waits, and nothing else on
-    // screen would say so.
-    let mut list = v_flex().id("chat-queue").w_full().gap_1().child(
-        div()
-            .id("chat-queue-label")
-            .ui_observe_as(Facts::label("Queued", "Queued"))
-            .type_caption(cx)
-            .text_color(cx.theme().muted_foreground)
-            .child("Queued"),
-    );
+    let mut list = v_flex()
+        .id("chat-queue")
+        .w_full()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .child(
+            div()
+                .id("chat-queue-label")
+                .ui_observe_as(Facts::label("Queued", "Queued"))
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child("Queued"),
+        );
     for row in &held {
         list = list.child(if editing == Some(row.id) {
             editor(view, cx)
@@ -87,8 +89,8 @@ fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
         .id(named(&format!("chat-queue-{message}")))
         .ui_observe_as(Facts::label("Queued message", text.clone()))
         .h(px(row_height(cx)))
-        .px_2()
-        .gap_2()
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Sm, cx)))
         .items_center()
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
@@ -140,13 +142,8 @@ fn action(
     control(
         named(id),
         Facts::button(label),
-        Button::new(named(&format!("{id}-button")))
-            .small()
-            .ghost()
-            .icon(icon)
-            .accessibility_label(label)
+        IconButton::new(format!("{id}-button"), icon, label)
             .tooltip(tip)
-            .tooltip_placement(Placement::Top)
             .on_click(click),
     )
     .into_any_element()
@@ -160,8 +157,8 @@ fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
         .id("chat-queue-edit")
         .ui_container()
         .w_full()
-        .gap_1()
-        .p_2()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .p(px(space(SpaceStep::Sm, cx)))
         .border_1()
         .border_color(cx.theme().border)
         .rounded(cx.theme().radius)
@@ -176,27 +173,17 @@ fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
         .child(
             h_flex()
                 .justify_end()
-                .gap_2()
-                .child(control(
-                    "chat-queue-cancel",
-                    Facts::button("Cancel"),
-                    Button::new("chat-queue-cancel-button")
-                        .small()
-                        .ghost()
-                        .label("Cancel")
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .child(
+                    Button::quiet("chat-queue-cancel", "Cancel")
                         .tooltip("Keep this message as it was")
                         .on_click(cx.listener(|this, _, _, cx| this.stop_editing(cx))),
-                ))
-                .child(control(
-                    "chat-queue-save",
-                    Facts::button("Save"),
-                    Button::new("chat-queue-save-button")
-                        .small()
-                        .outline()
-                        .label("Save")
+                )
+                .child(
+                    Button::secondary("chat-queue-save", "Save")
                         .tooltip("Send this text when the reply ends")
                         .on_click(cx.listener(|this, _, window, cx| this.save_edit(window, cx))),
-                )),
+                ),
         )
         .into_any_element()
 }

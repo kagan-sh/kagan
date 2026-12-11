@@ -10,6 +10,7 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::PendingInteraction;
 
+use crate::design::{SpaceStep, space};
 use crate::kagan::ask_form;
 use crate::kagan::attention;
 use crate::kagan::chat::ChatView;
@@ -20,7 +21,6 @@ use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// One sentence for the grant the agent's own "Always allow" makes.
 const SCOPE: &str = "Always allow stops this agent asking before this kind of call.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,7 +160,7 @@ fn detail(
     div()
         .flex()
         .flex_col()
-        .gap(px(6.))
+        .gap(px(space(SpaceStep::Xs, cx)))
         .when_some(tool_title.map(str::to_owned), |detail, title| {
             let tip = title.clone();
             let fact = Facts {
@@ -173,8 +173,8 @@ fn detail(
                         format!("chat-approval-value-{}", id.0).into(),
                     ))
                     .ui_observe_as(fact)
-                    .px(px(8.))
-                    .py(px(4.))
+                    .px(px(space(SpaceStep::Sm, cx)))
+                    .py(px(space(SpaceStep::Xs, cx)))
                     .rounded(cx.theme().radius)
                     .bg(cx.theme().input)
                     .font_family(mono)
