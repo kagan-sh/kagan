@@ -4,9 +4,9 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, point, px, rems,
+    AnyElement, App, Bounds, Context, ElementId, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, point, px, rems,
 };
 use kg_core::Workspace;
 use kg_domain::PluginId;
@@ -330,8 +330,15 @@ impl Kagan {
 
     // Tab can land on a control below the fold, where the person sees no ring and no caret. The
     // control the keyboard reached is brought in with the same 8-point room a search result gets.
+    // A row's control can be shorter than the row and its note can hang below the line the id
+    // names, so the whole row is what comes into view, never the control alone.
     pub(super) fn reveal_focus(&self, window: &Window, cx: &mut Context<Self>) {
-        let Some(control) = crate::ui_registry::focused_bounds(window, cx) else {
+        let Some(focus) = window.focused(cx) else {
+            return;
+        };
+        let Some(control) =
+            row_bounds(window, &focus).or_else(|| crate::ui_registry::focused_bounds(window, cx))
+        else {
             return;
         };
         let scroll = &self.settings.scroll;
@@ -354,6 +361,23 @@ impl Kagan {
         };
         self.scroll_to(y, cx);
     }
+}
+
+// The settings row a control sits in, its note included. A key row's note is drawn under the
+// line the row's id names, so the note is measured beside the line rather than inside it.
+fn row_bounds(window: &Window, focus: &gpui_kit::FocusHandle) -> Option<Bounds<Pixels>> {
+    let element = crate::ui_registry::snapshots(window)
+        .into_iter()
+        .find(|element| element.focus.as_ref() == Some(focus))?;
+    let row = element.path.iter().rev().find_map(|id| match id {
+        ElementId::Name(name) if name.starts_with("setting-row-") => Some(name.clone()),
+        _ => None,
+    })?;
+    let mut bounds = crate::ui_registry::bounds(window, &row)?;
+    if let Some(note) = crate::ui_registry::bounds(window, &format!("{row}-note")) {
+        bounds = bounds.union(&note);
+    }
+    Some(bounds)
 }
 
 // How long a search result's row keeps its mark after the page jumps to it.

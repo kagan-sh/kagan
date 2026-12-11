@@ -33,6 +33,9 @@ pub(crate) mod fixed {
     /// The most a project's name takes in a move row: under the thread menu's widest row, so a
     /// long name is cut at its own ellipsis rather than at the menu's edge.
     pub(crate) const MOVE_NAME: f32 = 400.;
+    /// The most characters a move card's heading keeps of a thread title before its ellipsis, so
+    /// the words it keeps fit the card; the full title stays in the tooltip.
+    pub(crate) const MOVE_HEADING_CHARS: usize = 28;
     /// One slice of a page corner's mask.
     pub(crate) const CORNER_STEP: f32 = 0.5;
     /// The thread list's right gutter, so its rows end clear of the scroll thumb.

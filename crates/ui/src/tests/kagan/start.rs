@@ -538,10 +538,14 @@ fn a_narrow_window_keeps_the_form_left_of_the_questions_drawer(cx: &mut TestAppC
         cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     let (fields_x, _, fields_width, _) = bounds(cx, window, "start-fields").expect("the fields");
+    let (_, _, drawer_width, _) =
+        bounds(cx, window, "right-overlay-panel").expect("the drawer holds its own column");
     let viewport = cx
         .update_window(window, |_, window, _| window.viewport_size())
         .unwrap();
-    let room = f32::from(viewport.width) - 280.;
+    // The page keeps clear of the drawer and the inset on each of its sides, not of its width
+    // alone.
+    let room = f32::from(viewport.width) - drawer_width - 2. * crate::design::fixed::PAGE_INSET;
     assert!(
         fields_x + fields_width <= room + 0.5,
         "the form ends at {} under the drawer's {room}",

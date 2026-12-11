@@ -981,3 +981,44 @@ fn a_shared_key_says_the_screen_in_front_gets_it(cx: &mut TestAppContext) {
     );
     assert!(!note.contains("deeper surface"), "{note}");
 }
+
+// A Tab stop brings its whole row into the page, the note under it included: the page moves by
+// the row, not by the control alone.
+#[gpui_kit::test]
+fn tabbing_to_reset_all_brings_its_note_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-keyboard");
+    cx.simulate_window_resize(window, size(px(696.), px(260.)));
+    cx.run_until_parked();
+    click(cx, window, "shortcuts-search");
+    cx.simulate_input(window, "zzz");
+    cx.run_until_parked();
+    tab_to(cx, window, "shortcut-keymap-reset-reset");
+    assert_row_in_view(cx, window, "setting-row-keymap-reset");
+}
+
+// The same for a General row whose switch is shorter than the sentence under it.
+#[gpui_kit::test]
+fn tabbing_to_a_general_row_brings_its_note_into_view(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    cx.simulate_window_resize(window, size(px(696.), px(260.)));
+    cx.run_until_parked();
+    tab_to(cx, window, "confirm-archive");
+    assert_row_in_view(cx, window, "setting-row-confirm-archive");
+}
+
+fn assert_row_in_view(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str) {
+    let page = bounds_of(cx, window, "settings-page");
+    let row_bounds = bounds_of(cx, window, row);
+    let page_top = page.origin.y.as_f32();
+    let page_bottom = page_top + page.size.height.as_f32();
+    let top = row_bounds.origin.y.as_f32();
+    let bottom = top + row_bounds.size.height.as_f32();
+    assert!(
+        top >= page_top - 0.5 && bottom <= page_bottom + 0.5,
+        "{row} is cut by the page: {top}..{bottom} against {page_top}..{page_bottom}"
+    );
+}

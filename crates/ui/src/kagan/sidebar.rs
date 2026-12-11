@@ -473,12 +473,10 @@ impl Sidebar {
         }
         let sidebar = cx.entity().downgrade();
         let id = thread.id.clone();
-        let projects = self.listing.projects.clone();
         let row = thread_row(&thread.id);
         let focus = self.row_focus.get(&row).cloned();
         let menu = thread_menu(
             thread,
-            &projects,
             move |pick, _, cx| {
                 _ = sidebar.update(cx, |_, cx| cx.emit(Event::RowPick(id.clone(), pick)));
             },

@@ -60,11 +60,18 @@ enum Mode {
     Custom,
 }
 
+// The program a card remembers: its command and the folder that tells two alike commands apart.
+#[derive(Clone)]
+struct Choice {
+    command: String,
+    path: Option<std::path::PathBuf>,
+}
+
 pub(super) struct Cards {
     // The one search model every searchable list reads.
     pub(super) search: crate::kagan::search::Search<Program>,
     // The program the card opened on, so a query that matches nothing never moves the choice.
-    chosen: Option<(String, Option<std::path::PathBuf>)>,
+    chosen: Option<Choice>,
     loading: bool,
     // The seals in a row, as the form's width allows. Up and Down move by this many.
     per_row: usize,
@@ -128,9 +135,10 @@ impl Cards {
 
     // The program the row wears now, remembered as the choice a query never changes.
     fn remember(&mut self) {
-        self.chosen = self
-            .selected()
-            .map(|program| (program.command.clone(), program.path.clone()));
+        self.chosen = self.selected().map(|program| Choice {
+            command: program.command.clone(),
+            path: program.path.clone(),
+        });
     }
 
     // Every program is shown again, and the program in force stays the chosen one: a query is the
@@ -139,14 +147,13 @@ impl Cards {
     fn clear_query(&mut self) {
         // The empty query must not re-remember the first row: the choice is the one from before.
         self.search.search("", keeps);
-        let Some((command, path)) = self.chosen.clone() else {
+        let Some(choice) = self.chosen.clone() else {
             return;
         };
-        if let Some(index) = self
-            .search
-            .matches
-            .iter()
-            .position(|program| program.command == command && program.path == path)
+        if let Some(index) =
+            self.search.matches.iter().position(|program| {
+                program.command == choice.command && program.path == choice.path
+            })
         {
             self.search.cursor = index;
         }

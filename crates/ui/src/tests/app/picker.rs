@@ -13,9 +13,13 @@ use crate::tests::kagan::{
     shown, thread_record, threads_in, value_of,
 };
 #[cfg(unix)]
+use crate::tests::kagan::{press, release};
+#[cfg(unix)]
 use gpui_kit::Entity;
 #[cfg(unix)]
 use gpui_kit::Role;
+#[cfg(unix)]
+use gpui_kit::{Modifiers, point};
 #[cfg(unix)]
 use kg_core::Workspace;
 #[cfg(unix)]
@@ -694,8 +698,12 @@ fn escape_from_the_title_closes_the_card_and_keeps_the_name(cx: &mut TestAppCont
     start_in_plain_folder(cx, window, data.path());
     open_programs(cx, window);
     // The reported path: the card is open and the keyboard is back in the title, so Escape is the
-    // form's, not the card's.
-    click(cx, window, "start-title");
+    // form's, not the card's. The card hangs off the program row's right end, so the title's left
+    // edge is the part the person can still click.
+    let (title_x, title_y, _, title_height) = bounds(cx, window, "start-title").expect("the title");
+    let at = point(px(title_x + 8.), px(title_y + title_height / 2.));
+    press(cx, window, at, 1, Modifiers::default());
+    release(cx, window, at, 1, Modifiers::default());
     cx.simulate_input(window, "A kept name");
     assert_eq!(command(cx, &kagan), Ok("codex".to_owned()));
     cx.simulate_keystrokes(window, "escape");
@@ -1581,7 +1589,7 @@ fn a_narrow_form_holds_fewer_seals_in_its_row(cx: &mut TestAppContext) {
     wait_until(cx, |cx| count(cx) > wide);
 }
 
-// The card opens under its opener, inside the column, and inside the window when the window is
+// The card opens beside its opener, inside the column, and inside the window when the window is
 // narrower than the column. It draws four whole rows of `ROW_ONE_LINE`, never shrunk to fit.
 #[cfg(unix)]
 #[gpui_kit::test]
@@ -1616,9 +1624,24 @@ fn assert_card_in_its_column(cx: &mut TestAppContext, window: AnyWindowHandle) {
         "the card is not under its opener"
     );
     assert!(
-        card_y >= name_y + name_height - 0.5,
+        card_y + card_height <= name_y + 0.5 || card_y >= name_y + name_height - 0.5,
         "the card covers its opener"
     );
+    for control in ["start-cancel", "start"] {
+        let (x, y, width, height) =
+            bounds(cx, window, control).unwrap_or_else(|| panic!("{control}"));
+        assert!(
+            card_x + card_width <= x
+                || card_x >= x + width
+                || card_y + card_height <= y
+                || card_y >= y + height,
+            "the card covers {control}: {card_x}..{} by {card_y}..{} against {x}..{} by {y}..{}",
+            card_x + card_width,
+            card_y + card_height,
+            x + width,
+            y + height
+        );
+    }
     let (viewport_width, viewport_height) = cx
         .update_window(window, |_, window, _| window.viewport_size())
         .map(|size| (f32::from(size.width), f32::from(size.height)))
