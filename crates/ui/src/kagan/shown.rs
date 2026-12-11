@@ -437,8 +437,8 @@ impl Kagan {
             rows = rows.child(
                 div()
                     .id("thread-move-empty")
-                    .px_2()
-                    .py_1()
+                    .px(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+                    .py(px(crate::theme::space(crate::theme::SpaceStep::Xs, cx)))
                     .type_caption(cx)
                     .text_color(muted)
                     .ui_container()
@@ -486,7 +486,7 @@ impl Kagan {
                 )
                 .child(
                     Icon::new(IconName::Check)
-                        .with_size(px(14.))
+                        .with_size(px(crate::theme::type_body(cx)))
                         .text_color(muted),
                 ),
         );
@@ -496,7 +496,7 @@ impl Kagan {
             cx,
         )
         .ui_container()
-        .gap_2()
+        .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
         .capture_key_down(
             cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
@@ -531,7 +531,7 @@ impl Kagan {
             h_flex()
                 .w_full()
                 .items_center()
-                .gap_2()
+                .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
                 .child(
                     div()
                         .flex_1()
@@ -551,7 +551,10 @@ impl Kagan {
             .child(deferred(
                 anchored()
                     .anchor(Anchor::TopRight)
-                    .snap_to_window_with_margin(Edges::all(px(8.)))
+                    .snap_to_window_with_margin(Edges::all(px(crate::theme::space(
+                        crate::theme::SpaceStep::Sm,
+                        cx,
+                    ))))
                     .child(card),
             ))
             .into_any_element()
