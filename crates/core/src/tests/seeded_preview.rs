@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use gpui_kit::TestAppContext;
-use kg_domain::{InteractionOption, Op, OpError, Plugin, PluginId, ThreadId, ThreadOp, prefs};
+use kg_domain::{
+    InteractionOption, Op, OpError, Plugin, PluginId, ThreadId, ThreadOp, Timestamp, prefs,
+};
 use serde_json::json;
 
 use super::{Fixture, idle_thread, open_at};
@@ -107,6 +109,26 @@ async fn a_thread_delete_in_a_preview_is_refused_at_once(cx: &mut TestAppContext
     let outcome = at_once(cx, deleted).await;
     let Some(Err(OpError::Invalid(message))) = outcome else {
         panic!("a delete in a preview did not refuse at once: {outcome:?}");
+    };
+    assert_eq!(message, NO_ONE_HERE);
+}
+
+#[gpui_kit::test]
+async fn a_delete_archived_in_a_preview_is_refused_at_once(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let project = fixture.project.clone();
+    let _fixture = fixture
+        .restart(cx, move |store| {
+            store.set_setting(prefs::PREVIEW, &json!(true)).unwrap();
+            let mut archived = idle_thread("thr_archived", project);
+            archived.archived_at = Some(Timestamp(1));
+            store.put_thread(&archived).unwrap();
+        })
+        .await;
+    let deleted = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::DeleteArchived), cx));
+    let outcome = at_once(cx, deleted).await;
+    let Some(Err(OpError::Invalid(message))) = outcome else {
+        panic!("delete-archived in a preview did not refuse at once: {outcome:?}");
     };
     assert_eq!(message, NO_ONE_HERE);
 }

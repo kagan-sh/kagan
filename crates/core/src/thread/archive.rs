@@ -8,7 +8,7 @@ use kg_domain::{
 
 use crate::environment;
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, time};
+use crate::workspace::{DeleteAnswer, closed, time};
 use crate::{Requester, Workspace, WorkspaceEvent};
 
 use super::interaction::{remove_interactions, take_thread_replies};
@@ -168,14 +168,17 @@ pub(super) async fn delete_archived(
         let question = question(&set, cx).await;
         let answer =
             crate::workspace::ask_archived_delete(question.clone(), requester.clone(), cx).await;
-        // A restore, or an archive, withdrew the question because it changed the set: ask again
-        // with the words the set now has, so the person deletes what the question names.
+        // A restore, or an archive, changed the set: ask again with the words the set now has, so
+        // the person deletes what the question names.
         if archived(&database).await?.ids != set.ids {
             continue;
         }
         match answer? {
-            option if option == InteractionOption::APPROVE => break,
-            _ => return Err(OpError::Invalid(format!("declined: {question}"))),
+            DeleteAnswer::Chosen(option) if option == InteractionOption::APPROVE => break,
+            DeleteAnswer::Chosen(_) => {
+                return Err(OpError::Invalid(format!("declined: {question}")));
+            }
+            DeleteAnswer::Withdrawn => {}
         }
     }
     crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;

@@ -35,7 +35,7 @@ mod state;
 pub(crate) use clock::{changed, closed, database, id, missing, now, time};
 pub(crate) use data::open_data;
 pub use plugins::Permit;
-pub(crate) use questions::{Reply, Waiting, approve, ask_archived_delete};
+pub(crate) use questions::{DeleteAnswer, Reply, Waiting, approve, ask_archived_delete};
 
 use recovery::interrupted;
 

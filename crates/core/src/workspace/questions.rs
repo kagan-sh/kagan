@@ -206,13 +206,23 @@ impl Workspace {
     }
 }
 
+// How the archived delete's question ended: a person's choice, or a restore or an archive that
+// withdrew it because it changed the set the question named.
+pub(crate) enum DeleteAnswer {
+    Chosen(String),
+    Withdrawn,
+}
+
 // The archived delete's own question: it keeps its id while it waits, so a restore can withdraw it
 // and the delete can ask again with the set it now names.
 pub(crate) async fn ask_archived_delete(
     question: String,
     requester: Option<Requester>,
     cx: &mut AsyncApp,
-) -> Result<String> {
+) -> Result<DeleteAnswer> {
+    if cx.update(|cx| Workspace::global(cx).read(cx).is_preview()) {
+        return Err(OpError::Invalid(NO_ONE_HERE.into()));
+    }
     let (id, asked) = cx.update(|cx| {
         Workspace::standalone(question, None, confirm_options("Delete"), requester, cx)
     });
@@ -222,12 +232,18 @@ pub(crate) async fn ask_archived_delete(
         });
     });
     let answer = asked.await;
-    cx.update(|cx| {
+    // A withdrawal empties the set before it answers, so the id is gone when the answer lands.
+    let still_waiting = cx.update(|cx| {
         Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.archived_delete_questions.remove(&id);
-        });
+            workspace.archived_delete_questions.remove(&id)
+        })
     });
-    answer
+    let answer = answer?;
+    Ok(if still_waiting {
+        DeleteAnswer::Chosen(answer)
+    } else {
+        DeleteAnswer::Withdrawn
+    })
 }
 
 fn confirm_options(verb: &str) -> Vec<InteractionOption> {

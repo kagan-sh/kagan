@@ -195,6 +195,49 @@ async fn an_archive_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut 
     }
 }
 
+// A restore and an archive of the same thread, made while the delete question waits, leave the set
+// as it was. The question was withdrawn, not declined: the delete asks again and deletes on approval.
+#[gpui_kit::test]
+async fn a_restore_and_an_archive_back_to_the_same_set_asks_again_instead_of_declining(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(kept) = op(titled(&fixture, "Kept"), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    let OpResult::Thread(gone) = op(titled(&fixture, "Gone"), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    archive(&kept.id, cx).await;
+    archive(&gone.id, cx).await;
+
+    let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
+    cx.run_until_parked();
+    let (asked, _) = pending_delete(cx);
+
+    op(
+        Op::Thread(ThreadOp::Unarchive {
+            id: kept.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    archive(&kept.id, cx).await;
+    cx.run_until_parked();
+
+    let (again, question) = pending_delete(cx);
+    assert_ne!(again, asked, "the withdrawn question is still open");
+    assert!(question.contains("2 archived threads"), "{question}");
+    cx.update(|cx| Workspace::answer_standalone(again, "approve".into(), cx))
+        .await
+        .unwrap();
+    let OpResult::Text(result) = deleting.await.unwrap() else {
+        panic!("the delete ends with a text result")
+    };
+    assert!(result.contains("Deleted 2 archived threads"), "{result}");
+}
+
 // A restore that leaves nothing archived ends the delete: no question waits, and the op says so.
 #[gpui_kit::test]
 async fn a_restore_that_leaves_nothing_archived_ends_the_delete(cx: &mut TestAppContext) {
