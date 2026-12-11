@@ -383,7 +383,7 @@ crates/ui/src/terminal.rs 12
 crates/ui/src/terminal/keys.rs 6
 crates/ui/src/terminal/mouse.rs 7
 crates/ui/src/terminal/pointer.rs 12
-crates/ui/src/theme/catalog.rs 20
+crates/ui/src/theme/catalog.rs 21
 crates/ui/src/theme/colors.rs 15
 crates/ui/src/theme/mod.rs 12
 crates/ui/src/theme/tokens.rs 67

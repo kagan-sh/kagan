@@ -43,6 +43,7 @@ pub(crate) struct ThemeState {
     /// The text families whose letters all share one width.
     pub(crate) monospace_fonts: Vec<String>,
     all_fonts: Vec<String>,
+    // Built when the fonts or the preferences load, not per frame.
     icon_fonts: Option<FontFallbacks>,
     font_prefs: FontPrefs,
     // The card's id and theme while a card previews; the saved theme is `applied`.
