@@ -2180,7 +2180,7 @@ fn the_row_menu_draws_its_keys_in_one_column(cx: &mut TestAppContext) {
     );
 }
 
-fn named_thread(cx: &mut TestAppContext, title: &str) -> kg_domain::ThreadId {
+pub(crate) fn named_thread(cx: &mut TestAppContext, title: &str) -> kg_domain::ThreadId {
     let id = run_shell(cx);
     let renamed = cx.update(|cx| {
         Workspace::dispatch(

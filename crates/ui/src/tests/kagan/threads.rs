@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use crate::kagan::{ArchiveThread, FocusLatestToast, FocusSidebar, TogglePinned};
 use crate::tests::settings::page::saved;
+use crate::tests::sidebar::layout::{hover_row, named_thread};
 
 use super::{
     add_project, bounds_of, click, contrast, disabled, filled_with, focused_name, focused_of,
@@ -442,7 +443,11 @@ fn the_move_card_opens_with_its_heading_and_current_project(cx: &mut TestAppCont
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
-    assert_eq!(label(cx, window, "thread-move-heading"), "Move to project");
+    let title = thread_record(cx, &id).title;
+    assert_eq!(
+        label(cx, window, "thread-move-heading"),
+        format!("Move “{title}” to…")
+    );
     assert!(shows(cx, window, "thread-move-current"));
 }
 
@@ -484,6 +489,61 @@ fn escape_closes_the_move_card_and_returns_the_keyboard(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert!(!shows(cx, window, "thread-move-search"));
     assert_eq!(focused_name(cx, window), opener);
+}
+
+// The card opened from a row's menu takes the keyboard back to that row when Escape closes it.
+#[gpui_kit::test]
+fn escape_from_a_row_menus_move_card_returns_focus_to_the_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    hover_row(cx, window, &format!("thread-{row}"));
+    click(cx, window, &format!("thread-actions-{row}"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "down down down down down enter");
+    wait_until(cx, |cx| shows(cx, window, "thread-move-search"));
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
+    assert_eq!(focused_of(cx, window, &format!("thread-{row}")), Some(true));
+}
+
+// The title bar's menu opens the card too; Escape gives the keyboard back to the terminal.
+#[gpui_kit::test]
+fn escape_from_the_title_menus_move_card_returns_focus_to_the_terminal(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, "thread-actions-trigger");
+    cx.run_until_parked();
+    click(cx, window, "thread-menu-move");
+    wait_until(cx, |cx| shows(cx, window, "thread-move-search"));
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
+    let focused = cx
+        .update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap();
+    assert!(focused, "focus did not return to the terminal");
+}
+
+// A row's card names the row's thread, even while another thread's header is the one it draws over.
+#[gpui_kit::test]
+fn the_move_card_from_a_row_names_the_row_thread(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    hover_row(cx, window, &format!("thread-{row}"));
+    click(cx, window, &format!("thread-actions-{row}"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "down down down down down enter");
+    wait_until(cx, |cx| shows(cx, window, "thread-move-heading"));
+    assert_eq!(
+        label(cx, window, "thread-move-heading"),
+        "Move “Focused row” to…"
+    );
 }
 
 // Move and Notifications are rows of the one menu, so a reader hears every entry.

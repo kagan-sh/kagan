@@ -20,7 +20,7 @@ use super::controls::{
     MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item, menu_item_with_keys,
     menu_popup, reported, state_mark, tip,
 };
-use super::sidebar::{parent_suffixes, project_name};
+use super::sidebar::{THREAD_ROW, parent_suffixes, project_name};
 use super::{
     AddProject, ArchiveThread, CopyThreadId, Kagan, MoveThread, NewThread, RenameThread,
     SaveDiagnostics, StartAgain, StopThread, ThreadActions, TogglePinned,
@@ -66,12 +66,13 @@ fn destination(project: &Project, needle: &str) -> bool {
 // from the thread menu, a sidebar row's menu and the MoveThread shortcut alike.
 pub(super) struct MoveCard {
     thread: ThreadId,
+    title: String,
     current: ProjectId,
     projects: Vec<Project>,
     suffixes: std::collections::BTreeMap<ProjectId, String>,
     search: crate::kagan::search::Search<Project>,
     input: Entity<InputState>,
-    // The control the card took the keyboard from, so Escape hands it back.
+    // The control the keyboard goes back to on close; `None` hands it to the terminal.
     back: Option<FocusHandle>,
     _watch: Subscription,
 }
@@ -312,6 +313,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let back = self.move_card_return(thread, window, cx);
         self.dismiss_thread_menus(cx);
         let projects = self.sidebar.read(cx).listing.projects.clone();
         let suffixes = parent_suffixes(&projects);
@@ -331,10 +333,10 @@ impl Kagan {
             InputEvent::PressEnter { .. } => this.move_card_pick(window, cx),
             InputEvent::Focus | InputEvent::Blur => {}
         });
-        let back = window.focused(cx);
         window.focus(&input.focus_handle(cx), cx);
         self.title.move_card = Some(MoveCard {
             thread: thread.id.clone(),
+            title: thread.title.clone(),
             current,
             projects,
             suffixes,
@@ -344,6 +346,22 @@ impl Kagan {
             _watch: watch,
         });
         cx.notify();
+    }
+
+    // The control that had the keyboard when the card opened, read before any menu that opened it
+    // is dismissed: the row whose menu or shortcut opened it, else the focus as it stood. A menu
+    // from the title bar gives no control back, so Escape hands the keyboard to the terminal.
+    fn move_card_return(&self, thread: &Thread, window: &Window, cx: &App) -> Option<FocusHandle> {
+        if self.title.menu.is_some() {
+            return None;
+        }
+        let sidebar = self.sidebar.read(cx);
+        if sidebar.holds_row(&thread.id, window, cx) {
+            return sidebar
+                .row_focus(&format!("{THREAD_ROW}{}", thread.id))
+                .cloned();
+        }
+        window.focused(cx)
     }
 
     // The card's field changed: a query narrows the destinations, and the cursor starts at the
@@ -386,18 +404,18 @@ impl Kagan {
     }
 
     // Escape and a press outside the card close it and hand the keyboard back to the control the
-    // person opened it from, when that control is still there.
+    // person opened it from; with none to return to, the keyboard goes to the terminal.
     pub(super) fn close_move_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.title.move_card.take() else {
             return;
         };
-        if let Some(back) = card.back {
-            window.focus(&back, cx);
+        match card.back {
+            Some(back) => window.focus(&back, cx),
+            None => self.focus_work(window, cx),
         }
         cx.notify();
     }
 
-    // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
     // The project rows of the card: the matches the query leaves, the cursor's row marked, and a
     // line when nothing matches.
     fn move_card_rows(
@@ -448,6 +466,7 @@ impl Kagan {
         rows
     }
 
+    // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
     #[expect(
         clippy::too_many_lines,
         reason = "the card is one unit: heading, search, the current row, the rows and the footer"
@@ -458,6 +477,7 @@ impl Kagan {
         };
         let muted = cx.theme().muted_foreground;
         let rows = Self::move_card_rows(card, cx);
+        let heading = format!("Move “{}” to…", card.title);
         let here = project_name(&card.projects, &card.suffixes, &card.current);
         let current = control(
             ElementId::Name("thread-move-current".into()),
@@ -515,8 +535,28 @@ impl Kagan {
         )
         .child(control(
             ElementId::Name("thread-move-heading".into()),
-            Facts::label("Move to project", "Move to project"),
-            div().ui_container().type_title(cx).child("Move to project"),
+            Facts::label(heading.clone(), heading),
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .ui_container()
+                .type_title(cx)
+                .child(div().flex_shrink_0().child("Move “"))
+                .child(
+                    div()
+                        .id("thread-move-title")
+                        .min_w_0()
+                        .text_ellipsis()
+                        .tooltip({
+                            let title = card.title.clone();
+                            move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(title.clone())
+                                    .build(window, cx)
+                            }
+                        })
+                        .child(card.title.clone()),
+                )
+                .child(div().flex_shrink_0().child("” to…")),
         ))
         .child(crate::design::search_field(
             "thread-move-search",
