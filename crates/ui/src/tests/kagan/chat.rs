@@ -7145,9 +7145,14 @@ fn the_painted_title_keeps_the_cut_titles_whole_width(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
-fn a_row_truncates_its_title_to_fit_its_layout_at_compact_density(cx: &mut TestAppContext) {
-    let command = "cargo test --workspace --locked --all-targets";
+fn assert_row_truncates_title_tightly(
+    cx: &mut TestAppContext,
+    density: &str,
+    look: kg_domain::Look,
+) {
+    let command =
+        "/Users/someone/projects/kagan/target/debug/deps/chat_rows_9f8e7d6c5b4a_extra_long_target";
+    let row_gap = f32::from(look.space.sm);
     let (window, _data) = chat_window(
         cx,
         vec![tool(
@@ -7160,22 +7165,7 @@ fn a_row_truncates_its_title_to_fit_its_layout_at_compact_density(cx: &mut TestA
         )],
     );
     cx.update(|cx| {
-        crate::theme::set_look_for_test(
-            kg_domain::Look {
-                row: 21,
-                control: 18,
-                space: kg_domain::Space {
-                    xs: 3,
-                    sm: 6,
-                    md: 9,
-                    lg: 12,
-                    xl: 18,
-                    xxl: 21,
-                },
-                ..kg_domain::Look::default()
-            },
-            cx,
-        );
+        crate::theme::set_look_for_test(look, cx);
     });
     cx.simulate_window_resize(
         window,
@@ -7206,19 +7196,71 @@ fn a_row_truncates_its_title_to_fit_its_layout_at_compact_density(cx: &mut TestA
         .unwrap_or_default();
     assert!(
         title.ends_with('…'),
-        "compact density still truncates the long command: {name:?}"
+        "{density} density still truncates the long command: {name:?}"
     );
     let painted = bounds_of(cx, window, "chat-row-title-1");
     let shaped = mono_width(cx, window, title);
     assert!(
         (painted.size.width.as_f32() - shaped).abs() < 1.,
-        "compact density paints the whole cut title ({title:?}: {} points, shaped {shaped})",
+        "{density} density paints the whole cut title ({title:?}: {} points, shaped {shaped})",
         painted.size.width.as_f32()
     );
     let word = bounds_of(cx, window, "chat-row-word-1");
+    let available = (word.origin.x - painted.origin.x).as_f32()
+        - row_gap
+        - crate::design::geometry::chat::SLOT_PAD;
     assert!(
-        painted.origin.x + painted.size.width <= word.origin.x,
-        "compact density keeps the title clear of the state word"
+        painted.size.width.as_f32() <= available + 0.5,
+        "{density} density keeps the title clear of the state word ({} > {available})",
+        painted.size.width.as_f32()
+    );
+    let longer = crate::kagan::chat::cut(command, title.chars().count() + 1);
+    let longer_width = mono_width(cx, window, &longer);
+    assert!(
+        longer_width > available,
+        "{density} density cut is tight: one more character ({longer:?}, {longer_width}pt) would overflow {available}pt"
+    );
+}
+
+#[gpui_kit::test]
+fn a_row_truncates_its_title_to_fit_its_layout_at_compact_density(cx: &mut TestAppContext) {
+    assert_row_truncates_title_tightly(
+        cx,
+        "compact",
+        kg_domain::Look {
+            row: 21,
+            control: 18,
+            space: kg_domain::Space {
+                xs: 3,
+                sm: 6,
+                md: 9,
+                lg: 12,
+                xl: 18,
+                xxl: 21,
+            },
+            ..kg_domain::Look::default()
+        },
+    );
+}
+
+#[gpui_kit::test]
+fn a_row_truncates_its_title_to_fit_its_layout_at_roomy_density(cx: &mut TestAppContext) {
+    assert_row_truncates_title_tightly(
+        cx,
+        "roomy",
+        kg_domain::Look {
+            row: 35,
+            control: 30,
+            space: kg_domain::Space {
+                xs: 5,
+                sm: 10,
+                md: 15,
+                lg: 20,
+                xl: 30,
+                xxl: 35,
+            },
+            ..kg_domain::Look::default()
+        },
     );
 }
 

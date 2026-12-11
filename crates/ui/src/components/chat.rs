@@ -372,6 +372,7 @@ impl Card {
                     ))
                     .ui_observe_as(Facts::button(open_name.clone()))
                     .child(
+                        // Stays a kit Button until design::Button supports a custom "Open {title}" accessible name.
                         Button::new(ElementId::Name(
                             format!("thread-chat-{}-open-button", self.id.0).into(),
                         ))

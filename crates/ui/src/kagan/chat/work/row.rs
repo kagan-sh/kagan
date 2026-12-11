@@ -107,12 +107,7 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
     cut(title, lo)
 }
 
-// The row's own geometry: its 16-point leading slot, the 8-point gaps (scaled by density)
-// between its parts and the inset at its right. A title's cut needs what its own row has left.
-// The right-hand slot's 12-point left padding, the 6 between its word and its time, and the
-// badge's 4-point padding (scaled by density) either side plus its 1-point border.
-// The points a row's title has: the row's width less the points it sits in, its 16-point slot,
-// its label, its badge and its right-hand slot, and the gap in front of each.
+// The points a row's title has after its indent, leading slot, label, badge, right-hand slot and gaps.
 fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
     let ui = cx.theme().font_family.clone();
     let small = crate::theme::type_caption(cx);

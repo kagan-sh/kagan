@@ -210,6 +210,7 @@ crates/ui/src/design/choice.rs 7
 crates/ui/src/design/diamond.rs 8
 crates/ui/src/design/field.rs 25
 crates/ui/src/design/geometry.rs 2
+crates/ui/src/design/geometry/chat.rs 6
 crates/ui/src/design/icon_button.rs 2
 crates/ui/src/design/keycap.rs 13
 crates/ui/src/design/mod.rs 38
@@ -265,7 +266,7 @@ crates/ui/src/kagan/chat/picker/rows.rs 14
 crates/ui/src/kagan/chat/prototype.rs 18
 crates/ui/src/kagan/chat/queue.rs 7
 crates/ui/src/kagan/chat/work.rs 13
-crates/ui/src/kagan/chat/work/row.rs 31
+crates/ui/src/kagan/chat/work/row.rs 25
 crates/ui/src/kagan/commands.rs 34
 crates/ui/src/kagan/commands/saved.rs 16
 crates/ui/src/kagan/commands/search.rs 3
