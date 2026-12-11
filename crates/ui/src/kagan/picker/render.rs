@@ -196,6 +196,26 @@ fn seal_name(key: &str, label: &str, selected: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+// The card's rest height: its 8-point inset, the search, four whole rows, the divider and the
+// custom row, plus one line for the reason a chosen program cannot start.
+fn card_rest_height(cx: &App) -> f32 {
+    let inset = space(SpaceStep::Sm, cx);
+    let row = crate::theme::row_height(cx);
+    2. * inset + crate::theme::fixed::FORM_CONTROL_HEIGHT + 4. * row + 1. + row + 3. * inset + row
+}
+
+// The card opens under its opener, or over it when the form's foot — Cancel and Start — is
+// closer than the card is tall: a popover that covers the commit button hides the way out.
+fn opens_above(window: &Window, cx: &App) -> bool {
+    let (Some(seat), Some(foot)) = (
+        crate::ui_registry::bounds(window, "program-row"),
+        crate::ui_registry::bounds(window, "start-actions"),
+    ) else {
+        return false;
+    };
+    foot.top() - seat.bottom() < px(card_rest_height(cx))
+}
+
 // The end of the row: `+N` when programs sit past it, `⋯` when they all fit. Both open the
 // searchable card.
 fn more_seal(
@@ -268,24 +288,23 @@ fn more_seal(
     let Some(card) = card else {
         return cell.into_any_element();
     };
+    let above = opens_above(window, cx);
+    let spot = div().absolute().right_0().w_0().h_0();
+    let spot = if above { spot.top_0() } else { spot.bottom_0() };
     div()
         .relative()
         .child(cell)
         .child(
-            // Anchored on the cell's right edge: the card opens under its opener and never past
-            // the column into the page, where it would sit over the sentence and the actions.
-            div()
-                .absolute()
-                .bottom_0()
-                .right_0()
-                .w_0()
-                .h_0()
-                .child(deferred(
-                    anchored()
-                        .anchor(Anchor::TopRight)
-                        .snap_to_window_with_margin(Edges::all(px(8.)))
-                        .child(card),
-                )),
+            spot.child(deferred(
+                anchored()
+                    .anchor(if above {
+                        Anchor::BottomRight
+                    } else {
+                        Anchor::TopRight
+                    })
+                    .snap_to_window_with_margin(Edges::all(px(8.)))
+                    .child(card),
+            )),
         )
         .into_any_element()
 }
