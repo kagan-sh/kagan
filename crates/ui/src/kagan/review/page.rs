@@ -1,6 +1,7 @@
 use super::{Kagan, renamed_from};
+use crate::design::{SpaceScale as _, SpaceStep, control_height, space};
 use crate::kagan::changes::{counts, files_label};
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui_kit::component::{ActiveTheme as _, h_flex};
@@ -8,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{DiffOp, DiffScope, Op, OpResult};
@@ -72,9 +73,9 @@ impl Kagan {
             .id("review-head")
             .ui_container()
             .flex_none()
-            .h_11()
-            .px_3()
-            .gap_3()
+            .h(px(control_height(cx) + space(SpaceStep::Lg, cx)))
+            .px(px(space(SpaceStep::Md, cx)))
+            .gap(px(space(SpaceStep::Md, cx)))
             .items_center()
             .border_b_1()
             .border_color(cx.theme().border)
@@ -107,7 +108,7 @@ impl Kagan {
                 head.child(
                     h_flex()
                         .flex_none()
-                        .gap_2()
+                        .gap_sm(cx)
                         .type_caption(cx)
                         .text_color(muted)
                         .child(div().flex_none().child(files_label(count)))

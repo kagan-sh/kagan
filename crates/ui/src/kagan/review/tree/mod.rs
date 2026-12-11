@@ -9,13 +9,6 @@ actions!(review_tree, [Up, Down, Left, Right, Home, End, Open]);
 
 pub(in crate::kagan) const CONTEXT: &str = "ReviewTree";
 
-const FOLDER_INSET: f32 = 8.;
-const CHEVRON_WIDTH: f32 = 12.;
-const ROW_GAP: f32 = 4.;
-const FILE_INSET: f32 = FOLDER_INSET + CHEVRON_WIDTH + ROW_GAP;
-
-pub(in crate::kagan) const WIDTH: f32 = 224.;
-
 #[derive(Default)]
 struct Folder<'a> {
     folders: BTreeMap<&'a str, Folder<'a>>,

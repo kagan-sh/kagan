@@ -183,7 +183,10 @@ pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
                 None,
-                size(px(1120.), px(720.)),
+                size(
+                    px(crate::design::geometry::review::WINDOW_DEFAULT_WIDTH),
+                    px(crate::design::geometry::review::WINDOW_DEFAULT_HEIGHT),
+                ),
                 cx,
             ))),
             titlebar: Some(gpui_kit::TitlebarOptions {

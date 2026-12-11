@@ -1,9 +1,7 @@
 use crate::theme::TypeScale as _;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::Disableable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -26,7 +24,9 @@ use super::{
     AddProject, ArchiveThread, CopyThreadId, Kagan, MoveThread, NewThread, RenameThread,
     SaveDiagnostics, StartAgain, StopThread, ThreadActions, TogglePinned,
 };
-use crate::design::Empty;
+use crate::design::{
+    Empty, IconButton, SpaceScale as _, SpaceStep, fixed, geometry::review, space,
+};
 use crate::terminal::TerminalView;
 use crate::theme::terminal_color;
 use crate::ui_observe::UiObserveExt as _;
@@ -764,7 +764,7 @@ impl Kagan {
             return h_flex()
                 .flex_initial()
                 .min_w_0()
-                .gap_1()
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .child(title)
                 .child(state_mark(
                     "title-muted".into(),
@@ -797,15 +797,14 @@ impl Kagan {
                     focus: Some(focus.clone()),
                     ..Facts::button("Thread actions")
                 },
-                Button::new("thread-actions-control")
-                    .small()
-                    .ghost()
-                    .icon(gpui_kit::assets::IconName::Ellipsis)
-                    .accessibility_label("Thread actions")
-                    .tooltip(tip("Thread actions", &ThreadActions, cx))
-                    .text_color(super::header::ink(&focus, window, cx))
-                    .track_focus(&focus)
-                    .on_click(dispatch(ThreadActions)),
+                IconButton::new(
+                    "thread-actions-control",
+                    gpui_kit::assets::IconName::Ellipsis,
+                    "Thread actions",
+                )
+                .tooltip(tip("Thread actions", &ThreadActions, cx))
+                .focus(&focus)
+                .on_click(dispatch(ThreadActions)),
             ))
             .when_some(self.title.menu.as_ref(), |wrap, (menu, _)| {
                 wrap.child(menu_popup(
@@ -827,9 +826,9 @@ impl Kagan {
             .id("ended")
             .w_full()
             .bg(crate::design::terminal_ground(cx))
-            .gap_2()
-            .px_4()
-            .h_9()
+            .gap_sm(cx)
+            .px(px(space(SpaceStep::Lg, cx)))
+            .h(px(fixed::BAR_HEIGHT))
             .type_body(cx)
             // The bar sits on the page's ground in both modes, so it reads in the terminal's ink
             // rather than the window's.
@@ -850,29 +849,19 @@ impl Kagan {
                     .ui_container(),
             )
             .when(!archived, |row| {
-                row.child(control(
-                    "start-again",
-                    Facts::button("Start again"),
-                    Button::new("start-again-button")
-                        .small()
-                        .primary()
-                        .label("Start again")
+                row.child(
+                    crate::design::Button::primary("start-again", "Start again")
                         .on_click(dispatch(StartAgain)),
-                ))
+                )
             })
             .when(reusable, |row| {
                 let thread = id.clone();
-                row.child(control(
-                    "new-thread-here",
-                    Facts::button("New thread here…"),
-                    Button::new("new-thread-here-button")
-                        .small()
-                        .outline()
-                        .label("New thread here…")
+                row.child(
+                    crate::design::Button::secondary("new-thread-here", "New thread here…")
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.new_thread_here(&thread, window, cx);
                         })),
-                ))
+                )
             })
             // Saving the diagnostics is the rare step, so it waits behind the bar's own menu and
             // appears only after a failure, where it can help.
@@ -880,22 +869,21 @@ impl Kagan {
                 row.child(control(
                     "ended-more",
                     Facts::button("More actions"),
-                    Button::new("ended-more-button")
-                        .small()
-                        .ghost()
-                        .icon(gpui_kit::assets::IconName::Ellipsis)
-                        .accessibility_label("More actions")
-                        .tooltip("More actions")
-                        .dropdown_menu(|menu, _, _| {
-                            menu.item(
-                                PopupMenuItem::element(|_, _| {
-                                    menu_item("save-diagnostics-ended", "Save diagnostics")
-                                })
-                                .on_click(|_, window, cx| {
-                                    window.dispatch_action(Box::new(SaveDiagnostics), cx);
-                                }),
-                            )
-                        }),
+                    IconButton::new(
+                        "ended-more-button",
+                        gpui_kit::assets::IconName::Ellipsis,
+                        "More actions",
+                    )
+                    .menu(|menu, _, _| {
+                        menu.item(
+                            PopupMenuItem::element(|_, _| {
+                                menu_item("save-diagnostics-ended", "Save diagnostics")
+                            })
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(Box::new(SaveDiagnostics), cx);
+                            }),
+                        )
+                    }),
                 ))
             })
     }
@@ -923,31 +911,22 @@ impl Kagan {
             "Stop"
         };
         h_flex()
-            .gap_2()
+            .gap_sm(cx)
             .children(super::header::buttons(window, cx))
             .when(live, |header| {
                 let tip = super::controls::tip(stop, &StopThread, cx);
                 let focus = super::tab_stop(window, cx, "stop-focus");
-                let ink = (!off).then(|| super::header::ink(&focus, window, cx));
-                header.child(reported(
-                    "stop",
-                    Facts {
-                        disabled: off,
-                        focus: Some(focus.clone()),
-                        ..Facts::button(stop)
-                    },
-                    Button::new("stop-button")
-                        .small()
-                        .ghost()
-                        .label(stop)
-                        .disabled(off)
-                        .tooltip(tip)
-                        .when_some(ink, gpui_kit::Styled::text_color)
-                        .track_focus(&focus)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.stop(&StopThread, window, cx)),
-                        ),
-                ))
+                let mut button = crate::design::Button::quiet("stop", stop)
+                    .focus(&focus)
+                    .tooltip(tip);
+                if off {
+                    button = button.disabled("Available while the agent is busy.");
+                } else {
+                    button = button.on_click(
+                        cx.listener(|this, _, window, cx| this.stop(&StopThread, window, cx)),
+                    );
+                }
+                header.child(button)
             })
             .when(!archived, |header| {
                 header.child(self.actions_trigger(window, cx))
@@ -957,19 +936,11 @@ impl Kagan {
             })
             .when(archived, |header| {
                 let focus = super::tab_stop(window, cx, "restore-focus");
-                header.child(reported(
-                    "restore",
-                    Facts {
-                        focus: Some(focus.clone()),
-                        ..Facts::button("Restore")
-                    },
-                    Button::new("restore-button")
-                        .small()
-                        .ghost()
-                        .label("Restore")
-                        .track_focus(&focus)
+                header.child(
+                    crate::design::Button::quiet("restore", "Restore")
+                        .focus(&focus)
                         .on_click(cx.listener(|this, _, window, cx| this.restore(window, cx))),
-                ))
+                )
             })
             .into_any_element()
     }
@@ -1020,49 +991,55 @@ impl Kagan {
         let guide = super::setup_guide::panel(self, cx);
         let actions = guide.is_none().then(|| {
             h_flex()
-                .gap_2()
-                .child(control(
-                    "new-personal-thread",
-                    Facts::button("New Personal thread"),
-                    Button::new("new-personal-thread-button")
-                        .primary()
-                        .label("New Personal thread")
-                        .child(welcome_keycap(
-                            "welcome-new-keycap",
-                            &NewThread,
-                            cx.theme().primary_foreground,
-                            cx,
-                        ))
+                .gap_sm(cx)
+                .child(
+                    crate::design::Button::primary("new-personal-thread", "New Personal thread")
+                        .height(crate::design::Height::Form)
+                        .content(
+                            h_flex()
+                                .items_center()
+                                .gap_sm(cx)
+                                .child(crate::design::control_label("New Personal thread", cx))
+                                .child(welcome_keycap(
+                                    "welcome-new-keycap",
+                                    &NewThread,
+                                    cx.theme().primary_foreground,
+                                    cx,
+                                )),
+                        )
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.new_personal_thread(window, cx);
                         })),
-                ))
-                .child(control(
-                    "welcome-add-project",
-                    Facts::button("Add project…"),
-                    Button::new("welcome-add-project-button")
-                        .ghost()
-                        .label("Add project…")
-                        .child(welcome_keycap(
-                            "welcome-add-keycap",
-                            &AddProject,
-                            cx.theme().muted_foreground,
-                            cx,
-                        ))
+                )
+                .child(
+                    crate::design::Button::quiet("welcome-add-project", "Add project…")
+                        .height(crate::design::Height::Form)
+                        .content(
+                            h_flex()
+                                .items_center()
+                                .gap_sm(cx)
+                                .child(crate::design::control_label("Add project…", cx))
+                                .child(welcome_keycap(
+                                    "welcome-add-keycap",
+                                    &AddProject,
+                                    cx.theme().muted_foreground,
+                                    cx,
+                                )),
+                        )
                         .on_click(dispatch(AddProject)),
-                ))
+                )
         });
         v_flex()
             .flex_1()
             .items_center()
             .justify_center()
-            .pb(gpui_kit::px(80.))
-            .gap_3()
+            .pb(px(review::WELCOME_BOTTOM_LIFT))
+            .gap(px(space(SpaceStep::Md, cx)))
             .child(
                 div()
                     .id("welcome-mark")
                     .ui_container()
-                    .mb_2()
+                    .mb(px(space(SpaceStep::Sm, cx)))
                     .child(crate::brand::ringed_mark(
                         cx.theme()
                             .foreground

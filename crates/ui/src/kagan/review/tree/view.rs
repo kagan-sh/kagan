@@ -1,4 +1,3 @@
-use crate::theme::TypeScale as _;
 use std::collections::BTreeMap;
 
 use gpui_kit::assets::IconName;
@@ -12,13 +11,14 @@ use gpui_kit::{
 };
 use kg_domain::{DiffFile, DiffStatus};
 
-use crate::theme;
+use crate::design::{ROW_ONE_LINE, SpaceScale as _, SpaceStep, fixed, geometry::review, space};
+use crate::theme::{self, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 use super::{
-    CONTEXT, Down, End, FILE_INSET, FOLDER_INSET, Folder, Home, Left, Open, Right, TreeKey,
-    TreeRow, Up, WIDTH, compact_folder, folder_tree, ordered_files, tree_order,
+    CONTEXT, Down, End, Folder, Home, Left, Open, Right, TreeKey, TreeRow, Up, compact_folder,
+    folder_tree, ordered_files, tree_order,
 };
 use crate::kagan::Kagan;
 
@@ -159,7 +159,7 @@ impl Kagan {
         };
         v_flex()
             .h_full()
-            .w(gpui_kit::px(WIDTH))
+            .w(gpui_kit::px(review::TREE_WIDTH))
             .flex_shrink_0()
             .min_h_0()
             .border_l_1()
@@ -168,10 +168,10 @@ impl Kagan {
                 h_flex()
                     .id("review-tree-bar")
                     .ui_container()
-                    .h_9()
+                    .h(gpui_kit::px(fixed::BAR_HEIGHT))
                     .flex_none()
-                    .px_2()
-                    .gap_2()
+                    .px_sm(cx)
+                    .gap_sm(cx)
                     .items_center()
                     .border_b_1()
                     .border_color(cx.theme().border)
@@ -247,8 +247,8 @@ impl Kagan {
                     .key_context(CONTEXT)
                     .flex_1()
                     .min_h_0()
-                    .px_2()
-                    .py_1()
+                    .px_sm(cx)
+                    .py(gpui_kit::px(space(SpaceStep::Xs, cx)))
                     .ui_container()
                     .overflow_y_scrollbar()
                     .id("review-tree-list")
@@ -263,7 +263,7 @@ impl Kagan {
                     .when(empty, |list| {
                         list.child(
                             div()
-                                .p_2()
+                                .p(gpui_kit::px(space(SpaceStep::Sm, cx)))
                                 .type_body(cx)
                                 .text_color(cx.theme().muted_foreground)
                                 .child(format!("No files match “{query}”.")),
@@ -318,11 +318,15 @@ impl Kagan {
                     })
                     .track_focus(&focus)
                     .tab_stop(item.tab)
-                    .when(focused, |row| row.border_1().border_color(cx.theme().ring))
-                    .pl(gpui_kit::px(f32::from(depth) * 14. + FOLDER_INSET))
-                    .pr_2()
-                    .h_7()
-                    .gap_1()
+                    .border_1()
+                    .border_color(gpui_kit::transparent_black())
+                    .when(focused, |row| row.border_color(cx.theme().ring))
+                    .pl(gpui_kit::px(
+                        f32::from(depth) * review::TREE_DEPTH_STEP + review::TREE_FOLDER_INSET,
+                    ))
+                    .pr(gpui_kit::px(space(SpaceStep::Sm, cx)))
+                    .h(gpui_kit::px(ROW_ONE_LINE))
+                    .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
                     .rounded(cx.theme().radius)
                     .type_body(cx)
                     .hover(|row| row.bg(cx.theme().list_hover))
@@ -402,11 +406,15 @@ impl Kagan {
             })
             .track_focus(&focus)
             .tab_stop(item.tab)
-            .when(focused, |row| row.border_1().border_color(cx.theme().ring))
-            .pl(gpui_kit::px(f32::from(depth) * 14. + FILE_INSET))
-            .pr_2()
-            .h_7()
-            .gap_1()
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
+            .when(focused, |row| row.border_color(cx.theme().ring))
+            .pl(gpui_kit::px(
+                f32::from(depth) * review::TREE_DEPTH_STEP + review::TREE_FILE_INSET,
+            ))
+            .pr(gpui_kit::px(space(SpaceStep::Sm, cx)))
+            .h(gpui_kit::px(ROW_ONE_LINE))
+            .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
             .rounded(cx.theme().radius)
             .type_body(cx)
             .when(selected, |row| row.bg(cx.theme().secondary))
@@ -459,7 +467,7 @@ impl Kagan {
             })
             .child(
                 div()
-                    .w_3()
+                    .w(gpui_kit::px(fixed::KIND_COLUMN))
                     .type_caption(cx)
                     .font_family(cx.theme().mono_font_family.clone())
                     .font_weight(gpui_kit::FontWeight::MEDIUM)

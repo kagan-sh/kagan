@@ -114,7 +114,7 @@ pub(crate) fn drag_within(
     spot(window, to, within, at)?;
     move_pointer(window, start, None, cx);
     mouse_down(window, start, MouseButton::Left, 1, cx);
-    let from = start + point(px(0.), px(8.));
+    let from = start + point(px(0.), px(crate::design::geometry::review::DRAG_NUDGE));
     move_pointer(window, from, Some(MouseButton::Left), cx);
     // The target is found again: a source that looks dragged may have moved it, or removed it. A
     // target that is gone cancels the drag and lets go, so no button stays down.

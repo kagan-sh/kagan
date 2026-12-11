@@ -1,1 +1,15 @@
-
+pub(crate) const WINDOW_DEFAULT_WIDTH: f32 = 1120.;
+pub(crate) const WINDOW_DEFAULT_HEIGHT: f32 = 720.;
+pub(crate) const DRAG_NUDGE: f32 = 8.;
+pub(crate) const WELCOME_BOTTOM_LIFT: f32 = 80.;
+pub(crate) const LINE_FADE_WIDTH: f32 = 24.;
+pub(crate) const ROW_HEIGHT_REMS: f32 = 1.125;
+pub(crate) const COMMENT_ROW_REMS: f32 = 1.75;
+pub(crate) const GUTTER_WIDTH: f32 = 60.;
+pub(crate) const SPLIT_INSET: f32 = 4.;
+pub(crate) const TREE_FOLDER_INSET: f32 = 8.;
+pub(crate) const TREE_CHEVRON_WIDTH: f32 = 12.;
+pub(crate) const TREE_ROW_GAP: f32 = 4.;
+pub(crate) const TREE_FILE_INSET: f32 = TREE_FOLDER_INSET + TREE_CHEVRON_WIDTH + TREE_ROW_GAP;
+pub(crate) const TREE_DEPTH_STEP: f32 = 14.;
+pub(crate) const TREE_WIDTH: f32 = 224.;
