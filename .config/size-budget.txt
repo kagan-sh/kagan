@@ -45,7 +45,8 @@ target 35000
 # Cost: the skills lane adds 35 product lines on top of the merged 126769 (126804), tests not counted: the claude chat's `_meta` plugin folder, the catalog-first instructions order, the note's prototype sentence and the trigger-rich description; `crates/core/src/thread/agent.rs` is listed at 612 and `crates/core/src/thread/acp/client.rs` at 629. Decision 446 records it.
 # Cost: the four QA repair lanes and their follow-ups (K1/K11 list, K3/K9/K10 pages, K4/K5/K12 rings, K6/K7/K8 drawer and confirm) add 210 product lines on top of the branch's 126825 (127035), tests not counted: the drawer's one placement read by the layer and the inset, the confirm's ranked answers with the commit last, the program card's Escape layer, the archive's keyboard hand-off and the Hide list door's one tracker, the Skills and Archived pages' Escape and focus hand-off with the row reveal, the keymap file's one handle per button, the message's Copy out of the Tab chain, and `kg plugin new`'s refusal of an existing folder; the follow-ups keep the keyboard where the card's Escape found it and give the Skills back link the page's control height. `crates/ui/src/kagan/threads.rs` is listed at 676 and `crates/ui/src/kagan/archived.rs` at 646. Decision 447 records it.
 # Cost: the drawer's drag and Full screen add 151 product lines on top of main (127035), in crates/ui/src/kagan/: the drawer panel in the columns group, its width memory, the centre minimum, and the Full screen control. Tests not counted. The ceiling is set to the branch count.
-ceiling 127186
+# Cost: product Rust went from the release's 127186 to 127408 (+222), tests not counted: Move to project is one row that opens a searchable card (`crates/ui/src/kagan/shown.rs` at 1033, with its rows, heading and matcher; `threads.rs` at 684 for the one arm that opens it), the program card opens above the form's foot when the foot is close (`crates/ui/src/kagan/picker/render.rs` at 613), and the Keymap note and Notifications rows. Two `#[expect]` markers are added: `too_many_lines` on the card (one unit with the rows split out) and `needless_pass_by_value` on `thread_pick`, so `allow_expect` is 18. Decision text in the lane report records it.
+ceiling 127408
 # Cost: product Rust went from main's 123264 to 123415 (+151), tests not counted: the page header draws Panels, Stop and the thread menu at rest in muted ink and insets itself past the window's buttons when the list is hidden, the drag band takes the header's height, a terminal thread's Stop is named for its program, the project name is capped so the title keeps its room, the Panels door counts waiting questions and is the last control of a header row drawn on every page, disabled with its reason where there is nothing to open, and the thread menu's move and notification rows are one reported list with their group titles cut to the menu's width; `crates/ui/src/kagan/shown.rs` is listed at 864 for the menu it now names in one list. 423 records it.
 # Cost: the drawer lane adds 54 product lines on top of the merged 123264 (123318): the question's
 # column on a page, the thread-only drawer gate and tabs, the quieter gate count, the tab click
@@ -87,7 +88,7 @@ ceiling 127186
 # Cost: the design foundation adds 744 product lines on top of main's 108805 (109549): the design door, the spacing and fixed-size tokens, the gallery page with its keyboard walk, the `kg ui design` op and the layout ratchet. Decision 371 records it.
 # Cost: product Rust went from main's 108403 to 108420 (+17): a message's time and Copy overlay the row so they take no height, and one guard moves a chat group's end. `crates/ui/src/kagan/chat/part.rs` is listed at 858. Decision 367 records it.
 # Cost: the merged tree is 108714 product lines, 158 above main's 108556: this round adds the confirm footer's focus ring drawn two points inside its fill, and the rest are the lane's earlier rounds. Decision 370 records it.
-allow_expect 16
+allow_expect 18
 # Cost: the calm form's seal grid reads its row's own pitch, so one `#[expect]` names the two casts a form width in points needs (`picker.rs`); `allow_expect` is 15 on the merged 125418.
 # Cost: the threadops lane fixes six QA findings: Enter on a project opens the form, the foot's quiet line is the log's anchor at rest, Custom command… sits above the program menu's fold, a new automation writes its next run under the timeline, a move says where the folder and branch stay, and a retried Remove clears the old refusal. Product Rust went from main's 123264 to 123274 (+10), with `crates/ui/src/kagan/threads.rs` listed at 665. 432 records it.
 # Cost: the inline prototype loads on WebView2 too: the policy compares against the data URL WebView2 names the document by, so the frame is no longer cancelled there. 10 product lines on the merged 115808 (115818). `crates/ui/src/kagan/chat/prototype.rs` is listed at 632. D-winproto records it.
@@ -102,16 +103,17 @@ crates/ui/src/kagan/chat/body.rs 757
 crates/ui/src/kagan/chat/attach.rs 877
 crates/ui/src/kagan/chat/mode.rs 713
 crates/ui/src/kagan/chat/prototype.rs 632
-crates/ui/src/kagan/threads.rs 676
+crates/ui/src/kagan/threads.rs 684
+crates/ui/src/kagan/picker/render.rs 613
 crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
 crates/core/src/environment/mod.rs 607
 crates/ui/src/kagan/archived.rs 646
 crates/ui/src/kagan/ask_card.rs 1011
 
-crates/ui/src/kagan/shown.rs 864
+crates/ui/src/kagan/shown.rs 1033
 crates/ui/src/kagan/commands.rs 1064
-crates/ui/src/kagan/shown.rs 864
+crates/ui/src/kagan/shown.rs 1033
 crates/ui/src/kagan/commands.rs 1064
 crates/ui/src/kagan/chat/option_menu.rs 827
 crates/ui/src/kagan/commands/saved.rs 966

@@ -411,6 +411,10 @@ impl Kagan {
         );
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the pick comes from a menu closure that hands it over; no arm keeps a reference"
+    )]
     pub(super) fn thread_pick(
         &mut self,
         id: &ThreadId,

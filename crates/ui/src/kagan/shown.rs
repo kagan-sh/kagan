@@ -398,10 +398,12 @@ impl Kagan {
     }
 
     // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
-    fn move_card_element(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(card) = self.title.move_card.as_ref() else {
-            return div().into_any_element();
-        };
+    // The project rows of the card: the matches the query leaves, the cursor's row marked, and a
+    // line when nothing matches.
+    fn move_card_rows(
+        card: &MoveCard,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let muted = cx.theme().muted_foreground;
         let mut rows = v_flex()
             .id("thread-move-rows")
@@ -443,6 +445,19 @@ impl Kagan {
                     .child("No other project matches."),
             );
         }
+        rows
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the card is one unit: heading, search, the current row, the rows and the footer"
+    )]
+    fn move_card_element(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(card) = self.title.move_card.as_ref() else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().muted_foreground;
+        let rows = Self::move_card_rows(card, cx);
         let here = project_name(&card.projects, &card.suffixes, &card.current);
         let current = control(
             ElementId::Name("thread-move-current".into()),
