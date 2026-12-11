@@ -540,6 +540,7 @@ impl Page {
             None => v_flex()
                 .w_full()
                 .max_w(px(geometry::COLUMN))
+                .mx_auto()
                 .gap(px(space(SpaceStep::Sm, cx)))
                 .children(list::body(self, window, cx))
                 .into_any_element(),
@@ -598,6 +599,11 @@ impl Render for Page {
             }
             None => self.header(cx),
         };
+        let column = match self.open {
+            Some(_) => almanac::FORM,
+            None => geometry::COLUMN,
+        };
+        let head = div().w_full().max_w(px(column)).mx_auto().child(head);
         let body = self.body(window, cx);
         v_flex()
             .key_context(CONTEXT)

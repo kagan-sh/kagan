@@ -1733,3 +1733,37 @@ fn shift_tab_from_close_brings_the_last_row_into_view(cx: &mut TestAppContext) {
         "the control the keyboard landed on is fully in view: {field:?} in {viewport:?}"
     );
 }
+
+// A: the form is one 640-point column, centred in the page at every width.
+#[gpui_kit::test]
+fn the_form_is_a_640_point_column_centred_at_every_width(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    click(cx, window, &format!("automation-{id}"));
+    for (width, height) in [(1120., 720.), (1440., 900.), (2560., 1440.)] {
+        cx.simulate_window_resize(
+            window,
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)),
+        );
+        cx.run_until_parked();
+        redraw(cx, window);
+        let column = bounds_of(cx, window, "automation-page");
+        let page = bounds_of(cx, window, "automations-scroll");
+        assert_eq!(
+            f32::from(column.size.width),
+            640.,
+            "the form is 640 points wide at {width}"
+        );
+        let left = f32::from(column.left() - page.left());
+        let right = f32::from(page.right() - column.right());
+        assert!(
+            (left - right).abs() < 0.5,
+            "the form is centred at {width}: {left} left, {right} right"
+        );
+    }
+}
