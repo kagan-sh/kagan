@@ -1,11 +1,25 @@
+#[cfg(unix)]
+use std::time::Duration;
+
+#[cfg(unix)]
+use gpui_kit::Entity;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{Op, ThreadId, ThreadOp};
+use kg_domain::{AutomationOp, EnvironmentSpec, Link, Op, OpResult, ProjectId, ThreadId, ThreadOp};
+#[cfg(unix)]
+use kg_domain::{EnvironmentStatus, Run, ThreadStatus};
+
+#[cfg(unix)]
+use crate::kagan::{ArchiveThread, Kagan, StopThread};
 
 use super::approvals_waiting;
 use super::{
     add_project, bounds_of, click, focused_name, focused_of, label, open, present, press_key,
     run_child, run_shell, shows, thread_record, wait_until,
+};
+#[cfg(unix)]
+use super::{
+    commit_setup, committed_repo, environment_of, scroll_form_to_end, set_program, shell, shown,
 };
 
 fn archive(cx: &mut TestAppContext, id: &ThreadId) {
@@ -102,11 +116,71 @@ fn a_thread_restored_while_the_delete_waits_is_kept(cx: &mut TestAppContext) {
     assert!(gone(cx, &second), "the archived thread was kept");
 }
 
-// One Tab stop per row: the row, never its Restore. The page's ring walks the controls in the
-// order it draws them — Close, the search, the note's Delete, the rows — and wraps through Close,
-// so Tab never leaves the page and no step lands on nothing.
+// A question the person raises with a page's own button opens with the keyboard on its safe
+// answer, so Enter answers it, Escape closes it and the page stays.
 #[gpui_kit::test]
-fn an_archived_row_is_one_tab_stop_and_tab_rings_in_the_page(cx: &mut TestAppContext) {
+fn a_question_from_archived_delete_opens_on_cancel(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    archive(cx, &first);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    click(cx, window, "archived-delete");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    let id = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .map(|asked| asked.id.clone())
+    });
+    let id = id.expect("a waiting approval");
+    let cancel = format!("answer-{}-decline", id.0);
+    wait_until(cx, |cx| focused_of(cx, window, &cancel) == Some(true));
+}
+
+// Escape with the keyboard on the page's Close closes the question drawn for the page, and the
+// page stays. The question keeps waiting; a second Escape closes the page.
+#[gpui_kit::test]
+fn escape_on_the_page_closes_its_question_drawer_and_keeps_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    archive(cx, &first);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    click(cx, window, "archived-delete");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    let (id, _) = question(cx);
+    let cancel = format!("answer-{}-decline", id.0);
+    wait_until(cx, |cx| shows(cx, window, &cancel));
+    for _ in 0..8 {
+        if focused_name(cx, window).as_deref() == Some("archived-close") {
+            break;
+        }
+        press_key(cx, window, "shift-tab");
+    }
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-close"),
+        "the keyboard is on the page's Close"
+    );
+
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, &cancel));
+    assert_eq!(approvals_waiting(cx), 1, "the question still waits");
+    assert!(
+        shows(cx, window, "archived-close"),
+        "the page stays under the closed drawer"
+    );
+
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "archived-close"));
+}
+
+// The page's ring holds Close, the search, Delete all, then each row's stops: the row, Restore,
+// then Delete. Tab wraps through Close, so Tab never leaves the page and no step lands on nothing.
+#[gpui_kit::test]
+fn an_archived_row_tabs_restore_then_delete_and_tab_rings_in_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     archive(cx, &id);
@@ -116,30 +190,77 @@ fn an_archived_row_is_one_tab_stop_and_tab_rings_in_the_page(cx: &mut TestAppCon
         focused_of(cx, window, "archived-search") == Some(true)
     });
 
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_name(cx, window).as_deref(),
-        Some("archived-delete"),
-        "Tab from the search lands on the note's Delete, the next control drawn"
-    );
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_name(cx, window).as_deref(),
-        Some(format!("thread-{}", id.0).as_str()),
-        "Tab from Delete lands on the row"
-    );
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_name(cx, window).as_deref(),
-        Some("archived-close"),
-        "the row is the list's last stop, so the next Tab wraps to Close"
-    );
+    let steps = [
+        (
+            "archived-delete".to_owned(),
+            "Tab from the search lands on Delete all, the next control drawn",
+        ),
+        (
+            format!("thread-{}", id.0),
+            "Tab from Delete all lands on the row",
+        ),
+        (
+            format!("restore-{}", id.0),
+            "Tab from the row lands on its Restore",
+        ),
+        (
+            format!("delete-{}", id.0),
+            "Tab from Restore lands on the row's Delete",
+        ),
+        (
+            "archived-close".to_owned(),
+            "the last row's Delete is the list's last stop, so the next Tab wraps to Close",
+        ),
+    ];
+    for (name, why) in steps {
+        press_key(cx, window, "tab");
+        assert_eq!(
+            focused_name(cx, window).as_deref(),
+            Some(name.as_str()),
+            "{why}"
+        );
+    }
     press_key(cx, window, "shift-tab");
     assert_eq!(
         focused_name(cx, window).as_deref(),
-        Some(format!("thread-{}", id.0).as_str()),
-        "Shift+Tab from Close wraps to the row"
+        Some(format!("delete-{}", id.0).as_str()),
+        "Shift+Tab from Close wraps to the row's Delete"
     );
+}
+
+// Delete on a row removes that one thread after its own question; the other thread stays.
+#[gpui_kit::test]
+fn a_row_delete_removes_one_thread_after_its_question(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    let second = run_shell(cx);
+    archive(cx, &first);
+    archive(cx, &second);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("delete-{}", first.0)));
+    click(cx, window, &format!("delete-{}", first.0));
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    answer(cx, "approve");
+    wait_until(cx, |cx| gone(cx, &first));
+    wait_until(cx, |cx| !shows(cx, window, &format!("thread-{}", first.0)));
+    assert!(shows(cx, window, &format!("thread-{}", second.0)));
+}
+
+// Delete all names the full archived count while its question waits, and keeps that label once the
+// person declines. Nothing is deleted yet, so the label does not say Deleting….
+#[gpui_kit::test]
+fn delete_all_names_the_count_while_its_question_waits(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    archive(cx, &first);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    click(cx, window, "archived-delete");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    assert_eq!(label(cx, window, "archived-delete"), "Delete all 1…");
+    answer(cx, "decline");
+    wait_until(cx, |cx| approvals_waiting(cx) == 0);
+    assert_eq!(label(cx, window, "archived-delete"), "Delete all 1…");
 }
 
 // Escape with a row focused closes the page, as Settings and Automations do, and the keyboard goes
@@ -193,7 +314,7 @@ fn tab_onto_an_archived_row_below_the_fold_scrolls_it_into_view(cx: &mut TestApp
         focused_of(cx, window, "archived-search") == Some(true)
     });
 
-    // The ring after the search is Delete, every row it drew, then Close again.
+    // The ring after the search is Delete all, then each row's stops (the row, Restore, Delete), then Close.
     press_key(cx, window, "tab");
     assert_eq!(
         focused_name(cx, window).as_deref(),
@@ -202,16 +323,17 @@ fn tab_onto_an_archived_row_below_the_fold_scrolls_it_into_view(cx: &mut TestApp
     );
     let mut rows = 0;
     let mut last = String::new();
-    for _ in 0..24 {
+    for _ in 0..64 {
         press_key(cx, window, "tab");
         let Some(name) = focused_name(cx, window) else {
             break;
         };
-        if !name.starts_with("thread-") {
+        if name.starts_with("thread-") {
+            last = name;
+            rows += 1;
+        } else if !(name.starts_with("restore-") || name.starts_with("delete-")) {
             break;
         }
-        last = name;
-        rows += 1;
     }
     assert_eq!(rows, 20, "Tab walked {rows} of the 20 rows");
 
@@ -528,5 +650,194 @@ fn a_narrow_row_keeps_its_title_and_restore_under_a_long_project(cx: &mut TestAp
         "Restore stays whole: {} past the gutter's left edge {}",
         restore.right(),
         column.right() - gutter
+    );
+}
+
+// An Automations delete asks first, and its question opens on Cancel as the Archived delete's does.
+#[gpui_kit::test]
+fn an_automation_delete_question_opens_on_cancel(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let add = Op::Automation(AutomationOp::Add {
+        name: "Nightly".into(),
+        body: "ping".into(),
+        project_id: ProjectId("prj_kagan".into()),
+        program: "sh".into(),
+        link: Link::Terminal,
+        every: Some(60),
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: None,
+        environment: EnvironmentSpec::ProjectDefault,
+        options: Vec::new(),
+    });
+    let task = cx.update(|cx| Workspace::dispatch(add, cx));
+    let OpResult::Automation(automation) = cx.foreground_executor().block_test(task).unwrap()
+    else {
+        panic!("the add returns the automation");
+    };
+    let open = Op::Automation(AutomationOp::Open { project_id: None });
+    cx.update(|cx| Workspace::dispatch(open, cx)).detach();
+    cx.run_until_parked();
+    click(cx, window, &format!("automation-menu-{}", automation.id));
+    click(cx, window, "automation-delete");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    let (id, _) = question(cx);
+    let cancel = format!("answer-{}-decline", id.0);
+    wait_until(cx, |cx| focused_of(cx, window, &cancel) == Some(true));
+}
+
+// A thread started in a worktree the test then blocks from removal: a file it left untracked keeps
+// git from removing it. Stopped and idle, it is ready to archive.
+#[cfg(unix)]
+fn started_in_a_blocked_worktree(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &Entity<Kagan>,
+    data: &tempfile::TempDir,
+) -> ThreadId {
+    let (repo, project) = committed_repo(cx, data.path());
+    commit_setup(&repo, "touch kept-marker\n");
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
+    set_program(cx, window, kagan, shell());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, kagan).is_some());
+    let thread = shown(cx, kagan).unwrap();
+    cx.dispatch_action(window, StopThread);
+    wait_until(cx, |cx| {
+        thread_record(cx, &thread).status == ThreadStatus::Idle
+    });
+    thread
+}
+
+// Waits until the thread's environment records that its removal failed.
+#[cfg(unix)]
+fn wait_for_removal_error(cx: &mut TestAppContext, thread: &ThreadId) {
+    for _ in 0..40 {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        if environment_of(cx, thread).status == EnvironmentStatus::Error {
+            return;
+        }
+    }
+    panic!("the removal of {thread:?} never failed");
+}
+
+// An archived thread whose folder could not be removed, so its row shows the removal line.
+#[cfg(unix)]
+fn failed_removal(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &Entity<Kagan>,
+    data: &tempfile::TempDir,
+) -> ThreadId {
+    let thread = started_in_a_blocked_worktree(cx, window, kagan, data);
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &thread).archived_at.is_some());
+    wait_for_removal_error(cx, &thread);
+    thread
+}
+
+// The failed row's Retry is a stop of the page's ring: Tab from the row's Delete reaches it, and
+// Shift+Tab from it goes back to that Delete.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn tab_walks_a_failed_rows_delete_then_its_retry(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let thread = failed_removal(cx, window, &kagan, &data);
+    let environment = environment_of(cx, &thread).id;
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("delete-{}", thread.0)));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+    // Delete all, the row, Restore, then Delete.
+    for _ in 0..4 {
+        press_key(cx, window, "tab");
+    }
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("delete-{}", thread.0).as_str()),
+        "Tab from the search reaches the row's Delete"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("retry-removal-{}", environment.0).as_str()),
+        "Tab from the row's Delete reaches the failed row's Retry"
+    );
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some(format!("delete-{}", thread.0).as_str()),
+        "Shift+Tab from Retry goes back to the row's Delete"
+    );
+}
+
+// Two threads share one failed environment, so the line shows once. When a search hides the row
+// that shows it, the other row of that environment shows the line. This already holds: the line
+// is worked out from the rows drawn each frame. Restore does not take a row out in this fixture.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_other_row_of_a_failed_environment_shows_its_line(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let first = started_in_a_blocked_worktree(cx, window, &kagan, &data);
+    let environment = environment_of(cx, &first).id;
+    let run = Run {
+        link: Link::Terminal,
+        project_id: thread_record(cx, &first).project_id,
+        program: shell().into(),
+        title: Some("Beta".into()),
+        environment: EnvironmentSpec::Reuse {
+            environment_id: environment,
+        },
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        metadata: None,
+    };
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let OpResult::Thread(second) = cx.foreground_executor().block_test(task).unwrap() else {
+        panic!("thread");
+    };
+    cx.run_until_parked();
+    let stop = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Stop {
+                id: second.id.clone(),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(stop).unwrap();
+    wait_until(cx, |cx| {
+        thread_record(cx, &second.id).status == ThreadStatus::Idle
+    });
+    archive(cx, &second.id);
+    archive(cx, &first);
+    wait_for_removal_error(cx, &first);
+    click(cx, window, "archived");
+    let line =
+        |cx: &mut TestAppContext, id: &ThreadId| shows(cx, window, &format!("removal-{}", id.0));
+    wait_until(cx, |cx| line(cx, &first) != line(cx, &second.id));
+    let (on, other) = if line(cx, &first) {
+        (first.clone(), second.id.clone())
+    } else {
+        (second.id.clone(), first.clone())
+    };
+    let title = thread_record(cx, &other).title;
+    wait_until(cx, |cx| {
+        focused_of(cx, window, "archived-search") == Some(true)
+    });
+    cx.simulate_input(window, &title.to_lowercase());
+    cx.run_until_parked();
+    wait_until(cx, |cx| line(cx, &other));
+    assert!(
+        !line(cx, &on),
+        "the hidden row's line moved with the search"
     );
 }

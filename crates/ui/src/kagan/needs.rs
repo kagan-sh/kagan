@@ -318,7 +318,12 @@ impl Kagan {
         if opening {
             self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
             if !self.screen.drawn(Side::Right) {
-                self.open_question_overlay(window, cx);
+                let activation = if self.screen.take_page_question() {
+                    super::screen::Activation::Focus
+                } else {
+                    super::screen::Activation::Quiet
+                };
+                self.open_question_overlay(activation, window, cx);
             }
         }
     }
@@ -340,6 +345,19 @@ impl Kagan {
         // The card is drawn later in this frame; the frame after places the keyboard on it.
         self.focus_card_on_paint = Some(key);
         cx.notify();
+    }
+
+    // A question drawn for the page closes with Escape; it keeps waiting, so the page stays.
+    pub(super) fn close_question_drawer(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.screen.drawn_for_question(Side::Right) {
+            return false;
+        }
+        self.dismiss_overlay(Side::Right, window, cx);
+        true
     }
 
     pub(super) fn overlay_focus(&self, cx: &App) -> OverlayFocus {

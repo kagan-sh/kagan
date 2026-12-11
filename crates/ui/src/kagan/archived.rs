@@ -4,7 +4,9 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{IconName, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable as _,
@@ -13,8 +15,8 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentId, EnvironmentOp, EnvironmentProvider, Op, OpResult, Thread, ThreadOp, Visibility,
-    newest_first,
+    EnvironmentId, EnvironmentOp, EnvironmentProvider, Op, OpResult, Thread, ThreadId, ThreadOp,
+    Visibility, newest_first,
 };
 
 use super::Kagan;
@@ -26,7 +28,13 @@ use crate::ui_registry::Facts;
 
 actions!(
     archived,
-    [OpenArchivedRow, CloseArchived, NextField, PreviousField]
+    [
+        OpenArchivedRow,
+        CloseArchived,
+        EscapeArchived,
+        NextField,
+        PreviousField
+    ]
 );
 
 pub(in crate::kagan) fn in_archived_list(thread: &Thread) -> bool {
@@ -43,10 +51,10 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", OpenArchivedRow, Some("ArchivedRow")),
         KeyBinding::new("space", OpenArchivedRow, Some("ArchivedRow")),
         // The empty page draws no search, so its Escape cannot be the input's.
-        KeyBinding::new("escape", CloseArchived, Some("ArchivedClose")),
+        KeyBinding::new("escape", EscapeArchived, Some("ArchivedClose")),
         // A row or the note's Delete holds the keyboard on a listed page: Escape closes the page,
         // and the search's own Escape stays the kit input's, which is the deeper context.
-        KeyBinding::new("escape", CloseArchived, Some("ArchivedPage")),
+        KeyBinding::new("escape", EscapeArchived, Some("ArchivedPage")),
         KeyBinding::new("tab", NextField, Some("ArchivedPage")),
         KeyBinding::new("shift-tab", PreviousField, Some("ArchivedPage")),
     ]
@@ -122,10 +130,14 @@ impl Kagan {
     }
 
     fn delete_archived(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.archive_deleting = true;
+        self.screen.expect_page_question();
         self.run_then(
             Op::Thread(ThreadOp::DeleteArchived),
             cx,
             |this, result, window, cx| {
+                this.archive_deleting = false;
+                this.screen.take_page_question();
                 if let Ok(OpResult::Text(ref said)) = result {
                     this.show_toast(Toast::said(said.clone()), cx);
                 }
@@ -135,18 +147,36 @@ impl Kagan {
         );
     }
 
-    // The page's ring in the order the keyboard walks it: Close, the search, the note's Delete,
-    // then the rows. A control the frame does not draw is not a step: while the delete frees space
-    // the search and the note go, and an empty list draws neither.
+    // One thread's delete asks its own question, which the page raised, so it opens on Cancel.
+    fn delete_thread(&mut self, id: ThreadId, cx: &mut Context<Self>) {
+        self.screen.expect_page_question();
+        self.run_then(
+            Op::Thread(ThreadOp::Delete {
+                id,
+                approval_thread_id: None,
+            }),
+            cx,
+            |this, result, window, cx| {
+                this.screen.take_page_question();
+                this.finish(result, "delete the thread", window, cx);
+                this.load_retired(cx);
+            },
+        );
+    }
+
+    // The page's ring in the order the keyboard walks it: Close, the search, Delete all, then each
+    // row's stops (the row, Restore, Delete). A control the frame does not draw or cannot take is
+    // not a step: while a delete runs the search and Delete all go, and an empty list draws neither.
     fn ring(&self, cx: &App) -> Vec<FocusHandle> {
         let mut ring = vec![self.archive_close_focus.clone()];
         let listed = self.archived_listed();
         let empty = listed.is_some_and(<[Thread]>::is_empty);
-        if !Workspace::global(cx).read(cx).freeing_space() && !empty {
+        let freeing = Workspace::global(cx).read(cx).freeing_space();
+        if !freeing && !empty {
             ring.push(self.archive_query.focus_handle(cx));
-            if listed.is_some_and(|threads| !threads.is_empty()) {
-                ring.push(self.archive_delete_focus.clone());
-            }
+        }
+        if !freeing && !self.archive_deleting && listed.is_some_and(|threads| !threads.is_empty()) {
+            ring.push(self.archive_delete_focus.clone());
         }
         ring.extend(self.archive_rows.iter().cloned());
         ring
@@ -215,6 +245,13 @@ impl Kagan {
             .set_offset(gpui_kit::point(current.x, y));
     }
 
+    // Escape unwinds one layer: a question drawn for this page closes first, and the page stays.
+    fn escape_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.close_question_drawer(window, cx) {
+            self.close_archived(window, cx);
+        }
+    }
+
     fn close_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.shows_archived() {
             self.screen.close();
@@ -273,13 +310,16 @@ pub(super) fn list(
             this.step_field(false, window, cx);
         }))
         .on_action(cx.listener(|this, _: &Escape, window, cx| {
-            this.close_archived(window, cx);
+            this.escape_archived(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &EscapeArchived, window, cx| {
+            this.escape_archived(window, cx);
         }))
         .on_action(cx.listener(|this, _: &CloseArchived, window, cx| {
             this.close_archived(window, cx);
         }))
         .child(header)
-        .when(freeing, |page| {
+        .when(freeing && count == 0, |page| {
             page.child(note(cx, "archived-cleaning", "Freeing space…"))
         })
         .when(!freeing && !empty, |page| {
@@ -297,20 +337,8 @@ pub(super) fn list(
                             .prefix(IconName::Search),
                     ),
             )
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(space(SpaceStep::Sm, cx)))
-                    .child(note(
-                        cx,
-                        "archived-note",
-                        "Restoring brings the thread back. The program stays stopped.",
-                    ))
-                    .when(count > 0, |row| row.child(delete_control(kagan, cx))),
-            )
         })
+        .when(count > 0, |page| page.child(action_row(kagan, cx)))
         .child(retired_list(kagan, body, cx))
 }
 
@@ -404,22 +432,57 @@ fn archived_body(
         let suffixes = parent_suffixes(&projects);
         (projects, suffixes)
     };
-    let mut focuses = Vec::with_capacity(matched.len());
+    let mut focuses = Vec::with_capacity(matched.len() * 3);
+    let mut shown_removal: Vec<EnvironmentId> = Vec::new();
     let rows: Vec<AnyElement> = matched
         .iter()
         .map(|thread| {
             let project = project_name(&projects, &suffixes, &thread.project_id);
-            let focus = super::tab_stop(
-                window,
-                cx,
-                SharedString::from(format!("archived-row-{}", thread.id)),
-            );
-            focuses.push(focus.clone());
+            // Rows that share one failed environment show its line once, on the first of them.
+            let removal = match removal_of(thread, cx) {
+                Some((environment, message)) if !shown_removal.contains(&environment) => {
+                    shown_removal.push(environment.clone());
+                    Some((environment, message))
+                }
+                _ => None,
+            };
+            let retry = removal.as_ref().map(|(environment, _)| {
+                super::tab_stop(
+                    window,
+                    cx,
+                    SharedString::from(format!("retry-removal-{environment}")),
+                )
+            });
+            let controls = RowControls {
+                row: super::tab_stop(
+                    window,
+                    cx,
+                    SharedString::from(format!("archived-row-{}", thread.id)),
+                ),
+                restore: super::tab_stop(
+                    window,
+                    cx,
+                    SharedString::from(format!("archived-restore-{}", thread.id)),
+                ),
+                delete: super::tab_stop(
+                    window,
+                    cx,
+                    SharedString::from(format!("archived-thread-delete-{}", thread.id)),
+                ),
+                retry,
+            };
+            focuses.extend([
+                controls.row.clone(),
+                controls.restore.clone(),
+                controls.delete.clone(),
+            ]);
+            focuses.extend(controls.retry.clone());
             retired_row(
                 thread,
                 project,
                 shown.as_ref() == Some(&thread.id),
-                focus,
+                controls,
+                removal,
                 cx,
             )
             .into_any_element()
@@ -439,23 +502,55 @@ fn archived_count(count: usize) -> String {
     }
 }
 
+// The page's one delete. It names every archived thread, so the person reads the count before the
+// question asks. It reads Deleting… only once the delete runs, and takes no input while either runs.
 fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
+    let freeing = Workspace::global(cx).read(cx).freeing_space();
+    let busy = kagan.archive_deleting || freeing;
+    let label: SharedString = if freeing {
+        "Deleting…".into()
+    } else {
+        let count = kagan.archived_listed().map_or(0, <[Thread]>::len);
+        format!("Delete all {count}…").into()
+    };
     let focus = kagan.archive_delete_focus.clone();
     control(
         "archived-delete",
         Facts {
             focus: Some(focus.clone()),
-            ..Facts::button("Delete archived…")
+            ..Facts::button(label.clone())
         },
         Button::new("archived-delete-button")
             .small()
             .outline()
-            .label("Delete archived…")
+            .label(label)
             .track_focus(&focus)
-            .tab_stop(true)
+            .tab_stop(!busy)
+            .disabled(busy)
             .on_click(cx.listener(|this, _, window, cx| this.delete_archived(window, cx))),
     )
     .into_any_element()
+}
+
+fn action_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
+    let freeing = Workspace::global(cx).read(cx).freeing_space();
+    let text = if freeing {
+        note(cx, "archived-cleaning", "Freeing space…")
+    } else {
+        note(
+            cx,
+            "archived-note",
+            "Restoring brings the thread back. The program stays stopped.",
+        )
+    };
+    h_flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .child(text)
+        .child(delete_control(kagan, cx))
+        .into_any_element()
 }
 
 fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
@@ -470,25 +565,41 @@ fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
         .into_any_element()
 }
 
+// The stops one archived row draws, in the order Tab walks them: the row, Restore, then Delete,
+// then the Retry of a failed removal the row shows.
+struct RowControls {
+    row: FocusHandle,
+    restore: FocusHandle,
+    delete: FocusHandle,
+    retry: Option<FocusHandle>,
+}
+
 #[expect(
     clippy::too_many_lines,
-    reason = "one archived row is its line, its action and its removal note, one unit a reader follows top to bottom"
+    reason = "one archived row is its line and its two actions, one unit a reader follows top to bottom"
 )]
 fn retired_row(
     thread: &Thread,
     project: String,
     selected: bool,
-    focus: FocusHandle,
+    controls: RowControls,
+    removal: Option<(EnvironmentId, String)>,
     cx: &mut Context<Kagan>,
 ) -> impl IntoElement {
+    let RowControls {
+        row: focus,
+        restore: restore_focus,
+        delete: delete_focus,
+        retry,
+    } = controls;
     let id = thread.id.clone();
     let open = id.clone();
     let restore = id.clone();
+    let remove = id.clone();
     let chosen = id.clone();
     let title: SharedString = thread.title.clone().into();
     let said: SharedString = format!("Restored “{}”", thread.title).into();
     let project: SharedString = project.into();
-    let removal = removal_of(thread, cx);
     let child = thread.parent_thread_id.is_some();
     let caption = project.clone();
     v_flex()
@@ -561,12 +672,16 @@ fn retired_row(
                 )
                 .child(control(
                     ElementId::Name(format!("restore-{restore}").into()),
-                    Facts::button("Restore"),
+                    Facts {
+                        focus: Some(restore_focus.clone()),
+                        ..Facts::button("Restore")
+                    },
                     Button::new(SharedString::from(format!("restore-control-{restore}")))
                         .small()
                         .ghost()
                         .label("Restore")
-                        .tab_stop(false)
+                        .track_focus(&restore_focus)
+                        .tab_stop(true)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let said = said.clone();
                             this.run_then(
@@ -582,11 +697,31 @@ fn retired_row(
                                 },
                             );
                         })),
+                ))
+                .child(control(
+                    ElementId::Name(format!("delete-{id}").into()),
+                    Facts {
+                        focus: Some(delete_focus.clone()),
+                        ..Facts::button("Delete")
+                    },
+                    Button::new(SharedString::from(format!("delete-control-{id}")))
+                        .small()
+                        .ghost()
+                        .label("Delete")
+                        .text_color(cx.theme().muted_foreground)
+                        .track_focus(&delete_focus)
+                        .tab_stop(true)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.delete_thread(remove.clone(), cx);
+                        })),
                 )),
         )
-        .when_some(removal, |row, (environment, message)| {
-            row.child(removal_line(&environment, &id, message, cx))
-        })
+        .when_some(
+            removal.zip(retry),
+            |row, ((environment, message), retry)| {
+                row.child(removal_line(&environment, &id, message, &retry, cx))
+            },
+        )
 }
 
 fn removal_of(thread: &Thread, cx: &App) -> Option<(EnvironmentId, String)> {
@@ -599,13 +734,16 @@ fn removal_of(thread: &Thread, cx: &App) -> Option<(EnvironmentId, String)> {
     record.error.clone().map(|error| (record.id.clone(), error))
 }
 
+// A failed folder removal: one muted line in the thread's row. The git text goes to its tooltip.
 fn removal_line(
     environment: &EnvironmentId,
-    thread: &kg_domain::ThreadId,
+    thread: &ThreadId,
     message: String,
+    retry_focus: &FocusHandle,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let retry = environment.clone();
+    let details = message;
     v_flex()
         .w_full()
         .gap_1()
@@ -615,21 +753,27 @@ fn removal_line(
             div()
                 .id(ElementId::Name(format!("removal-{thread}").into()))
                 .ui_container()
-                .aria_label(message.clone())
+                .aria_label("Its folder could not be removed.")
                 .w_full()
                 .type_body(cx)
-                .text_color(cx.theme().danger)
-                .child(message),
+                .text_color(cx.theme().muted_foreground)
+                .tooltip(move |window, cx| Tooltip::new(details.clone()).build(window, cx))
+                .child("Its folder could not be removed."),
         )
         .child(control(
-            ElementId::Name(format!("remove-again-{environment}").into()),
-            Facts::button("Remove again"),
+            ElementId::Name(format!("retry-removal-{environment}").into()),
+            Facts {
+                focus: Some(retry_focus.clone()),
+                ..Facts::button("Retry")
+            },
             Button::new(SharedString::from(format!(
-                "remove-again-control-{environment}"
+                "retry-removal-control-{environment}"
             )))
             .small()
             .outline()
-            .label("Remove again")
+            .label("Retry")
+            .track_focus(retry_focus)
+            .tab_stop(true)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run(
                     Op::Environment(EnvironmentOp::Remove { id: retry.clone() }),

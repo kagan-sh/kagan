@@ -301,7 +301,14 @@ impl Kagan {
         let names: Option<&[&str]> = match self.screen.current() {
             Center::Work(_) => None,
             Center::Settings => Some(&["settings-close"]),
-            Center::Archived(_) => Some(&["archived-close", "archived-search", "archived-note"]),
+            Center::Archived(_) => Some(&[
+                "archived-close",
+                "archived-search",
+                "archived-note",
+                // The empty page draws neither search nor note; its one sentence is what the
+                // corner holds, so the stack starts below it.
+                "archived-empty",
+            ]),
             Center::Review(_) => Some(&[
                 "review-close",
                 "review-file-bar",
@@ -336,10 +343,20 @@ impl Kagan {
         }
     }
 
-    // The band a toast lands under is measured after the frame that draws it, so a moved band asks
-    // for the next frame rather than leaving the stack where the old one put it. An unmeasured band
-    // draws no card, so a screen switch never puts one over the new screen's controls.
-    pub(super) fn place_toasts(&mut self, window: &Window, cx: &mut Context<Self>) {
+    // The band is read after the frame that drew it: a render reads the registry from the paint
+    // before it, and a notify made during a draw does not ask for another frame. The deferred read
+    // notifies only when the top moved, so the stack settles in the frame after the change.
+    pub(super) fn place_toasts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.toasts.visible || self.toasts.shown.is_empty() {
+            return;
+        }
+        let kagan = cx.entity();
+        window.defer(cx, move |window, cx| {
+            kagan.update(cx, |this, cx| this.measure_toasts(window, cx));
+        });
+    }
+
+    fn measure_toasts(&mut self, window: &Window, cx: &mut Context<Self>) {
         if !self.toasts.visible || self.toasts.shown.is_empty() {
             return;
         }
