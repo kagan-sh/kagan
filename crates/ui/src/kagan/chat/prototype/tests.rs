@@ -80,7 +80,7 @@ fn the_document_stops_scripts_and_network_before_the_page_runs() {
         "<head><meta http-equiv=\"Content-Security-Policy\" ",
         "content=\"script-src 'unsafe-inline'\"><p>x</p></head>"
     );
-    let html = document(":root{--bg:#fff}", page);
+    let html = document(":root{--bg:#fff}", page, Scripts::Inert);
     let head = html.find("<head>").expect("a head") + "<head>".len();
     assert!(
         html[head..].starts_with("<meta http-equiv=\"Content-Security-Policy\""),
@@ -90,10 +90,38 @@ fn the_document_stops_scripts_and_network_before_the_page_runs() {
     assert!(html.contains("script-src 'none'"));
     assert!(html.contains("--bg:#fff"));
     assert!(
-        html.find(CSP).expect("the policy") < html.find(page).expect("the page"),
+        html.find(&policy(Scripts::Inert)).expect("the policy")
+            < html.find(page).expect("the page"),
         "a page cannot put its own head before the policy"
     );
     assert!(!html.contains("<base"));
+}
+
+#[test]
+fn a_replys_page_never_runs_a_script_and_the_previews_press_does() {
+    let page = "<p>x</p>";
+    let inert = document(":root{--bg:#fff}", page, Scripts::Inert);
+    assert!(inert.contains("script-src 'none'"), "{inert}");
+    let running = document(":root{--bg:#fff}", page, Scripts::Run);
+    assert!(
+        running.contains("script-src 'unsafe-inline'"),
+        "the page's own inline script is allowed: {running}"
+    );
+    assert!(
+        running.contains("default-src 'none'"),
+        "nothing else is allowed to load: {running}"
+    );
+    for kept in [
+        "style-src 'unsafe-inline'",
+        "img-src data:",
+        "font-src data:",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-src 'none'",
+        "object-src 'none'",
+    ] {
+        assert!(running.contains(kept), "{kept} left the policy: {running}");
+    }
 }
 
 #[test]
@@ -104,7 +132,7 @@ fn a_full_document_keeps_its_own_head_and_body() {
         "<style>body{display:grid;background:#101418}</style></head>",
         "<body><main><h1>Hello</h1></main></body></html>"
     );
-    let html = document(":root{--bg:#fff}", page);
+    let html = document(":root{--bg:#fff}", page, Scripts::Inert);
     assert_eq!(
         html.matches("<html").count(),
         1,
@@ -121,7 +149,8 @@ fn a_full_document_keeps_its_own_head_and_body() {
         "the page's head stays in the head: {html}"
     );
     assert!(
-        html.find(CSP).expect("the policy") < html.find("<style>body").expect("its own style"),
+        html.find(&policy(Scripts::Inert)).expect("the policy")
+            < html.find("<style>body").expect("its own style"),
         "the policy and theme come before the page's own style: {html}"
     );
     assert!(
@@ -146,16 +175,16 @@ fn a_comment_never_swallows_kagans_head_entries() {
             "</head><body><p>x</p></body></html>"
         ),
     ] {
-        let html = document(":root{--bg:#fff}", page);
-        let policy = html.find(CSP).expect("the policy");
+        let html = document(":root{--bg:#fff}", page, Scripts::Inert);
+        let policy_at = html.find(&policy(Scripts::Inert)).expect("the policy");
         let comment =
             html.find("<!--").expect("the comment")..html.find("-->").expect("its end") + 3;
         assert!(
-            !comment.contains(&policy),
+            !comment.contains(&policy_at),
             "a comment swallowed kagan's head entries: {html}"
         );
         assert!(
-            policy < html.find("<style>body").expect("the page's own style"),
+            policy_at < html.find("<style>body").expect("the page's own style"),
             "the policy comes before the page's own style: {html}"
         );
     }
@@ -167,7 +196,7 @@ fn a_quoted_attribute_keeps_its_tag_together() {
         "<html data-note=\"a > b\"><head><title>t</title></head>",
         "<body><p>x</p></body></html>"
     );
-    let html = document(":root{--bg:#fff}", page);
+    let html = document(":root{--bg:#fff}", page, Scripts::Inert);
     assert!(
         html.starts_with("<html data-note=\"a > b\"><meta http-equiv="),
         "kagan's entries go after the tag's own `>`, not one inside an attribute: {html}"
@@ -177,7 +206,7 @@ fn a_quoted_attribute_keeps_its_tag_together() {
 #[test]
 fn a_fragment_that_quotes_html_is_wrapped() {
     let page = "<p>Use <html> tags</p>";
-    let html = document(":root{--bg:#fff}", page);
+    let html = document(":root{--bg:#fff}", page, Scripts::Inert);
     assert!(
         html.starts_with("<!DOCTYPE html><html><head><meta http-equiv="),
         "a fragment is not taken for a document: {html}"
@@ -187,7 +216,7 @@ fn a_fragment_that_quotes_html_is_wrapped() {
 
 #[test]
 fn a_fragment_is_wrapped_in_a_document_kagan_builds() {
-    let html = document(":root{--bg:#fff}", "<p>hi</p>");
+    let html = document(":root{--bg:#fff}", "<p>hi</p>", Scripts::Inert);
     assert!(html.starts_with("<!DOCTYPE html><html><head><meta http-equiv="));
     assert!(html.contains("</head><body><p>hi</p></body></html>"));
 }

@@ -12,6 +12,8 @@ use gpui_kit::{
 };
 use kg_domain::{PreviewImageFormat, PreviewKind};
 
+use super::super::chat::prototype::Scripts;
+
 use super::super::Kagan;
 use super::{Content, Preview};
 use crate::kagan::browser::is_web;
@@ -110,10 +112,43 @@ impl Preview {
                                     cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
                                 })),
                         ))
-                    }),
+                    })
+                    .when(
+                        matches!(&self.content, Some(Content::Prototype(_))),
+                        |header| header.child(self.scripts_control(cx)),
+                    ),
             )
             .child(self.body(window, cx))
             .into_any_element()
+    }
+
+    // A reply's page runs no script; the person's press here is the one way to let its own
+    // inline script run, and the header then says so instead of offering the press again.
+    fn scripts_control(&self, cx: &mut Context<Kagan>) -> AnyElement {
+        if self.scripts == Scripts::Run {
+            return div()
+                .id("preview-runs-script")
+                .ui_observe_as(Facts::label("Runs script", "Runs script"))
+                .flex_none()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child("Runs script")
+                .into_any_element();
+        }
+        control(
+            "preview-run-scripts",
+            Facts {
+                focus: Some(self.scripts_focus.clone()),
+                ..Facts::button("Run scripts")
+            },
+            gpui_kit::component::button::Button::new("preview-run-scripts-button")
+                .small()
+                .ghost()
+                .track_focus(&self.scripts_focus)
+                .label("Run scripts")
+                .on_click(cx.listener(|kagan, _, _, cx| kagan.run_preview_scripts(cx))),
+        )
+        .into_any_element()
     }
 
     fn body(&self, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
@@ -130,7 +165,7 @@ impl Preview {
         };
         let file = match content {
             Content::Prototype(text) => {
-                return super::super::chat::prototype::panel(text, window, cx);
+                return super::super::chat::prototype::panel(text, self.scripts, window, cx);
             }
             Content::File(file) => file,
         };
