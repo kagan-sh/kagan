@@ -1,4 +1,4 @@
-use crate::theme::TypeScale;
+use crate::theme::{SpaceScale as _, TypeScale};
 use crate::ui_observe::UiObserveExt;
 use std::sync::Arc;
 
@@ -50,7 +50,7 @@ impl Render for ThreadComponent {
                     .aria_label(format!("Thread status: {}", tone.word()))
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_sm(cx)
                     .type_body(cx)
                     .child(tone.mark(cx))
                     .children((!self.compact).then(|| tone.word()))

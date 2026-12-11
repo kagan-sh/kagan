@@ -1,16 +1,16 @@
 use std::sync::Arc;
 
+use crate::design::{SpaceStep, space};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, Window, div,
+    Subscription, Task, Window, div, px,
 };
 use gpui_shell::{
     ComponentArgument, ComponentDescriptor, ComponentMaterializer, ComponentPayload,
@@ -75,7 +75,6 @@ impl ComponentMaterializer for ThreadChat {
             });
             Ok(div().size_full().min_h_0().child(chat).into_any_element())
         })?;
-        // The full chat fills its panel; a card keeps its two lines' own height.
         let frame = if compact {
             div()
         } else {
@@ -85,10 +84,9 @@ impl ComponentMaterializer for ThreadChat {
     }
 }
 
-// A thread this component cannot draw answers with one line, the way `kagan/chat` refuses it.
 fn refused(text: &'static str, cx: &App) -> AnyElement {
     div()
-        .p_3()
+        .p(px(space(SpaceStep::Md, cx)))
         .child(
             div()
                 .id("thread-chat-refused")
@@ -100,7 +98,6 @@ fn refused(text: &'static str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The same grant `kagan/chat` needs: the component draws the transcript that module reads.
 fn allowed(window: &Window, cx: &App) -> bool {
     let Some(host) = PluginHost::try_global(cx) else {
         return false;
@@ -112,7 +109,6 @@ fn allowed(window: &Window, cx: &App) -> bool {
     owner.is_some_and(|plugin| host.read(cx).allows_chat(&plugin))
 }
 
-// Two lines and Open: the tone and the live step or the end, then the last answer's first line.
 struct Card {
     id: ThreadId,
     thread: Entity<Thread>,
@@ -286,13 +282,12 @@ impl Render for Card {
         v_flex()
             .id(ElementId::Name(format!("thread-chat-{}", self.id.0).into()))
             .ui_observe_as(Facts::label(format!("Thread chat: {word}"), value))
-            .gap_1()
-            .p_3()
+            .gap(px(space(SpaceStep::Xs, cx)))
+            .p(px(space(SpaceStep::Md, cx)))
             .border_1()
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius)
             .bg(cx.theme().secondary)
-            // The thread's own name comes first: a board of cards is a list of threads.
             .child(
                 div()
                     .id(ElementId::Name(
@@ -339,7 +334,7 @@ impl Card {
         let open_name = format!("Open {title}");
         h_flex()
             .items_center()
-            .gap_2()
+            .gap(px(space(SpaceStep::Sm, cx)))
             .child(tone.mark(cx))
             .child(
                 div()
@@ -352,7 +347,7 @@ impl Card {
             .children(detail.map(|detail| {
                 h_flex()
                     .min_w_0()
-                    .gap_2()
+                    .gap(px(space(SpaceStep::Sm, cx)))
                     .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .child("·")
@@ -373,16 +368,12 @@ impl Card {
                     .id(ElementId::Name(
                         format!("thread-chat-{}-open", self.id.0).into(),
                     ))
-                    .ui_observe_as(Facts::button(open_name.clone()))
+                    .ui_observe_as(Facts::button(open_name))
                     .child(
-                        Button::new(SharedString::from(format!(
-                            "thread-chat-{}-open-button",
-                            self.id.0
-                        )))
-                        .small()
-                        .outline()
-                        .label("Open")
-                        .accessibility_label(open_name)
+                        crate::design::Button::secondary(
+                            format!("thread-chat-{}-open-button", self.id.0),
+                            "Open",
+                        )
                         .tooltip("Open the thread in the center")
                         .on_click(move |_, window, cx| {
                             kagan.update(cx, |kagan, cx| {

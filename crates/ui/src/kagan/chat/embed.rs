@@ -1,19 +1,17 @@
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, App, Entity, Global, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, WeakEntity, div, px,
+    AnyElement, App, Entity, Global, IntoElement, ParentElement as _, Styled as _, WeakEntity, div,
+    px,
 };
 use kg_domain::ThreadId;
 
 use super::ChatView;
 use super::composer::COLUMN;
+use crate::design;
+use crate::design::geometry::chat::EMBED_INSET;
 use crate::kagan::Kagan;
 use crate::kagan::Shown;
 use crate::kagan::screen::Center;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 // Where a chat is drawn. The center's chat owns the window's keyboard; an embed never takes it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,7 +44,6 @@ pub(crate) fn boxed(thread: &ThreadId, cx: &App) -> Option<Entity<ChatView>> {
         .find_map(|(_, chat)| chat.upgrade())
 }
 
-// The threads whose chat is on screen: the center's, then the embeds'.
 pub(crate) fn shown_threads(center: Option<&ThreadId>, cx: &App) -> Vec<ThreadId> {
     let mut threads: Vec<ThreadId> = center.cloned().into_iter().collect();
     if let Some(embeds) = cx.try_global::<Embeds>() {
@@ -61,7 +58,6 @@ pub(crate) fn shown_threads(center: Option<&ThreadId>, cx: &App) -> Vec<ThreadId
     threads
 }
 
-// The center's chat for this thread, when the center shows it.
 pub(super) fn centered(chat: &ChatView, cx: &App) -> Option<Entity<ChatView>> {
     chat.kagan
         .upgrade()
@@ -77,23 +73,15 @@ pub(super) fn reply_in_center(kagan: &WeakEntity<Kagan>) -> AnyElement {
     let kagan = kagan.clone();
     v_flex()
         .flex_none()
-        .px_4()
-        .pb_4()
+        .px(px(EMBED_INSET))
+        .pb(px(EMBED_INSET))
         .child(
             div().max_w(px(COLUMN)).mx_auto().w_full().child(
-                div()
-                    .id("chat-reply-in-center")
-                    .ui_observe_as(Facts::button("Reply in the center"))
-                    .child(
-                        Button::new("chat-reply-in-center-button")
-                            .small()
-                            .outline()
-                            .label("Reply in the center")
-                            .tooltip("Focus the prompt box in the center")
-                            .on_click(move |_, window, cx| {
-                                _ = kagan.update(cx, |kagan, cx| kagan.focus_work(window, cx));
-                            }),
-                    ),
+                design::Button::secondary("chat-reply-in-center", "Reply in the center")
+                    .tooltip("Focus the prompt box in the center")
+                    .on_click(move |_, window, cx| {
+                        _ = kagan.update(cx, |kagan, cx| kagan.focus_work(window, cx));
+                    }),
             ),
         )
         .into_any_element()

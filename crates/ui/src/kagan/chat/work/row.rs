@@ -4,6 +4,8 @@ use gpui_kit::WeakEntity;
 
 use super::super::ChatView;
 use super::super::part::RowKey;
+use crate::design::geometry::chat as geo;
+use crate::design::{SpaceStep, fixed, radius, space};
 use crate::theme::{Tone, TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -22,27 +24,11 @@ use super::pick;
 use crate::kagan::chat::kind::cut;
 use crate::kagan::controls::text_width;
 
-// The row's own geometry: its 16-point leading slot, the 8-point gaps between its parts and the
-// 8-point inset at its right. A title's cut needs what its own row has left.
-const LEAD: f32 = 16.;
-const GAP: f32 = 8.;
-const INSET: f32 = 8.;
-// The points a row's body sets its steps in from the row's own edge: the rail's 10-point margin,
-// its 1-point border and its 13-point padding, or a nested body's own 12-point padding.
-const RAIL_MARGIN: f32 = 10.;
-const RAIL_PAD: f32 = 13.;
-const NESTED_PAD: f32 = 12.;
-// The right-hand slot's 12-point left padding, the 6 between its word and its time, and the
-// badge's 4-point padding either side plus its 1-point border.
-const SLOT_PAD: f32 = 12.;
-const SLOT_GAP: f32 = 6.;
-const BADGE_PAD: f32 = 10.;
-
 pub(super) fn body_indent(rail: bool) -> f32 {
     if rail {
-        RAIL_MARGIN + 1. + RAIL_PAD
+        geo::RAIL_MARGIN + 1. + geo::RAIL_PAD
     } else {
-        NESTED_PAD
+        geo::NESTED_PAD
     }
 }
 
@@ -125,20 +111,22 @@ fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
     let ui = cx.theme().font_family.clone();
     let small = crate::theme::type_caption(cx);
     let caption = crate::theme::type_caption(cx);
-    let mut spare = width - face.indent - INSET - LEAD - GAP;
+    let mut spare = width - face.indent - geo::ROW_INSET - geo::ROW_LEAD - geo::ROW_GAP;
     if let Some(label) = face.label.as_deref() {
-        spare -= text_width(label, &ui, small, face.weight, window) + GAP;
+        spare -= text_width(label, &ui, small, face.weight, window) + geo::ROW_GAP;
     }
     if let Some(badge) = face.badge.as_deref() {
-        spare -= GAP + BADGE_PAD + text_width(badge, &ui, caption, FontWeight::NORMAL, window);
+        spare -= geo::ROW_GAP
+            + geo::BADGE_PAD
+            + text_width(badge, &ui, caption, FontWeight::NORMAL, window);
     }
     if face.state.is_some() || face.meta.is_some() {
-        spare -= GAP + SLOT_PAD;
+        spare -= geo::ROW_GAP + geo::SLOT_PAD;
         if let Some(word) = face.state {
             spare -= text_width(word, &ui, caption, FontWeight::NORMAL, window);
         }
         if face.state.is_some() && face.meta.is_some() {
-            spare -= SLOT_GAP;
+            spare -= geo::SLOT_GAP;
         }
         if let Some(meta) = face.meta.as_deref() {
             spare -= text_width(meta, &ui, caption, FontWeight::NORMAL, window);
@@ -194,14 +182,14 @@ pub(super) fn face(
         .when_some(body, |row, body| {
             row.child(
                 div()
-                    .pt(px(6.))
+                    .pt(px(fixed::GAP_ICON))
                     .when(rail, |body| {
-                        body.ml(px(RAIL_MARGIN))
-                            .pl(px(RAIL_PAD))
+                        body.ml(px(geo::RAIL_MARGIN))
+                            .pl(px(geo::RAIL_PAD))
                             .border_l_1()
                             .border_color(cx.theme().border)
                     })
-                    .when(!rail, |body| body.pl(px(NESTED_PAD)))
+                    .when(!rail, |body| body.pl(px(geo::NESTED_PAD)))
                     .child(body),
             )
         })
@@ -261,8 +249,8 @@ fn line(
         .h(px(row_height(cx)))
         .flex()
         .items_center()
-        .gap_2()
-        .pr_2()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .pr(px(space(SpaceStep::Sm, cx)))
         .rounded(cx.theme().radius)
         .overflow_hidden()
         .when_some(tooltip, |line, tip| {
@@ -284,7 +272,7 @@ fn lead(face: &Face, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
     };
     let slot = div()
         .id(node(face.key, "lead"))
-        .w(px(16.))
+        .w(px(fixed::MARK_SLOT))
         .h_full()
         .flex_none()
         .relative()
@@ -409,11 +397,11 @@ fn content(
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
-                .h(px(16.))
-                .px(px(4.))
+                .h(px(fixed::MARK_SLOT))
+                .px(px(space(SpaceStep::Xs, cx)))
                 .flex()
                 .items_center()
-                .rounded(px(4.))
+                .rounded(px(radius(cx)))
                 .border_1()
                 .border_color(cx.theme().border)
                 .type_caption(cx)
@@ -422,42 +410,58 @@ fn content(
         );
     }
     if !face.icons.is_empty() {
-        line = line.child(div().flex().flex_none().gap(px(2.)).children(face.icons));
-    }
-    // The state word sits in the row's right-hand slot, so it never reads as part of the command.
-    if face.state.is_some() || face.meta.is_some() {
-        let word_id = node(face.key, "word");
-        let meta_id = node(face.key, "meta");
         line = line.child(
-            h_flex()
-                .ml_auto()
-                .pl(px(12.))
+            div()
+                .flex()
                 .flex_none()
-                .items_center()
-                .gap(px(6.))
-                .when_some(face.state, |slot, word| {
-                    slot.child(
-                        div()
-                            .id(word_id)
-                            .ui_container()
-                            .flex_none()
-                            .whitespace_nowrap()
-                            .type_caption(cx)
-                            .text_color(face.tone.color(cx))
-                            .child(word),
-                    )
-                })
-                .children(face.meta.map(|meta| {
-                    div()
-                        .id(meta_id)
-                        .ui_observe_as(Facts::label(meta.clone(), meta.clone()))
-                        .flex_none()
-                        .whitespace_nowrap()
-                        .type_caption(cx)
-                        .text_color(muted)
-                        .child(meta)
-                })),
+                .gap(px(fixed::GAP_TIGHT))
+                .children(face.icons),
         );
     }
+    if face.state.is_some() || face.meta.is_some() {
+        line = line.child(status_slot(
+            face.key, face.state, face.tone, face.meta, muted, cx,
+        ));
+    }
     line
+}
+
+fn status_slot(
+    key: RowKey,
+    state: Option<&'static str>,
+    tone: Tone,
+    meta: Option<String>,
+    muted: gpui_kit::Hsla,
+    cx: &mut App,
+) -> impl IntoElement {
+    let word_id = node(key, "word");
+    let meta_id = node(key, "meta");
+    h_flex()
+        .ml_auto()
+        .pl(px(geo::SLOT_PAD))
+        .flex_none()
+        .items_center()
+        .gap(px(geo::SLOT_GAP))
+        .when_some(state, |slot, word| {
+            slot.child(
+                div()
+                    .id(word_id)
+                    .ui_container()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .type_caption(cx)
+                    .text_color(tone.color(cx))
+                    .child(word),
+            )
+        })
+        .children(meta.map(|meta| {
+            div()
+                .id(meta_id)
+                .ui_observe_as(Facts::label(meta.clone(), meta.clone()))
+                .flex_none()
+                .whitespace_nowrap()
+                .type_caption(cx)
+                .text_color(muted)
+                .child(meta)
+        }))
 }

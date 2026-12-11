@@ -3,16 +3,15 @@
 use base64::Engine as _;
 use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, Role, Styled as _, Window, div, px,
 };
 use kg_domain::ThreadId;
 
-use crate::kagan::controls::control;
+use crate::design::Button;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -22,11 +21,8 @@ pub(super) const NAME: &str = "prototype";
 
 const OVER_LIMIT: &str = "This prototype is over the 64 KB limit, so it stays as text.";
 
-// The page is the person's ground: no background of its own, and no network to reach.
 const PAGE_CSS: &str = "html,body{background:transparent}body{overflow:auto}";
 
-// A reply's page runs no script; only the Preview tab, after the person's press, lets its own
-// inline script run, and nothing else in the policy changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scripts {
     Inert,
@@ -351,49 +347,26 @@ fn toolbar(fence: &Fence, placed: &Placed, cx: &App) -> AnyElement {
         .bg(cx.theme().background)
         .border_b_1()
         .border_color(cx.theme().border)
-        .child(control(
-            element_id(&fence.key(), "open"),
-            Facts {
-                focus: Some(placed.open.clone()),
-                ..Facts::button("Open in Preview")
-            },
-            Button::new(SharedString::from(format!(
-                "{}-button",
-                element_name(&fence.key(), "open")
-            )))
-            .small()
-            .ghost()
-            .track_focus(&placed.open)
-            .label("Open in Preview")
-            .on_click(move |_, window, cx| open_in_preview(open.clone(), window, cx)),
-        ))
-        .child(control(
-            element_id(&fence.key(), "reveal"),
-            Facts {
-                focus: Some(placed.reveal.clone()),
-                ..Facts::button(if placed.source {
+        .child(
+            Button::quiet(element_name(&fence.key(), "open"), "Open in Preview")
+                .focus(&placed.open)
+                .on_click(move |_, window, cx| open_in_preview(open.clone(), window, cx)),
+        )
+        .child(
+            Button::quiet(
+                element_name(&fence.key(), "reveal"),
+                if placed.source {
                     "Hide source"
                 } else {
                     "Show source"
-                })
-            },
-            Button::new(SharedString::from(format!(
-                "{}-button",
-                element_name(&fence.key(), "reveal")
-            )))
-            .small()
-            .ghost()
-            .track_focus(&placed.reveal)
-            .label(if placed.source {
-                "Hide source"
-            } else {
-                "Show source"
-            })
+                },
+            )
+            .focus(&placed.reveal)
             .on_click({
                 let key = fence.key();
                 move |_, _, cx| toggle_source(&key, cx)
             }),
-        ))
+        )
         .into_any_element()
 }
 
