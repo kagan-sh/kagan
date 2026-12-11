@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, Placement, Selectable as _, Sizable as _,
 };
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement as _,
@@ -65,7 +65,10 @@ pub(crate) struct Button {
     icon: Option<Icon>,
     content: Option<AnyElement>,
     tooltip: Option<SharedString>,
+    tooltip_placement: Option<Placement>,
     reason: Option<SharedString>,
+    role: Role,
+    value: Option<SharedString>,
     loading: bool,
     selected: bool,
     tab_stop: bool,
@@ -87,7 +90,10 @@ impl Button {
             icon: None,
             content: None,
             tooltip: None,
+            tooltip_placement: None,
             reason: None,
+            role: Role::Button,
+            value: None,
             loading: false,
             selected: false,
             tab_stop: true,
@@ -150,6 +156,21 @@ impl Button {
 
     pub(crate) fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
         self.tooltip = Some(tooltip.into());
+        self
+    }
+
+    pub(crate) fn tooltip_placement(mut self, placement: Placement) -> Self {
+        self.tooltip_placement = Some(placement);
+        self
+    }
+
+    pub(crate) fn role(mut self, role: Role) -> Self {
+        self.role = role;
+        self
+    }
+
+    pub(crate) fn value(mut self, value: impl Into<SharedString>) -> Self {
+        self.value = Some(value.into());
         self
     }
 
@@ -248,8 +269,11 @@ impl RenderOnce for Button {
         }
         if let Some(reason) = &self.reason {
             button = button.disabled(true).tooltip(reason.clone());
-        } else if let Some(tooltip) = self.tooltip {
-            button = button.tooltip(tooltip);
+        } else if let Some(tooltip) = &self.tooltip {
+            button = button.tooltip(tooltip.clone());
+        }
+        if let Some(placement) = self.tooltip_placement {
+            button = button.tooltip_placement(placement);
         }
         button = button.loading(self.loading);
         if let Some(on_click) = self.on_click {
@@ -262,10 +286,10 @@ impl RenderOnce for Button {
             None => button.into_any_element(),
         };
         let facts = Facts {
-            hint: self.reason,
-            role: Role::Button,
+            hint: self.reason.or(self.tooltip),
+            role: self.role,
             name: accessible_name,
-            value: None,
+            value: self.value,
             disabled,
             selected: self.selected.then_some(true),
             focus: Some(focus),

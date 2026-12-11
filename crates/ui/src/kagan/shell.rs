@@ -118,10 +118,11 @@ impl Kagan {
                         ..Facts::button("Header actions")
                     }),
             )
-            .children((!self.right_drawn()).then(|| self.drawer_door(changed, window, cx)))
+            .children((!self.right_drawn()).then(|| self.drawer_door(changed, cx)))
             .into_any_element()
     }
 
+    // Settings keeps the list away by design, so there the door says so and runs nothing.
     fn show_list(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let focus = self.sidebar.read(cx).show_list_focus();
         let tip = if disabled {
@@ -205,7 +206,6 @@ impl Kagan {
     pub(in crate::kagan) fn drawer_door(
         &self,
         changed: usize,
-        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = self.right_drawn();

@@ -3212,3 +3212,20 @@ fn the_strip_starts_at_the_windows_edge_off_macos(cx: &mut TestAppContext) {
         toggle.origin.x.as_f32()
     );
 }
+
+#[gpui_kit::test]
+fn sidebar_doors_and_project_actions_keep_their_accessible_names(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins_then(cx, a_page_plugin);
+    let project_dir = data.path().join("alpha");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project = add_project(cx, &project_dir);
+    cx.run_until_parked();
+
+    assert_eq!(label(cx, window, "kagan-door"), "kagan");
+    assert_eq!(label(cx, window, "kagan-door-button"), "kagan");
+    assert_eq!(label(cx, window, "plugins-door"), "Plugins");
+    assert_eq!(label(cx, window, "plugins-door-button"), "Plugins");
+
+    let actions_id = format!("project-actions-{}", project.id.0);
+    assert_eq!(label(cx, window, &actions_id), "Project actions");
+}

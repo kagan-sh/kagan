@@ -29,7 +29,6 @@ actions!(
 pub(crate) struct Typed;
 
 pub(crate) const CONTEXT: &str = "Terminal";
-use crate::design::geometry::shell::TERMINAL_LINE_HEIGHT as LINE_HEIGHT;
 // A window thinner than this keeps the program's size. The host shrinks the program to any size
 // it is given, and growing back would not restore the lines that were cut.
 const MIN_FIT_COLS: u16 = 20;
@@ -443,7 +442,10 @@ fn cell_size_from(advance: Option<Pixels>, font_size: Pixels) -> gpui_kit::Size<
     let width = advance
         .filter(|width| *width > px(0.))
         .unwrap_or(font_size * 0.6);
-    size(width, font_size * LINE_HEIGHT)
+    size(
+        width,
+        font_size * crate::design::geometry::shell::TERMINAL_LINE_HEIGHT,
+    )
 }
 
 fn dimensions(area: gpui_kit::Size<Pixels>, cell: gpui_kit::Size<Pixels>) -> (u16, u16) {

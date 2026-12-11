@@ -115,7 +115,8 @@ impl Kagan {
         } else {
             0.
         };
-        f32::from(self.viewport) - left - CENTER_PANEL_MIN - PAGE_INSET >= right::WIDTH
+        f32::from(self.viewport) - left - CENTER_PANEL_MIN - PAGE_INSET
+            >= crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH
     }
 
     pub(in crate::kagan) fn room_panes(&self, left_open: bool, right_open: bool) -> Panes {

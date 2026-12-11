@@ -198,21 +198,17 @@ impl AboutWindow {
         cx.notify();
     }
 
-    fn link(id: &'static str, name: &'static str, target: SharedString) -> impl IntoElement {
-        div()
-            .id(id)
-            .child(
-                crate::design::Button::link(SharedString::from(format!("{id}-button")), name)
-                    .on_click({
-                        let target = target.clone();
-                        move |_, _, cx| cx.open_url(&target)
-                    }),
-            )
-            .ui_observe_as(Facts {
-                role: Role::Link,
-                value: Some(target),
-                ..Facts::button(name)
-            })
+    fn link(
+        id: &'static str,
+        name: &'static str,
+        target: SharedString,
+        cx: &App,
+    ) -> impl IntoElement {
+        crate::design::Button::link(id, name)
+            .role(Role::Link)
+            .value(target.clone())
+            .content(div().type_caption(cx).child(name))
+            .on_click(move |_, _, cx| cx.open_url(&target))
     }
 }
 
@@ -258,19 +254,17 @@ impl AboutWindow {
                 };
                 line.ui_observe_as(label(version))
             })
-            .child(
-                div()
-                    .id("about-copy")
-                    .mt(px(space(SpaceStep::Xs, cx)))
-                    .child(
-                        crate::design::Button::link("about-copy-button", copy_label)
-                            .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
-                    )
-                    .ui_observe_as(Facts {
-                        value: self.copied.is_some().then(|| "Copied".into()),
-                        ..Facts::button("Copy diagnostics")
-                    }),
-            )
+            .child(div().mt(px(space(SpaceStep::Xs, cx))).child({
+                let button = crate::design::Button::link("about-copy", copy_label)
+                    .accessible_name("Copy diagnostics")
+                    .content(div().type_caption(cx).child(copy_label))
+                    .on_click(cx.listener(|this, _, _, cx| this.copy(cx)));
+                if self.copied.is_some() {
+                    button.value("Copied")
+                } else {
+                    button
+                }
+            }))
             .into_any_element()
     }
 }
@@ -331,16 +325,17 @@ impl Render for AboutWindow {
                     .mt(px(crate::design::geometry::shell::ABOUT_LINKS_MT))
                     .gap(px(space(SpaceStep::Sm, cx)))
                     .type_caption(cx)
-                    .child(Self::link("about-github", "GitHub", REPO.into()))
+                    .child(Self::link("about-github", "GitHub", REPO.into(), cx))
                     .child(separator())
-                    .child(Self::link("about-docs", "Docs", DOCS.into()))
+                    .child(Self::link("about-docs", "Docs", DOCS.into(), cx))
                     .child(separator())
-                    .child(Self::link("about-license", "License", LICENSE.into()))
+                    .child(Self::link("about-license", "License", LICENSE.into(), cx))
                     .child(separator())
                     .child(Self::link(
                         "about-acknowledgements",
                         "Acknowledgements",
                         self.notices.clone(),
+                        cx,
                     ))
                     .ui_container(),
             )

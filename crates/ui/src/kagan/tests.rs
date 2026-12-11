@@ -65,7 +65,7 @@ impl Kagan {
         if self.panes.right {
             self.drawer_width(cx)
         } else if self.right_drawn() {
-            right::WIDTH
+            crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH
         } else {
             0.
         }

@@ -3,7 +3,7 @@ use super::{ActivateRow, EnterRow, Sidebar};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{Icon, Selectable, h_flex, v_flex};
+use gpui_kit::component::{Icon, Selectable, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -13,7 +13,7 @@ use kg_domain::{Op, SkillOp};
 
 use crate::kagan::controls::{bound_keys, tip};
 
-use crate::theme::{SpaceStep, fixed, radius, space};
+use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space};
 
 #[derive(IntoElement)]
 struct DoorTrigger {
@@ -130,16 +130,27 @@ pub(super) fn door(
         .filter(|(shown, _)| *shown == which)
         .map(|(_, shelf)| shelf.clone());
     let tip = which.tooltip();
-    let title: SharedString = if which == Which::Plugins && count > 0 {
-        format!("{} {count}", which.title()).into()
-    } else {
-        which.title().into()
-    };
+    let muted = cx.theme().muted_foreground;
     let trigger = DoorTrigger {
-        button: crate::design::Button::quiet(format!("{}-button", which.id()), title)
-            .icon(IconName::ChevronDown)
+        button: crate::design::Button::quiet(format!("{}-button", which.id()), which.title())
             .tooltip(tip)
-            .skip_tab(),
+            .skip_tab()
+            .content(
+                h_flex()
+                    .items_center()
+                    .gap(px(fixed::GAP_ICON))
+                    .child(div().type_body(cx).child(which.title()))
+                    .when(which == Which::Plugins && count > 0, |row| {
+                        row.child(
+                            div()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .type_caption(cx)
+                                .text_color(muted)
+                                .child(count.to_string()),
+                        )
+                    })
+                    .child(Icon::new(IconName::ChevronDown).xsmall().text_color(muted)),
+            ),
         selected: open,
     };
     let clicked = focus.clone();

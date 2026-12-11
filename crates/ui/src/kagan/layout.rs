@@ -5,8 +5,6 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PreferenceOp};
 use serde::{Serialize, de::DeserializeOwned};
 
-use super::right;
-
 const WINDOW: &str = "main";
 
 pub(super) const LEFT_RANGE: (f32, f32) = kg_domain::prefs::LEFT_WIDTH_RANGE;
@@ -40,7 +38,7 @@ impl Default for Layout {
         Self {
             left_open: true,
             left_width: px(LEFT_DEFAULT),
-            right_width: px(right::WIDTH),
+            right_width: px(crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH),
             review: ReviewLayout {
                 wrap: false,
                 split: false,

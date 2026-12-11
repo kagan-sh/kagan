@@ -211,6 +211,7 @@ crates/ui/src/design/choice.rs 7
 crates/ui/src/design/diamond.rs 8
 crates/ui/src/design/field.rs 25
 crates/ui/src/design/geometry.rs 2
+crates/ui/src/design/geometry/shell.rs 7
 crates/ui/src/design/icon_button.rs 2
 crates/ui/src/design/keycap.rs 13
 crates/ui/src/design/mod.rs 38

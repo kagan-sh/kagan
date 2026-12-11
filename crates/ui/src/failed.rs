@@ -69,14 +69,10 @@ impl Render for StartFailed {
                     }),
             )
             .child(
-                div()
-                    .id("start-failed-quit")
-                    .mt_auto()
-                    .child(
-                        crate::design::Button::primary("start-failed-quit-button", "Quit")
-                            .on_click(|_, _, cx| cx.quit()),
-                    )
-                    .ui_observe_as(Facts::button("Quit")),
+                div().mt_auto().child(
+                    crate::design::Button::primary("start-failed-quit", "Quit")
+                        .on_click(|_, _, cx| cx.quit()),
+                ),
             )
             .ui_container()
     }

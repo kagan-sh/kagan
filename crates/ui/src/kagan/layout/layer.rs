@@ -101,7 +101,9 @@ impl Kagan {
     // clear of it, and one whose drawer took its own column already lost that width.
     pub(in crate::kagan) fn drawer_inset(&self, cx: &App) -> f32 {
         match self.drawer_placement(cx) {
-            Some(Placement::Over) => right::WIDTH + 2. * PAGE_INSET,
+            Some(Placement::Over) => {
+                crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH + 2. * PAGE_INSET
+            }
             None | Some(Placement::Beside) => 0.,
         }
     }
@@ -117,7 +119,9 @@ impl Kagan {
                 .id("right-beside-column")
                 .ui_container()
                 .flex_none()
-                .w(px(right::WIDTH + PAGE_INSET))
+                .w(px(
+                    crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH + PAGE_INSET
+                ))
                 .child(self.drawer_column(super::RIGHT_OVERLAY, window, cx))
                 .into_any_element(),
             Some(Placement::Over) => {
@@ -160,7 +164,7 @@ impl Kagan {
                             .top_0()
                             .right_0()
                             .bottom_0()
-                            .w(px(right::WIDTH))
+                            .w(px(crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH))
                             .bg(cx.theme().sidebar)
                             .border_l_1()
                             .border_color(cx.theme().border)

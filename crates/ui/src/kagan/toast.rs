@@ -374,7 +374,7 @@ impl Kagan {
         );
         // A drawer drawn over the page owns the page's right edge, 8 points in from it.
         let covered = if self.drawer_over_page() {
-            super::right::WIDTH + crate::design::fixed::PAGE_INSET
+            crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH + crate::design::fixed::PAGE_INSET
         } else {
             0.
         };

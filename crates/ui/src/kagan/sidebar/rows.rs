@@ -276,12 +276,11 @@ fn row_controls(controls: RowControls, focused: bool, cx: &mut Context<Sidebar>)
             controls.child(control(
                 ElementId::Name(format!("project-actions-{id}").into()),
                 Facts::button("Project actions"),
-                crate::design::Button::quiet(
-                    SharedString::from(format!("project-actions-control-{id}")),
-                    "",
+                IconButton::new(
+                    format!("project-actions-control-{id}"),
+                    IconName::Ellipsis,
+                    "Project actions",
                 )
-                .icon(IconName::Ellipsis)
-                .tooltip("Project actions")
                 .skip_tab()
                 .menu(move |menu, _, _| project_menu(menu, project.clone(), menu_view.clone())),
             ))
@@ -411,7 +410,7 @@ pub(super) fn row_face(
             .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
             .when(row.selected, |line| line.bg(cx.theme().sidebar_accent))
             .when(mark.is_none() && inset, |line| {
-                line.child(div().w(px(space(SpaceStep::Lg, cx))).flex_shrink_0())
+                line.child(div().w(px(fixed::MARK_SLOT)).flex_shrink_0())
             })
             .when_some(mark, gpui_kit::ParentElement::child)
             .child(row_text(name, detail, name_id, suffix_id, cx))
@@ -487,4 +486,95 @@ where
             .into_any_element();
     }
     face.into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use gpui_kit::{
+        AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
+        TestAppContext, Window, div,
+    };
+    use kg_domain::{ProjectId, ProjectKind};
+
+    use super::row_face;
+    use crate::kagan::sidebar::{Kind, Row, Sidebar};
+    use crate::tests::kagan::open;
+    use crate::theme::{Density, ThemeState};
+
+    struct FaceHarness {
+        sidebar: gpui_kit::Entity<Sidebar>,
+        focus: gpui_kit::FocusHandle,
+    }
+
+    impl Render for FaceHarness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let row = Row {
+                kind: Kind::Project {
+                    id: ProjectId("density-test".into()),
+                    name: "Alpha".into(),
+                    path: PathBuf::from("/tmp/alpha"),
+                    open: false,
+                    kind: ProjectKind::Standard,
+                },
+                label: "Alpha".into(),
+                detail: Some("detail".into()),
+                open: false,
+                selected: false,
+            };
+            let focus = self.focus.clone();
+            let face = self.sidebar.update(cx, |_, cx| {
+                row_face(
+                    &row,
+                    "density-test-row".into(),
+                    focus,
+                    false,
+                    true,
+                    None,
+                    cx,
+                )
+            });
+            div().size_full().child(face)
+        }
+    }
+
+    #[gpui_kit::test]
+    fn inset_project_row_keeps_fixed_mark_slot_across_densities(cx: &mut TestAppContext) {
+        let (kagan, _window, _data) = open(cx);
+        let sidebar = kagan.read_with(cx, |kagan, _| kagan.sidebar.clone());
+        let handle = cx.add_window(|_, cx| FaceHarness {
+            sidebar,
+            focus: cx.focus_handle(),
+        });
+        let window: gpui_kit::AnyWindowHandle = handle.into();
+        let slot_at = |density: Density, cx: &mut TestAppContext| -> f32 {
+            let inset_and_gap = cx.update(|cx| {
+                ThemeState::global(cx).update(cx, |state, cx| {
+                    state.density = density;
+                    cx.notify();
+                });
+                2. * crate::theme::space(crate::theme::SpaceStep::Sm, cx)
+            });
+            cx.run_until_parked();
+            let x = cx
+                .update_window(window, |_, window, _| {
+                    crate::ui_registry::bounds(window, "project-name-density-test")
+                        .expect("project name bounds")
+                        .origin
+                        .x
+                        .as_f32()
+                })
+                .unwrap();
+            x - inset_and_gap
+        };
+        for density in [Density::Compact, Density::Default, Density::Roomy] {
+            let slot = slot_at(density, cx);
+            assert!(
+                (slot - crate::theme::fixed::MARK_SLOT).abs() < 0.01,
+                "mark slot at {density:?} was {slot}, expected {}",
+                crate::theme::fixed::MARK_SLOT
+            );
+        }
+    }
 }

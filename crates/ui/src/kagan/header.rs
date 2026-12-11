@@ -1,3 +1,5 @@
+use gpui_kit::component::Placement;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div, px,
@@ -6,7 +8,6 @@ use kg_domain::PluginId;
 use kg_plugins::{CommandContribution, CommandWhen, PluginHost, RunCommand};
 
 use super::controls::dispatch;
-use crate::ui_registry::Facts;
 
 const MOST_PROMPT: usize = 4;
 
@@ -15,7 +16,7 @@ pub(super) fn buttons(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .into_iter()
         .map(|command| {
             let id = id_for(&command.plugin, &command.id);
-            row(&command, id, window, cx)
+            row(&command, id, None, window, cx)
         })
         .collect()
 }
@@ -25,9 +26,10 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .into_iter()
         .take(MOST_PROMPT)
         .map(|command| {
-            let id =
-                ElementId::Name(format!("prompt/{}", encoded(&command.plugin, &command.id)).into());
-            row(&command, id, window, cx)
+            let id = prompt_id_for(&command.plugin, &command.id);
+            // Beside the button, never over the draft above it, and never past the chat into the
+            // sidebar: a centred popup under a button this near the pane's left edge cannot stay in.
+            row(&command, id, Some(Placement::Right), window, cx)
         })
         .collect()
 }
@@ -49,30 +51,40 @@ pub(super) fn menu(cx: &App) -> Vec<CommandContribution> {
     placed(cx, |command| command.menu)
 }
 
+fn command_name(prefix: &str, plugin: &PluginId, id: &str) -> SharedString {
+    format!("{prefix}/{}", encoded(plugin, id)).into()
+}
+
 pub(crate) fn id_for(plugin: &PluginId, id: &str) -> ElementId {
-    ElementId::Name(format!("header/{}", encoded(plugin, id)).into())
+    ElementId::Name(command_name("header", plugin, id))
 }
 
 pub(crate) fn menu_id_for(plugin: &PluginId, id: &str) -> ElementId {
-    ElementId::Name(format!("thread-menu/{}", encoded(plugin, id)).into())
+    ElementId::Name(command_name("thread-menu", plugin, id))
+}
+
+pub(crate) fn prompt_id_for(plugin: &PluginId, id: &str) -> ElementId {
+    ElementId::Name(command_name("prompt", plugin, id))
 }
 
 fn row(
     command: &CommandContribution,
     id: ElementId,
+    placement: Option<Placement>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let run = RunCommand::new(command.plugin.clone(), command.id.clone());
     let tip = command.description.as_deref().unwrap_or(&command.title);
     let tooltip = super::controls::tip(tip, &run, cx);
-    let button_id = match &id {
-        ElementId::Name(name) => SharedString::from(format!("{name}-button")),
-        _ => SharedString::from("header-button"),
-    };
     let focus = super::tab_stop(window, cx, id.clone());
-    let button = crate::design::Button::quiet(button_id, command.title.clone())
-        .tooltip(tooltip.clone())
+    let name = match id {
+        ElementId::Name(name) => name,
+        other => SharedString::from(format!("{other:?}")),
+    };
+    let button = crate::design::Button::quiet(name, command.title.clone())
+        .tooltip(tooltip)
+        .when_some(placement, crate::design::Button::tooltip_placement)
         .focus(&focus)
         .on_click(dispatch(run));
     // A squeezed bar caps the button's width and ellipsizes it, so the cap of buttons and the
@@ -80,15 +92,7 @@ fn row(
     div()
         .min_w_0()
         .max_w(px(crate::design::geometry::shell::HEADER_COMMAND_MAX_W))
-        .child(super::controls::reported(
-            id,
-            Facts {
-                hint: Some(SharedString::from(tooltip)),
-                focus: Some(focus),
-                ..Facts::button(command.title.clone())
-            },
-            button,
-        ))
+        .child(button)
         .into_any_element()
 }
 
