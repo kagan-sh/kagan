@@ -2037,3 +2037,24 @@ fn picking_only_the_hour_leaves_the_minute_unpicked(cx: &mut TestAppContext) {
         "Create appears once both parts are picked"
     );
 }
+
+// The clock's two triggers name themselves in plain words, not by their element ids.
+#[gpui_kit::test]
+fn the_hour_and_minute_triggers_read_as_hour_and_minute(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::SetProgram {
+                id: ProjectId("prj_kagan".into()),
+                program: Some(program().into()),
+            }),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    assert_eq!(label(cx, window, "automation-hour"), "Hour");
+    assert_eq!(label(cx, window, "automation-minute"), "Minute");
+}

@@ -140,6 +140,13 @@ impl ClockPart {
         }
     }
 
+    fn name(self) -> &'static str {
+        match self {
+            Self::Hour => "Hour",
+            Self::Minute => "Minute",
+        }
+    }
+
     fn picked(self, value: u8) -> Picked {
         match self {
             Self::Hour => Picked::Hour(value),
@@ -190,14 +197,14 @@ fn clock_menu(edit: &Draft, cx: &mut Context<Page>, part: ClockPart) -> AnyEleme
     let trigger = quiet(label.clone(), &focus, cx)
         .h(px(control_height(cx)))
         .w(px(width))
-        .tooltip(id)
+        .tooltip(part.name())
         .dropdown_menu(menu);
     div()
         .id(id)
         .ui_report_as(Facts {
             value: Some(label.into()),
             focus: Some(focus),
-            ..Facts::button(id)
+            ..Facts::button(part.name())
         })
         .child(trigger)
         .into_any_element()
