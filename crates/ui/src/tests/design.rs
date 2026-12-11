@@ -23,7 +23,6 @@ fn disabled_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Op
     .unwrap()
 }
 
-/// How many drawn elements report themselves as focused: one control has one owner.
 fn focused_count(cx: &mut TestAppContext, window: AnyWindowHandle) -> usize {
     cx.update_window(window, |_, window, _| {
         ui_registry::snapshots(window)
@@ -374,7 +373,6 @@ fn the_header_close_activates_from_the_keyboard(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "design-page"), "Enter did not close");
 }
 
-/// The gallery's ready buttons, in Tab order.
 const READY: [&str; 9] = [
     "design-button-primary-normal",
     "design-button-secondary-normal",
@@ -401,7 +399,6 @@ fn a_button_is_24_high_and_a_form_button_is_32(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, "design-button-primary-normal"), "Button");
 }
 
-// look.md: controls read at the body size, 13, never the kit label's 14.
 #[gpui_kit::test]
 fn a_buttons_label_is_the_body_size(cx: &mut TestAppContext) {
     assert_eq!(
@@ -432,7 +429,6 @@ fn every_button_is_one_tab_stop_with_one_focus_owner(cx: &mut TestAppContext) {
             1,
             "{id} is reported by more than one node"
         );
-        // Two more frames: a handle rebuilt per frame would drop the keyboard here.
         draw(cx, window);
         draw(cx, window);
         assert_eq!(

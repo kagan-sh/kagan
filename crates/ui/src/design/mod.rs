@@ -56,8 +56,6 @@ pub(crate) fn brand(cx: &gpui_kit::App) -> gpui_kit::Hsla {
     token_color(palette_tokens(cx).accent)
 }
 
-/// A control's label size: the body size, so a button reads like the text beside it and never the
-/// kit's 14 pt `text_sm`.
 pub(crate) fn control_label_size(cx: &gpui_kit::App) -> f32 {
     crate::theme::type_body(cx)
 }

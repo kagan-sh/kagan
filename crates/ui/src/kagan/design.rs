@@ -76,7 +76,6 @@ impl Kind {
     }
 }
 
-/// The icon button kinds, in the order the gallery lists them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum IconKind {
     Quiet,
@@ -110,18 +109,14 @@ impl IconKind {
     }
 }
 
-/// Why the disabled samples are off, shown in their tooltips.
 const DISABLED_REASON: &str = "Unavailable until a thread is chosen.";
 
-/// The form-height sample's Tab stop, after Close and the four kinds.
 const FORM_STOP: usize = 5;
-/// The menu sample's Tab stop.
 const MENU_STOP: usize = 6;
-/// The first icon button's Tab stop.
 const ICON_STOP: usize = 7;
 
 pub(in crate::kagan) struct Page {
-    // Close first, then each ready button in `Variant::ALL` order: exactly the page's Tab stops.
+    // Close first, then each ready button in `Kind::ALL` order: exactly the page's Tab stops.
     stops: Vec<Stop>,
     scroll: ScrollHandle,
     kagan: gpui_kit::WeakEntity<Kagan>,
@@ -146,8 +141,6 @@ impl Page {
             focus: cx.focus_handle().tab_stop(true),
             reveal: None,
         }];
-        // Close, then each ready button in `Kind::ALL` order, the form-height sample, and each
-        // icon button: exactly the page's Tab stops.
         stops.extend(Kind::ALL.into_iter().map(|kind| Stop {
             focus: cx.focus_handle().tab_stop(true),
             reveal: Some(kind.normal_id()),
@@ -715,7 +708,6 @@ impl Page {
                     ),
             );
         }
-        // The one other height: the 32-point button the forms put at their foot.
         rows.push(
             h_flex()
                 .min_h_row(cx)
@@ -743,8 +735,6 @@ impl Page {
         )
     }
 
-    // The builder's other states: an icon, its tooltip, a chosen control, a turn running, the menu
-    // a button opens, and its click.
     fn button_states(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::Div> {
         let mut rows = Vec::new();
         rows.push(
@@ -1190,8 +1180,8 @@ impl Page {
                 ..Facts::button(name)
             };
             let ready = match kind {
-                IconKind::Secondary => kind.build(&id).selected(true),
-                IconKind::Quiet | IconKind::Primary => kind.build(&id),
+                IconKind::Secondary => kind.build(&format!("{id}-kit")).selected(true),
+                IconKind::Quiet | IconKind::Primary => kind.build(&format!("{id}-kit")),
             };
             rows.push(
                 h_flex()
@@ -1209,10 +1199,11 @@ impl Page {
                             .child(ready.focus(&focus)),
                     )
                     .child(
-                        div()
-                            .id(off.clone())
-                            .ui_report_as(facts(true))
-                            .child(kind.build(&off).tab_stop(false).disabled(DISABLED_REASON)),
+                        div().id(off.clone()).ui_report_as(facts(true)).child(
+                            kind.build(&format!("{off}-kit"))
+                                .tab_stop(false)
+                                .disabled(DISABLED_REASON),
+                        ),
                     ),
             );
         }

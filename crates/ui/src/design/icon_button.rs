@@ -11,7 +11,6 @@ use gpui_kit::{
 /// The callback one icon button runs when pressed.
 type Pressed = dyn Fn(&ClickEvent, &mut Window, &mut App);
 
-/// An icon button's visual kind. It is a constructor, never an argument.
 #[derive(Clone, Copy)]
 enum Kind {
     Quiet,
@@ -97,7 +96,6 @@ impl IconButton {
         self
     }
 
-    /// Turns the button off and says why: the reason is its tooltip.
     pub(crate) fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
         self.reason = Some(reason.into());
         self

@@ -43,9 +43,9 @@ jobs:
             case "$note" in
               *"not acquired by Runner"*)
                 echo "run $RUN_ID attempt $ATTEMPT: job $id was never acquired; rerunning"
+                gh api -X POST "repos/$GH_REPO/actions/jobs/$id/rerun" > /dev/null
                 lost=$((lost + 1))
                 ;;
             esac
           done < lost.txt
-          [ "$lost" -gt 0 ] || { echo "run $RUN_ID attempt $ATTEMPT: no lost runner"; exit 0; }
-          gh run rerun "$RUN_ID" --failed
+          [ "$lost" -gt 0 ] || echo "run $RUN_ID attempt $ATTEMPT: no lost runner"

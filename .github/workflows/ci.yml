@@ -97,23 +97,25 @@ jobs:
           sh scripts/view-colors.sh
           dir=$(mktemp -d)
           mkdir -p "$dir/crates/ui/src"
+          # Each probe must fail for its own rule: the output has to name that rule.
           probe() {
-            printf '%s\n' "$2" > "$dir/crates/ui/src/paint.rs"
-            if sh scripts/view-colors.sh "$dir"; then
+            printf '%s\n' "$3" > "$dir/crates/ui/src/paint.rs"
+            if sh scripts/view-colors.sh "$dir" > "$dir/out.txt" 2>&1; then
               echo "view-colors: $1 passed" >&2
               exit 1
             fi
+            grep -q -- "$2" "$dir/out.txt" || { echo "view-colors: $1 failed for another reason" >&2; cat "$dir/out.txt" >&2; exit 1; }
           }
-          probe "colour literal" 'const C: u32 = 0x2a251f_u32;'
-          probe "colour literal with alpha" 'const C: u32 = 0x2a251fff;'
-          probe "raw button" 'fn f() { let _ = Button::new("x"); }'
-          probe "numeric px" 'fn f() { let _ = px(4.); }'
-          probe "rems" 'fn f() { let _ = rems(2.); }'
-          probe "opacity" 'fn f() { let _ = div().opacity(0.4); }'
-          probe "thick border" 'fn f() { let _ = div().border_2(); }'
-          probe "geometry const" 'const W: f32 = 4.;'
-          probe "shorthand" 'fn f() { let _ = div().gap_2(); }'
-          probe "rounded px" 'fn f() { let _ = div().rounded(px(4.)); }'
+          probe "colour literal" "color literal" 'const C: u32 = 0x2a251f_u32;'
+          probe "colour literal with alpha" "color literal" 'const C: u32 = 0x2a251fff;'
+          probe "raw button" " button: " 'fn f() { let _ = Button::new("x"); }'
+          probe "numeric px" " px: " 'fn f() { let _ = px(4.); }'
+          probe "rems" " rems: " 'fn f() { let _ = rems(2.); }'
+          probe "opacity" " opacity: " 'fn f() { let _ = div().opacity(0.4); }'
+          probe "thick border" " border: " 'fn f() { let _ = div().border_2(); }'
+          probe "geometry const" " const: " 'const W: f32 = 4.;'
+          probe "shorthand" " shorthand: " 'fn f() { let _ = div().gap_2(); }'
+          probe "rounded px" " rounded: " 'fn f() { let _ = div().rounded(px(4.)); }'
       - name: Reject AI attribution
         if: github.event_name == 'pull_request'
         env:

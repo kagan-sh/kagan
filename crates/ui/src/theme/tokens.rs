@@ -75,13 +75,9 @@ pub(crate) mod fixed {
     pub(crate) const ICON_SLOT: f32 = 24.;
     /// One state mark's slot in a row.
     pub(crate) const MARK_SLOT: f32 = 16.;
-    /// A value pill's box, and the least width of a key cap under a form button.
     pub(crate) const PILL: f32 = 20.;
-    /// A small tool's box, such as a review line's add-comment mark.
     pub(crate) const TOOL: f32 = 16.;
-    /// A hairline rule's height between a bar's tools.
     pub(crate) const RULE_HEIGHT: f32 = 16.;
-    /// A change-kind letter's column in a review row or the file tree.
     pub(crate) const KIND_COLUMN: f32 = 12.;
     /// The narrowest a theme tile may be before the grid wraps: four fit the settings row.
     pub(crate) const TILE_MIN: f32 = 140.;

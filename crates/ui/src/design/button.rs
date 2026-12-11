@@ -15,12 +15,9 @@ use crate::design::{control_height, control_label, fixed};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// The callback one button runs when pressed.
 type Pressed = dyn Fn(&ClickEvent, &mut Window, &mut App);
-/// The menu one button opens, built by the caller's own code.
 type Menu = dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static;
 
-/// A button's visual kind. It is a constructor, never an argument.
 #[derive(Clone, Copy)]
 enum Kind {
     Primary,
@@ -40,14 +37,12 @@ impl Kind {
     }
 }
 
-/// A button's height: the 24-point row control, or the 32-point form control.
 #[derive(Clone, Copy)]
 pub(crate) enum Height {
     Control,
     Form,
 }
 
-/// A button with one action, its name, and the focus handle the keyboard reaches.
 #[derive(IntoElement)]
 pub(crate) struct Button {
     id: SharedString,
@@ -67,10 +62,9 @@ pub(crate) struct Button {
 
 impl Button {
     fn of(kind: Kind, id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        let label = label.into();
         Self {
             id: id.into(),
-            label: label.clone(),
+            label: label.into(),
             kind,
             height: Height::Control,
             icon: None,
@@ -203,7 +197,7 @@ impl RenderOnce for Button {
             None => button.into_any_element(),
         };
         let facts = Facts {
-            hint: None,
+            hint: self.reason,
             role: Role::Button,
             name: self.label,
             value: None,
