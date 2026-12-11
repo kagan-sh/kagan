@@ -588,7 +588,7 @@ impl Render for Page {
             None => self.header(cx),
         };
         let column = match self.open {
-            Some(_) => almanac::FORM,
+            Some(_) => crate::design::prose::MEASURE,
             None => geometry::COLUMN,
         };
         let head = div().w_full().max_w(px(column)).mx_auto().child(head);

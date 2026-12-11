@@ -14,15 +14,12 @@ use super::Page;
 use super::list::Pick;
 use super::{Open, sentence};
 use crate::design::{
-    Field, FieldNote, PageClose, PageHeader, almanac as geometry, flush_body, flush_input,
+    Field, FieldNote, PageClose, PageHeader, almanac as geometry, flush_body, flush_input, prose,
 };
 use crate::kagan::controls::choice_item;
 use crate::theme::{SpaceStep, TypeScale as _, control_height, mono_font, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-/// The form's column: one measure, centred in the page at every width.
-pub(super) const FORM: f32 = 640.;
 
 /// One automation's page header: the crumb back to the list, its name, and its own controls.
 pub(super) fn header(
@@ -59,7 +56,7 @@ pub(super) fn body(
         .id("automation-page")
         .ui_container()
         .w_full()
-        .max_w(px(FORM))
+        .max_w(px(prose::MEASURE))
         .mx_auto()
         .gap(px(space(SpaceStep::Xl, cx)))
         .child(summary(view, open, project, cx))
