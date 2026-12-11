@@ -1113,10 +1113,8 @@ fn welcome_keycap(
 
 // The heading keeps whole words up to its budget and ends in an ellipsis. The full title stays in
 // the tooltip, and in the heading's name for `kg ui`.
-const HEADING_TITLE_CHARS: usize = 28;
-
 fn heading_title(title: &str) -> String {
-    if title.chars().count() <= HEADING_TITLE_CHARS {
+    if title.chars().count() <= crate::design::fixed::MOVE_HEADING_CHARS {
         return title.to_owned();
     }
     let mut shown = String::new();
@@ -1126,7 +1124,7 @@ fn heading_title(title: &str) -> String {
         } else {
             format!("{shown} {word}")
         };
-        if next.chars().count() > HEADING_TITLE_CHARS {
+        if next.chars().count() > crate::design::fixed::MOVE_HEADING_CHARS {
             break;
         }
         shown = next;
@@ -1135,7 +1133,7 @@ fn heading_title(title: &str) -> String {
         shown = title
             .trim_start()
             .chars()
-            .take(HEADING_TITLE_CHARS)
+            .take(crate::design::fixed::MOVE_HEADING_CHARS)
             .collect();
     }
     format!("{shown}…")
