@@ -25,7 +25,7 @@ dunce = "=1.0.5"
 futures = "=0.3.34"
 # SQL is left out: tree-sitter-sequel requires cc 1.2, and this build already
 # uses cc 1.10. Cargo will not keep both (decision 173).
-gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "c65b50dbfbd94d889dc02a68fc488a93533af8a6", default-features = false, features = [
+gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "376a4e9314ad28fa4b66779b7bd3a53253393c51", default-features = false, features = [
     # The engine is named here, not in `kg-ui`, because every crate that builds the kit needs one
     # (`cargo t -p kg-core` builds the kit on its own). `gpui-pre` and `web-threads` stay off:
     # kagan runs GPUI Fast and never builds wasm (decision 376).
@@ -70,8 +70,8 @@ gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "c65b50dbfbd94d
     "tree-sitter-zig",
 ] }
 # The runtime names its engine here too: crates that build it without `kg-ui` still need one.
-gpui-shell = { git = "https://github.com/kagan-sh/gpui-kit", rev = "c65b50dbfbd94d889dc02a68fc488a93533af8a6", default-features = false, features = ["gpui-fast", "quickjs", "components"] }
-gpui-webview = { git = "https://github.com/kagan-sh/gpui-kit", rev = "c65b50dbfbd94d889dc02a68fc488a93533af8a6", default-features = false, features = ["gpui-fast"] }
+gpui-shell = { git = "https://github.com/kagan-sh/gpui-kit", rev = "376a4e9314ad28fa4b66779b7bd3a53253393c51", default-features = false, features = ["gpui-fast", "quickjs", "components"] }
+gpui-webview = { git = "https://github.com/kagan-sh/gpui-kit", rev = "376a4e9314ad28fa4b66779b7bd3a53253393c51", default-features = false, features = ["gpui-fast"] }
 hex = "=0.4.3"
 interprocess = "=2.4.11"
 keyring-core = "=1.1.0"
