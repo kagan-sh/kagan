@@ -520,6 +520,7 @@ fn the_drawer_sits_on_the_sky_eight_points_from_the_page(cx: &mut TestAppContext
     cx.run_until_parked();
     let page = bounds_of(cx, window, "page-surface");
     let drawer = bounds_of(cx, window, "right-sidebar");
+    let header = bounds_of(cx, window, "page-header");
     let viewport = cx
         .update_window(window, |_, window, _| {
             f32::from(window.viewport_size().width)
@@ -528,7 +529,7 @@ fn the_drawer_sits_on_the_sky_eight_points_from_the_page(cx: &mut TestAppContext
     assert!(
         (f32::from(drawer.origin.x) - f32::from(page.origin.x + page.size.width) - 8.).abs() < 1.
     );
-    assert!((f32::from(drawer.origin.y) - f32::from(page.origin.y)).abs() < 1.);
+    assert!((f32::from(drawer.origin.y) - f32::from(header.origin.y)).abs() < 1.);
     assert!(
         (f32::from(drawer.origin.x + drawer.size.width) - (viewport - 8.)).abs() < 1.,
         "drawer right {} window {viewport}",
