@@ -159,8 +159,8 @@ pub struct Workspace {
     pub(crate) removing: BTreeSet<EnvironmentId>,
     /// Whether the archived delete is removing threads and shrinking the file.
     pub(crate) freeing_space: bool,
-    /// The archived delete's questions that wait, so a restore or an archive can withdraw the words
-    /// they name.
+    // The archived delete's questions that wait, so a restore or an archive can withdraw the words
+    // they name.
     pub(crate) archived_delete_questions: BTreeSet<PendingInteractionId>,
     pub(crate) diffs: std::sync::Arc<crate::diff::Cache>,
     pub(crate) usage: crate::usage::Cache,

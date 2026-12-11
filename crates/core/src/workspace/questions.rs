@@ -189,8 +189,8 @@ impl Workspace {
 pub const NO_ONE_HERE: &str = "this is a preview kagan; no one can answer here. Run this without KG_DATA_DIR and KG_SOCKET set";
 
 impl Workspace {
-    /// A restore or an archive changed the set the archived delete's question named, so the
-    /// question goes and the delete asks again with the words it now has.
+    // A restore or an archive changed the set the archived delete's question named, so the
+    // question goes and the delete asks again with the words it now has.
     pub(crate) fn withdraw_delete_questions(&mut self, cx: &mut Context<Self>) {
         for id in std::mem::take(&mut self.archived_delete_questions) {
             let Some(waiting) = self.pending.remove(&id) else {
@@ -206,8 +206,8 @@ impl Workspace {
     }
 }
 
-/// The archived delete's own question: it keeps its id while it waits, so a restore can withdraw it
-/// and the delete can ask again with the set it now names.
+// The archived delete's own question: it keeps its id while it waits, so a restore can withdraw it
+// and the delete can ask again with the set it now names.
 pub(crate) async fn ask_archived_delete(
     question: String,
     requester: Option<Requester>,

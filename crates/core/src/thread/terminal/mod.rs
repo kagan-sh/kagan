@@ -383,8 +383,8 @@ fn refused(error: &std::io::Error) -> OpError {
     }
 }
 
-/// Why there is no screen to type into: the archive took it, so the person is told to restore the
-/// thread, not shown the id of a thread that is still there.
+// Why there is no screen to type into: the archive took it, so the person is told to restore the
+// thread, not shown the id of a thread that is still there.
 fn no_screen(workspace: &Workspace, id: &ThreadId, cx: &App) -> OpError {
     let archived = workspace
         .thread(id)

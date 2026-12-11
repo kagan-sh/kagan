@@ -75,8 +75,8 @@ impl Workspace {
             .filter_map(|waiting| waiting.approval.as_ref())
     }
 
-    /// The question's id and its answer: the id is there before the answer, so the caller can keep
-    /// it while the question waits.
+    // The question's id and its answer: the id is there before the answer, so the caller can keep
+    // it while the question waits.
     pub(crate) fn standalone(
         title: String,
         detail: Option<ApprovalDetail>,

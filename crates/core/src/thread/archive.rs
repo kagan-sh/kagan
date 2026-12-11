@@ -199,7 +199,7 @@ pub(super) async fn delete_archived(
 /// personal folders the whole delete would destroy.
 struct Archived {
     titles: Vec<String>,
-    /// Every archived thread: the set the question names, read again after the answer.
+    // Every archived thread: the set the question names, read again after the answer.
     ids: BTreeSet<ThreadId>,
     roots: Vec<ThreadId>,
     count: usize,
