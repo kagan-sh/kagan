@@ -663,8 +663,10 @@ fn drawer_row(
                 .into_any_element()
         }));
     row_base(spot, chosen, line, pick, cx)
-        .items_center()
-        .h(px(if line.description.is_some() {
+        // A long label or description wraps and the row grows with it, so no row covers the
+        // question above it or the answer below. The mark and the key sit on the first line.
+        .items_start()
+        .min_h(px(if line.description.is_some() {
             crate::design::ROW_TWO_LINE
         } else {
             crate::design::ROW_ONE_LINE
@@ -673,9 +675,13 @@ fn drawer_row(
         .when(!chosen, |row| {
             row.hover(|row| row.bg(cx.theme().list_hover))
         })
-        .child(mark)
+        .child(div().mt(px(fixed::GAP_TIGHT)).child(mark))
         .child(label)
-        .children((number <= 9).then(|| key_chip(spot.ask, number, cx)))
+        .children((number <= 9).then(|| {
+            div()
+                .pt(px(fixed::GAP_TIGHT))
+                .child(key_chip(spot.ask, number, cx))
+        }))
         .into_any_element()
 }
 

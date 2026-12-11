@@ -1044,6 +1044,73 @@ fn an_option_description_is_drawn_and_a_digit_picks_its_row(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
+fn a_long_answer_grows_its_row_and_never_covers_the_question(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let options = vec![
+        InteractionOption {
+            id: "reuse".into(),
+            label: "Reuse the rotation already in flight and keep the old token until it expires"
+                .into(),
+            description: Some(
+                "The token in flight keeps working, and the new one waits until the server \
+                 retires the old one, which can take a whole rotation window."
+                    .into(),
+            ),
+            role: None,
+        },
+        InteractionOption {
+            id: "issue".into(),
+            label: "Issue a new token now and let the one in flight retire on its own schedule"
+                .into(),
+            description: Some(
+                "The client starts with the new token at once, and the server closes the old \
+                 one when its window ends, so a call in flight may fail once."
+                    .into(),
+            ),
+            role: None,
+        },
+    ];
+    let (ask, interaction) = ask_card(
+        cx,
+        &id,
+        "Refresh a token that is already rotating?",
+        options,
+        false,
+    );
+    ask.detach();
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    let question = bounds(cx, window, &format!("ask-question-{interaction}"));
+    let first = bounds(cx, window, &format!("ask-option-{interaction}-reuse"));
+    let second = bounds(cx, window, &format!("ask-option-{interaction}-issue"));
+    assert!(
+        first[1] >= question[1] + question[3],
+        "the first answer is drawn over the question: {first:?} against {question:?}"
+    );
+    assert!(
+        second[1] >= first[1] + first[3],
+        "the second answer is drawn over the first: {second:?} against {first:?}"
+    );
+    for (name, row) in [("reuse", first), ("issue", second)] {
+        let detail = bounds(
+            cx,
+            window,
+            &format!("ask-option-detail-{interaction}-{name}"),
+        );
+        assert!(
+            detail[0] >= row[0]
+                && detail[1] >= row[1]
+                && detail[0] + detail[2] <= row[0] + row[2] + 0.5
+                && detail[1] + detail[3] <= row[1] + row[3] + 0.5,
+            "the {name} description {detail:?} leaves its row {row:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
 fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
