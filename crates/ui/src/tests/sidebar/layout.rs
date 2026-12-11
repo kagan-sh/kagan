@@ -1391,7 +1391,7 @@ fn a_rename_field_takes_the_header_row(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_move_list_cuts_a_long_project_name_at_the_menu(cx: &mut TestAppContext) {
+fn the_move_card_cuts_a_long_project_name_in_its_column(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("a".repeat(120));
     std::fs::create_dir_all(&folder).unwrap();
@@ -1410,7 +1410,7 @@ fn the_move_list_cuts_a_long_project_name_at_the_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_move_heading_cuts_a_long_thread_title_at_the_menu(cx: &mut TestAppContext) {
+fn the_move_card_heading_stays_in_its_column_with_a_long_thread_title(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = named_thread(
         cx,
