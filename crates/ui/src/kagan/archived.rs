@@ -760,28 +760,17 @@ fn removal_line(
                 .tooltip(move |window, cx| Tooltip::new(details.clone()).build(window, cx))
                 .child("Its folder could not be removed."),
         )
-        .child(control(
-            ElementId::Name(format!("retry-removal-{environment}").into()),
-            Facts {
-                focus: Some(retry_focus.clone()),
-                ..Facts::button("Retry")
-            },
-            Button::new(SharedString::from(format!(
-                "retry-removal-control-{environment}"
-            )))
-            .small()
-            .outline()
-            .label("Retry")
-            .track_focus(retry_focus)
-            .tab_stop(true)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.run(
-                    Op::Environment(EnvironmentOp::Remove { id: retry.clone() }),
-                    "remove the worktree",
-                    cx,
-                );
-            })),
-        ))
+        .child(
+            crate::design::Button::secondary(format!("retry-removal-{environment}"), "Retry")
+                .focus(retry_focus)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.run(
+                        Op::Environment(EnvironmentOp::Remove { id: retry.clone() }),
+                        "remove the worktree",
+                        cx,
+                    );
+                })),
+        )
         .into_any_element()
 }
 
