@@ -153,10 +153,9 @@ inherits = "test"
 debug = "none"
 
 [profile.release]
-# Fat LTO and one codegen unit cut the universal `kg` by about 44 MB at 3x the release build
-# time (decision 376). `strip` stays, and release keeps no debug info.
-lto = "fat"
-codegen-units = 1
+# Thin LTO parallelizes link-time optimization across cores, cutting release build time ~2-3x
+# over fat LTO (amends decision 376). `strip` stays, and release keeps no debug info.
+lto = "thin"
 strip = "symbols"
 
 # rustc's strip (llvm-objcopy) misaligns a proc-macro dylib's LINKEDIT string pool.
