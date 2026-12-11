@@ -1958,3 +1958,34 @@ fn the_empty_page_is_centred_at_a_wide_window(cx: &mut TestAppContext) {
         "the empty message is centred: {centre_of_empty} against the page's {centre_of_page}"
     );
 }
+
+// The foot's actions stay at the column's right edge whether or not a word is missing, so Create
+// does not jump to the left once the sentence is complete.
+#[gpui_kit::test]
+fn create_stays_at_the_column_edge_once_the_sentence_is_complete(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::SetProgram {
+                id: ProjectId("prj_kagan".into()),
+                program: Some(program().into()),
+            }),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    open_page(cx, Some(ProjectId("prj_kagan".into())));
+    type_into(cx, window, "automation-name", "Morning");
+    type_into(cx, window, "automation-text", "ping");
+    pick_clock(cx, window, "09", "00");
+    redraw(cx, window);
+    let column = bounds_of(cx, window, "automation-page");
+    let save = bounds_of(cx, window, "automation-save");
+    let gap = f32::from(column.right() - save.right());
+    assert!(
+        gap.abs() < 1.,
+        "Create sits at the column's right edge: {gap} points short"
+    );
+}

@@ -291,16 +291,15 @@ fn foot(open: &Open, cx: &mut Context<Page>) -> AnyElement {
     h_flex()
         .w_full()
         .items_center()
-        .justify_between()
         .gap(px(space(SpaceStep::Sm, cx)))
-        .children(missing.map(|missing| {
+        .child(div().flex_1().min_w_0().children(missing.map(|missing| {
             div()
                 .id("automation-missing")
                 .ui_observe_as(Facts::label("The sentence is missing", missing.words()))
                 .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(missing.words())
-        }))
+        })))
         .child(actions)
         .into_any_element()
 }
