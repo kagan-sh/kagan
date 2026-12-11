@@ -146,7 +146,7 @@ impl Kagan {
         let newest = self.listed(cx).next().map(|thread| thread.id.clone());
         match newest {
             Some(newest) => {
-                let row = format!("{}{newest}", sidebar::THREAD_ROW);
+                let row = sidebar::thread_row(&newest);
                 self.select(newest, window, cx);
                 // The keyboard starts on the row, a named control, not in a program: a reader has
                 // an anchor, and a stray keystroke cannot reach a shell. Enter opens the thread.

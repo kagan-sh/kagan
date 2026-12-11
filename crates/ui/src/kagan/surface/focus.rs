@@ -4,6 +4,7 @@ use kg_domain::SurfacePlacement;
 use super::{Declared, panels, row_id};
 use crate::kagan::Kagan;
 use crate::kagan::Shown;
+use crate::kagan::screen::Center;
 
 impl Kagan {
     pub(in crate::kagan) fn closed_right_panels(&self) -> impl Iterator<Item = &Declared> {
@@ -23,6 +24,42 @@ impl Kagan {
                 window,
                 cx,
             );
+        }
+    }
+
+    // The pane that held the keyboard is gone, so the keyboard goes to the page it now shows: the
+    // strip's own door when the window is empty, a page's Close on a page, else the work.
+    pub(in crate::kagan) fn focus_after_list_hidden(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.screen.current() {
+            Center::Work(Shown::Nothing) => {
+                let focus = self.sidebar.read(cx).show_list_focus();
+                window.focus(&focus, cx);
+            }
+            Center::Review(_) => self.focus_review(window, cx),
+            Center::Page(_) => window.focus(&self.surface_close_focus, cx),
+            Center::Archived(_) => window.focus(&self.archive_close_focus, cx),
+            Center::Skills(_) => {
+                let focus = super::super::tab_stop(window, cx, "skills-close-focus");
+                window.focus(&focus, cx);
+            }
+            Center::Project(page) => {
+                let focus = page.read(cx).close_focus();
+                window.focus(&focus, cx);
+            }
+            Center::Automations(page) => {
+                let focus = page.read(cx).close_focus();
+                window.focus(&focus, cx);
+            }
+            Center::Design(page) => {
+                let focus = page.read(cx).focus();
+                window.focus(&focus, cx);
+            }
+            Center::Work(_) => self.focus_work(window, cx),
+            Center::Settings => window.focus(&self.focus, cx),
         }
     }
 

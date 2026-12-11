@@ -99,21 +99,48 @@ fn a_skill_page_lands_on_its_back_link_and_reports_each_control(cx: &mut TestApp
     }
 }
 
-// The back link is a control as tall as the page's others, so its focus ring sits clear of its
-// word instead of hugging the glyphs.
+// The back link is a control as tall as the page's others and its ring keeps four points of air on
+// each side of the word, so it reads as a control rather than a line of glyphs.
 #[gpui_kit::test]
-fn the_skills_back_link_rings_at_the_pages_control_height(cx: &mut TestAppContext) {
+fn the_skills_back_link_rings_four_points_clear_of_its_word(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
     click(cx, window, "skill-row-kg-cli");
     wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
 
     let back = bounds_of(cx, window, "skills-back");
+    let word = bounds_of(cx, window, "skills-back-word");
     let control = cx.update(|cx| crate::theme::control_height(cx));
+    let air = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Xs, cx));
     assert!(
         back.size.height.as_f32() >= control,
         "the back link is {} points tall, under the {control}-point control its ring should match",
         back.size.height.as_f32()
+    );
+    let left = (word.origin.x - back.origin.x).as_f32();
+    let right = (back.origin.x + back.size.width - word.origin.x - word.size.width).as_f32();
+    assert!(
+        (left - air).abs() < 0.5 && (right - air).abs() < 0.5,
+        "the ring keeps {left} and {right} points around the word, not {air} each side"
+    );
+}
+
+// The back link's word starts on the page's spine, the line the title and every row share; only
+// its ring reaches back into the page's inset.
+#[gpui_kit::test]
+fn the_skills_back_word_starts_on_the_pages_spine(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skill-row-kg-cli");
+    wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
+
+    let word = bounds_of(cx, window, "skills-back-word");
+    let title = bounds_of(cx, window, "skills-detail-title");
+    assert!(
+        (word.origin.x - title.origin.x).abs() < gpui_kit::px(0.5),
+        "the back link starts at {} and the title at {}",
+        word.origin.x.as_f32(),
+        title.origin.x.as_f32()
     );
 }
 
@@ -864,4 +891,24 @@ fn the_filter_names_each_source_with_its_count(cx: &mut TestAppContext) {
     let built_in = label(cx, window, "skills-filter-1");
     assert!(built_in.starts_with("Built in ("), "{built_in}");
     assert_eq!(label(cx, window, "skills-filter-3"), "Yours (1)");
+}
+
+// Pages #4: Save closes the editor at once, so the frame before the reloaded skill arrives already
+// hands the keyboard to the back link rather than leaving the page with no owner.
+#[gpui_kit::test]
+fn saving_an_edit_lands_on_the_back_link_at_once(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    write_user_skill(data.path(), "mine");
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skill-row-mine");
+    wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
+    click(cx, window, "skills-edit");
+    wait_until(cx, |cx| shows(cx, window, "skills-save"));
+    click(cx, window, "skills-save");
+    assert_eq!(
+        focused_of(cx, window, "skills-back"),
+        Some(true),
+        "Save left the page with no keyboard owner"
+    );
+    wait_until(cx, |cx| shows(cx, window, "skills-field-description"));
 }

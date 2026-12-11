@@ -364,6 +364,7 @@ impl Page {
                 match result {
                     Ok(_) => {
                         page.editor = None;
+                        page.land = Some(Land::Back);
                         page.notice = None;
                         page.open(name, cx);
                         page.reload(cx);

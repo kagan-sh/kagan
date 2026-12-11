@@ -68,6 +68,7 @@ fn breadcrumb(name: &str, back: &FocusHandle, cx: &Context<Page>) -> impl IntoEl
             div()
                 .id("skills-back")
                 .cursor_pointer()
+                .ml(gpui_kit::px(-space(SpaceStep::Xs, cx)))
                 .h(gpui_kit::px(crate::theme::control_height(cx)))
                 .px(gpui_kit::px(space(SpaceStep::Xs, cx)))
                 .flex()
@@ -82,7 +83,7 @@ fn breadcrumb(name: &str, back: &FocusHandle, cx: &Context<Page>) -> impl IntoEl
                     focus: Some(back.clone()),
                     ..Facts::button("Skills")
                 })
-                .child("Skills"),
+                .child(div().id("skills-back-word").ui_container().child("Skills")),
         )
         .child("/")
         .child(
@@ -118,6 +119,8 @@ fn title(
                 .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
                 .child(
                     div()
+                        .id("skills-detail-title")
+                        .ui_container()
                         .min_w_0()
                         .overflow_hidden()
                         .text_ellipsis()

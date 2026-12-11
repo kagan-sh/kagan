@@ -7,8 +7,8 @@ use kg_domain::ThreadId;
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
     chord, click, focused_name, focused_of, label, open, open_empty, role_of, run_shell,
-    set_preference, setup, shown, shows, start_plugin, thread_record, visible_of, wait_for_mark,
-    wait_until,
+    set_preference, setup, shown, shows, start_plugin, thread_record, value_of, visible_of,
+    wait_for_mark, wait_until,
 };
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
@@ -435,5 +435,66 @@ fn escape_after_f6_on_the_empty_window_leaves_a_named_control(cx: &mut TestAppCo
     assert!(
         focused_name(cx, window).is_some(),
         "Escape returned the keyboard to no control"
+    );
+}
+
+// U1: with nothing in the work column the only thing to act on is the door back to the list, so
+// hiding the list hands the keyboard to it, once and on the same handle every frame.
+#[gpui_kit::test]
+fn hiding_the_list_with_no_thread_lands_on_the_show_list_door(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_empty(cx);
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, "left-sidebar-toggle"),
+        Some(true),
+        "hiding the list left the keyboard on no control"
+    );
+    assert_eq!(
+        value_of(cx, window, "left-sidebar-toggle").as_deref(),
+        Some("hidden")
+    );
+    let first = cx
+        .update_window(window, |_, window, cx| window.focused(cx))
+        .unwrap();
+    cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+    cx.run_until_parked();
+    let second = cx
+        .update_window(window, |_, window, cx| window.focused(cx))
+        .unwrap();
+    assert!(
+        first.is_some() && first == second,
+        "the door's focus handle changed between frames"
+    );
+
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    let next = focused_name(cx, window);
+    assert!(
+        next.is_some() && next.as_deref() != Some("Show list"),
+        "Tab from the door reached no other named control: {next:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn hiding_the_list_on_a_page_lands_on_that_pages_close(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.dispatch_action(window, crate::kagan::ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-title"));
+
+    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "sidebar-pane"), "the list stayed drawn");
+    assert_eq!(
+        focused_of(cx, window, "archived-close"),
+        Some(true),
+        "hiding the list on a page left the keyboard on the pane"
     );
 }
