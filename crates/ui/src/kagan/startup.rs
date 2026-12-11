@@ -92,6 +92,7 @@ impl Kagan {
             archive_scroll: ScrollHandle::default(),
             archive_focus: false,
             archive_was_empty: false,
+            archive_deleting: false,
             browser: browser::Browser::new(window, cx),
             _subscriptions: subscriptions,
             _sidebar_watch: sidebar_watch,

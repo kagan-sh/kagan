@@ -163,11 +163,10 @@ fn escape_on_the_page_closes_its_question_drawer_and_keeps_the_page(cx: &mut Tes
     wait_until(cx, |cx| !shows(cx, window, "archived-close"));
 }
 
-// One Tab stop per row: the row, never its Restore. The page's ring walks the controls in the
-// order it draws them — Close, the search, the note's Delete, the rows — and wraps through Close,
-// so Tab never leaves the page and no step lands on nothing.
+// The page's ring holds Close, the search, Delete all, then each row's stops: the row, Restore,
+// then Delete. Tab wraps through Close, so Tab never leaves the page and no step lands on nothing.
 #[gpui_kit::test]
-fn an_archived_row_is_one_tab_stop_and_tab_rings_in_the_page(cx: &mut TestAppContext) {
+fn an_archived_row_tabs_restore_then_delete_and_tab_rings_in_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     archive(cx, &id);
@@ -177,30 +176,77 @@ fn an_archived_row_is_one_tab_stop_and_tab_rings_in_the_page(cx: &mut TestAppCon
         focused_of(cx, window, "archived-search") == Some(true)
     });
 
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_name(cx, window).as_deref(),
-        Some("archived-delete"),
-        "Tab from the search lands on the note's Delete, the next control drawn"
-    );
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_name(cx, window).as_deref(),
-        Some(format!("thread-{}", id.0).as_str()),
-        "Tab from Delete lands on the row"
-    );
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_name(cx, window).as_deref(),
-        Some("archived-close"),
-        "the row is the list's last stop, so the next Tab wraps to Close"
-    );
+    let steps = [
+        (
+            "archived-delete".to_owned(),
+            "Tab from the search lands on Delete all, the next control drawn",
+        ),
+        (
+            format!("thread-{}", id.0),
+            "Tab from Delete all lands on the row",
+        ),
+        (
+            format!("restore-{}", id.0),
+            "Tab from the row lands on its Restore",
+        ),
+        (
+            format!("delete-{}", id.0),
+            "Tab from Restore lands on the row's Delete",
+        ),
+        (
+            "archived-close".to_owned(),
+            "the last row's Delete is the list's last stop, so the next Tab wraps to Close",
+        ),
+    ];
+    for (name, why) in steps {
+        press_key(cx, window, "tab");
+        assert_eq!(
+            focused_name(cx, window).as_deref(),
+            Some(name.as_str()),
+            "{why}"
+        );
+    }
     press_key(cx, window, "shift-tab");
     assert_eq!(
         focused_name(cx, window).as_deref(),
-        Some(format!("thread-{}", id.0).as_str()),
-        "Shift+Tab from Close wraps to the row"
+        Some(format!("delete-{}", id.0).as_str()),
+        "Shift+Tab from Close wraps to the row's Delete"
     );
+}
+
+// Delete on a row removes that one thread after its own question; the other thread stays.
+#[gpui_kit::test]
+fn a_row_delete_removes_one_thread_after_its_question(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    let second = run_shell(cx);
+    archive(cx, &first);
+    archive(cx, &second);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("delete-{}", first.0)));
+    click(cx, window, &format!("delete-{}", first.0));
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    answer(cx, "approve");
+    wait_until(cx, |cx| gone(cx, &first));
+    wait_until(cx, |cx| !shows(cx, window, &format!("thread-{}", first.0)));
+    assert!(shows(cx, window, &format!("thread-{}", second.0)));
+}
+
+// Delete all reads Deleting… while its question waits, and reads Delete all… again once declined.
+#[gpui_kit::test]
+fn delete_all_reads_deleting_while_its_question_waits(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    archive(cx, &first);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    click(cx, window, "archived-delete");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    assert_eq!(label(cx, window, "archived-delete"), "Deleting…");
+    answer(cx, "decline");
+    wait_until(cx, |cx| {
+        label(cx, window, "archived-delete") == "Delete all…"
+    });
 }
 
 // Escape with a row focused closes the page, as Settings and Automations do, and the keyboard goes
@@ -254,7 +300,7 @@ fn tab_onto_an_archived_row_below_the_fold_scrolls_it_into_view(cx: &mut TestApp
         focused_of(cx, window, "archived-search") == Some(true)
     });
 
-    // The ring after the search is Delete, every row it drew, then Close again.
+    // The ring after the search is Delete all, then each row's stops (the row, Restore, Delete), then Close.
     press_key(cx, window, "tab");
     assert_eq!(
         focused_name(cx, window).as_deref(),
@@ -263,16 +309,17 @@ fn tab_onto_an_archived_row_below_the_fold_scrolls_it_into_view(cx: &mut TestApp
     );
     let mut rows = 0;
     let mut last = String::new();
-    for _ in 0..24 {
+    for _ in 0..64 {
         press_key(cx, window, "tab");
         let Some(name) = focused_name(cx, window) else {
             break;
         };
-        if !name.starts_with("thread-") {
+        if name.starts_with("thread-") {
+            last = name;
+            rows += 1;
+        } else if !(name.starts_with("restore-") || name.starts_with("delete-")) {
             break;
         }
-        last = name;
-        rows += 1;
     }
     assert_eq!(rows, 20, "Tab walked {rows} of the 20 rows");
 
