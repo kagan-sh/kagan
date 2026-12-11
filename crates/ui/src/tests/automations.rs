@@ -1937,3 +1937,24 @@ fn the_cron_reader_says_weekday_clocks_and_keeps_other_cron_as_written(cx: &mut 
         "any other cron stays as written"
     );
 }
+
+// The empty page's one message sits in the centre of the page, not on its left edge.
+#[gpui_kit::test]
+fn the_empty_page_is_centred_at_a_wide_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1440.), gpui_kit::px(900.)),
+    );
+    cx.run_until_parked();
+    open_page(cx, None);
+    redraw(cx, window);
+    let empty = bounds_of(cx, window, "automations-empty");
+    let page = bounds_of(cx, window, "automations-scroll");
+    let centre_of_empty = f32::from(empty.left() + empty.size.width / 2.);
+    let centre_of_page = f32::from(page.left() + page.size.width / 2.);
+    assert!(
+        (centre_of_empty - centre_of_page).abs() < 1.,
+        "the empty message is centred: {centre_of_empty} against the page's {centre_of_page}"
+    );
+}
