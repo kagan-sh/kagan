@@ -98,7 +98,7 @@ fn the_document_stops_scripts_and_network_before_the_page_runs() {
 }
 
 #[test]
-fn a_replys_page_never_runs_a_script_and_the_previews_press_does() {
+fn a_reply_page_never_runs_a_script_and_the_preview_press_does() {
     let page = "<p>x</p>";
     let inert = document(":root{--bg:#fff}", page, Scripts::Inert);
     assert!(inert.contains("script-src 'none'"), "{inert}");
