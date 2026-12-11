@@ -71,7 +71,6 @@ pub(super) fn group_block(group: row::Group, cx: &App) -> AnyElement {
     }
 }
 
-// A row's title and note, with a floor so a long control never squeezes the title to one letter.
 fn row_text(
     row: &row::Row,
     note: AnyElement,
@@ -81,8 +80,8 @@ fn row_text(
 ) -> AnyElement {
     v_flex()
         .flex_1()
-        .min_w(px(160.))
-        .gap_0p5()
+        .min_w(px(crate::design::geometry::forms::SETTINGS_ROW_TITLE_FLOOR))
+        .gap(px(crate::design::fixed::GAP_TIGHT))
         .when(show_text && !row.title.is_empty(), |text| {
             let title = div()
                 .id(ElementId::Name(format!("{}-title", row.id).into()))

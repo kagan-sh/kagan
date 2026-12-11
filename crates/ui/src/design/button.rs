@@ -10,7 +10,10 @@ use gpui_kit::{
     IntoElement, ParentElement as _, RenderOnce, Role, SharedString, Styled as _, Window, div, px,
 };
 
-use crate::design::{control_height, control_label, fixed, palette_tokens, token_color};
+use crate::design::{
+    ROW_ONE_LINE, control_height, control_label, fixed, palette_tokens, space, token_color,
+};
+use crate::theme::SpaceStep;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -40,15 +43,27 @@ impl Kind {
 pub(crate) enum Height {
     Control,
     Form,
+    Row,
+}
+
+#[derive(Clone, Copy)]
+enum Shape {
+    Fit,
+    Fill,
+    Round(f32),
 }
 
 #[derive(IntoElement)]
 pub(crate) struct Button {
     id: SharedString,
     label: SharedString,
+    accessible_name: Option<SharedString>,
     kind: Kind,
     height: Height,
+    shape: Shape,
+    pad_x: Option<SpaceStep>,
     icon: Option<Icon>,
+    content: Option<AnyElement>,
     tooltip: Option<SharedString>,
     reason: Option<SharedString>,
     loading: bool,
@@ -64,9 +79,13 @@ impl Button {
         Self {
             id: id.into(),
             label: label.into(),
+            accessible_name: None,
             kind,
             height: Height::Control,
+            shape: Shape::Fit,
+            pad_x: None,
             icon: None,
+            content: None,
             tooltip: None,
             reason: None,
             loading: false,
@@ -96,6 +115,31 @@ impl Button {
 
     pub(crate) fn height(mut self, height: Height) -> Self {
         self.height = height;
+        self
+    }
+
+    pub(crate) fn accessible_name(mut self, name: impl Into<SharedString>) -> Self {
+        self.accessible_name = Some(name.into());
+        self
+    }
+
+    pub(crate) fn fill(mut self) -> Self {
+        self.shape = Shape::Fill;
+        self
+    }
+
+    pub(crate) fn pad_x(mut self, step: SpaceStep) -> Self {
+        self.pad_x = Some(step);
+        self
+    }
+
+    pub(crate) fn round(mut self, size: f32) -> Self {
+        self.shape = Shape::Round(size);
+        self
+    }
+
+    pub(crate) fn content(mut self, content: impl IntoElement) -> Self {
+        self.content = Some(content.into_any_element());
         self
     }
 
@@ -157,29 +201,44 @@ impl Button {
         match self.height {
             Height::Control => control_height(cx),
             Height::Form => fixed::FORM_CONTROL_HEIGHT,
+            Height::Row => ROW_ONE_LINE,
         }
     }
 }
 
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let height = self.height_px(cx);
+        let accessible_name = self.accessible_name.unwrap_or_else(|| self.label.clone());
         let focus = self.focus.clone().unwrap_or_else(|| {
             crate::kagan::tab_stop(window, cx, ElementId::Name(self.id.clone()))
         });
         let disabled = self.reason.is_some();
-        let mut label = control_label(self.label.clone(), cx)
-            .id(ElementId::Name(format!("{}-label", self.id).into()))
-            .ui_report_as(Facts::label(self.label.clone(), self.label.clone()));
-        if disabled {
-            label = label.text_color(token_color(palette_tokens(cx).muted));
-        }
+        let child = if let Some(content) = self.content {
+            content
+        } else {
+            let mut label = control_label(self.label.clone(), cx)
+                .id(ElementId::Name(format!("{}-label", self.id).into()))
+                .ui_report_as(Facts::label(self.label.clone(), self.label.clone()));
+            if disabled {
+                label = label.text_color(token_color(palette_tokens(cx).muted));
+            }
+            label.into_any_element()
+        };
         let mut button = KitButton::new(ElementId::Name(self.id.clone()))
             .small()
             .tab_stop(self.tab_stop)
             .track_focus(&focus)
-            .accessibility_label(self.label.clone())
-            .h(px(self.height_px(cx)))
-            .child(label);
+            .accessibility_label(accessible_name.clone())
+            .child(child);
+        match self.shape {
+            Shape::Fit => button = button.h(px(height)),
+            Shape::Fill => button = button.h(px(height)).w_full(),
+            Shape::Round(size) => button = button.size(px(size)).p_0().rounded(px(size)),
+        }
+        if let Some(step) = self.pad_x {
+            button = button.px(px(space(step, cx)));
+        }
         button = (self.kind.kit())(button);
         if let Some(icon) = self.icon {
             button = button.icon(icon);
@@ -205,16 +264,17 @@ impl RenderOnce for Button {
         let facts = Facts {
             hint: self.reason,
             role: Role::Button,
-            name: self.label,
+            name: accessible_name,
             value: None,
             disabled,
             selected: self.selected.then_some(true),
             focus: Some(focus),
         };
-        div()
-            .id(ElementId::Name(self.id))
-            .ui_report_as(facts)
-            .child(element)
+        let mut root = div().id(ElementId::Name(self.id)).ui_report_as(facts);
+        if matches!(self.shape, Shape::Fill) {
+            root = root.w_full();
+        }
+        root.child(element)
     }
 }
 

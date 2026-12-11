@@ -6,7 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, ElementId, InteractiveElement as _, IntoElement,
     KeyDownEvent, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, point, px, rems,
+    Styled as _, Window, div, point, px,
 };
 use kg_core::Workspace;
 use kg_domain::PluginId;
@@ -460,12 +460,12 @@ pub(super) fn sidebar(
             v_flex()
                 .id("settings-section-rows")
                 .size_full()
-                .gap_0p5()
+                .gap(px(crate::design::fixed::GAP_TIGHT))
                 .overflow_y_scrollbar()
                 .children(rows),
         );
     div()
-        .w(rems(14.))
+        .w(px(crate::design::geometry::forms::SETTINGS_SIDEBAR_WIDTH))
         .flex_shrink_0()
         .h_full()
         .pl(px(space(SpaceStep::Xl, cx)))

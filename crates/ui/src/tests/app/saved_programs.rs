@@ -442,7 +442,7 @@ fn the_keyboard_opens_a_saved_cards_menu(cx: &mut TestAppContext) {
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "zulu");
     focus_grid(cx, window, &kagan);
-    let button = "program-actions-saved-Zulu-button";
+    let button = "program-actions-saved-Zulu";
     for _ in 0..4 {
         if choice_focused(cx, window, button) == Some(true) {
             break;

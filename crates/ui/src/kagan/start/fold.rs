@@ -1,6 +1,6 @@
+use crate::design;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -10,14 +10,11 @@ use gpui_kit::{
 use kg_domain::ProjectKind;
 
 use super::{BranchPick, Branches, Fold, StartFolder, base_label};
-use crate::kagan::controls::{CONTROL_HEIGHT, dispatch, reported};
+use crate::kagan::controls::dispatch;
 use crate::kagan::{Kagan, ToggleStartFold, UseChatLink, UseTerminalLink};
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 impl Kagan {
-    // How the program answers and where it writes, in one muted line, and the door to the controls
-    // the sentence stands for.
     pub(super) fn start_sentence_row(
         &self,
         kind: Option<ProjectKind>,
@@ -154,30 +151,14 @@ impl Kagan {
         let focus = crate::kagan::tab_stop(window, cx, "start-change-focus");
         h_flex()
             .flex_shrink_0()
-            .child(reported(
-                "start-change",
-                Facts {
-                    focus: Some(focus.clone()),
-                    ..Facts::button(label)
-                },
-                Button::new("start-change-button")
-                    .ghost()
-                    .h(px(fixed::ICON_SLOT))
-                    .px_0()
-                    .track_focus(&focus)
-                    .child(
-                        div()
-                            .type_body(cx)
-                            .text_color(cx.theme().foreground)
-                            .underline()
-                            .child(label),
-                    )
+            .child(
+                design::Button::link("start-change", label)
+                    .focus(&focus)
                     .on_click(dispatch(ToggleStartFold)),
-            ))
+            )
             .into_any_element()
     }
 
-    // The fold's controls: how the program answers, and where the thread runs.
     pub(super) fn start_fold(
         &self,
         kind: Option<ProjectKind>,
@@ -204,7 +185,7 @@ impl Kagan {
         let starting = self.start.starting;
         let group = crate::design::Segmented::new("run-as-segments", "Run as")
             .full_width()
-            .height(CONTROL_HEIGHT)
+            .height(fixed::FORM_CONTROL_HEIGHT)
             .segment(
                 crate::design::Segment::new(
                     "run-as-terminal",

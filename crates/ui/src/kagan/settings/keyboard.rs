@@ -3,9 +3,8 @@ mod menu;
 mod note;
 mod record;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::h_flex;
 use gpui_kit::component::menu::ContextMenuExt as _;
-use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
@@ -455,22 +454,13 @@ pub(super) fn button(
         )
         .read(cx)
         .clone();
-    let button = Button::new(ElementId::Name(
-        format!("button-shortcut-{id}-{name}").into(),
-    ))
-    .small()
-    .ghost()
-    .label(label.to_owned())
-    .track_focus(&scope)
-    .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)));
     div()
-        .id(ElementId::Name(control_id.into()))
         .flex_shrink_0()
-        .ui_report_as(Facts {
-            focus: Some(scope),
-            ..Facts::button(label)
-        })
-        .child(button)
+        .child(
+            crate::design::Button::quiet(control_id, label.to_owned())
+                .focus(&scope)
+                .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx))),
+        )
         .into_any_element()
 }
 

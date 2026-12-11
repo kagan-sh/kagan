@@ -1,7 +1,5 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     WeakEntity, div,
@@ -9,6 +7,7 @@ use gpui_kit::{
 
 use super::super::Kagan;
 use super::Save;
+use crate::design;
 use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -78,14 +77,14 @@ pub(super) fn menu_button(menu: &RowMenu) -> AnyElement {
             focus: None,
             ..Facts::button("Shortcut actions")
         },
-        Button::new(ElementId::Name(format!("{id}-button").into()))
-            .small()
-            .ghost()
-            .icon(IconName::Ellipsis)
-            .accessibility_label("Shortcut actions")
-            .tooltip(tip)
-            .tab_stop(false)
-            .dropdown_menu(move |menu, _, _| opened.build(menu)),
+        design::IconButton::new(
+            format!("{id}-button"),
+            IconName::Ellipsis,
+            "Shortcut actions",
+        )
+        .tooltip(tip)
+        .skip_tab()
+        .menu(move |menu, _, _| opened.build(menu)),
     )
     .into_any_element()
 }
