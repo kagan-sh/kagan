@@ -165,7 +165,7 @@ fn top_row(
                 .child(
                     IconButton::new("sidebar-new-thread-button", IconName::Plus, "New thread")
                         .tooltip(new_tip)
-                        .tab_stop(false),
+                        .skip_tab(),
                 ),
         )
         .child(
@@ -183,7 +183,7 @@ fn top_row(
                 .child(
                     IconButton::new("sidebar-search-button", IconName::Search, "Search threads")
                         .tooltip(search_tip)
-                        .tab_stop(false),
+                        .skip_tab(),
                 ),
         )
         .child(super::menu::button(sidebar, cx))
@@ -209,7 +209,7 @@ fn top_row(
                         "Hide list",
                     )
                     .tooltip(hide_tip)
-                    .selected(true)
+                    .selected()
                     .focus(&hide_focus),
                 ),
         )

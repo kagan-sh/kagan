@@ -1,24 +1,34 @@
-//! One 24 px ghost icon button, named and tooltipped, for a row or the foot.
-
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Icon, Selectable as _, Sizable as _};
+use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
 use gpui_kit::{
-    App, ClickEvent, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString, Window,
+    App, ClickEvent, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString, Styled as _,
+    Window,
 };
 
-/// The callback one icon button runs when pressed.
+use crate::design::{palette_tokens, token_color};
+
 type Pressed = dyn Fn(&ClickEvent, &mut Window, &mut App);
 
-/// A 24 px ghost icon button with one action, its name, and its tooltip.
+#[derive(Clone, Copy)]
+enum Kind {
+    Quiet,
+    Primary,
+    Secondary,
+}
+
+/// A 24-point icon button with one action, its name, and its tooltip.
 #[derive(IntoElement)]
 pub(crate) struct IconButton {
     id: SharedString,
     icon: Icon,
     label: SharedString,
     tooltip: SharedString,
+    kind: Kind,
     selected: bool,
+    loading: bool,
+    reason: Option<SharedString>,
     focus: Option<FocusHandle>,
     tab_stop: bool,
     on_click: Option<Rc<Pressed>>,
@@ -30,13 +40,41 @@ impl IconButton {
         icon: impl Into<Icon>,
         label: impl Into<SharedString>,
     ) -> Self {
+        Self::with_kind(Kind::Quiet, id, icon, label)
+    }
+
+    pub(crate) fn primary(
+        id: impl Into<SharedString>,
+        icon: impl Into<Icon>,
+        label: impl Into<SharedString>,
+    ) -> Self {
+        Self::with_kind(Kind::Primary, id, icon, label)
+    }
+
+    pub(crate) fn secondary(
+        id: impl Into<SharedString>,
+        icon: impl Into<Icon>,
+        label: impl Into<SharedString>,
+    ) -> Self {
+        Self::with_kind(Kind::Secondary, id, icon, label)
+    }
+
+    fn with_kind(
+        kind: Kind,
+        id: impl Into<SharedString>,
+        icon: impl Into<Icon>,
+        label: impl Into<SharedString>,
+    ) -> Self {
         let label = label.into();
         Self {
             id: id.into(),
             icon: icon.into(),
             label: label.clone(),
             tooltip: label,
+            kind,
             selected: false,
+            loading: false,
+            reason: None,
             focus: None,
             tab_stop: true,
             on_click: None,
@@ -48,8 +86,18 @@ impl IconButton {
         self
     }
 
-    pub(crate) fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
+    pub(crate) fn selected(mut self) -> Self {
+        self.selected = true;
+        self
+    }
+
+    pub(crate) fn loading(mut self) -> Self {
+        self.loading = true;
+        self
+    }
+
+    pub(crate) fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
+        self.reason = Some(reason.into());
         self
     }
 
@@ -58,8 +106,9 @@ impl IconButton {
         self
     }
 
-    pub(crate) fn tab_stop(mut self, tab_stop: bool) -> Self {
-        self.tab_stop = tab_stop;
+    /// Keeps the button out of the Tab order; it still takes a click.
+    pub(crate) fn skip_tab(mut self) -> Self {
+        self.tab_stop = false;
         self
     }
 
@@ -73,18 +122,30 @@ impl IconButton {
 }
 
 impl RenderOnce for IconButton {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = self.focus.clone().unwrap_or_else(|| {
+            crate::kagan::tab_stop(window, cx, ElementId::Name(self.id.clone()))
+        });
         let mut button = Button::new(ElementId::Name(self.id))
             .small()
-            .ghost()
             .icon(self.icon)
             .accessibility_label(self.label)
             .tooltip(self.tooltip)
             .selected(self.selected)
-            .tab_stop(self.tab_stop);
-        if let Some(focus) = &self.focus {
-            button = button.track_focus(focus);
+            .loading(self.loading)
+            .tab_stop(self.tab_stop)
+            .track_focus(&focus);
+        if let Some(reason) = self.reason {
+            button = button
+                .disabled(true)
+                .tooltip(reason)
+                .text_color(token_color(palette_tokens(cx).muted));
         }
+        button = match self.kind {
+            Kind::Quiet => button.ghost(),
+            Kind::Primary => button.primary(),
+            Kind::Secondary => button.outline(),
+        };
         if let Some(on_click) = self.on_click {
             button = button.on_click(move |event, window, cx| on_click(event, window, cx));
         }

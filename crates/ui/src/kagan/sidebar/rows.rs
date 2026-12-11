@@ -331,7 +331,7 @@ pub(super) fn icon_button(
     IconButton::new(format!("{id}-control"), icon, name)
         .tooltip(tooltip)
         // A row is the one Tab stop; its hover controls are reached by hover, click or keys.
-        .tab_stop(false)
+        .skip_tab()
         .on_click(on_click)
 }
 

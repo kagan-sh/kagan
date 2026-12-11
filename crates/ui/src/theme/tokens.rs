@@ -75,6 +75,10 @@ pub(crate) mod fixed {
     pub(crate) const ICON_SLOT: f32 = 24.;
     /// One state mark's slot in a row.
     pub(crate) const MARK_SLOT: f32 = 16.;
+    pub(crate) const PILL: f32 = 20.;
+    pub(crate) const TOOL: f32 = 16.;
+    pub(crate) const RULE_HEIGHT: f32 = 16.;
+    pub(crate) const KIND_COLUMN: f32 = 12.;
     /// The narrowest a theme tile may be before the grid wraps: four fit the settings row.
     pub(crate) const TILE_MIN: f32 = 140.;
     /// A settings row's number field, such as the days an archived thread is kept.

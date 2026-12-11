@@ -162,7 +162,7 @@ impl Kagan {
                 )
                 .tooltip("Show list  ⌘B")
                 .focus(&focus)
-                .tab_stop(false),
+                .skip_tab(),
             )
             .into_any_element()
     }

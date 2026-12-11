@@ -1,85 +1,229 @@
-# Layout literals per view file, a count that may only go down.
-# Format: <file>: <count>. Regenerate after a migration lowers a file:
+# Layout literals per view file and rule, a count that may only go down.
+# Format: <file> <rule>: <count>. Rules: px, shorthand, rems, const, button,
+# opacity, border, rounded. Regenerate after a migration lowers a file:
 #   sh scripts/view-colors.sh --baseline
 
-crates/ui/src/about.rs: 7
-crates/ui/src/components/chat.rs: 6
-crates/ui/src/components/thread.rs: 1
-crates/ui/src/failed.rs: 2
-crates/ui/src/kagan/activity.rs: 5
-crates/ui/src/kagan/activity/plugins.rs: 1
-crates/ui/src/kagan/activity/summary.rs: 4
-crates/ui/src/kagan/archive_prompt.rs: 2
-crates/ui/src/kagan/archived.rs: 3
-crates/ui/src/kagan/ask_card.rs: 2
-crates/ui/src/kagan/ask_form.rs: 6
-crates/ui/src/kagan/browser.rs: 11
-crates/ui/src/kagan/browser/chrome.rs: 3
-crates/ui/src/kagan/changes.rs: 8
-crates/ui/src/kagan/chat.rs: 11
-crates/ui/src/kagan/chat/above.rs: 7
-crates/ui/src/kagan/chat/attach.rs: 10
-crates/ui/src/kagan/chat/body.rs: 15
-crates/ui/src/kagan/chat/card.rs: 3
-crates/ui/src/kagan/chat/composer.rs: 17
-crates/ui/src/kagan/chat/embed.rs: 2
-crates/ui/src/kagan/chat/kind.rs: 2
-crates/ui/src/kagan/chat/message.rs: 9
-crates/ui/src/kagan/chat/mode.rs: 8
-crates/ui/src/kagan/chat/option_menu.rs: 21
-crates/ui/src/kagan/chat/part/diff.rs: 1
-crates/ui/src/kagan/chat/picker/rows.rs: 10
-crates/ui/src/kagan/chat/queue.rs: 6
-crates/ui/src/kagan/chat/work.rs: 2
-crates/ui/src/kagan/chat/work/row.rs: 19
-crates/ui/src/kagan/commands.rs: 4
-crates/ui/src/kagan/commands/search.rs: 1
-crates/ui/src/kagan/commands/sheet.rs: 1
-crates/ui/src/kagan/controls.rs: 10
-crates/ui/src/kagan/details.rs: 5
-crates/ui/src/kagan/header.rs: 2
-crates/ui/src/kagan/layout.rs: 3
-crates/ui/src/kagan/mod.rs: 1
-crates/ui/src/kagan/needs.rs: 2
-crates/ui/src/kagan/picker.rs: 2
-crates/ui/src/kagan/picker/render.rs: 7
-crates/ui/src/kagan/plugin_actions.rs: 1
-crates/ui/src/kagan/preview/render.rs: 10
-crates/ui/src/kagan/replace.rs: 1
-crates/ui/src/kagan/review/actions.rs: 2
-crates/ui/src/kagan/review/comment.rs: 9
-crates/ui/src/kagan/review/lines.rs: 6
-crates/ui/src/kagan/review/page.rs: 4
-crates/ui/src/kagan/review/render.rs: 5
-crates/ui/src/kagan/review/split.rs: 2
-crates/ui/src/kagan/review/syntax.rs: 1
-crates/ui/src/kagan/review/tree/mod.rs: 4
-crates/ui/src/kagan/review/tree/view.rs: 13
-crates/ui/src/kagan/right.rs: 1
-crates/ui/src/kagan/right/bar.rs: 5
-crates/ui/src/kagan/settings/appearance.rs: 7
-crates/ui/src/kagan/settings/command.rs: 2
-crates/ui/src/kagan/settings/general.rs: 1
-crates/ui/src/kagan/settings/indexes.rs: 3
-crates/ui/src/kagan/settings/installed.rs: 4
-crates/ui/src/kagan/settings/keymap_file.rs: 1
-crates/ui/src/kagan/settings/plugins/controls.rs: 2
-crates/ui/src/kagan/settings/plugins/text.rs: 3
-crates/ui/src/kagan/settings/project.rs: 1
-crates/ui/src/kagan/settings/render.rs: 1
-crates/ui/src/kagan/settings/suggested.rs: 1
-crates/ui/src/kagan/setup_guide.rs: 5
-crates/ui/src/kagan/shown.rs: 8
-crates/ui/src/kagan/sidebar/marks.rs: 4
-crates/ui/src/kagan/sidebar/order.rs: 2
-crates/ui/src/kagan/sidebar/rows.rs: 1
-crates/ui/src/kagan/skills/detail.rs: 1
-crates/ui/src/kagan/start/build.rs: 2
-crates/ui/src/kagan/start/folder.rs: 1
-crates/ui/src/kagan/start/menu.rs: 5
-crates/ui/src/kagan/start/render.rs: 6
-crates/ui/src/kagan/start/setup.rs: 8
-crates/ui/src/kagan/tabs.rs: 1
-crates/ui/src/kagan/toast.rs: 2
-crates/ui/src/kagan/variables.rs: 3
-crates/ui/src/terminal.rs: 5
+crates/ui/src/about.rs button: 2
+crates/ui/src/about.rs const: 1
+crates/ui/src/about.rs px: 2
+crates/ui/src/about.rs shorthand: 6
+crates/ui/src/components/button.rs button: 1
+crates/ui/src/components/chat.rs button: 1
+crates/ui/src/components/chat.rs shorthand: 5
+crates/ui/src/components/thread.rs shorthand: 1
+crates/ui/src/failed.rs button: 1
+crates/ui/src/failed.rs px: 2
+crates/ui/src/failed.rs shorthand: 2
+crates/ui/src/kagan/activity.rs const: 2
+crates/ui/src/kagan/activity/log.rs button: 1
+crates/ui/src/kagan/activity/plugins.rs button: 1
+crates/ui/src/kagan/activity/plugins.rs shorthand: 1
+crates/ui/src/kagan/activity/summary.rs button: 3
+crates/ui/src/kagan/activity/summary.rs const: 1
+crates/ui/src/kagan/activity/summary.rs px: 3
+crates/ui/src/kagan/archive_prompt.rs shorthand: 2
+crates/ui/src/kagan/archived.rs button: 3
+crates/ui/src/kagan/archived.rs shorthand: 4
+crates/ui/src/kagan/ask_card.rs button: 1
+crates/ui/src/kagan/ask_card.rs shorthand: 2
+crates/ui/src/kagan/ask_form.rs button: 1
+crates/ui/src/kagan/ask_form.rs const: 1
+crates/ui/src/kagan/ask_form.rs shorthand: 5
+crates/ui/src/kagan/automations/almanac.rs button: 2
+crates/ui/src/kagan/automations/list.rs button: 2
+crates/ui/src/kagan/automations/mod.rs button: 1
+crates/ui/src/kagan/automations/runs.rs button: 1
+crates/ui/src/kagan/automations/sentence.rs button: 2
+crates/ui/src/kagan/browser.rs button: 1
+crates/ui/src/kagan/browser.rs shorthand: 10
+crates/ui/src/kagan/browser/chrome.rs button: 2
+crates/ui/src/kagan/browser/chrome.rs shorthand: 2
+crates/ui/src/kagan/changes.rs button: 1
+crates/ui/src/kagan/changes.rs shorthand: 8
+crates/ui/src/kagan/chat.rs button: 1
+crates/ui/src/kagan/chat.rs const: 1
+crates/ui/src/kagan/chat.rs px: 3
+crates/ui/src/kagan/chat.rs shorthand: 4
+crates/ui/src/kagan/chat/above.rs shorthand: 7
+crates/ui/src/kagan/chat/attach.rs button: 3
+crates/ui/src/kagan/chat/attach.rs px: 3
+crates/ui/src/kagan/chat/attach.rs rounded: 1
+crates/ui/src/kagan/chat/attach.rs shorthand: 7
+crates/ui/src/kagan/chat/body.rs button: 3
+crates/ui/src/kagan/chat/body.rs const: 1
+crates/ui/src/kagan/chat/body.rs px: 10
+crates/ui/src/kagan/chat/body.rs shorthand: 2
+crates/ui/src/kagan/chat/card.rs px: 3
+crates/ui/src/kagan/chat/composer.rs button: 5
+crates/ui/src/kagan/chat/composer.rs const: 1
+crates/ui/src/kagan/chat/composer.rs opacity: 1
+crates/ui/src/kagan/chat/composer.rs px: 3
+crates/ui/src/kagan/chat/composer.rs rounded: 2
+crates/ui/src/kagan/chat/composer.rs shorthand: 13
+crates/ui/src/kagan/chat/embed.rs button: 1
+crates/ui/src/kagan/chat/embed.rs shorthand: 2
+crates/ui/src/kagan/chat/message.rs button: 1
+crates/ui/src/kagan/chat/message.rs px: 1
+crates/ui/src/kagan/chat/message.rs shorthand: 8
+crates/ui/src/kagan/chat/mode.rs button: 3
+crates/ui/src/kagan/chat/mode.rs const: 2
+crates/ui/src/kagan/chat/mode.rs shorthand: 6
+crates/ui/src/kagan/chat/option_menu.rs button: 3
+crates/ui/src/kagan/chat/option_menu.rs const: 4
+crates/ui/src/kagan/chat/option_menu.rs px: 1
+crates/ui/src/kagan/chat/option_menu.rs shorthand: 17
+crates/ui/src/kagan/chat/picker/rows.rs const: 3
+crates/ui/src/kagan/chat/picker/rows.rs shorthand: 7
+crates/ui/src/kagan/chat/prototype.rs button: 2
+crates/ui/src/kagan/chat/queue.rs button: 3
+crates/ui/src/kagan/chat/queue.rs shorthand: 6
+crates/ui/src/kagan/chat/work.rs px: 2
+crates/ui/src/kagan/chat/work/row.rs const: 9
+crates/ui/src/kagan/chat/work/row.rs px: 8
+crates/ui/src/kagan/chat/work/row.rs rounded: 1
+crates/ui/src/kagan/chat/work/row.rs shorthand: 2
+crates/ui/src/kagan/commands.rs const: 3
+crates/ui/src/kagan/commands.rs px: 1
+crates/ui/src/kagan/commands.rs shorthand: 2
+crates/ui/src/kagan/commands/saved.rs button: 5
+crates/ui/src/kagan/commands/search.rs shorthand: 1
+crates/ui/src/kagan/commands/sheet.rs px: 1
+crates/ui/src/kagan/controls.rs border: 1
+crates/ui/src/kagan/controls.rs button: 4
+crates/ui/src/kagan/controls.rs const: 1
+crates/ui/src/kagan/controls.rs px: 6
+crates/ui/src/kagan/controls.rs shorthand: 3
+crates/ui/src/kagan/design.rs button: 4
+crates/ui/src/kagan/details.rs button: 1
+crates/ui/src/kagan/details.rs shorthand: 5
+crates/ui/src/kagan/header.rs button: 1
+crates/ui/src/kagan/header.rs px: 1
+crates/ui/src/kagan/layout.rs const: 5
+crates/ui/src/kagan/layout/fit.rs px: 2
+crates/ui/src/kagan/mod.rs const: 1
+crates/ui/src/kagan/needs.rs shorthand: 2
+crates/ui/src/kagan/picker.rs button: 1
+crates/ui/src/kagan/picker/render.rs border: 2
+crates/ui/src/kagan/picker/render.rs button: 3
+crates/ui/src/kagan/picker/render.rs const: 1
+crates/ui/src/kagan/picker/render.rs opacity: 1
+crates/ui/src/kagan/picker/render.rs px: 5
+crates/ui/src/kagan/picker/render.rs shorthand: 6
+crates/ui/src/kagan/picker/saved.rs button: 2
+crates/ui/src/kagan/preview/render.rs button: 1
+crates/ui/src/kagan/preview/render.rs px: 1
+crates/ui/src/kagan/preview/render.rs shorthand: 10
+crates/ui/src/kagan/question.rs button: 1
+crates/ui/src/kagan/review/actions.rs button: 4
+crates/ui/src/kagan/review/actions.rs shorthand: 2
+crates/ui/src/kagan/review/comment.rs button: 6
+crates/ui/src/kagan/review/comment.rs const: 1
+crates/ui/src/kagan/review/comment.rs rems: 1
+crates/ui/src/kagan/review/comment.rs shorthand: 9
+crates/ui/src/kagan/review/lines.rs border: 1
+crates/ui/src/kagan/review/lines.rs const: 2
+crates/ui/src/kagan/review/lines.rs opacity: 2
+crates/ui/src/kagan/review/lines.rs px: 2
+crates/ui/src/kagan/review/lines.rs rems: 1
+crates/ui/src/kagan/review/lines.rs shorthand: 5
+crates/ui/src/kagan/review/page.rs shorthand: 4
+crates/ui/src/kagan/review/render.rs button: 1
+crates/ui/src/kagan/review/render.rs shorthand: 5
+crates/ui/src/kagan/review/split.rs const: 1
+crates/ui/src/kagan/review/syntax.rs opacity: 1
+crates/ui/src/kagan/review/tree/mod.rs const: 5
+crates/ui/src/kagan/review/tree/view.rs shorthand: 13
+crates/ui/src/kagan/right.rs const: 1
+crates/ui/src/kagan/right/bar.rs button: 2
+crates/ui/src/kagan/right/bar.rs const: 4
+crates/ui/src/kagan/right/bar.rs shorthand: 1
+crates/ui/src/kagan/rules.rs button: 1
+crates/ui/src/kagan/settings.rs button: 1
+crates/ui/src/kagan/settings.rs rems: 2
+crates/ui/src/kagan/settings/appearance.rs border: 1
+crates/ui/src/kagan/settings/appearance.rs button: 6
+crates/ui/src/kagan/settings/appearance.rs px: 2
+crates/ui/src/kagan/settings/appearance.rs rems: 2
+crates/ui/src/kagan/settings/appearance.rs shorthand: 5
+crates/ui/src/kagan/settings/command.rs button: 1
+crates/ui/src/kagan/settings/command.rs shorthand: 2
+crates/ui/src/kagan/settings/fonts.rs px: 1
+crates/ui/src/kagan/settings/general.rs button: 2
+crates/ui/src/kagan/settings/general.rs px: 1
+crates/ui/src/kagan/settings/indexes.rs button: 1
+crates/ui/src/kagan/settings/indexes.rs px: 1
+crates/ui/src/kagan/settings/indexes.rs shorthand: 2
+crates/ui/src/kagan/settings/installed.rs button: 9
+crates/ui/src/kagan/settings/installed.rs shorthand: 4
+crates/ui/src/kagan/settings/installed/log.rs shorthand: 1
+crates/ui/src/kagan/settings/installed/waiting.rs button: 1
+crates/ui/src/kagan/settings/keyboard.rs button: 1
+crates/ui/src/kagan/settings/keyboard/menu.rs button: 1
+crates/ui/src/kagan/settings/keymap_file.rs px: 2
+crates/ui/src/kagan/settings/nav.rs rems: 1
+crates/ui/src/kagan/settings/nav.rs shorthand: 1
+crates/ui/src/kagan/settings/plugins/controls.rs button: 4
+crates/ui/src/kagan/settings/plugins/controls.rs rems: 2
+crates/ui/src/kagan/settings/plugins/controls.rs shorthand: 2
+crates/ui/src/kagan/settings/plugins/text.rs button: 2
+crates/ui/src/kagan/settings/plugins/text.rs rems: 2
+crates/ui/src/kagan/settings/plugins/text.rs shorthand: 3
+crates/ui/src/kagan/settings/project.rs shorthand: 1
+crates/ui/src/kagan/settings/render.rs px: 1
+crates/ui/src/kagan/settings/render.rs shorthand: 1
+crates/ui/src/kagan/settings/row.rs border: 1
+crates/ui/src/kagan/settings/suggested.rs button: 1
+crates/ui/src/kagan/settings/suggested.rs shorthand: 1
+crates/ui/src/kagan/settings/updates.rs button: 1
+crates/ui/src/kagan/setup_guide.rs button: 3
+crates/ui/src/kagan/setup_guide.rs px: 3
+crates/ui/src/kagan/setup_guide.rs shorthand: 4
+crates/ui/src/kagan/shell.rs button: 1
+crates/ui/src/kagan/shell.rs opacity: 1
+crates/ui/src/kagan/shown.rs button: 8
+crates/ui/src/kagan/shown.rs px: 1
+crates/ui/src/kagan/shown.rs shorthand: 8
+crates/ui/src/kagan/sidebar/marks.rs const: 1
+crates/ui/src/kagan/sidebar/marks.rs px: 2
+crates/ui/src/kagan/sidebar/menu.rs button: 1
+crates/ui/src/kagan/sidebar/order.rs px: 1
+crates/ui/src/kagan/sidebar/order.rs shorthand: 1
+crates/ui/src/kagan/sidebar/rail.rs button: 1
+crates/ui/src/kagan/sidebar/rows.rs border: 2
+crates/ui/src/kagan/sidebar/rows.rs button: 1
+crates/ui/src/kagan/sidebar/rows.rs opacity: 2
+crates/ui/src/kagan/sidebar/rows.rs shorthand: 1
+crates/ui/src/kagan/skills/detail.rs button: 7
+crates/ui/src/kagan/skills/detail.rs const: 1
+crates/ui/src/kagan/skills/list.rs button: 8
+crates/ui/src/kagan/start/build.rs button: 1
+crates/ui/src/kagan/start/build.rs shorthand: 2
+crates/ui/src/kagan/start/fold.rs button: 1
+crates/ui/src/kagan/start/folder.rs button: 1
+crates/ui/src/kagan/start/folder.rs shorthand: 1
+crates/ui/src/kagan/start/menu.rs button: 2
+crates/ui/src/kagan/start/menu.rs px: 2
+crates/ui/src/kagan/start/menu.rs shorthand: 5
+crates/ui/src/kagan/start/render.rs button: 2
+crates/ui/src/kagan/start/render.rs const: 2
+crates/ui/src/kagan/start/render.rs px: 1
+crates/ui/src/kagan/start/render.rs shorthand: 5
+crates/ui/src/kagan/start/setup.rs button: 4
+crates/ui/src/kagan/start/setup.rs px: 1
+crates/ui/src/kagan/start/setup.rs shorthand: 6
+crates/ui/src/kagan/tabs.rs button: 2
+crates/ui/src/kagan/tabs.rs shorthand: 1
+crates/ui/src/kagan/toast.rs button: 2
+crates/ui/src/kagan/toast.rs const: 1
+crates/ui/src/kagan/usage.rs button: 1
+crates/ui/src/kagan/usage/limit.rs px: 3
+crates/ui/src/kagan/usage/view.rs button: 1
+crates/ui/src/kagan/variables.rs button: 2
+crates/ui/src/kagan/variables.rs rems: 2
+crates/ui/src/kagan/variables.rs shorthand: 3
+crates/ui/src/kagan/window.rs px: 2
+crates/ui/src/terminal.rs const: 1
+crates/ui/src/terminal.rs opacity: 2
+crates/ui/src/terminal.rs px: 2
+crates/ui/src/terminal.rs shorthand: 2
+crates/ui/src/ui_dispatch.rs px: 1
