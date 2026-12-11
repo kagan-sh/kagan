@@ -719,7 +719,7 @@ fn retired_row(
         .when_some(
             removal.zip(retry),
             |row, ((environment, message), retry)| {
-                row.child(removal_line(&environment, &id, message, retry, cx))
+                row.child(removal_line(&environment, &id, message, &retry, cx))
             },
         )
 }
@@ -739,7 +739,7 @@ fn removal_line(
     environment: &EnvironmentId,
     thread: &ThreadId,
     message: String,
-    retry_focus: FocusHandle,
+    retry_focus: &FocusHandle,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let retry = environment.clone();
@@ -772,7 +772,7 @@ fn removal_line(
             .small()
             .outline()
             .label("Retry")
-            .track_focus(&retry_focus)
+            .track_focus(retry_focus)
             .tab_stop(true)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run(
