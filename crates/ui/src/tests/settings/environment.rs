@@ -146,7 +146,7 @@ fn a_stored_program_that_is_not_installed_is_named_on_the_page(cx: &mut TestAppC
 #[gpui_kit::test]
 fn the_program_menu_shows_the_choice_and_first_installed_clears_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    crate::tests::app::picker::fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    crate::tests::app::picker::fixture_programs(cx, data.path(), &["codex", "agy"]);
     open_project_page(cx);
     assert_eq!(
         label(cx, window, "project-program-choice"),
@@ -155,7 +155,7 @@ fn the_program_menu_shows_the_choice_and_first_installed_clears_it(cx: &mut Test
     assert!(!present(cx, window, "project-program-menu-codex"));
     click(cx, window, "project-program-choice");
     wait_until(cx, |cx| shows(cx, window, "project-program-menu-codex"));
-    assert!(shows(cx, window, "project-program-menu-gemini"));
+    assert!(shows(cx, window, "project-program-menu-agy"));
     assert_eq!(
         role_of(cx, window, "project-program-menu-codex"),
         Some(Role::MenuItem)

@@ -49,7 +49,7 @@ NOT_RUN = {
 }
 
 
-AGENTS = ("opencode", "claude", "codex", "gemini", "cursor-agent", "kimi", "amp", "copilot", "pi", "grok", "goose", "aider")
+AGENTS = ("opencode", "claude", "codex", "agy", "cursor-agent", "kimi", "amp", "copilot", "pi", "grok", "goose", "aider")
 
 
 class TaskFailed(Exception):

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub const KNOWN_PROGRAMS: &[(&str, &str)] = &[
     ("claude", "Claude Code"),
     ("codex", "Codex"),
-    ("gemini", "Gemini CLI"),
+    ("agy", "Antigravity CLI"),
     ("opencode", "OpenCode"),
     ("cursor-agent", "Cursor Agent"),
     ("pi", "Pi"),
@@ -29,13 +29,13 @@ pub const PROGRAM_INSTALL_FOLDERS: &[(&str, &str)] = &[
     ("cursor-agent", ".local/bin"),
     ("goose", ".local/bin"),
     ("amp", ".amp/bin"),
+    ("agy", ".local/bin"),
 ];
 
 /// The command name of each agent kagan bundles a mark for, and the mark's path in its assets.
 pub const AGENT_MARKS: &[(&str, &str)] = &[
     ("claude", "agents/claude.svg"),
     ("codex", "agents/codex.svg"),
-    ("gemini", "agents/gemini.svg"),
     ("copilot", "agents/copilot.svg"),
     ("opencode", "agents/opencode.svg"),
     ("cursor-agent", "agents/cursor.svg"),
@@ -56,7 +56,7 @@ pub const ACP_COMMANDS: &[(&str, &str, &[&str])] = &[
         "npx",
         &["-y", "@agentclientprotocol/codex-acp@2.10.0"],
     ),
-    ("gemini", "gemini", &["--acp"]),
+    ("agy", "agy", &["acp"]),
     ("kimi", "kimi", &["acp"]),
     ("opencode", "opencode", &["acp"]),
 ];
@@ -241,8 +241,21 @@ mod tests {
 
     use super::{
         AGENT_MARKS, KNOWN_PROGRAMS, PROGRAM_INSTALL_FOLDERS, SAVED_NAME_MAX, SplitProgramError,
-        agent_mark, saved_name, split_program,
+        agent_mark, program_label, saved_name, split_program,
     };
+
+    #[test]
+    fn antigravity_is_named_and_gemini_is_no_longer_known() {
+        assert_eq!(program_label("agy"), "Antigravity CLI");
+        assert_eq!(
+            program_label("agy --model gemini-4-neon-medium"),
+            "Antigravity CLI"
+        );
+        assert_eq!(program_label("gemini"), "gemini");
+        assert_eq!(program_label("/usr/local/bin/gemini --yolo"), "gemini");
+        assert_eq!(agent_mark("agy"), None);
+        assert_eq!(agent_mark("gemini"), None);
+    }
 
     #[test]
     fn an_agent_is_found_by_its_command_alone() {

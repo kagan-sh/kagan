@@ -23,7 +23,7 @@ An agentic IDE for Claude Code, Codex, or any agent. Your agent writes the plugi
 
 A thread runs one program, in a terminal or as a chat. For a git repository, the thread works in its own worktree, so your project folder does not change. The program runs with your permissions. The panels at the right hold the diff, the details and the questions. Drag the divider to make them wider, or choose Full screen to give them the whole window.
 
-Works with 15 agent programs, including Gemini CLI, OpenCode, Cursor Agent and GitHub Copilot CLI.
+Works with 15 agent programs, including Antigravity CLI, OpenCode, Cursor Agent and GitHub Copilot CLI.
 
 A plugin does nothing until you see what it can do and press Install. An agent cannot press Install, and it cannot delete a thread. Free and open source. No account. No telemetry.
 
