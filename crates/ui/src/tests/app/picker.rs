@@ -144,7 +144,7 @@ fn bounds(
 #[gpui_kit::test]
 fn the_list_names_every_installed_agent_and_the_shell(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    let bin = fixture_programs(cx, data.path(), &["claude", "codex", "gemini"]);
+    let bin = fixture_programs(cx, data.path(), &["claude", "codex", "agy"]);
     start_in_plain_folder(cx, window, data.path());
     let listed = programs(cx);
     let installed = |command: &str| {
@@ -156,7 +156,7 @@ fn the_list_names_every_installed_agent_and_the_shell(cx: &mut TestAppContext) {
     assert_eq!(installed("claude"), Some(true));
     assert_eq!(installed("codex"), Some(true));
     // A third agent on the PATH is listed. One that is missing and not always listed is not.
-    assert_eq!(installed("gemini"), Some(true));
+    assert_eq!(installed("agy"), Some(true));
     assert_eq!(installed("opencode"), None);
     let shell = bin.join("fixture-shell").display().to_string();
     assert!(
@@ -170,7 +170,7 @@ fn the_list_names_every_installed_agent_and_the_shell(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_custom_command_typed_in_its_fields_runs_as_one_program(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    let bin = fixture_programs(cx, data.path(), &["gemini"]);
+    let bin = fixture_programs(cx, data.path(), &["agy"]);
     let _ = start_in_plain_folder(cx, window, data.path());
     // The card can sit below the visible rows, where a click would first scroll it, so the
     // picker's own toggle opens the fields here.
@@ -180,7 +180,7 @@ fn a_custom_command_typed_in_its_fields_runs_as_one_program(cx: &mut TestAppCont
     })
     .unwrap();
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
-    let program = bin.join("gemini").display().to_string();
+    let program = bin.join("agy").display().to_string();
     cx.simulate_input(window, &program);
     cx.simulate_keystrokes(window, "tab");
     cx.simulate_input(window, "hello");
@@ -218,13 +218,13 @@ fn a_card_click_selects_it_and_closes_the_custom_command(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn a_click_selects_a_card_and_start_starts_that_one(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    fixture_programs(cx, data.path(), &["codex", "agy"]);
     let project = start_in_plain_folder(cx, window, data.path());
     assert_eq!(selected_of(cx, window, "program-codex"), Some(true));
-    click(cx, window, "program-gemini");
-    assert_eq!(selected_of(cx, window, "program-gemini"), Some(true));
+    click(cx, window, "program-agy");
+    assert_eq!(selected_of(cx, window, "program-agy"), Some(true));
     assert_eq!(selected_of(cx, window, "program-codex"), Some(false));
-    assert_eq!(command(cx, &kagan), Ok("gemini".to_owned()));
+    assert_eq!(command(cx, &kagan), Ok("agy".to_owned()));
     assert!(
         shown(cx, &kagan).is_none(),
         "the click moves the selection and starts nothing"
@@ -233,7 +233,7 @@ fn a_click_selects_a_card_and_start_starts_that_one(cx: &mut TestAppContext) {
     click(cx, window, "start");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     let started = shown(cx, &kagan).unwrap();
-    assert_eq!(thread_record(cx, &started).provider, "gemini");
+    assert_eq!(thread_record(cx, &started).provider, "agy");
 }
 
 #[cfg(unix)]
@@ -265,11 +265,14 @@ fn a_click_and_enter_pick_the_seal_and_only_start_starts_it(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn a_double_click_on_another_seal_selects_it_and_enter_keeps_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    fixture_programs(cx, data.path(), &["codex", "agy"]);
     let project = start_in_plain_folder(cx, window, data.path());
-    click(cx, window, "program-gemini");
-    click(cx, window, "program-gemini");
-    assert_eq!(label(cx, window, "program-gemini"), "Gemini CLI, selected");
+    click(cx, window, "program-agy");
+    click(cx, window, "program-agy");
+    assert_eq!(
+        label(cx, window, "program-agy"),
+        "Antigravity CLI, selected"
+    );
     assert!(threads_in(cx, &project).is_empty());
     assert!(
         shown(cx, &kagan).is_none(),
@@ -281,11 +284,14 @@ fn a_double_click_on_another_seal_selects_it_and_enter_keeps_it(cx: &mut TestApp
         shown(cx, &kagan).is_none(),
         "Enter picks the seal and starts nothing"
     );
-    assert_eq!(label(cx, window, "program-gemini"), "Gemini CLI, selected");
+    assert_eq!(
+        label(cx, window, "program-agy"),
+        "Antigravity CLI, selected"
+    );
     click(cx, window, "start");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     let started = shown(cx, &kagan).unwrap();
-    assert_eq!(thread_record(cx, &started).provider, "gemini");
+    assert_eq!(thread_record(cx, &started).provider, "agy");
 }
 
 #[cfg(unix)]
@@ -356,17 +362,17 @@ fn a_form_with_no_agents_still_offers_the_shell(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_search_keeps_only_the_matching_program_selected(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    fixture_programs(cx, data.path(), &["codex", "agy"]);
     start_in_plain_folder(cx, window, data.path());
-    search(cx, window, &kagan, "gemini");
-    assert_eq!(command(cx, &kagan), Ok("gemini".to_owned()));
+    search(cx, window, &kagan, "agy");
+    assert_eq!(command(cx, &kagan), Ok("agy".to_owned()));
 }
 
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_closed_cards_search_is_cleared_for_the_row(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    fixture_programs(cx, data.path(), &["codex", "agy"]);
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, &kagan, "gem");
     assert!(
@@ -381,13 +387,13 @@ fn a_closed_cards_search_is_cleared_for_the_row(cx: &mut TestAppContext) {
         shows(cx, window, "program-codex"),
         "the row kept the filter"
     );
-    assert!(shows(cx, window, "program-gemini"));
+    assert!(shows(cx, window, "program-agy"));
     assert_eq!(label(cx, window, "program-more"), "All programs");
     // A card opened again starts with an empty field and every program.
     open_programs(cx, window);
     assert_eq!(value_of(cx, window, "program-search"), Some(String::new()));
     assert!(shows(cx, window, "program-option-codex"));
-    assert!(shows(cx, window, "program-option-gemini"));
+    assert!(shows(cx, window, "program-option-agy"));
 }
 
 // A query that leaves no row, however the temp folder is named: a fixture program's command is
@@ -402,12 +408,12 @@ const NO_MATCH: &str = "#nothing-matches";
 #[gpui_kit::test]
 fn a_closed_card_keeps_the_chosen_program_when_no_row_matched(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    fixture_programs(cx, data.path(), &["codex", "agy"]);
     start_in_plain_folder(cx, window, data.path());
-    search(cx, window, &kagan, "gemini");
+    search(cx, window, &kagan, "agy");
     // The row follows the query once the list is loaded, which a loaded machine can take a frame.
     wait_until(cx, |cx| {
-        command(cx, &kagan).is_ok_and(|chosen| chosen == "gemini")
+        command(cx, &kagan).is_ok_and(|chosen| chosen == "agy")
     });
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
@@ -423,7 +429,7 @@ fn a_closed_card_keeps_the_chosen_program_when_no_row_matched(cx: &mut TestAppCo
     cx.run_until_parked();
     assert_eq!(
         command(cx, &kagan),
-        Ok("gemini".to_owned()),
+        Ok("agy".to_owned()),
         "the no-match query reset the chosen program"
     );
 }
@@ -432,10 +438,10 @@ fn a_closed_card_keeps_the_chosen_program_when_no_row_matched(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn a_closed_cards_search_does_not_filter_the_next_screen(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    fixture_programs(cx, data.path(), &["codex", "agy"]);
     let project = start_in_plain_folder(cx, window, data.path());
-    search(cx, window, &kagan, "gemini");
-    assert_eq!(command(cx, &kagan), Ok("gemini".to_owned()));
+    search(cx, window, &kagan, "agy");
+    assert_eq!(command(cx, &kagan), Ok("agy".to_owned()));
     // The search belongs to the card, so a new screen starts on every program and the project's
     // own program, not on the query an earlier visit typed.
     click(cx, window, &format!("project-new-{}", project.0));
@@ -443,7 +449,7 @@ fn a_closed_cards_search_does_not_filter_the_next_screen(cx: &mut TestAppContext
     wait_until(cx, |cx| shows(cx, window, "program-row"));
     cx.run_until_parked();
     assert!(shows(cx, window, "program-codex"));
-    assert!(shows(cx, window, "program-gemini"));
+    assert!(shows(cx, window, "program-agy"));
     assert_eq!(command(cx, &kagan), Ok("codex".to_owned()));
 }
 
@@ -739,11 +745,11 @@ fn escape_from_the_title_closes_the_card_and_keeps_the_name(cx: &mut TestAppCont
 fn an_archived_program_is_not_the_default(cx: &mut TestAppContext) {
     let (_kagan, _window, data) = open(cx);
     let data = data.path().to_path_buf();
-    let bin = fixture_programs(cx, &data, &["codex", "gemini"]);
+    let bin = fixture_programs(cx, &data, &["codex", "agy"]);
     let run = Run {
         link: kg_domain::Link::Terminal,
         project_id: ProjectId("personal".into()),
-        program: bin.join("gemini").display().to_string(),
+        program: bin.join("agy").display().to_string(),
         title: None,
         environment: EnvironmentSpec::Personal,
         visibility: None,
@@ -952,7 +958,7 @@ fn a_broken_argument_is_said_under_arguments(cx: &mut TestAppContext) {
 const ROW_NAMES: [&str; 7] = [
     "claude",
     "codex",
-    "gemini",
+    "agy",
     "opencode",
     "cursor-agent",
     "amp",
@@ -983,7 +989,7 @@ fn assert_close(actual: f32, expected: f32, what: &str) {
 #[gpui_kit::test]
 fn tab_from_the_search_reaches_the_grid_where_the_arrows_move_the_seals(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    fixture_programs(cx, data.path(), &["codex", "agy"]);
     start_in_plain_folder(cx, window, data.path());
     open_programs(cx, window);
     let picker = picker(cx, &kagan);
@@ -995,7 +1001,7 @@ fn tab_from_the_search_reaches_the_grid_where_the_arrows_move_the_seals(cx: &mut
     cx.simulate_keystrokes(window, "tab");
     cx.simulate_keystrokes(window, "right");
     wait_until(cx, |cx| {
-        selected_of(cx, window, "program-gemini") == Some(true)
+        selected_of(cx, window, "program-agy") == Some(true)
     });
 }
 
@@ -1267,7 +1273,7 @@ fn a_remembered_program_past_the_row_is_in_view_on_every_open(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn programs_show_while_versions_are_loading_and_keep_the_choice(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    let bin = fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    let bin = fixture_programs(cx, data.path(), &["codex", "agy"]);
     let started = data.path().join("version-started");
     let release = data.path().join("version-release");
     std::fs::write(
@@ -1286,11 +1292,11 @@ fn programs_show_while_versions_are_loading_and_keep_the_choice(cx: &mut TestApp
     focus_grid(cx, window, &kagan);
     cx.simulate_keystrokes(window, "right");
     wait_until(cx, |cx| {
-        selected_of(cx, window, "program-gemini") == Some(true)
+        selected_of(cx, window, "program-agy") == Some(true)
     });
     std::fs::write(&release, "").unwrap();
     wait_until(cx, |cx| {
-        selected_of(cx, window, "program-gemini") == Some(true)
+        selected_of(cx, window, "program-agy") == Some(true)
     });
     assert_eq!(selected_of(cx, window, "program-codex"), Some(false));
 }
@@ -1315,7 +1321,7 @@ fn the_selected_program_row_reports_selected_as_the_arrow_keys_move(cx: &mut Tes
 #[gpui_kit::test]
 fn the_program_and_arguments_fields_report_which_one_has_focus(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    let _bin = fixture_programs(cx, data.path(), &["gemini"]);
+    let _bin = fixture_programs(cx, data.path(), &["agy"]);
     start_in_plain_folder(cx, window, data.path());
     open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
@@ -1342,7 +1348,7 @@ fn the_program_and_arguments_fields_report_which_one_has_focus(cx: &mut TestAppC
 #[gpui_kit::test]
 fn the_search_box_filters_the_programs_as_you_type(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    let _bin = fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    let _bin = fixture_programs(cx, data.path(), &["codex", "agy"]);
     start_in_plain_folder(cx, window, data.path());
     open_programs(cx, window);
     click(cx, window, "program-search");
@@ -1352,12 +1358,12 @@ fn the_search_box_filters_the_programs_as_you_type(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         value_of(cx, window, "program-search") == Some("gem".into())
     });
-    assert!(shows(cx, window, "program-gemini"), "the match stays");
+    assert!(shows(cx, window, "program-agy"), "the match stays");
     assert!(
         !shows(cx, window, "program-codex"),
         "the rest are filtered out"
     );
-    assert_eq!(selected_of(cx, window, "program-gemini"), Some(true));
+    assert_eq!(selected_of(cx, window, "program-agy"), Some(true));
 
     cx.simulate_keystrokes(window, "backspace backspace backspace");
     wait_until(cx, |cx| shows(cx, window, "program-codex"));
@@ -1400,7 +1406,7 @@ fn retry_lists_the_programs_once_the_shell_is_back(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn enter_in_the_search_picks_the_program_not_the_custom_command(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    let _bin = fixture_programs(cx, data.path(), &["codex", "gemini"]);
+    let _bin = fixture_programs(cx, data.path(), &["codex", "agy"]);
     let project = start_in_plain_folder(cx, window, data.path());
     open_programs(cx, window);
     click(cx, window, "program-search");
@@ -1419,7 +1425,7 @@ fn enter_in_the_search_picks_the_program_not_the_custom_command(cx: &mut TestApp
         !shows(cx, window, "program-list"),
         "the list closes on a pick"
     );
-    assert_eq!(command(cx, &kagan), Ok("gemini".to_owned()));
+    assert_eq!(command(cx, &kagan), Ok("agy".to_owned()));
     click(cx, window, "start");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
     assert_eq!(
@@ -1428,7 +1434,7 @@ fn enter_in_the_search_picks_the_program_not_the_custom_command(cx: &mut TestApp
         "exactly one thread starts"
     );
     let started = shown(cx, &kagan).unwrap();
-    assert_eq!(thread_record(cx, &started).provider, "gemini");
+    assert_eq!(thread_record(cx, &started).provider, "agy");
 }
 
 #[cfg(unix)]

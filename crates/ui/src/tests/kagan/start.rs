@@ -503,7 +503,7 @@ fn a_question_in_the_drawers_column_keeps_the_forms_width(cx: &mut TestAppContex
     fixture_programs(
         cx,
         data.path(),
-        &["claude", "codex", "gemini", "cursor-agent", "aider"],
+        &["claude", "codex", "agy", "cursor-agent", "aider"],
     );
     start_in_plain_folder(cx, window, data.path());
     wait_until(cx, |cx| shows(cx, window, "program-row"));
@@ -1143,7 +1143,7 @@ fn the_calm_form_fits_the_default_window_with_no_scroll(cx: &mut TestAppContext)
         data.path(),
         &[
             "codex",
-            "gemini",
+            "agy",
             "aider",
             "opencode",
             "cursor-agent",

@@ -1532,10 +1532,7 @@ fn an_acp_run_needs_an_agent_kagan_knows() {
     assert_eq!(crate::check(&acp("/opt/bin/opencode --model fast")), Ok(()));
     assert_eq!(
         crate::check(&acp("bash")),
-        Err(
-            "bash cannot be an ACP thread; kagan knows claude, codex, gemini, kimi, opencode"
-                .into()
-        )
+        Err("bash cannot be an ACP thread; kagan knows claude, codex, agy, kimi, opencode".into())
     );
     assert_eq!(
         crate::acp_command("opencode"),
@@ -1552,10 +1549,8 @@ fn an_acp_run_needs_an_agent_kagan_knows() {
             &["-y", "@agentclientprotocol/claude-agent-acp@0.110.1"][..]
         ))
     );
-    assert_eq!(
-        crate::acp_command("gemini"),
-        Some(("gemini", &["--acp"][..]))
-    );
+    assert_eq!(crate::acp_command("agy"), Some(("agy", &["acp"][..])));
+    assert_eq!(crate::acp_command("gemini"), None);
     assert_eq!(crate::acp_command("kimi"), Some(("kimi", &["acp"][..])));
     assert_eq!(crate::acp_command("bash"), None);
     assert_eq!(crate::acp_command("'opencode"), None);

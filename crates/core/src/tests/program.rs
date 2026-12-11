@@ -306,6 +306,14 @@ fn pinned_saved_programs_come_first_and_the_rest_keep_their_order() {
     assert!(!missing.installed());
 }
 
+#[test]
+fn a_gemini_thread_has_no_acp_command_any_more() {
+    let Err(error) = crate::thread::resolve_acp("gemini --model x", None, None) else {
+        panic!("gemini has an ACP command")
+    };
+    assert_eq!(error.to_string(), "gemini has no ACP command");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_known_program_in_its_install_folder_is_found_without_the_login_path() {
@@ -382,7 +390,7 @@ async fn a_program_in_the_home_install_folder_is_listed_from_the_workspace_home(
 
 #[cfg(unix)]
 #[test]
-fn more_documented_folders_find_cursor_goose_and_amp_without_the_login_path() {
+fn more_documented_folders_find_cursor_goose_amp_and_agy_without_the_login_path() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let empty = dir.path().join("empty");
@@ -391,6 +399,7 @@ fn more_documented_folders_find_cursor_goose_and_amp_without_the_login_path() {
         ("cursor-agent", ".local/bin"),
         ("goose", ".local/bin"),
         ("amp", ".amp/bin"),
+        ("agy", ".local/bin"),
     ];
     for (command, folder) in folders {
         let bin = home.join(folder);
