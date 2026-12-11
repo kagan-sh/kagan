@@ -1,5 +1,3 @@
-//! A 28 px sidebar row: a mark, a title that keeps its width, and one action after its end.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{

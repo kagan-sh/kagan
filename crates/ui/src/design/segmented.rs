@@ -1,7 +1,3 @@
-//! One choice among two or three: a `line` frame, equal segments, and the chosen one in `raised`
-//! with a semibold ink label. The form draws it full width; a settings row draws it at content
-//! width on the right of its title line.
-
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -250,8 +246,6 @@ fn widest(segments: &[Segment], pad: f32, window: &mut Window, cx: &App) -> f32 
         .fold(0., f32::max)
 }
 
-/// One segment's look, shared by the group and by a standalone toggle such as the review's
-/// scope buttons: `raised` and semibold when chosen, a muted label otherwise.
 fn segment(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
     let button = Button::new(id)
         .small()
