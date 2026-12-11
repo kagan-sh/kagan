@@ -3,8 +3,9 @@
 use gpui_kit::component::FocusableExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -39,62 +40,85 @@ pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
-/// The kit's button variants kagan uses, in the order the gallery lists them.
+/// The design layer's button kinds, in the order the gallery lists them.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Variant {
-    Default,
+enum Kind {
     Primary,
-    Outline,
-    Ghost,
-    Danger,
-    Success,
+    Secondary,
+    Quiet,
     Link,
-    Text,
 }
 
-impl Variant {
-    const ALL: [Self; 8] = [
-        Self::Default,
-        Self::Primary,
-        Self::Outline,
-        Self::Ghost,
-        Self::Danger,
-        Self::Success,
-        Self::Link,
-        Self::Text,
-    ];
+impl Kind {
+    const ALL: [Self; 4] = [Self::Primary, Self::Secondary, Self::Quiet, Self::Link];
 
     fn id(self) -> &'static str {
         match self {
-            Self::Default => "default",
             Self::Primary => "primary",
-            Self::Outline => "outline",
-            Self::Ghost => "ghost",
-            Self::Danger => "danger",
-            Self::Success => "success",
+            Self::Secondary => "secondary",
+            Self::Quiet => "quiet",
             Self::Link => "link",
-            Self::Text => "text",
         }
     }
 
-    // The registered id of the gallery's ready button for this variant, used by the Tab stop too.
+    fn build(self, id: &str, label: &str) -> design::Button {
+        match self {
+            Self::Primary => design::Button::primary(id, label),
+            Self::Secondary => design::Button::secondary(id, label),
+            Self::Quiet => design::Button::quiet(id, label),
+            Self::Link => design::Button::link(id, label),
+        }
+    }
+
+    // The registered id of the gallery's ready button for this kind, and its Tab stop's key.
     fn normal_id(self) -> String {
         format!("design-button-{}-normal", self.id())
     }
+}
 
-    fn apply(self, button: Button) -> Button {
+/// The icon button kinds, in the order the gallery lists them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IconKind {
+    Quiet,
+    Primary,
+    Secondary,
+}
+
+impl IconKind {
+    const ALL: [Self; 3] = [Self::Quiet, Self::Primary, Self::Secondary];
+
+    fn id(self) -> &'static str {
         match self {
-            Self::Default => button,
-            Self::Primary => button.primary(),
-            Self::Outline => button.outline(),
-            Self::Ghost => button.ghost(),
-            Self::Danger => button.danger(),
-            Self::Success => button.success(),
-            Self::Link => button.link(),
-            Self::Text => button.text(),
+            Self::Quiet => "quiet",
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
         }
     }
+
+    fn build(self, id: &str) -> design::IconButton {
+        match self {
+            Self::Quiet => design::IconButton::new(id, IconName::Ellipsis, "Thread actions"),
+            Self::Primary => design::IconButton::primary(id, IconName::ArrowUp, "Send"),
+            Self::Secondary => {
+                design::IconButton::secondary(id, IconName::Ellipsis, "Thread actions")
+            }
+        }
+    }
+
+    fn normal_id(self) -> String {
+        format!("design-icon-button-{}", self.id())
+    }
 }
+
+/// Why the disabled samples are off, shown in their tooltips.
+const DISABLED_REASON: &str = "Unavailable until a thread is chosen.";
+
+/// The form-height sample's Tab stop, after Close and the four kinds.
+const FORM_STOP: usize = 5;
+/// The menu sample's Tab stop.
+const MENU_STOP: usize = 6;
+/// The first icon button's Tab stop.
+const ICON_STOP: usize = 7;
 
 pub(in crate::kagan) struct Page {
     // Close first, then each ready button in `Variant::ALL` order: exactly the page's Tab stops.
@@ -122,9 +146,21 @@ impl Page {
             focus: cx.focus_handle().tab_stop(true),
             reveal: None,
         }];
-        stops.extend(Variant::ALL.into_iter().map(|variant| Stop {
+        // Close, then each ready button in `Kind::ALL` order, the form-height sample, and each
+        // icon button: exactly the page's Tab stops.
+        stops.extend(Kind::ALL.into_iter().map(|kind| Stop {
             focus: cx.focus_handle().tab_stop(true),
-            reveal: Some(variant.normal_id()),
+            reveal: Some(kind.normal_id()),
+        }));
+        for id in ["design-button-form", "design-button-menu"] {
+            stops.push(Stop {
+                focus: cx.focus_handle().tab_stop(true),
+                reveal: Some(id.to_owned()),
+            });
+        }
+        stops.extend(IconKind::ALL.into_iter().map(|kind| Stop {
+            focus: cx.focus_handle().tab_stop(true),
+            reveal: Some(kind.normal_id()),
         }));
         let field = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
@@ -433,6 +469,7 @@ impl Page {
             ("md", design::SpaceStep::Md),
             ("lg", design::SpaceStep::Lg),
             ("xl", design::SpaceStep::Xl),
+            ("xxl", design::SpaceStep::Xxl),
         ];
         let mut children = Vec::new();
         for (name, step) in steps {
@@ -606,61 +643,172 @@ impl Page {
         )
     }
 
-    fn buttons_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut rows = Vec::new();
-        for (index, variant) in Variant::ALL.into_iter().enumerate() {
-            let normal = self.stops[index + 1].focus.clone();
-            let label = format!("Button {}", variant.id());
-            let ready = variant
-                .apply(
-                    Button::new(format!("{}-control", variant.normal_id()))
-                        .small()
-                        .label("Button"),
+    fn alpha_section(cx: &mut Context<Self>) -> AnyElement {
+        let names = [
+            ("faint", design::alpha::FAINT),
+            ("shown", design::alpha::SHOWN),
+            ("dragged", design::alpha::DRAGGED),
+            ("fold", design::alpha::FOLD),
+            ("tint", design::alpha::TINT),
+            ("gutter-tint", design::alpha::GUTTER_TINT),
+            ("word-tint", design::alpha::WORD_TINT),
+            ("halo", design::alpha::HALO),
+            ("banner-fill", design::alpha::BANNER_FILL),
+            ("banner-edge", design::alpha::BANNER_EDGE),
+            ("cursor-rest", design::alpha::CURSOR_REST),
+            ("dim-text", design::alpha::DIM_TEXT),
+        ];
+        let rows: Vec<AnyElement> = names
+            .into_iter()
+            .map(|(name, value)| {
+                control(
+                    format!("design-alpha-{name}"),
+                    Facts::label(format!("Alpha {name}"), format!("{value}")),
+                    h_flex()
+                        .min_h_row(cx)
+                        .items_center()
+                        .gap_sm(cx)
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .w(px(design::gallery::SWATCH))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(name),
+                        )
+                        .child(
+                            div()
+                                .w(px(design::gallery::SWATCH))
+                                .h(px(fixed::BAR_HEIGHT))
+                                .rounded(cx.theme().radius)
+                                .bg(cx.theme().foreground.opacity(value)),
+                        )
+                        .child(div().type_caption(cx).child(format!("{value}"))),
                 )
-                .track_focus(&normal)
-                .tab_stop(true);
-            let off = variant.apply(
-                Button::new(format!("design-button-{}-disabled-control", variant.id()))
-                    .small()
-                    .label("Button")
-                    .disabled(true),
-            );
+                .into_any_element()
+            })
+            .collect();
+        section(
+            "design-alpha",
+            "Alpha",
+            v_flex().gap_sm(cx).children(rows),
+            cx,
+        )
+    }
+
+    fn buttons_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut rows: Vec<gpui_kit::Div> = Vec::new();
+        for (index, kind) in Kind::ALL.into_iter().enumerate() {
+            let id = kind.normal_id();
+            let off = format!("design-button-{}-disabled", kind.id());
+            let focus = self.stops[index + 1].focus.clone();
             rows.push(
                 h_flex()
                     .min_h_row(cx)
                     .items_center()
                     .gap_sm(cx)
+                    .child(sample_label(cx, kind.id()))
+                    .child(kind.build(&id, "Button").focus(&focus))
                     .child(
-                        div()
-                            .type_caption(cx)
-                            .w(px(design::FORM_LABEL))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(variant.id()),
-                    )
-                    .child(control(
-                        variant.normal_id(),
-                        Facts {
-                            focus: Some(normal),
-                            ..Facts::button(label.clone())
-                        },
-                        ready,
-                    ))
-                    .child(control(
-                        format!("design-button-{}-disabled", variant.id()),
-                        Facts {
-                            disabled: true,
-                            ..Facts::button(label)
-                        },
-                        off,
-                    )),
+                        kind.build(&off, "Button")
+                            .disabled(DISABLED_REASON)
+                            .tab_stop(false),
+                    ),
             );
         }
+        // The one other height: the 32-point button the forms put at their foot.
+        rows.push(
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(sample_label(cx, "form"))
+                .child(
+                    design::Button::primary("design-button-form", "Start")
+                        .height(design::Height::Form)
+                        .focus(&self.stops[FORM_STOP].focus),
+                )
+                .child(
+                    design::Button::secondary("design-button-form-disabled", "Cancel")
+                        .height(design::Height::Form)
+                        .disabled(DISABLED_REASON)
+                        .tab_stop(false),
+                ),
+        );
+        rows.extend(self.button_states(cx));
         section(
             "design-buttons",
             "Buttons",
             v_flex().gap_sm(cx).children(rows),
             cx,
         )
+    }
+
+    // The builder's other states: an icon, its tooltip, a chosen control, a turn running, the menu
+    // a button opens, and its click.
+    fn button_states(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::Div> {
+        let mut rows = Vec::new();
+        rows.push(
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(sample_label(cx, "icon + tooltip"))
+                .child(
+                    design::Button::primary("design-button-icon", "Run")
+                        .icon(IconName::Play)
+                        .tooltip("Run the command"),
+                ),
+        );
+        rows.push(
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(sample_label(cx, "selected"))
+                .child(
+                    design::Button::secondary("design-button-selected", "Files")
+                        .selected(true)
+                        .tooltip("The chosen filter"),
+                ),
+        );
+        rows.push(
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(sample_label(cx, "loading"))
+                .child(design::Button::primary("design-button-loading", "Stopping").loading(true)),
+        );
+        rows.push(
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(sample_label(cx, "menu"))
+                .child(
+                    design::Button::secondary("design-button-menu", "Sort")
+                        .tooltip("Sort the list")
+                        .focus(&self.stops[MENU_STOP].focus)
+                        .menu(|menu, _, _| menu.item(PopupMenuItem::label("Newest first"))),
+                ),
+        );
+        rows.push(
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(sample_label(cx, "action"))
+                .child(
+                    design::Button::quiet("design-button-top", "Back to top")
+                        .tooltip("Scroll the gallery to the top")
+                        .tab_stop(false)
+                        .on_click({
+                            let scroll = self.scroll.clone();
+                            move |_, _, _| scroll.set_offset(gpui_kit::point(px(0.), px(0.)))
+                        }),
+                ),
+        );
+        rows
     }
 
     fn overlays_section(cx: &mut Context<Self>) -> AnyElement {
@@ -880,6 +1028,10 @@ impl Page {
             ("form-control-height", fixed::FORM_CONTROL_HEIGHT),
             ("empty-mark", fixed::EMPTY_MARK),
             ("empty-line", fixed::EMPTY_LINE),
+            ("pill", fixed::PILL),
+            ("tool", fixed::TOOL),
+            ("rule-height", fixed::RULE_HEIGHT),
+            ("kind-column", fixed::KIND_COLUMN),
         ];
         let mut children: Vec<AnyElement> = sizes
             .into_iter()
@@ -1022,34 +1174,73 @@ impl Page {
         )
     }
 
-    fn icon_buttons_section(cx: &mut Context<Self>) -> AnyElement {
-        let samples = [("normal", false), ("selected", true)];
-        let buttons = samples.into_iter().map(|(name, selected)| {
-            let id = format!("design-icon-button-{name}");
-            control(
-                id.clone(),
-                Facts::label(format!("IconButton {name}"), "Thread actions"),
+    fn icon_buttons_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut rows = Vec::new();
+        for (index, kind) in IconKind::ALL.into_iter().enumerate() {
+            let id = kind.normal_id();
+            let off = format!("{id}-disabled");
+            let name = match kind {
+                IconKind::Primary => "Send",
+                IconKind::Quiet | IconKind::Secondary => "Thread actions",
+            };
+            let focus = self.stops[ICON_STOP + index].focus.clone();
+            let facts = |disabled: bool| Facts {
+                disabled,
+                hint: disabled.then(|| DISABLED_REASON.into()),
+                ..Facts::button(name)
+            };
+            let ready = match kind {
+                IconKind::Secondary => kind.build(&id).selected(true),
+                IconKind::Quiet | IconKind::Primary => kind.build(&id),
+            };
+            rows.push(
                 h_flex()
                     .min_h_row(cx)
                     .items_center()
                     .gap_sm(cx)
+                    .child(sample_label(cx, kind.id()))
                     .child(
-                        design::IconButton::new(id.clone(), IconName::Ellipsis, "Thread actions")
-                            .tab_stop(false)
-                            .selected(selected),
+                        div()
+                            .id(id.clone())
+                            .ui_report_as(Facts {
+                                focus: Some(focus.clone()),
+                                ..facts(false)
+                            })
+                            .child(ready.focus(&focus)),
                     )
                     .child(
                         div()
-                            .type_caption(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(name),
+                            .id(off.clone())
+                            .ui_report_as(facts(true))
+                            .child(kind.build(&off).tab_stop(false).disabled(DISABLED_REASON)),
                     ),
-            )
-        });
+            );
+        }
+        rows.push(
+            h_flex()
+                .min_h_row(cx)
+                .items_center()
+                .gap_sm(cx)
+                .child(sample_label(cx, "loading"))
+                .child(
+                    div()
+                        .id("design-icon-button-loading")
+                        .ui_report_as(Facts::button("Send"))
+                        .child(
+                            design::IconButton::primary(
+                                "design-icon-button-loading-button",
+                                IconName::ArrowUp,
+                                "Send",
+                            )
+                            .loading(true)
+                            .tab_stop(false),
+                        ),
+                ),
+        );
         section(
             "design-icon-buttons",
             "IconButton",
-            h_flex().flex_wrap().gap_xl(cx).children(buttons),
+            v_flex().gap_sm(cx).children(rows),
             cx,
         )
     }
@@ -1384,6 +1575,15 @@ fn sample_row(
     .into_any_element()
 }
 
+fn sample_label(cx: &App, name: &str) -> AnyElement {
+    div()
+        .type_caption(cx)
+        .w(px(design::FORM_LABEL))
+        .text_color(cx.theme().muted_foreground)
+        .child(name.to_owned())
+        .into_any_element()
+}
+
 fn section(
     id: &'static str,
     title: &'static str,
@@ -1412,10 +1612,11 @@ impl Render for Page {
             .child(Self::space_section(cx))
             .child(Self::radius_section(cx))
             .child(Self::palette_section(cx))
+            .child(Self::alpha_section(cx))
             .child(self.buttons_section(cx))
             .child(Self::rows_section(cx))
             .child(self.field_section(window, cx))
-            .child(Self::icon_buttons_section(cx))
+            .child(self.icon_buttons_section(cx))
             .child(Self::marks_section(cx))
             .child(Self::keycaps_section(cx))
             .child(Self::diamonds_section(cx))

@@ -2,13 +2,17 @@
 //! view paints. `theme` reads the theme file behind it and is not a second door.
 
 pub(crate) use crate::theme::{
-    FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, disabled_ink, fixed, palette_tokens, radius,
-    scrim, sky, space, terminal_ground, theme_summary, token_color,
+    FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, control_height, disabled_ink, fixed,
+    palette_tokens, radius, scrim, sky, space, terminal_ground, theme_summary, token_color,
 };
 
+pub(crate) mod alpha;
+pub(crate) use alpha::FAINT;
+mod button;
 pub(crate) mod choice;
 mod diamond;
 mod field;
+pub(crate) mod geometry;
 mod icon_button;
 pub(crate) mod keycap;
 pub(crate) mod note;
@@ -20,6 +24,7 @@ mod row;
 mod seal;
 mod segmented;
 
+pub(crate) use button::{Button, Height};
 pub(crate) use diamond::Diamond;
 pub(crate) use field::{
     FORM_LABEL, Field, FieldNote, flush_body, flush_input, inline_form, search_field,
@@ -41,7 +46,6 @@ pub(crate) use icon_button::IconButton;
 pub(crate) use keycap::{Keycap, Ring, keycaps};
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use port::scroll_port;
-pub(crate) use row::FAINT;
 pub(crate) use row::Row;
 pub(crate) use seal::{Glyph, Seal};
 pub(crate) use segmented::{Segment, Segmented};
@@ -52,6 +56,12 @@ pub(crate) fn brand(cx: &gpui_kit::App) -> gpui_kit::Hsla {
     token_color(palette_tokens(cx).accent)
 }
 
+/// A control's label size: the body size, so a button reads like the text beside it and never the
+/// kit's 14 pt `text_sm`.
+pub(crate) fn control_label_size(cx: &gpui_kit::App) -> f32 {
+    crate::theme::type_body(cx)
+}
+
 /// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
 pub(crate) fn control_label(
     text: impl Into<gpui_kit::SharedString>,
@@ -59,7 +69,7 @@ pub(crate) fn control_label(
 ) -> gpui_kit::Div {
     use gpui_kit::{ParentElement as _, Styled as _};
     gpui_kit::div()
-        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+        .text_size(gpui_kit::px(control_label_size(cx)))
         .child(text.into())
 }
 

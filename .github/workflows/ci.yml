@@ -97,13 +97,23 @@ jobs:
           sh scripts/view-colors.sh
           dir=$(mktemp -d)
           mkdir -p "$dir/crates/ui/src"
-          for literal in 0x2a251f_u32 0x2a251fff; do
-            printf 'const C: u32 = %s;\n' "$literal" > "$dir/crates/ui/src/paint.rs"
+          probe() {
+            printf '%s\n' "$2" > "$dir/crates/ui/src/paint.rs"
             if sh scripts/view-colors.sh "$dir"; then
-              echo "view-colors: $literal passed" >&2
+              echo "view-colors: $1 passed" >&2
               exit 1
             fi
-          done
+          }
+          probe "colour literal" 'const C: u32 = 0x2a251f_u32;'
+          probe "colour literal with alpha" 'const C: u32 = 0x2a251fff;'
+          probe "raw button" 'fn f() { let _ = Button::new("x"); }'
+          probe "numeric px" 'fn f() { let _ = px(4.); }'
+          probe "rems" 'fn f() { let _ = rems(2.); }'
+          probe "opacity" 'fn f() { let _ = div().opacity(0.4); }'
+          probe "thick border" 'fn f() { let _ = div().border_2(); }'
+          probe "geometry const" 'const W: f32 = 4.;'
+          probe "shorthand" 'fn f() { let _ = div().gap_2(); }'
+          probe "rounded px" 'fn f() { let _ = div().rounded(px(4.)); }'
       - name: Reject AI attribution
         if: github.event_name == 'pull_request'
         env:
@@ -269,11 +279,11 @@ jobs:
       - name: ARM build
         run: cargo build -p kg --locked
 
-  macos-clippy:
+  macos-build:
     needs: scope
     if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -282,26 +292,12 @@ jobs:
       - run: rustup target add x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          shared-key: macos
+          cache-all-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Intel Mac build check
         run: cargo check -p kg --target x86_64-apple-darwin --locked
-
-  macos-build:
-    needs: scope
-    if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install --profile minimal
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: macos
-          cache-all-crates: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
@@ -327,11 +323,7 @@ jobs:
     needs: [scope, macos-build]
     if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos
     runs-on: macos-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -347,15 +339,11 @@ jobs:
       # Extract into the workspace's own target, the path the build job compiled in,
       # so a test's compiled-in paths (CARGO_BIN_EXE_kg, CARGO_MANIFEST_DIR) exist here.
       - name: Tests
-        env:
-          SHARD: ${{ matrix.shard }}
         run: >-
           cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
-          --workspace-remap . --partition "hash:$SHARD/2" --profile ci
-          --failure-output=immediate --status-level=all
+          --workspace-remap . --profile ci --failure-output=immediate --status-level=all
           -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
-        if: '!cancelled() && matrix.shard == 1'
         run: sh scripts/browser.sh
 
   windows-build:
@@ -499,7 +487,7 @@ jobs:
         run: for result in $RESULTS; do echo "$result"; [ "$result" = success ] || exit 1; done
 
   macos:
-    needs: [scope, macos-clippy, macos-build, macos-tests]
+    needs: [scope, macos-build, macos-tests]
     if: always() && needs.scope.outputs.skip != 'true' && !inputs.skip_macos
     runs-on: ubuntu-latest
     timeout-minutes: 5

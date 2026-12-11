@@ -1,8 +1,10 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Pixels, TestAppContext, px, size};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Bounds, ElementId, Pixels, TestAppContext, px, size,
+};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, UiOp};
 
-use crate::tests::kagan::{focused_name, label, open_empty, shows, value_of};
+use crate::tests::kagan::{focused_name, focused_of, hint_of, label, open_empty, shows, value_of};
 use crate::ui_registry;
 
 fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Option<Bounds<Pixels>> {
@@ -12,6 +14,29 @@ fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Option<
 
 fn drawn(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {
     bounds(cx, window, id).is_some()
+}
+
+fn disabled_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Option<bool> {
+    cx.update_window(window, |_, window, _| {
+        ui_registry::find(window, &ElementId::Name(id.to_owned().into())).and_then(|e| e.disabled)
+    })
+    .unwrap()
+}
+
+/// How many drawn elements report themselves as focused: one control has one owner.
+fn focused_count(cx: &mut TestAppContext, window: AnyWindowHandle) -> usize {
+    cx.update_window(window, |_, window, _| {
+        ui_registry::snapshots(window)
+            .into_iter()
+            .filter(|element| element.focused == Some(true))
+            .count()
+    })
+    .unwrap()
+}
+
+fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
 }
 
 fn inside(field: &Bounds<Pixels>, viewport: &Bounds<Pixels>) -> bool {
@@ -44,8 +69,22 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
     for id in [
         "design-type-body",
         "design-space-md",
+        "design-space-xxl",
+        "design-alpha-faint",
+        "design-alpha-banner-edge",
         "design-button-primary-normal",
         "design-button-primary-disabled",
+        "design-button-secondary-normal",
+        "design-button-quiet-normal",
+        "design-button-link-normal",
+        "design-button-form",
+        "design-button-icon",
+        "design-button-selected",
+        "design-button-loading",
+        "design-button-menu",
+        "design-icon-button-quiet",
+        "design-icon-button-primary",
+        "design-icon-button-secondary",
         "design-fixed-form-control-height",
         "design-focus-width",
         "design-disabled-ink",
@@ -62,8 +101,7 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
         "design-row-selected",
         "design-row-focused",
         "design-row-long",
-        "design-icon-button-normal",
-        "design-icon-button-selected",
+        "design-icon-button-loading",
         "design-mark-needs",
         "design-mark-ended",
         "design-meridian",
@@ -235,40 +273,48 @@ fn tab_walks_the_gallery_and_wraps_there(cx: &mut TestAppContext) {
     }
     for id in [
         "design-close",
-        "design-button-default-normal",
         "design-button-primary-normal",
-        "design-button-outline-normal",
-        "design-button-ghost-normal",
-        "design-button-danger-normal",
-        "design-button-success-normal",
+        "design-button-secondary-normal",
+        "design-button-quiet-normal",
         "design-button-link-normal",
-        "design-button-text-normal",
+        "design-button-form",
+        "design-icon-button-quiet",
+        "design-icon-button-primary",
+        "design-icon-button-secondary",
     ] {
         assert!(seen.contains(id), "Tab never reached {id}");
     }
 }
 
 #[gpui_kit::test]
-fn nine_tabs_from_open_wrap_to_close(cx: &mut TestAppContext) {
+fn every_tab_from_open_wraps_to_close_in_the_buttons_order(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
-    for _ in 0..9 {
+    let mut seen = Vec::new();
+    for _ in 0..32 {
         cx.simulate_keystrokes(window, "tab");
         cx.run_until_parked();
+        let focused = focused_name(cx, window).expect("Tab left the gallery with nothing focused");
+        if focused == "design-close" {
+            assert_eq!(seen, READY, "the buttons' Tab order changed");
+            return;
+        }
+        seen.push(focused);
     }
-    assert_eq!(
-        focused_name(cx, window).as_deref(),
-        Some("design-close"),
-        "nine Tabs did not wrap back to Close"
-    );
+    panic!("Tab never wrapped back to Close");
 }
 
 #[gpui_kit::test]
 fn wrapping_to_close_does_not_scroll_the_body(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
-    for _ in 0..8 {
+    let last = READY[READY.len() - 1];
+    for _ in 0..32 {
+        if focused_name(cx, window).as_deref() == Some(last) {
+            break;
+        }
         cx.simulate_keystrokes(window, "tab");
         cx.run_until_parked();
     }
+    assert_eq!(focused_name(cx, window).as_deref(), Some(last));
     let before = bounds(cx, window, "design-space-md").expect("the body has bounds");
     cx.simulate_keystrokes(window, "tab");
     cx.run_until_parked();
@@ -291,7 +337,7 @@ fn a_narrow_window_keeps_every_stop_in_its_viewport(cx: &mut TestAppContext) {
         "the narrow page collapsed to {:?}",
         page.size.width
     );
-    for _ in 0..9 {
+    for _ in 0..32 {
         cx.simulate_keystrokes(window, "tab");
         cx.run_until_parked();
         let focused = focused_name(cx, window).expect("Tab left the gallery with nothing focused");
@@ -326,4 +372,100 @@ fn the_header_close_activates_from_the_keyboard(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     assert!(!shows(cx, window, "design-page"), "Enter did not close");
+}
+
+/// The gallery's ready buttons, in Tab order.
+const READY: [&str; 9] = [
+    "design-button-primary-normal",
+    "design-button-secondary-normal",
+    "design-button-quiet-normal",
+    "design-button-link-normal",
+    "design-button-form",
+    "design-button-menu",
+    "design-icon-button-quiet",
+    "design-icon-button-primary",
+    "design-icon-button-secondary",
+];
+
+#[gpui_kit::test]
+fn a_button_is_24_high_and_a_form_button_is_32(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    for id in READY {
+        let height = bounds(cx, window, id)
+            .unwrap_or_else(|| panic!("{id} did not draw"))
+            .size
+            .height;
+        let want = if id == "design-button-form" { 32. } else { 24. };
+        assert_eq!(height, px(want), "{id} is not {want} high");
+    }
+    assert_eq!(label(cx, window, "design-button-primary-normal"), "Button");
+}
+
+// look.md: controls read at the body size, 13, never the kit label's 14.
+#[gpui_kit::test]
+fn a_buttons_label_is_the_body_size(cx: &mut TestAppContext) {
+    assert_eq!(
+        cx.update(|cx| crate::design::control_label_size(cx)),
+        13.,
+        "a control's label is no longer the body size"
+    );
+}
+
+#[gpui_kit::test]
+fn every_button_is_one_tab_stop_with_one_focus_owner(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    for id in READY {
+        for _ in 0..32 {
+            if focused_name(cx, window).as_deref() == Some(id) {
+                break;
+            }
+            cx.simulate_keystrokes(window, "tab");
+            cx.run_until_parked();
+        }
+        assert_eq!(
+            focused_name(cx, window).as_deref(),
+            Some(id),
+            "Tab never reached {id}"
+        );
+        assert_eq!(
+            focused_count(cx, window),
+            1,
+            "{id} is reported by more than one node"
+        );
+        // Two more frames: a handle rebuilt per frame would drop the keyboard here.
+        draw(cx, window);
+        draw(cx, window);
+        assert_eq!(
+            focused_of(cx, window, id),
+            Some(true),
+            "{id} lost the keyboard on the next frame"
+        );
+        assert_eq!(focused_count(cx, window), 1, "{id} has two focus owners");
+    }
+}
+
+#[gpui_kit::test]
+fn a_disabled_button_says_why(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    for id in [
+        "design-button-primary-disabled",
+        "design-button-secondary-disabled",
+        "design-button-quiet-disabled",
+        "design-button-link-disabled",
+        "design-button-form-disabled",
+        "design-icon-button-quiet-disabled",
+        "design-icon-button-primary-disabled",
+        "design-icon-button-secondary-disabled",
+    ] {
+        assert_eq!(
+            disabled_of(cx, window, id),
+            Some(true),
+            "{id} reads as live"
+        );
+        assert_eq!(
+            hint_of(cx, window, id).as_deref(),
+            Some("Unavailable until a thread is chosen."),
+            "{id} does not say why it is off"
+        );
+    }
 }
