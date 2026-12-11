@@ -8,6 +8,7 @@ use gpui_kit::{
 use super::super::Kagan;
 use super::Save;
 use crate::design;
+use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -70,10 +71,20 @@ pub(super) fn menu_button(menu: &RowMenu) -> AnyElement {
         (true, false) => "Reset this key to the default",
         (false, _) => "Remove this key",
     };
-    design::Button::quiet(id, "")
-        .icon(IconName::Ellipsis)
+    control(
+        id.clone(),
+        Facts {
+            focus: None,
+            ..Facts::button("Shortcut actions")
+        },
+        design::IconButton::new(
+            format!("{id}-button"),
+            IconName::Ellipsis,
+            "Shortcut actions",
+        )
         .tooltip(tip)
         .skip_tab()
-        .menu(move |menu, _, _| opened.build(menu))
-        .into_any_element()
+        .menu(move |menu, _, _| opened.build(menu)),
+    )
+    .into_any_element()
 }

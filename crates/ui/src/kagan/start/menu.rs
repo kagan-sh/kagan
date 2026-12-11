@@ -1,6 +1,5 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -10,7 +9,7 @@ use gpui_kit::{
 };
 
 use super::{BranchPick, Branches, ProjectIntent, StartFolder, base_label};
-use crate::design::{FOCUS_WIDTH, SpaceScale as _, fixed};
+use crate::design::{self, SpaceScale as _, fixed};
 use crate::kagan::Kagan;
 use crate::kagan::controls::{control, hint};
 use crate::theme::{SpaceStep, TypeScale as _, row_height, space};
@@ -44,76 +43,61 @@ impl Kagan {
         };
         let focus = crate::kagan::tab_stop(window, cx, "branch-from-focus");
         let has_value = value.is_some();
-        let hover = cx.theme().list_hover;
-        let ring_color = cx.theme().ring;
         let starting = self.start.starting;
+        let content = h_flex()
+            .w_full()
+            .items_center()
+            .gap(px(space(SpaceStep::Xs, cx)))
+            .when_some(value, |row, value| {
+                row.child(
+                    div()
+                        .flex_shrink_0()
+                        .type_body(cx)
+                        .when(!starting, |el| el.text_color(muted))
+                        .child("Branch from"),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_body(cx)
+                        .child(value),
+                )
+            })
+            .when(!has_value, |row| {
+                row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_body(cx)
+                        .child(label.clone()),
+                )
+            })
+            .child(
+                Icon::new(IconName::ChevronDown)
+                    .with_size(px(fixed::KIND_COLUMN))
+                    .when(!starting, |icon| icon.text_color(muted)),
+            );
+        let mut button = design::Button::secondary("branch-from", label.clone())
+            .height(design::Height::Form)
+            .fill()
+            .pad_x(SpaceStep::Md)
+            .focus(&focus)
+            .tooltip(label)
+            .content(content)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_branch_menu(window, cx)));
+        if open {
+            button = button.selected();
+        }
+        if starting {
+            button = button.disabled("Starting…");
+        }
         div()
             .relative()
             .w_full()
-            .child(
-                h_flex()
-                    .id("branch-from")
-                    .occlude()
-                    .ui_report_as(Facts {
-                        focus: Some(focus.clone()),
-                        selected: Some(open),
-                        disabled: starting,
-                        ..Facts::button(label.clone())
-                    })
-                    .h(px(fixed::FORM_CONTROL_HEIGHT))
-                    .px(px(space(SpaceStep::Md, cx)))
-                    .w_full()
-                    .items_center()
-                    .gap(px(space(SpaceStep::Xs, cx)))
-                    .rounded(cx.theme().radius)
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .track_focus(&focus)
-                    .tab_stop(!starting)
-                    .when(!starting, |row| row.hover(move |row| row.bg(hover)))
-                    .in_focus(move |ring| ring.border(px(FOCUS_WIDTH)).border_color(ring_color))
-                    .tooltip({
-                        let tip = label.clone();
-                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-                    })
-                    .when_some(value, |row, value| {
-                        row.child(
-                            div()
-                                .flex_shrink_0()
-                                .type_body(cx)
-                                .text_color(muted)
-                                .child("Branch from"),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_ellipsis()
-                                .type_body(cx)
-                                .child(value),
-                        )
-                    })
-                    .when(!has_value, |row| {
-                        row.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_ellipsis()
-                                .type_body(cx)
-                                .child(label.clone()),
-                        )
-                    })
-                    .child(
-                        Icon::new(IconName::ChevronDown)
-                            .with_size(px(fixed::KIND_COLUMN))
-                            .text_color(muted),
-                    )
-                    .when(!starting, |row| {
-                        row.on_click(
-                            cx.listener(|this, _, window, cx| this.toggle_branch_menu(window, cx)),
-                        )
-                    }),
-            )
+            .child(button)
             // The picker is its own card under the control, kept inside the window rather than
             // growing the form under it.
             .when(open, |anchor| {

@@ -454,9 +454,13 @@ pub(super) fn button(
         )
         .read(cx)
         .clone();
-    crate::design::Button::quiet(control_id, label.to_owned())
-        .focus(&scope)
-        .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)))
+    div()
+        .flex_shrink_0()
+        .child(
+            crate::design::Button::quiet(control_id, label.to_owned())
+                .focus(&scope)
+                .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx))),
+        )
         .into_any_element()
 }
 

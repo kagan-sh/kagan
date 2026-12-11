@@ -13,7 +13,7 @@ use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
 use super::list::custom_command;
 use super::{Mode, Picker};
 use crate::kagan::SaveSavedProgram;
-use crate::kagan::controls::{dispatch, program_key};
+use crate::kagan::controls::{control, dispatch, program_key};
 use crate::theme::TypeScale as _;
 use crate::theme::fixed::PROGRAM_ACTION;
 use crate::ui_observe::UiObserveExt as _;
@@ -184,43 +184,51 @@ pub(super) fn card_actions(
         .group_hover(card_group.to_owned(), gpui_kit::Styled::visible);
     let picker = picker.clone();
     let menu_key = key.clone();
-    let mut button = crate::design::Button::quiet(format!("program-actions-{key}"), "")
-        .icon(Icon::new(IconName::Ellipsis).with_size(px(crate::theme::fixed::PROGRAM_ROW_MARK)))
-        .tooltip("Program actions")
-        .menu(move |menu, _, _| {
-            let pin = if pinned {
-                ("Unpin", false)
-            } else {
-                ("Pin", true)
-            };
-            let pin_name = name.clone();
-            let rename_name = name.clone();
-            let delete_name = name.clone();
-            menu.item(action_item(
-                format!("program-pin-{menu_key}"),
-                pin.0.to_owned(),
-                picker.clone(),
-                move |this, window, cx| this.set_pinned(pin_name.clone(), pin.1, window, cx),
-            ))
-            .item(action_item(
-                format!("program-rename-{menu_key}"),
-                "Rename".to_owned(),
-                picker.clone(),
-                move |this, window, cx| this.begin_rename(&rename_name, window, cx),
-            ))
-            .item(action_item(
-                format!("program-delete-{menu_key}"),
-                "Delete".to_owned(),
-                picker.clone(),
-                move |this, window, cx| this.remove_saved(delete_name.clone(), window, cx),
-            ))
-        });
+    let mut button = crate::design::IconButton::new(
+        format!("program-actions-{key}"),
+        Icon::new(IconName::Ellipsis).with_size(px(crate::theme::fixed::PROGRAM_ROW_MARK)),
+        format!("Actions for {name}"),
+    )
+    .tooltip("Program actions")
+    .menu(move |menu, _, _| {
+        let pin = if pinned {
+            ("Unpin", false)
+        } else {
+            ("Pin", true)
+        };
+        let pin_name = name.clone();
+        let rename_name = name.clone();
+        let delete_name = name.clone();
+        menu.item(action_item(
+            format!("program-pin-{menu_key}"),
+            pin.0.to_owned(),
+            picker.clone(),
+            move |this, window, cx| this.set_pinned(pin_name.clone(), pin.1, window, cx),
+        ))
+        .item(action_item(
+            format!("program-rename-{menu_key}"),
+            "Rename".to_owned(),
+            picker.clone(),
+            move |this, window, cx| this.begin_rename(&rename_name, window, cx),
+        ))
+        .item(action_item(
+            format!("program-delete-{menu_key}"),
+            "Delete".to_owned(),
+            picker.clone(),
+            move |this, window, cx| this.remove_saved(delete_name.clone(), window, cx),
+        ))
+    });
+    // Only the selected card is a Tab stop, so Enter opens the menu without tabbing through hidden buttons.
     if !selected {
         button = button.skip_tab();
     }
     Some(
         if selected { shown.visible() } else { shown }
-            .child(button)
+            .child(control(
+                format!("program-actions-{key}"),
+                Facts::button("Program actions"),
+                button,
+            ))
             .into_any_element(),
     )
 }

@@ -412,13 +412,15 @@ pub(super) fn swatch(color: Hsla, line: Hsla) -> impl IntoElement {
 pub(super) fn terminal_size(kagan: &Kagan, cx: &App) -> Row {
     let size = kagan.terminal_font_size;
     let mut smaller = design::Button::secondary("terminal-size-smaller", "−")
+        .accessible_name("Smaller terminal text")
         .tooltip("Smaller terminal text")
         .on_click(super::super::controls::dispatch(super::super::Smaller));
     if size <= kg_domain::prefs::TERMINAL_FONT_MIN {
         smaller = smaller.disabled("Minimum terminal text size");
     }
     let mut bigger = design::Button::secondary("terminal-size-bigger", "+")
-        .tooltip("Bigger terminal text")
+        .accessible_name("Larger terminal text")
+        .tooltip("Larger terminal text")
         .on_click(super::super::controls::dispatch(super::super::Bigger));
     if size >= kg_domain::prefs::TERMINAL_FONT_MAX {
         bigger = bigger.disabled("Maximum terminal text size");

@@ -1,5 +1,5 @@
 use crate::design::{
-    self, FOCUS_WIDTH, ROW_ONE_LINE, SpaceScale as _, alpha, fixed, geometry::forms, search_field,
+    self, FOCUS_WIDTH, SpaceScale as _, alpha, fixed, geometry::forms, search_field,
 };
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
@@ -238,35 +238,18 @@ fn more_seal(
             .child(format!("+{hidden}"))
             .into_any_element()
     };
-    let hover = cx.theme().list_hover;
-    let ink = cx.theme().foreground;
+    let button = design::Button::secondary("program-more", name.clone())
+        .round(PROGRAM_SEAL)
+        .focus(&focus)
+        .tooltip(name)
+        .content(face)
+        .on_click(cx.listener(|this, _, window, cx| this.toggle_list(window, cx)));
     let cell = v_flex()
         .w(px(PROGRAM_CELL))
         .h(px(PROGRAM_CELL_HEIGHT))
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(
-            div()
-                .id("program-more")
-                .ui_observe_as(Facts {
-                    focus: Some(focus.clone()),
-                    ..Facts::button(name.clone())
-                })
-                .track_focus(&focus)
-                .tab_stop(true)
-                .size(px(PROGRAM_SEAL))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .border_1()
-                .border_color(cx.theme().border)
-                .hover(move |seal| seal.bg(hover).border_color(ink))
-                .in_focus(|ring| ring.border(px(FOCUS_WIDTH)).border_color(cx.theme().ring))
-                .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
-                .child(face)
-                .on_click(cx.listener(|this, _, window, cx| this.toggle_list(window, cx))),
-        )
+        .child(button)
         .child(
             div()
                 .id("program-more-name")
@@ -356,35 +339,27 @@ fn empty_line(query: &str, muted: Hsla, cx: &App) -> AnyElement {
 // The list's last row: it opens the program line fields in the form, and is the way to run a
 // command kagan does not know.
 fn custom_row(focus: &FocusHandle, cx: &mut Context<Picker>) -> AnyElement {
-    let hover = cx.theme().list_hover;
-    let ring_color = cx.theme().ring;
+    let content = h_flex()
+        .w_full()
+        .items_center()
+        .gap_sm(cx)
+        .child(
+            Icon::new(IconName::SquareTerminal)
+                .with_size(px(forms::CUSTOM_ICON))
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(design::control_label("Custom command…", cx));
     h_flex()
         .w_full()
         .flex_shrink_0()
         .key_context(CUSTOM_CONTEXT)
         .child(
-            h_flex()
-                .id("custom-command-toggle")
-                .ui_observe_as(Facts {
-                    focus: Some(focus.clone()),
-                    ..Facts::button("Custom command…")
-                })
-                .h(px(ROW_ONE_LINE))
-                .w_full()
-                .items_center()
-                .gap_sm(cx)
-                .px_sm(cx)
-                .rounded(cx.theme().radius)
-                .hover(move |row| row.bg(hover))
-                .track_focus(focus)
-                .tab_stop(true)
-                .in_focus(move |ring| ring.border(px(FOCUS_WIDTH)).border_color(ring_color))
-                .child(
-                    Icon::new(IconName::SquareTerminal)
-                        .with_size(px(forms::CUSTOM_ICON))
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .child(div().type_body(cx).child("Custom command…"))
+            design::Button::quiet("custom-command-toggle", "Custom command…")
+                .height(design::Height::Row)
+                .fill()
+                .pad_x(SpaceStep::Sm)
+                .focus(focus)
+                .content(content)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.toggle_custom(window, cx);
                 })),
@@ -510,7 +485,7 @@ impl Picker {
 
     fn rows(&self, cx: &mut Context<Self>) -> AnyElement {
         let rows = f32::from(VISIBLE_ROWS);
-        let height = ROW_ONE_LINE * rows;
+        let height = design::ROW_ONE_LINE * rows;
         let picker: WeakEntity<Picker> = cx.weak_entity();
         let mut list = v_flex()
             .id("program-list")

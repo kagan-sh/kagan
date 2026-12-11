@@ -29,7 +29,7 @@ pub(super) fn group(kagan: &Kagan, cx: &mut Context<Kagan>) -> Group {
             let remove = button(
                 &format!("plugin-index-remove-{at}"),
                 "Remove",
-                false,
+                None,
                 cx.listener(move |this, _, _, cx| {
                     let op = PluginOp::Index {
                         op: IndexOp::Remove {
@@ -61,7 +61,7 @@ pub(super) fn group(kagan: &Kagan, cx: &mut Context<Kagan>) -> Group {
         let search = button(
             "plugin-search-run",
             "Search",
-            false,
+            None,
             cx.listener(|this, _, _, cx| this.search_indexes(cx)),
         );
         let search = field(
@@ -99,7 +99,7 @@ fn found_rows(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<Row> {
         let install = button(
             &format!("plugin-listing-install-{name}"),
             "Install",
-            installing,
+            installing.then_some("Installing another plugin"),
             cx.listener(move |this, _, _, cx| {
                 let op = PluginOp::Install {
                     source: name.clone(),
@@ -139,12 +139,12 @@ fn found_rows(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<Row> {
 fn button(
     id: &str,
     label: &'static str,
-    disabled: bool,
+    disabled: Option<&'static str>,
     click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let mut button = design::Button::quiet(id.to_owned(), label).on_click(click);
-    if disabled {
-        button = button.disabled(label);
+    if let Some(reason) = disabled {
+        button = button.disabled(reason);
     }
     button.into_any_element()
 }
@@ -227,7 +227,7 @@ fn add_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     let add = button(
         "plugin-index-add",
         "Add",
-        empty,
+        empty.then_some("Type an index address first"),
         cx.listener(|this, _, _, cx| this.add_index(cx)),
     );
     let add = field(

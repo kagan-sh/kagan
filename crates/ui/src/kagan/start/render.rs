@@ -295,6 +295,9 @@ impl Kagan {
             self.ask_hint(cx).map(SharedString::from)
         };
         let no_reason = reason.is_none();
+        let disabled_reason = reason
+            .clone()
+            .or_else(|| self.start.starting.then(|| "Starting…".into()));
         h_flex()
             .id("start-actions")
             .ui_container()
@@ -312,13 +315,15 @@ impl Kagan {
             }))
             .children(no_reason.then(|| div().flex_1()))
             .child(cancel_control(window, cx))
-            .child(Self::start_control(label, ready, window, cx))
+            .child(self.start_control(label, ready, disabled_reason, window, cx))
             .into_any_element()
     }
 
     fn start_control(
+        &self,
         label: &'static str,
         ready: bool,
+        reason: Option<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -326,37 +331,10 @@ impl Kagan {
         let key_label = keys_text(&keys);
         let enter = matches!(keys.as_slice(), [key] if key.key == "enter");
         let focus = crate::kagan::tab_stop(window, cx, "start-focus");
-        let ring_color = cx.theme().ring;
-        h_flex()
-            .id("start")
-            .occlude()
-            .ui_report_as(Facts {
-                focus: Some(focus.clone()),
-                disabled: !ready,
-                ..Facts::button(label)
-            })
-            .h(px(fixed::FORM_CONTROL_HEIGHT))
-            .px(px(space(SpaceStep::Lg, cx)))
-            .items_center()
+        let content = h_flex()
             .gap(px(fixed::GAP_ICON))
-            .rounded(cx.theme().radius)
-            .bg(if ready {
-                cx.theme().primary
-            } else {
-                cx.theme().muted
-            })
-            .text_color(if ready {
-                cx.theme().primary_foreground
-            } else {
-                cx.theme().muted_foreground
-            })
-            .track_focus(&focus)
-            .tab_stop(ready)
-            .in_focus(move |ring| {
-                ring.border(px(design::FOCUS_WIDTH))
-                    .border_color(ring_color)
-            })
-            .child(div().type_body(cx).child(label))
+            .items_center()
+            .child(design::control_label(label, cx))
             .child(
                 div()
                     .id("start-key")
@@ -374,20 +352,21 @@ impl Kagan {
                             .children(keys.into_iter().map(Kbd::new))
                             .into_any_element()
                     }),
-            )
-            .when(ready, |button| {
-                button
-                    .on_key_down(
-                        cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                                cx.stop_propagation();
-                                this.start_thread(window, cx);
-                            }
-                        }),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.start_thread(window, cx)))
-            })
-            .into_any_element()
+            );
+        let mut button = design::Button::primary("start", label)
+            .height(design::Height::Form)
+            .pad_x(SpaceStep::Lg)
+            .focus(&focus)
+            .content(content)
+            .on_click(cx.listener(|this, _, window, cx| this.start_thread(window, cx)));
+        if self.start.starting {
+            button = button.loading();
+        }
+        if !ready {
+            button = button
+                .disabled(reason.unwrap_or_else(|| "Unavailable until the form is ready.".into()));
+        }
+        button.into_any_element()
     }
 
     pub(crate) fn add_picked_project(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -414,28 +393,10 @@ impl Kagan {
 fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let cancel_key = bound_strokes(&LeaveStart, cx).into_iter().next();
     let focus = crate::kagan::tab_stop(window, cx, "start-cancel-focus");
-    let hover = cx.theme().list_hover;
-    let ring_color = cx.theme().ring;
-    h_flex()
-        .id("start-cancel")
-        .occlude()
-        .ui_report_as(Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button("Cancel")
-        })
-        .h(px(fixed::FORM_CONTROL_HEIGHT))
-        .px(px(space(SpaceStep::Md, cx)))
-        .items_center()
+    let content = h_flex()
         .gap(px(fixed::GAP_ICON))
-        .rounded(cx.theme().radius)
-        .hover(move |button| button.bg(hover))
-        .track_focus(&focus)
-        .tab_stop(true)
-        .in_focus(move |ring| {
-            ring.border(px(design::FOCUS_WIDTH))
-                .border_color(ring_color)
-        })
-        .child(div().type_body(cx).child("Cancel"))
+        .items_center()
+        .child(design::control_label("Cancel", cx))
         .children(cancel_key.map(|_| {
             // The word, not the platform's escape glyph, in the cap `Kbd` draws.
             div()
@@ -454,15 +415,12 @@ fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
                 .text_color(cx.theme().muted_foreground)
                 .bg(cx.theme().tokens.muted)
                 .child("esc")
-        }))
-        .on_key_down(
-            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                    cx.stop_propagation();
-                    this.leave_start(window, cx);
-                }
-            }),
-        )
+        }));
+    design::Button::quiet("start-cancel", "Cancel")
+        .height(design::Height::Form)
+        .pad_x(SpaceStep::Md)
+        .focus(&focus)
+        .content(content)
         .on_click(cx.listener(|this, _, window, cx| this.leave_start(window, cx)))
         .into_any_element()
 }

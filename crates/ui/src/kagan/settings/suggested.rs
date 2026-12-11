@@ -92,7 +92,6 @@ pub(in crate::kagan) fn plugin_mark(cx: &App) -> AnyElement {
 }
 
 fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kagan>) -> AnyElement {
-    let needs = matches!(state, Install::Needs(_));
     let source = suggested.source.clone();
     let mut button =
         design::Button::quiet(format!("suggested-install-{}", suggested.id), "Install")
@@ -109,7 +108,6 @@ fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kaga
                 .child(format!("Needs kagan {minimum} or later")),
         );
     }
-    let _ = needs;
     line.child(button).into_any_element()
 }
 
