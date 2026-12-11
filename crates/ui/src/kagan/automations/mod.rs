@@ -1,6 +1,7 @@
 //! The automations page: every automation as one sentence, and one automation as its almanac.
 
 mod almanac;
+mod doors;
 mod draft;
 mod keys;
 mod list;

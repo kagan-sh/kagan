@@ -12,8 +12,8 @@ use gpui_kit::{
 };
 
 use super::Page;
+use super::doors::{bracket, quiet, word};
 use super::draft::{Draft, Picked};
-use super::sentence::{bracket, quiet, word};
 use super::words::Kind;
 use crate::design::almanac;
 use crate::kagan::controls::choice_item;

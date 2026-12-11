@@ -13,6 +13,7 @@ use kg_domain::{
 };
 
 use super::Page;
+use super::doors::{bracket, quiet, word};
 use super::draft::Draft;
 use super::runs::when;
 use super::when::{kind_bracket, time_controls};
@@ -120,7 +121,7 @@ fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
             })
     };
     let focus = edit.link_focus();
-    let trigger = super::sentence::quiet(label, &focus, cx)
+    let trigger = quiet(label, &focus, cx)
         .h(px(control_height(cx)))
         .tooltip("Run as")
         .dropdown_menu(menu);
@@ -348,67 +349,6 @@ fn folder_bracket(
     )
 }
 
-/// The sentence's one quiet control: its words in ink over a dashed hairline, with its own Tab
-/// stop. The brackets, the link and `All runs` wear it, so a door reads as a door.
-pub(super) fn quiet(
-    label: impl Into<SharedString>,
-    focus: &gpui_kit::FocusHandle,
-    cx: &App,
-) -> Button {
-    let label: SharedString = label.into();
-    quiet_as(
-        ElementId::Name(format!("button-quiet-{label}").into()),
-        label,
-        focus,
-        cx,
-    )
-}
-
-// The same door under an id of its own, for a label a person can set.
-pub(super) fn quiet_as(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    focus: &gpui_kit::FocusHandle,
-    cx: &App,
-) -> Button {
-    Button::new(id)
-        .text()
-        .label(label)
-        .border_b_1()
-        .border_dashed()
-        .border_color(cx.theme().muted_foreground)
-        .track_focus(focus)
-        .tab_stop(true)
-}
-
-/// One quiet bracket: a word of the sentence that opens its own small menu.
-pub(super) fn bracket<M>(
-    id: &'static str,
-    label: impl Into<SharedString>,
-    name: &'static str,
-    spoken: String,
-    focus: &gpui_kit::FocusHandle,
-    menu: M,
-    cx: &mut Context<Page>,
-) -> AnyElement
-where
-    M: Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-{
-    let trigger = quiet(label, focus, cx)
-        .h(px(control_height(cx)))
-        .tooltip(name)
-        .dropdown_menu(menu);
-    div()
-        .id(id)
-        .ui_report_as(Facts {
-            value: Some(spoken.into()),
-            focus: Some(focus.clone()),
-            ..Facts::button(name)
-        })
-        .child(trigger)
-        .into_any_element()
-}
-
 // A menu row with one action, named the way every other menu row is named.
 fn action_item(id: &'static str, label: &'static str) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| {
@@ -421,14 +361,6 @@ fn action_item(id: &'static str, label: &'static str) -> PopupMenuItem {
             .child(label)
     })
     .accessibility_label(label)
-}
-
-pub(super) fn word(text: &str, size: f32, cx: &App) -> AnyElement {
-    div()
-        .text_size(px(size))
-        .text_color(cx.theme().muted_foreground)
-        .child(text.to_owned())
-        .into_any_element()
 }
 
 fn mono(text: &str, size: f32, color: Hsla, cx: &App) -> AnyElement {
