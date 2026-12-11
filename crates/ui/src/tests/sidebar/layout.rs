@@ -1152,7 +1152,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
 }
 
 // Only macOS draws the window's buttons at the left. Elsewhere the door starts at the page inset,
-// which the strip test above pins.
+// which the strip test below pins.
 #[cfg(target_os = "macos")]
 #[gpui_kit::test]
 fn hiding_the_list_starts_the_header_clear_of_the_traffic_lights(cx: &mut TestAppContext) {

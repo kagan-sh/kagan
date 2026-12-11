@@ -106,18 +106,14 @@ impl Kagan {
             .w_full()
             .items_center()
             .gap_sm(cx)
-            .px(px(
-                crate::design::fixed::PAGE_INSET + space(SpaceStep::Md, cx)
-            ))
-            .h(px(crate::design::fixed::HEADER_HEIGHT))
+            .px(px(design::fixed::PAGE_INSET + space(SpaceStep::Md, cx)))
+            .h(px(design::fixed::HEADER_HEIGHT))
             // With the list hidden the header starts after the window's own buttons and carries
             // the door back to the list on every page.
-            .when(!self.panes.left, |row| {
-                row.when(cfg!(target_os = "macos"), |row| {
-                    row.pl(px(crate::design::fixed::TRAFFIC_LIGHT_INSET))
-                })
-                .child(self.show_list(self.in_settings(), cx))
+            .when(!self.panes.left && cfg!(target_os = "macos"), |row| {
+                row.pl(px(design::fixed::TRAFFIC_LIGHT_INSET))
             })
+            .children((!self.panes.left).then(|| self.show_list(self.in_settings(), cx)))
             .child(heading)
             .child(
                 div()

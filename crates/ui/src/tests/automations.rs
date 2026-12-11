@@ -12,8 +12,8 @@ use kg_domain::{
 
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, open_kagan_menu,
-    present, press, release, ringed_with, run_shell, shows, thread_record, value_of, visible_of,
-    wait_until,
+    present, press, release, ringed_with, run_shell, shell, shows, thread_record, value_of,
+    visible_of, wait_until,
 };
 
 fn program() -> &'static str {
@@ -226,7 +226,7 @@ fn one_automation_opens_its_sentence_and_saves_from_it(cx: &mut TestAppContext) 
     type_into(cx, window, "automation-name", "Morning");
     assert_eq!(
         value_of(cx, window, "automation-summary").as_deref(),
-        Some("Pick a time · sh · Kagan project"),
+        Some("Pick a time · test-shell · Kagan project"),
         "the new automation waits for its time"
     );
     pick_clock(cx, window, "09", "00");
@@ -321,8 +321,13 @@ fn escape_unwinds_one_automation_then_the_page(cx: &mut TestAppContext) {
 fn run_now_records_a_run_and_its_timeline_opens_that_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            add_program(&ProjectId("prj_kagan".into()), "Morning", shell(), 60),
+            cx,
+        )
+    })
+    .detach();
     cx.run_until_parked();
     open_page(cx, None);
     let id = rows(cx)[0].id.clone();
@@ -346,8 +351,13 @@ fn run_now_records_a_run_and_its_timeline_opens_that_thread(cx: &mut TestAppCont
 fn tab_on_a_listed_run_reaches_its_open(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            add_program(&ProjectId("prj_kagan".into()), "Morning", shell(), 60),
+            cx,
+        )
+    })
+    .detach();
     cx.run_until_parked();
     open_page(cx, None);
     let id = rows(cx)[0].id.clone();
@@ -610,7 +620,6 @@ fn a_start_that_failed_says_why_in_the_rows_last_run(cx: &mut TestAppContext) {
     assert!(shown.starts_with("Last start failed:"), "{shown}");
 }
 
-#[cfg(unix)]
 fn add_program(project: &ProjectId, name: &str, program: &str, every: u16) -> Op {
     let mut op = add(project, name, every);
     if let Op::Automation(AutomationOp::Add {
@@ -1847,6 +1856,17 @@ fn the_form_ring_walks_when_agent_folder_options_prompt_then_the_foot(cx: &mut T
 #[gpui_kit::test]
 fn the_time_is_picked_from_menus_and_takes_no_free_text(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::SetProgram {
+                id: ProjectId("prj_kagan".into()),
+                program: Some(program().into()),
+            }),
+            cx,
+        )
+    })
+    .detach();
     cx.run_until_parked();
     open_page(cx, None);
     click(cx, window, "automation-new");
