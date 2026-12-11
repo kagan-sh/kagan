@@ -8,8 +8,8 @@ use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, h_fle
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
@@ -321,36 +321,9 @@ fn boxed(
                 }
             }),
         )
-        // The kit's Copy would take the box's words without a word of feedback.
-        .capture_action(
-            cx.listener(|this, _: &gpui_kit::component::input::Copy, _, cx| {
-                if this.copy_selected(cx) {
-                    cx.stop_propagation();
-                }
-            }),
-        )
         .on_drop(
             cx.listener(|this, paths: &gpui_kit::ExternalPaths, window, cx| {
                 this.take_drop(paths, window, cx);
-            }),
-        )
-        // The box's own release copies its selection; a drag that began in the transcript is
-        // the transcript's, and it ends its own selection from there.
-        .on_mouse_up(
-            MouseButton::Left,
-            cx.listener(|this, _, window, cx| {
-                if this.copy_pressed {
-                    this.copied_release(window, cx);
-                }
-            }),
-        )
-        // A release past the box, over the activity strip, ends its selection in the capture phase.
-        .on_mouse_up_out(
-            MouseButton::Left,
-            cx.listener(|this, _, window, cx| {
-                if this.copy_pressed {
-                    this.copied_release(window, cx);
-                }
             }),
         )
         .child(area(view, !shown.turn.running(), hint, cx))
@@ -387,11 +360,6 @@ fn area(
                 focus: Some(view.prompt.read(cx).focus_handle(cx)),
                 hint: Some(hint.into()),
             })
-            // A press on the words arms the copy; a press on Send or a chip is not a selection.
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.pressed_in_box()),
-            )
             .child(
                 Textarea::new(&view.prompt)
                     .bordered(false)

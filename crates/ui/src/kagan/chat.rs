@@ -187,8 +187,6 @@ pub(crate) struct ChatView {
     // The composer's column width at the last paint, so a card open over a column that moved asks
     // for the frame that redraws it at the new width.
     column: Option<f32>,
-    // A press in the prompt's own text arms the copy its release takes.
-    copy_pressed: bool,
     notice: Option<ComposerNote>,
     sending: Option<gpui_kit::Task<()>>,
     // The focus path of the composer's controls row, so the row's reveal covers every Tab stop in
@@ -373,7 +371,6 @@ impl ChatView {
             meridian: meridian::new(window, cx),
             ticker: Ticker::default(),
             column: None,
-            copy_pressed: false,
             notice: None,
             sending: None,
             controls_focus: cx.focus_handle(),
@@ -712,35 +709,19 @@ impl ChatView {
         cx.notify();
     }
 
-    // The release ends the copy wherever it lands: a drag may run past the panel that owns its
-    // words, so a release outside it still asks this chat what it was selecting.
-    fn release_text(&mut self, window: &mut Window, cx: &mut App) -> Option<String> {
-        let pressed = std::mem::take(&mut self.copy_pressed);
-        if TextSelection::has_selection(window, cx) {
-            Some(TextSelection::selected_text(window, cx))
-        } else if pressed {
-            Some(self.prompt.read(cx).selected_value().to_string())
-        } else {
-            None
-        }
-    }
-
-    // A press in the prompt's text arms the copy: a press on Send or a chip is not a selection.
-    fn pressed_in_box(&mut self) {
-        self.copy_pressed = true;
-    }
-
+    // A release over the transcript copies the words its window selection crossed; the prompt box
+    // is the person's own field and keeps its selection, so it never comes here.
     pub(super) fn copied_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let selection = TextSelection::has_selection(window, cx);
-        let Some(text) = self.release_text(window, cx) else {
+        if !TextSelection::has_selection(window, cx) {
             return;
-        };
+        }
+        let text = TextSelection::selected_text(window, cx);
         // The kit took the keyboard to select the words, and a copied page leaves it nowhere, so
         // the center's box takes it back: the next keystroke and Enter continue the draft. The
         // text is read first, because focusing can clear the selection, and the move waits for
         // the release's own handlers so nothing later in the dispatch can take it back. An embed
         // never takes the window's keyboard.
-        if selection && self.place == embed::Place::Center {
+        if self.place == embed::Place::Center {
             cx.defer_in(window, |this, window, cx| {
                 let focus = this.prompt.read(cx).focus_handle(cx);
                 focus.focus(window, cx);
@@ -751,22 +732,8 @@ impl ChatView {
         _ = kagan.update(cx, |_, cx| Kagan::copied(text, Some(note), cx));
     }
 
-    // The kit copies the box's words without a word; this says the release's word and keeps the
-    // chord to itself, staying here rather than hopping through the window's weak entity.
-    fn copy_selected(&mut self, cx: &mut Context<Self>) -> bool {
-        let text = self.prompt.read(cx).selected_value().to_string();
-        let Some(text) = super::render::copied_words(text) else {
-            return false;
-        };
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-        self.say_copied(cx);
-        let kagan = self.kagan.clone();
-        _ = kagan.update(cx, Kagan::said_copied);
-        true
-    }
-
-    // The copy takes the box's highlight with it, and the caret stays where the selection ended,
-    // so the next keystroke continues the draft.
+    // A copy made elsewhere drops the box's highlight, and the caret stays where the selection
+    // ended, so the next keystroke continues the draft.
     pub(super) fn say_copied(&mut self, cx: &mut Context<Self>) {
         self.prompt.update(cx, |prompt, cx| {
             let end = prompt.selected_range().end;
