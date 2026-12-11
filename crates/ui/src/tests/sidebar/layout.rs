@@ -1400,12 +1400,12 @@ fn the_move_list_cuts_a_long_project_name_at_the_menu(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
-    let menu = bounds_of(cx, window, "popup-menu");
+    let column = bounds_of(cx, window, "thread-move-search");
     let label = bounds_of(cx, window, &format!("thread-move-{}-label", project.id.0));
     assert!(
         label.origin.x.as_f32() + label.size.width.as_f32()
-            <= menu.origin.x.as_f32() + menu.size.width.as_f32() + 1.,
-        "the name runs past the menu's edge: {label:?} in {menu:?}"
+            <= column.origin.x.as_f32() + column.size.width.as_f32() + 1.,
+        "the name runs past the card's column: {label:?} in {column:?}"
     );
 }
 
@@ -1419,12 +1419,12 @@ fn the_move_heading_cuts_a_long_thread_title_at_the_menu(cx: &mut TestAppContext
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
-    let menu = bounds_of(cx, window, "popup-menu");
+    let column = bounds_of(cx, window, "thread-move-search");
     let heading = bounds_of(cx, window, "thread-move-heading");
     assert!(
         heading.origin.x.as_f32() + heading.size.width.as_f32()
-            <= menu.origin.x.as_f32() + menu.size.width.as_f32() + 1.,
-        "the heading runs past the menu's edge: {heading:?} in {menu:?}"
+            <= column.origin.x.as_f32() + column.size.width.as_f32() + 1.,
+        "the heading runs past the card's column: {heading:?} in {column:?}"
     );
 }
 
@@ -2285,8 +2285,11 @@ fn the_row_menus_move_item_files_its_row_without_opening_it(cx: &mut TestAppCont
     hover_row(cx, window, &format!("thread-{row}"));
     click(cx, window, &format!("thread-actions-{row}"));
     cx.run_until_parked();
-    // The move projects are rows of the row menu itself, after the four actions above them.
+    // "Move to project…" is the fifth row of the row menu. It opens the card, and Enter files the
+    // row under the card's first project without opening the row.
     cx.simulate_keystrokes(window, "down down down down down enter");
+    wait_until(cx, |cx| shows(cx, window, "thread-move-search"));
+    cx.simulate_keystrokes(window, "enter");
     wait_until(cx, |cx| {
         thread_record(cx, &row).project_id == ProjectId::personal()
     });

@@ -436,7 +436,11 @@ impl Kagan {
                 self.begin_rename(&RenameThread, window, cx);
             }
             ThreadPick::CopyId => self.copy_thread_id(id, cx),
-            ThreadPick::Move(project) => self.move_thread(id, project, cx),
+            ThreadPick::OpenMove => {
+                if let Some(thread) = self.record(id, cx).cloned() {
+                    self.open_move_menu_for(&thread, window, cx);
+                }
+            }
             ThreadPick::NewAutomation => self.new_automation_from_thread(id, window, cx),
             ThreadPick::SaveDiagnostics => self.save_diagnostics(&SaveDiagnostics, window, cx),
         }

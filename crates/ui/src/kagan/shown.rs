@@ -4,12 +4,13 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Entity,
-    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    Action, Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Edges, ElementId,
+    Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    anchored, deferred, div, px,
 };
 use kg_core::{Color, Workspace};
 use kg_domain::{Op, Project, ProjectId, Thread, ThreadId, ThreadNotify, ThreadOp};
@@ -51,8 +52,28 @@ pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui_kit::App) -> String 
 #[derive(Default)]
 pub(super) struct TitleState {
     pub(super) menu: Option<(Entity<PopupMenu>, Subscription)>,
+    pub(super) move_card: Option<MoveCard>,
     pub(super) rename: Option<Entity<InputState>>,
     pub(super) rename_watch: Option<Subscription>,
+}
+
+// The card's rule for a project: a case-insensitive match on its name, as the `@` project list.
+fn destination(project: &Project, needle: &str) -> bool {
+    project.name.to_lowercase().contains(needle)
+}
+
+// The one Move to project card: a search over every other project, then each as a row. It opens
+// from the thread menu, a sidebar row's menu and the MoveThread shortcut alike.
+pub(super) struct MoveCard {
+    thread: ThreadId,
+    current: ProjectId,
+    projects: Vec<Project>,
+    suffixes: std::collections::BTreeMap<ProjectId, String>,
+    search: crate::kagan::search::Search<Project>,
+    input: Entity<InputState>,
+    // The control the card took the keyboard from, so Escape hands it back.
+    back: Option<FocusHandle>,
+    _watch: Subscription,
 }
 
 #[derive(Clone)]
@@ -61,7 +82,7 @@ pub(super) enum ThreadPick {
     Notify(ThreadNotify),
     Archive,
     Rename,
-    Move(ProjectId),
+    OpenMove,
     CopyId,
     NewAutomation,
     SaveDiagnostics,
@@ -81,7 +102,6 @@ const NOTIFY_CHOICES: [(ThreadNotify, &str, &str); 4] = [
 // The title bar and a sidebar row show the same menu. `tail` adds items after Rename.
 pub(super) fn thread_menu(
     thread: &Thread,
-    projects: &[Project],
     on_pick: impl Fn(ThreadPick, &mut Window, &mut App) + Clone + 'static,
     tail: impl FnOnce(PopupMenu) -> PopupMenu + 'static,
     window: &mut Window,
@@ -89,16 +109,13 @@ pub(super) fn thread_menu(
 ) -> Entity<PopupMenu> {
     let pin = if thread.pinned { "Unpin" } else { "Pin" };
     let notify = thread.notify;
-    let current = thread.project_id.clone();
-    let projects = projects.to_vec();
     let max_height = menu_cap(window);
-    PopupMenu::build(window, cx, move |menu, window, cx| {
+    PopupMenu::build(window, cx, move |menu, _window, cx| {
         let height = crate::theme::row_height(cx);
         let gap = crate::theme::space(crate::theme::SpaceStep::Lg, cx);
         let no_key = MenuKey::new(&[], cx);
         let menu = menu.scrollable(true).max_h(max_height);
         let on_notify = on_pick.clone();
-        let on_move = on_pick.clone();
         let item = move |pick: ThreadPick, id: &'static str, label: &'static str, key: MenuKey| {
             let on_pick = on_pick.clone();
             PopupMenuItem::element(move |_, _| {
@@ -106,9 +123,6 @@ pub(super) fn thread_menu(
             })
             .on_click(move |_, window, cx| on_pick(pick.clone(), window, cx))
         };
-        let move_rows = move_picks(projects, current, move |project, window, cx| {
-            on_move(ThreadPick::Move(project), window, cx);
-        });
         let menu = menu
             .item(item(
                 ThreadPick::Pin,
@@ -134,14 +148,15 @@ pub(super) fn thread_menu(
                 "Copy thread ID",
                 MenuKey::new(&bound_strokes(&CopyThreadId, cx), cx),
             ))
-            .separator();
-        // The groups are rows of this one menu, so a reader and the keyboard reach every entry
-        // without opening a submenu.
-        let menu = move_rows(
-            menu_group(menu, "thread-menu-move", "Move to project", height),
-            window,
-            cx,
-        );
+            .separator()
+            // One row, because the card it opens is the destination list: sixteen projects in a
+            // menu is a scroll with no way to type a name.
+            .item(item(
+                ThreadPick::OpenMove,
+                "thread-menu-move",
+                "Move to project…",
+                MenuKey::new(&bound_strokes(&MoveThread, cx), cx),
+            ));
         // The title names the level in force, so no row carries a check the kit would scroll to.
         let level = NOTIFY_CHOICES
             .iter()
@@ -181,67 +196,6 @@ pub(super) fn thread_menu(
                 "Save diagnostics",
                 MenuKey::new(&[], cx),
             ))
-    })
-}
-
-// The project rows a move offers, shared by the thread menu and the action's own menu.
-fn move_picks(
-    projects: Vec<Project>,
-    current: ProjectId,
-    on_pick: impl Fn(ProjectId, &mut Window, &mut App) + Clone + 'static,
-) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let suffixes = parent_suffixes(&projects);
-    move |menu, _, _| {
-        if projects.iter().all(|project| project.id == current) {
-            return menu.item(PopupMenuItem::label("Add a project to move threads"));
-        }
-        projects
-            .iter()
-            .filter(|project| project.id != current)
-            .fold(menu, |menu, project| {
-                let on_pick = on_pick.clone();
-                let target = project.id.clone();
-                let label = project_name(&projects, &suffixes, &project.id);
-                menu.item(
-                    move_row(format!("thread-move-{}", project.id.0), label)
-                        .on_click(move |_, window, cx| on_pick(target.clone(), window, cx)),
-                )
-            })
-    }
-}
-
-// One project in a move list: its whole name in the tooltip, cut to the menu's width, so a menu
-// clamped at the window's edge still ellipsizes rather than slicing a name.
-fn move_row(id: String, label: String) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, cx| {
-        let tip = label.clone();
-        control(
-            ElementId::Name(id.clone().into()),
-            Facts {
-                role: Role::MenuItem,
-                ..Facts::button(label.clone())
-            },
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .items_center()
-                .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-                .child(
-                    div()
-                        .id(ElementId::Name(format!("{id}-label").into()))
-                        .max_w(px(crate::design::fixed::MOVE_NAME))
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                .build(window, cx)
-                        })
-                        .child(label.clone())
-                        .ui_container(),
-                ),
-        )
-        .w_full()
     })
 }
 
@@ -308,11 +262,9 @@ impl Kagan {
         let kagan = cx.entity().downgrade();
         let id = thread.id.clone();
         let focus = self.focus.clone();
-        let projects = self.sidebar.read(cx).listing.projects.clone();
         let plugin_commands = super::header::menu(cx);
         let menu = thread_menu(
             &thread,
-            &projects,
             move |pick, window, cx| {
                 _ = kagan.update(cx, |kagan, cx| kagan.thread_pick(&id, pick, window, cx));
             },
@@ -362,33 +314,232 @@ impl Kagan {
     ) {
         self.dismiss_thread_menus(cx);
         let projects = self.sidebar.read(cx).listing.projects.clone();
-        let kagan = cx.entity().downgrade();
-        let id = thread.id.clone();
-        let picks = move_picks(
-            projects,
-            thread.project_id.clone(),
-            move |project, _window, cx| {
-                _ = kagan.update(cx, |kagan, cx| kagan.move_thread(&id, project, cx));
-            },
+        let suffixes = parent_suffixes(&projects);
+        let current = thread.project_id.clone();
+        let mut search = crate::kagan::search::Search::default();
+        search.set_all(
+            projects
+                .iter()
+                .filter(|project| project.id != current)
+                .cloned()
+                .collect(),
+            destination,
         );
-        // The list opens at the window's edge, away from the row it names, so its first row says
-        // which thread it moves.
-        let heading = format!("Move “{}” to…", thread.title);
-        let height = crate::theme::row_height(cx);
-        let max_height = menu_cap(window);
-        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
-            picks(
-                menu_group(
-                    menu.scrollable(true).max_h(max_height),
-                    "thread-move-heading",
-                    &heading,
-                    height,
-                ),
-                window,
-                cx,
-            )
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search projects"));
+        let watch = cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
+            InputEvent::Change => this.move_card_search(cx),
+            InputEvent::PressEnter { .. } => this.move_card_pick(window, cx),
+            InputEvent::Focus | InputEvent::Blur => {}
         });
-        self.show_title_menu(menu, window, cx);
+        let back = window.focused(cx);
+        window.focus(&input.focus_handle(cx), cx);
+        self.title.move_card = Some(MoveCard {
+            thread: thread.id.clone(),
+            current,
+            projects,
+            suffixes,
+            search,
+            input,
+            back,
+            _watch: watch,
+        });
+        cx.notify();
+    }
+
+    // The card's field changed: a query narrows the destinations, and the cursor starts at the
+    // first row it leaves.
+    fn move_card_search(&mut self, cx: &mut Context<Self>) {
+        let Some(card) = self.title.move_card.as_mut() else {
+            return;
+        };
+        let query = card.input.read(cx).value().to_string();
+        card.search.search(&query, destination);
+        cx.notify();
+    }
+
+    fn move_card_cursor(&mut self, step: isize, cx: &mut Context<Self>) {
+        let Some(card) = self.title.move_card.as_mut() else {
+            return;
+        };
+        card.search.move_by(step);
+        cx.notify();
+    }
+
+    // Enter and a click both take the row under the cursor, or the row the person clicked.
+    fn move_card_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.title.move_card.as_ref() else {
+            return;
+        };
+        let Some(project) = card.search.selected().map(|project| project.id.clone()) else {
+            return;
+        };
+        let id = card.thread.clone();
+        self.close_move_card(window, cx);
+        self.move_thread(&id, project, cx);
+    }
+
+    fn move_card_click(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = self.title.move_card.as_mut() {
+            card.search.cursor = index;
+        }
+        self.move_card_pick(window, cx);
+    }
+
+    // Escape and a press outside the card close it and hand the keyboard back to the control the
+    // person opened it from, when that control is still there.
+    pub(super) fn close_move_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.title.move_card.take() else {
+            return;
+        };
+        if let Some(back) = card.back {
+            window.focus(&back, cx);
+        }
+        cx.notify();
+    }
+
+    // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
+    fn move_card_element(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(card) = self.title.move_card.as_ref() else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().muted_foreground;
+        let mut rows = v_flex()
+            .id("thread-move-rows")
+            .w_full()
+            .max_h(px(crate::design::ROW_ONE_LINE * 8.))
+            .overflow_y_scroll();
+        for (index, project) in card.search.matches.iter().enumerate() {
+            let label = project_name(&card.projects, &card.suffixes, &project.id);
+            let title = div()
+                .id(ElementId::Name(
+                    format!("thread-move-{}-label", project.id.0).into(),
+                ))
+                .ui_container()
+                .max_w(px(crate::design::fixed::MOVE_NAME))
+                .min_w_0()
+                .text_ellipsis()
+                .child(label.clone());
+            let row = crate::design::Row::new(format!("thread-move-{}-row", project.id.0), title)
+                .selected(index == card.search.cursor)
+                .build(cx)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.move_card_click(index, window, cx);
+                }));
+            rows = rows.child(control(
+                ElementId::Name(format!("thread-move-{}", project.id.0).into()),
+                Facts::button(label),
+                row,
+            ));
+        }
+        if card.search.matches.is_empty() {
+            rows = rows.child(
+                div()
+                    .id("thread-move-empty")
+                    .px_2()
+                    .py_1()
+                    .type_caption(cx)
+                    .text_color(muted)
+                    .ui_container()
+                    .child("No other project matches."),
+            );
+        }
+        let here = project_name(&card.projects, &card.suffixes, &card.current);
+        let current = control(
+            ElementId::Name("thread-move-current".into()),
+            Facts::label("This thread is here", here.clone()),
+            h_flex()
+                .w_full()
+                .h(px(crate::design::ROW_ONE_LINE))
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+                .px(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+                .ui_container()
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_body(cx)
+                        .text_color(muted)
+                        .child(here.clone()),
+                )
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .child("This thread is here"),
+                )
+                .child(
+                    Icon::new(IconName::Check)
+                        .with_size(px(14.))
+                        .text_color(muted),
+                ),
+        );
+        let card = crate::design::popover::card(
+            "thread-move-card",
+            crate::design::popover::Width::At(crate::design::popover::NARROW),
+            cx,
+        )
+        .ui_container()
+        .gap_2()
+        .capture_key_down(
+            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "down" => this.move_card_cursor(1, cx),
+                    "up" => this.move_card_cursor(-1, cx),
+                    "escape" => this.close_move_card(window, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }),
+        )
+        .on_mouse_down_out(
+            cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| {
+                this.close_move_card(window, cx);
+            }),
+        )
+        .child(control(
+            ElementId::Name("thread-move-heading".into()),
+            Facts::label("Move to project", "Move to project"),
+            div().ui_container().type_title(cx).child("Move to project"),
+        ))
+        .child(crate::design::search_field(
+            "thread-move-search",
+            "Search projects",
+            &card.input,
+            window,
+            cx,
+        ))
+        .child(current)
+        .child(rows)
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .child(format!("Folder and branch stay in {here}.")),
+                )
+                .child(crate::design::Keycap::new("thread-move-esc", "esc")),
+        );
+        div()
+            .absolute()
+            .bottom_0()
+            .right_0()
+            .w_0()
+            .h_0()
+            .child(deferred(
+                anchored()
+                    .anchor(Anchor::TopRight)
+                    .snap_to_window_with_margin(Edges::all(px(8.)))
+                    .child(card),
+            ))
+            .into_any_element()
     }
 
     fn show_title_menu(
@@ -708,6 +859,9 @@ impl Kagan {
             })
             .when(!archived, |header| {
                 header.child(self.actions_trigger(window, cx))
+            })
+            .when(self.title.move_card.is_some(), |header| {
+                header.child(self.move_card_element(window, cx))
             })
             .when(archived, |header| {
                 let focus = super::tab_stop(window, cx, "restore-focus");
