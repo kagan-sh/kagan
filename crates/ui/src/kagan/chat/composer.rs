@@ -1,10 +1,9 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Textarea;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
@@ -18,20 +17,36 @@ use std::path::PathBuf;
 use super::ChatView;
 use super::card;
 use super::embed;
-use crate::design::note::ComposerNote;
+pub(super) use crate::design::geometry::composer::COLUMN;
+
+pub(super) struct Trigger<E>(pub(super) E);
+
+impl<E> gpui_kit::component::Selectable for Trigger<E> {
+    fn selected(self, _: bool) -> Self {
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        false
+    }
+}
+
+impl<E: IntoElement + 'static> IntoElement for Trigger<E> {
+    type Element = E::Element;
+
+    fn into_element(self) -> Self::Element {
+        self.0.into_element()
+    }
+}
+use crate::design::{self, SpaceStep, alpha, geometry::composer as geo, note::ComposerNote, space};
 use crate::kagan::SaveDiagnostics;
 use crate::kagan::controls::{control, dispatch, menu_item, reported};
 use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-pub(super) const COLUMN: f32 = 760.;
-
 impl ChatView {
-    // One of the agent's modes or options, from the chip's menu. A refusal stays with the box.
     pub(super) fn choose(&mut self, option: String, value: String, cx: &mut Context<Self>) {
-        // The refusal names the group and the value the person chose, so it says what did not
-        // change rather than only which group did.
         let (name, picked) = self
             .transcript
             .options
@@ -109,8 +124,6 @@ impl Turn {
     }
 }
 
-// One box per thread on screen: the center's chat owns it, else the first embed. The first embed
-// shows the way to the center's box when the center has it; any other embed draws nothing.
 pub(super) fn bottom(
     view: &mut ChatView,
     answering: bool,
@@ -145,9 +158,6 @@ pub(super) fn composer(
         focused: view.prompt.read(cx).focus_handle(cx).is_focused(window),
         archived: view.archived(cx),
     };
-    // The box's hint says what it takes, or how to get the agent back, so a stopped box never
-    // looks like it can send. A picked command's hint says what the command takes. Read-only, the
-    // area keeps the draft and takes no typing.
     let command = view.command_hint(&prompt).map(str::to_owned);
     let hint = match (shown.archived, shown.turn.running()) {
         (true, _) => ARCHIVED.to_owned(),
@@ -165,9 +175,8 @@ pub(super) fn composer(
     let asked = view.asked(cx);
     let question = view.question(cx);
     let revealed = controls_revealed(view, window, cx);
-    // The popover belongs to the control it covers: the model card and the mode card go when
-    // that control goes, and a question's card takes the box, so every menu over it goes too.
-    // The draft takes the keyboard back unless the question's card owns it.
+    // Popovers belong to their controls; drop them when those controls disappear, and return
+    // focus to the prompt unless an ask card took over.
     if asked.is_some() || question.is_some() || !shown.chip() {
         let model = view.option_menu.take().is_some();
         let mode = view
@@ -183,13 +192,11 @@ pub(super) fn composer(
     let place = match (asked, question) {
         (Some((asked, total)), _) => {
             view.asking = true;
-            // The card is the one thing to do, so a list left open over the box goes with it.
             view.picker = None;
             asked_card(view, asked, total, window, cx)
         }
         (None, Some((asked, draft, collapsed))) => {
             view.asking = true;
-            // One panel at a time: the question closes the lists over the box.
             view.picker = None;
             crate::kagan::ask_card::card(
                 &asked,
@@ -204,14 +211,13 @@ pub(super) fn composer(
         _ => boxed(view, &shown, &hint, revealed, window, cx),
     };
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
-    // The box reads its column at paint. A restored draft or a sidebar that moved rewraps the
-    // text there, so the rows measured in this frame are the next one's: ask for that frame.
+    // Column width is measured at paint, so defer a notify to rewrap the prompt on the next frame.
     let prompt = view.prompt.clone();
     let measured = cx.weak_entity();
     v_flex()
         .flex_none()
-        .px_4()
-        .pb_4()
+        .px(px(space(SpaceStep::Lg, cx)))
+        .pb(px(space(SpaceStep::Lg, cx)))
         .on_children_prepainted(move |bounds: Vec<Bounds<Pixels>>, _, cx| {
             let width = bounds.first().map(|column| column.size.width.as_f32());
             _ = measured.update(cx, |this, cx| {
@@ -233,7 +239,7 @@ pub(super) fn composer(
                 .max_w(px(COLUMN))
                 .mx_auto()
                 .w_full()
-                .gap_2()
+                .gap(px(space(SpaceStep::Sm, cx)))
                 .children(cards)
                 .children(queued)
                 .children(picker)
@@ -243,7 +249,6 @@ pub(super) fn composer(
         .into_any_element()
 }
 
-// A permission takes the box's place: one thing to do, in one place, and the draft stays kept.
 fn asked_card(
     view: &ChatView,
     mut asked: PendingInteraction,
@@ -265,7 +270,6 @@ fn asked_card(
     )
 }
 
-// The box is one unit: the text, files, note and bar draw in one place.
 fn boxed(
     view: &mut ChatView,
     shown: &Shown,
@@ -279,8 +283,6 @@ fn boxed(
     } else {
         cx.theme().input
     };
-    // An empty stopped box says how it ended in its placeholder, under its own words. The note
-    // shows only when a draft hides that placeholder.
     let empty = view.prompt.read(cx).value().trim().is_empty();
     let stopped = (!shown.turn.running() && !empty).then(|| {
         if shown.archived {
@@ -289,8 +291,6 @@ fn boxed(
             end_line(view, cx)
         }
     });
-    // One note: a real failure or a hint the person just earned, else the line saying what the
-    // box needs before it can send, else the picked command's hint.
     let note = view
         .notice
         .clone()
@@ -305,9 +305,7 @@ fn boxed(
         .group("chat-box")
         .ui_container()
         .w_full()
-        .px_3()
-        .pt_3()
-        .pb_3()
+        .p(px(space(SpaceStep::Md, cx)))
         .border_1()
         .border_color(border)
         .rounded(cx.theme().radius)
@@ -348,27 +346,31 @@ fn area(
     cx: &mut Context<ChatView>,
 ) -> impl IntoElement {
     let value = view.prompt.read(cx).value().to_string();
-    div().relative().overflow_hidden().pb_2().child(
-        div()
-            .id("chat-prompt")
-            .ui_observe_as(Facts {
-                role: Role::TextInput,
-                name: "Prompt".into(),
-                value: Some(value.into()),
-                disabled: stopped,
-                selected: None,
-                focus: Some(view.prompt.read(cx).focus_handle(cx)),
-                hint: Some(hint.into()),
-            })
-            .child(
-                Textarea::new(&view.prompt)
-                    .bordered(false)
-                    .appearance(false)
-                    .readonly(stopped)
-                    .text_size(px(crate::theme::type_body(cx)))
-                    .small(),
-            ),
-    )
+    div()
+        .relative()
+        .overflow_hidden()
+        .pb(px(space(SpaceStep::Sm, cx)))
+        .child(
+            div()
+                .id("chat-prompt")
+                .ui_observe_as(Facts {
+                    role: Role::TextInput,
+                    name: "Prompt".into(),
+                    value: Some(value.into()),
+                    disabled: stopped,
+                    selected: None,
+                    focus: Some(view.prompt.read(cx).focus_handle(cx)),
+                    hint: Some(hint.into()),
+                })
+                .child(
+                    Textarea::new(&view.prompt)
+                        .bordered(false)
+                        .appearance(false)
+                        .readonly(stopped)
+                        .text_size(px(crate::theme::type_body(cx)))
+                        .small(),
+                ),
+        )
 }
 
 fn toolbar(
@@ -381,13 +383,13 @@ fn toolbar(
     let menu = if shown.turn.running() || shown.archived {
         None
     } else {
-        more(view, cx)
+        more(view, window, cx)
     };
     let action = action(view, shown, window, cx);
     let controls_focus = view.controls_focus.clone();
     h_flex()
         .items_center()
-        .gap_2()
+        .gap(px(space(SpaceStep::Sm, cx)))
         .min_w_0()
         .child(
             div()
@@ -398,7 +400,7 @@ fn toolbar(
                 .gap_sm(cx)
                 .min_w_0()
                 .when(!revealed, |row| row.opacity(0.))
-                .group_hover("chat-box", |row| row.opacity(1.))
+                .group_hover("chat-box", |row| row.opacity(alpha::SHOWN))
                 .children(super::attach::plus(view, shown, window, cx))
                 .children(super::mode::controls(view, shown, window, cx))
                 .children(crate::kagan::header::prompt(window, cx))
@@ -414,7 +416,6 @@ fn toolbar(
         .into_any_element()
 }
 
-// Attach, mode and model wait for the pointer or for focus inside the box; Send never does.
 fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> bool {
     if view.picker.is_some() || view.composer_menu.is_some() || view.option_menu.is_some() {
         return true;
@@ -423,56 +424,50 @@ fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<Chat
         || view.controls_focus.contains_focused(window, cx)
 }
 
-fn more(view: &ChatView, cx: &App) -> Option<AnyElement> {
+fn more(view: &ChatView, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let thread = view.thread.clone();
     let reuse = crate::kagan::start::Reuse::of(&thread, cx).is_some();
     let recovery = Workspace::global(cx).read(cx).recovery(&thread);
     if !reuse && !recovery {
         return None;
     }
+    let focus = crate::kagan::tab_stop(window, cx, "chat-more-focus");
     let kagan = view.kagan.clone();
     Some(
-        control(
-            "chat-more",
-            Facts::button("More"),
-            Button::new("chat-more-button")
-                .small()
-                .ghost()
-                .icon(IconName::Ellipsis)
-                .accessibility_label("More")
-                .tooltip("More")
-                .tooltip_placement(Placement::Right)
-                .dropdown_menu(move |menu, _, _| {
-                    let menu = if reuse {
-                        let thread = thread.clone();
-                        let kagan = kagan.clone();
-                        menu.item(
-                            PopupMenuItem::element(|_, _| {
-                                menu_item("chat-new-thread", "New thread here…")
-                            })
-                            .on_click(move |_, window, cx| {
-                                let thread = thread.clone();
-                                _ = kagan.update(cx, |kagan, cx| {
-                                    kagan.new_thread_here(&thread, window, cx);
-                                });
-                            }),
-                        )
-                    } else {
-                        menu
-                    };
-                    if recovery {
-                        menu.item(
-                            PopupMenuItem::element(|_, _| {
-                                menu_item("chat-save-diagnostics", "Save diagnostics")
-                            })
-                            .on_click(dispatch(SaveDiagnostics)),
-                        )
-                    } else {
-                        menu
-                    }
-                }),
-        )
-        .into_any_element(),
+        design::Button::quiet("chat-more", "More")
+            .icon(IconName::Ellipsis)
+            .tooltip("More")
+            .focus(&focus)
+            .menu(move |menu, _, _| {
+                let menu = if reuse {
+                    let thread = thread.clone();
+                    let kagan = kagan.clone();
+                    menu.item(
+                        PopupMenuItem::element(|_, _| {
+                            menu_item("chat-new-thread", "New thread here…")
+                        })
+                        .on_click(move |_, window, cx| {
+                            let thread = thread.clone();
+                            _ = kagan.update(cx, |kagan, cx| {
+                                kagan.new_thread_here(&thread, window, cx);
+                            });
+                        }),
+                    )
+                } else {
+                    menu
+                };
+                if recovery {
+                    menu.item(
+                        PopupMenuItem::element(|_, _| {
+                            menu_item("chat-save-diagnostics", "Save diagnostics")
+                        })
+                        .on_click(dispatch(SaveDiagnostics)),
+                    )
+                } else {
+                    menu
+                }
+            })
+            .into_any_element(),
     )
 }
 
@@ -485,48 +480,30 @@ fn action(
     if shown.archived {
         return None;
     }
-    // A stop is on its way; the action place says so rather than repeating the state word.
     if matches!(view.thread_state(cx), Some((ThreadStatus::Stopping, _))) {
         let focus = crate::kagan::tab_stop(window, cx, "chat-stopping-focus");
         return Some(
-            reported(
-                "chat-stopping",
-                Facts {
-                    disabled: true,
-                    focus: Some(focus.clone()),
-                    ..Facts::button("Stopping…")
-                },
-                Button::new("chat-stopping-button")
-                    .small()
-                    .label("Stopping…")
-                    .disabled(true)
-                    .track_focus(&focus),
-            )
-            .into_any_element(),
+            design::Button::secondary("chat-stopping", "Stopping…")
+                .disabled("Stopping…")
+                .focus(&focus)
+                .into_any_element(),
         );
     }
     if matches!(shown.turn, Turn::Answering) {
-        // Two things to do while the agent answers: end the reply, or send this message anyway.
-        // Send waits its turn and Cmd+Enter steers it first, both said in its tooltip.
         let cancel_focus = crate::kagan::tab_stop(window, cx, "chat-cancel-focus");
         return Some(
             h_flex()
                 .items_center()
-                .gap_2()
+                .gap(px(space(SpaceStep::Sm, cx)))
                 .child(reported(
                     "chat-cancel",
                     Facts {
                         focus: Some(cancel_focus.clone()),
                         ..Facts::button("Cancel")
                     },
-                    Button::new("chat-cancel-button")
-                        .small()
-                        .ghost()
-                        .icon(IconName::CircleStop)
-                        .rounded(px(999.))
-                        .accessibility_label("Cancel")
+                    design::IconButton::new("chat-cancel-button", IconName::CircleStop, "Cancel")
                         .tooltip("Cancel the agent's reply (Esc)")
-                        .track_focus(&cancel_focus)
+                        .focus(&cancel_focus)
                         .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
                 ))
                 .child(send(view, shown, window, cx))
@@ -536,21 +513,11 @@ fn action(
     if !shown.turn.running() {
         let focus = crate::kagan::tab_stop(window, cx, "chat-start-again-focus");
         return Some(
-            reported(
-                "chat-start-again",
-                Facts {
-                    focus: Some(focus.clone()),
-                    ..Facts::button("Start again")
-                },
-                Button::new("chat-start-again-button")
-                    .small()
-                    .primary()
-                    .label("Start again")
-                    .tooltip("Start the agent again in this thread")
-                    .track_focus(&focus)
-                    .on_click(cx.listener(|this, _, window, cx| this.start_again(window, cx))),
-            )
-            .into_any_element(),
+            design::Button::primary("chat-start-again", "Start again")
+                .tooltip("Start the agent again in this thread")
+                .focus(&focus)
+                .on_click(cx.listener(|this, _, window, cx| this.start_again(window, cx)))
+                .into_any_element(),
         );
     }
     Some(send(view, shown, window, cx))
@@ -562,8 +529,6 @@ fn send(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    // The key that sends now is the platform's secondary modifier, so the tooltip names the key
-    // the person actually presses.
     let steer = if cfg!(target_os = "macos") {
         "Cmd+Enter"
     } else {
@@ -575,26 +540,27 @@ fn send(
         "Send (Enter). Shift+Enter adds a line.".to_owned()
     };
     let focus = crate::kagan::tab_stop(window, cx, "chat-send-focus");
-    let button = Button::new("chat-send-button")
-        .small()
-        .icon(IconName::ArrowUp)
-        .rounded(px(999.))
-        .accessibility_label("Send")
-        .tooltip(tip)
-        .track_focus(&focus)
-        .loading(view.sending.is_some())
-        .disabled(!shown.ready)
-        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
-    // Ready, the round button takes the theme's action; with nothing to send it keeps a 1-point
-    // `line` ring and its arrow in the disabled ink, so the quiet disc never reads as the box.
     let button = if shown.ready {
-        button.primary()
+        design::IconButton::primary("chat-send-button", IconName::ArrowUp, "Send")
+            .tooltip(tip)
+            .focus(&focus)
+            .when(view.sending.is_some(), design::IconButton::loading)
+            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+            .into_any_element()
     } else {
-        button
-            .ghost()
+        h_flex()
+            .id("chat-send-button")
+            .size(px(design::control_height(cx)))
+            .items_center()
+            .justify_center()
+            .rounded_full()
             .border_1()
             .border_color(cx.theme().border)
             .text_color(crate::theme::disabled_ink(cx))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .track_focus(&focus)
+            .child(Icon::new(IconName::ArrowUp).xsmall())
+            .into_any_element()
     };
     reported(
         "chat-send",
@@ -605,14 +571,11 @@ fn send(
         },
         button,
     )
-    // The disc has no padding of its own, so it takes the chip's 8 px and lands on the line
-    // the text and the chip's icon share.
-    .mr_2()
+    .mr(px(space(SpaceStep::Sm, cx)))
     .into_any_element()
 }
 
 impl ChatView {
-    // The folder the run works in, so a row names a file from it rather than by its whole path.
     pub(super) fn folder(&self, cx: &App) -> Option<PathBuf> {
         let workspace = Workspace::global(cx);
         let workspace = workspace.read(cx);
@@ -630,7 +593,6 @@ impl ChatView {
         Some(path)
     }
 
-    // Where the run writes, and the branch a worktree names: a personal thread has a folder only.
     fn place(&self, cx: &App) -> Option<(SharedString, Option<SharedString>)> {
         let workspace = Workspace::global(cx);
         let workspace = workspace.read(cx);
@@ -652,7 +614,6 @@ pub(super) fn empty_text(view: &ChatView, cx: &App) -> String {
     )
 }
 
-// How the run ended, in the chat's own words: the agent's name says who stopped.
 fn end_line(view: &ChatView, cx: &App) -> String {
     let who = view.who(cx);
     let workspace = Workspace::global(cx);
@@ -665,8 +626,6 @@ fn end_line(view: &ChatView, cx: &App) -> String {
     }
 }
 
-// The facts under the box: where the agent writes, and what its context costs. Nothing here
-// repeats the header, the box's own action, or each other, so no bar ever draws empty.
 fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
     let branch = view.place(cx).and_then(|(_, branch)| branch);
     let usage = view.transcript.usage;
@@ -678,8 +637,8 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
             .id("chat-context")
             .ui_container()
             .items_center()
-            .gap_2()
-            .px_1()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .px(px(space(SpaceStep::Xs, cx)))
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .children(branch.map(|branch| {
@@ -687,9 +646,14 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
                     .id("chat-branch")
                     .ui_observe_as(Facts::label("Branch", branch.clone()))
                     .items_center()
-                    .gap_1()
+                    .gap(px(space(SpaceStep::Xs, cx)))
                     .child(Icon::new(IconName::GitBranch).xsmall())
-                    .child(div().max_w(px(240.)).text_ellipsis().child(branch))
+                    .child(
+                        div()
+                            .max_w(px(geo::BRANCH_MAX))
+                            .text_ellipsis()
+                            .child(branch),
+                    )
                     .into_any_element()
             }))
             .child(div().flex_1())

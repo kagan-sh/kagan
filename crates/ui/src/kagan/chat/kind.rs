@@ -22,8 +22,6 @@ pub(super) fn icon(kind: &WorkKind) -> IconName {
     }
 }
 
-// What a call reads as when the agent gives no name kagan knows, and how much of a name a row
-// shows: a row is one line, and a name is the one part an agent can make as long as it likes.
 const A_TOOL: &str = "a tool";
 const NAME: usize = 28;
 const BADGE: usize = 14;
@@ -72,8 +70,6 @@ pub(crate) fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> Strin
             "Loading skill",
             "Loaded skill",
         ),
-        // A call kagan did not recognise still names its tool: the agent's own word for it is
-        // better than `a tool`, and the row's title says what it did.
         WorkKind::Other => {
             let name = cut(call.name.as_deref().unwrap_or(A_TOOL), NAME);
             return match stage {
@@ -86,7 +82,6 @@ pub(crate) fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> Strin
     word.to_owned()
 }
 
-// The whole name a row's label may have cut, so the tooltip can still say it.
 pub(super) fn name(kind: &WorkKind, call: &ToolCall) -> Option<String> {
     match kind {
         WorkKind::Mcp { server, tool } => Some(format!("{server}.{tool}")),
@@ -96,7 +91,6 @@ pub(super) fn name(kind: &WorkKind, call: &ToolCall) -> Option<String> {
 }
 
 pub(super) fn badge(kind: &WorkKind) -> Option<String> {
-    // The badge is a chip on one line: a server's whole name would widen the row past its edge.
     match kind {
         WorkKind::Mcp { server, .. } => Some(cut(server, BADGE)),
         WorkKind::Skill { .. } => Some("skill".into()),
@@ -123,13 +117,10 @@ fn probe<'a>(call: &'a ToolCall, keys: &[&str]) -> Option<&'a str> {
         .find_map(|key| call.input.as_ref()?.get(*key)?.as_str())
 }
 
-// The command a call runs, whole: a row's title folds it to one line, so the body draws it too.
 pub(super) fn command(call: &ToolCall) -> Option<&str> {
     probe(call, &["command", "cmd"])
 }
 
-// A path from the thread's folder up, so an edit names the file rather than the temp folder it
-// sits in. A path outside the folder stays whole; the row's tooltip keeps the whole one either way.
 pub(super) fn from_folder(path: &str, folder: Option<&Path>) -> String {
     folder
         .and_then(|folder| Path::new(path).strip_prefix(folder).ok())
@@ -159,7 +150,6 @@ pub(super) fn title(kind: &WorkKind, call: &ToolCall, folder: Option<&Path>) -> 
         .map(|title| one_line(&title))
 }
 
-// The verb a row would lead with in the infinitive, which is the word an agent's own title uses.
 fn action(kind: &WorkKind) -> Option<&'static str> {
     match kind {
         WorkKind::Read => Some("Read"),
@@ -175,7 +165,6 @@ fn action(kind: &WorkKind) -> Option<&'static str> {
     }
 }
 
-// A title that opens with the row's own verb says what the row says: the row draws it alone.
 pub(super) fn leads_with_verb(title: &str, kind: &WorkKind) -> bool {
     let Some(action) = action(kind) else {
         return false;
@@ -216,8 +205,6 @@ pub(super) fn meta(kind: &WorkKind, tool: &ToolRow, now: Option<Timestamp>) -> O
     }
 }
 
-// The lines a read's output holds, as the read row's right-hand slot counts them. Only a read's
-// row says them, so no other call pays to count.
 pub(super) fn lines(call: &ToolCall) -> Option<usize> {
     if call.kind != Some(ToolKind::Read) {
         return None;
@@ -247,7 +234,6 @@ pub(super) fn title_of(tool: &ToolRow, folder: Option<&Path>) -> Option<String> 
     title(&of(&tool.call), &tool.call, folder)
 }
 
-// The word and the name a compact chat card shows for the work in progress.
 pub(crate) fn step(call: &ToolCall, folder: Option<&Path>) -> (String, Option<String>) {
     let kind = of(call);
     (
