@@ -125,6 +125,44 @@ fn a_question_from_archived_delete_opens_on_cancel(cx: &mut TestAppContext) {
     wait_until(cx, |cx| focused_of(cx, window, &cancel) == Some(true));
 }
 
+// Escape with the keyboard on the page's Close closes the question drawn for the page, and the
+// page stays. The question keeps waiting; a second Escape closes the page.
+#[gpui_kit::test]
+fn escape_on_the_page_closes_its_question_drawer_and_keeps_the_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    archive(cx, &first);
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    click(cx, window, "archived-delete");
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    let (id, _) = question(cx);
+    let cancel = format!("answer-{}-decline", id.0);
+    wait_until(cx, |cx| shows(cx, window, &cancel));
+    for _ in 0..8 {
+        if focused_name(cx, window).as_deref() == Some("archived-close") {
+            break;
+        }
+        press_key(cx, window, "shift-tab");
+    }
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("archived-close"),
+        "the keyboard is on the page's Close"
+    );
+
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, &cancel));
+    assert_eq!(approvals_waiting(cx), 1, "the question still waits");
+    assert!(
+        shows(cx, window, "archived-close"),
+        "the page stays under the closed drawer"
+    );
+
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "archived-close"));
+}
+
 // One Tab stop per row: the row, never its Restore. The page's ring walks the controls in the
 // order it draws them — Close, the search, the note's Delete, the rows — and wraps through Close,
 // so Tab never leaves the page and no step lands on nothing.

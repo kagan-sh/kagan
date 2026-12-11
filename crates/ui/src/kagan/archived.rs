@@ -26,7 +26,13 @@ use crate::ui_registry::Facts;
 
 actions!(
     archived,
-    [OpenArchivedRow, CloseArchived, NextField, PreviousField]
+    [
+        OpenArchivedRow,
+        CloseArchived,
+        EscapeArchived,
+        NextField,
+        PreviousField
+    ]
 );
 
 pub(in crate::kagan) fn in_archived_list(thread: &Thread) -> bool {
@@ -43,10 +49,10 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", OpenArchivedRow, Some("ArchivedRow")),
         KeyBinding::new("space", OpenArchivedRow, Some("ArchivedRow")),
         // The empty page draws no search, so its Escape cannot be the input's.
-        KeyBinding::new("escape", CloseArchived, Some("ArchivedClose")),
+        KeyBinding::new("escape", EscapeArchived, Some("ArchivedClose")),
         // A row or the note's Delete holds the keyboard on a listed page: Escape closes the page,
         // and the search's own Escape stays the kit input's, which is the deeper context.
-        KeyBinding::new("escape", CloseArchived, Some("ArchivedPage")),
+        KeyBinding::new("escape", EscapeArchived, Some("ArchivedPage")),
         KeyBinding::new("tab", NextField, Some("ArchivedPage")),
         KeyBinding::new("shift-tab", PreviousField, Some("ArchivedPage")),
     ]
@@ -217,6 +223,13 @@ impl Kagan {
             .set_offset(gpui_kit::point(current.x, y));
     }
 
+    // Escape unwinds one layer: a question drawn for this page closes first, and the page stays.
+    fn escape_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.close_question_drawer(window, cx) {
+            self.close_archived(window, cx);
+        }
+    }
+
     fn close_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.shows_archived() {
             self.screen.close();
@@ -275,7 +288,10 @@ pub(super) fn list(
             this.step_field(false, window, cx);
         }))
         .on_action(cx.listener(|this, _: &Escape, window, cx| {
-            this.close_archived(window, cx);
+            this.escape_archived(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &EscapeArchived, window, cx| {
+            this.escape_archived(window, cx);
         }))
         .on_action(cx.listener(|this, _: &CloseArchived, window, cx| {
             this.close_archived(window, cx);
