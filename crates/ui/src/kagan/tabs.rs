@@ -1,7 +1,5 @@
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{IconName, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, IconName, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
@@ -389,7 +387,7 @@ impl Kagan {
                 .flex_none()
                 .w_full()
                 .min_w_0()
-                .h_9()
+                .h(px(crate::design::fixed::BAR_HEIGHT))
                 .px(px(space(SpaceStep::Sm, cx)))
                 .border_b_1()
                 .border_color(cx.theme().border)
@@ -427,17 +425,10 @@ impl Kagan {
         let host = local_host(self.tabs.local.as_deref()?)?;
         let label = format!("Open {host}");
         Some(
-            control(
-                "open-local-link",
-                Facts::button(label.clone()),
-                Button::new("open-local-link-button")
-                    .small()
-                    .outline()
-                    .label(label.clone())
-                    .tooltip(tip(&label, &OpenLocalLink, cx))
-                    .on_click(dispatch(OpenLocalLink)),
-            )
-            .into_any_element(),
+            crate::design::Button::secondary("open-local-link", label.clone())
+                .tooltip(tip(&label, &OpenLocalLink, cx))
+                .on_click(dispatch(OpenLocalLink))
+                .into_any_element(),
         )
     }
 }
@@ -558,13 +549,13 @@ pub(super) fn tab(
         control(
             close_id.clone(),
             Facts::button(name.clone()),
-            Button::new(SharedString::from(format!("{close_id}-button")))
-                .xsmall()
-                .ghost()
-                .icon(IconName::Close)
-                .tooltip(format!("Close {title}"))
-                .accessibility_label(name)
-                .on_click(cx.listener(move |this, _, window, cx| close(this, window, cx))),
+            crate::design::IconButton::new(
+                SharedString::from(format!("{close_id}-button")),
+                IconName::Close,
+                name,
+            )
+            .tooltip(format!("Close {title}"))
+            .on_click(cx.listener(move |this, _, window, cx| close(this, window, cx))),
         )
     });
     let tab = h_flex()

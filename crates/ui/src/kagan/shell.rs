@@ -1,8 +1,5 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::{
-    Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -17,8 +14,6 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 impl Kagan {
-    // The one row at the top of the page: the shown thread's name and controls, and the Panels door
-    // every page carries so the drawer is never out of reach.
     pub(super) fn page_header(
         &mut self,
         window: &mut Window,
@@ -106,8 +101,6 @@ impl Kagan {
             .gap_sm(cx)
             .px(px(design::fixed::PAGE_INSET + space(SpaceStep::Md, cx)))
             .h(px(design::fixed::HEADER_HEIGHT))
-            // With the list hidden the header starts after the window's own buttons and carries
-            // the door back to the list on every page.
             .when(!self.panes.left && cfg!(target_os = "macos"), |row| {
                 row.pl(px(design::fixed::TRAFFIC_LIGHT_INSET))
             })
@@ -125,14 +118,10 @@ impl Kagan {
                         ..Facts::button("Header actions")
                     }),
             )
-            // The door is the row's last control, mirrored with the list's at its start; while the
-            // drawer is drawn it owns the door at its own top-right instead, so there is one.
             .children((!self.right_drawn()).then(|| self.drawer_door(changed, window, cx)))
             .into_any_element()
     }
 
-    // The door back to the list while it is hidden, so the key is not the only way. Settings keeps
-    // the list away by design, so there the door says so and runs nothing.
     fn show_list(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let focus = self.sidebar.read(cx).show_list_focus();
         let tip = if disabled {
@@ -186,22 +175,13 @@ impl Kagan {
         self.changes.files.len()
     }
 
-    // The one action has one look: the Panels mark, with the count it answers for beside it — the
-    // questions that wait first, in `needs`, then the thread's changed files. While the drawer is
-    // drawn the same door ends its tab row; the page header draws it only while it is closed.
-    pub(in crate::kagan) fn drawer_door(
-        &self,
+    fn drawer_door_count(
         changed: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let open = self.right_drawn();
-        let waiting = self.pane_count(cx);
-        // The door is on every page, so a page with nothing behind it says why in its tooltip
-        // rather than hiding the control the person looks for.
-        let nothing = !open && !self.has_right_content(cx);
-        let disabled = self.in_settings() || nothing;
-        let counted = if open {
+        open: bool,
+        waiting: usize,
+        cx: &App,
+    ) -> Option<(String, Hsla, &'static str, &'static str)> {
+        if open {
             None
         } else if waiting > 0 {
             Some((
@@ -219,7 +199,22 @@ impl Kagan {
             ))
         } else {
             None
-        };
+        }
+    }
+
+    pub(in crate::kagan) fn drawer_door(
+        &self,
+        changed: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = self.right_drawn();
+        let waiting = self.pane_count(cx);
+        // The door is on every page, so a page with nothing behind it says why in its tooltip
+        // rather than hiding the control the person looks for.
+        let nothing = !open && !self.has_right_content(cx);
+        let disabled = self.in_settings() || nothing;
+        let counted = Self::drawer_door_count(changed, open, waiting, cx);
         let name: SharedString = if open {
             "Hide panels".into()
         } else {
@@ -252,36 +247,45 @@ impl Kagan {
             focus: Some(self.right.toggle_focus.clone()),
             hint: Some(tip.into()),
         };
-        let ink = if open {
-            cx.theme().foreground
-        } else if disabled {
-            crate::design::disabled_ink(cx)
-        } else {
-            super::header::ink(&self.right.toggle_focus, window, cx)
+        let toggle = cx.listener(|this, _: &gpui_kit::ClickEvent, window, cx| {
+            this.toggle_right(&ToggleRightSidebar, window, cx);
+        });
+        let button = design::IconButton::new(
+            "right-sidebar-toggle-button",
+            IconName::PanelRight,
+            "Panels",
+        )
+        .tooltip(tip)
+        .focus(&self.right.toggle_focus)
+        .when(open, design::IconButton::selected)
+        .when(disabled, |button| button.disabled(tip))
+        .on_click(toggle);
+        let content = match counted {
+            Some((line, tone, id, label)) => h_flex()
+                .gap(px(design::fixed::GAP_ICON))
+                .items_center()
+                .child(button)
+                .child(
+                    div()
+                        .id(id)
+                        .ui_observe_as(Facts::label(label, line.clone()))
+                        .type_caption(cx)
+                        .text_color(tone)
+                        .when(!disabled, |el| {
+                            el.on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
+                                window.prevent_default();
+                            })
+                            .on_click(cx.listener(
+                                |this, _: &gpui_kit::ClickEvent, window, cx| {
+                                    this.toggle_right(&ToggleRightSidebar, window, cx);
+                                },
+                            ))
+                        })
+                        .child(line),
+                )
+                .into_any_element(),
+            None => button.into_any_element(),
         };
-        let mut button = gpui_kit::component::button::Button::new("right-sidebar-toggle-button")
-            .small()
-            .ghost()
-            .icon(IconName::PanelRight)
-            .accessibility_label("Panels")
-            .tooltip(tip)
-            .selected(open)
-            .disabled(disabled)
-            .text_color(ink)
-            .track_focus(&self.right.toggle_focus)
-            .on_click(cx.listener(|this, _: &gpui_kit::ClickEvent, window, cx| {
-                this.toggle_right(&ToggleRightSidebar, window, cx);
-            }));
-        if let Some((line, tone, id, label)) = counted {
-            button = button.child(
-                div()
-                    .id(id)
-                    .ui_observe_as(Facts::label(label, line.clone()))
-                    .type_caption(cx)
-                    .text_color(tone)
-                    .child(line),
-            );
-        }
         div()
             .id("right-sidebar-toggle")
             .occlude()
@@ -292,7 +296,7 @@ impl Kagan {
                 cx.stop_propagation();
                 this.toggle_right(&ToggleRightSidebar, window, cx);
             }))
-            .child(button)
+            .child(content)
             .into_any_element()
     }
 
@@ -422,8 +426,6 @@ impl Kagan {
         self.drawer_column("RightDrawer", window, cx)
     }
 
-    // The same column under another key context, so a question a page raises draws it too. It
-    // fills whatever column its caller gives it and keeps 8 points of sky at its right edge.
     pub(in crate::kagan) fn drawer_column(
         &mut self,
         context: &'static str,

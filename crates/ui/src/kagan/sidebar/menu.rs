@@ -2,14 +2,11 @@ use crate::kagan::controls::{control, menu_popup};
 use crate::kagan::dispatch;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::component::Selectable as _;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, DismissEvent, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, Styled as _, Window, div, px,
+    ParentElement as _, Role, Styled as _, Window, div,
 };
 use kg_domain::{Op, PreferenceOp};
 use serde_json::{Value, json};
@@ -122,16 +119,14 @@ pub(super) fn button(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoE
             this.open_list_menu(window, cx);
         }))
         .child(
-            Button::new("sidebar-list-options-button")
-                .small()
-                .rounded(px(crate::theme::radius(cx)))
-                .ghost()
-                .selected(menu.is_some())
-                .icon(gpui_kit::assets::IconName::ListSortAscending)
-                .accessibility_label("List options")
-                .tooltip("List options")
-                .tab_stop(false)
-                .on_click(cx.listener(|this, _, window, cx| this.open_list_menu(window, cx))),
+            crate::design::IconButton::new(
+                "sidebar-list-options-button",
+                gpui_kit::assets::IconName::ListSortAscending,
+                "List options",
+            )
+            .skip_tab()
+            .when(menu.is_some(), crate::design::IconButton::selected)
+            .on_click(cx.listener(|this, _, window, cx| this.open_list_menu(window, cx))),
         )
         .when_some(menu, |button, menu| {
             button.child(menu_popup(

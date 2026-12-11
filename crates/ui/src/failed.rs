@@ -1,4 +1,3 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, InteractiveElement as _, IntoElement,
@@ -6,7 +5,7 @@ use gpui_kit::{
     Window, WindowBounds, WindowOptions, div, px, size,
 };
 
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -26,7 +25,10 @@ pub(crate) fn options(cx: &mut App) -> WindowOptions {
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(440.), px(240.)),
+                size(
+                    px(crate::design::geometry::shell::FAILED_WIDTH),
+                    px(crate::design::geometry::shell::FAILED_HEIGHT),
+                ),
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {
@@ -52,8 +54,8 @@ impl Render for StartFailed {
         v_flex()
             .id("start-failed")
             .size_full()
-            .gap_4()
-            .p_6()
+            .gap(px(space(SpaceStep::Lg, cx)))
+            .p(px(space(SpaceStep::Xl, cx)))
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(
@@ -71,9 +73,7 @@ impl Render for StartFailed {
                     .id("start-failed-quit")
                     .mt_auto()
                     .child(
-                        Button::new("start-failed-quit-button")
-                            .primary()
-                            .label("Quit")
+                        crate::design::Button::primary("start-failed-quit-button", "Quit")
                             .on_click(|_, _, cx| cx.quit()),
                     )
                     .ui_observe_as(Facts::button("Quit")),

@@ -130,15 +130,12 @@ pub(super) fn row_actions<
     .on_click(cx.listener(move |_, _, _, cx| cx.emit(activate_event(&click))))
 }
 
-// At the narrowest sidebar a row is 175 points wide. Past three levels the indent alone would push
-// the row's actions off the edge, so deeper threads share the third level's indent.
-const INDENT_STEP: f32 = 24.;
 const MAX_INDENT_LEVELS: u16 = 3;
 
 pub(super) fn thread_indent(kind: &Kind) -> Option<f32> {
     match kind {
         Kind::Thread { depth, .. } if *depth > 0 => {
-            Some(INDENT_STEP * f32::from((*depth).min(MAX_INDENT_LEVELS)))
+            Some(crate::design::fixed::CHILD_INDENT * f32::from((*depth).min(MAX_INDENT_LEVELS)))
         }
         _ => None,
     }
@@ -420,7 +417,7 @@ pub(super) fn row_text(
     let name = if let Some(id) = name_id {
         name.id(ElementId::Name(id.into()))
             .ui_container()
-            .min_w(px(40.))
+            .min_w(px(crate::design::geometry::shell::SIDEBAR_ROW_MIN_W))
             .into_any_element()
     } else {
         name.into_any_element()
@@ -436,7 +433,7 @@ pub(super) fn row_text(
                 .child("· ");
             let hint = div()
                 .flex_1()
-                .min_w(px(40.))
+                .min_w(px(crate::design::geometry::shell::SIDEBAR_ROW_MIN_W))
                 .text_ellipsis_start()
                 .text_color(cx.theme().muted_foreground)
                 .child(detail);

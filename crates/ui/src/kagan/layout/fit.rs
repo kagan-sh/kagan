@@ -226,7 +226,7 @@ impl Kagan {
         let Some(have) = self.columns.read(cx).sizes().first().copied() else {
             return false;
         };
-        have + px(0.5) < want && self.side_fits(want)
+        have + px(crate::design::geometry::shell::RESIZE_EPSILON) < want && self.side_fits(want)
     }
 
     pub(in crate::kagan) fn hold_resizes(&mut self, cx: &mut Context<Self>) {
@@ -253,11 +253,14 @@ impl Kagan {
         } else {
             0.
         };
-        f32::from(self.viewport) - CENTER_PANEL_MIN - right + 0.5 >= f32::from(width)
+        f32::from(self.viewport) - CENTER_PANEL_MIN - right
+            + crate::design::geometry::shell::RESIZE_EPSILON
+            >= f32::from(width)
     }
 
     pub(super) fn chosen_width(&self, width: Pixels) -> bool {
-        width + px(0.5) >= self.layout.left_width || self.side_fits(self.layout.left_width)
+        width + px(crate::design::geometry::shell::RESIZE_EPSILON) >= self.layout.left_width
+            || self.side_fits(self.layout.left_width)
     }
 
     // Whether the window has hidden a sidebar the layout shows. Widths are not saved while it

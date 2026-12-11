@@ -29,7 +29,7 @@ actions!(
 pub(crate) struct Typed;
 
 pub(crate) const CONTEXT: &str = "Terminal";
-const LINE_HEIGHT: f32 = 1.3;
+use crate::design::geometry::shell::TERMINAL_LINE_HEIGHT as LINE_HEIGHT;
 // A window thinner than this keeps the program's size. The host shrinks the program to any size
 // it is given, and growing back would not restore the lines that were cut.
 const MIN_FIT_COLS: u16 = 20;
@@ -349,7 +349,8 @@ impl TerminalView {
                                         cell.height * steps(cursor.line),
                                     );
                                 let bounds = Bounds::new(origin, cell);
-                                let color = crate::theme::cursor_color(cx).opacity(0.6);
+                                let color = crate::theme::cursor_color(cx)
+                                    .opacity(crate::design::alpha::CURSOR_REST);
                                 window.paint_quad(
                                     if focus.is_focused(window) && window.is_window_active() {
                                         fill(bounds, color)
@@ -414,8 +415,8 @@ impl Render for TerminalView {
                     .bottom_0()
                     .left_0()
                     .right_0()
-                    .px_4()
-                    .py_2()
+                    .px(px(space(SpaceStep::Lg, cx)))
+                    .py(px(space(SpaceStep::Sm, cx)))
                     .bg(cx.theme().muted)
                     .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
@@ -534,18 +535,18 @@ fn text_run(len: usize, style: Style, font: &Font, cx: &App) -> TextRun {
             ..font.clone()
         },
         color: if style.weight == Weight::Dim {
-            color.opacity(0.6)
+            color.opacity(crate::design::alpha::DIM_TEXT)
         } else {
             color
         },
         background_color: None,
         underline: style.underline.then_some(UnderlineStyle {
-            thickness: px(1.),
+            thickness: px(crate::design::fixed::HAIRLINE),
             color: None,
             wavy: false,
         }),
         strikethrough: style.strikeout.then_some(StrikethroughStyle {
-            thickness: px(1.),
+            thickness: px(crate::design::fixed::HAIRLINE),
             color: None,
         }),
     }

@@ -1,7 +1,6 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
@@ -12,8 +11,7 @@ use gpui_kit::{
 };
 
 use crate::kagan::menus::Close;
-use crate::theme::TypeScale as _;
-use crate::theme::fixed;
+use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -31,8 +29,6 @@ pub(crate) const NOTICES_ONLINE: &str =
     "https://github.com/kagan-sh/kagan/blob/main/assets/THIRD-PARTY-NOTICES.txt";
 const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
 const COPIED_FOR: Duration = Duration::from_millis(1500);
-// The corner of kagan-app-icon.svg: rx 229 on a 1024 side.
-const ICON_RADIUS: f32 = 229. / 1024.;
 
 actions!(about, [Dismiss]);
 
@@ -76,7 +72,10 @@ pub(crate) fn options(cx: &mut App) -> WindowOptions {
             titlebar: Some(TitlebarOptions {
                 title: Some("About kagan".into()),
                 appears_transparent: cfg!(target_os = "macos"),
-                traffic_light_position: Some(point(px(9.), px(9.))),
+                traffic_light_position: Some(point(
+                    px(crate::design::geometry::shell::ABOUT_TRAFFIC_LIGHT_INSET),
+                    px(crate::design::geometry::shell::ABOUT_TRAFFIC_LIGHT_INSET),
+                )),
             }),
             is_resizable: false,
             is_minimizable: false,
@@ -199,19 +198,11 @@ impl AboutWindow {
         cx.notify();
     }
 
-    fn link(
-        id: &'static str,
-        name: &'static str,
-        target: SharedString,
-        cx: &App,
-    ) -> impl IntoElement {
+    fn link(id: &'static str, name: &'static str, target: SharedString) -> impl IntoElement {
         div()
             .id(id)
             .child(
-                Button::new(SharedString::from(format!("{id}-button")))
-                    .link()
-                    .accessibility_label(name)
-                    .child(div().type_caption(cx).child(name))
+                crate::design::Button::link(SharedString::from(format!("{id}-button")), name)
                     .on_click({
                         let target = target.clone();
                         move |_, _, cx| cx.open_url(&target)
@@ -232,7 +223,6 @@ fn label(text: impl Into<SharedString>) -> Facts {
     }
 }
 
-// The width the card asks for: its widest content-sized row plus its inset on each side.
 fn row_width(window: &Window) -> Option<f32> {
     ["about-name", "about-version", "about-copy", "about-links"]
         .into_iter()
@@ -243,7 +233,6 @@ fn row_width(window: &Window) -> Option<f32> {
 }
 
 impl AboutWindow {
-    // What this build is, and the one control that copies it for a bug report.
     fn build(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let version = format!("Version {VERSION}");
@@ -257,7 +246,7 @@ impl AboutWindow {
             .child({
                 let line = div()
                     .id("about-version")
-                    .mt_1()
+                    .mt(px(space(SpaceStep::Xs, cx)))
                     .type_caption(cx)
                     .text_color(theme.muted_foreground)
                     .child(version.clone());
@@ -272,12 +261,9 @@ impl AboutWindow {
             .child(
                 div()
                     .id("about-copy")
-                    .mt(px(crate::theme::space(crate::theme::SpaceStep::Xs, cx)))
+                    .mt(px(space(SpaceStep::Xs, cx)))
                     .child(
-                        Button::new("about-copy-button")
-                            .link()
-                            .accessibility_label("Copy diagnostics")
-                            .child(div().type_caption(cx).child(copy_label))
+                        crate::design::Button::link("about-copy-button", copy_label)
                             .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
                     )
                     .ui_observe_as(Facts {
@@ -303,7 +289,7 @@ impl Render for AboutWindow {
             .on_action(|_: &Close, window, _| window.remove_window())
             .size_full()
             .items_center()
-            .pt_8()
+            .pt(px(space(SpaceStep::Xxl, cx)))
             .pb(px(fixed::ABOUT_PAD))
             .px(px(fixed::ABOUT_PAD))
             .bg(theme.background)
@@ -313,7 +299,9 @@ impl Render for AboutWindow {
                     .id("about-icon")
                     .border_1()
                     .border_color(theme.border)
-                    .rounded(px(fixed::ABOUT_ICON * ICON_RADIUS))
+                    .rounded(px(
+                        fixed::ABOUT_ICON * crate::design::geometry::shell::ABOUT_ICON_RADIUS
+                    ))
                     .child(crate::brand::app_icon(fixed::ABOUT_ICON))
                     .ui_observe_as(Facts {
                         role: Role::Image,
@@ -323,7 +311,7 @@ impl Render for AboutWindow {
             .child(
                 crate::design::display_serif(cx)
                     .id("about-name")
-                    .mt_4()
+                    .mt(px(space(SpaceStep::Lg, cx)))
                     .child("kagan")
                     .ui_observe_as(label("kagan")),
             )
@@ -331,7 +319,7 @@ impl Render for AboutWindow {
             .child(
                 div()
                     .id("about-tagline")
-                    .mt_3()
+                    .mt(px(space(SpaceStep::Md, cx)))
                     .type_caption(cx)
                     .text_color(theme.muted_foreground)
                     .child(TAGLINE)
@@ -340,27 +328,26 @@ impl Render for AboutWindow {
             .child(
                 h_flex()
                     .id("about-links")
-                    .mt_5()
-                    .gap_2()
+                    .mt(px(crate::design::geometry::shell::ABOUT_LINKS_MT))
+                    .gap(px(space(SpaceStep::Sm, cx)))
                     .type_caption(cx)
-                    .child(Self::link("about-github", "GitHub", REPO.into(), cx))
+                    .child(Self::link("about-github", "GitHub", REPO.into()))
                     .child(separator())
-                    .child(Self::link("about-docs", "Docs", DOCS.into(), cx))
+                    .child(Self::link("about-docs", "Docs", DOCS.into()))
                     .child(separator())
-                    .child(Self::link("about-license", "License", LICENSE.into(), cx))
+                    .child(Self::link("about-license", "License", LICENSE.into()))
                     .child(separator())
                     .child(Self::link(
                         "about-acknowledgements",
                         "Acknowledgements",
                         self.notices.clone(),
-                        cx,
                     ))
                     .ui_container(),
             )
             .child(
                 v_flex()
                     .id("about-footer")
-                    .mt(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+                    .mt(px(space(SpaceStep::Sm, cx)))
                     .w_full()
                     .items_center()
                     .type_caption(cx)

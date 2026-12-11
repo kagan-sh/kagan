@@ -97,7 +97,7 @@ use gpui_kit::{
 use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
 
 pub(crate) const TITLE: &str = "Kagan";
-const MIN_HEIGHT: f32 = 360.;
+pub(super) use crate::design::geometry::shell::MIN_HEIGHT;
 pub(crate) const CONTEXT: &str = kg_plugins::keys::WINDOW_CONTEXT;
 
 pub(crate) use controls::text_width;
@@ -195,7 +195,6 @@ pub(crate) struct Kagan {
     note: Option<SharedString>,
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
     prompt_notice: Option<(ThreadId, String)>,
-    // The chats this window opened, so a thread shown again keeps its folded transcript.
     chats: BTreeMap<ThreadId, Entity<ChatView>>,
     focus: FocusHandle,
     center_focus: FocusHandle,

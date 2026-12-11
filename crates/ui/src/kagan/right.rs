@@ -15,7 +15,7 @@ use crate::ui_observe::UiObserveExt as _;
 mod tab;
 pub(super) use tab::Tab;
 
-pub(super) const WIDTH: f32 = 280.;
+pub(super) use crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH as WIDTH;
 pub(super) const WIDTH_RANGE: (f32, f32) = kg_domain::prefs::RIGHT_WIDTH_RANGE;
 
 pub(super) struct Sidebar {

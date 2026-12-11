@@ -1,6 +1,3 @@
-use gpui_kit::component::Placement;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
     AnyElement, App, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div, px,
@@ -17,8 +14,9 @@ pub(super) fn buttons(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     placed(cx, |command| command.header)
         .into_iter()
         .map(|command| {
-            let id = id_for(&command.plugin, &command.id);
-            row(&command, id, None, window, cx)
+            let id =
+                SharedString::from(format!("header/{}", encoded(&command.plugin, &command.id)));
+            row(&command, id, window, cx)
         })
         .collect()
 }
@@ -28,10 +26,9 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .into_iter()
         .take(MOST_PROMPT)
         .map(|command| {
-            let id = prompt_id_for(&command.plugin, &command.id);
-            // Beside the button, never over the draft above it, and never past the chat into the
-            // sidebar: a centred popup under a button this near the pane's left edge cannot stay in.
-            row(&command, id, Some(Placement::Right), window, cx)
+            let id =
+                SharedString::from(format!("prompt/{}", encoded(&command.plugin, &command.id)));
+            row(&command, id, window, cx)
         })
         .collect()
 }
@@ -53,6 +50,7 @@ pub(super) fn menu(cx: &App) -> Vec<CommandContribution> {
     placed(cx, |command| command.menu)
 }
 
+#[cfg(test)]
 pub(crate) fn id_for(plugin: &PluginId, id: &str) -> ElementId {
     ElementId::Name(format!("header/{}", encoded(plugin, id)).into())
 }
@@ -61,44 +59,34 @@ pub(crate) fn menu_id_for(plugin: &PluginId, id: &str) -> ElementId {
     ElementId::Name(format!("thread-menu/{}", encoded(plugin, id)).into())
 }
 
-pub(crate) fn prompt_id_for(plugin: &PluginId, id: &str) -> ElementId {
-    ElementId::Name(format!("prompt/{}", encoded(plugin, id)).into())
-}
-
 fn row(
     command: &CommandContribution,
-    id: ElementId,
-    placement: Option<Placement>,
+    id: SharedString,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let run = RunCommand::new(command.plugin.clone(), command.id.clone());
     let tip = command.description.as_deref().unwrap_or(&command.title);
     let tooltip = super::controls::tip(tip, &run, cx);
-    let focus = super::tab_stop(window, cx, id.clone());
-    let button = Button::new(id.clone())
-        .small()
-        .ghost()
-        .label(command.title.clone())
+    let button_id = SharedString::from(format!("{id}-button"));
+    let focus = super::tab_stop(window, cx, ElementId::Name(id.clone()));
+    let button = crate::design::Button::quiet(button_id, command.title.clone())
         .tooltip(tooltip.clone())
-        .track_focus(&focus)
-        .max_w(px(120.));
-    let button = match placement {
-        Some(side) => button.tooltip_placement(side),
-        None => button,
-    };
-    // A squeezed bar takes the label's width and ellipsizes it, rather than pushing the one action
-    // past the box's edge, so the cap of buttons and the action always fit.
+        .focus(&focus)
+        .on_click(dispatch(run));
+    // A squeezed bar caps the button's width and ellipsizes it, so the cap of buttons and the
+    // action always fit.
     div()
         .min_w_0()
+        .max_w(px(crate::design::geometry::shell::HEADER_COMMAND_MAX_W))
         .child(super::controls::reported(
-            id,
+            ElementId::Name(id),
             Facts {
                 hint: Some(SharedString::from(tooltip)),
                 focus: Some(focus),
                 ..Facts::button(command.title.clone())
             },
-            button.on_click(dispatch(run)),
+            button,
         ))
         .into_any_element()
 }
@@ -111,7 +99,6 @@ fn encoded(plugin: &PluginId, id: &str) -> String {
             command.push(byte as char);
         } else {
             use std::fmt::Write as _;
-            // Writing to a String cannot fail.
             let _ = write!(command, "%{byte:02X}");
         }
     }

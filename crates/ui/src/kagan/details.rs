@@ -1,9 +1,8 @@
-use crate::theme::TypeScale as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use crate::theme::{SpaceStep, TypeScale as _, space};
+use gpui_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Styled as _, Task, div,
+    ParentElement as _, Role, SharedString, Styled as _, Task, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{EnvironmentProvider, GitDetails, Op, OpResult, ThreadDetails, ThreadId, ThreadOp};
@@ -84,10 +83,10 @@ impl Kagan {
                     EnvironmentProvider::Personal => "Personal folder",
                 };
                 v_flex()
-                    .gap_2()
+                    .gap(px(space(SpaceStep::Sm, cx)))
                     .child(
                         h_flex()
-                            .gap_1()
+                            .gap(px(space(SpaceStep::Xs, cx)))
                             .items_end()
                             .child(div().flex_1().min_w_0().child(fact(
                                 "details-folder",
@@ -140,12 +139,7 @@ fn copy_folder(folder: String) -> impl IntoElement {
     control(
         "details-copy-folder",
         Facts::button("Copy folder"),
-        Button::new("details-copy-folder-button")
-            .xsmall()
-            .ghost()
-            .icon(IconName::Copy)
-            .accessibility_label("Copy folder")
-            .tooltip("Copy folder")
+        crate::design::IconButton::new("details-copy-folder-button", IconName::Copy, "Copy folder")
             .on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(folder.clone()));
             }),
@@ -176,7 +170,7 @@ fn git_facts(git: &GitDetails, cx: &App) -> AnyElement {
                 value: Some(label.clone().into()),
                 ..Facts::button(label)
             })
-            .gap_2()
+            .gap(px(space(SpaceStep::Sm, cx)))
             .min_w_0()
             .type_caption(cx)
             .child(
@@ -194,14 +188,14 @@ fn git_facts(git: &GitDetails, cx: &App) -> AnyElement {
             )
     });
     v_flex()
-        .gap_2()
+        .gap(px(space(SpaceStep::Sm, cx)))
         .child(fact("details-branch", "Branch", branch, cx))
         .child(fact("details-base", "Base branch", base_text(git), cx))
         .child(
             v_flex()
                 .id("details-commits")
                 .ui_container()
-                .gap_1()
+                .gap(px(space(SpaceStep::Xs, cx)))
                 .child(
                     div()
                         .type_caption(cx)
