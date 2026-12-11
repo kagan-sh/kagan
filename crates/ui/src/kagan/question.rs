@@ -446,22 +446,26 @@ pub(super) fn answers(
     ordered(options, permission)
         .into_iter()
         .map(|option| {
-            let fill = if commits(&option, permission) {
-                Fill::Action
+            let commits = if permission {
+                permission_commits(&option)
             } else {
-                Fill::Quiet
+                question_commits(&option)
             };
+            let fill = if commits { Fill::Action } else { Fill::Quiet };
             (option, fill)
         })
         .collect()
 }
 
-// The one answer that commits the decision: kagan's own confirm marks it `APPROVE`, and an
-// agent's grant is its `Primary`. `APPROVE` is kagan's name for a confirm of its own, so it never
-// fills a question's answer that happens to carry the id.
-fn commits(option: &InteractionOption, permission: bool) -> bool {
+// A question's answer that commits is its `Primary`. `APPROVE` is kagan's name for its own confirm,
+// so it never fills a question's answer that happens to carry the id.
+fn question_commits(option: &InteractionOption) -> bool {
     option.role == Some(OptionRole::Primary)
-        || (permission && option.id == InteractionOption::APPROVE)
+}
+
+// A permission's committing answer is an agent's grant, its `Primary`, or kagan's own confirm.
+fn permission_commits(option: &InteractionOption) -> bool {
+    question_commits(option) || option.id == InteractionOption::APPROVE
 }
 
 // The order a permission's answers are drawn in: a reject the agent marked `Destructive` first as a
@@ -475,9 +479,8 @@ enum Rank {
 }
 
 fn rank(option: &InteractionOption) -> Rank {
-    // Only a permission ranks; a question keeps the order it was asked in, so `commits` there is
-    // read for its fill alone.
-    if commits(option, true) {
+    // Only a permission ranks; a question keeps the order it was asked in.
+    if permission_commits(option) {
         Rank::Commit
     } else if option.role == Some(OptionRole::Destructive) {
         Rank::Reject
