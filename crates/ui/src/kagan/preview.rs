@@ -11,6 +11,7 @@ use kg_domain::{
 };
 
 use super::Kagan;
+use super::chat::prototype::Scripts;
 
 mod render;
 
@@ -21,10 +22,13 @@ pub(super) struct Preview {
     image: Option<Arc<Image>>,
     notice: Option<SharedString>,
     loading: bool,
+    // Only the Preview tab can let a page's own script run, and only after the person's press.
+    scripts: Scripts,
     generation: u64,
     load: Task<()>,
     read: Task<()>,
     focus: FocusHandle,
+    scripts_focus: FocusHandle,
     scroll: ScrollHandle,
     window: AnyWindowHandle,
 }
@@ -111,10 +115,12 @@ impl Kagan {
             image: None,
             notice: None,
             loading: false,
+            scripts: Scripts::Inert,
             generation: 0,
             load: Task::ready(()),
             read: Task::ready(()),
             focus: cx.focus_handle(),
+            scripts_focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             window: window.window_handle(),
         });
@@ -142,14 +148,29 @@ impl Kagan {
             image: None,
             notice: None,
             loading: false,
+            scripts: Scripts::Inert,
             generation: 0,
             load: Task::ready(()),
             read: Task::ready(()),
             focus: cx.focus_handle(),
+            scripts_focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             window: window.window_handle(),
         });
         self.show_right_tab(super::right::Tab::Preview, window, cx);
+    }
+
+    // The person's press: the next render rebuilds the page with its own inline script allowed,
+    // and the header says `Runs script` instead of offering the press again.
+    pub(super) fn run_preview_scripts(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.tabs.preview.as_mut() else {
+            return;
+        };
+        if preview.scripts == Scripts::Run {
+            return;
+        }
+        preview.scripts = Scripts::Run;
+        cx.notify();
     }
 
     pub(super) fn close_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {

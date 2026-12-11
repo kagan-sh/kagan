@@ -92,8 +92,8 @@ pub use thread::{
 };
 pub use turn::TurnOp;
 pub use ui::{
-    DropSide, UI_PERSON_ONLY, UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds, UiElement, UiOp,
-    UiSnapshot,
+    DropSide, UI_PERSON_ONLY, UI_RESIZE_VISIBLE, UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE,
+    UiBounds, UiElement, UiOp, UiSnapshot,
 };
 pub use window::WindowOp;
 

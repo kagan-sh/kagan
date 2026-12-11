@@ -24,8 +24,25 @@ const OVER_LIMIT: &str = "This prototype is over the 64 KB limit, so it stays as
 
 // The page is the person's ground: no background of its own, and no network to reach.
 const PAGE_CSS: &str = "html,body{background:transparent}body{overflow:auto}";
-const CSP: &str = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; \
-font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
+
+// A reply's page runs no script; only the Preview tab, after the person's press, lets its own
+// inline script run, and nothing else in the policy changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scripts {
+    Inert,
+    Run,
+}
+
+fn policy(scripts: Scripts) -> String {
+    let scripts = match scripts {
+        Scripts::Inert => "'none'",
+        Scripts::Run => "'unsafe-inline'",
+    };
+    format!(
+        "default-src 'none'; script-src {scripts}; style-src 'unsafe-inline'; img-src data:; \
+         font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
+    )
+}
 
 pub(super) fn claim(
     node: &markdown_ast::Node,
@@ -123,6 +140,7 @@ struct Held {
     key: Key,
     body: String,
     theme: String,
+    scripts: Scripts,
     view: Option<Entity<gpui_webview::WebView>>,
     note: Option<String>,
     source: bool,
@@ -191,12 +209,12 @@ pub(super) fn draw(node: &MarkdownNode, window: &mut Window, cx: &mut App) -> An
     let Some(body) = fence.body.as_deref() else {
         return over_limit(fence, node.as_text(), cx);
     };
-    let placed = place(&fence.key(), body, window, cx);
+    let placed = place(&fence.key(), body, Scripts::Inert, window, cx);
     frame(fence, &placed, cx)
 }
 
-pub(crate) fn panel(text: &str, window: &mut Window, cx: &mut App) -> AnyElement {
-    let placed = place(&Key::Preview, text, window, cx);
+pub(crate) fn panel(text: &str, scripts: Scripts, window: &mut Window, cx: &mut App) -> AnyElement {
+    let placed = place(&Key::Preview, text, scripts, window, cx);
     let facts = Facts {
         role: Role::Document,
         value: Some(format!("{} bytes", text.len()).into()),
@@ -219,7 +237,7 @@ pub(crate) fn panel(text: &str, window: &mut Window, cx: &mut App) -> AnyElement
         .into_any_element()
 }
 
-fn document(theme: &str, page: &str) -> String {
+fn document(theme: &str, page: &str, scripts: Scripts) -> String {
     let head = format!(
         concat!(
             "<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">",
@@ -227,7 +245,7 @@ fn document(theme: &str, page: &str) -> String {
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
             "<style>{theme}{css}</style>"
         ),
-        csp = CSP,
+        csp = policy(scripts),
         theme = theme,
         css = PAGE_CSS,
     );
@@ -492,7 +510,7 @@ fn toggle_source(key: &Key, cx: &mut App) {
     cx.refresh_windows();
 }
 
-fn place(key: &Key, body: &str, window: &mut Window, cx: &mut App) -> Placed {
+fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut App) -> Placed {
     if cx.default_global::<Prototypes>().theme.is_empty() {
         let theme = web::theme_css(cx);
         cx.default_global::<Prototypes>().theme = theme;
@@ -505,7 +523,7 @@ fn place(key: &Key, body: &str, window: &mut Window, cx: &mut App) -> Placed {
         .position(|page| page.key == *key);
     let Some(index) = found else {
         let theme = cx.default_global::<Prototypes>().theme.clone();
-        let (view, note) = build(&document(&theme, body), window, cx);
+        let (view, note) = build(&document(&theme, body, scripts), window, cx);
         let placed = Placed {
             view: view.clone(),
             note: note.clone(),
@@ -521,6 +539,7 @@ fn place(key: &Key, body: &str, window: &mut Window, cx: &mut App) -> Placed {
                 key: key.clone(),
                 body: body.to_owned(),
                 theme,
+                scripts,
                 view,
                 note,
                 source: false,
@@ -540,7 +559,7 @@ fn place(key: &Key, body: &str, window: &mut Window, cx: &mut App) -> Placed {
         let theme_changed = prototypes.pages[index].theme != prototypes.theme;
         let page = &mut prototypes.pages[index];
         page.seen = stamp;
-        let rebuild = theme_changed || page.body != body;
+        let rebuild = theme_changed || page.body != body || page.scripts != scripts;
         (rebuild, Placed::of(page))
     };
     if !rebuild {
@@ -553,11 +572,12 @@ fn place(key: &Key, body: &str, window: &mut Window, cx: &mut App) -> Placed {
         hide(view, cx);
     }
     let theme = cx.default_global::<Prototypes>().theme.clone();
-    let (view, note) = build(&document(&theme, body), window, cx);
+    let (view, note) = build(&document(&theme, body, scripts), window, cx);
     let placed = {
         let page = &mut cx.default_global::<Prototypes>().pages[index];
         body.clone_into(&mut page.body);
         page.theme = theme;
+        page.scripts = scripts;
         page.view = view;
         page.note = note;
         Placed::of(page)
@@ -582,6 +602,13 @@ impl Prototypes {
 impl Prototypes {
     pub(crate) fn frames(&self) -> Vec<Key> {
         self.pages.iter().map(|page| page.key.clone()).collect()
+    }
+
+    pub(crate) fn scripts(&self, key: &Key) -> Option<Scripts> {
+        self.pages
+            .iter()
+            .find(|page| page.key == *key)
+            .map(|page| page.scripts)
     }
 }
 

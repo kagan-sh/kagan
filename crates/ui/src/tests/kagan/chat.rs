@@ -1648,10 +1648,10 @@ fn deleting_a_thread_forgets_its_draft_and_keeps_another_threads(cx: &mut TestAp
     let _ = kagan;
 }
 
-// The draft's own words, selected by a drag and let go: the clipboard takes them and one calm
-// word says so, while the switch stays on.
+// The draft is the person's own field: a drag keeps its selection, copies nothing and says
+// nothing, so the next word typed replaces what is selected, as in any other field.
 #[gpui_kit::test]
-fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext) {
+fn releasing_a_drag_over_the_draft_keeps_its_selection_and_copies_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = seed_running_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
@@ -1664,13 +1664,14 @@ fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext
     cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
 
     drag_over_draft(cx, window);
+    cx.run_until_parked();
 
-    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
     assert_eq!(
-        label(cx, window, "toast-message"),
-        "Copied",
-        "the copy says its one word where every other confirmation goes"
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "the draft copied its own words"
     );
+    assert!(!shows(cx, window, "toast"), "the box copied and said so");
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("copy me"),
@@ -1678,21 +1679,30 @@ fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext
     );
     cx.simulate_input(window, "!");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me!")
+        value_of(cx, window, "chat-prompt").as_deref() == Some("!")
     });
 }
 
 #[gpui_kit::test]
 fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let id = seed_running_thread(data.path(), Vec::new());
-    reveal(cx, window, &id);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    click(cx, window, "chat-prompt");
-    cx.simulate_input(window, "copy me");
-    wait_until(cx, |cx| {
-        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
-    });
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use cargo t here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
     cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
 
     set_preference(
@@ -1700,7 +1710,7 @@ fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppCont
         kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
         serde_json::json!(false),
     );
-    drag_over_draft(cx, window);
+    drag_across_transcript(cx, window);
     cx.run_until_parked();
     assert_eq!(
         clipboard(cx).as_deref(),
@@ -1715,8 +1725,10 @@ fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppCont
         kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
         serde_json::json!(true),
     );
-    drag_over_draft(cx, window);
-    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+    drag_across_transcript(cx, window);
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
 }
 
 fn drag_over_draft(cx: &mut TestAppContext, window: AnyWindowHandle) {
@@ -1783,10 +1795,10 @@ fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestA
     );
 }
 
-// Cmd+C on the draft is an explicit copy: it takes the words and says the same word the release
-// says, even though the kit's own copy would be silent.
+// Cmd+C in the draft is the field's own copy: it takes the words and says nothing, and the
+// selection stays until the person types or clicks, as in any other field.
 #[gpui_kit::test]
-fn a_keyboard_copy_of_the_draft_says_the_word(cx: &mut TestAppContext) {
+fn a_keyboard_copy_of_the_draft_copies_it_and_says_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = seed_running_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
@@ -1802,13 +1814,15 @@ fn a_keyboard_copy_of_the_draft_says_the_word(cx: &mut TestAppContext) {
     cx.dispatch_action(window, gpui_kit::component::input::Copy);
 
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
-    assert_eq!(label(cx, window, "toast-message"), "Copied");
+    assert!(
+        !shows(cx, window, "toast"),
+        "a field's own copy says nothing"
+    );
 
-    // The copy took the highlight: the next keystroke appends at the end of the selection rather
-    // than replacing the words it already took.
+    // The selection stayed: the next keystroke replaces the words instead of appending after them.
     cx.simulate_input(window, "!");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me!")
+        value_of(cx, window, "chat-prompt").as_deref() == Some("!")
     });
 }
 
@@ -2040,9 +2054,10 @@ fn a_transcript_drag_released_over_the_prompt_box_copies_it(cx: &mut TestAppCont
     });
 }
 
-// The box's own selection survives a release past its edge, over the activity strip.
+// The draft is the person's own field, so a release past its edge, over the activity strip, copies
+// nothing and keeps the selection.
 #[gpui_kit::test]
-fn a_draft_drag_released_over_the_list_copies_it(cx: &mut TestAppContext) {
+fn a_draft_drag_released_over_the_list_copies_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = seed_running_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
@@ -2062,8 +2077,18 @@ fn a_draft_drag_released_over_the_list_copies_it(cx: &mut TestAppContext) {
     drag_to(cx, window, end);
     release(cx, window, end, 1, Modifiers::default());
 
-    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
-    assert_eq!(label(cx, window, "toast-message"), "Copied");
+    cx.run_until_parked();
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "the draft copied its own words"
+    );
+    assert!(!shows(cx, window, "toast"), "the box copied and said so");
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("copy me"),
+        "the drag kept the draft's words"
+    );
 }
 
 #[gpui_kit::test]

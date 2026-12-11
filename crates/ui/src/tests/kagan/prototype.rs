@@ -9,6 +9,7 @@ use super::{
     bounds_of, click, focused_of, label, open, press_key, set_preference, shows, value_of,
     wait_until,
 };
+use crate::kagan::chat::prototype::Scripts;
 
 const PAGE: &str = "<section><p>Hello</p></section>";
 
@@ -99,6 +100,91 @@ fn name(id: &ThreadId, offset: usize, part: &str) -> String {
 
 fn message_text(page: &str) -> String {
     format!("Here it is:\n\n```prototype\n{page}\n```\n")
+}
+
+fn preview_scripts(cx: &mut TestAppContext) -> Option<Scripts> {
+    cx.update(|cx| {
+        cx.try_global::<crate::kagan::chat::prototype::Prototypes>()
+            .and_then(|pages| pages.scripts(&crate::kagan::chat::prototype::Key::Preview))
+    })
+}
+
+fn open_preview(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId, offset: usize) {
+    click(cx, window, &name(id, offset, "open"));
+    wait_until(cx, |cx| shows(cx, window, "preview-prototype"));
+}
+
+#[gpui_kit::test]
+fn the_preview_runs_a_pages_scripts_only_after_the_persons_press(cx: &mut TestAppContext) {
+    let (window, id, offset, _data) = show(cx, &message_text(PAGE));
+    open_preview(cx, window, &id, offset);
+    assert_eq!(label(cx, window, "preview-run-scripts"), "Run scripts");
+    assert!(!shows(cx, window, "preview-runs-script"));
+    assert_eq!(preview_scripts(cx), Some(Scripts::Inert));
+
+    click(cx, window, "preview-run-scripts");
+    wait_until(cx, |cx| shows(cx, window, "preview-runs-script"));
+    assert_eq!(label(cx, window, "preview-runs-script"), "Runs script");
+    assert!(!shows(cx, window, "preview-run-scripts"));
+    assert_eq!(
+        preview_scripts(cx),
+        Some(Scripts::Run),
+        "the page is not reloaded with its own script allowed"
+    );
+}
+
+#[gpui_kit::test]
+fn a_changed_page_runs_no_script_again(cx: &mut TestAppContext) {
+    let other = "<section><p>Other</p></section>";
+    let text = format!("```prototype\n{PAGE}\n```\n\n```prototype\n{other}\n```\n");
+    let (window, id, _offset, _data) = show(cx, &text);
+    let offsets: Vec<usize> = text
+        .match_indices("```prototype")
+        .map(|(at, _)| at)
+        .collect();
+    open_preview(cx, window, &id, offsets[0]);
+    click(cx, window, "preview-run-scripts");
+    wait_until(cx, |cx| shows(cx, window, "preview-runs-script"));
+
+    open_preview(cx, window, &id, offsets[1]);
+    assert!(shows(cx, window, "preview-run-scripts"));
+    assert!(!shows(cx, window, "preview-runs-script"));
+    assert_eq!(preview_scripts(cx), Some(Scripts::Inert));
+}
+
+#[gpui_kit::test]
+fn a_thread_switch_returns_the_preview_to_inert(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let text = message_text(PAGE);
+    let (first, offset) = seed_chat(data.path(), &text);
+    let (second, _) = seed_chat_other(data.path(), "another thread");
+    reveal(cx, window, &first);
+    open_preview(cx, window, &first, offset);
+    click(cx, window, "preview-run-scripts");
+    wait_until(cx, |cx| shows(cx, window, "preview-runs-script"));
+
+    reveal(cx, window, &second);
+    wait_until(cx, |cx| !shows(cx, window, "preview-runs-script"));
+    reveal(cx, window, &first);
+    open_preview(cx, window, &first, offset);
+    assert!(shows(cx, window, "preview-run-scripts"));
+    assert!(!shows(cx, window, "preview-runs-script"));
+    assert_eq!(preview_scripts(cx), Some(Scripts::Inert));
+}
+
+#[gpui_kit::test]
+fn a_closed_preview_tab_runs_no_script_when_it_opens_again(cx: &mut TestAppContext) {
+    let (window, id, offset, _data) = show(cx, &message_text(PAGE));
+    open_preview(cx, window, &id, offset);
+    click(cx, window, "preview-run-scripts");
+    wait_until(cx, |cx| shows(cx, window, "preview-runs-script"));
+
+    click(cx, window, "right-tab-close-preview");
+    wait_until(cx, |cx| !shows(cx, window, "preview-prototype"));
+    open_preview(cx, window, &id, offset);
+    assert!(shows(cx, window, "preview-run-scripts"));
+    assert!(!shows(cx, window, "preview-runs-script"));
+    assert_eq!(preview_scripts(cx), Some(Scripts::Inert));
 }
 
 #[gpui_kit::test]

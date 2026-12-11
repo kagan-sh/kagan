@@ -1,6 +1,7 @@
 # Product Rust line ceilings. A count may grow up to its ceiling, never past it.
 # This branch: main is 82678 lines (after #142), and the merged count is 82692 (+14). The ceiling is that count.
 # Cost: +14 product lines, all in crates/ui/src/kagan/quit.rs: the window-closed hook and its policy check.
+# Cost: product Rust went from main's 127186 to 127232 (+46): the Run scripts header and its one policy flag, the question card's first-line rows, and the kg ui resize op with its window. The ceiling is set to the branch count, and the prototype and ask card files to theirs. The decision text in the lane report records it.
 target 35000
 
 # Cost: the wave-1 merges take their polish: product Rust went from the merged 125536 to 125592 (+56): the card's clear that keeps the chosen program, the centred folder note, the saved seal's 24-point target with its derived overhang, and the shelf grouped by plugin with a tooltip naming it. Decision 435 records it.
@@ -101,13 +102,13 @@ crates/ui/src/kagan/chat/part.rs 924
 crates/ui/src/kagan/chat/body.rs 757
 crates/ui/src/kagan/chat/attach.rs 877
 crates/ui/src/kagan/chat/mode.rs 713
-crates/ui/src/kagan/chat/prototype.rs 632
+crates/ui/src/kagan/chat/prototype.rs 659
 crates/ui/src/kagan/threads.rs 676
 crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
 crates/core/src/environment/mod.rs 607
 crates/ui/src/kagan/archived.rs 646
-crates/ui/src/kagan/ask_card.rs 1011
+crates/ui/src/kagan/ask_card.rs 1018
 
 crates/ui/src/kagan/shown.rs 864
 crates/ui/src/kagan/commands.rs 1064
