@@ -199,7 +199,7 @@ impl Kagan {
             Some("archived".to_owned())
         } else {
             self.shown_thread(cx)
-                .map(|id| format!("{}{id}", super::sidebar::THREAD_ROW))
+                .map(|id| super::sidebar::thread_row(&id))
                 .or_else(|| {
                     sidebar
                         .chosen()

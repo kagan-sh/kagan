@@ -126,7 +126,8 @@ pub(in crate::kagan) fn list(
         .into_any_element()
 }
 
-// New thread, the search and the list's own doors sit at the row's right, under the traffic lights.
+// New thread, the search and the list's own doors sit at the row's right, on the page header's
+// one 36-point line so the doors mirror across it.
 fn top_row(
     sidebar: &Sidebar,
     window: &mut Window,
@@ -141,9 +142,9 @@ fn top_row(
         .id("sidebar-top")
         .w_full()
         .flex_none()
+        .h(px(fixed::HEADER_HEIGHT))
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .pb(px(space(SpaceStep::Sm, cx)))
         .child(
             div()
                 .id("sidebar-top-drag")

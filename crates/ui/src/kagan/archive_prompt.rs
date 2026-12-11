@@ -21,6 +21,7 @@ pub(super) fn confirm_archive(
     kagan: gpui_kit::WeakEntity<Kagan>,
     thread: &Thread,
     children: usize,
+    from_row: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -53,7 +54,7 @@ pub(super) fn confirm_archive(
                 cx.theme().primary_foreground,
                 cx,
             ))
-            .on_ok(move |_, window, cx| {
+            .on_ok(move |_, _window, cx| {
                 if read.read(cx).dont_ask {
                     dispatch::logged(
                         Op::Preference(PreferenceOp::Set {
@@ -65,7 +66,7 @@ pub(super) fn confirm_archive(
                 }
                 _ = kagan.update(cx, |kagan, cx| {
                     if let Some(thread) = kagan.record(&id, cx).cloned() {
-                        kagan.archive_now(&thread, window, cx);
+                        kagan.archive_now(&thread, from_row, cx);
                     }
                 });
                 true

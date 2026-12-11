@@ -57,7 +57,7 @@ impl Kagan {
         self.sync_panels_keeping_widths(window, cx);
         if held.left && !self.panes.left && list_held {
             // The pane that held the keyboard is gone; the thread list's own door is not drawn.
-            self.focus_work(window, cx);
+            self.focus_after_list_hidden(window, cx);
         }
         cx.notify();
     }
@@ -197,7 +197,7 @@ impl Kagan {
             cx.defer_in(window, move |this, window, cx| {
                 this.sync_panels(cx);
                 if list_held && !this.panes.left {
-                    this.focus_work(window, cx);
+                    this.focus_after_list_hidden(window, cx);
                 }
                 cx.defer_in(window, |this, window, cx| {
                     this.restore_widths(this.panes, window, cx);

@@ -3,7 +3,7 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{
-    Disableable as _, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
+    Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -27,7 +27,6 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.header_first = None;
-        let work = matches!(self.screen.current(), Center::Work(_));
         let id = match self.screen.current() {
             Center::Work(Shown::Thread(view)) => Some(view.read(cx).thread().clone()),
             Center::Work(Shown::Chat(view)) => Some(view.read(cx).thread().clone()),
@@ -107,12 +106,15 @@ impl Kagan {
             .w_full()
             .items_center()
             .gap_sm(cx)
-            .px(px(space(SpaceStep::Md, cx)))
+            .px(px(
+                crate::design::fixed::PAGE_INSET + space(SpaceStep::Md, cx)
+            ))
             .h(px(crate::design::fixed::HEADER_HEIGHT))
-            // The window's buttons own the header's leading edge while the list is hidden.
-            .when(work && !self.panes.left, |row| {
-                row.pl(px(crate::design::fixed::TRAFFIC_LIGHT_INSET))
-                    .child(Self::show_list(cx))
+            // With the list hidden the header starts after the window's own buttons and carries
+            // the door back to the list on every page.
+            .when(!self.panes.left, |row| {
+                row.pl(px(strip_leading(cx)))
+                    .child(self.show_list(self.in_settings(), cx))
             })
             .child(heading)
             .child(
@@ -133,38 +135,52 @@ impl Kagan {
             .into_any_element()
     }
 
-    // The door back to the list while it is hidden, so the key is not the only way.
-    fn show_list(cx: &mut Context<Self>) -> AnyElement {
-        let focus = cx.focus_handle().tab_stop(true);
-        div()
+    // The door back to the list while it is hidden, so the key is not the only way. Settings keeps
+    // the list away by design, so there the door says so and runs nothing.
+    fn show_list(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        let focus = self.sidebar.read(cx).show_list_focus();
+        let tip = if disabled {
+            "Settings hides the list. Close Settings to see it."
+        } else {
+            "Show list  ⌘B"
+        };
+        let mut door = div()
             .id("left-sidebar-toggle")
             .occlude()
-            .track_focus(&focus)
             .key_context("SidebarRow")
             .ui_observe_as(Facts {
                 value: Some("hidden".into()),
+                disabled,
                 focus: Some(focus.clone()),
+                hint: Some(tip.into()),
                 ..Facts::button("Show list")
-            })
-            .on_action(
-                cx.listener(|_, _: &crate::kagan::sidebar::ActivateRow, window, cx| {
-                    window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
-                }),
-            )
-            .on_click(cx.listener(|_, _, window, cx| {
-                window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
-            }))
-            .child(
-                design::IconButton::new(
-                    "left-sidebar-toggle-button",
-                    IconName::PanelLeftOpen,
-                    "Show list",
+            });
+        if !disabled {
+            door = door
+                .on_action(
+                    cx.listener(|_, _: &crate::kagan::sidebar::ActivateRow, window, cx| {
+                        window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
+                    }),
                 )
-                .tooltip("Show list  ⌘B")
-                .focus(&focus)
-                .skip_tab(),
-            )
-            .into_any_element()
+                .on_click(cx.listener(|_, _, window, cx| {
+                    window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
+                }));
+        }
+        door.child(
+            div()
+                .when(disabled, |button| button.opacity(crate::design::FAINT))
+                .child(
+                    design::IconButton::new(
+                        "left-sidebar-toggle-button",
+                        IconName::PanelLeftOpen,
+                        "Show list",
+                    )
+                    .tooltip(tip)
+                    .focus(&focus)
+                    .skip_tab(),
+                ),
+        )
+        .into_any_element()
     }
 
     pub(in crate::kagan) fn changed_files(&self, cx: &App) -> usize {
@@ -327,7 +343,7 @@ impl Kagan {
         // One waiting thread that is already in view is its own banner; only a row scrolled out
         // of sight, or two or more waiting, needs the line.
         if count == 1 {
-            let row = format!("{}{}", super::sidebar::THREAD_ROW, threads[0].id);
+            let row = super::sidebar::thread_row(&threads[0].id);
             if self.sidebar.read(cx).row_in_view(&row, cx) == Some(true) {
                 return None;
             }
@@ -342,17 +358,19 @@ impl Kagan {
             .then(|| format!("Go to the next thread that needs you ({keys})").into());
         let amber = crate::theme::Tone::Needs.color(cx);
         Some(
-            v_flex()
+            h_flex()
                 .id("activity-needs")
-                .group("needs-banner")
                 .w_full()
                 .flex_none()
                 .mb(px(space(SpaceStep::Sm, cx)))
                 .px(px(space(SpaceStep::Sm, cx)))
-                .py(px(space(SpaceStep::Xs, cx)))
-                .gap(px(crate::design::fixed::GAP_TIGHT))
+                .h(px(crate::theme::row_height(cx)))
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .items_center()
                 .rounded(px(radius(cx)))
-                .bg(amber.opacity(0.11))
+                .border_1()
+                .border_color(amber.alpha(0.35))
+                .bg(amber.alpha(0.10))
                 .text_color(cx.theme().foreground)
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(super::navigation::NextThreadNeedingYou), cx);
@@ -368,42 +386,39 @@ impl Kagan {
                 })
                 .child(
                     div()
+                        .flex_none()
+                        .size(px(crate::design::fixed::MARK_SLOT))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(amber),
+                )
+                .child(
+                    div()
                         .id("needs-banner-line")
                         .ui_observe_as(Facts::label(line.clone(), line.clone()))
+                        .flex_1()
                         .min_w_0()
                         .text_ellipsis()
                         .type_body(cx)
                         .child(line),
                 )
+                .when(!keys.is_empty(), |row| {
+                    let hint = format!("Next {keys}");
+                    row.child(
+                        div()
+                            .id("needs-key")
+                            .ui_observe_as(Facts::label("Next thread", hint.clone()))
+                            .flex_none()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(hint),
+                    )
+                })
                 .child(
-                    h_flex()
-                        .items_center()
-                        .gap(px(space(SpaceStep::Sm, cx)))
-                        .when(count == 1, |row| {
-                            row.child(
-                                div()
-                                    .id("rail-waiting")
-                                    .ui_container()
-                                    .aria_label("needs you")
-                                    .type_caption(cx)
-                                    .text_color(amber)
-                                    .child("needs you"),
-                            )
-                        })
-                        .child(div().flex_1())
-                        .when(!keys.is_empty(), |row| {
-                            row.child(
-                                div()
-                                    .id("needs-key")
-                                    .ui_container()
-                                    .flex_none()
-                                    .type_caption(cx)
-                                    .text_color(cx.theme().muted_foreground)
-                                    .invisible()
-                                    .group_hover("needs-banner", gpui_kit::Styled::visible)
-                                    .child(keys),
-                            )
-                        }),
+                    div()
+                        .flex_none()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(Icon::new(IconName::ChevronRight).small()),
                 )
                 .into_any_element(),
         )
@@ -460,40 +475,54 @@ impl Kagan {
     }
 }
 
-/// The lifted page: `bg` over the sky, the one radius, a hairline edge, and the work alone.
+/// The leading inset the window's own buttons take on the platform that draws them at the left.
+fn strip_leading(_cx: &App) -> f32 {
+    #[cfg(target_os = "macos")]
+    {
+        crate::design::fixed::TRAFFIC_LIGHT_INSET
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        crate::design::fixed::PAGE_INSET + space(SpaceStep::Md, _cx)
+    }
+}
+
+/// The lifted page: `bg` over the sky, the one radius, a hairline edge, and the work alone. Its
+/// header row is the window's top strip on the sky, so the page starts one header row lower than
+/// the window and the window's own buttons clear its corner whether the list is drawn or hidden.
 pub(super) fn page_frame(header: AnyElement, work: AnyElement, cx: &App) -> AnyElement {
-    div()
+    let inset = px(space(SpaceStep::Sm, cx));
+    let surface = div()
+        .id("page-surface")
+        .ui_container()
+        .size_full()
+        .min_h_0()
+        .bg(page_ground(cx))
+        .rounded(px(radius(cx)))
+        .border_1()
+        .border_color(cx.theme().border)
+        .child(work)
+        // A rounded clip hides the scene's quads from a screenshot; four masks carve
+        // the corners instead, so the work never paints past the page's radius.
+        .child(corner_masks(cx));
+    v_flex()
         .id("page")
         .ui_container()
         .flex_1()
         .min_w_0()
         .h_full()
         .min_h_0()
-        .pt(px(space(SpaceStep::Sm, cx)))
-        .pr(px(space(SpaceStep::Sm, cx)))
-        .pb(px(space(SpaceStep::Sm, cx)))
-        .pl(px(space(SpaceStep::Sm, cx)))
+        .pt(inset)
         .child(
             div()
-                .id("page-surface")
+                .id("page-strip")
                 .ui_container()
-                .size_full()
-                .min_h_0()
-                .bg(page_ground(cx))
-                .rounded(px(radius(cx)))
-                .border_1()
-                .border_color(cx.theme().border)
-                .child(
-                    v_flex()
-                        .size_full()
-                        .min_h_0()
-                        .child(header)
-                        .child(div().flex_1().min_h_0().min_w_0().child(work)),
-                )
-                // A rounded clip hides the scene's quads from a screenshot; four masks carve
-                // the corners instead, so the work never paints past the page's radius.
-                .child(corner_masks(cx)),
+                .flex_none()
+                .w_full()
+                .h(px(crate::design::fixed::HEADER_HEIGHT))
+                .child(header),
         )
+        .child(div().flex_1().min_h_0().px(inset).pb(inset).child(surface))
         .into_any_element()
 }
 

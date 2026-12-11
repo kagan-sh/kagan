@@ -24,8 +24,13 @@ use crate::theme::Tone;
 
 /// The right-hand foot door, which a closed tool's keyboard returns to.
 pub(in crate::kagan) const PLUGINS_DOOR: &str = "plugins-door";
-pub(in crate::kagan) const THREAD_ROW: &str = "thread-";
+const THREAD_ROW: &str = "thread-";
 pub(in crate::kagan) const PROJECT_ROW: &str = "project-";
+
+/// One thread's row id, so the list, its menus and the pages that point at a row spell it once.
+pub(in crate::kagan) fn thread_row(id: &ThreadId) -> String {
+    format!("{THREAD_ROW}{id}")
+}
 
 actions!(
     sidebar,
@@ -131,6 +136,9 @@ pub(super) struct Sidebar {
     options: ListOptions,
     pub(super) hidden_rail: BTreeSet<PluginId>,
     list_focus: FocusHandle,
+    // The strip's door back to the list. It outlives the list's drawing, so a hidden list can hand
+    // the keyboard to it.
+    show_list_focus: FocusHandle,
     list_menu: Option<(Entity<PopupMenu>, Subscription)>,
     drag: Option<ProjectId>,
     drop: Option<(ProjectId, Place)>,
@@ -162,6 +170,7 @@ impl Sidebar {
             options: ListOptions::default(),
             hidden_rail: BTreeSet::new(),
             list_focus: cx.focus_handle().tab_stop(true),
+            show_list_focus: cx.focus_handle().tab_stop(true),
             list_menu: None,
             drag: None,
             drop: None,
@@ -209,6 +218,10 @@ impl Sidebar {
         &self.focus
     }
 
+    pub(super) fn show_list_focus(&self) -> FocusHandle {
+        self.show_list_focus.clone()
+    }
+
     /// Whether the keyboard is anywhere in this list: its own focus, the rail, or one of its rows.
     pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.contains_focused(window, cx)
@@ -224,7 +237,7 @@ impl Sidebar {
 
     /// Whether the keyboard is on this thread's row, or on the menu that row opened.
     pub(super) fn holds_row(&self, thread: &ThreadId, window: &Window, cx: &App) -> bool {
-        let row = format!("{THREAD_ROW}{thread}");
+        let row = thread_row(thread);
         self.row_focus(&row)
             .is_some_and(|focus| focus.contains_focused(window, cx))
             || self
@@ -461,7 +474,7 @@ impl Sidebar {
         let sidebar = cx.entity().downgrade();
         let id = thread.id.clone();
         let projects = self.listing.projects.clone();
-        let row = format!("{THREAD_ROW}{}", thread.id);
+        let row = thread_row(&thread.id);
         let focus = self.row_focus.get(&row).cloned();
         let menu = thread_menu(
             thread,
@@ -519,7 +532,7 @@ impl Sidebar {
         let Kind::Thread { id, .. } = &rows[index].kind else {
             return;
         };
-        let id = format!("{THREAD_ROW}{id}");
+        let id = thread_row(id);
         if self.scroll_thread.as_deref() == Some(id.as_str()) {
             return;
         }
