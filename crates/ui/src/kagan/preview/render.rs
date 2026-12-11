@@ -200,6 +200,7 @@ fn sentence(id: &'static str, text: SharedString, cx: &mut Context<Kagan>) -> An
 fn plain_text(text: &str, preview: &Preview, cx: &mut Context<Kagan>) -> AnyElement {
     // The pane hard-cuts a line it cannot fit, so the right edge of each cut line fades like the
     // review's. Each line measures itself, so a line below the viewport never fades this one.
+    // The fade is the same width as the review's.
     let fade_w = px(review::LINE_FADE_WIDTH);
     let edge = preview.scroll.bounds().size.width - preview.scroll.offset().x;
     let lines = text.lines().enumerate().map(|(index, line)| {

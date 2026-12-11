@@ -1,5 +1,5 @@
 use super::{Kagan, renamed_from};
-use crate::design::{SpaceScale as _, SpaceStep, control_height, space};
+use crate::design::{ROW_TWO_LINE, SpaceScale as _, SpaceStep, space};
 use crate::kagan::changes::{counts, files_label};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
@@ -73,7 +73,7 @@ impl Kagan {
             .id("review-head")
             .ui_container()
             .flex_none()
-            .h(px(control_height(cx) + space(SpaceStep::Lg, cx)))
+            .h(px(ROW_TWO_LINE))
             .px(px(space(SpaceStep::Md, cx)))
             .gap(px(space(SpaceStep::Md, cx)))
             .items_center()

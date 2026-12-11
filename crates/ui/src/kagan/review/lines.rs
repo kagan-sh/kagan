@@ -14,6 +14,7 @@ use super::Kagan;
 use super::rows::ReviewRow;
 use crate::design::{FOCUS_WIDTH, SpaceStep, alpha, fixed, geometry::review, space};
 
+// One line of code, shared by the inline row and the side-by-side halves.
 pub(super) fn row_height() -> gpui_kit::Rems {
     gpui_kit::rems(review::ROW_HEIGHT_REMS)
 }

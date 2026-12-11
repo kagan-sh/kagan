@@ -1,5 +1,7 @@
 use crate::theme::TypeScale as _;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::Disableable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -797,14 +799,16 @@ impl Kagan {
                     focus: Some(focus.clone()),
                     ..Facts::button("Thread actions")
                 },
-                IconButton::new(
-                    "thread-actions-control",
-                    gpui_kit::assets::IconName::Ellipsis,
-                    "Thread actions",
-                )
-                .tooltip(tip("Thread actions", &ThreadActions, cx))
-                .focus(&focus)
-                .on_click(dispatch(ThreadActions)),
+                // Header ink follows focus, so this stays on the kit button.
+                Button::new("thread-actions-control")
+                    .small()
+                    .ghost()
+                    .icon(gpui_kit::assets::IconName::Ellipsis)
+                    .accessibility_label("Thread actions")
+                    .tooltip(tip("Thread actions", &ThreadActions, cx))
+                    .text_color(super::header::ink(&focus, window, cx))
+                    .track_focus(&focus)
+                    .on_click(dispatch(ThreadActions)),
             ))
             .when_some(self.title.menu.as_ref(), |wrap, (menu, _)| {
                 wrap.child(menu_popup(
@@ -830,12 +834,10 @@ impl Kagan {
             .px(px(space(SpaceStep::Lg, cx)))
             .h(px(fixed::BAR_HEIGHT))
             .type_body(cx)
-            // The bar sits on the page's ground in both modes, so it reads in the terminal's ink
-            // rather than the window's.
+            // The bar sits on the page's ground in both modes, so it reads in the terminal's ink rather than the window's.
             .text_color(terminal_color(Color::Foreground, cx))
             .ui_observe_as(Facts::label("Ended", line.clone()))
-            // The exit sentence is short enough to read whole beside the steps, and the tooltip
-            // keeps the whole line for the one that is not.
+            // The exit sentence reads whole beside the steps; the tooltip keeps the whole line for the one that is not.
             .child(
                 div()
                     .id("ended-text")
@@ -916,17 +918,27 @@ impl Kagan {
             .when(live, |header| {
                 let tip = super::controls::tip(stop, &StopThread, cx);
                 let focus = super::tab_stop(window, cx, "stop-focus");
-                let mut button = crate::design::Button::quiet("stop", stop)
-                    .focus(&focus)
-                    .tooltip(tip);
-                if off {
-                    button = button.disabled("Available while the agent is busy.");
-                } else {
-                    button = button.on_click(
-                        cx.listener(|this, _, window, cx| this.stop(&StopThread, window, cx)),
-                    );
-                }
-                header.child(button)
+                let ink = (!off).then(|| super::header::ink(&focus, window, cx));
+                // Header ink follows focus, so this stays on the kit button.
+                header.child(reported(
+                    "stop",
+                    Facts {
+                        disabled: off,
+                        focus: Some(focus.clone()),
+                        ..Facts::button(stop)
+                    },
+                    Button::new("stop-button")
+                        .small()
+                        .ghost()
+                        .label(stop)
+                        .disabled(off)
+                        .tooltip(tip)
+                        .when_some(ink, gpui_kit::Styled::text_color)
+                        .track_focus(&focus)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.stop(&StopThread, window, cx)),
+                        ),
+                ))
             })
             .when(!archived, |header| {
                 header.child(self.actions_trigger(window, cx))
