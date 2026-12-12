@@ -11,9 +11,8 @@ use kg_domain::{
 };
 
 use crate::tests::kagan::{
-    bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, open_kagan_menu,
-    present, press, release, ringed_with, run_shell, shell, shows, thread_record, value_of,
-    visible_of, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
+    release, ringed_with, run_shell, shell, shows, thread_record, value_of, visible_of, wait_until,
 };
 
 fn program() -> &'static str {
@@ -457,8 +456,7 @@ fn the_shortcut_opens_the_page_and_kagans_menu_does_too(cx: &mut TestAppContext)
         !present(cx, window, "automations-close"),
         "Escape closed the page"
     );
-    open_kagan_menu(cx, window);
-    click(cx, window, "kagan-menu-automations");
+    click(cx, window, "automations-door");
     cx.run_until_parked();
     assert!(
         present(cx, window, "automations-close"),

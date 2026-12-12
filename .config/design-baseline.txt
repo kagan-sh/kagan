@@ -7,4 +7,3 @@ crates/ui/src/components/button.rs button: 1
 crates/ui/src/components/chat.rs button: 1
 crates/ui/src/kagan/activity/summary.rs button: 1
 crates/ui/src/kagan/shown.rs button: 2
-crates/ui/src/kagan/usage.rs button: 1

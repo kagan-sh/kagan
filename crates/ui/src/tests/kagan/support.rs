@@ -293,22 +293,16 @@ pub(in crate::tests) fn click(cx: &mut TestAppContext, window: AnyWindowHandle, 
     cx.run_until_parked();
 }
 
-/// Opens kagan's own rooms from the foot's left door.
-pub(in crate::tests) fn open_kagan_menu(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    click(cx, window, "kagan-door");
-    wait_until(cx, |cx| shows(cx, window, "kagan-menu"));
-}
-
-/// Opens Settings the way the foot does: kagan's menu, then Settings….
+/// Opens Settings from the bottom utility rail.
 pub(in crate::tests) fn open_settings(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    open_kagan_menu(cx, window);
-    click(cx, window, "kagan-menu-settings");
+    click(cx, window, "settings-door");
 }
 
-/// Opens Settings → Plugins from the foot: kagan's menu, then Manage plugins….
+/// Opens Settings → Plugins from the Plugins shelf.
 pub(in crate::tests) fn open_manage_plugins(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    open_kagan_menu(cx, window);
-    click(cx, window, "kagan-menu-manage-plugins");
+    click(cx, window, "plugins-door");
+    wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
+    click(cx, window, "plugins-manage");
 }
 
 /// Opens the drawer's panel door: the `+N` gate holds `Open a panel…`, which lists the panels.

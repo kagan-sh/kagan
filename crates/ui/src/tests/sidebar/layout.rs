@@ -205,7 +205,7 @@ pub(in crate::tests) fn tab_to(
     window: AnyWindowHandle,
     name: &str,
 ) -> bool {
-    for _ in 0..8 {
+    for _ in 0..16 {
         cx.simulate_keystrokes(window, "tab");
         cx.run_until_parked();
         if focused_of(cx, window, name) == Some(true) {
@@ -3194,10 +3194,10 @@ fn sidebar_doors_and_project_actions_keep_their_accessible_names(cx: &mut TestAp
     let project = add_project(cx, &project_dir);
     cx.run_until_parked();
 
-    assert_eq!(label(cx, window, "kagan-door"), "kagan");
-    assert_eq!(label(cx, window, "kagan-door-button"), "kagan");
+    assert_eq!(label(cx, window, "automations-door"), "Automations");
+    assert_eq!(label(cx, window, "skills-door"), "Skills");
     assert_eq!(label(cx, window, "plugins-door"), "Plugins");
-    assert_eq!(label(cx, window, "plugins-door-button"), "Plugins");
+    assert_eq!(label(cx, window, "settings-door"), "Settings");
 
     let actions_id = format!("project-actions-{}", project.id.0);
     assert_eq!(label(cx, window, &actions_id), "Project actions");

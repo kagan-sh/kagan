@@ -8,8 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement as _, ScrollHandle, Subscription,
-    Task, Window,
+    AnyElement, AppContext as _, Context, Entity, ScrollHandle, Subscription, Task, Window,
 };
 use kg_core::{Updater, Workspace, WorkspaceEvent};
 use kg_domain::ProjectId;
@@ -181,17 +180,14 @@ impl Kagan {
         let tool = surface::tool_region(self, window, cx);
         let threads = self.replaced_body(kg_domain::Slot::Threads, window, cx);
         let banner = self.needs_banner(cx);
-        let activity = self.activity_strip(window, cx).into_any_element();
+        let activity = self.activity_strip(window, cx);
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar::list(
                 sidebar,
                 &shows,
                 threads,
                 tool,
-                sidebar::Shell {
-                    banner,
-                    activity: Some(activity),
-                },
+                sidebar::Shell { banner, activity },
                 window,
                 cx,
             )

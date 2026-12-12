@@ -69,8 +69,6 @@ pub(crate) mod fixed {
     pub(crate) const BAR_GATE: f32 = 32.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
-    /// The foot's one line under the hairline, holding both doors at every plugin count.
-    pub(crate) const DOOR_LINE: f32 = 32.;
     /// The shelf's widest card, at a wide list.
     pub(crate) const SHELF_MAX: f32 = 320.;
     /// The shelf's whole rows before it scrolls.

@@ -223,9 +223,10 @@ fn tab_walks_from_archived_to_the_foots_doors(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "archived"));
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
-    crate::tests::plugin::tab_to(cx, window, "archived");
     crate::tests::plugin::tab_to(cx, window, "add-project");
-    crate::tests::plugin::tab_to(cx, window, "kagan-door");
+    crate::tests::plugin::tab_to(cx, window, "archived");
+    crate::tests::plugin::tab_to(cx, window, "automations-door");
+    crate::tests::plugin::tab_to(cx, window, "skills-door");
     crate::tests::plugin::tab_to(cx, window, "plugins-door");
     press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));

@@ -30,7 +30,7 @@ impl Kagan {
         open: bool,
         pending: &[gpui_kit::Keystroke],
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> Option<AnyElement> {
         let update_focus = self.activity.focus_of(Part::Update);
         let install_focus = self.activity.focus_of(Part::Install);
         let plugins: Vec<(StatusItem, Option<FocusHandle>)> = plugins
@@ -55,34 +55,54 @@ impl Kagan {
                 .text_color(cx.theme().muted_foreground)
                 .child(shown)
         });
-        let head = self.log_door(summary, open, cx);
-        let lines = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(pages::ACTIVITY_GAP))
-            .children(update_part(&update_focus, cx))
-            .children(self.install_part(&install_focus, cx));
-        let extra = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(pages::ACTIVITY_GAP))
-            .children(
-                plugins
-                    .into_iter()
-                    .map(|(item, focus)| plugin_item(item, focus.as_ref(), cx)),
-            )
-            .children(more_part(hidden, cx));
-        v_flex()
-            .id("activity-foot")
-            .w_full()
-            .flex_none()
-            .gap(px(space(SpaceStep::Xs, cx)))
-            .type_caption(cx)
-            .text_color(cx.theme().muted_foreground)
-            .children(pending)
-            .child(head)
-            .child(lines)
-            .child(extra)
+        let head = (summary.is_some() || open).then(|| self.log_door(summary, open, cx));
+        let update = update_part(&update_focus, cx);
+        let install = self.install_part(&install_focus, cx);
+        if head.is_none()
+            && pending.is_none()
+            && update.is_none()
+            && install.is_none()
+            && plugins.is_empty()
+            && hidden.is_empty()
+        {
+            return None;
+        }
+        let has_lines = update.is_some() || install.is_some();
+        let has_extra = !plugins.is_empty() || !hidden.is_empty();
+        let lines = has_lines.then(|| {
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(pages::ACTIVITY_GAP))
+                .children(update)
+                .children(install)
+        });
+        let extra = has_extra.then(|| {
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(pages::ACTIVITY_GAP))
+                .children(
+                    plugins
+                        .into_iter()
+                        .map(|(item, focus)| plugin_item(item, focus.as_ref(), cx)),
+                )
+                .children(more_part(hidden, cx))
+        });
+        Some(
+            v_flex()
+                .id("activity-foot")
+                .w_full()
+                .flex_none()
+                .gap(px(space(SpaceStep::Xs, cx)))
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .children(pending)
+                .children(head)
+                .children(lines)
+                .children(extra)
+                .into_any_element(),
+        )
     }
 
     fn log_door(
@@ -94,9 +114,7 @@ impl Kagan {
         let owner = cx.entity();
         let content = cx.entity();
         let toggle_focus = self.activity.focus_of(Part::Log);
-        // The door is the working count, and with none it is a quiet word in the same place, so
-        // the foot always has one line to open and the log pops over.
-        let words = summary.map_or_else(|| "Quiet".into(), Clone::clone);
+        let words = summary.map_or_else(|| "Activity".into(), Clone::clone);
         let trigger = Button::new("activity-toggle-button")
             .small()
             .ghost()

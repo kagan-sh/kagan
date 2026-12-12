@@ -165,8 +165,9 @@ impl Kagan {
                 .when(disabled, |button| button.opacity(crate::design::FAINT))
                 .child(
                     design::IconButton::new("left-sidebar-toggle-button", icon, label)
-                        .tooltip(tip)
+                        .tooltip(tip.clone())
                         .when(open, design::IconButton::selected)
+                        .when(disabled, |button| button.disabled(tip))
                         .focus(&focus),
                 ),
         )

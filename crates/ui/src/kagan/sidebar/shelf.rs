@@ -27,44 +27,28 @@ use rows::{empty_row, mark, plugin_mark};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Which {
-    Kagan,
     Plugins,
 }
 
 impl Which {
-    pub(super) fn id(self) -> &'static str {
-        match self {
-            Self::Kagan => "kagan-door",
-            Self::Plugins => super::PLUGINS_DOOR,
-        }
+    pub(super) fn id() -> &'static str {
+        super::PLUGINS_DOOR
     }
 
-    pub(super) fn card(self) -> &'static str {
-        match self {
-            Self::Kagan => "kagan-menu",
-            Self::Plugins => "plugins-shelf",
-        }
+    pub(super) fn card() -> &'static str {
+        "plugins-shelf"
     }
 
-    pub(super) fn title(self) -> &'static str {
-        match self {
-            Self::Kagan => "kagan",
-            Self::Plugins => "Plugins",
-        }
+    pub(super) fn title() -> &'static str {
+        "Plugins"
     }
 
-    pub(super) fn tooltip(self) -> &'static str {
-        match self {
-            Self::Kagan => "Usage, Skills, Automations and Settings",
-            Self::Plugins => "Plugin tools and pages",
-        }
+    pub(super) fn tooltip() -> &'static str {
+        "Plugin tools and pages"
     }
 
-    pub(super) fn anchor(self) -> Anchor {
-        match self {
-            Self::Kagan => Anchor::BottomLeft,
-            Self::Plugins => Anchor::BottomRight,
-        }
+    pub(super) fn anchor() -> Anchor {
+        Anchor::BottomLeft
     }
 }
 
@@ -76,11 +60,7 @@ pub(super) enum Mark {
 
 #[derive(Clone)]
 pub(super) enum Opens {
-    Usage,
-    Skills,
-    Automations,
     ManagePlugins,
-    Settings,
     Surface { open: OpenSurface, page: bool },
 }
 
@@ -172,17 +152,16 @@ impl Shelf {
         };
         sidebar.update(cx, |sidebar, cx| {
             sidebar.close_shelf(FocusReturn::Door, window, cx);
-            sidebar.run_door(&door.opens, door.selected, cx);
+            super::Sidebar::run_door(&door.opens, door.selected, cx);
         });
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let which = self.which;
         let Some(sidebar) = self.sidebar.upgrade() else {
             return;
         };
         sidebar.update(cx, |sidebar, cx| {
-            let focus = sidebar.row_focus.get(which.id()).cloned();
+            let focus = sidebar.row_focus.get(Which::id()).cloned();
             sidebar.close_shelf(FocusReturn::Leave, window, cx);
             // The popover moves focus back to whatever was focused before it opened, so the door
             // takes the keyboard after the frame rather than losing it to nothing.
@@ -252,7 +231,7 @@ impl Render for Shelf {
             .map(|(index, door)| self.row(door, index, cx))
             .collect();
         let body = v_flex()
-            .id(format!("{}-body", self.which.card()))
+            .id(format!("{}-body", Which::card()))
             .flex_shrink(0.)
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
@@ -264,13 +243,13 @@ impl Render for Shelf {
             .vertical_scrollbar(&self.scroll);
         let empty = self.doors.is_empty().then(|| empty_row(cx));
         div()
-            .id(self.which.card())
+            .id(Which::card())
             .flex()
             .flex_col()
             .ui_observe_as(Facts {
                 role: Role::Menu,
                 value: Some(self.len().to_string().into()),
-                ..Facts::button(self.which.title())
+                ..Facts::button(Which::title())
             })
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -278,11 +257,7 @@ impl Render for Shelf {
             }))
             .child(
                 design::popover::card(
-                    if self.which == Which::Kagan {
-                        "kagan-menu-card"
-                    } else {
-                        "plugins-shelf-card"
-                    },
+                    "plugins-shelf-card",
                     design::popover::Width::At(self.width),
                     cx,
                 )
@@ -408,7 +383,7 @@ impl Shelf {
             .on_click(move |_, window, cx| {
                 _ = weak.update(cx, |sidebar, cx| {
                     sidebar.close_shelf(FocusReturn::Door, window, cx);
-                    sidebar.run_door(&opens, selected, cx);
+                    super::Sidebar::run_door(&opens, selected, cx);
                 });
             })
             .when_some(menu, |row, menu| {
@@ -524,10 +499,7 @@ impl Sidebar {
         {
             return;
         }
-        let (doors, footer) = match which {
-            Which::Kagan => (super::rail::rooms(self, cx), None),
-            Which::Plugins => (plugin_doors(self, cx), Some(manage_door())),
-        };
+        let (doors, footer) = (plugin_doors(self, cx), Some(manage_door()));
         let width = (self
             .room
             .map_or_else(
@@ -550,24 +522,20 @@ impl Sidebar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((which, _)) = self.shelf.take() else {
+        let Some(_) = self.shelf.take() else {
             return;
         };
         if let FocusReturn::Door = focus
-            && let Some(focus) = self.row_focus.get(which.id()).cloned()
+            && let Some(focus) = self.row_focus.get(Which::id()).cloned()
         {
             window.focus(&focus, cx);
         }
         cx.notify();
     }
 
-    fn run_door(&mut self, opens: &Opens, selected: bool, cx: &mut Context<Self>) {
+    fn run_door(opens: &Opens, selected: bool, cx: &mut Context<Self>) {
         match opens {
-            Opens::Usage => self.usage.update(cx, crate::kagan::usage::Usage::toggle),
-            Opens::Skills => super::rail::open_skills(cx),
-            Opens::Automations => cx.emit(Event::Automations),
             Opens::ManagePlugins => cx.emit(Event::ManagePlugins),
-            Opens::Settings => cx.emit(Event::Settings),
             Opens::Surface { open, page } => cx.emit(surface_event(*page, selected, open)),
         }
     }
