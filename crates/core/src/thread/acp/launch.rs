@@ -85,18 +85,13 @@ fn mcp_servers(id: &ThreadId, cli: &Path, socket: Option<&OsStr>) -> Vec<McpServ
 }
 
 fn mount_worktree_git_dir(line: &str, folder: &Path, args: &mut Vec<OsString>) {
-    let is_agy = kg_domain::split_program(line).is_ok_and(|(name, _)| {
-        Path::new(&name)
-            .file_stem()
-            .is_some_and(|stem| stem == "agy")
-    });
-    if !is_agy {
+    if kg_domain::acp_command(line).is_none_or(|(program, _)| program != "agy") {
         return;
     }
     let Some(common) = worktree_common_dir(folder) else {
         return;
     };
-    if has_add_dir(args, &common) {
+    if has_add_dir(args, folder, &common) {
         return;
     }
     args.push(OsString::from("--add-dir"));
@@ -104,38 +99,7 @@ fn mount_worktree_git_dir(line: &str, folder: &Path, args: &mut Vec<OsString>) {
 }
 
 fn worktree_common_dir(folder: &Path) -> Option<PathBuf> {
-    let dotgit = folder.join(".git");
-    if dotgit.is_dir() {
-        return None;
-    }
-    let text = std::fs::read_to_string(&dotgit).ok()?;
-    let gitdir = text
-        .lines()
-        .find_map(|line| line.strip_prefix("gitdir: "))?;
-    let gitdir = gitdir.trim();
-    if gitdir.is_empty() {
-        return None;
-    }
-    let dir = Path::new(gitdir);
-    let dir = if dir.is_absolute() {
-        dir.to_path_buf()
-    } else {
-        folder.join(dir)
-    };
-    let common = std::fs::read_to_string(dir.join("commondir"))
-        .ok()
-        .map(|text| text.trim().to_owned())
-        .filter(|text| !text.is_empty())
-        .map(|text| {
-            let path = Path::new(&text);
-            if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                dir.join(path)
-            }
-        })
-        .unwrap_or(dir);
-    let common = dunce::canonicalize(&common).unwrap_or(common);
+    let common = super::super::linked_git_common_dir(folder)?;
     let folder = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     if !common.is_dir() || common.starts_with(&folder) {
         return None;
@@ -143,17 +107,20 @@ fn worktree_common_dir(folder: &Path) -> Option<PathBuf> {
     Some(common)
 }
 
-fn has_add_dir(args: &[OsString], dir: &Path) -> bool {
+fn has_add_dir(args: &[OsString], folder: &Path, dir: &Path) -> bool {
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         if arg == "--add-dir" {
-            if args.next().is_some_and(|value| Path::new(value) == dir) {
+            if args
+                .next()
+                .is_some_and(|value| same_dir(folder, value, dir))
+            {
                 return true;
             }
         } else if let Some(value) = arg
             .to_str()
             .and_then(|text| text.strip_prefix("--add-dir="))
-            && Path::new(value) == dir
+            && same_dir(folder, OsStr::new(value), dir)
         {
             return true;
         }
@@ -161,114 +128,19 @@ fn has_add_dir(args: &[OsString], dir: &Path) -> bool {
     false
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn repo_with_worktree() -> (tempfile::TempDir, PathBuf, PathBuf) {
-        let root = tempfile::tempdir().unwrap();
-        let git = root.path().join("repo").join(".git");
-        let linked = git.join("worktrees").join("wt");
-        std::fs::create_dir_all(&linked).unwrap();
-        std::fs::write(linked.join("commondir"), "../..\n").unwrap();
-        let folder = root.path().join("wt");
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(
-            folder.join(".git"),
-            format!("gitdir: {}\n", linked.display()),
-        )
-        .unwrap();
-        let common = dunce::canonicalize(&git).unwrap();
-        (root, folder, common)
-    }
-
-    #[test]
-    fn linked_worktree_mounts_its_common_dir() {
-        let (_root, folder, common) = repo_with_worktree();
-        assert_eq!(worktree_common_dir(&folder), Some(common.clone()));
-        let mut args = vec![OsString::from("acp")];
-        mount_worktree_git_dir("agy", &folder, &mut args);
-        assert_eq!(
-            args,
-            vec![
-                OsString::from("acp"),
-                OsString::from("--add-dir"),
-                common.into_os_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn plain_repo_needs_no_mount() {
-        let root = tempfile::tempdir().unwrap();
-        let folder = root.path().join("repo");
-        std::fs::create_dir_all(folder.join(".git")).unwrap();
-        assert_eq!(worktree_common_dir(&folder), None);
-        let mut args = vec![OsString::from("acp")];
-        mount_worktree_git_dir("agy", &folder, &mut args);
-        assert_eq!(args, vec![OsString::from("acp")]);
-    }
-
-    #[test]
-    fn folder_without_git_needs_no_mount() {
-        let root = tempfile::tempdir().unwrap();
-        assert_eq!(worktree_common_dir(root.path()), None);
-        let mut args = vec![OsString::from("acp")];
-        mount_worktree_git_dir("agy", root.path(), &mut args);
-        assert_eq!(args, vec![OsString::from("acp")]);
-    }
-
-    #[test]
-    fn other_agents_keep_their_args() {
-        let (_root, folder, _common) = repo_with_worktree();
-        let mut args = vec![OsString::from("acp")];
-        mount_worktree_git_dir("claude --model opus", &folder, &mut args);
-        assert_eq!(args, vec![OsString::from("acp")]);
-    }
-
-    #[test]
-    fn a_personal_add_dir_is_not_repeated() {
-        let (_root, folder, common) = repo_with_worktree();
-        let mut spaced = vec![OsString::from("acp"), OsString::from("--add-dir")];
-        spaced.push(common.clone().into_os_string());
-        mount_worktree_git_dir("agy --add-dir", &folder, &mut spaced);
-        assert_eq!(spaced.len(), 3);
-        let mut joined = vec![
-            OsString::from("acp"),
-            OsString::from(format!("--add-dir={}", common.display())),
-        ];
-        mount_worktree_git_dir("agy", &folder, &mut joined);
-        assert_eq!(joined.len(), 2);
-    }
-
-    #[test]
-    fn a_gitdir_without_commondir_mounts_the_gitdir() {
-        let root = tempfile::tempdir().unwrap();
-        let gitdir = root
-            .path()
-            .join("repo")
-            .join(".git")
-            .join("worktrees")
-            .join("wt");
-        std::fs::create_dir_all(&gitdir).unwrap();
-        let folder = root.path().join("wt");
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(
-            folder.join(".git"),
-            format!("gitdir: {}\n", gitdir.display()),
-        )
-        .unwrap();
-        let mounted = dunce::canonicalize(&gitdir).unwrap();
-        assert_eq!(worktree_common_dir(&folder), Some(mounted.clone()));
-        let mut args = vec![OsString::from("acp")];
-        mount_worktree_git_dir("agy", &folder, &mut args);
-        assert_eq!(
-            args,
-            vec![
-                OsString::from("acp"),
-                OsString::from("--add-dir"),
-                mounted.into_os_string(),
-            ]
-        );
-    }
+fn same_dir(folder: &Path, value: &OsStr, dir: &Path) -> bool {
+    let candidate = Path::new(value);
+    let candidate = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        folder.join(candidate)
+    };
+    dunce::canonicalize(&candidate)
+        .unwrap_or(candidate)
+        .as_path()
+        == dir
 }
+
+#[cfg(test)]
+#[path = "launch_test.rs"]
+mod tests;

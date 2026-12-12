@@ -278,6 +278,7 @@ fn git_exclude_follows_a_gitdir_file_and_skips_a_folder_without_git() {
     let tree = dir.path().join("tree");
     std::fs::create_dir_all(&tree).unwrap();
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", real.display())).unwrap();
+    let real = dunce::canonicalize(&real).unwrap();
     assert_eq!(git_exclude(&tree), Some(real.join("info/exclude")));
 
     let plain = dir.path().join("plain");

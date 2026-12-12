@@ -420,35 +420,7 @@ fn git_exclude(folder: &Path) -> Option<PathBuf> {
     if git.is_dir() {
         return Some(git.join("info").join("exclude"));
     }
-    if !git.is_file() {
-        return None;
-    }
-    let text = std::fs::read_to_string(&git).ok()?;
-    let dir = text
-        .lines()
-        .find_map(|line| line.strip_prefix("gitdir: "))?;
-    let dir = Path::new(dir.trim());
-    let dir = if dir.is_absolute() {
-        dir.to_path_buf()
-    } else {
-        folder.join(dir)
-    };
-    let common = std::fs::read_to_string(dir.join("commondir"))
-        .ok()
-        .map(|text| text.trim().to_owned())
-        .filter(|text| !text.is_empty())
-        .map(|text| {
-            let path = Path::new(&text);
-            if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                dir.join(path)
-            }
-        })
-        .map_or_else(
-            || dir.clone(),
-            |path| dunce::canonicalize(&path).unwrap_or(path),
-        );
+    let common = crate::thread::linked_git_common_dir(folder)?;
     Some(common.join("info").join("exclude"))
 }
 
