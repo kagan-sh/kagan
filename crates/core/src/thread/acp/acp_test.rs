@@ -1,8 +1,8 @@
 //! The transcript a burst of the agent's chunks makes, without a process behind it.
 
-use kg_domain::{ThreadOption, ThreadOptionValue};
+use kg_domain::{ThreadOption, ThreadOptionValue, ToolCall, ToolKind, ToolLocation};
 
-use super::{AcpEvent, joined, kept};
+use super::{AcpEvent, joined, kept, unattended_read_allowed};
 
 fn option(id: &str, value: &str, values: &[&str]) -> ThreadOption {
     ThreadOption {
@@ -74,4 +74,79 @@ fn a_burst_of_one_message_becomes_one_write() {
         "another message waits for the next step"
     );
     assert!(received.try_recv().is_err(), "nothing is left behind");
+}
+
+fn tool_call(kind: Option<ToolKind>, paths: &[&str]) -> ToolCall {
+    ToolCall {
+        id: "call_1".into(),
+        name: Some("read".into()),
+        kind,
+        title: Some("read".into()),
+        status: None,
+        input: None,
+        output: None,
+        diff: Vec::new(),
+        locations: paths
+            .iter()
+            .map(|path| ToolLocation {
+                path: (*path).to_owned(),
+                line: None,
+            })
+            .collect(),
+        approval: None,
+    }
+}
+
+#[test]
+fn unattended_read_allows_existing_file_inside_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join("workspace");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("lib.rs"), "fn main() {}").unwrap();
+
+    assert!(unattended_read_allowed(
+        &tool_call(Some(ToolKind::Read), &["lib.rs"]),
+        &folder
+    ));
+    assert!(unattended_read_allowed(
+        &tool_call(
+            Some(ToolKind::Search),
+            &[folder.join("lib.rs").to_str().unwrap()],
+        ),
+        &folder
+    ));
+}
+
+#[test]
+fn unattended_read_rejects_traversal_empty_locations_missing_and_non_read() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join("workspace");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(temp.path().join("secret.txt"), "secret").unwrap();
+    std::fs::write(folder.join("lib.rs"), "fn main() {}").unwrap();
+
+    assert!(!unattended_read_allowed(
+        &tool_call(Some(ToolKind::Read), &["../secret.txt"]),
+        &folder
+    ));
+    assert!(!unattended_read_allowed(
+        &tool_call(Some(ToolKind::Read), &["../missing.txt"]),
+        &folder
+    ));
+    assert!(!unattended_read_allowed(
+        &tool_call(Some(ToolKind::Read), &["missing.rs"]),
+        &folder
+    ));
+    assert!(!unattended_read_allowed(
+        &tool_call(Some(ToolKind::Read), &[]),
+        &folder
+    ));
+    assert!(!unattended_read_allowed(
+        &tool_call(Some(ToolKind::Edit), &["lib.rs"]),
+        &folder
+    ));
+    assert!(!unattended_read_allowed(
+        &tool_call(None, &["lib.rs"]),
+        &folder
+    ));
 }

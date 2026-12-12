@@ -4,7 +4,7 @@ pub(crate) mod ui;
 
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{
-    AutomationOp, EnvOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PluginKeymap,
+    AutomationOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PluginKeymap,
     PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, SurfaceOp, TerminalOp, ThemeOp,
     ThreadOp, order_sidebar_projects,
 };
@@ -91,7 +91,7 @@ pub(crate) async fn execute(
         Op::Program(ProgramOp::Pin { name, pinned }) => {
             crate::host::saved_program::pin(database, name, pinned).await
         }
-        Op::Env(op) => crate::host::variables::run(this, op, cx).await,
+        Op::Env(op) => crate::host::variables::run(this, op, requester, cx).await,
         Op::Environment(EnvironmentOp::SetBase { id, base }) => {
             crate::host::git::set_base(this, &database, id, base, cx).await
         }
@@ -228,7 +228,6 @@ fn thread_serialized(op: &ThreadOp) -> bool {
     match op {
         ThreadOp::Stop { .. }
         | ThreadOp::Cancel { .. }
-        | ThreadOp::Option { .. }
         | ThreadOp::Steer { .. }
         | ThreadOp::EditQueued { .. }
         | ThreadOp::Unqueue { .. }
@@ -254,6 +253,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Send { .. }
         | ThreadOp::Queue { .. }
         | ThreadOp::Report { .. }
+        | ThreadOp::Option { .. }
         | ThreadOp::Delete { .. }
         | ThreadOp::DeleteArchived
         | ThreadOp::Get { .. }
@@ -287,7 +287,7 @@ fn saved_program_change(op: &ProgramOp) -> bool {
 /// answers. `UiOp::Snapshot` is serialized because a window job never submits a request.
 pub(crate) fn serialized(op: &Op) -> bool {
     match op {
-        Op::Env(EnvOp::List { .. })
+        Op::Env(_)
         | Op::Status { .. }
         | Op::Guide { .. }
         | Op::Skill(_)
@@ -322,7 +322,6 @@ pub(crate) fn serialized(op: &Op) -> bool {
         Op::Project(
             ProjectOp::Add { .. } | ProjectOp::Reorder { .. } | ProjectOp::SetProgram { .. },
         )
-        | Op::Env(EnvOp::Set { .. } | EnvOp::Remove { .. })
         | Op::Environment(
             EnvironmentOp::Restore { .. }
             | EnvironmentOp::SetBase { .. }

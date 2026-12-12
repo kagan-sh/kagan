@@ -188,7 +188,7 @@ pub(crate) async fn ask(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    if cx.update(|cx| Workspace::global(cx).read(cx).is_preview()) {
+    if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
         return Err(OpError::Invalid(crate::NO_ONE_HERE.into()));
     }
     let Prepared {

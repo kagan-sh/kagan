@@ -82,7 +82,8 @@ pub(crate) async fn choose(
         if current {
             continue;
         }
-        if let Err(error) = super::acp::option(this, id, &choice.id, &choice.value, cx).await {
+        if let Err(error) = super::acp::option(this, id, &choice.id, &choice.value, None, cx).await
+        {
             return failed(this, id, error, cx).await;
         }
         changed.push(choice.clone());

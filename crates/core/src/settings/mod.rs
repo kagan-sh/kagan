@@ -82,11 +82,14 @@ enum Kind {
     SidebarOrder,
     PluginIds,
     Days,
+    SafeAcpMode,
 }
 
 const PREFERENCES: &[(&str, Kind)] = &[
     (prefs::CONFIRM_ARCHIVE, Kind::Flag),
     (prefs::AGENT_INTEGRATION, Kind::Flag),
+    (prefs::ALLOW_NATIVE_SUBAGENTS, Kind::Flag),
+    (prefs::DEFAULT_ACP_MODE, Kind::SafeAcpMode),
     (prefs::NOTIFY, Kind::Notify),
     (prefs::PLUGIN_STATUS, Kind::Flag),
     (prefs::UPDATE_CHECK, Kind::Flag),
@@ -223,6 +226,24 @@ fn accepts(kind: Kind, key: &str, value: &serde_json::Value) -> Result<()> {
                     "{key} must be a list of plugin ids, such as [\"hello\"]"
                 ))
             }),
+        Kind::SafeAcpMode => {
+            let text = value
+                .as_str()
+                .filter(|text| {
+                    text.len() <= prefs::DEFAULT_ACP_MODE_MAX
+                        && !text.chars().any(kg_domain::unsafe_char)
+                })
+                .ok_or_else(|| {
+                    OpError::Invalid(format!(
+                        "{key} must be a mode name of up to {} bytes, or empty",
+                        prefs::DEFAULT_ACP_MODE_MAX
+                    ))
+                })?;
+            if !text.is_empty() && kg_domain::ModeRisk::of(text, text) {
+                return Err(OpError::Invalid(format!("{key} cannot be a risky mode")));
+            }
+            Ok(())
+        }
     }
 }
 

@@ -13,6 +13,7 @@ const CURSOR_RULE: &str = ".cursor/rules/kagan.mdc";
 #[derive(Clone, Copy)]
 pub(super) struct AgentFiles<'a> {
     pub(super) hooks: bool,
+    pub(super) allow_native_subagents: bool,
     pub(super) agent: &'a Path,
     pub(super) id: &'a str,
     pub(super) folder: &'a Path,
@@ -40,6 +41,7 @@ pub(super) async fn write_agent_files(
         rule,
         skills_root,
         kimi_home: _,
+        allow_native_subagents: _,
     } = files;
     match known {
         Known::Claude => write_files(claude_files(agent, id, cli, socket, note, hooks), cx).await,
@@ -76,15 +78,17 @@ pub(super) fn plugin_dir<'a>(agent: &'a Path, skills_root: &'a Path) -> &'a Path
 
 pub(super) fn flags(known: Known, files: &AgentFiles) -> Vec<OsString> {
     let AgentFiles {
+        hooks,
+        allow_native_subagents,
         agent,
         id,
         folder,
         cli,
         socket,
+        note: _,
+        rule: _,
         skills_root,
         kimi_home,
-        hooks,
-        ..
     } = *files;
     match known {
         Known::Claude => {
@@ -97,9 +101,11 @@ pub(super) fn flags(known: Known, files: &AgentFiles) -> Vec<OsString> {
                 plugin.to_path_buf().into_os_string(),
                 OsString::from("--append-system-prompt-file"),
                 note_path(agent, id).into_os_string(),
-                OsString::from("--disallowed-tools"),
-                OsString::from("Task,Agent"),
             ];
+            if !allow_native_subagents {
+                flags.push(OsString::from("--disallowed-tools"));
+                flags.push(OsString::from("Task,Agent"));
+            }
             if hooks {
                 flags.push(OsString::from("--settings"));
                 flags.push(claude_settings_path(agent, id).into_os_string());
@@ -111,12 +117,13 @@ pub(super) fn flags(known: Known, files: &AgentFiles) -> Vec<OsString> {
             cursor_dir(agent, id).into_os_string(),
         ],
         Known::Codex => {
-            let mut flags = vec![
-                OsString::from("--disable"),
-                OsString::from("multi_agent"),
-                OsString::from("--disable"),
-                OsString::from("multi_agent_v2"),
-            ];
+            let mut flags = Vec::new();
+            if !allow_native_subagents {
+                flags.push(OsString::from("--disable"));
+                flags.push(OsString::from("multi_agent"));
+                flags.push(OsString::from("--disable"));
+                flags.push(OsString::from("multi_agent_v2"));
+            }
             flags.extend(codex_overrides(id, cli, socket));
             flags
         }

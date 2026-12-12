@@ -19,6 +19,7 @@ use time::next_run;
 const MINUTE_MS: i64 = 60_000;
 const RETRY_MINUTES: u16 = 1;
 const REASON_MAX: usize = 200;
+pub(crate) const MAX_CONCURRENT_AUTOMATIONS: usize = 4;
 
 pub(crate) fn watch(cx: &mut Context<Workspace>) -> Task<()> {
     cx.spawn(async move |this, cx| {
@@ -328,6 +329,11 @@ async fn run_now(
             "the automation's last run is still going".into(),
         ));
     }
+    if running_count(this, database, cx).await? >= MAX_CONCURRENT_AUTOMATIONS {
+        return Err(OpError::Invalid(format!(
+            "at most {MAX_CONCURRENT_AUTOMATIONS} automations can run at once"
+        )));
+    }
     let firing = automation.clone();
     let saved = database.clone();
     let this = this.clone();
@@ -388,6 +394,7 @@ async fn tick(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<()> {
             return Some(());
         }
     };
+    let mut active = running_count(this, &database, cx).await.unwrap_or(0);
     for automation in due {
         if automation.failing {
             report(halt(this, &database, &automation, cx).await);
@@ -396,6 +403,10 @@ async fn tick(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<()> {
         if running(this, &automation, cx).unwrap_or(false) {
             continue;
         }
+        if active >= MAX_CONCURRENT_AUTOMATIONS {
+            break;
+        }
+        active += 1;
         fire(this, &database, &automation, RunKind::Scheduled, cx).await;
     }
     Some(())
@@ -436,6 +447,18 @@ fn running(
             .is_some_and(|thread| thread.read(cx).running())
     })
     .ok()
+}
+
+async fn running_count(
+    this: &WeakEntity<Workspace>,
+    database: &Database,
+    cx: &mut AsyncApp,
+) -> Result<usize> {
+    let all = database.call(|store| store.automations(None)).await?;
+    Ok(all
+        .iter()
+        .filter(|automation| running(this, automation, cx).unwrap_or(false))
+        .count())
 }
 
 async fn fire(

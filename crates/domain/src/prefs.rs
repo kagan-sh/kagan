@@ -2,6 +2,9 @@
 
 pub const CONFIRM_ARCHIVE: &str = "confirm-archive";
 pub const AGENT_INTEGRATION: &str = "agent-integration";
+pub const ALLOW_NATIVE_SUBAGENTS: &str = "allow-native-subagents";
+pub const DEFAULT_ACP_MODE: &str = "default-acp-mode";
+pub const DEFAULT_ACP_MODE_MAX: usize = 80;
 pub const NOTIFY: &str = "notify";
 pub const PLUGIN_STATUS: &str = "plugin-status";
 pub const UPDATE_CHECK: &str = "update-check";

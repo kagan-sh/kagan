@@ -51,6 +51,7 @@ pub(crate) struct Integration {
     /// The plugin folder a chat's session offers its agent, where a terminal line names it with a
     /// `--plugin-dir` flag.
     pub(crate) plugin: Option<PathBuf>,
+    pub(crate) allow_native_subagents: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -109,10 +110,14 @@ pub(crate) async fn integrate(
             )
         })
         .map_err(closed)?;
-    let on = database
-        .call(|store| store.setting(kg_domain::prefs::AGENT_INTEGRATION))
-        .await?
-        != Some(Value::Bool(false));
+    let (on, allow_native_subagents) = database
+        .call(|store| {
+            Ok((
+                store.setting(kg_domain::prefs::AGENT_INTEGRATION)? != Some(Value::Bool(false)),
+                store.setting(kg_domain::prefs::ALLOW_NATIVE_SUBAGENTS)? == Some(Value::Bool(true)),
+            ))
+        })
+        .await?;
     // The agent is the one the thread's line names, not the program that ends up running: an ACP
     // thread may start its agent through an adapter, and the adapter's files are the CLI's files.
     let (name, args) = kg_domain::split_program(&record.provider)
@@ -131,6 +136,7 @@ pub(crate) async fn integrate(
             hooks: false,
             note: None,
             plugin: None,
+            allow_native_subagents,
         });
     };
     let setup = configure(
@@ -144,6 +150,7 @@ pub(crate) async fn integrate(
             cli: &cli,
             socket: socket.as_deref(),
             known: &known,
+            allow_native_subagents,
         },
         cx,
     );
@@ -167,7 +174,26 @@ pub(crate) async fn integrate(
             plugin: None,
         },
     };
-    let notice = notice.map(|text| (NoticeSeverity::Info, text.to_owned()));
+    record_integration_notices(this, record, &known, hooks, notice, warning, cx).await?;
+    Ok(Integration {
+        env,
+        args: flags,
+        hooks,
+        note,
+        plugin,
+        allow_native_subagents,
+    })
+}
+
+async fn record_integration_notices(
+    this: &WeakEntity<Workspace>,
+    record: &kg_domain::Thread,
+    known: &Known,
+    hooks: bool,
+    notice: Option<&'static str>,
+    warning: Option<String>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
     let mut notices = Vec::new();
     if matches!(known, Known::Claude) && record.link == Link::Terminal && !hooks {
         notices.push(EventKind::Notice {
@@ -176,8 +202,11 @@ pub(crate) async fn integrate(
                 .to_owned(),
         });
     }
-    if let Some((severity, text)) = notice {
-        notices.push(EventKind::Notice { severity, text });
+    if let Some(text) = notice {
+        notices.push(EventKind::Notice {
+            severity: NoticeSeverity::Info,
+            text: text.to_owned(),
+        });
     }
     if let Some(text) = warning {
         notices.push(EventKind::Notice {
@@ -188,13 +217,7 @@ pub(crate) async fn integrate(
     if !notices.is_empty() {
         Workspace::events(this, record.id.clone(), notices, cx).await?;
     }
-    Ok(Integration {
-        env,
-        args: flags,
-        hooks,
-        note,
-        plugin,
-    })
+    Ok(())
 }
 
 struct Configured {
@@ -216,6 +239,7 @@ struct Setup<'a> {
     cli: &'a Path,
     socket: Option<&'a OsStr>,
     known: &'a Known,
+    allow_native_subagents: bool,
 }
 
 async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
@@ -229,6 +253,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         cli,
         socket,
         known,
+        allow_native_subagents,
     } = input;
     let id = record.id.0.as_str();
     let extra = collect_instruct(this, record, cx).await;
@@ -244,6 +269,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
     let hooks = record.link == Link::Terminal && sets_hooks(*known, typed);
     let files = files::AgentFiles {
         hooks,
+        allow_native_subagents,
         agent: &agent,
         id,
         folder,

@@ -2395,6 +2395,47 @@ async fn a_session_answer_with_modes_writes_one_options_event(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+async fn socket_risky_mode_change_requires_person_approval(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_risky"], &[]);
+    agent.answering(
+        "new",
+        &modes("default", &[("default", "Manual"), ("yolo", "YOLO")]),
+    );
+    let id = started(&fixture, &agent, cx).await;
+    wait_for(&id, |kinds| !options_of(kinds).is_empty(), cx).await;
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let switching = cx.update(|cx| {
+        Workspace::dispatch_for(
+            choice(&id, "mode", "yolo"),
+            Some(crate::Requester::new(gone)),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let OpResult::Interactions(asked) =
+        op(Op::Thread(ThreadOp::Interactions { id: id.clone() }), cx)
+            .await
+            .unwrap()
+    else {
+        panic!("interactions")
+    };
+    assert_eq!(asked.len(), 1);
+    cx.update(|cx| {
+        Workspace::answer(
+            &id,
+            asked[0].id.clone(),
+            kg_domain::InteractionOption::APPROVE.into(),
+            cx,
+        )
+    })
+    .await
+    .unwrap();
+    switching.await.unwrap();
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn a_session_answer_with_config_options_writes_them_as_options(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_config"], &[]);

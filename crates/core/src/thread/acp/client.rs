@@ -119,6 +119,8 @@ pub(super) struct Session {
     pub(super) servers: Vec<McpServer>,
     pub(super) note: Option<String>,
     pub(super) plugin: Option<PathBuf>,
+    pub(super) allow_native_subagents: bool,
+    pub(super) forwarded: crate::thread::run::AcpForwardedOptions,
 }
 
 pub(super) struct Launch {
@@ -226,6 +228,101 @@ async fn connect(
     failed.map_err(AcpError::from)
 }
 
+async fn open_session(
+    cx: &agent_client_protocol::v1::ConnectionTo<Agent>,
+    folder: PathBuf,
+    session: Session,
+) -> Result<
+    (
+        agent_client_protocol::v1::ActiveSession<'_, Agent>,
+        Restored,
+        Options,
+        SessionSupport,
+    ),
+    AcpError,
+> {
+    let Session {
+        resume,
+        servers,
+        note,
+        plugin,
+        allow_native_subagents,
+        forwarded,
+    } = session;
+    let initialized = cx
+        .send_request(InitializeRequest::new(ProtocolVersion::V1))
+        .block_task()
+        .await?;
+    let resume = resume.filter(|_| initialized.agent_capabilities.load_session);
+    let advertised = initialized
+        .agent_capabilities
+        .session_capabilities
+        .system_prompt
+        .is_some();
+    let capabilities = initialized.agent_capabilities.prompt_capabilities;
+    let files = FileSupport {
+        images: capabilities.image,
+        embedded: capabilities.embedded_context,
+    };
+    let prompt = guard::prompt(note.as_deref(), advertised);
+    let meta = guard::meta(
+        note.is_some(),
+        plugin.as_deref(),
+        allow_native_subagents,
+        &forwarded,
+    );
+    let new = async {
+        let request = NewSessionRequest::new(&folder)
+            .mcp_servers(servers.clone())
+            .system_prompt(prompt.clone())
+            .meta(meta.clone());
+        let SessionSetup {
+            session, response, ..
+        } = cx
+            .build_session_from(request)
+            .block_task()
+            .start_session()
+            .await?;
+        let options = Options::new(response.modes.as_ref(), response.config_options.as_deref());
+        Ok::<_, AcpError>((session, options))
+    };
+    let (session, restored, options): (_, Restored, _) = if let Some(conversation) = resume {
+        let request = LoadSessionRequest::new(conversation.to_string(), &folder)
+            .mcp_servers(servers.clone())
+            .system_prompt(prompt.clone())
+            .meta(meta.clone());
+        match cx
+            .load_session_from(request)
+            .block_task()
+            .start_session()
+            .await
+        {
+            Ok(SessionSetup {
+                mut session,
+                response,
+                ..
+            }) => {
+                let options =
+                    Options::new(response.modes.as_ref(), response.config_options.as_deref());
+                forget(&mut session);
+                (session, Restored::Loaded, options)
+            }
+            Err(error) => {
+                let (session, options) = new.await?;
+                (session, Restored::Refused(error.to_string()), options)
+            }
+        }
+    } else {
+        let (session, options) = new.await?;
+        (session, Restored::New, options)
+    };
+    let support = SessionSupport {
+        files,
+        note: prompt.is_some(),
+    };
+    Ok((session, restored, options, support))
+}
+
 async fn talk(
     cx: agent_client_protocol::v1::ConnectionTo<Agent>,
     folder: PathBuf,
@@ -234,87 +331,7 @@ async fn talk(
     commands: async_channel::Receiver<AcpCommand>,
     executor: &BackgroundExecutor,
 ) -> Result<(), AcpError> {
-    let Session {
-        resume,
-        servers,
-        note,
-        plugin,
-    } = session;
-    let handshake = async {
-        let initialized = cx
-            .send_request(InitializeRequest::new(ProtocolVersion::V1))
-            .block_task()
-            .await?;
-        // A conversation is loaded only when the agent says it can load one: the answer,
-        // never the agent's name, decides.
-        let resume = resume.filter(|_| initialized.agent_capabilities.load_session);
-        // The pinned claude adapter reads its guard from the session's `_meta`, and takes the note
-        // as the protocol's system prompt while it advertises one (decision 303).
-        let advertised = initialized
-            .agent_capabilities
-            .session_capabilities
-            .system_prompt
-            .is_some();
-        let capabilities = initialized.agent_capabilities.prompt_capabilities;
-        let files = FileSupport {
-            images: capabilities.image,
-            embedded: capabilities.embedded_context,
-        };
-        let prompt = guard::prompt(note.as_deref(), advertised);
-        let meta = note.is_some().then(|| guard::meta(plugin.as_deref()));
-        let new = async {
-            let request = NewSessionRequest::new(&folder)
-                .mcp_servers(servers.clone())
-                .system_prompt(prompt.clone())
-                .meta(meta.clone());
-            let SessionSetup {
-                session, response, ..
-            } = cx
-                .build_session_from(request)
-                .block_task()
-                .start_session()
-                .await?;
-            let options = Options::new(response.modes.as_ref(), response.config_options.as_deref());
-            Ok::<_, AcpError>((session, options))
-        };
-        let (session, restored, options): (_, Restored, _) = if let Some(conversation) = resume {
-            let request = LoadSessionRequest::new(conversation.to_string(), &folder)
-                .mcp_servers(servers.clone())
-                .system_prompt(prompt.clone())
-                .meta(meta.clone());
-            match cx
-                .load_session_from(request)
-                .block_task()
-                .start_session()
-                .await
-            {
-                Ok(SessionSetup {
-                    mut session,
-                    response,
-                    ..
-                }) => {
-                    let options =
-                        Options::new(response.modes.as_ref(), response.config_options.as_deref());
-                    forget(&mut session);
-                    (session, Restored::Loaded, options)
-                }
-                // A refused load is an agent that cannot continue this conversation after all:
-                // the person gets a new chat, and the agent's words.
-                Err(error) => {
-                    let (session, options) = new.await?;
-                    (session, Restored::Refused(error.to_string()), options)
-                }
-            }
-        } else {
-            let (session, options) = new.await?;
-            (session, Restored::New, options)
-        };
-        let support = SessionSupport {
-            files,
-            note: prompt.is_some(),
-        };
-        Ok::<_, AcpError>((session, restored, options, support))
-    };
+    let handshake = open_session(&cx, folder.clone(), session);
     let setup =
         match futures::future::select(Box::pin(handshake), Box::pin(executor.timer(STARTUP))).await
         {

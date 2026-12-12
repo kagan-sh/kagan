@@ -46,7 +46,7 @@ pub(in crate::runtime::ops) fn options(verb: &str, destructive: bool) -> Vec<Int
 }
 
 pub(in crate::runtime::ops) fn refuse_in_preview(cx: &mut AsyncApp) -> Result<()> {
-    if cx.update(|cx| Workspace::global(cx).read(cx).is_preview()) {
+    if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
         return Err(OpError::Invalid(kg_core::NO_ONE_HERE.into()));
     }
     Ok(())
