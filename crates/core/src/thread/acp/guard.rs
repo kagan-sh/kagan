@@ -47,10 +47,15 @@ pub(super) fn meta(
     if let Some(mode) = &forwarded.permission_mode {
         options.insert("permissionMode".into(), json!(mode));
     }
-    if forwarded.isolation.is_some() {
+    if let Some(isolation) = &forwarded.isolation {
+        let mut isolation_opts = serde_json::Map::new();
+        isolation_opts.insert("enabled".into(), json!(true));
+        if isolation == "workspace-write" {
+            isolation_opts.insert(CLAUDE_AUTO_ALLOW_KEY.into(), json!(true));
+        }
         options.insert(
             CLAUDE_ISOLATION_KEY.into(),
-            json!({ "enabled": true, CLAUDE_AUTO_ALLOW_KEY: true }),
+            serde_json::Value::Object(isolation_opts),
         );
     }
     if !forwarded.add_dirs.is_empty() {
@@ -88,9 +93,24 @@ mod tests {
             serde_json::json!(true)
         );
         assert_eq!(
+            opts[super::CLAUDE_ISOLATION_KEY][super::CLAUDE_AUTO_ALLOW_KEY],
+            serde_json::json!(true)
+        );
+        assert_eq!(
             opts["additionalDirectories"],
             serde_json::json!(["/tmp/extra"])
         );
+
+        let read_only = AcpForwardedOptions {
+            permission_mode: None,
+            isolation: Some("read-only".into()),
+            add_dirs: Vec::new(),
+        };
+        let ro_meta = meta(false, None, false, &read_only).unwrap();
+        let ro_json = serde_json::to_value(&ro_meta).unwrap();
+        let ro_isolation = &ro_json["claudeCode"]["options"][super::CLAUDE_ISOLATION_KEY];
+        assert_eq!(ro_isolation["enabled"], serde_json::json!(true));
+        assert!(ro_isolation.get(super::CLAUDE_AUTO_ALLOW_KEY).is_none());
 
         let allowed = meta(true, None, true, &AcpForwardedOptions::default()).unwrap();
         let allowed_json = serde_json::to_value(&allowed).unwrap();

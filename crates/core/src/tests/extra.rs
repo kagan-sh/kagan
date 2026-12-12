@@ -290,3 +290,23 @@ async fn archive_ends_extra_terminals_of_a_program_that_already_stopped(cx: &mut
     until(cx, async |cx| numbers(&id, cx).await.is_empty()).await;
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
 }
+
+#[gpui_kit::test]
+async fn extra_terminals_are_capped_at_max_extra_terminals(cx: &mut TestAppContext) {
+    let fixture = shell_fixture(cx).await;
+    let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
+    for _ in 0..crate::thread::extra::MAX_EXTRA_TERMINALS {
+        open(&id, cx).await;
+    }
+    assert_eq!(
+        numbers(&id, cx).await.len(),
+        crate::thread::extra::MAX_EXTRA_TERMINALS
+    );
+    let refused = terminal(TerminalOp::New { id: id.clone() }, cx)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(refused, OpError::Invalid(ref message) if message.contains("extra terminals open")),
+        "{refused:?}"
+    );
+}

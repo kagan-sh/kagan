@@ -31,27 +31,26 @@ fn ensure_personal(data_dir: &Path, store: &Store) -> Result<()> {
     Ok(())
 }
 
-/// # Errors
-/// Fails when the folder or database cannot be opened or written.
-pub fn seed_preview(data_dir: &Path, plugin: &Plugin) -> Result<()> {
-    seed_preview_with_approvals(data_dir, plugin, false)
+fn seed_preview_setting(data_dir: &Path, plugin: &Plugin, value: &serde_json::Value) -> Result<()> {
+    let (store, _) = open_data(data_dir)?;
+    store.insert_plugin(plugin).map_err(closed)?;
+    store.set_setting(prefs::PREVIEW, value).map_err(closed)
 }
 
 /// # Errors
 /// Fails when the folder or database cannot be opened or written.
-pub fn seed_preview_with_approvals(
-    data_dir: &Path,
-    plugin: &Plugin,
-    interactive_approvals: bool,
-) -> Result<()> {
-    let (store, _) = open_data(data_dir)?;
-    store.insert_plugin(plugin).map_err(closed)?;
-    let value = if interactive_approvals {
-        serde_json::json!({ "interactiveApprovals": true })
-    } else {
-        serde_json::Value::Bool(true)
-    };
-    store.set_setting(prefs::PREVIEW, &value).map_err(closed)
+pub fn seed_preview(data_dir: &Path, plugin: &Plugin) -> Result<()> {
+    seed_preview_setting(data_dir, plugin, &serde_json::Value::Bool(true))
+}
+
+/// # Errors
+/// Fails when the folder or database cannot be opened or written.
+pub fn seed_preview_interactive(data_dir: &Path, plugin: &Plugin) -> Result<()> {
+    seed_preview_setting(
+        data_dir,
+        plugin,
+        &serde_json::json!({ "interactiveApprovals": true }),
+    )
 }
 
 pub(crate) fn open_data(data_dir: &Path) -> Result<(Store, PathBuf)> {

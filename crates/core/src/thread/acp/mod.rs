@@ -418,10 +418,13 @@ fn unattended_read_allowed(call: &kg_domain::ToolCall, folder: &std::path::Path)
     if !matches!(
         call.kind,
         Some(kg_domain::ToolKind::Read | kg_domain::ToolKind::Search)
-    ) {
+    ) || call.locations.is_empty()
+    {
         return false;
     }
-    let root = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let Ok(root) = dunce::canonicalize(folder) else {
+        return false;
+    };
     call.locations.iter().all(|location| {
         let candidate = std::path::Path::new(&location.path);
         let resolved = if candidate.is_absolute() {
@@ -429,7 +432,9 @@ fn unattended_read_allowed(call: &kg_domain::ToolCall, folder: &std::path::Path)
         } else {
             root.join(candidate)
         };
-        let canonical = dunce::canonicalize(&resolved).unwrap_or(resolved);
+        let Ok(canonical) = dunce::canonicalize(&resolved) else {
+            return false;
+        };
         canonical.starts_with(&root)
     })
 }
@@ -460,7 +465,13 @@ async fn initial_options(
     } else {
         carried(&parent_options, options)
     };
-    if !asked.iter().any(|(id, _)| id == kg_domain::MODE_CATEGORY) {
+    let has_mode = asked.iter().any(|(id, _)| {
+        options
+            .iter()
+            .find(|option| &option.id == id)
+            .is_some_and(kg_domain::ThreadOption::is_mode)
+    });
+    if !has_mode {
         let database = crate::workspace::database(this, cx)?;
         let preferred = database
             .call(|store| store.setting(kg_domain::prefs::DEFAULT_ACP_MODE))

@@ -126,13 +126,17 @@ fn extract_acp_options(
         } else if let Some((flag, val)) = split_flag_value(person_args, &mut i, ISOLATION_FLAG)
             .or_else(|| split_flag_value(person_args, &mut i, "-s"))
         {
-            if is_safe_isolation(&val) {
+            if matches!(stem, "claude" | "codex") && is_safe_isolation(&val) {
                 forwarded.isolation = Some(val);
             } else {
                 unmapped.push(format!("{flag} {val}"));
             }
-        } else if let Some((_, val)) = split_flag_value(person_args, &mut i, "--add-dir") {
-            forwarded.add_dirs.push(val);
+        } else if let Some((flag, val)) = split_flag_value(person_args, &mut i, "--add-dir") {
+            if matches!(stem, "claude" | "codex") {
+                forwarded.add_dirs.push(val);
+            } else {
+                unmapped.push(format!("{flag} {val}"));
+            }
         } else {
             unmapped.push(arg.clone());
         }
@@ -553,6 +557,30 @@ mod tests {
             ]
         );
         assert_eq!(codex_unmapped, vec!["--unknown"]);
+
+        let mut other_adapter = Vec::new();
+        let (other_fwd, other_unmapped) = super::extract_acp_options(
+            "gemini",
+            &[
+                super::ISOLATION_FLAG.into(),
+                "workspace-write".into(),
+                "-s".into(),
+                "read-only".into(),
+                "--add-dir".into(),
+                "/tmp/extra".into(),
+            ],
+            &mut other_adapter,
+        );
+        assert!(other_fwd.is_empty());
+        assert!(other_adapter.is_empty());
+        assert_eq!(
+            other_unmapped,
+            vec![
+                format!("{} workspace-write", super::ISOLATION_FLAG),
+                "-s read-only".to_owned(),
+                "--add-dir /tmp/extra".to_owned(),
+            ]
+        );
     }
 
     #[test]

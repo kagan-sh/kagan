@@ -158,7 +158,7 @@ const CARRIED: [&str; 2] = ["model", "thought_level"];
 fn mode_is_risky(options: &[ThreadOption], value: &str) -> bool {
     let name = options
         .iter()
-        .find(|option| option.id == MODE_CATEGORY)
+        .find(|option| option.is_mode())
         .and_then(|option| option.values.iter().find(|offered| offered.value == value))
         .map_or("", |offered| offered.name.as_str());
     kg_domain::ModeRisk::of(value, name)
@@ -186,7 +186,11 @@ pub(super) fn carried(
     kept(remembered, offered)
         .into_iter()
         .filter(|(id, value)| {
-            if id == MODE_CATEGORY {
+            let is_mode = offered
+                .iter()
+                .find(|option| &option.id == id)
+                .is_some_and(ThreadOption::is_mode);
+            if is_mode {
                 !mode_is_risky(offered, value) && !mode_is_risky(remembered, value)
             } else {
                 CARRIED.contains(&id.as_str())
@@ -200,7 +204,7 @@ pub(super) fn default_mode(offered: &[ThreadOption], preferred: &str) -> Option<
     if preferred.is_empty() {
         return None;
     }
-    let mode = offered.iter().find(|option| option.id == MODE_CATEGORY)?;
+    let mode = offered.iter().find(|option| option.is_mode())?;
     let chosen = mode
         .values
         .iter()
@@ -213,7 +217,7 @@ pub(super) fn default_mode(offered: &[ThreadOption], preferred: &str) -> Option<
     if kg_domain::ModeRisk::of(&chosen.value, &chosen.name) || mode.value == chosen.value {
         return None;
     }
-    Some((MODE_CATEGORY.to_owned(), chosen.value.clone()))
+    Some((mode.id.clone(), chosen.value.clone()))
 }
 
 // The last options event among the threads this agent runs.
@@ -290,5 +294,22 @@ mod tests {
         assert_eq!(default_mode(&offered, "bypassPermissions"), None);
         assert_eq!(default_mode(&offered, "full-access"), None);
         assert_eq!(default_mode(&offered, "yolo"), None);
+    }
+
+    #[test]
+    fn config_option_mode_uses_category_and_returns_option_id() {
+        let mut offered = mode_option("default");
+        offered.id = "session_mode".into();
+        let mut safe = mode_option("acceptEdits");
+        safe.id = "session_mode".into();
+
+        assert_eq!(
+            carried(&[safe], std::slice::from_ref(&offered)),
+            vec![("session_mode".into(), "acceptEdits".into())]
+        );
+        assert_eq!(
+            default_mode(&[offered], "acceptEdits"),
+            Some(("session_mode".into(), "acceptEdits".into()))
+        );
     }
 }

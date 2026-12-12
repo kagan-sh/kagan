@@ -659,3 +659,65 @@ async fn opening_a_page_for_a_missing_project_is_refused(cx: &mut TestAppContext
         "a stale project must not open another one's page: {result:?}"
     );
 }
+
+#[gpui_kit::test]
+async fn manual_run_is_refused_at_max_concurrent_automations(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let mut ids = Vec::new();
+    for index in 0..=crate::automation::MAX_CONCURRENT_AUTOMATIONS {
+        let OpResult::Automation(saved) = op(
+            Op::Automation(AutomationOp::Add {
+                name: format!("Auto {index}"),
+                body: "ping".into(),
+                project_id: fixture.project.clone(),
+                program: program().into(),
+                link: Link::Terminal,
+                every: Some(1),
+                daily: None,
+                weekdays: None,
+                cron: None,
+                in_minutes: None,
+                environment: EnvironmentSpec::ProjectDefault,
+                options: Vec::new(),
+            }),
+            cx,
+        )
+        .await
+        .unwrap() else {
+            panic!("add")
+        };
+        ids.push(saved.id);
+    }
+    for id in ids
+        .iter()
+        .take(crate::automation::MAX_CONCURRENT_AUTOMATIONS)
+    {
+        op(Op::Automation(AutomationOp::Run { id: id.clone() }), cx)
+            .await
+            .unwrap();
+        let mut started = false;
+        for _ in 0..200 {
+            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.run_until_parked();
+            if automations(cx)
+                .await
+                .into_iter()
+                .find(|row| row.id == *id)
+                .is_some_and(|row| !row.runs.is_empty())
+            {
+                started = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(started, "automation {id:?} did not start");
+    }
+    let overflow = ids.last().unwrap().clone();
+    let refused = op(Op::Automation(AutomationOp::Run { id: overflow }), cx)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(refused, OpError::Invalid(ref message) if message.contains("at most")),
+        "{refused:?}"
+    );
+}

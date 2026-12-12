@@ -20,7 +20,7 @@ use crate::{Environment, Project, Requester, Thread};
 pub(crate) mod approval;
 mod clock;
 mod data;
-pub use data::{seed_preview, seed_preview_with_approvals};
+pub use data::{seed_preview, seed_preview_interactive};
 pub(crate) mod entity;
 mod keymap;
 mod lifecycle;

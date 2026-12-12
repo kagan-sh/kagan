@@ -123,6 +123,7 @@ pub(super) async fn delete(
     let folders = environment::personal_folders(&database, id.clone()).await?;
     let auto_cleanup = can_auto_delete(
         this,
+        &database,
         &record,
         running,
         &folders,
@@ -161,6 +162,7 @@ pub(super) async fn delete(
 
 async fn can_auto_delete(
     this: &WeakEntity<Workspace>,
+    database: &Database,
     record: &kg_domain::Thread,
     running: bool,
     folders: &[crate::environment::Retirement],
@@ -172,6 +174,11 @@ async fn can_auto_delete(
         || !folders.is_empty()
         || caller.is_none_or(|id| record.lifecycle_owner_thread_id.as_ref() != Some(id))
     {
+        return Ok(false);
+    }
+    let id = record.id.clone();
+    let owned = database.call(move |store| store.owned_threads(&id)).await?;
+    if owned.len() > 1 {
         return Ok(false);
     }
     let Some(env_id) = record.environment_id.as_ref() else {

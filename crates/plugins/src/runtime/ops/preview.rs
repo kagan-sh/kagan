@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::{AppContext as _, AsyncApp, Entity};
-use kg_core::{Requester, seed_preview_with_approvals};
+use kg_core::{Requester, seed_preview, seed_preview_interactive};
 use kg_domain::{OpError, OpResult, Plugin, PluginPreview, PluginPreviewOp, PreviewId, ThreadId};
 use kg_process::Process;
 
@@ -151,7 +151,11 @@ async fn prepare(
     cx.background_spawn(async move {
         preview::sweep(&exe, &data_dir, &keep)?;
         std::fs::create_dir_all(&folder)?;
-        seed_preview_with_approvals(&preview_data, &plugin, interactive_approvals)
+        if interactive_approvals {
+            seed_preview_interactive(&preview_data, &plugin)
+        } else {
+            seed_preview(&preview_data, &plugin)
+        }
     })
     .await
 }

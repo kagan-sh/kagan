@@ -3,7 +3,7 @@ pub(crate) mod agent;
 pub(crate) mod archive;
 mod conversation;
 mod details;
-mod extra;
+pub(crate) mod extra;
 mod files;
 pub(crate) mod finish;
 mod halt;
