@@ -37,6 +37,10 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
       skip: ${{ steps.scope.outputs.skip }}
     steps:
@@ -50,6 +54,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           case $EVENT in
             pull_request) files=$(git diff --name-only "origin/${BASE_REF}...HEAD") ;;
@@ -59,6 +66,25 @@ jobs:
           skip=false
           if printf '%s\n' "$files" | sh scripts/ci-changes.sh | grep -qx skip; then
             skip=true
+          elif [ "$EVENT" = push ] && ! printf '%s\n' "$files" | grep -Eq '^(Cargo\.lock|rust-toolchain\.toml|\.github/workflows/ci\.yml)$'; then
+            head_tree=$(git rev-parse 'HEAD^{tree}')
+            pr_head=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // ""' 2>/dev/null || true)
+            if [ -n "$pr_head" ]; then
+              pr_tree=$(gh api "repos/$GH_REPO/git/commits/$pr_head" --jq '.tree.sha // ""' 2>/dev/null || true)
+              if [ "$pr_tree" = "$head_tree" ]; then
+                passed=$(gh api "repos/$GH_REPO/commits/$pr_head/check-runs?per_page=100" --jq '
+                  .check_runs
+                  | map(select(.name == "linux" or .name == "macos" or .name == "windows"))
+                  | group_by(.name)
+                  | map(max_by(.id))
+                  | if (length == 3 and all(.[]; .conclusion == "success")) then "ok" else "" end
+                ' 2>/dev/null || true)
+                if [ "$passed" = ok ]; then
+                  echo "Skipping duplicate main CI: tree $head_tree already passed on PR commit $pr_head"
+                  skip=true
+                fi
+              fi
+            fi
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
@@ -363,11 +389,11 @@ jobs:
       - name: ARM build
         run: cargo build -p kg --locked
 
-  macos-build:
+  macos-clippy:
     needs: scope
     if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos
     runs-on: macos-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -376,12 +402,26 @@ jobs:
       - run: rustup target add x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: macos
-          cache-all-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Intel Mac build check
         run: cargo check -p kg --target x86_64-apple-darwin --locked
+
+  macos-build:
+    needs: scope
+    if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos
+          cache-all-crates: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
@@ -407,7 +447,11 @@ jobs:
     needs: [scope, macos-build]
     if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -423,12 +467,15 @@ jobs:
       # Extract into the workspace's own target, the path the build job compiled in,
       # so a test's compiled-in paths (CARGO_BIN_EXE_kg, CARGO_MANIFEST_DIR) exist here.
       - name: Tests
+        env:
+          SHARD: ${{ matrix.shard }}
         run: >-
           cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
-          --workspace-remap . --profile ci --failure-output=immediate --status-level=all
+          --workspace-remap . --partition "hash:$SHARD/2" --profile ci
+          --failure-output=immediate --status-level=all
           -E 'not test(release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui)'
       - name: Browser page
-        if: '!cancelled()'
+        if: '!cancelled() && matrix.shard == 1'
         run: sh scripts/browser.sh
 
   windows-build:
@@ -572,7 +619,7 @@ jobs:
         run: for result in $RESULTS; do echo "$result"; [ "$result" = success ] || exit 1; done
 
   macos:
-    needs: [scope, macos-build, macos-tests]
+    needs: [scope, macos-clippy, macos-build, macos-tests]
     if: always() && needs.scope.outputs.skip != 'true' && !inputs.skip_macos
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -596,7 +643,7 @@ jobs:
   # GitHub caps a repo at 10 GB of caches and evicts the least recently used. Each main push with a new lockfile saves a new copy of every job's cache, so this job keeps only the newest cache per job on main.
   cache-prune:
     needs: [linux, macos, windows]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
