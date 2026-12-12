@@ -1,4 +1,4 @@
-use kg_domain::{AgentTool, Op, OpError, OpResult, ThreadId, ThreadOp};
+use kg_domain::{AgentTool, InteractionOption, Op, OpError, OpResult, ThreadId, ThreadOp};
 use serde_json::{Value, json};
 
 use crate::mcp;
@@ -64,10 +64,14 @@ fn mcp_legacy_session() {
         "Use editor_open to show a file."
     );
     assert_eq!(
-        replies[1]["result"]["tools"],
-        json!([{ "name": "editor_open", "description": "Open a file",
-                 "inputSchema": { "type": "object" } }])
+        replies[1]["result"]["tools"][0],
+        json!({
+            "name": "editor_open",
+            "description": "Open a file",
+            "inputSchema": { "type": "object" }
+        })
     );
+    assert_eq!(replies[1]["result"]["tools"][1]["name"], "thread_ask");
     assert_eq!(
         replies[2]["result"]["content"],
         json!([{ "type": "text", "text": "opened \"a.rs\"" }])
@@ -173,5 +177,180 @@ fn a_request_line_over_the_cap_is_answered_and_the_next_one_works() {
             .as_array()
             .is_some_and(|tools| !tools.is_empty()),
         "the next request still answers: {replies:?}"
+    );
+}
+
+#[test]
+fn mcp_advertises_thread_ask_with_schema() {
+    let replies = mcp(&[json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })]);
+    let tools = replies[0]["result"]["tools"].as_array().unwrap();
+    let ask = tools
+        .iter()
+        .find(|tool| tool["name"] == "thread_ask")
+        .expect("thread_ask must be advertised");
+    assert_eq!(
+        ask["description"],
+        "Ask the person a multiple-choice question in the kagan UI instead of plain text. Waits for their answer and returns the chosen option."
+    );
+    let schema = &ask["inputSchema"];
+    assert_eq!(schema["type"], "object");
+    assert_eq!(schema["required"], json!(["title", "options"]));
+    assert_eq!(schema["properties"]["title"]["type"], "string");
+    assert_eq!(schema["properties"]["options"]["type"], "array");
+    assert_eq!(schema["properties"]["options"]["minItems"], 2);
+    assert_eq!(
+        schema["properties"]["options"]["items"]["required"],
+        json!(["id", "label"])
+    );
+    assert_eq!(schema["properties"]["other"]["type"], "boolean");
+    assert_eq!(schema["properties"]["other"]["default"], false);
+    assert_eq!(schema["properties"]["thread_id"]["type"], "string");
+}
+
+#[test]
+fn mcp_dispatches_thread_ask_and_returns_chosen_option() {
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "thread_ask",
+            "arguments": {
+                "title": "Which database?",
+                "options": [
+                    { "id": "sqlite", "label": "SQLite", "description": "Single local file" },
+                    { "id": "postgres", "label": "Postgres" }
+                ],
+                "other": true
+            }
+        }
+    })
+    .to_string();
+    let mut output = Vec::new();
+    mcp::run(
+        &ThreadId("thr_1".into()),
+        request.as_bytes(),
+        &mut output,
+        |op| {
+            assert_eq!(
+                op,
+                Op::Thread(ThreadOp::Ask {
+                    id: ThreadId("thr_1".into()),
+                    title: "Which database?".into(),
+                    options: vec![
+                        InteractionOption {
+                            id: "sqlite".into(),
+                            label: "SQLite".into(),
+                            description: Some("Single local file".into()),
+                            role: None,
+                        },
+                        InteractionOption {
+                            id: "postgres".into(),
+                            label: "Postgres".into(),
+                            description: None,
+                            role: None,
+                        },
+                    ],
+                    describe: Vec::new(),
+                    other: true,
+                    fields: None,
+                })
+            );
+            Ok(OpResult::Answered {
+                option: "sqlite".into(),
+                text: "SQLite".into(),
+            })
+        },
+    )
+    .unwrap();
+    let response: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(response["result"]["isError"], false);
+    assert_eq!(response["result"]["content"][0]["text"], "SQLite");
+}
+
+#[test]
+fn mcp_thread_ask_handles_override_cancel_and_empty_options() {
+    let requests = [
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "thread_ask",
+                "arguments": {
+                    "title": "Proceed?",
+                    "options": [
+                        { "id": "yes", "label": "Yes" },
+                        { "id": "no", "label": "No" }
+                    ],
+                    "thread_id": "thr_override"
+                }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "thread_ask",
+                "arguments": {
+                    "title": "Empty?",
+                    "options": []
+                }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "thread_ask",
+                "arguments": {
+                    "title": "One?",
+                    "options": [{ "id": "only", "label": "Only" }]
+                }
+            }
+        }),
+    ];
+    let input = requests
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut output = Vec::new();
+    mcp::run(
+        &ThreadId("thr_1".into()),
+        input.as_bytes(),
+        &mut output,
+        |op| match op {
+            Op::Thread(ThreadOp::Ask { id, .. }) => {
+                assert_eq!(id, ThreadId("thr_override".into()));
+                Ok(OpResult::Answered {
+                    option: InteractionOption::CANCEL.into(),
+                    text: String::new(),
+                })
+            }
+            other => panic!("unexpected op: {other:?}"),
+        },
+    )
+    .unwrap();
+    let replies: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies[0]["result"]["isError"], false);
+    assert_eq!(replies[0]["result"]["content"][0]["text"], "cancelled");
+    assert_eq!(replies[1]["result"]["isError"], true);
+    assert!(
+        replies[1]["result"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("at least two options"))
+    );
+    assert_eq!(replies[2]["result"]["isError"], true);
+    assert!(
+        replies[2]["result"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("at least two options"))
     );
 }
