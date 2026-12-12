@@ -441,7 +441,7 @@ fn the_page_and_its_sentence_fit_the_narrowest_window(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_shortcut_opens_the_page_and_kagans_menu_does_too(cx: &mut TestAppContext) {
+fn the_shortcut_opens_the_page_and_the_sidebar_door_does_too(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
     cx.simulate_keystrokes(window, &chord("OpenAutomations"));
@@ -460,7 +460,7 @@ fn the_shortcut_opens_the_page_and_kagans_menu_does_too(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert!(
         present(cx, window, "automations-close"),
-        "kagan's menu opened the page"
+        "the sidebar door opened the page"
     );
 }
 

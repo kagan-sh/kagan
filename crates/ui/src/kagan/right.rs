@@ -206,7 +206,7 @@ pub(super) fn render(
         .child(tab_bar(kagan, selected.as_ref(), window, cx))
         .child(body_row)
         .when(
-            fill != Fill::Window && kagan.screen.drawn(super::screen::Side::Right),
+            fill != Fill::Window && !kagan.screen.drawn(super::screen::Side::Right),
             |panel| panel.child(super::shell::corner_masks("right-corners", cx)),
         )
 }

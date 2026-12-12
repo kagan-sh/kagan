@@ -653,7 +653,7 @@ fn a_narrow_row_keeps_its_title_and_restore_under_a_long_project(cx: &mut TestAp
     );
 }
 
-// An Automations delete asks first, and its question opens on Cancel as the Archived delete's does.
+// An Automations delete confirms in a modal, and Cancel leaves the automation in place.
 #[gpui_kit::test]
 fn an_automation_delete_modal_cancels_without_removing(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

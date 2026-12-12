@@ -1,4 +1,4 @@
-use super::shelf::{self, FocusReturn, Which};
+use super::shelf::{self, FocusReturn};
 use super::{ActivateRow, EnterRow, Event, Sidebar};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
@@ -186,7 +186,7 @@ fn rooms(
         cx,
     );
 
-    let plugins = door(sidebar, Which::Plugins, plugin_count, window, cx);
+    let plugins = door(sidebar, plugin_count, window, cx);
 
     v_flex()
         .id("sidebar-rooms")
@@ -319,7 +319,6 @@ fn room_face(
 // The Plugins room row: opens the plugins shelf upward.
 pub(super) fn door(
     sidebar: &mut Sidebar,
-    which: Which,
     count: usize,
     window: &mut Window,
     cx: &mut Context<Sidebar>,
@@ -327,21 +326,14 @@ pub(super) fn door(
     let focus = crate::kagan::tab_stop(
         window,
         cx,
-        SharedString::from(format!("{}-focus", Which::id())),
+        SharedString::from(format!("{}-focus", super::PLUGINS_DOOR)),
     );
     sidebar
         .row_focus
-        .insert(Which::id().to_owned(), focus.clone());
-    let open = sidebar
-        .shelf
-        .as_ref()
-        .is_some_and(|(shown, _)| *shown == which);
-    let shelf = sidebar
-        .shelf
-        .as_ref()
-        .filter(|(shown, _)| *shown == which)
-        .map(|(_, shelf)| shelf.clone());
-    let tip_text = Which::tooltip();
+        .insert(super::PLUGINS_DOOR.to_owned(), focus.clone());
+    let open = sidebar.shelf.is_some();
+    let shelf = sidebar.shelf.clone();
+    let tip_text = "Plugin tools and pages";
     let muted = cx.theme().muted_foreground;
     let trailing = h_flex()
         .flex_shrink_0()
@@ -359,10 +351,10 @@ pub(super) fn door(
         .child(Icon::new(IconName::ChevronUp).xsmall().text_color(muted))
         .into_any_element();
     let face = room_face(
-        Which::id(),
+        super::PLUGINS_DOOR,
         "plugins-room",
         IconName::Puzzle,
-        Which::title(),
+        "Plugins",
         open,
         Some(trailing),
         cx,
@@ -373,21 +365,23 @@ pub(super) fn door(
     };
     let clicked = focus.clone();
     let owner = cx.entity();
-    let mut popover = Popover::new(ElementId::Name(format!("{}-popover", Which::id()).into()))
-        .anchor(Which::anchor())
-        .appearance(false)
-        .open(open)
-        .trigger(trigger)
-        .on_open_change(move |open, window, cx| {
-            owner.update(cx, |sidebar, cx| {
-                if *open {
-                    window.focus(&clicked, cx);
-                    sidebar.open_shelf(which, window, cx);
-                } else {
-                    sidebar.close_shelf(FocusReturn::Door, window, cx);
-                }
-            });
+    let mut popover = Popover::new(ElementId::Name(
+        format!("{}-popover", super::PLUGINS_DOOR).into(),
+    ))
+    .anchor(gpui_kit::Anchor::BottomLeft)
+    .appearance(false)
+    .open(open)
+    .trigger(trigger)
+    .on_open_change(move |open, window, cx| {
+        owner.update(cx, |sidebar, cx| {
+            if *open {
+                window.focus(&clicked, cx);
+                sidebar.open_shelf(window, cx);
+            } else {
+                sidebar.close_shelf(FocusReturn::Door, window, cx);
+            }
         });
+    });
     if let Some(shelf) = shelf {
         popover = popover
             .track_focus(&shelf.read(cx).focus)
@@ -395,7 +389,7 @@ pub(super) fn door(
     }
     let value = (count > 0).then(|| SharedString::from(format!("{count} doors")));
     div()
-        .id(Which::id())
+        .id(super::PLUGINS_DOOR)
         .flex_shrink_0()
         .w_full()
         .key_context("SidebarRow")
@@ -407,17 +401,17 @@ pub(super) fn door(
             focus: Some(focus),
             selected: Some(open),
             hint: Some(SharedString::from(tip_text)),
-            ..Facts::button(Which::title())
+            ..Facts::button("Plugins")
         })
         .border(px(crate::theme::FOCUS_WIDTH))
         .border_color(cx.theme().transparent)
         .focus_visible(|door| door.border_color(cx.theme().ring))
         .when(open, |door| door.border_color(cx.theme().ring))
         .on_action(cx.listener(move |this, _: &ActivateRow, window, cx| {
-            this.open_shelf(which, window, cx);
+            this.open_shelf(window, cx);
         }))
         .on_action(cx.listener(move |this, _: &EnterRow, window, cx| {
-            this.open_shelf(which, window, cx);
+            this.open_shelf(window, cx);
         }))
         .child(popover)
         .into_any_element()
@@ -474,6 +468,9 @@ fn settings_door(
         .key_context("SidebarRow")
         .track_focus(&focus)
         .rounded(px(radius(cx)))
+        .border(px(crate::theme::FOCUS_WIDTH))
+        .border_color(cx.theme().transparent)
+        .focus_visible(|el| el.border_color(cx.theme().ring))
         .ui_observe_as(Facts {
             value: selected.then(|| "shown".into()),
             focus: Some(focus),

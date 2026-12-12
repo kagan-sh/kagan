@@ -1111,6 +1111,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
     // The question drew the panels over the center; the toggle turns that into the column.
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "right-sidebar"));
+    assert!(present(cx, window, "right-corners"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     let width = viewport_width(cx, window);
@@ -1126,6 +1127,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "needs-you"));
     assert!(shows(cx, window, "right-overlay-panel"));
+    assert!(!present(cx, window, "right-corners"));
     assert!(!shows(cx, window, "right-sidebar-waiting"));
     assert_eq!(
         focused_of(cx, window, "needs-you-header"),

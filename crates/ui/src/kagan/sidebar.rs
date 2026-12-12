@@ -110,8 +110,8 @@ pub(super) struct Sidebar {
     archived: usize,
     // The frame's shown state, so a door opened between frames builds its rows from it.
     shown: Option<Shows>,
-    // The door whose shelf is open, and the width the foot last measured.
-    shelf: Option<(shelf::Which, Entity<shelf::Shelf>)>,
+    // The open plugins shelf, and the width the foot last measured.
+    shelf: Option<Entity<shelf::Shelf>>,
     room: Option<gpui_kit::Pixels>,
     chosen: Option<ProjectId>,
     // Projects whose threads are hidden. Kept on this window only, and not saved.
