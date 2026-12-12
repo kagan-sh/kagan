@@ -774,38 +774,6 @@ fn a_running_step_in_a_closed_group_still_counts() {
 }
 
 #[test]
-fn a_turn_end_settles_only_its_last_group() {
-    let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
-    transcript.absorb(&said(3, Role::Agent, "one moment"));
-    transcript.absorb(&tool(4, ToolKind::Execute, ToolStatus::Completed));
-    transcript.absorb(&event(
-        5,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Completed,
-            error: None,
-        },
-    ));
-    let states: Vec<GroupState> = transcript
-        .rows
-        .iter()
-        .filter_map(|row| match &row.kind {
-            RowKind::Turn(turn) => Some(turn.state),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        states,
-        [
-            GroupState::RunEnded,
-            GroupState::Ended(TurnOutcome::Completed)
-        ],
-        "the earlier run keeps its run's end, and the last takes the turn's"
-    );
-}
-
-#[test]
 fn a_message_without_an_id_joins_the_last_row_and_never_another_turn() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));

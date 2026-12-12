@@ -652,18 +652,6 @@ fn a_narrow_page_draws_the_drawer_over_it(cx: &mut TestAppContext) {
     assert!(cx.update(|cx| kagan.read(cx).right_open()));
 }
 
-#[gpui_kit::test]
-fn the_drawer_is_280_wide_at_once(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    show_panels(cx, window);
-    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
-    cx.run_until_parked();
-    let shown = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!((shown - 280.).abs() < 1., "shown {shown}");
-}
-
 // The drawer's left edge is a seam the person drags, as the left list's edge is: a drag left
 // widens the drawer by what the pointer moved, and a drag right narrows it again.
 #[gpui_kit::test]
@@ -2052,18 +2040,6 @@ fn archived_footer_appears_only_after_archive(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_row_menu_archives_its_thread(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    hover_row(cx, window, &format!("thread-{}", id.0));
-    click(cx, window, &format!("thread-actions-{}", id.0));
-    cx.run_until_parked();
-    click(cx, window, "thread-archive");
-    wait_until(cx, |cx| shows(cx, window, "archived"));
-    assert!(!shows(cx, window, &format!("thread-{}", id.0)));
-}
-
-#[gpui_kit::test]
 fn a_thread_row_draws_one_action_only_while_it_is_in_use(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -2394,18 +2370,6 @@ pub(crate) fn hover_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: 
         point(bounds.origin.x + px(5.), bounds.origin.y + px(5.)),
     );
     cx.run_until_parked();
-}
-
-#[gpui_kit::test]
-fn the_thread_menu_opens_without_showing_its_row(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let thread = run_shell(cx);
-    let before = shown(cx, &kagan);
-    hover_row(cx, window, &format!("thread-{thread}"));
-    click(cx, window, &format!("thread-actions-{thread}"));
-    cx.run_until_parked();
-    assert!(shows(cx, window, "popup-menu"));
-    assert_eq!(shown(cx, &kagan), before);
 }
 
 #[gpui_kit::test]

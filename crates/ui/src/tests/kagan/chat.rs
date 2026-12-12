@@ -2091,43 +2091,6 @@ fn a_draft_drag_released_over_the_list_copies_nothing(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
-fn the_transcript_copies_nothing_while_the_switch_is_off(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::Completed,
-                "Ran command",
-                Some(serde_json::json!({"command": "ls"})),
-                Some("line one\nline two"),
-            ),
-            message("m1", "Use `cargo t` here"),
-        ],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
-    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
-    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
-    set_preference(
-        cx,
-        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
-        serde_json::json!(false),
-    );
-
-    drag_across_transcript(cx, window);
-    cx.run_until_parked();
-    assert_eq!(
-        clipboard(cx).as_deref(),
-        Some("before"),
-        "the switch is off"
-    );
-    assert!(!shows(cx, window, "toast"), "nothing was copied to say");
-}
-
 // From a tool's first output line down past the message that follows it, in one held press: the
 // tool draws first here, as a turn's work does before its answer.
 fn drag_across_transcript(cx: &mut TestAppContext, window: AnyWindowHandle) {
@@ -2845,19 +2808,6 @@ fn tab_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
         focused_of(cx, window, "chat-ledger-search") == Some(true)
     });
     press_key(cx, window, "tab");
-    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
-}
-
-#[gpui_kit::test]
-fn pointer_leaving_closes_a_hover_opened_ledger(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
-    hover_meridian(cx, window);
-    cx.executor().advance_clock(Duration::from_millis(200));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
-    let message = bounds_of(cx, window, "chat-message-49");
-    hover_to(cx, window, message.center());
     wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
 }
 

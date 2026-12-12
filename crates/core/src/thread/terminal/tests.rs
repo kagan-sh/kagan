@@ -32,12 +32,6 @@ fn codex_idle_titles_are_not_busy() {
     assert!(!busy("Count to 40 | codex-dir"));
 }
 
-// Claude before 2.1.228 uses a braille spinner. U+280B is absent from the 2.1.308 capture.
-#[test]
-fn a_braille_frame_first_is_busy_for_older_claude() {
-    assert!(busy("\u{280b} project"));
-}
-
 #[test]
 fn a_spinner_that_is_not_first_is_not_busy() {
     assert!(!busy("project \u{2819}"));

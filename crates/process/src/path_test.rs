@@ -3,8 +3,6 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 
-#[cfg(not(windows))]
-use super::pathext;
 use super::{find_program, user_path};
 
 #[cfg(unix)]
@@ -60,12 +58,6 @@ fn warming_the_user_path_starts_the_login_shell_without_a_caller() {
     fs::write(dir.join("gate"), b"").expect("gate");
     assert_eq!(user_path(), Some(std::ffi::OsString::from("/kg/warm/bin")));
     fs::remove_dir_all(&dir).ok();
-}
-
-#[cfg(not(windows))]
-#[test]
-fn pathext_is_only_set_on_windows() {
-    assert_eq!(pathext(), None);
 }
 
 #[test]

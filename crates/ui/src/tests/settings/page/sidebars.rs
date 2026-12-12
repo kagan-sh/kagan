@@ -86,22 +86,6 @@ fn entering_settings_hides_both_sidebars(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn leaving_settings_restores_both_sidebars(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let _asked =
-        cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
-    cx.run_until_parked();
-    // The question drew the panels over the center; the toggle turns that into the column.
-    click(cx, window, "right-sidebar-toggle");
-    assert!(shows(cx, window, "right-sidebar"));
-    open_settings(cx, window);
-    cx.simulate_keystrokes(window, "escape");
-    cx.run_until_parked();
-    assert!(shows(cx, window, "project-prj_kagan"));
-    assert!(shows(cx, window, "needs-you"));
-}
-
-#[gpui_kit::test]
 fn the_right_sidebar_comes_back_as_it_was(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =

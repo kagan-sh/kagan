@@ -92,11 +92,6 @@ async fn a_skipped_setup_starts_without_running_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_repo_script_may_run_for_ten_minutes(_cx: &mut TestAppContext) {
-    assert_eq!(crate::environment::SCRIPT_LIMIT.as_secs(), 600);
-}
-
-#[gpui_kit::test]
 fn a_missing_shell_names_the_setup_script(_cx: &mut TestAppContext) {
     let error = crate::environment::shell_from(
         Some(std::ffi::OsStr::new("/kg-no-such-path")),

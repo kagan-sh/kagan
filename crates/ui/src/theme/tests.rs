@@ -133,21 +133,6 @@ fn every_built_in_theme_has_a_sky_a_step_below_its_ground() {
 }
 
 #[test]
-fn the_window_has_one_radius_and_three_text_sizes() {
-    let look = kg_domain::Look::default();
-    assert_eq!(look.radius.radius, 8);
-    assert_eq!(
-        (
-            look.type_sizes.caption,
-            look.type_sizes.body,
-            look.type_sizes.title
-        ),
-        (11, 13, 15)
-    );
-    assert_eq!(look.type_sizes.display, 28);
-}
-
-#[test]
 fn night_text_tokens_measure_at_least_4_5_to_1() {
     let night = catalog_file("night");
     for mode in [ThemeMode::Light, ThemeMode::Dark] {

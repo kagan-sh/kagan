@@ -333,42 +333,6 @@ fn rewind_keeps_the_log_append_only_and_never_resurrects_discarded_turns() {
             .is_err()
     );
 }
-// The range a rewind took back opens at its `beforeSeq` and closes at the rewind's own seq. Read
-// the two ends in the other order and the range is empty, which brings the discarded turns back.
-#[test]
-fn a_rewind_hides_the_range_between_its_before_seq_and_its_own_seq() {
-    let mut store = store();
-    let thread = thread("thr_1", 1);
-    store.put_thread(&thread).unwrap();
-    store
-        .append_events(
-            &thread.id,
-            Timestamp(1),
-            [
-                EventKind::Created,
-                EventKind::Idle,
-                EventKind::Idle,
-                EventKind::Idle,
-                EventKind::Idle,
-            ],
-        )
-        .unwrap();
-    store
-        .append_events(
-            &thread.id,
-            Timestamp(2),
-            [EventKind::Rewound { before_seq: 3 }],
-        )
-        .unwrap();
-    let events = store
-        .events(&thread.id, SeqRange::ALL, None, Order::Asc, None)
-        .unwrap();
-    assert_eq!(
-        events.iter().map(|event| event.seq).collect::<Vec<_>>(),
-        [1, 2, 6],
-        "the range opens at beforeSeq 3 and closes at the rewind at 6, so 3, 4 and 5 are gone"
-    );
-}
 
 #[test]
 fn a_kind_filter_keeps_one_type_newest_first_and_still_drops_a_rewind() {

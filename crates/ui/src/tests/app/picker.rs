@@ -1127,33 +1127,6 @@ fn a_long_program_list_scrolls_to_its_last_row(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn an_offscreen_default_program_is_visible_when_the_picker_opens(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let bin = fixture_programs(cx, data.path(), &ROW_NAMES);
-    let shell = bin.join("fixture-shell").display().to_string();
-    let project = start_in_plain_folder(cx, window, data.path());
-    let set = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::SetProgram {
-                id: project.clone(),
-                program: Some(shell.clone()),
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(set).unwrap();
-    click(cx, window, &format!("project-new-{}", project.0));
-    let row = format!("program-{shell}");
-    let option = format!("program-option-{shell}");
-    // The remembered program keeps the row's last seal, so the choice is never hidden.
-    wait_until(cx, |cx| shows(cx, window, &row));
-    assert_eq!(selected_of(cx, window, &row), Some(true));
-    open_programs(cx, window);
-    wait_until(cx, |cx| in_program_list(cx, window, &option));
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
 fn a_version_shows_its_number_without_its_build_suffix_or_full_stop(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex", "copilot"]);

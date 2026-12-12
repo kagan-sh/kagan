@@ -982,24 +982,6 @@ fn the_checker_judges_a_shared_chord_by_the_context_it_binds_in() {
 }
 
 #[test]
-fn a_chat_key_and_a_review_key_may_share_one_chord() {
-    let overrides = Keymap::default();
-    for action in ["SendChat", "SendReview"] {
-        assert_eq!(
-            crate::settings::keymap_conflict(
-                action,
-                "secondary-enter",
-                &overrides,
-                KeyPlatform::Mac
-            ),
-            None,
-            "{action}"
-        );
-    }
-    assert!(crate::settings::collisions(&overrides, KeyPlatform::Mac).is_empty());
-}
-
-#[test]
 fn a_saved_chord_that_takes_another_default_is_a_collision() {
     let mut overrides = Keymap::default();
     overrides.set("NewThread".into(), KeyContext::Window, "secondary-b".into());

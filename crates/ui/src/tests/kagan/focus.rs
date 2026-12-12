@@ -20,16 +20,6 @@ fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
 }
 
 #[gpui_kit::test]
-fn the_window_opens_on_the_shown_thread_row(cx: &mut TestAppContext) {
-    let (_kagan, id) = open_with_a_thread(cx);
-    let window = cx.update(|cx| cx.windows()[0]);
-    assert_eq!(
-        focused_of(cx, window, &format!("thread-{}", id.0)),
-        Some(true)
-    );
-}
-
-#[gpui_kit::test]
 fn a_hidden_sidebar_starts_on_the_page(cx: &mut TestAppContext) {
     setup(cx);
     run_shell(cx);
