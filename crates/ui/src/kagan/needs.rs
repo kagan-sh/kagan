@@ -8,7 +8,7 @@ pub(super) enum OverlayFocus {
 }
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
@@ -85,7 +85,14 @@ impl Kagan {
                 .record(&asked.thread_id, cx)
                 .map_or_else(String::new, |thread| thread.title.clone());
             if asked.is_permission() {
-                cards.push(Self::permission_note(thread, asked, &weak, window, cx));
+                cards.push(Self::permission_note(
+                    thread,
+                    &asked.thread_id,
+                    asked,
+                    &weak,
+                    window,
+                    cx,
+                ));
                 continue;
             }
             let (draft, collapsed) = {
@@ -127,6 +134,7 @@ impl Kagan {
     // Another thread's permission: how long ago it was asked, then its card.
     fn permission_note(
         thread: String,
+        thread_id: &ThreadId,
         asked: &PendingInteraction,
         kagan: &WeakEntity<Kagan>,
         window: &mut Window,
@@ -140,10 +148,40 @@ impl Kagan {
                 "Question",
                 caption_words(&thread, asked.created_at),
             ))
+            .w_full()
+            .min_w_0()
+            .px(px(space(SpaceStep::Sm, cx)))
             .type_caption(cx)
             .font_family(cx.theme().mono_font_family.clone())
-            .text_color(cx.theme().muted_foreground)
-            .child(asked_caption(thread, asked.created_at));
+            .text_color(cx.theme().muted_foreground);
+        let caption = if thread.is_empty() {
+            caption.child(asked_when(asked.created_at))
+        } else {
+            let kagan = kagan.clone();
+            let thread_id = thread_id.clone();
+            caption.child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_center()
+                    .child(
+                        div().flex_1().min_w_0().overflow_hidden().child(
+                            crate::design::Button::link(
+                                format!("needs-thread-{}", asked.id.0),
+                                thread,
+                            )
+                            .height(crate::design::Height::Row)
+                            .on_click(move |_, window, cx| {
+                                _ = kagan.update(cx, |kagan, cx| {
+                                    kagan.select(thread_id.clone(), window, cx);
+                                });
+                            }),
+                        ),
+                    )
+                    .child(div().flex_none().child(" · "))
+                    .child(div().flex_none().child(asked_when(asked.created_at))),
+            )
+        };
         v_flex()
             .gap(px(space(SpaceStep::Xs, cx)))
             .child(caption)
@@ -407,12 +445,6 @@ impl Kagan {
         });
         cx.notify();
     }
-}
-
-// `<thread> · asked 2 min ago`, the question's own card's caption (decision 419), so a permission
-// in the drawer reads like an ask there. The title gives way first, the age never.
-fn asked_caption(thread: String, created_at: Timestamp) -> AnyElement {
-    super::ask_card::caption(thread, asked_when(created_at))
 }
 
 fn caption_words(thread: &str, created_at: Timestamp) -> String {

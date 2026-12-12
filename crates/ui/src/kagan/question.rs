@@ -344,6 +344,29 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                 .into_any_element(),
         );
     }
+    if let Some(command) = &detail.command {
+        let shown = command.clone();
+        let full = command.clone();
+        let tip = command.clone();
+        parts.push(
+            div()
+                .id(id("approval-command"))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .ui_observe_as(Facts {
+                    hint: Some(full.clone().into()),
+                    ..Facts::label("Command", shown.clone())
+                })
+                .px(px(space(SpaceStep::Sm, cx)))
+                .py(px(space(SpaceStep::Xs, cx)))
+                .rounded(px(crate::theme::radius(cx)))
+                .bg(cx.theme().input)
+                .font_family(cx.theme().mono_font_family.clone())
+                .type_caption(cx)
+                .text_color(cx.theme().foreground)
+                .child(shown)
+                .into_any_element(),
+        );
+    }
     parts.extend(power_lines(question, detail, cx));
     if let Some(caution) = &detail.caution {
         parts.push(

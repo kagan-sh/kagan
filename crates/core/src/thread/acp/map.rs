@@ -6,12 +6,13 @@ use agent_client_protocol::v1::schema::{
     ToolCallUpdateFields, ToolKind as AcpToolKind,
 };
 use kg_domain::{
-    InteractionOption, MODE_CATEGORY, OptionRole, PlanEntry, PlanStatus, ThreadCommand,
-    ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolStatus,
-    TurnOutcome,
+    ApprovalDetail, InteractionOption, MODE_CATEGORY, OptionRole, PlanEntry, PlanStatus,
+    ThreadCommand, ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation,
+    ToolStatus, TurnOutcome,
 };
 
 const TOOL_TEXT_MAX: usize = 64 * 1024;
+const DETAIL_TEXT_MAX: usize = 2000;
 // A write tool's input is the whole file, and the log, `kg thread events` and every chat read it.
 const TOOL_INPUT_MAX: usize = 8 * 1024;
 const CUT: &str = "\n… (truncated)";
@@ -318,6 +319,36 @@ pub(super) fn options(options: &[PermissionOption]) -> Vec<InteractionOption> {
             },
         })
         .collect()
+}
+
+pub(super) fn detail(call: &ToolCall) -> Option<ApprovalDetail> {
+    let command = ["CommandLine", "command", "cmd"]
+        .into_iter()
+        .find_map(|key| {
+            call.input
+                .as_ref()
+                .and_then(|input| input.get(key)?.as_str())
+        })
+        .map(|command| {
+            if command.len() > DETAIL_TEXT_MAX {
+                cut(command, DETAIL_TEXT_MAX)
+            } else {
+                command.to_owned()
+            }
+        })
+        .or_else(|| call.title.clone())
+        .filter(|text| !text.trim().is_empty());
+    let path = call.locations.first().map(|location| location.path.clone());
+    match (&command, &path) {
+        (None, None) => None,
+        _ => Some(ApprovalDetail {
+            source: None,
+            path,
+            powers: Vec::new(),
+            caution: None,
+            command,
+        }),
+    }
 }
 
 pub(super) fn phrase(kind: Option<ToolKind>) -> &'static str {

@@ -1683,6 +1683,45 @@ async fn acp_approval_allow_once_answers_the_agent(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn acp_a_permission_request_names_its_command_in_the_question(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_detail"],
+        &[json!({
+            "updates": [calling()],
+            "permission": {
+                "toolCall": {
+                    "toolCallId": "call_1",
+                    "title": "Run the tests",
+                    "kind": "execute",
+                    "rawInput": {"CommandLine": "cargo t -p kg-core"},
+                    "locations": [{"path": "/work/kagan"}],
+                },
+                "options": allow_options(),
+            },
+            "stopReason": "end_turn",
+        })],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    let interaction = asked(&id, cx).await;
+    let detail = interaction.detail.expect("the question names what it asks");
+    assert_eq!(
+        detail.command.as_deref(),
+        Some("cargo t -p kg-core"),
+        "{detail:?}"
+    );
+    assert_eq!(detail.path.as_deref(), Some("/work/kagan"), "{detail:?}");
+    cx.update(|cx| Workspace::answer(&id, interaction.id, "allow-once".into(), cx))
+        .await
+        .unwrap();
+    let answer = heard_in(&agent.path("answer"), cx);
+    assert_eq!(answer.trim(), "allow-once");
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn acp_approval_deny_answers_the_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
