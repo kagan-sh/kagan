@@ -57,6 +57,7 @@ kg project get
 
 ## Skill routing (load the matching skill before acting)
 
+- `kg-browser` — open, snapshot, click, fill, and drive web pages in kagan's Browser tab.
 - `kg-threads` — spawn, send, paste, wait, steer, stop, archive, or ask in threads.
 - `kg-automations` — recurring or delayed scheduled threads.
 - `kg-prototype` — inline HTML visuals/charts/mockups in chat replies.

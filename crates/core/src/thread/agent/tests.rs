@@ -33,9 +33,14 @@ fn note_with_appends_plugin_text() {
 #[test]
 fn the_note_says_how_to_show_a_page_inline() {
     let plain = note_with("thr_1", "", "");
-    assert!(plain.contains("```prototype fence"), "{plain}");
+    assert!(plain.contains("```prototype"), "{plain}");
     assert!(plain.contains("kg-prototype"), "{plain}");
     assert!(plain.contains("runs no script"), "{plain}");
+    assert!(plain.contains("kg browser"), "{plain}");
+    assert!(plain.contains("kg diff"), "{plain}");
+    assert!(plain.contains("kg preview"), "{plain}");
+    assert!(plain.contains("kg automation"), "{plain}");
+    assert!(plain.contains("kg thread ask"), "{plain}");
 }
 
 #[test]
