@@ -123,6 +123,14 @@ impl ComposerMenu {
     }
 }
 
+// Only one popover may be open over the composer at once: the model/options card, a small
+// composer menu (`+` or mode), or the `/` / `@` picker.
+enum ActivePopover {
+    Option(option_menu::Menu),
+    Composer(ComposerMenu),
+    Picker(picker::Picker),
+}
+
 // The interval a running step's time counts in, so it never needs an event to move.
 const TICK: Duration = Duration::from_secs(1);
 
@@ -159,14 +167,10 @@ pub(crate) struct ChatView {
     attachments: Vec<attach::Staged>,
     scroller: gpui_kit::Entity<MessageScrollerState>,
     more: BTreeSet<u64>,
-    // The long option group whose searchable overlay is open.
-    option_menu: Option<option_menu::Menu>,
-    // The small card open under the mode chip or the + button, and the scroll the mode card keeps
-    // so a long list opens on the value in force and follows the keyboard.
-    composer_menu: Option<ComposerMenu>,
+    // The one open popover over the composer, and the scroll the mode card keeps so a long list
+    // opens on the value in force and follows the keyboard.
+    popover: Option<ActivePopover>,
     composer_scroll: ScrollHandle,
-    // The command or file list open over the draft.
-    picker: Option<picker::Picker>,
     // The token a list was closed with, until the person types something else.
     dismissed: Option<String>,
     // The folder's files, read once per chat.
@@ -227,24 +231,62 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
 }
 
 impl ChatView {
+    fn option_menu(&self) -> Option<&option_menu::Menu> {
+        match &self.popover {
+            Some(ActivePopover::Option(menu)) => Some(menu),
+            _ => None,
+        }
+    }
+
+    fn option_menu_mut(&mut self) -> Option<&mut option_menu::Menu> {
+        match &mut self.popover {
+            Some(ActivePopover::Option(menu)) => Some(menu),
+            _ => None,
+        }
+    }
+
+    fn composer_menu(&self) -> Option<&ComposerMenu> {
+        match &self.popover {
+            Some(ActivePopover::Composer(menu)) => Some(menu),
+            _ => None,
+        }
+    }
+
+    fn picker(&self) -> Option<&picker::Picker> {
+        match &self.popover {
+            Some(ActivePopover::Picker(picker)) => Some(picker),
+            _ => None,
+        }
+    }
+
+    fn picker_mut(&mut self) -> Option<&mut picker::Picker> {
+        match &mut self.popover {
+            Some(ActivePopover::Picker(picker)) => Some(picker),
+            _ => None,
+        }
+    }
+
     // One panel at a time: a small card takes the place of the model card or a list over the box.
     pub(super) fn open_composer_menu(&mut self, menu: ComposerMenu, cx: &mut Context<Self>) {
-        self.picker = None;
-        self.option_menu = None;
-        self.composer_menu = Some(menu);
+        self.popover = Some(ActivePopover::Composer(menu));
         cx.notify();
     }
 
     pub(super) fn close_composer_menu(&mut self, cx: &mut Context<Self>) {
-        self.composer_menu = None;
-        cx.notify();
+        if matches!(self.popover, Some(ActivePopover::Composer(_))) {
+            self.popover = None;
+            cx.notify();
+        }
     }
 
     pub(super) fn close_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker = None;
-        self.close_composer_menu(cx);
-        if self.option_menu.is_some() {
-            self.close_option_menu(window, cx);
+        match self.popover.take() {
+            Some(ActivePopover::Option(_)) => {
+                window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
+                cx.notify();
+            }
+            Some(ActivePopover::Composer(_) | ActivePopover::Picker(_)) => cx.notify(),
+            None => {}
         }
     }
 
@@ -354,10 +396,8 @@ impl ChatView {
             attachments,
             scroller,
             more: BTreeSet::new(),
-            option_menu: None,
-            composer_menu: None,
+            popover: None,
             composer_scroll: ScrollHandle::new(),
-            picker: None,
             dismissed: None,
             files: picker::Files::Idle,
             command_hint: None,

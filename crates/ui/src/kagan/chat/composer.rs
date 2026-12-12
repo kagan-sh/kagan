@@ -194,29 +194,27 @@ pub(super) fn composer(
     let asked = view.asked(cx);
     let question = view.question(cx);
     let revealed = controls_revealed(view, window, cx);
-    // Popovers belong to their controls; drop them when those controls disappear, and return
-    // focus to the prompt unless an ask card took over.
-    if asked.is_some() || question.is_some() || !shown.chip() {
-        let model = view.option_menu.take().is_some();
-        let mode = view
-            .composer_menu
-            .take_if(|menu| matches!(menu, super::ComposerMenu::Mode(_)))
-            .is_some();
-        let attach = question.is_some() && view.composer_menu.take().is_some();
-        if (model || mode || attach) && question.is_none() {
-            let focus = view.prompt.read(cx).focus_handle(cx);
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        }
-    }
+    drop_hidden_popovers(
+        view,
+        asked.is_some(),
+        question.is_some(),
+        shown.chip(),
+        window,
+        cx,
+    );
     let place = match (asked, question) {
         (Some((asked, total)), _) => {
             view.asking = true;
-            view.picker = None;
+            if view.picker().is_some() {
+                view.popover = None;
+            }
             asked_card(view, asked, total, window, cx)
         }
         (None, Some((asked, draft, collapsed))) => {
             view.asking = true;
-            view.picker = None;
+            if view.picker().is_some() {
+                view.popover = None;
+            }
             crate::kagan::ask_card::card(
                 &asked,
                 &draft,
@@ -435,8 +433,36 @@ fn toolbar(
         .into_any_element()
 }
 
+fn drop_hidden_popovers(
+    view: &mut ChatView,
+    asked: bool,
+    question: bool,
+    chip: bool,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) {
+    if !asked && !question && chip {
+        return;
+    }
+    let dropped = match &view.popover {
+        Some(
+            super::ActivePopover::Option(_)
+            | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
+        ) => true,
+        Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question,
+        Some(super::ActivePopover::Picker(_)) | None => false,
+    };
+    if dropped {
+        view.popover = None;
+        if !question {
+            let focus = view.prompt.read(cx).focus_handle(cx);
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
+    }
+}
+
 fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> bool {
-    if view.picker.is_some() || view.composer_menu.is_some() || view.option_menu.is_some() {
+    if view.popover.is_some() {
         return true;
     }
     view.prompt.read(cx).focus_handle(cx).is_focused(window)

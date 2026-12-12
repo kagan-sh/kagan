@@ -1,27 +1,26 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, point, px, size,
+    Anchor, AnyElement, App, Bounds, Context, ElementId, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, point, px, size,
 };
 use kg_domain::{ThreadOption, ThreadOptionValue};
 
-use super::ChatView;
 use super::composer::{PopoverTrigger, interactive_chip};
 use super::mode;
+use super::{ActivePopover, ChatView};
 use crate::design::{
     self, SpaceStep, choice::ChoiceExt as _, control_height, fixed, geometry::composer as geo,
     radius, space,
 };
 use crate::kagan::controls::reported;
-use crate::kagan::search::Search;
+use crate::kagan::search::{CardAction, SearchCard};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -66,12 +65,7 @@ fn place(window: &Window) -> Bounds<Pixels> {
 pub(super) struct Menu {
     // The model group the field filters, when the agent offers one.
     model: Option<ThreadOption>,
-    search: Search<ThreadOptionValue>,
-    input: Entity<InputState>,
-    scroll: ScrollHandle,
-    // Locked on first filter so changing matches never move the search field above.
-    list_h: Pixels,
-    _watch: Subscription,
+    card: SearchCard<ThreadOptionValue>,
 }
 
 impl Menu {
@@ -84,61 +78,41 @@ impl Menu {
             .iter()
             .find(|option| option.is(mode::MODEL))
             .cloned();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH));
-        let watch = cx.subscribe(&input, |this, input, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                let query = input.read(cx).value().to_string();
-                if let Some(menu) = this.option_menu.as_mut() {
-                    if menu.list_h <= px(0.) {
-                        menu.list_h = menu.scroll.bounds().size.height;
-                    }
-                    menu.search.search(&query, keeps);
-                    menu.scroll.scroll_to_item(menu.search.cursor);
-                    cx.notify();
-                }
+        let mut card = SearchCard::new(SEARCH, window, cx, |this, event, _, cx| {
+            if matches!(event, InputEvent::Change)
+                && let Some(menu) = this.option_menu_mut()
+            {
+                menu.card.apply_query(keeps, cx);
+                cx.notify();
             }
         });
-        let mut search = Search::default();
         if let Some(model) = &model {
-            search.set_all(model.values.clone(), keeps);
-            search.cursor = model
+            card.search.set_all(model.values.clone(), keeps);
+            card.search.cursor = model
                 .values
                 .iter()
                 .position(|value| value.value == model.value)
                 .unwrap_or(0);
         }
-        Self {
-            model,
-            search,
-            input,
-            scroll: ScrollHandle::new(),
-            list_h: px(0.),
-            _watch: watch,
-        }
+        Self { model, card }
     }
 
     pub(super) fn focus(&self, window: &mut Window, cx: &mut Context<ChatView>) {
-        self.input.update(cx, |input, cx| input.focus(window, cx));
+        self.card.focus(window, cx);
     }
 
     // Scroll one row past the cursor so the edge fade never covers the cursor itself.
     fn reveal(&self, step: Step) {
-        let target = match step {
-            Step::Down => self.search.cursor + 1,
-            Step::Up => self.search.cursor.saturating_sub(1),
-        };
-        self.scroll
-            .scroll_to_item(target.min(self.search.matches.len().saturating_sub(1)));
+        self.card.reveal(step.delta());
     }
 
     fn move_to(&mut self, step: Step, cx: &mut Context<ChatView>) {
-        self.search.move_by(step.delta());
-        self.reveal(step);
+        self.card.step(step.delta());
         cx.notify();
     }
 
     fn selected(&self) -> Option<ThreadOptionValue> {
-        self.search.selected().cloned()
+        self.card.search.selected().cloned()
     }
 }
 
@@ -293,7 +267,7 @@ pub(super) fn model_chip(
                 .content(move |_, window, cx| {
                     content
                         .update(cx, |this, cx| {
-                            this.option_menu.as_ref().map(|menu| {
+                            this.option_menu().map(|menu| {
                                 card(menu, &this.transcript.options, &content, window, cx)
                             })
                         })
@@ -453,7 +427,7 @@ pub(super) fn card(
     if let Some(model) = &menu.model {
         content = content
             .child(search(menu, weak, cx))
-            .when(!menu.search.query.is_empty(), |body| {
+            .when(!menu.card.search.query.is_empty(), |body| {
                 body.child(count(menu, cx))
             })
             .child(title(model.name.clone(), "chat-model-title", cx))
@@ -487,50 +461,40 @@ fn model_list(
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    let rows: Vec<AnyElement> = if menu.search.matches.is_empty() {
+    let rows: Vec<AnyElement> = if menu.card.search.matches.is_empty() {
         vec![no_match(cx)]
     } else {
-        menu.search
+        menu.card
+            .search
             .matches
             .iter()
             .enumerate()
             .map(|(index, value)| row(menu, model, value, index, weak, cx))
             .collect()
     };
-    let above = menu.scroll.offset().y < px(0.);
-    let below = menu.scroll.offset().y > -menu.scroll.max_offset().y + px(fixed::HAIRLINE);
-    div()
-        .relative()
-        .child(
-            v_flex()
-                .id("chat-option-list")
-                .track_scroll(&menu.scroll)
-                .overflow_y_scroll()
-                .max_h(px(geo::OPTION_LIST_MAX))
-                .when(menu.list_h > px(0.), |list| list.min_h(menu.list_h))
-                // The scroll bar is an overlay on the list's right edge, so OPTION_GUTTER keeps a
-                // row's check clear of the bar.
-                .pr(px(geo::OPTION_GUTTER))
-                .children(rows)
-                .vertical_scrollbar(&menu.scroll)
-                .ui_container(),
-        )
-        .when(above, |list| list.child(fade(cx, true)))
-        .when(below, |list| list.child(fade(cx, false)))
-        .into_any_element()
+    // The scroll bar is an overlay on the list's right edge, so OPTION_GUTTER keeps a
+    // row's check clear of the bar.
+    design::popover::scrolled_list(
+        "chat-option-list",
+        &menu.card.scroll,
+        px(geo::OPTION_LIST_MAX),
+        rows,
+        cx.theme().popover,
+        cx,
+    )
+    .min_h(menu.card.list_h)
+    .pad_right(px(geo::OPTION_GUTTER))
+    .fade_ids("chat-option-fade-top", "chat-option-fade")
+    .into_any_element()
 }
 
 fn count(menu: &Menu, cx: &App) -> AnyElement {
-    let text = format!("{} of {}", menu.search.matches.len(), menu.search.all.len());
-    div()
-        .id("chat-option-count")
-        .ui_observe_as(Facts::label("Matches", text.clone()))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .pb(px(space(SpaceStep::Xs, cx)))
-        .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
-        .into_any_element()
+    let text = format!(
+        "{} of {}",
+        menu.card.search.matches.len(),
+        menu.card.search.all.len()
+    );
+    count_line("chat-option-count", "Matches", text, cx)
 }
 
 fn no_match(cx: &App) -> AnyElement {
@@ -543,31 +507,6 @@ fn no_match(cx: &App) -> AnyElement {
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
-        .into_any_element()
-}
-
-fn fade(cx: &App, top: bool) -> AnyElement {
-    let id = if top {
-        "chat-option-fade-top"
-    } else {
-        "chat-option-fade"
-    };
-    div()
-        .id(id)
-        .ui_container()
-        .absolute()
-        .left_0()
-        .right_0()
-        .when(top, gpui_kit::Styled::top_0)
-        .when(!top, gpui_kit::Styled::bottom_0)
-        .child(design::popover::fade(
-            if top {
-                design::popover::Edge::Top
-            } else {
-                design::popover::Edge::Bottom
-            },
-            cx,
-        ))
         .into_any_element()
 }
 
@@ -592,25 +531,26 @@ fn search(menu: &Menu, weak: &WeakEntity<ChatView>, cx: &Context<ChatView>) -> A
         .child(
             div()
                 .id("chat-option-search")
-                .ui_observe_as(Facts::input(SEARCH, &menu.input, cx))
+                .ui_observe_as(Facts::input(SEARCH, &menu.card.input, cx))
                 .child(
-                    Input::new(&menu.input)
+                    Input::new(&menu.card.input)
                         .focus_ring(false)
                         .text_size(px(crate::theme::type_body(cx)))
                         .small(),
                 ),
         )
         .capture_key_down(move |event: &KeyDownEvent, window, cx| {
-            let key = event.keystroke.key.as_str();
-            if !matches!(key, "up" | "down" | "enter" | "escape") {
+            let Some(action) =
+                SearchCard::<ThreadOptionValue>::key_action(event.keystroke.key.as_str())
+            else {
                 return;
-            }
+            };
             cx.stop_propagation();
-            _ = keys.update(cx, |this, cx| match key {
-                "up" => this.option_menu_step(Step::Up, cx),
-                "down" => this.option_menu_step(Step::Down, cx),
-                "enter" => this.option_menu_pick(window, cx),
-                _ => this.close_option_menu(window, cx),
+            _ = keys.update(cx, |this, cx| match action {
+                CardAction::Step(-1) => this.option_menu_step(Step::Up, cx),
+                CardAction::Step(_) => this.option_menu_step(Step::Down, cx),
+                CardAction::Pick => this.option_menu_pick(window, cx),
+                CardAction::Close => this.close_option_menu(window, cx),
             });
         })
         .into_any_element()
@@ -625,7 +565,7 @@ fn row(
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let chosen = value.value == model.value;
-    let selected = menu.search.cursor == index;
+    let selected = menu.card.search.cursor == index;
     let id = format!("chat-option-row-{}-{}", model.id, value.value);
     let text = format!("{id}-text");
     let check = format!("{id}-check");
@@ -686,31 +626,31 @@ fn row(
 
 impl ChatView {
     pub(super) fn open_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker = None;
-        self.composer_menu = None;
         let menu = Menu::new(&self.transcript.options, window, cx);
         if menu.model.is_some() {
             menu.reveal(Step::Down);
             menu.focus(window, cx);
         }
-        self.option_menu = Some(menu);
+        self.popover = Some(ActivePopover::Option(menu));
         cx.notify();
     }
 
     pub(super) fn close_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.option_menu = None;
+        if matches!(self.popover, Some(ActivePopover::Option(_))) {
+            self.popover = None;
+        }
         window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
 
     pub(super) fn option_menu_step(&mut self, step: Step, cx: &mut Context<Self>) {
-        if let Some(menu) = self.option_menu.as_mut() {
+        if let Some(menu) = self.option_menu_mut() {
             menu.move_to(step, cx);
         }
     }
 
     pub(super) fn option_menu_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(menu) = self.option_menu.as_ref() else {
+        let Some(menu) = self.option_menu() else {
             return;
         };
         let Some(model) = menu.model.as_ref() else {

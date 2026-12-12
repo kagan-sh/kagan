@@ -4,8 +4,8 @@ use std::ops::Range;
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, Context, Focusable as _, ScrollStrategy, UniformListScrollHandle, Window};
 
-use super::ChatView;
 use super::draft;
+use super::{ActivePopover, ChatView};
 use crate::kagan::search::Search;
 
 mod rows;
@@ -218,16 +218,20 @@ impl ChatView {
             (prompt.value().to_string(), prompt.cursor())
         };
         let Some((trigger, range, query)) = token(&text, caret) else {
-            self.picker = None;
+            if self.picker().is_some() {
+                self.popover = None;
+            }
             self.dismissed = None;
             return;
         };
         if self.dismissed.as_deref() == Some(&text[range]) {
-            self.picker = None;
+            if self.picker().is_some() {
+                self.popover = None;
+            }
             return;
         }
         self.dismissed = None;
-        match self.picker.as_mut() {
+        match self.picker_mut() {
             Some(picker) if picker.trigger == trigger => picker.query(query),
             _ => self.open_picker(trigger, query, cx),
         }
@@ -237,14 +241,13 @@ impl ChatView {
     // snapshot the agent has moved past.
     pub(super) fn refresh_commands(&mut self) {
         if self
-            .picker
-            .as_ref()
+            .picker()
             .is_none_or(|picker| picker.trigger != Trigger::Command)
         {
             return;
         }
         let choices = self.command_choices();
-        if let Some(picker) = self.picker.as_mut() {
+        if let Some(picker) = self.picker_mut() {
             picker.search.set_all(choices, keeps);
             picker.relist();
         }
@@ -264,7 +267,9 @@ impl ChatView {
             Trigger::File => self.mention_choices(cx),
         };
         let note = trigger.note(&self.files);
-        self.picker = Some(Picker::new(trigger, choices, query, note));
+        self.popover = Some(ActivePopover::Picker(Picker::new(
+            trigger, choices, query, note,
+        )));
         if trigger == Trigger::File && matches!(self.files, Files::Idle) {
             self.load_files(cx);
         }
@@ -390,8 +395,7 @@ impl ChatView {
                     let choices = this.mention_choices(cx);
                     let note = Trigger::File.note(&this.files);
                     if let Some(picker) = this
-                        .picker
-                        .as_mut()
+                        .picker_mut()
                         .filter(|picker| picker.trigger == Trigger::File)
                     {
                         picker.note = note;
@@ -405,9 +409,10 @@ impl ChatView {
     }
 
     pub(super) fn close_picker(&mut self, cx: &mut Context<Self>) {
-        if self.picker.take().is_none() {
+        if self.picker().is_none() {
             return;
         }
+        self.popover = None;
         let text = self.prompt.read(cx).value().to_string();
         let caret = self.prompt.read(cx).cursor();
         if let Some((_, range, _)) = token(&text, caret) {
@@ -426,8 +431,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> bool {
         let open = self
-            .picker
-            .as_ref()
+            .picker()
             .is_some_and(|_| self.prompt.read(cx).focus_handle(cx).is_focused(window));
         if !open {
             return false;
@@ -435,7 +439,7 @@ impl ChatView {
         match keystroke.key.as_str() {
             "up" | "down" => {
                 let step = if keystroke.key == "up" { -1 } else { 1 };
-                if let Some(picker) = self.picker.as_mut() {
+                if let Some(picker) = self.picker_mut() {
                     picker.search.move_by(step);
                     picker
                         .scroll
@@ -445,8 +449,7 @@ impl ChatView {
             }
             "enter" | "tab" => {
                 if self
-                    .picker
-                    .as_ref()
+                    .picker()
                     .is_some_and(|picker| picker.search.selected().is_none())
                 {
                     // Nothing to pick: Enter belongs to the box, which sends the words.
@@ -463,8 +466,7 @@ impl ChatView {
 
     pub(super) fn pick_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(choice) = self
-            .picker
-            .as_ref()
+            .picker()
             .and_then(|picker| picker.search.selected().cloned())
         else {
             return;
@@ -473,14 +475,16 @@ impl ChatView {
     }
 
     pub(super) fn pick_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(picker) = self.picker.as_mut() {
+        if let Some(picker) = self.picker_mut() {
             picker.search.cursor = index;
         }
         self.pick_picker(window, cx);
     }
 
     fn insert_choice(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker = None;
+        if self.picker().is_some() {
+            self.popover = None;
+        }
         let text = self.prompt.read(cx).value().to_string();
         let caret = self.prompt.read(cx).cursor();
         // The token is read again here, so a pick after the caret moved replaces the whole word it
@@ -514,7 +518,7 @@ impl ChatView {
 
     // The one row a list draws at `index`, and whether it is the pick.
     pub(super) fn picker_line(&self, index: usize) -> Option<(Line, Option<Choice>, bool)> {
-        let picker = self.picker.as_ref()?;
+        let picker = self.picker()?;
         match *picker.lines.get(index)? {
             Line::Header(group) => Some((Line::Header(group), None, false)),
             Line::Note(text) => Some((Line::Note(text), None, false)),

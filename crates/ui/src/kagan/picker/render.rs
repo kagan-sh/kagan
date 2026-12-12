@@ -454,59 +454,68 @@ impl Picker {
         // Off with no match too: the card's own line says what to do.
         let matched = !empty;
         let reason = self.command(cx).err().filter(|_| matched);
-        v_flex()
-            .id("program-list-card")
-            .ui_container()
-            .w(px(PROGRAM_MENU))
-            .p(px(space(SpaceStep::Sm, cx)))
-            .gap(px(space(SpaceStep::Sm, cx)))
-            .rounded(cx.theme().radius)
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().popover)
-            .child(search_field(
-                "program-search",
-                "Search programs",
-                &self.search,
-                window,
-                cx,
-            ))
-            .child(body)
-            .child(div().w_full().h(px(fixed::HAIRLINE)).bg(cx.theme().border))
-            .child(custom_row(&self.custom, cx))
-            .when_some(reason, |this, reason| {
-                this.child(hint("program-reason", reason, muted, cx))
-            })
-            .when_some(self.notice.clone(), |this, text| {
-                this.child(saved::notice(text, cx))
-            })
-            .into_any_element()
+        design::popover::card(
+            "program-list-card",
+            design::popover::Width::At(PROGRAM_MENU),
+            cx,
+        )
+        .flex()
+        .flex_col()
+        .ui_container()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .child(search_field(
+            "program-search",
+            "Search programs",
+            &self.search,
+            window,
+            cx,
+        ))
+        .child(body)
+        .child(div().w_full().h(px(fixed::HAIRLINE)).bg(cx.theme().border))
+        .child(custom_row(&self.custom, cx))
+        .when_some(reason, |this, reason| {
+            this.child(hint("program-reason", reason, muted, cx))
+        })
+        .when_some(self.notice.clone(), |this, text| {
+            this.child(saved::notice(text, cx))
+        })
+        .into_any_element()
     }
 
     fn rows(&self, cx: &mut Context<Self>) -> AnyElement {
         let rows = f32::from(VISIBLE_ROWS);
         let height = design::ROW_ONE_LINE * rows;
         let picker: WeakEntity<Picker> = cx.weak_entity();
-        let mut list = v_flex()
-            .id("program-list")
-            .ui_report_as(Facts {
-                role: Role::ListBox,
-                focus: Some(self.grid.clone()),
-                ..Facts::button("Programs")
+        let items: Vec<AnyElement> = self
+            .cards
+            .search
+            .matches
+            .iter()
+            .enumerate()
+            .map(|(index, program)| {
+                ProgramRow {
+                    program: program.clone(),
+                    selected: self.cards.search.cursor == index,
+                    index,
+                    picker: picker.clone(),
+                }
+                .into_any_element()
             })
-            .track_scroll(&self.scroll)
-            .overflow_y_scroll()
-            .w_full()
-            .max_h(px(height));
-        for (index, program) in self.cards.search.matches.iter().enumerate() {
-            list = list.child(ProgramRow {
-                program: program.clone(),
-                selected: self.cards.search.cursor == index,
-                index,
-                picker: picker.clone(),
-            });
-        }
-        list.into_any_element()
+            .collect();
+        design::popover::scrolled_list(
+            "program-list",
+            &self.scroll,
+            px(height),
+            items,
+            cx.theme().popover,
+            cx,
+        )
+        .facts(Facts {
+            role: Role::ListBox,
+            focus: Some(self.grid.clone()),
+            ..Facts::button("Programs")
+        })
+        .into_any_element()
     }
 }
 

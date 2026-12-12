@@ -49,8 +49,7 @@ pub(super) fn controls(
         .filter(|option| option.is_mode())
         .map(|option| {
             let open = view
-                .composer_menu
-                .as_ref()
+                .composer_menu()
                 .is_some_and(|menu| menu.is_mode(&option.id));
             value_chip(option, &current(option), open, window, cx)
         })
@@ -63,7 +62,7 @@ pub(super) fn controls(
     if !rest.is_empty() {
         controls.push(super::option_menu::model_chip(
             &rest,
-            view.option_menu.as_ref(),
+            view.option_menu(),
             window,
             cx,
         ));

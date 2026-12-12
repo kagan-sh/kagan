@@ -24,7 +24,7 @@ pub(crate) fn card(
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
-    let picker = view.picker.as_ref()?;
+    let picker = view.picker()?;
     let count =
         (!picker.search.query.is_empty() || picker.lines.len() > SHOWN).then(|| count(picker, cx));
     let body = if picker.lines.is_empty() {
