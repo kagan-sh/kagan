@@ -24,9 +24,8 @@ pub use data::seed_preview;
 pub(crate) mod entity;
 mod keymap;
 mod lifecycle;
-
 mod plugins;
-mod questions;
+pub(crate) mod questions;
 pub use questions::NO_ONE_HERE;
 pub(crate) mod recovery;
 mod screens;
@@ -36,7 +35,7 @@ pub(crate) use clock::{changed, closed, database, id, missing, now, time};
 pub(crate) use data::open_data;
 pub use plugins::Permit;
 pub(crate) use questions::{
-    DeleteAnswer, Reply, Waiting, WaitingKind, approve, ask_archived_delete, await_reply,
+    DeleteAnswer, Reply, Waiting, WaitingKind, approve, ask_archived_delete,
 };
 
 use recovery::interrupted;

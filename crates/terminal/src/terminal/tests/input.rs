@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::sync::Arc;
 #[cfg(unix)]
 use std::sync::atomic::AtomicU64;

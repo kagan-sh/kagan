@@ -211,7 +211,7 @@ pub(super) fn check_page_action(action: &PageAction<'_>) -> Result<(), String> {
         PageAction::Fill { text, .. } | PageAction::Type { text } if text.len() > TEXT_MAX => {
             Err(format!("text is over {} MiB", TEXT_MAX >> 20))
         }
-        PageAction::Type { text } if text.is_empty() => Err("text must not be empty".into()),
+        PageAction::Type { text: "" } => Err("text must not be empty".into()),
         PageAction::Press { key } if key.trim().is_empty() => Err("key must not be empty".into()),
         PageAction::Scroll { dy } if !dy.is_finite() => Err("scroll must be a number".into()),
         _ => Ok(()),

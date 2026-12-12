@@ -1,10 +1,8 @@
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read as _, Write};
 
 use kg_domain::{Op, OpError, OpResult, ThreadId, ThreadOp};
 use serde::Deserialize;
 use serde_json::{Value, json};
-
-use crate::socket::{CappedLine, read_capped_line};
 
 const MODERN: &[&str] = &["2026-07-28"];
 const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -84,6 +82,42 @@ pub(crate) fn run(
         output.flush()?;
     }
     Ok(())
+}
+
+pub(crate) enum CappedLine {
+    Text(String),
+    TooLong,
+}
+
+pub(crate) fn read_capped_line(
+    reader: &mut impl BufRead,
+    max: u64,
+    discard_overflow: bool,
+) -> io::Result<Option<CappedLine>> {
+    let mut line = Vec::new();
+    if reader.by_ref().take(max + 1).read_until(b'\n', &mut line)? == 0 {
+        return Ok(None);
+    }
+    if line.len() as u64 > max && !line.ends_with(b"\n") {
+        if discard_overflow {
+            let mut chunk = Vec::new();
+            while reader.by_ref().take(8192).read_until(b'\n', &mut chunk)? > 0
+                && !chunk.ends_with(b"\n")
+            {
+                chunk.clear();
+            }
+        }
+        return Ok(Some(CappedLine::TooLong));
+    }
+    if line.ends_with(b"\n") {
+        line.pop();
+        if line.ends_with(b"\r") {
+            line.pop();
+        }
+    }
+    String::from_utf8(line)
+        .map(|line| Some(CappedLine::Text(line)))
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 fn handle(

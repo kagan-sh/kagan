@@ -114,7 +114,7 @@ impl Workspace {
         let workspace = workspace.downgrade();
         let asked_id = id.clone();
         let answer = cx.spawn(async move |cx| {
-            let reply = crate::workspace::await_reply(requester.as_ref(), answered, || async {
+            let reply = super::questions::await_reply(requester.as_ref(), answered, || async {
                 // The workspace is gone, so there is nothing left to withdraw from.
                 let _ = workspace.update(cx, |workspace, cx| {
                     workspace.pending.remove(&asked_id);

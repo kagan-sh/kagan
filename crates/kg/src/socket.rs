@@ -1,5 +1,5 @@
 use std::{
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, BufRead as _, BufReader, Write},
     process::{Command, Stdio},
     sync::{
         Arc,
@@ -438,46 +438,11 @@ fn refuse(mut stream: Stream) -> io::Result<()> {
     stream.write_all(&line)
 }
 
+use crate::mcp::{CappedLine, read_capped_line};
+
 // One request is one JSON line. A longer one is refused and its connection closed, so a client
 // cannot make the app hold an unbounded line.
 const LINE_MAX: u64 = 16 << 20;
-
-pub(crate) enum CappedLine {
-    Text(String),
-    TooLong,
-}
-
-pub(crate) fn read_capped_line(
-    reader: &mut impl BufRead,
-    max: u64,
-    discard_overflow: bool,
-) -> io::Result<Option<CappedLine>> {
-    let mut line = Vec::new();
-    if reader.by_ref().take(max + 1).read_until(b'\n', &mut line)? == 0 {
-        return Ok(None);
-    }
-    if line.len() as u64 > max && !line.ends_with(b"\n") {
-        if discard_overflow {
-            loop {
-                let mut chunk = Vec::new();
-                let read = reader.by_ref().take(8192).read_until(b'\n', &mut chunk)?;
-                if read == 0 || chunk.ends_with(b"\n") {
-                    break;
-                }
-            }
-        }
-        return Ok(Some(CappedLine::TooLong));
-    }
-    if line.ends_with(b"\n") {
-        line.pop();
-        if line.ends_with(b"\r") {
-            line.pop();
-        }
-    }
-    String::from_utf8(line)
-        .map(|line| Some(CappedLine::Text(line)))
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-}
 
 // A reader thread sees the client leave while an op still waits for a person.
 fn answer(

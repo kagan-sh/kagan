@@ -74,7 +74,7 @@ pub(super) fn plugin_dir<'a>(agent: &'a Path, skills_root: &'a Path) -> &'a Path
     skills_root.parent().unwrap_or(agent)
 }
 
-pub(super) fn flags(known: &Known, files: &AgentFiles) -> Vec<OsString> {
+pub(super) fn flags(known: Known, files: &AgentFiles) -> Vec<OsString> {
     let AgentFiles {
         agent,
         id,

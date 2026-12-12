@@ -64,7 +64,9 @@ pub(super) async fn args(
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
     let flags = known.spec().resume_flags;
     match known {
-        Known::Claude if picks(args, flags) => Ok((Vec::new(), None)),
+        Known::Claude | Known::Cursor | Known::OpenCode | Known::Pi if picks(args, flags) => {
+            Ok((Vec::new(), None))
+        }
         Known::Claude => {
             let folder = folder.to_owned();
             resume_checked(
@@ -93,22 +95,23 @@ pub(super) async fn args(
                 this,
                 record,
                 folder,
-                "resume",
-                "",
-                false,
-                |workspace| {
-                    workspace
-                        .home("CODEX_HOME", ".codex")
-                        .map(|p| p.join("sessions"))
+                Discover {
+                    flag: "resume",
+                    prefix: "",
+                    is_kimi: false,
+                    fresh_notice: |_| CODEX_FRESH,
+                    root_dir: |workspace| {
+                        workspace
+                            .home("CODEX_HOME", ".codex")
+                            .map(|p| p.join("sessions"))
+                    },
+                    kept: codex_kept,
+                    started: codex_started,
                 },
-                codex_kept,
-                codex_started,
-                |_| CODEX_FRESH,
                 cx,
             )
             .await
         }
-        Known::Cursor if picks(args, flags) => Ok((Vec::new(), None)),
         Known::Cursor => {
             let folder = folder.to_owned();
             resume_checked(
@@ -122,9 +125,7 @@ pub(super) async fn args(
             )
             .await
         }
-        Known::OpenCode if picks(args, flags) => Ok((Vec::new(), None)),
         Known::OpenCode => named(this, record, "--session", "ses_", start, cx).await,
-        Known::Pi if picks(args, flags) => Ok((Vec::new(), None)),
         Known::Pi => named(this, record, "--session-id", "", start, cx).await,
         Known::Kimi if picks(args, flags) || start == Start::First => {
             if start == Start::First && !picks(args, flags) {
@@ -137,18 +138,20 @@ pub(super) async fn args(
                 this,
                 record,
                 folder,
-                "--session",
-                "session_",
-                true,
-                |workspace| workspace.home("KIMI_CODE_HOME", ".kimi-code"),
-                kimi_kept,
-                kimi_started,
-                |had_stored| {
-                    if had_stored {
-                        LOST_CONVERSATION
-                    } else {
-                        KIMI_FRESH
-                    }
+                Discover {
+                    flag: "--session",
+                    prefix: "session_",
+                    is_kimi: true,
+                    fresh_notice: |had_stored| {
+                        if had_stored {
+                            LOST_CONVERSATION
+                        } else {
+                            KIMI_FRESH
+                        }
+                    },
+                    root_dir: |workspace| workspace.home("KIMI_CODE_HOME", ".kimi-code"),
+                    kept: kimi_kept,
+                    started: kimi_started,
                 },
                 cx,
             )
@@ -189,26 +192,26 @@ async fn resume_checked(
     remember(&database, &record.id, last, flag, start).await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shared Codex/Kimi discovery template"
-)]
+struct Discover {
+    flag: &'static str,
+    prefix: &'static str,
+    is_kimi: bool,
+    fresh_notice: fn(bool) -> &'static str,
+    root_dir: fn(&Workspace) -> Option<PathBuf>,
+    kept: fn(&Path, &Conversation) -> bool,
+    started: fn(&Path, &Path, Timestamp) -> Option<Conversation>,
+}
+
 async fn resume_discovered(
     this: &WeakEntity<Workspace>,
     record: &kg_domain::Thread,
     folder: &Path,
-    flag: &str,
-    prefix: &str,
-    is_kimi: bool,
-    root_dir: impl FnOnce(&Workspace) -> Option<PathBuf>,
-    kept_fn: impl FnOnce(&Path, &Conversation) -> bool + Send + 'static,
-    started_fn: impl FnOnce(&Path, &Path, Timestamp) -> Option<Conversation> + Send + 'static,
-    fresh_notice: impl FnOnce(bool) -> &'static str,
+    spec: Discover,
     cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
     let (database, root) = this
         .update(cx, |workspace, _| {
-            (workspace.database.clone(), root_dir(workspace))
+            (workspace.database.clone(), (spec.root_dir)(workspace))
         })
         .map_err(closed)?;
     let id = record.id.clone();
@@ -218,6 +221,8 @@ async fn resume_discovered(
     let folder = folder.to_owned();
     let scan = folder.clone();
     let kept = stored.clone();
+    let kept_fn = spec.kept;
+    let started_fn = spec.started;
     let found = cx
         .background_spawn(async move {
             let root = root?;
@@ -226,8 +231,8 @@ async fn resume_discovered(
         })
         .await;
     let Some(conversation) = found else {
-        written::note_when_written(this, record, &folder, is_kimi, cx);
-        return Ok((Vec::new(), Some(fresh_notice(stored.is_some()))));
+        written::note_when_written(this, record, &folder, spec.is_kimi, cx);
+        return Ok((Vec::new(), Some((spec.fresh_notice)(stored.is_some()))));
     };
     if stored.as_ref() != Some(&conversation) {
         let id = record.id.clone();
@@ -237,7 +242,10 @@ async fn resume_discovered(
             .await?;
     }
     Ok((
-        vec![OsString::from(flag), session(prefix, &conversation)],
+        vec![
+            OsString::from(spec.flag),
+            session(spec.prefix, &conversation),
+        ],
         None,
     ))
 }

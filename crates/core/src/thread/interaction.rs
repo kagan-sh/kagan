@@ -81,14 +81,12 @@ pub(crate) async fn raise(
                 kg_domain::NotifyReason::Asked,
             ));
         }
-        workspace.pending.insert(
-            interaction_id,
-            Waiting {
-                kind: WaitingKind::Thread(thread_id),
-                answer,
-                for_a_person,
-            },
-        );
+        let waiting = Waiting {
+            kind: WaitingKind::Thread(thread_id),
+            answer,
+            for_a_person,
+        };
+        workspace.pending.insert(interaction_id, waiting);
         thread.update(cx, |thread, cx| {
             thread.record.latest_attention_at = created_at;
             cx.notify();
@@ -239,13 +237,11 @@ pub(crate) async fn ask(
         other,
     };
     let raised = raise(this, &thread, question, answer, true, cx).await?;
-    let reply = crate::workspace::await_reply(requester.as_ref(), receiver, || {
+    let reply = crate::workspace::questions::await_reply(requester.as_ref(), receiver, || {
         withdraw(this, raised.clone(), cx)
     })
     .await?;
     let Ok(reply) = reply else {
-        // The card's Cancel dropped the waiting sender; this is the one owner of the question's
-        // attention, so it puts back what the ask raised before the asker reads "cancel".
         withdraw(this, raised, cx).await?;
         return Ok(OpResult::Answered {
             option: kg_domain::InteractionOption::CANCEL.into(),

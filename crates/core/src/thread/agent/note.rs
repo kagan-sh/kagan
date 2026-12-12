@@ -55,8 +55,7 @@ pub(crate) fn note_in_mcp(provider: &str, link: Link, note_in_session: bool) -> 
     let Ok((name, args)) = kg_domain::split_program(provider) else {
         return true;
     };
-    if !matches!(known(Path::new(&name)), Some(Known::Claude)) || subcommand(&Known::Claude, &args)
-    {
+    if !matches!(known(Path::new(&name)), Some(Known::Claude)) || subcommand(Known::Claude, &args) {
         return true;
     }
     match link {

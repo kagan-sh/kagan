@@ -52,7 +52,7 @@ pub(crate) async fn start(
     crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = crate::workspace::time(this, cx)?;
-    let spawned = match crate::thread::thread_folder(this, &thread, cx) {
+    let spawned = match crate::thread::thread_folder(this, thread, cx) {
         Ok(folder) => spawn(this, &record, folder, size, start, cx).await,
         Err(error) => Err(error),
     };
@@ -66,7 +66,7 @@ pub(crate) async fn start(
             Workspace::events_at(this, record.id, at, vec![EventKind::Started], cx).await?;
             status(this, thread, ThreadStatus::Active, cx).await
         }
-        Err(error) => crate::thread::record_start_failure(this, &thread, error, cx).await,
+        Err(error) => crate::thread::record_start_failure(this, thread, error, cx).await,
     }
 }
 

@@ -71,7 +71,7 @@ pub(super) async fn start(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
-    let folder = crate::thread::thread_folder(this, &thread, cx)?;
+    let folder = crate::thread::thread_folder(this, thread, cx)?;
     crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = crate::workspace::time(this, cx)?;
@@ -79,7 +79,7 @@ pub(super) async fn start(
     let launch = match launch::launch(this, &record, &folder, start, conversation.clone(), cx).await
     {
         Ok(launch) => launch,
-        Err(error) => return crate::thread::record_start_failure(this, &thread, error, cx).await,
+        Err(error) => return crate::thread::record_start_failure(this, thread, error, cx).await,
     };
     let (events, received) = async_channel::unbounded();
     let (commands, sent) = async_channel::unbounded();

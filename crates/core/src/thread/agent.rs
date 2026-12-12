@@ -11,194 +11,9 @@ use crate::{PluginRequest, Workspace, skill};
 
 use super::conversation;
 
-// https://code.claude.com/docs/en/cli-reference: the commands in its table, and the aliases plugins and kill.
-const CLAUDE_SUBCOMMANDS: &[&str] = &[
-    "agents",
-    "attach",
-    "auth",
-    "auto-mode",
-    "daemon",
-    "doctor",
-    "gateway",
-    "import",
-    "install",
-    "kill",
-    "logs",
-    "mcp",
-    "plugin",
-    "plugins",
-    "purge",
-    "remote-control",
-    "respawn",
-    "rm",
-    "self-hosted-runner",
-    "setup-token",
-    "stop",
-    "ultrareview",
-    "update",
-];
-
 const CLAUDE_PERMISSION_FLAGS: &[&str] = &[
     "--dangerously-skip-permissions",
     "--allow-dangerously-skip-permissions",
-];
-
-// OpenCode 1.4.x, from `opencode --help`.
-const OPENCODE_SUBCOMMANDS: &[&str] = &[
-    "upgrade",
-    "update",
-    "uninstall",
-    "acp",
-    "api",
-    "debug",
-    "auth",
-    "mcp",
-    "plugin",
-    "models",
-    "stats",
-    "mini",
-    "run",
-    "session",
-    "service",
-    "reload",
-    "pair",
-    "serve",
-    "help",
-];
-
-// Pi, from `pi --help`.
-const PI_SUBCOMMANDS: &[&str] = &[
-    "install",
-    "remove",
-    "uninstall",
-    "update",
-    "list",
-    "config",
-    "auth",
-    "mcp",
-    "help",
-];
-
-// Kimi Code 2.4, from `kimi --help`.
-const KIMI_SUBCOMMANDS: &[&str] = &[
-    "export",
-    "fork",
-    "provider",
-    "session",
-    "acp",
-    "web",
-    "server",
-    "rc",
-    "remote",
-    "login",
-    "doctor",
-    "vis",
-    "install-desktop",
-    "app",
-    "migrate",
-    "import-sessions",
-    "upgrade",
-    "update",
-    "help",
-];
-
-// Options that take the next argument, so a value that looks like a subcommand is not one.
-const OPENCODE_VALUE_FLAGS: &[&str] = &[
-    "--server",
-    "--session",
-    "-s",
-    "--prompt",
-    "--log-level",
-    "--completions",
-];
-
-const PI_VALUE_FLAGS: &[&str] = &[
-    "--provider",
-    "--model",
-    "--api-key",
-    "--system-prompt",
-    "--append-system-prompt",
-    "--mode",
-    "--session",
-    "--session-id",
-    "--fork",
-    "--session-dir",
-    "--name",
-    "-n",
-    "--models",
-    "--tools",
-    "-t",
-    "--exclude-tools",
-    "-xt",
-    "--thinking",
-    "--extension",
-    "-e",
-    "--skill",
-    "--prompt-template",
-    "--theme",
-    "--use-theme",
-    "--export",
-    "--tui-mode",
-];
-
-const KIMI_VALUE_FLAGS: &[&str] = &[
-    "-S",
-    "--session",
-    "-m",
-    "--model",
-    "-p",
-    "--prompt",
-    "--output-format",
-    "--skills-dir",
-    "--agent",
-    "--agent-file",
-    "--add-dir",
-];
-
-// Cursor Agent 2026.10.22-27dcf5f, from `agent --help`. `agent` is that program too.
-const CURSOR_SUBCOMMANDS: &[&str] = &[
-    "about",
-    "agent",
-    "bedrock",
-    "create-chat",
-    "generate-rule",
-    "help",
-    "install-shell-integration",
-    "login",
-    "logout",
-    "ls",
-    "mcp",
-    "models",
-    "persist",
-    "plugin",
-    "resume",
-    "rule",
-    "status",
-    "team",
-    "uninstall-shell-integration",
-    "update",
-    "whoami",
-    "worker",
-];
-
-// Options that take the next argument, so a subcommand after one is still seen.
-const CURSOR_VALUE_FLAGS: &[&str] = &[
-    "--add-dir",
-    "--api-key",
-    "--endpoint",
-    "--header",
-    "--mode",
-    "--model",
-    "--new-session-id",
-    "--output-format",
-    "--plugin-dir",
-    "--sandbox",
-    "--worktree",
-    "--worktree-base",
-    "--workspace",
-    "-H",
-    "-e",
-    "-w",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -227,77 +42,6 @@ pub(super) enum Known {
     Kimi,
     OpenCode,
     Pi,
-}
-
-pub(super) struct AgentSpec {
-    pub(super) subcommands: &'static [&'static str],
-    pub(super) value_flags: &'static [&'static str],
-    pub(super) skill_roots: &'static [&'static str],
-    pub(super) resume_flags: &'static [&'static str],
-}
-
-impl Known {
-    pub(super) const fn spec(self) -> AgentSpec {
-        match self {
-            Self::Claude => AgentSpec {
-                subcommands: CLAUDE_SUBCOMMANDS,
-                value_flags: &[],
-                skill_roots: &[],
-                resume_flags: &[
-                    "-c",
-                    "--continue",
-                    "-r",
-                    "--resume",
-                    "--session-id",
-                    "--fork-session",
-                    "--from-pr",
-                    "--teleport",
-                    "-p",
-                    "--print",
-                    "--no-session-persistence",
-                ],
-            },
-            Self::Codex => AgentSpec {
-                subcommands: &[],
-                value_flags: &[],
-                skill_roots: &[".agents/skills"],
-                resume_flags: &["resume", "fork"],
-            },
-            Self::Cursor => AgentSpec {
-                subcommands: CURSOR_SUBCOMMANDS,
-                value_flags: CURSOR_VALUE_FLAGS,
-                skill_roots: &[],
-                resume_flags: &["--continue", "--new-session-id", "--resume"],
-            },
-            Self::Kimi => AgentSpec {
-                subcommands: KIMI_SUBCOMMANDS,
-                value_flags: KIMI_VALUE_FLAGS,
-                skill_roots: &[],
-                resume_flags: &["--session", "-S", "--continue", "-c"],
-            },
-            Self::OpenCode => AgentSpec {
-                subcommands: OPENCODE_SUBCOMMANDS,
-                value_flags: OPENCODE_VALUE_FLAGS,
-                skill_roots: &[".opencode/skills"],
-                resume_flags: &["--session", "-s", "--continue", "-c"],
-            },
-            Self::Pi => AgentSpec {
-                subcommands: PI_SUBCOMMANDS,
-                value_flags: PI_VALUE_FLAGS,
-                skill_roots: &[],
-                resume_flags: &[
-                    "--session",
-                    "--session-id",
-                    "--continue",
-                    "-c",
-                    "--resume",
-                    "-r",
-                    "--fork",
-                    "--no-session",
-                ],
-            },
-        }
-    }
 }
 
 pub(super) async fn variables(
@@ -354,7 +98,7 @@ pub(crate) async fn integrate(
     // thread may start its agent through an adapter, and the adapter's files are the CLI's files.
     let (name, args) = kg_domain::split_program(&record.provider)
         .map_err(|error| OpError::Invalid(error.to_string()))?;
-    let Some(known) = known(Path::new(&name)).filter(|known| on && !subcommand(known, &args))
+    let Some(known) = known(Path::new(&name)).filter(|&known| on && !subcommand(known, &args))
     else {
         // A closed workspace has no thread to clear.
         let _ = this.update(cx, |workspace, cx| {
@@ -478,7 +222,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         .map_err(closed)?;
     let (skills_root, skills, skill_errors) =
         skill::mirror(this, agent.clone(), record.project_id.clone(), cx).await?;
-    let hooks = record.link == Link::Terminal && sets_hooks(known, typed);
+    let hooks = record.link == Link::Terminal && sets_hooks(*known, typed);
     let files = files::AgentFiles {
         hooks,
         agent: &agent,
@@ -517,7 +261,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         );
         warning = Some(joined(warning, text));
     }
-    let mut args = flags(known, &files);
+    let mut args = flags(*known, &files);
     // A terminal thread picks its conversation in its own arguments. An ACP thread's conversation
     // is its session, which the agent names over the protocol.
     let mut notice = None;
@@ -544,7 +288,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
 
 // Claude reads `--settings` as an extra source, so a line that already sets one keeps its own and
 // kagan's turn hooks are left out.
-fn sets_hooks(known: &Known, args: &[String]) -> bool {
+fn sets_hooks(known: Known, args: &[String]) -> bool {
     matches!(known, Known::Claude) && !args.iter().any(|arg| arg.starts_with("--settings"))
 }
 
@@ -577,7 +321,7 @@ fn known(program: &Path) -> Option<Known> {
 // takes its flags before a subcommand, so its overrides always apply. A Cursor subcommand is not
 // its conversation, so kagan adds nothing to that line either. The other programs take flags
 // before a subcommand, and a subcommand line is not a conversation.
-fn subcommand(known: &Known, args: &[String]) -> bool {
+fn subcommand(known: Known, args: &[String]) -> bool {
     let spec = known.spec();
     if spec.subcommands.is_empty() {
         return false;
@@ -641,6 +385,7 @@ async fn collect_instruct(
 
 mod files;
 pub(crate) mod note;
+mod spec;
 
 pub(crate) use note::{cursor_rule, note_in_mcp, note_with};
 
