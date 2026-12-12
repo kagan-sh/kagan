@@ -1,8 +1,10 @@
-use std::io::{self, BufRead, Read as _, Write};
+use std::io::{self, BufRead, Write};
 
 use kg_domain::{Op, OpError, OpResult, ThreadId, ThreadOp};
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+use crate::socket::{CappedLine, read_capped_line};
 
 const MODERN: &[&str] = &["2026-07-28"];
 const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -42,16 +44,16 @@ pub(crate) fn run(
     mut output: impl Write,
     mut call: impl FnMut(Op) -> Result<OpResult, OpError>,
 ) -> io::Result<()> {
-    while let Some(line) = request_line(&mut input)? {
+    while let Some(line) = read_capped_line(&mut input, LINE_MAX, true)? {
         let (id, reply) = match line {
-            Line::TooLong => (
+            CappedLine::TooLong => (
                 Value::Null,
                 Err(Error::new(
                     -32600,
                     format!("a request line may be at most {} MiB", LINE_MAX >> 20),
                 )),
             ),
-            Line::Text(line) => {
+            CappedLine::Text(line) => {
                 if line.trim().is_empty() {
                     continue;
                 }
@@ -82,46 +84,6 @@ pub(crate) fn run(
         output.flush()?;
     }
     Ok(())
-}
-
-enum Line {
-    Text(String),
-    TooLong,
-}
-
-fn request_line(input: &mut impl BufRead) -> io::Result<Option<Line>> {
-    let mut bytes = Vec::new();
-    if input
-        .by_ref()
-        .take(LINE_MAX + 1)
-        .read_until(b'\n', &mut bytes)?
-        == 0
-    {
-        return Ok(None);
-    }
-    if bytes.len() as u64 > LINE_MAX && !bytes.ends_with(b"\n") {
-        discard_line(input)?;
-        return Ok(Some(Line::TooLong));
-    }
-    if bytes.ends_with(b"\n") {
-        bytes.pop();
-        if bytes.ends_with(b"\r") {
-            bytes.pop();
-        }
-    }
-    String::from_utf8(bytes)
-        .map(|line| Some(Line::Text(line)))
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-}
-
-fn discard_line(input: &mut impl BufRead) -> io::Result<()> {
-    loop {
-        let mut chunk = Vec::new();
-        let read = input.by_ref().take(8192).read_until(b'\n', &mut chunk)?;
-        if read == 0 || chunk.ends_with(b"\n") {
-            return Ok(());
-        }
-    }
 }
 
 fn handle(

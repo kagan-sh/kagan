@@ -1,4 +1,5 @@
 use std::fmt;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 
@@ -65,12 +66,17 @@ impl View {
     /// The screen as the window draws it. An ended program no longer asks for the mouse, so wheel
     /// and selection stay with the window.
     #[must_use]
-    pub fn grid(&self) -> Grid {
-        let mut grid = self.shared.grid();
-        if self.replies.is_none() {
-            grid.mouse = None;
+    pub fn grid_arc(&self) -> Arc<Grid> {
+        let mut grid = self.shared.grid_arc();
+        if self.replies.is_none() && grid.mouse.is_some() {
+            Arc::make_mut(&mut grid).mouse = None;
         }
         grid
+    }
+
+    #[must_use]
+    pub fn grid(&self) -> Grid {
+        (*self.grid_arc()).clone()
     }
 
     /// The selected text, if any.

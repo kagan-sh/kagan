@@ -1,7 +1,7 @@
 use crate::ThreadId;
 
 use super::automation::valid;
-use super::browser::{PageAction, browser_check};
+use super::browser::{browser_check, check_page_action};
 use super::env::{shell_name, variable_name, variable_value};
 use super::instructions::InstructionsOp;
 use super::{
@@ -97,7 +97,7 @@ pub fn check(op: &Op) -> Result<(), String> {
         Op::Surface(op) => match op.act() {
             Some(act) => printable(act.id)
                 .ok_or_else(|| "surface id must be a plain name".into())
-                .and_then(|()| surface_act(act.action.as_ref())),
+                .and_then(|()| act.action.as_ref().map_or(Ok(()), check_page_action)),
             None => match op {
                 SurfaceOp::Open { id, .. } | SurfaceOp::Close { id, .. } => {
                     printable(id).ok_or_else(|| "surface id must be a plain name".into())
@@ -188,22 +188,6 @@ fn over_cap() -> String {
 }
 
 // A page action carries the same text, key and number limits the Browser tab's verbs do.
-fn surface_act(action: Option<&PageAction<'_>>) -> Result<(), String> {
-    match action {
-        Some(PageAction::Fill { text, .. } | PageAction::Type { text })
-            if text.len() > TEXT_MAX =>
-        {
-            Err(over_cap())
-        }
-        Some(PageAction::Type { text: "" }) => Err("text must not be empty".into()),
-        Some(PageAction::Press { key }) if key.trim().is_empty() => {
-            Err("key must not be empty".into())
-        }
-        Some(PageAction::Scroll { dy }) if !dy.is_finite() => Err("scroll must be a number".into()),
-        _ => Ok(()),
-    }
-}
-
 // One read answers one page, and a caller that wants the whole log has to say so.
 fn events_page(limit: Option<u32>, all: bool) -> Result<(), String> {
     match (limit, all) {

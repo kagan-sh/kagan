@@ -600,37 +600,36 @@ pub const SEARCH_TEXT_MAX: usize = 256;
 /// The most bytes a paste, a send, a steer, a queued edit, an input, a report or a browser fill carries.
 pub const TEXT_MAX: usize = 1024 * 1024;
 
-fn parse_option(raw: &str) -> Result<InteractionOption, &'static str> {
-    let (id, label) = raw.split_once('=').ok_or("an option is id=label")?;
-    if id.is_empty() || label.is_empty() {
-        return Err("an option is id=label");
+fn split_kv(raw: &str, trim: bool, usage: &'static str) -> Result<(String, String), &'static str> {
+    let (key, value) = raw.split_once('=').ok_or(usage)?;
+    let (key, value) = if trim {
+        (key.trim(), value.trim())
+    } else {
+        (key, value)
+    };
+    if key.is_empty() || value.is_empty() {
+        return Err(usage);
     }
+    Ok((key.to_owned(), value.to_owned()))
+}
+
+fn parse_option(raw: &str) -> Result<InteractionOption, &'static str> {
+    let (id, label) = split_kv(raw, false, "an option is id=label")?;
     Ok(InteractionOption {
-        id: id.to_owned(),
-        label: label.to_owned(),
+        id,
+        label,
         description: None,
         role: None,
     })
 }
 
 fn parse_detail(raw: &str) -> Result<(String, String), &'static str> {
-    let (id, text) = raw.split_once('=').ok_or("a description is id=text")?;
-    if id.is_empty() || text.is_empty() {
-        return Err("a description is id=text");
-    }
-    Ok((id.to_owned(), text.to_owned()))
+    split_kv(raw, false, "a description is id=text")
 }
 
 pub(super) fn parse_choice(raw: &str) -> Result<OptionChoice, &'static str> {
-    let (id, value) = raw.split_once('=').ok_or("an option is id=value")?;
-    let (id, value) = (id.trim(), value.trim());
-    if id.is_empty() || value.is_empty() {
-        return Err("an option is id=value");
-    }
-    Ok(OptionChoice {
-        id: id.to_owned(),
-        value: value.to_owned(),
-    })
+    let (id, value) = split_kv(raw, true, "an option is id=value")?;
+    Ok(OptionChoice { id, value })
 }
 
 #[cfg(test)]

@@ -442,23 +442,31 @@ fn refuse(mut stream: Stream) -> io::Result<()> {
 // cannot make the app hold an unbounded line.
 const LINE_MAX: u64 = 16 << 20;
 
-enum Request {
-    Line(String),
+pub(crate) enum CappedLine {
+    Text(String),
     TooLong,
 }
 
-fn read_request(reader: &mut impl BufRead) -> io::Result<Option<Request>> {
+pub(crate) fn read_capped_line(
+    reader: &mut impl BufRead,
+    max: u64,
+    discard_overflow: bool,
+) -> io::Result<Option<CappedLine>> {
     let mut line = Vec::new();
-    if reader
-        .by_ref()
-        .take(LINE_MAX + 1)
-        .read_until(b'\n', &mut line)?
-        == 0
-    {
+    if reader.by_ref().take(max + 1).read_until(b'\n', &mut line)? == 0 {
         return Ok(None);
     }
-    if line.len() as u64 > LINE_MAX && !line.ends_with(b"\n") {
-        return Ok(Some(Request::TooLong));
+    if line.len() as u64 > max && !line.ends_with(b"\n") {
+        if discard_overflow {
+            loop {
+                let mut chunk = Vec::new();
+                let read = reader.by_ref().take(8192).read_until(b'\n', &mut chunk)?;
+                if read == 0 || chunk.ends_with(b"\n") {
+                    break;
+                }
+            }
+        }
+        return Ok(Some(CappedLine::TooLong));
     }
     if line.ends_with(b"\n") {
         line.pop();
@@ -467,7 +475,7 @@ fn read_request(reader: &mut impl BufRead) -> io::Result<Option<Request>> {
         }
     }
     String::from_utf8(line)
-        .map(|line| Some(Request::Line(line)))
+        .map(|line| Some(CappedLine::Text(line)))
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
@@ -484,8 +492,8 @@ fn answer(
     thread::spawn(move || {
         let _present = present;
         let mut reader = BufReader::new(&*receive);
-        while let Some(request) = read_request(&mut reader).transpose() {
-            let stop = !matches!(request, Ok(Request::Line(_)));
+        while let Some(request) = read_capped_line(&mut reader, LINE_MAX, false).transpose() {
+            let stop = !matches!(request, Ok(CappedLine::Text(_)));
             if lines.send(request).is_err() || stop {
                 return;
             }
@@ -493,7 +501,7 @@ fn answer(
     });
     for request in incoming {
         let reply = match request? {
-            Request::Line(line) => match serde_json::from_str::<Op>(&line) {
+            CappedLine::Text(line) => match serde_json::from_str::<Op>(&line) {
                 Ok(op) => handle(op, &gone, &mut |question| {
                     let mut frame = serde_json::json!({ "waiting": question }).to_string();
                     frame.push('\n');
@@ -501,7 +509,7 @@ fn answer(
                 }),
                 Err(error) => Err(OpError::Invalid(error.to_string())),
             },
-            Request::TooLong => Err(OpError::Invalid(format!(
+            CappedLine::TooLong => Err(OpError::Invalid(format!(
                 "the request is over {} MiB",
                 LINE_MAX >> 20
             ))),

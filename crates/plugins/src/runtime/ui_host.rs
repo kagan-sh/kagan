@@ -329,17 +329,13 @@ fn add_comment(
             "a comment needs text and lines from start to end, counted from 1",
         ));
     }
-    let (reply, replied) = async_channel::bounded(1);
     let plugin = plugin.clone();
-    app(|ui, cx| {
-        ui.update(cx, |_, cx| {
-            cx.emit(HostUiEvent::Comment {
-                plugin,
-                comment,
-                reply,
-            });
-        });
-        Ok(())
+    let replied = emit_ui(|reply, _| {
+        Ok(HostUiEvent::Comment {
+            plugin,
+            comment,
+            reply,
+        })
     })?;
     Ok(accepted(replied))
 }
@@ -348,8 +344,16 @@ fn open_thread(
     arguments: &HostArguments,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let id = ThreadId(arguments.string(0)?.to_owned());
-    let (reply, replied) = async_channel::bounded(1);
-    app(|ui, cx| queue_thread(&ui, id, reply, cx))?;
+    let replied = emit_ui(|reply, cx| {
+        if kg_core::Workspace::global(cx)
+            .read(cx)
+            .thread(&id)
+            .is_none()
+        {
+            return Err(HostError::new("thread does not exist"));
+        }
+        Ok(HostUiEvent::OpenThread { id, reply })
+    })?;
     Ok(accepted(replied))
 }
 
@@ -379,25 +383,16 @@ fn prompt(
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let thread = ThreadId(arguments.string(0)?.to_owned());
     with_app(|cx| crate::chat::chat(&thread, cx))??;
-    let (reply, replied) = async_channel::bounded(1);
     let writing = text.is_some();
-    app(|ui, cx| {
-        let thread = thread.clone();
-        ui.update(cx, |_, cx| {
-            cx.emit(HostUiEvent::ChatDraft {
-                thread,
-                text,
-                reply,
-            });
-        });
-        Ok(())
+    let replied = emit_ui(|reply, _| {
+        Ok(HostUiEvent::ChatDraft {
+            thread,
+            text,
+            reply,
+        })
     })?;
     Ok(async move {
-        let text = replied
-            .recv()
-            .await
-            .map_err(|_| HostError::new("no kagan window is open"))?
-            .map_err(HostError::new)?;
+        let text = receive_ui(replied).await?;
         Ok(if writing {
             HostValue::Null
         } else {
@@ -437,41 +432,20 @@ fn paste_into_thread(
     })
 }
 
-fn queue_thread(
-    ui: &Entity<HostUi>,
-    id: ThreadId,
-    reply: Sender<Result<(), String>>,
-    cx: &mut App,
-) -> Result<(), HostError> {
-    if kg_core::Workspace::global(cx)
-        .read(cx)
-        .thread(&id)
-        .is_none()
-    {
-        return Err(HostError::new("thread does not exist"));
-    }
-    ui.update(cx, |_, cx| cx.emit(HostUiEvent::OpenThread { id, reply }));
-    Ok(())
-}
-
 fn open_panel(
     plugin: &PluginId,
     arguments: &HostArguments,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let panel = arguments.string(0)?.to_owned();
     let props = arguments.get(1).map_or(Value::Null, from_host);
-    let (reply, replied) = async_channel::bounded(1);
     let plugin = plugin.clone();
-    app(|ui, cx| {
-        ui.update(cx, |_, cx| {
-            cx.emit(HostUiEvent::OpenPanel {
-                plugin,
-                panel,
-                props,
-                reply,
-            });
-        });
-        Ok(())
+    let replied = emit_ui(|reply, _| {
+        Ok(HostUiEvent::OpenPanel {
+            plugin,
+            panel,
+            props,
+            reply,
+        })
     })?;
     Ok(accepted(replied))
 }
@@ -508,14 +482,25 @@ fn toast(
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let message = arguments.string(0)?.to_owned();
     let action = toast_action(arguments)?;
-    let (reply, replied) = async_channel::bounded(1);
     let plugin = plugin.clone();
-    app(|ui, cx| {
+    let replied = emit_ui(|reply, cx| {
+        if let Some(action) = &action
+            && !declared_command(&plugin, action, cx)
+        {
+            return Err(HostError::new(
+                "toast action needs a declared plugin command",
+            ));
+        }
         let message = match crate::PluginHost::try_global(cx) {
             Some(host) => host.read(cx).secrets.redact(&plugin, &message),
             None => message,
         };
-        send_toast(&ui, plugin, message, action, reply, cx)
+        Ok(HostUiEvent::Toast {
+            plugin,
+            message,
+            action,
+            reply,
+        })
     })?;
     Ok(accepted(replied))
 }
@@ -527,32 +512,6 @@ fn toast_action(arguments: &HostArguments) -> Result<Option<ToastAction>, HostEr
         .map(|value| serde_json::from_value(from_host(value)))
         .transpose()
         .map_err(|error| HostError::new(error.to_string()))
-}
-
-fn send_toast(
-    ui: &Entity<HostUi>,
-    plugin: PluginId,
-    message: String,
-    action: Option<ToastAction>,
-    reply: Sender<Result<(), String>>,
-    cx: &mut App,
-) -> Result<(), HostError> {
-    if let Some(action) = &action
-        && !declared_command(&plugin, action, cx)
-    {
-        return Err(HostError::new(
-            "toast action needs a declared plugin command",
-        ));
-    }
-    ui.update(cx, |_, cx| {
-        cx.emit(HostUiEvent::Toast {
-            plugin,
-            message,
-            action,
-            reply,
-        });
-    });
-    Ok(())
 }
 
 fn declared_command(plugin: &PluginId, action: &ToastAction, cx: &App) -> bool {
@@ -603,14 +562,32 @@ fn context_functions(module: HostModule, plugin: &PluginId) -> HostModule {
         })
 }
 
-pub(crate) async fn accepted(
-    receiver: async_channel::Receiver<Result<(), String>>,
-) -> Result<HostValue, HostError> {
+fn emit_ui<T>(
+    build: impl FnOnce(Sender<Result<T, String>>, &mut App) -> Result<HostUiEvent, HostError>,
+) -> Result<async_channel::Receiver<Result<T, String>>, HostError> {
+    let (reply, replied) = async_channel::bounded(1);
+    app(|ui, cx| {
+        let event = build(reply, cx)?;
+        ui.update(cx, |_, cx| cx.emit(event));
+        Ok(())
+    })?;
+    Ok(replied)
+}
+
+async fn receive_ui<T>(
+    receiver: async_channel::Receiver<Result<T, String>>,
+) -> Result<T, HostError> {
     receiver
         .recv()
         .await
         .map_err(|_| HostError::new("no kagan window is open"))?
-        .map_err(HostError::new)?;
+        .map_err(HostError::new)
+}
+
+pub(crate) async fn accepted(
+    receiver: async_channel::Receiver<Result<(), String>>,
+) -> Result<HostValue, HostError> {
+    receive_ui(receiver).await?;
     Ok(HostValue::Null)
 }
 

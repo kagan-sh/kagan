@@ -206,20 +206,24 @@ pub struct BrowserControl {
     pub checked: Option<bool>,
 }
 
+pub(super) fn check_page_action(action: &PageAction<'_>) -> Result<(), String> {
+    match action {
+        PageAction::Fill { text, .. } | PageAction::Type { text } if text.len() > TEXT_MAX => {
+            Err(format!("text is over {} MiB", TEXT_MAX >> 20))
+        }
+        PageAction::Type { text } if text.is_empty() => Err("text must not be empty".into()),
+        PageAction::Press { key } if key.trim().is_empty() => Err("key must not be empty".into()),
+        PageAction::Scroll { dy } if !dy.is_finite() => Err("scroll must be a number".into()),
+        _ => Ok(()),
+    }
+}
+
 pub(super) fn browser_check(op: &BrowserOp) -> Result<(), String> {
     match op {
         BrowserOp::Open { url, .. } | BrowserOp::Goto { url, .. } if url.trim().is_empty() => {
             Err("type a web address, such as example.com".into())
         }
         BrowserOp::Fill { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
-        BrowserOp::Type { text, .. } if text.len() > TEXT_MAX => {
-            Err(format!("text is over {} MiB", TEXT_MAX >> 20))
-        }
-        BrowserOp::Type { text, .. } if text.is_empty() => Err("text must not be empty".into()),
-        BrowserOp::Press { key, .. } if key.trim().is_empty() => {
-            Err("key must not be empty".into())
-        }
-        BrowserOp::Scroll { dy, .. } if !dy.is_finite() => Err("scroll must be a number".into()),
-        _ => Ok(()),
+        _ => op.action().as_ref().map_or(Ok(()), check_page_action),
     }
 }

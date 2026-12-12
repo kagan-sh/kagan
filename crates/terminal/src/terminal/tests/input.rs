@@ -120,8 +120,8 @@ fn a_report_queues_no_scroll_reset_and_typing_queues_one() {
     let terminal = Terminal::spawn(shell_launch(), 80, 24).unwrap();
     let reap = Reap(terminal.process_id());
     // With the screen held, nothing applies: what is queued is what the calls asked for.
-    let screen = Arc::clone(&terminal.view.shared.screen);
-    let held = lock(&screen);
+    let shared = terminal.view.shared.clone();
+    let held = lock(&shared.screen);
     terminal.view().scroll(10);
     terminal
         .report(vec![0x1b, b'[', b'M', 0x20, 0x21, 0x21])

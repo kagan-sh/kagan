@@ -22,8 +22,8 @@ pub(crate) fn discover(root: &Path, data_dir: &Path) -> Result<Discovered> {
         .icon
         .as_ref()
         .and_then(|path| {
-            let root = root.canonicalize().ok()?;
-            let path = root.join(path).canonicalize().ok()?;
+            let root = dunce::canonicalize(root).ok()?;
+            let path = dunce::canonicalize(root.join(path)).ok()?;
             path.starts_with(&root)
                 .then_some(path)
                 .and_then(|path| std::fs::read(path).ok())

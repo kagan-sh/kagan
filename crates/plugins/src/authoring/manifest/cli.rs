@@ -6,14 +6,14 @@ const USAGE_CAP: usize = 200;
 pub(super) fn check(groups: &[CliGroup]) -> Result<(), Error> {
     for (index, group) in groups.iter().enumerate() {
         if !plain_word(&group.name) {
-            return Err(Error::Cli(format!(
+            return Err(Error::Invalid(format!(
                 "cli[{index}].name {:?} must be lowercase letters, digits and dashes, at most 40 characters",
                 group.name
             )));
         }
         for (position, command) in group.commands.iter().enumerate() {
             if !plain_word(&command.name) {
-                return Err(Error::Cli(format!(
+                return Err(Error::Invalid(format!(
                     "cli[{index}].commands[{position}].name {:?} must be lowercase letters, digits and dashes, at most 40 characters",
                     command.name
                 )));
@@ -23,7 +23,7 @@ pub(super) fn check(groups: &[CliGroup]) -> Result<(), Error> {
                 .as_deref()
                 .is_some_and(|usage| !plain_usage(usage))
             {
-                return Err(Error::Cli(format!(
+                return Err(Error::Invalid(format!(
                     "cli[{index}].commands[{position}].usage must be one plain line of at most {USAGE_CAP} characters, with no backtick, control or bidi characters"
                 )));
             }

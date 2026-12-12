@@ -28,90 +28,12 @@ pub(crate) enum Error {
     Read { source: std::io::Error },
     #[error("{0}")]
     Json(#[from] serde_json::Error),
-    #[error("must be a JSON object")]
-    NotObject,
-    #[error("id {0:?} must be reverse-DNS, as dev.example.name")]
-    Id(String),
-    #[error("kagan {raw:?}: {source}")]
-    Kagan { raw: String, source: semver::Error },
     #[error("{0}")]
     Version(#[from] semver::Error),
-    #[error("needs kagan {requires}; this is {running}")]
-    Needs {
-        requires: semver::VersionReq,
-        running: semver::Version,
-    },
-    #[error("entry {0:?} is not a file in the plugin")]
-    Entry(String),
-    #[error("commands need unique nonempty ids and titles")]
-    Commands,
-    #[error(
-        "command {0:?} description must be one plain line of at most {cap} characters",
-        cap = crate::commands::DESCRIPTION_CAP
-    )]
-    CommandDescription(String),
-    #[error(
-        "ui.status command {0:?} must name one of this plugin's commands, with \"when\": \"always\""
-    )]
-    StatusCommand(String),
-    #[error("a header command needs when thread")]
-    HeaderCommand,
-    #[error("a menu command needs when thread")]
-    MenuCommand,
-    #[error("a prompt command needs when thread")]
-    PromptCommand,
-    #[error("at most 4 prompt commands; give the others a key")]
-    PromptCommands,
-    #[error("{0}")]
-    Schedule(String),
-    #[error("{0}")]
-    Exports(String),
-    #[error("a plugin cannot call itself")]
-    CallsSelf,
-    #[error("$hotkeys is reserved for keyboard shortcuts")]
-    ReservedHotkeys,
-    #[error("tool name {0:?} must be 1 to 64 letters, digits, _ or -")]
-    ToolName(String),
-    #[error("tool {0} is declared twice")]
-    ToolTwice(String),
-    #[error("tool {name} input {input} must be a path inside the plugin", input = .input.display())]
-    ToolInput { name: String, input: PathBuf },
-    #[error("setting {0} needs options, and its default must be one of them")]
-    Options(String),
-    #[error("secret setting {key} needs a key of at most {max} bytes")]
-    SecretKey { key: String, max: usize },
-    #[error("unknown event {0:?}")]
-    Event(String),
-    #[error("thread events need the threads area")]
-    EventsArea,
-    #[error("run program must be a name on PATH")]
-    RunProgram,
-    #[error("kg cannot be granted: a plugin reaches kagan through the host, not its command line")]
-    KgProgram,
-    #[error("at most {0} local fetch entries")]
-    LocalFetch(usize),
-    #[error("{0}")]
-    Fetch(#[from] fetch::FetchError),
-    #[error("theme id {0:?} must be unique and use only lowercase letters, digits and dashes")]
-    ThemeId(String),
-    #[error("theme {id} file {file}: {why}", file = .file.display())]
-    Theme {
-        id: String,
-        file: PathBuf,
-        why: String,
-    },
-    #[error("skill {} must stay inside the plugin", .0.display())]
-    SkillInside(PathBuf),
-    #[error("skill {} needs a SKILL.md inside the plugin", .0.display())]
-    SkillMissing(PathBuf),
-    #[error("skill folder needs a UTF-8 name")]
-    SkillName,
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]
-    SkillParse(String),
-    #[error("{0:?} is shown on the approval screen and must be one plain line")]
-    PlainLine(String),
+    Fetch(#[from] fetch::FetchError),
     #[error("{0}")]
     ReadRoot(#[from] ReadRootError),
     #[error("{0}")]
@@ -119,11 +41,7 @@ pub(crate) enum Error {
     #[error("{0}")]
     Contributions(#[from] crate::contributions::Error),
     #[error("{0}")]
-    CommandKey(String),
-    #[error("{0}")]
-    SettingField(String),
-    #[error("{0}")]
-    Cli(String),
+    Invalid(String),
 }
 
 #[derive(Debug, Deserialize)]
@@ -219,14 +137,14 @@ fn check_setting_fields(value: &Value) -> Result<(), Error> {
     for (key, setting) in settings {
         let kind = setting.get("type").and_then(Value::as_str);
         if setting.get("multiline").is_some() && kind != Some("string") {
-            return Err(Error::SettingField(if kind == Some("secret") {
+            return Err(Error::Invalid(if kind == Some("secret") {
                 format!("setting {key} cannot be multiline; a secret is one line of text")
             } else {
                 format!("setting {key}: multiline works on a string setting only")
             }));
         }
         if setting.get("schema").is_some() && !matches!(kind, Some("string" | "number")) {
-            return Err(Error::SettingField(format!(
+            return Err(Error::Invalid(format!(
                 "setting {key}: schema works on a string or number setting only"
             )));
         }
@@ -241,18 +159,18 @@ pub(crate) fn read(root: &Path, data_dir: &Path) -> Result<Manifest, OpError> {
         .map_err(|source| invalid(Error::Read { source }))?;
     let value: Value = serde_json::from_str(&text).map_err(|error| invalid(error.into()))?;
     let Value::Object(_) = &value else {
-        return Err(invalid(Error::NotObject));
+        return Err(invalid(Error::Invalid("must be a JSON object".into())));
     };
     check_setting_fields(&value).map_err(invalid)?;
     let mut manifest: Manifest =
-        serde_json::from_str(&text).map_err(|error| invalid(error.into()))?;
+        serde_json::from_value(value).map_err(|error| invalid(error.into()))?;
     for key in manifest
         .commands
         .iter_mut()
         .filter_map(|command| command.key.as_mut())
     {
         *key = crate::commands::checked_key(key, kg_domain::KeyPlatform::host())
-            .map_err(|error| invalid(Error::CommandKey(error.to_string())))?;
+            .map_err(|error| invalid(Error::Invalid(error.to_string())))?;
     }
     manifest.check(root, data_dir).map_err(invalid)?;
     Ok(manifest)
@@ -289,26 +207,32 @@ impl Manifest {
 
     fn check_id(&self) -> Result<(), Error> {
         if !self.id.valid() {
-            return Err(Error::Id(self.id.0.clone()));
+            return Err(Error::Invalid(format!(
+                "id {:?} must be reverse-DNS, as dev.example.name",
+                self.id.0
+            )));
         }
         Ok(())
     }
 
     fn check_kagan(&self) -> Result<(), Error> {
-        let requires = semver::VersionReq::parse(&self.kagan).map_err(|source| Error::Kagan {
-            raw: self.kagan.clone(),
-            source,
-        })?;
+        let requires = semver::VersionReq::parse(&self.kagan)
+            .map_err(|error| Error::Invalid(format!("kagan {:?}: {error}", self.kagan)))?;
         let running = semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
         if !requires.matches(&running) {
-            return Err(Error::Needs { requires, running });
+            return Err(Error::Invalid(format!(
+                "needs kagan {requires}; this is {running}"
+            )));
         }
         Ok(())
     }
 
     fn check_entry(&self, root: &Path) -> Result<(), Error> {
         if !inside(root, Path::new(&self.entry)).is_some_and(|entry| entry.is_file()) {
-            return Err(Error::Entry(self.entry.clone()));
+            return Err(Error::Invalid(format!(
+                "entry {:?} is not a file in the plugin",
+                self.entry
+            )));
         }
         Ok(())
     }
@@ -331,7 +255,9 @@ impl Manifest {
             {
                 Ok(())
             }
-            _ => Err(Error::StatusCommand(id.to_owned())),
+            _ => Err(Error::Invalid(format!(
+                "ui.status command {id:?} must name one of this plugin's commands, with \"when\": \"always\""
+            ))),
         }
     }
 
@@ -342,23 +268,29 @@ impl Manifest {
                 || command.title.trim().is_empty()
                 || !command_ids.insert(&command.id)
             {
-                return Err(Error::Commands);
+                return Err(Error::Invalid(
+                    "commands need unique nonempty ids and titles".into(),
+                ));
             }
             if command.header && command.when != crate::commands::CommandWhen::Thread {
-                return Err(Error::HeaderCommand);
+                return Err(Error::Invalid("a header command needs when thread".into()));
             }
             if command.menu && command.when != crate::commands::CommandWhen::Thread {
-                return Err(Error::MenuCommand);
+                return Err(Error::Invalid("a menu command needs when thread".into()));
             }
             if command.prompt && command.when != crate::commands::CommandWhen::Thread {
-                return Err(Error::PromptCommand);
+                return Err(Error::Invalid("a prompt command needs when thread".into()));
             }
             if command.description.as_ref().is_some_and(|description| {
                 description.trim().is_empty()
                     || description.chars().count() > crate::commands::DESCRIPTION_CAP
                     || description.chars().any(kg_domain::unsafe_char)
             }) {
-                return Err(Error::CommandDescription(command.id.clone()));
+                return Err(Error::Invalid(format!(
+                    "command {:?} description must be one plain line of at most {} characters",
+                    command.id,
+                    crate::commands::DESCRIPTION_CAP
+                )));
             }
         }
         if self
@@ -368,14 +300,18 @@ impl Manifest {
             .count()
             > 4
         {
-            return Err(Error::PromptCommands);
+            return Err(Error::Invalid(
+                "at most 4 prompt commands; give the others a key".into(),
+            ));
         }
         Ok(())
     }
 
     fn check_hotkeys(&self) -> Result<(), Error> {
         if self.settings.contains_key(crate::commands::BINDINGS) {
-            return Err(Error::ReservedHotkeys);
+            return Err(Error::Invalid(
+                "$hotkeys is reserved for keyboard shortcuts".into(),
+            ));
         }
         Ok(())
     }
@@ -384,16 +320,23 @@ impl Manifest {
         let mut names = BTreeSet::new();
         for tool in &self.tools {
             if !tool_name(&tool.name) {
-                return Err(Error::ToolName(tool.name.clone()));
+                return Err(Error::Invalid(format!(
+                    "tool name {:?} must be 1 to 64 letters, digits, _ or -",
+                    tool.name
+                )));
             }
             if !names.insert(&tool.name) {
-                return Err(Error::ToolTwice(tool.name.clone()));
+                return Err(Error::Invalid(format!(
+                    "tool {} is declared twice",
+                    tool.name
+                )));
             }
             if inside(root, &tool.input).is_none() {
-                return Err(Error::ToolInput {
-                    name: tool.name.clone(),
-                    input: tool.input.clone(),
-                });
+                return Err(Error::Invalid(format!(
+                    "tool {} input {} must be a path inside the plugin",
+                    tool.name,
+                    tool.input.display()
+                )));
             }
         }
         Ok(())
@@ -409,29 +352,31 @@ impl Manifest {
                         .as_ref()
                         .is_some_and(|default| !options.contains(default)))
             {
-                return Err(Error::Options(key.clone()));
+                return Err(Error::Invalid(format!(
+                    "setting {key} needs options, and its default must be one of them"
+                )));
             }
             if let Some(schema) = setting.schema() {
                 if !schema.is_object() {
-                    return Err(Error::SettingField(format!(
+                    return Err(Error::Invalid(format!(
                         "setting {key} schema must be a JSON object"
                     )));
                 }
                 jsonschema::validator_for(schema).map_err(|error| {
-                    Error::SettingField(format!("setting {key} schema does not compile: {error}"))
+                    Error::Invalid(format!("setting {key} schema does not compile: {error}"))
                 })?;
                 let default = setting.default_value();
                 if !default.is_null()
                     && let Some(failure) = settings::schema_failure(key, setting, &default)
                 {
-                    return Err(Error::SettingField(failure));
+                    return Err(Error::Invalid(failure));
                 }
             }
             if matches!(setting, Setting::Secret { .. }) && key.len() > crate::secret::MAX_KEY {
-                return Err(Error::SecretKey {
-                    key: key.clone(),
-                    max: crate::secret::MAX_KEY,
-                });
+                return Err(Error::Invalid(format!(
+                    "secret setting {key} needs a key of at most {} bytes",
+                    crate::secret::MAX_KEY
+                )));
             }
         }
         Ok(())
@@ -440,14 +385,14 @@ impl Manifest {
     fn check_events(&self) -> Result<(), Error> {
         for event in &self.events {
             let Some(kind) = event.strip_prefix("thread.") else {
-                return Err(Error::Event(event.clone()));
+                return Err(Error::Invalid(format!("unknown event {event:?}")));
             };
             if !kg_domain::EventKind::LIVE_TYPES.contains(&kind) {
-                return Err(Error::Event(event.clone()));
+                return Err(Error::Invalid(format!("unknown event {event:?}")));
             }
         }
         if !self.events.is_empty() && !self.powers.areas.contains(&Area::Threads) {
-            return Err(Error::EventsArea);
+            return Err(Error::Invalid("thread events need the threads area".into()));
         }
         Ok(())
     }
@@ -456,10 +401,10 @@ impl Manifest {
         let mut ids = BTreeSet::new();
         for schedule in &self.schedules {
             if schedule.id.trim().is_empty() || !ids.insert(&schedule.id) {
-                return Err(Error::Schedule("schedules need unique nonempty ids".into()));
+                return Err(Error::Invalid("schedules need unique nonempty ids".into()));
             }
             if !(1..=MAX_EVERY).contains(&schedule.every) {
-                return Err(Error::Schedule(format!(
+                return Err(Error::Invalid(format!(
                     "schedule {} runs every 1 to {MAX_EVERY} minutes",
                     schedule.id
                 )));
@@ -471,12 +416,14 @@ impl Manifest {
     fn check_native(&self) -> Result<(), Error> {
         for program in &self.powers.run {
             if program.program.is_empty() || Path::new(&program.program).components().count() != 1 {
-                return Err(Error::RunProgram);
+                return Err(Error::Invalid("run program must be a name on PATH".into()));
             }
             if program.program.eq_ignore_ascii_case("kg")
                 || program.program.eq_ignore_ascii_case("kg.exe")
             {
-                return Err(Error::KgProgram);
+                return Err(Error::Invalid(
+                    "kg cannot be granted: a plugin reaches kagan through the host, not its command line".into(),
+                ));
             }
         }
         Ok(())
@@ -488,7 +435,9 @@ impl Manifest {
             if matches!(fetch.kind()?, FetchKind::Loopback { .. }) {
                 local += 1;
                 if local > LOCAL_FETCH_CAP {
-                    return Err(Error::LocalFetch(LOCAL_FETCH_CAP));
+                    return Err(Error::Invalid(format!(
+                        "at most {LOCAL_FETCH_CAP} local fetch entries"
+                    )));
                 }
             }
         }
@@ -499,7 +448,7 @@ impl Manifest {
         let mut seen = BTreeSet::new();
         for name in &self.exports {
             if name.is_empty() || !seen.insert(name) {
-                return Err(Error::Exports(format!(
+                return Err(Error::Invalid(format!(
                     "exports must be unique, nonempty names: {name:?}"
                 )));
             }
@@ -509,7 +458,7 @@ impl Manifest {
 
     fn check_calls(&self) -> Result<(), Error> {
         if self.powers.calls.contains(&self.id) {
-            return Err(Error::CallsSelf);
+            return Err(Error::Invalid("a plugin cannot call itself".into()));
         }
         Ok(())
     }
@@ -527,12 +476,17 @@ impl Manifest {
         let mut themes = Vec::new();
         for theme in &self.themes {
             if !kg_domain::valid_theme_id(&theme.id) || !ids.insert(&theme.id) {
-                return Err(Error::ThemeId(theme.id.clone()));
+                return Err(Error::Invalid(format!(
+                    "theme id {:?} must be unique and use only lowercase letters, digits and dashes",
+                    theme.id
+                )));
             }
-            let named = |why: String| Error::Theme {
-                id: theme.id.clone(),
-                file: theme.file.clone(),
-                why,
+            let named = |why: String| {
+                Error::Invalid(format!(
+                    "theme {} file {}: {why}",
+                    theme.id,
+                    theme.file.display()
+                ))
             };
             let path = inside(root, &theme.file)
                 .ok_or_else(|| named("must be a path inside the plugin".into()))?;
@@ -549,16 +503,24 @@ impl Manifest {
 
     fn check_skills(&self, root: &Path) -> Result<(), Error> {
         for skill in &self.skills {
-            let path = inside(root, skill).ok_or_else(|| Error::SkillInside(skill.clone()))?;
+            let path = inside(root, skill).ok_or_else(|| {
+                Error::Invalid(format!(
+                    "skill {} must stay inside the plugin",
+                    skill.display()
+                ))
+            })?;
             let root = dunce::canonicalize(root)?;
             let path = dunce::canonicalize(path)?;
             if !path.starts_with(&root) || !path.join("SKILL.md").is_file() {
-                return Err(Error::SkillMissing(skill.clone()));
+                return Err(Error::Invalid(format!(
+                    "skill {} needs a SKILL.md inside the plugin",
+                    skill.display()
+                )));
             }
             let name = path
                 .file_name()
                 .and_then(|name| name.to_str())
-                .ok_or(Error::SkillName)?;
+                .ok_or_else(|| Error::Invalid("skill folder needs a UTF-8 name".into()))?;
             let text = std::fs::read_to_string(path.join("SKILL.md"))?;
             kg_domain::Skill::parse(
                 name,
@@ -566,7 +528,7 @@ impl Manifest {
                 kg_domain::SkillSource::Plugin,
                 Some(path.join("SKILL.md")),
             )
-            .map_err(|error| Error::SkillParse(error.to_string()))?;
+            .map_err(|error| Error::Invalid(error.to_string()))?;
         }
         Ok(())
     }
@@ -593,7 +555,9 @@ fn tool_name(name: &str) -> bool {
 
 fn plain_line(text: &str) -> Result<(), Error> {
     if text.chars().any(kg_domain::unsafe_char) {
-        Err(Error::PlainLine(text.to_owned()))
+        Err(Error::Invalid(format!(
+            "{text:?} is shown on the approval screen and must be one plain line"
+        )))
     } else {
         Ok(())
     }

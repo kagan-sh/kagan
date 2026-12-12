@@ -130,11 +130,9 @@ fn id_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     let ContextValue::Strings(missing) = error.get(ContextKind::InvalidArg)? else {
         return None;
     };
-    let (path, command) = named_command(argv);
-    let own_thread = path.first().is_some_and(|word| word == "thread")
-        && path
-            .get(1)
-            .is_some_and(|word| OWN_THREAD.contains(&word.as_str()));
+    let (path, command, _) = walk_subcommands(argv);
+    let own_thread = path.first().is_some_and(|&word| word == "thread")
+        && path.get(1).is_some_and(|word| OWN_THREAD.contains(word));
     let thread_missing = command
         .get_arguments()
         .find(|arg| arg.get_id() == "id")
@@ -163,21 +161,28 @@ fn id_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     Some(hint.clone())
 }
 
+fn positional_words(argv: &[String]) -> impl Iterator<Item = &str> {
+    argv.iter()
+        .skip(1)
+        .filter(|word| !word.starts_with('-'))
+        .map(String::as_str)
+}
+
 // Walks the subcommands from the front and skips flags, so `kg --json thread get` names `get`.
-fn named_command(argv: &[String]) -> (Vec<String>, clap::Command) {
+fn walk_subcommands(argv: &[String]) -> (Vec<&str>, clap::Command, Option<&str>) {
     let mut command = Cli::command();
     command.build();
     let mut path = Vec::new();
-    for word in argv.iter().skip(1).filter(|word| !word.starts_with('-')) {
+    for word in positional_words(argv) {
         match command.find_subcommand(word).cloned() {
             Some(next) => {
-                path.push(word.clone());
+                path.push(word);
                 command = next;
             }
-            None => break,
+            None => return (path, command, Some(word)),
         }
     }
-    (path, command)
+    (path, command, None)
 }
 
 // A guessed verb another group spells differently names the command that exists, so `kg thread
@@ -186,29 +191,29 @@ fn verb_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     if error.kind() != ErrorKind::InvalidSubcommand {
         return None;
     }
-    let mut command = Cli::command();
-    command.build();
-    let mut path = String::from("kg");
-    for word in argv.iter().skip(1).filter(|word| !word.starts_with('-')) {
-        let Some(next) = command.find_subcommand(word).cloned() else {
-            let has = |name: &str| {
-                command
-                    .get_subcommands()
-                    .any(|child| child.get_name() == name && !child.is_hide_set())
-            };
-            let wanted = match word.as_str() {
-                "show" | "info" | "status" | "view" | "describe" => "get",
-                "get" => "show",
-                "list" | "ls" | "all" if !has("list") => "get",
-                _ => return None,
-            };
-            return has(wanted).then(|| format!("did you mean `{path} {wanted}`?"));
-        };
-        path.push(' ');
-        path.push_str(word);
-        command = next;
+    let (path, command, Some(word)) = walk_subcommands(argv) else {
+        return None;
+    };
+    let has = |name: &str| {
+        command
+            .get_subcommands()
+            .any(|child| child.get_name() == name && !child.is_hide_set())
+    };
+    let wanted = match word {
+        "show" | "info" | "status" | "view" | "describe" => "get",
+        "get" => "show",
+        "list" | "ls" | "all" if !has("list") => "get",
+        _ => return None,
+    };
+    if !has(wanted) {
+        return None;
     }
-    None
+    let prefix = if path.is_empty() {
+        String::from("kg")
+    } else {
+        format!("kg {}", path.join(" "))
+    };
+    Some(format!("did you mean `{prefix} {wanted}`?"))
 }
 
 // `kg env set NAME` reads the value from stdin, so a value given after the name is explained.
@@ -216,13 +221,7 @@ fn value_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     if error.kind() != ErrorKind::UnknownArgument {
         return None;
     }
-    let words: Vec<&str> = argv
-        .iter()
-        .skip(1)
-        .filter(|word| !word.starts_with('-'))
-        .map(String::as_str)
-        .take(2)
-        .collect();
+    let words: Vec<&str> = positional_words(argv).take(2).collect();
     (words == ["env", "set"])
         .then(|| "the value is read from stdin: echo value | kg env set NAME".into())
 }
