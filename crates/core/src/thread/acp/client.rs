@@ -13,7 +13,7 @@ use agent_client_protocol::v1::schema::{
 use agent_client_protocol::v1::{ActiveSession, SessionMessage, SessionSetup};
 use agent_client_protocol::{Agent, Channel, Client, Dispatch};
 use gpui_kit::BackgroundExecutor;
-use kg_domain::{NoticeSeverity, ThreadOption, ToolStatus, TurnOutcome};
+use kg_domain::{EventKind, ThreadOption, ToolStatus, TurnOutcome};
 use kg_process::Process;
 use kg_terminal::Exit;
 
@@ -64,22 +64,11 @@ pub(super) enum AcpEvent {
         options: Vec<ThreadOption>,
         support: SessionSupport,
     },
-    Options(Vec<ThreadOption>),
-    Commands(Vec<kg_domain::ThreadCommand>),
-    Notice {
-        severity: NoticeSeverity,
-        text: String,
-    },
+    Log(EventKind),
     Chunk {
         thought: bool,
         text: String,
         message_id: Option<String>,
-    },
-    Tool(kg_domain::ToolCall),
-    Plan(Vec<kg_domain::PlanEntry>),
-    Usage {
-        used: u64,
-        size: u64,
     },
     Permission {
         tool: kg_domain::ToolCall,
@@ -401,32 +390,28 @@ async fn serve(
     events: &async_channel::Sender<AcpEvent>,
     mut options: Options,
 ) -> Result<(), AcpError> {
+    use futures::FutureExt as _;
+
     let mut unread = Unread::default();
     let mut repeats = Repeats::default();
     let mut asking = Asking::default();
     loop {
-        let step = {
-            let update = Box::pin(session.read_update());
-            let command = Box::pin(commands.recv());
-            let heard = async {
-                match futures::future::select(update, command).await {
-                    futures::future::Either::Left((update, _)) => {
-                        Step::Update(update.map(Box::new))
-                    }
-                    futures::future::Either::Right((Ok(command), _)) => Step::Command(command),
-                    futures::future::Either::Right((Err(_), _)) => Step::Closed,
-                }
-            };
-            match asking.opening() {
-                Some(answer) => {
-                    let heard = Box::pin(heard);
-                    let answer = Box::pin(answer.recv());
-                    match futures::future::select(heard, answer).await {
-                        futures::future::Either::Left((step, _)) => step,
-                        futures::future::Either::Right((answer, _)) => Step::Answer(answer),
-                    }
-                }
-                None => heard.await,
+        let step = if let Some(answer) = asking.opening() {
+            futures::select_biased! {
+                command = commands.recv().fuse() => match command {
+                    Ok(command) => Step::Command(command),
+                    Err(_) => Step::Closed,
+                },
+                update = session.read_update().fuse() => Step::Update(update.map(Box::new)),
+                answer = answer.recv().fuse() => Step::Answer(answer),
+            }
+        } else {
+            futures::select_biased! {
+                command = commands.recv().fuse() => match command {
+                    Ok(command) => Step::Command(command),
+                    Err(_) => Step::Closed,
+                },
+                update = session.read_update().fuse() => Step::Update(update.map(Box::new)),
             }
         };
         match step {
@@ -537,20 +522,28 @@ async fn answer(
                 }
                 Some(map::Update::Tool(tool)) => {
                     if !repeats.repeats(&tool) {
-                        send(events, AcpEvent::Tool(tool)).await;
+                        send(events, AcpEvent::Log(EventKind::Tool(tool))).await;
                     }
                 }
-                Some(map::Update::Plan(entries)) => send(events, AcpEvent::Plan(entries)).await,
+                Some(map::Update::Plan(entries)) => {
+                    send(events, AcpEvent::Log(EventKind::Plan { entries })).await;
+                }
                 Some(map::Update::Usage { used, size }) => {
-                    send(events, AcpEvent::Usage { used, size }).await;
+                    send(events, AcpEvent::Log(EventKind::Usage { used, size })).await;
                 }
                 Some(update @ (map::Update::Mode(_) | map::Update::Config(_))) => {
                     if options.changed(&update) {
-                        send(events, AcpEvent::Options(options.list.clone())).await;
+                        send(
+                            events,
+                            AcpEvent::Log(EventKind::Options {
+                                options: options.list.clone(),
+                            }),
+                        )
+                        .await;
                     }
                 }
                 Some(map::Update::Commands(commands)) => {
-                    send(events, AcpEvent::Commands(commands)).await;
+                    send(events, AcpEvent::Log(EventKind::Commands { commands })).await;
                 }
                 None => {
                     let name = map::name(&notification.update);

@@ -40,15 +40,6 @@ pub(crate) async fn start(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
-    let folder = this
-        .update(cx, |workspace, cx| {
-            record
-                .environment_id
-                .as_ref()
-                .and_then(|id| workspace.environments.get(id))
-                .map(|environment| environment.read(cx).record.path.clone())
-        })
-        .map_err(closed)?;
     let size = this
         .update(cx, |workspace, _| {
             workspace
@@ -61,9 +52,9 @@ pub(crate) async fn start(
     crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = crate::workspace::time(this, cx)?;
-    let spawned = match folder {
-        Some(folder) => spawn(this, &record, folder, size, start, cx).await,
-        None => Err(OpError::Invalid("the thread has no folder".into())),
+    let spawned = match crate::thread::thread_folder(this, &thread, cx) {
+        Ok(folder) => spawn(this, &record, folder, size, start, cx).await,
+        Err(error) => Err(error),
     };
     match spawned {
         Ok(terminal) => {
@@ -75,14 +66,7 @@ pub(crate) async fn start(
             Workspace::events_at(this, record.id, at, vec![EventKind::Started], cx).await?;
             status(this, thread, ThreadStatus::Active, cx).await
         }
-        Err(error) => {
-            let failed = vec![EventKind::Failed {
-                error: Some(error.to_string()),
-            }];
-            Workspace::events(this, record.id, failed, cx).await?;
-            status(this, thread, ThreadStatus::Error, cx).await?;
-            Err(error)
-        }
+        Err(error) => crate::thread::record_start_failure(this, &thread, error, cx).await,
     }
 }
 

@@ -71,16 +71,7 @@ pub(super) async fn start(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
-    let folder = this
-        .update(cx, |workspace, cx| {
-            record
-                .environment_id
-                .as_ref()
-                .and_then(|id| workspace.environments.get(id))
-                .map(|environment| environment.read(cx).record.path.clone())
-        })
-        .map_err(closed)?
-        .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))?;
+    let folder = crate::thread::thread_folder(this, &thread, cx)?;
     crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = crate::workspace::time(this, cx)?;
@@ -88,7 +79,7 @@ pub(super) async fn start(
     let launch = match launch::launch(this, &record, &folder, start, conversation.clone(), cx).await
     {
         Ok(launch) => launch,
-        Err(error) => return failed(this, thread, error, cx).await,
+        Err(error) => return crate::thread::record_start_failure(this, &thread, error, cx).await,
     };
     let (events, received) = async_channel::unbounded();
     let (commands, sent) = async_channel::unbounded();
@@ -160,21 +151,6 @@ pub(super) async fn option(
     Ok(OpResult::Done)
 }
 
-async fn failed(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    error: OpError,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
-    let kinds = vec![EventKind::Failed {
-        error: Some(error.to_string()),
-    }];
-    Workspace::events(this, id, kinds, cx).await?;
-    status(this, thread, ThreadStatus::Error, cx).await?;
-    Err(error)
-}
-
 async fn consume(
     this: &WeakEntity<Workspace>,
     id: ThreadId,
@@ -233,21 +209,8 @@ async fn record(
             };
             session_opened(this, id, at, again, opened, support, cx).await
         }
-        AcpEvent::Options(options) => {
-            Workspace::events(this, id.clone(), vec![EventKind::Options { options }], cx).await
-        }
-        AcpEvent::Commands(commands) => {
-            Workspace::events(this, id.clone(), vec![EventKind::Commands { commands }], cx).await
-        }
-        AcpEvent::Notice { severity, text } => {
-            Workspace::events(
-                this,
-                id.clone(),
-                vec![EventKind::Notice { severity, text }],
-                cx,
-            )
-            .await
-        }
+        AcpEvent::Log(EventKind::Tool(call)) => tool_event(this, id, call, cx).await,
+        AcpEvent::Log(kind) => Workspace::events(this, id.clone(), vec![kind], cx).await,
         AcpEvent::Chunk {
             thought: false,
             text,
@@ -268,13 +231,6 @@ async fn record(
         } => {
             let kinds = vec![EventKind::Thought { text, message_id }];
             Workspace::events(this, id.clone(), kinds, cx).await
-        }
-        AcpEvent::Tool(call) => tool_event(this, id, call, cx).await,
-        AcpEvent::Plan(entries) => {
-            Workspace::events(this, id.clone(), vec![EventKind::Plan { entries }], cx).await
-        }
-        AcpEvent::Usage { used, size } => {
-            Workspace::events(this, id.clone(), vec![EventKind::Usage { used, size }], cx).await
         }
         AcpEvent::Permission {
             tool,
@@ -376,12 +332,6 @@ async fn permission(
         kg_domain::program_label(&thread.record.provider).clone()
     });
     let title = format!("{provider} wants to {}", map::phrase(call.kind));
-    let waiting = crate::workspace::Waiting {
-        thread: None,
-        answer,
-        for_a_person: true,
-        approval: None,
-    };
     let asked = crate::thread::Question {
         title,
         detail: None,
@@ -389,7 +339,7 @@ async fn permission(
         fields: None,
         other: false,
     };
-    let raised = crate::thread::raise(this, &thread, asked, waiting, cx).await;
+    let raised = crate::thread::raise(this, &thread, asked, answer, true, cx).await;
     let approval = match raised {
         Ok(raised) => {
             let asked = raised.id.clone();
@@ -557,7 +507,7 @@ pub(super) async fn prompt(
     {
         return super::queue::send(this, id, text.to_owned(), prepared.stored, cx).await;
     }
-    let folder = folder(this, &thread, cx)?;
+    let folder = crate::thread::thread_folder(this, &thread, cx)?;
     let mentions: Vec<mention::Mention> = mention::find(&folder, text)
         .into_iter()
         .filter_map(|target| described(this, &folder, target, cx))
@@ -662,22 +612,6 @@ fn file(folder: &std::path::Path, path: &str, is_folder: bool) -> Option<mention
         description: None,
         of: is_folder.then_some(kg_domain::MentionOf::Folder),
     })
-}
-
-fn folder(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<std::path::PathBuf> {
-    let environment = thread.read_with(cx, |thread, _| thread.record.environment_id.clone());
-    this.update(cx, |workspace, cx| {
-        environment
-            .as_ref()
-            .and_then(|id| workspace.environments.get(id))
-            .map(|environment| environment.read(cx).record.path.clone())
-    })
-    .map_err(closed)?
-    .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
 }
 
 async fn prepare(

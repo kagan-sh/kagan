@@ -497,3 +497,34 @@ pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) 
         format!("Child thread \"{title}\" failed{because}.")
     }
 }
+
+pub(crate) fn thread_folder(
+    this: &WeakEntity<Workspace>,
+    thread: &Entity<Thread>,
+    cx: &mut AsyncApp,
+) -> Result<std::path::PathBuf> {
+    let environment = thread.read_with(cx, |thread, _| thread.record.environment_id.clone());
+    this.update(cx, |workspace, cx| {
+        environment
+            .as_ref()
+            .and_then(|id| workspace.environments.get(id))
+            .map(|environment| environment.read(cx).record.path.clone())
+    })
+    .map_err(closed)?
+    .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
+}
+
+pub(crate) async fn record_start_failure(
+    this: &WeakEntity<Workspace>,
+    thread: &Entity<Thread>,
+    error: OpError,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
+    let kinds = vec![kg_domain::EventKind::Failed {
+        error: Some(error.to_string()),
+    }];
+    Workspace::events(this, id, kinds, cx).await?;
+    halt::status(this, thread, kg_domain::ThreadStatus::Error, cx).await?;
+    Err(error)
+}

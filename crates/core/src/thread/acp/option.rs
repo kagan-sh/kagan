@@ -5,7 +5,7 @@ use agent_client_protocol::v1::schema::{
     SetSessionModeRequest,
 };
 use gpui_kit::{AsyncApp, WeakEntity};
-use kg_domain::{MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption};
+use kg_domain::{EventKind, MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption};
 
 use super::client::AcpEvent;
 use super::map;
@@ -112,15 +112,19 @@ pub(super) async fn choose(
     };
     match sent {
         Ok(()) if options.chosen(&option, &value) => {
-            let _ = events.send(AcpEvent::Options(options.list.clone())).await;
+            let _ = events
+                .send(AcpEvent::Log(EventKind::Options {
+                    options: options.list.clone(),
+                }))
+                .await;
         }
         Ok(()) => {}
         Err(error) => {
             let _ = events
-                .send(AcpEvent::Notice {
+                .send(AcpEvent::Log(EventKind::Notice {
                     severity: NoticeSeverity::Warning,
                     text: format!("the agent did not change {option}: {error}"),
-                })
+                }))
                 .await;
         }
     }
