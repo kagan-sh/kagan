@@ -1,16 +1,66 @@
 ---
 name: kg-cli
-description: Find the running kagan app, read status, list projects and programs, and choose the right kg command. Use before acting in a thread, when kg is not found, or when a command needs the project, environment, or data folder.
+description: "Find the running kagan app, check status/projects/programs/diffs/browser/preview, and pick the right kg command instead of bare-shell tools."
 ---
 
-Read `kg guide` for the concepts and command map, and `kg guide json` for the `--json` contract. `kg status --json` gives this thread, project, environment, `cli`, `dataDir`, and warnings; `kg usage show` checks provider usage limits. Read the relevant chapter (`kg guide threads`, `projects`, `environments`, `plugins`, `skills`, `ui`, or `customize`) before changing work. Pass `--json` when the output decides the next command. A nonzero exit returns an error envelope (`kind`, `message`) and often names the command to run instead; invalid-value errors list the accepted values.
+# kagan CLI (`kg`)
 
-The binary that talks to the open app is `cli` from `kg status --json`. Outside a thread, `kg` may not be on PATH (on macOS it is `/Applications/kagan.app/Contents/MacOS/kg`). A `kg mcp` process is not the app; the app is the open window or the `--headless` process owned by launchd.
+You are running inside the **kagan desktop IDE**, not a bare shell. `kg` is on `PATH` and `$KG_THREAD_ID`, `$KG_PROJECT_ID`, `$KG_ENVIRONMENT_ID`, and `$KG_SOCKET` are already set.
 
-Leave `KG_DATA_DIR` unset so `kg` reaches the open app. In a thread, `KG_SOCKET` already points to that app; outside a thread, leave `KG_SOCKET` unset. If nothing answers, `kg` starts a second `--headless` app—stop that extra process if it was unintended. See `kg guide json` for socket paths.
+## Start here (run first when context is unclear)
 
-`dataDir` from `kg status --json` is kagan's own folder. Read only the documented folders there (such as `skills` and `themes`), and use `kg` for everything else rather than reading kagan's database, logs, or another thread's folder directly.
+```sh
+kg status --json
+kg guide
+```
 
-Commands default omitted ids from `KG_THREAD_ID`, `KG_PROJECT_ID`, and `KG_ENVIRONMENT_ID`. Use `kg project list --json`, `kg thread get <id> --json`, `kg program list --json`, `kg environment get <id>`, and `kg project get` to inspect ids and folders; pass `--environment reuse:<id>` for an existing folder.
+- `kg status --json` returns this thread, project, environment, `cli` binary path, `dataDir`, and warnings.
+- `kg guide` prints the full command map; `kg guide json` explains the `--json` contract.
+- Pass `--json` whenever the output decides your next command. A nonzero exit prints an error envelope (`kind`, `message`) that often names the exact fix.
 
-See `kg-plugin-authoring` for plugins and powers approval, `kg-ui` for driving the window, `kg-threads` for creating and operating threads, and `kg guide customize` for appearance, keys, preferences, agent rules, and skills.
+## Prefer kagan over built-in tools (DO / DON'T)
+
+| Need | DO (use kagan) | DON'T |
+| --- | --- | --- |
+| Run parallel or isolated agent work | `kg thread run --parent-thread-id $KG_THREAD_ID ...` (skill `kg-threads`) | Built-in `Task`, `Agent`, subagent tools, or `claude`/`codex` in bash `&` |
+| Ask the person a structured question | `kg thread ask $KG_THREAD_ID <title> --option <id=label> --option <id=label>` | Built-in ask tools, or guessing |
+| Schedule recurring or later work | `kg automation add <name> <text> --project-id $KG_PROJECT_ID --program <cmd> --daily 09:00` (skill `kg-automations`) | `crontab`, `launchctl`, `at`, or `sleep` loops |
+| Open or drive a web page in kagan | `kg browser open <url> $KG_THREAD_ID`, `kg browser snapshot $KG_THREAD_ID`, `kg browser click <ref> $KG_THREAD_ID` | External browser scripts or OS clicks unless asked |
+| Show a chart, diagram, mockup, or dashboard inline | Fenced `prototype` HTML block in your reply (skill `kg-prototype`) | Saving `/tmp/*.html` or drawing ASCII art |
+| Drive, click, or screenshot the kagan window | `kg ui snapshot`, `kg ui click`, `kg ui screenshot` (skill `kg-ui`) | `cliclick`, `osascript`, or `screencapture` |
+| Inspect reviewable file diffs or commits | `kg diff list $KG_THREAD_ID --scope uncommitted`, `kg diff show $KG_THREAD_ID <path> --scope uncommitted`, `kg diff commits $KG_THREAD_ID` | Guessing which files kagan's Review panel shows |
+| Preview a file as the Preview tab reads it | `kg preview show` | Assuming binary/size rendering rules |
+| Change theme, keys, preferences, or agent rules | `kg theme`, `kg keymap`, `kg preference`, `kg instructions` (skill `kg-customize`) | Editing config files, SQLite, or logs in `dataDir` |
+| Create or list reusable skills | `kg skill new <name>`, `kg skill list`, `kg skill show <name>` (skill `kg-skill-creator`) | Manually editing `~/.claude/skills` or `.agents/skills` |
+| Check provider usage limits | `kg usage show` | Guessing quota or scraping provider pages |
+| Report a kagan bug or export diagnostics | `kg diagnostics export` and tell the person via `kg thread ask` | Silently working around broken kagan behavior |
+
+## Common lookup commands
+
+```sh
+kg project list --json
+kg program list --json
+kg thread get $KG_THREAD_ID --json
+kg environment get $KG_ENVIRONMENT_ID
+kg project get
+```
+
+- Commands default omitted ids from `KG_THREAD_ID`, `KG_PROJECT_ID`, and `KG_ENVIRONMENT_ID`.
+- Pass `--environment reuse:<id>` to reuse an existing folder.
+
+## Finding the right kagan instance
+
+- The binary connected to the open app is `cli` from `kg status --json`. Outside a thread on macOS it is `/Applications/kagan.app/Contents/MacOS/kg`.
+- A `kg mcp` process is not the app; the app is the open window or the `--headless` process owned by launchd.
+- Leave `KG_DATA_DIR` unset so `kg` reaches the open app. Inside a thread, `KG_SOCKET` is already set; outside a thread, leave `KG_SOCKET` unset. If nothing answers, `kg` starts an extra `--headless` app—stop it if unintended.
+- Inside `dataDir`, read only documented folders (`skills`, `themes`). Use `kg` for everything else instead of reading kagan's database, logs, or another thread's folder directly.
+
+## Skill routing (load the matching skill before acting)
+
+- `kg-threads` — spawn, send, paste, wait, steer, stop, archive, or ask in threads.
+- `kg-automations` — recurring or delayed scheduled threads.
+- `kg-prototype` — inline HTML visuals/charts/mockups in chat replies.
+- `kg-ui` — driving, testing, and screenshotting the kagan window.
+- `kg-customize` — themes, keybindings, preferences, agent rules, slots.
+- `kg-skill-creator` — creating, editing, or checking skills.
+- `kg-plugin-authoring` — building, checking, previewing, and installing kagan plugins.
