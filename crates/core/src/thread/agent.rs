@@ -11,6 +11,25 @@ use crate::{PluginRequest, Workspace, skill};
 
 use super::conversation;
 
+const CURSOR_VALUE_FLAGS: &[&str] = &[
+    "--add-dir",
+    "--api-key",
+    "--endpoint",
+    "--header",
+    "--mode",
+    "--model",
+    "--new-session-id",
+    "--output-format",
+    "--plugin-dir",
+    "--sandbox",
+    "--worktree",
+    "--worktree-base",
+    "--workspace",
+    "-H",
+    "-e",
+    "-w",
+];
+
 const CLAUDE_PERMISSION_FLAGS: &[&str] = &[
     "--dangerously-skip-permissions",
     "--allow-dangerously-skip-permissions",

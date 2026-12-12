@@ -1,4 +1,4 @@
-use super::Known;
+use super::{CURSOR_VALUE_FLAGS, Known};
 
 pub(in crate::thread) struct AgentSpec {
     pub(in crate::thread) subcommands: &'static [&'static str],
@@ -164,25 +164,6 @@ const CURSOR_SUBCOMMANDS: &[&str] = &[
     "update",
     "whoami",
     "worker",
-];
-
-const CURSOR_VALUE_FLAGS: &[&str] = &[
-    "--add-dir",
-    "--api-key",
-    "--endpoint",
-    "--header",
-    "--mode",
-    "--model",
-    "--new-session-id",
-    "--output-format",
-    "--plugin-dir",
-    "--sandbox",
-    "--worktree",
-    "--worktree-base",
-    "--workspace",
-    "-H",
-    "-e",
-    "-w",
 ];
 
 const CLAUDE_RESUME_FLAGS: &[&str] = &[
