@@ -38,7 +38,7 @@ fn an_open_draws_a_right_panel_tab(cx: &mut TestAppContext) {
         cx,
         window,
         "right-sidebar-toggle",
-        "right-sidebar"
+        "page-header"
     ));
     assert!(shows(cx, window, &format!("right-tab-panel-{ALPHA}-side")));
     assert!(!present(cx, window, "right-tab-close-needs-you"));
@@ -138,7 +138,7 @@ fn a_plugin_right_panel_mounts_a_web_view(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "webview-editor"));
     cx.run_until_parked();
     let page = box_of(cx, window, "webview-editor");
-    let side = box_of(cx, window, "right-sidebar");
+    let side = box_of(cx, window, "right-sidebar-body");
     let panel = box_of(cx, window, &body(WEB, "page"));
     assert!(
         (page.0 - panel.0).abs() < 1.
@@ -151,7 +151,7 @@ fn a_plugin_right_panel_mounts_a_web_view(cx: &mut TestAppContext) {
         (page.0 - side.0).abs() < 1. && (page.2 - side.2).abs() < 1.,
         "page {page:?} side {side:?}"
     );
-    assert!(page.1 > side.1, "page {page:?} side {side:?}");
+    assert!((page.1 - side.1).abs() < 1., "page {page:?} side {side:?}");
     assert!(
         ((page.1 + page.3) - (side.1 + side.3)).abs() < 1.,
         "page {page:?} side {side:?}"

@@ -133,10 +133,8 @@ fn top_row(
     cx: &mut Context<Sidebar>,
 ) -> impl IntoElement + use<> {
     let new_tip = crate::kagan::controls::tip("New thread", &crate::kagan::NewThread, cx);
-    let hide_tip = crate::kagan::controls::tip("Hide list", &crate::kagan::ToggleSidebar, cx);
     let search_tip =
         crate::kagan::controls::tip("Search threads", &crate::kagan::commands::SearchThreads, cx);
-    let hide_focus = crate::kagan::tab_stop(window, cx, "hide-list-focus");
     h_flex()
         .id("sidebar-top")
         .w_full()
@@ -187,32 +185,6 @@ fn top_row(
                 ),
         )
         .child(super::menu::button(sidebar, cx))
-        .child(
-            div()
-                .id("left-sidebar-toggle")
-                .ui_observe_as(Facts {
-                    value: Some("shown".into()),
-                    focus: Some(hide_focus.clone()),
-                    ..Facts::button("Hide list")
-                })
-                .key_context("SidebarRow")
-                .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
-                    window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
-                }))
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
-                })
-                .child(
-                    IconButton::new(
-                        "left-sidebar-toggle-button",
-                        IconName::PanelLeft,
-                        "Hide list",
-                    )
-                    .tooltip(hide_tip)
-                    .selected()
-                    .focus(&hide_focus),
-                ),
-        )
 }
 
 #[derive(Clone, Copy)]

@@ -2078,3 +2078,46 @@ fn the_hour_and_minute_triggers_read_as_hour_and_minute(cx: &mut TestAppContext)
     assert_eq!(label(cx, window, "automation-hour"), "Hour");
     assert_eq!(label(cx, window, "automation-minute"), "Minute");
 }
+
+#[gpui_kit::test]
+fn delete_cancel_keeps_automation_without_questions_drawer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Nightly", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+
+    click(cx, window, &format!("automation-menu-{id}"));
+    click(cx, window, "automation-delete");
+    wait_until(cx, |cx| shows(cx, window, "automation-delete-confirm"));
+    assert!(shows(cx, window, "automation-delete-cancel"));
+    assert!(!shows(cx, window, "right-sidebar"));
+    assert!(!shows(cx, window, "right-overlay-panel"));
+
+    click(cx, window, "automation-delete-cancel");
+    cx.run_until_parked();
+    assert_eq!(rows(cx).len(), 1, "Cancel kept the automation");
+    assert!(!shows(cx, window, "right-sidebar"));
+    assert!(!shows(cx, window, "right-overlay-panel"));
+}
+
+#[gpui_kit::test]
+fn delete_confirm_removes_automation_without_questions_drawer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Nightly", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+
+    click(cx, window, &format!("automation-menu-{id}"));
+    click(cx, window, "automation-delete");
+    wait_until(cx, |cx| shows(cx, window, "automation-delete-confirm"));
+    click(cx, window, "automation-delete-confirm");
+    wait_until(cx, |cx| rows(cx).is_empty());
+    assert!(!shows(cx, window, "right-sidebar"));
+    assert!(!shows(cx, window, "right-overlay-panel"));
+}

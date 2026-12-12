@@ -52,7 +52,15 @@ async fn automations(cx: &mut TestAppContext) -> Vec<Automation> {
 }
 
 fn delete(id: &AutomationId, cx: &mut TestAppContext) -> Task<Result<OpResult, OpError>> {
-    cx.update(|cx| Workspace::dispatch(Op::Automation(AutomationOp::Delete { id: id.clone() }), cx))
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Automation(AutomationOp::Delete {
+                id: id.clone(),
+                confirmed: false,
+            }),
+            cx,
+        )
+    })
 }
 
 async fn approve(cx: &mut TestAppContext) {
@@ -493,6 +501,7 @@ async fn a_person_question_is_reported_to_the_requester_by_title(cx: &mut TestAp
         Workspace::dispatch_for(
             Op::Automation(AutomationOp::Delete {
                 id: saved.id.clone(),
+                confirmed: false,
             }),
             Some(requester),
             cx,

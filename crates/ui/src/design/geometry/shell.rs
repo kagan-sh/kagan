@@ -24,5 +24,7 @@ pub(crate) const FAILED_HEIGHT: f32 = 240.;
 /// The corner of kagan-app-icon.svg: rx 229 on a 1024 side.
 pub(crate) const ABOUT_ICON_RADIUS: f32 = 229. / 1024.;
 pub(crate) const ABOUT_TRAFFIC_LIGHT_INSET: f32 = 9.;
+pub(crate) const TRAFFIC_LIGHT_X: f32 = 16.;
+pub(crate) const TRAFFIC_LIGHT_Y: f32 = 20.;
 pub(crate) const ABOUT_LINKS_MT: f32 = 20.;
 pub(crate) const TERMINAL_LINE_HEIGHT: f32 = 1.3;

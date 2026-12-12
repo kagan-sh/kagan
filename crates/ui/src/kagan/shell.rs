@@ -104,7 +104,7 @@ impl Kagan {
             .when(!self.panes.left && cfg!(target_os = "macos"), |row| {
                 row.pl(px(design::fixed::TRAFFIC_LIGHT_INSET))
             })
-            .children((!self.panes.left).then(|| self.show_list(self.in_settings(), cx)))
+            .child(self.left_toggle(self.in_settings(), cx))
             .child(heading)
             .child(
                 div()
@@ -118,28 +118,36 @@ impl Kagan {
                         ..Facts::button("Header actions")
                     }),
             )
-            .children((!self.right_drawn()).then(|| self.drawer_door(changed, cx)))
+            .child(self.drawer_door(changed, cx))
             .into_any_element()
     }
 
     // Settings keeps the list away by design, so there the door says so and runs nothing.
-    fn show_list(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn left_toggle(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        let open = self.panes.left;
         let focus = self.sidebar.read(cx).show_list_focus();
-        let tip = if disabled {
-            "Settings hides the list. Close Settings to see it."
+        let label = if open { "Hide list" } else { "Show list" };
+        let icon = if open {
+            IconName::PanelLeft
         } else {
-            "Show list  ⌘B"
+            IconName::PanelLeftOpen
+        };
+        let tip = if disabled {
+            "Settings hides the list. Close Settings to see it.".to_owned()
+        } else {
+            crate::kagan::controls::tip(label, &crate::kagan::ToggleSidebar, cx)
         };
         let mut door = div()
             .id("left-sidebar-toggle")
             .occlude()
             .key_context("SidebarRow")
             .ui_observe_as(Facts {
-                value: Some("hidden".into()),
+                value: Some(if open { "shown" } else { "hidden" }.into()),
                 disabled,
+                selected: Some(open),
                 focus: Some(focus.clone()),
-                hint: Some(tip.into()),
-                ..Facts::button("Show list")
+                hint: Some(tip.clone().into()),
+                ..Facts::button(label)
             });
         if !disabled {
             door = door
@@ -156,14 +164,10 @@ impl Kagan {
             div()
                 .when(disabled, |button| button.opacity(crate::design::FAINT))
                 .child(
-                    design::IconButton::new(
-                        "left-sidebar-toggle-button",
-                        IconName::PanelLeftOpen,
-                        "Show list",
-                    )
-                    .tooltip(tip)
-                    .focus(&focus)
-                    .skip_tab(),
+                    design::IconButton::new("left-sidebar-toggle-button", icon, label)
+                        .tooltip(tip)
+                        .when(open, design::IconButton::selected)
+                        .focus(&focus),
                 ),
         )
         .into_any_element()
@@ -440,7 +444,7 @@ impl Kagan {
             .w_full()
             .h_full()
             .min_h_0()
-            .pt(px(inset))
+            .pt(px(inset + crate::design::fixed::HEADER_HEIGHT))
             .pr(px(inset))
             .pb(px(inset))
             .child(
@@ -482,7 +486,7 @@ pub(super) fn page_frame(header: AnyElement, work: AnyElement, cx: &App) -> AnyE
         .child(work)
         // A rounded clip hides the scene's quads from a screenshot; four masks carve
         // the corners instead, so the work never paints past the page's radius.
-        .child(corner_masks(cx));
+        .child(corner_masks("page-corners", cx));
     v_flex()
         .id("page")
         .ui_container()
@@ -504,7 +508,7 @@ pub(super) fn page_frame(header: AnyElement, work: AnyElement, cx: &App) -> AnyE
         .into_any_element()
 }
 
-fn corner_masks(cx: &App) -> AnyElement {
+pub(super) fn corner_masks(id: &'static str, cx: &App) -> AnyElement {
     let r = radius(cx);
     let step = crate::design::fixed::CORNER_STEP;
     let mut masks = Vec::new();
@@ -532,7 +536,7 @@ fn corner_masks(cx: &App) -> AnyElement {
         }
     }
     div()
-        .id("page-corners")
+        .id(id)
         .ui_container()
         .absolute()
         .inset_0()

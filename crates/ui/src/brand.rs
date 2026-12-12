@@ -89,6 +89,10 @@ const BRAND: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/agents/opencode.svg"),
     ),
     (
+        "agents/antigravity.svg",
+        include_bytes!("../../../assets/agents/antigravity.svg"),
+    ),
+    (
         "marks/run.svg",
         include_bytes!("../../../assets/marks/run.svg"),
     ),

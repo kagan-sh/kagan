@@ -191,6 +191,10 @@ pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
             ))),
             titlebar: Some(gpui_kit::TitlebarOptions {
                 title: Some(TITLE.into()),
+                traffic_light_position: Some(gpui_kit::point(
+                    px(crate::design::geometry::shell::TRAFFIC_LIGHT_X),
+                    px(crate::design::geometry::shell::TRAFFIC_LIGHT_Y),
+                )),
                 ..TitleBar::title_bar_options()
             }),
             window_min_size: Some(size(
@@ -201,4 +205,24 @@ pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
         },
         cx,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_options;
+
+    #[gpui_kit::test]
+    fn traffic_lights_center_in_top_chrome_strip(cx: &mut gpui_kit::TestAppContext) {
+        let options = cx.update(window_options);
+        let pos = options
+            .titlebar
+            .and_then(|t| t.traffic_light_position)
+            .expect("traffic_light_position");
+        let x = f32::from(pos.x);
+        let y = f32::from(pos.y);
+        let strip_top = crate::design::fixed::PAGE_INSET;
+        let strip_bottom = strip_top + crate::design::fixed::HEADER_HEIGHT;
+        assert!(x >= 12. && x + 54. < crate::design::fixed::TRAFFIC_LIGHT_INSET);
+        assert!(y > strip_top && y + 12. < strip_bottom);
+    }
 }

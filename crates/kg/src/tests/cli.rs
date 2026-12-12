@@ -857,7 +857,10 @@ fn cli_automations_parse_next_to_thread() {
     );
     assert_eq!(
         parse(&["automation", "delete", "auto_1"]),
-        Op::Automation(AutomationOp::Delete { id })
+        Op::Automation(AutomationOp::Delete {
+            id,
+            confirmed: false,
+        })
     );
     assert_eq!(
         parse(&["automation", "list"]),

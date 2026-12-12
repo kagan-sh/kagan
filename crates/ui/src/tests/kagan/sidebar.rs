@@ -72,19 +72,11 @@ fn tab_walks_from_list_options_to_the_hide_list_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
     crate::tests::sidebar::layout::focus_row(cx, window, "sidebar-list-options");
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_of(cx, window, "left-sidebar-toggle"),
-        Some(true),
-        "Tab skipped the Hide list door"
+    press_key(cx, window, "f6");
+    assert!(
+        crate::tests::sidebar::layout::tab_to(cx, window, "left-sidebar-toggle"),
+        "Tab never reached the Hide list door"
     );
-    press_key(cx, window, "shift-tab");
-    assert_eq!(
-        focused_of(cx, window, "sidebar-list-options"),
-        Some(true),
-        "Shift+Tab stalled"
-    );
-    press_key(cx, window, "tab");
     press_key(cx, window, "space");
     assert!(
         !shows(cx, window, "sidebar-new-thread"),

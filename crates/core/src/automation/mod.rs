@@ -113,7 +113,9 @@ pub(crate) async fn run(
         AutomationOp::Run { id } => run_now(this, &database, id, cx).await?,
         AutomationOp::Pause { id } => set_paused(&database, id, true, time(this, cx)?).await?,
         AutomationOp::Resume { id } => set_paused(&database, id, false, time(this, cx)?).await?,
-        AutomationOp::Delete { id } => delete(&database, id, requester, cx).await?,
+        AutomationOp::Delete { id, confirmed } => {
+            delete(&database, id, confirmed, requester, cx).await?
+        }
         AutomationOp::List { project_id } => {
             let rows = database
                 .call(move |store| store.automations(project_id.as_ref()))
@@ -191,6 +193,7 @@ async fn open(
 async fn delete(
     database: &Database,
     id: AutomationId,
+    confirmed: bool,
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
@@ -199,14 +202,16 @@ async fn delete(
         .call(move |store| store.automation(&lookup))
         .await?
         .ok_or_else(|| missing("automation", &id))?;
-    crate::workspace::approve(
-        None,
-        requester,
-        format!("Delete the automation “{}”?", automation.name),
-        "Delete",
-        cx,
-    )
-    .await?;
+    if !confirmed || requester.is_some() {
+        crate::workspace::approve(
+            None,
+            requester,
+            format!("Delete the automation “{}”?", automation.name),
+            "Delete",
+            cx,
+        )
+        .await?;
+    }
     let deleted = automation.id;
     database
         .call(move |store| store.delete_automation(&deleted))

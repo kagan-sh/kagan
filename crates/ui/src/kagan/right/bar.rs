@@ -115,7 +115,6 @@ pub(super) fn tab_bar(
         hidden = tabs.len() - drawn.len();
     }
     let gate = hidden > 0 || door;
-    let changed = kagan.changed_files(cx);
     h_flex()
         .id("right-tab-bar")
         .ui_container()
@@ -126,8 +125,7 @@ pub(super) fn tab_bar(
         .h(px(fixed::BAR_HEIGHT))
         .gap(px(space(SpaceStep::Xs, cx)))
         .pl(px(space(SpaceStep::Sm, cx) + leading_inset(kagan)))
-        // 12, so the door ends 12 inside the column.
-        .pr(px(space(SpaceStep::Sm, cx) + space(SpaceStep::Xs, cx)))
+        .pr(px(space(SpaceStep::Sm, cx)))
         .border_b_1()
         .border_color(cx.theme().border)
         .child(
@@ -150,7 +148,6 @@ pub(super) fn tab_bar(
         .when(kagan.panes.right, |bar| {
             bar.child(full_button(kagan, window, cx))
         })
-        .child(kagan.drawer_door(changed, cx))
         .into_any_element()
 }
 
@@ -163,7 +160,7 @@ fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> A
     div()
         .id("right-full")
         .key_context(super::FULL_CONTEXT)
-        .on_action(cx.listener(|this, _: &ToggleFill, _, cx| this.toggle_fill(cx)))
+        .on_action(cx.listener(|this, _: &ToggleFill, window, cx| this.toggle_fill(window, cx)))
         .ui_observe_as(Facts {
             selected: Some(kagan.right.fill == Fill::Window),
             focus: Some(focus.clone()),
@@ -172,7 +169,7 @@ fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> A
         .child(
             crate::design::IconButton::new("right-full-button", icon, label)
                 .focus(&focus)
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_fill(cx))),
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_fill(window, cx))),
         )
         .into_any_element()
 }
@@ -220,16 +217,16 @@ fn room(kagan: &Kagan, window: &mut Window, cx: &App, door: bool) -> f32 {
         kagan.drawer_width(cx)
     };
     let buttons: &[f32] = match (door, drawn) {
-        (true, true) => &[fixed::BAR_GATE, fixed::BAR_DOOR, fixed::BAR_DOOR],
-        (true, false) => &[fixed::BAR_GATE, fixed::BAR_DOOR],
-        (false, true) => &[fixed::BAR_DOOR, fixed::BAR_DOOR],
-        (false, false) => &[fixed::BAR_DOOR],
+        (true, true) => &[fixed::BAR_GATE, fixed::BAR_DOOR],
+        (true, false) => &[fixed::BAR_GATE],
+        (false, true) => &[fixed::BAR_DOOR],
+        (false, false) => &[],
     };
     tab_room(
         pane,
         buttons,
         space(SpaceStep::Xs, cx),
-        space(SpaceStep::Sm, cx) * 2. + space(SpaceStep::Xs, cx) + leading_inset(kagan),
+        space(SpaceStep::Sm, cx) * 2. + leading_inset(kagan),
     )
 }
 
