@@ -314,7 +314,3 @@ A `secret` setting (decision 104):
 
 - HTTP routes, background services that stay running, cron expressions, provider and environment-provider contributions, AI services, and hooks. Add one when a plugin needs it. Timers are `schedules` (decision 146).
 - Global (app not in front) hotkeys: after v1. kagan's own Browser tab shows a page on macOS, Windows and Linux (decisions 117, 131 and 164). A plugin with the `browser` area drives that tab through `kagan/browser`, with the same verbs as `kg browser` and no second panel (decision 161). `openUrl` still opens the system browser. A plugin shows one page with `WebView` (121), from localhost or a `powers.fetch` host, or its own HTML as a web panel (133). Neither is a general browser, and neither is the Browser tab.
-
-## Measured by the spike
-
-An earlier spike measured a job round trip at p50 16 µs, each plugin after the first at +3.2 MiB and 15 ms to load (runtime once: +30 MiB), and JS-described drawing at about 3.5 µs per path segment; a plugin that draws large scenes should keep its paths few.

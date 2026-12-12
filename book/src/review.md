@@ -25,18 +25,25 @@ kg preview show <path>
 
 A relative path stays inside the thread's folder. Switching threads closes the tab.
 
+### Previewing prototypes & `Run scripts`
+
+In a Chat thread, an agent can reply with an inline **prototype** (`prototype` code fence via `kg-prototype`). Inline prototypes always render inert (`script-src 'none'`).
+
+Click **Open in Preview** on an inline prototype to inspect it in the **Preview** tab. If the prototype needs inline JavaScript, click **`Run scripts`** in the Preview tab header to opt in (`script-src 'unsafe-inline'`, still with no network access, storage, navigation, or host bridge). Switching threads, changing the previewed page, or closing the tab immediately resets Preview back to inert.
+
 ## Review keys
 
-| Key | Action |
-| --- | --- |
-| J, K | Next file, previous file |
-| N, P | Next change, previous change |
-| Alt+] and Alt+[ | Next change, previous change |
-| V | Mark the file as viewed |
-| Cmd+F | Find in diff |
-| Alt+Z | Wrap lines |
-| Alt+S | Side by side |
-| Cmd+G, Cmd+Shift+G | Next match, previous match in a review search |
-| Escape | Return to the terminal |
+| macOS | Windows and Linux | Action |
+| --- | --- | --- |
+| Cmd+Enter | Ctrl+Enter | Send review |
+| J, K | J, K | Next file, previous file |
+| N, P | N, P | Next change, previous change |
+| Alt+] and Alt+[ | F8 and Shift+F8 | Next change, previous change |
+| V | V | Mark the file as viewed |
+| Cmd+F | Ctrl+F | Find in diff |
+| Alt+Z | Alt+Z | Wrap lines |
+| Alt+S | Alt+S | Side by side |
+| Cmd+G, Cmd+Shift+G | Ctrl+G, Ctrl+Shift+G | Next match, previous match in a review search |
+| Escape | Escape | Return to the terminal |
 
 [Keyboard shortcuts](keys.md) lists the window keys.

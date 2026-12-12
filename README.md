@@ -25,6 +25,13 @@ A thread runs one program, in a terminal or as a chat. For a git repository, the
 
 Works with 15 agent programs, including Antigravity CLI, OpenCode, Cursor Agent and GitHub Copilot CLI.
 
+- **Threads in worktrees**: isolated git worktrees per thread so your main checkout stays clean.
+- **Chat (ACP) & Terminal**: structured chat with queueing/steering (`claude`, `codex`, `agy`, `opencode`, `kimi`) or full terminal for any program.
+- **Diff review & Preview**: inline diff comments sent back to the agent, plus Preview with opt-in `Run scripts` for prototypes.
+- **Automations**: scheduled prompts with plain-English schedules, run history, and 3-failure auto-pause.
+- **Live provider usage**: real-time limits for Claude, Codex, and Antigravity (`agy`).
+- **Plugins**: JavaScript plugins with explicit permission approval.
+
 A plugin does nothing until you see what it can do and press Install. An agent cannot press Install, and it cannot delete a thread. Free and open source. No account. No telemetry.
 
 ## Install

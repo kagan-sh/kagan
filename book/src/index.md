@@ -25,8 +25,10 @@ From left to right:
 
 ## What you will use
 
-- **Threads.** One program in one folder, in a terminal or as a chat. The program can be Claude Code, Codex, another agent, or a shell. In a git repository the thread gets its own worktree, so the project folder stays as it is. [Threads](threads.md).
-- **Review.** The diff of files the thread changed, with comments you paste back into the terminal. [Review changes](review.md).
+- **Threads.** One program in one folder, in a terminal or as a chat (ACP). In a git repository the thread gets its own worktree, so the project folder stays as it is. [Threads](threads.md).
+- **Agents & usage.** External agent discovery (`claude`, `codex`, `agy`, `opencode`, and more), Chat vs. Terminal, and live provider usage limits. [Agents & usage](agents.md).
+- **Automations.** Scheduled prompts with plain-English schedules, run history, and automatic pause on repeated failures. [Automations](automations.md).
+- **Review & preview.** The diff of files the thread changed, comments pasted back to the program, and Preview with opt-in `Run scripts` for prototypes. [Review changes](review.md).
 - **Plugins.** The way you extend kagan. Install one, or write a folder of JavaScript. [Plugins](plugins.md), [Build a plugin](build-plugin.md).
 - **Skills.** Instructions an agent can load for one kind of task. [Skills](skills.md).
 - **Themes.** `night` is the default. You can write your own, and a plugin can ship one. [Themes](themes.md).
