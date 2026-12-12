@@ -239,7 +239,7 @@ fn thread_ask_tool() -> AgentTool {
                 },
                 "options": {
                     "type": "array",
-                    "minItems": 1,
+                    "minItems": 2,
                     "description": "Choices to present",
                     "items": {
                         "type": "object",
@@ -281,8 +281,8 @@ fn call_thread_ask(
         Ok(input) => input,
         Err(error) => return Ok((format!("invalid thread_ask arguments: {error}"), true)),
     };
-    if input.options.is_empty() {
-        return Ok(("thread_ask requires at least one option".into(), true));
+    if input.options.len() < 2 {
+        return Ok(("thread_ask requires at least two options".into(), true));
     }
     let target = input
         .thread_id

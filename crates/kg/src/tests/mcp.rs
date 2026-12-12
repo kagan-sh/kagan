@@ -197,7 +197,7 @@ fn mcp_advertises_thread_ask_with_schema() {
     assert_eq!(schema["required"], json!(["title", "options"]));
     assert_eq!(schema["properties"]["title"]["type"], "string");
     assert_eq!(schema["properties"]["options"]["type"], "array");
-    assert_eq!(schema["properties"]["options"]["minItems"], 1);
+    assert_eq!(schema["properties"]["options"]["minItems"], 2);
     assert_eq!(
         schema["properties"]["options"]["items"]["required"],
         json!(["id", "label"])
@@ -279,7 +279,10 @@ fn mcp_thread_ask_handles_override_cancel_and_empty_options() {
                 "name": "thread_ask",
                 "arguments": {
                     "title": "Proceed?",
-                    "options": [{ "id": "yes", "label": "Yes" }],
+                    "options": [
+                        { "id": "yes", "label": "Yes" },
+                        { "id": "no", "label": "No" }
+                    ],
                     "thread_id": "thr_override"
                 }
             }
@@ -293,6 +296,18 @@ fn mcp_thread_ask_handles_override_cancel_and_empty_options() {
                 "arguments": {
                     "title": "Empty?",
                     "options": []
+                }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "thread_ask",
+                "arguments": {
+                    "title": "One?",
+                    "options": [{ "id": "only", "label": "Only" }]
                 }
             }
         }),
@@ -330,6 +345,12 @@ fn mcp_thread_ask_handles_override_cancel_and_empty_options() {
     assert!(
         replies[1]["result"]["content"][0]["text"]
             .as_str()
-            .is_some_and(|text| text.contains("at least one option"))
+            .is_some_and(|text| text.contains("at least two options"))
+    );
+    assert_eq!(replies[2]["result"]["isError"], true);
+    assert!(
+        replies[2]["result"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("at least two options"))
     );
 }
