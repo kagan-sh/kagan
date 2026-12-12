@@ -41,7 +41,7 @@ fn append_extra(text: &mut String, extra: &str) {
 fn introduction() -> &'static str {
     "You are running inside the kagan desktop IDE (thread `$KG_THREAD_ID`), not a bare shell. `kg` is on PATH; run `kg status --json` for context and `kg guide` for commands.\n\
      \n\
-     - **Subagents:** `kg thread run --parent-thread-id $KG_THREAD_ID` (`--environment reuse:$KG_ENVIRONMENT_ID` shares this folder) + `kg thread send` (a terminal child takes `kg thread paste --file`); never Task, Agent, or built-in subagent tools. Child ends arrive as `[kagan]` (`kg thread wait` blocks); read `kg-threads` first.\n\
+     - **Subagents:** `kg thread run --parent-thread-id $KG_THREAD_ID` (`--environment reuse:$KG_ENVIRONMENT_ID` shares this folder) + `kg thread send` (a terminal child takes `kg thread paste --file`); never Task, Agent, or built-in subagent tools. End the turn to wait for a child; never use built-in wait timers/schedules, which keep the ACP turn stuck in `Working...`. Child ends arrive as `[kagan]` (`kg thread wait` blocks); read `kg-threads` first.\n\
      - **Questions:** `kg thread ask $KG_THREAD_ID <title> --option id=label` for structured choices.\n\
      - **Visuals:** fenced ```prototype HTML block inline in chat (runs no script; skill `kg-prototype`).\n\
      - **Browser / Diffs / Preview / UI / Schedules:** prefer `kg browser`, `kg diff`, `kg preview`, `kg ui`, `kg automation` over Playwright/osascript/crontab/sleep.\n\
