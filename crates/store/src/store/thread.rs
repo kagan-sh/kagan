@@ -1,8 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use kg_domain::{
-    Conversation, EnvironmentId, EnvironmentStatus, Event, EventKind, Metadata, PluginId,
-    ProjectId, Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp,
+    Conversation, Cursor, EnvironmentId, EnvironmentStatus, Event, EventKind, ForkSource, Forks,
+    Metadata, PluginId, ProjectId, Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus,
+    Timestamp,
 };
 use rusqlite::{Connection, OptionalExtension as _, Row, named_params, params};
 use serde_json::Value;
@@ -28,6 +29,12 @@ const ARCHIVED_THREADS: &str = "WITH RECURSIVE archived(id) AS ( \
     UNION SELECT threads.id FROM threads JOIN archived \
       ON threads.lifecycle_owner_thread_id = archived.id \
       OR threads.parent_thread_id = archived.id)";
+
+pub struct Seed {
+    pub from: ThreadId,
+    pub before: Option<u64>,
+    pub fork: ForkSource,
+}
 
 impl super::Store {
     pub fn put_thread(&self, thread: &Thread) -> Result<()> {
@@ -63,6 +70,7 @@ impl super::Store {
         thread: &Thread,
         metadata: Option<&Metadata>,
         kinds: impl IntoIterator<Item = EventKind>,
+        seed: Option<&Seed>,
     ) -> Result<Vec<Event>> {
         let tx = self.conn.transaction()?;
         let environment = thread.environment_id.as_ref().ok_or_else(|| {
@@ -93,7 +101,23 @@ impl super::Store {
         if let Some(metadata) = metadata {
             set_thread_metadata(&tx, &thread.id, &metadata.plugin_id, &metadata.value)?;
         }
-        let events = append_events(&tx, &thread.id, thread.created_at, kinds)?;
+        let mut events = Vec::new();
+        if let Some(seed) = seed {
+            events.extend(append_events(
+                &tx,
+                &thread.id,
+                thread.created_at,
+                [EventKind::Created],
+            )?);
+            super::event::copy_conversation(&tx, &thread.id, &seed.from, seed.before)?;
+            events.extend(append_events(&tx, &thread.id, thread.created_at, kinds)?);
+            tx.execute(
+                "UPDATE threads SET fork_from = ?2 WHERE id = ?1",
+                params![Text(&thread.id), Json(&seed.fork)],
+            )?;
+        } else {
+            events.extend(append_events(&tx, &thread.id, thread.created_at, kinds)?);
+        }
         tx.commit()?;
         Ok(events)
     }
@@ -202,15 +226,16 @@ impl super::Store {
     /// Sets the conversation when this start is still current, the row is still running, and the
     /// column is still `expect`. An id another thread holds is left where it is.
     pub fn claim_conversation(
-        &self,
+        &mut self,
         id: &ThreadId,
         conversation: &Conversation,
         expect: Option<Conversation>,
         since: Timestamp,
     ) -> Result<bool> {
-        let changed = self.conn.execute(
+        let tx = self.conn.transaction()?;
+        let changed = tx.execute(
             &format!(
-                "UPDATE threads SET conversation = ?1
+                "UPDATE threads SET conversation = ?1, fork_from = NULL
              WHERE id = ?2
                AND status IN (?5, ?6)
                AND ((?3 IS NULL AND conversation IS NULL) OR conversation = ?3)
@@ -230,7 +255,131 @@ impl super::Store {
                 Text(ThreadStatus::Starting)
             ],
         )?;
+        if changed == 1 {
+            tx.execute(
+                "DELETE FROM fork_points WHERE thread_id = ?1 AND conversation != ?2",
+                params![Text(id), Text(conversation)],
+            )?;
+        }
+        tx.commit()?;
         Ok(changed == 1)
+    }
+
+    pub fn fork_from(&self, id: &ThreadId) -> Result<Option<ForkSource>> {
+        let source: Option<Option<Json<ForkSource>>> = self
+            .conn
+            .query_row(
+                "SELECT fork_from FROM threads WHERE id = ?1",
+                [Text(id)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match source {
+            None => Err(not_found("thread", id)),
+            Some(source) => Ok(source.map(|Json(source)| source)),
+        }
+    }
+
+    pub fn set_forks(&self, id: &ThreadId, forks: bool) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE threads SET forks = ?2 WHERE id = ?1",
+            params![Text(id), forks],
+        )?;
+        found(changed, "thread", id)
+    }
+
+    pub fn put_fork_point(
+        &self,
+        id: &ThreadId,
+        seq: u64,
+        conversation: &Conversation,
+        cursor: &Cursor,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO fork_points (thread_id, seq, conversation, cursor) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(thread_id, seq) DO UPDATE SET conversation = excluded.conversation,
+               cursor = excluded.cursor",
+            params![Text(id), seq, Text(conversation), Text(cursor)],
+        )?;
+        Ok(())
+    }
+
+    pub fn drop_fork_point(&self, id: &ThreadId, seq: u64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM fork_points WHERE thread_id = ?1 AND seq = ?2",
+            params![Text(id), seq],
+        )?;
+        Ok(())
+    }
+
+    pub fn replace_fork_points(
+        &mut self,
+        id: &ThreadId,
+        conversation: &Conversation,
+        points: &[(u64, Cursor)],
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM fork_points WHERE thread_id = ?1", [Text(id)])?;
+        for (seq, cursor) in points {
+            tx.execute(
+                "INSERT INTO fork_points (thread_id, seq, conversation, cursor)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![Text(id), seq, Text(conversation), Text(cursor)],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn fork_cursor(&self, id: &ThreadId, seq: u64) -> Result<Option<Cursor>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT fork_points.cursor FROM fork_points JOIN threads
+                   ON threads.id = fork_points.thread_id
+                 WHERE fork_points.thread_id = ?1 AND fork_points.seq = ?2
+                   AND fork_points.conversation = threads.conversation",
+                params![Text(id), seq],
+                |row| row.get::<_, Text<Cursor>>("cursor"),
+            )
+            .optional()?
+            .map(|Text(cursor)| cursor))
+    }
+
+    pub fn forks_all(&self) -> Result<HashMap<ThreadId, Forks>> {
+        let mut forks: HashMap<ThreadId, Forks> = HashMap::new();
+        let mut statement = self.conn.prepare(
+            "SELECT threads.id, threads.forks, fork_points.seq FROM threads
+             LEFT JOIN fork_points ON fork_points.thread_id = threads.id
+               AND fork_points.conversation = threads.conversation
+             ORDER BY threads.id, fork_points.seq",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, Text<ThreadId>>(0)?.0,
+                row.get::<_, bool>(1)?,
+                row.get::<_, Option<u64>>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, advertised, seq) = row?;
+            let entry = forks.entry(id).or_insert_with(|| {
+                if advertised {
+                    Forks::Session {
+                        before: BTreeSet::new(),
+                    }
+                } else {
+                    Forks::None
+                }
+            });
+            if advertised
+                && let Forks::Session { before } = entry
+                && let Some(seq) = seq
+            {
+                before.insert(seq);
+            }
+        }
+        Ok(forks)
     }
 
     pub fn set_notify(&self, id: &ThreadId, level: ThreadNotify) -> Result<()> {

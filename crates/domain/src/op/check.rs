@@ -41,6 +41,7 @@ pub fn check(op: &Op) -> Result<(), String> {
             .and_then(|()| queue(op))
             .and_then(|()| run_options(op))
             .and_then(|()| attachments(op))
+            .and_then(|()| fork(op))
             .and_then(|()| match op {
                 ThreadOp::Run(run) if run.link == Link::Acp => acp_link(&run.program),
                 ThreadOp::Option { option, value, .. }
@@ -185,6 +186,33 @@ pub(super) fn carried_text<P>(text: Option<&String>, file: Option<&P>) -> Result
 
 fn over_cap() -> String {
     format!("text is over {} MiB", TEXT_MAX >> 20)
+}
+
+fn fork(op: &ThreadOp) -> Result<(), String> {
+    match op {
+        ThreadOp::EditSent { text, .. } if text.len() > TEXT_MAX => Err(over_cap()),
+        ThreadOp::Continue {
+            title: Some(title), ..
+        } => thread_title(title),
+        _ => Ok(()),
+    }
+}
+
+fn thread_title(title: &str) -> Result<(), String> {
+    let title: String = title
+        .chars()
+        .filter(|ch| !crate::unsafe_char(*ch))
+        .collect();
+    let title = title.trim();
+    if title.is_empty() {
+        Err("a thread needs a title".into())
+    } else if title.chars().count() > TITLE_MAX {
+        Err(format!(
+            "a thread title is longer than {TITLE_MAX} characters"
+        ))
+    } else {
+        Ok(())
+    }
 }
 
 // A page action carries the same text, key and number limits the Browser tab's verbs do.
@@ -386,6 +414,8 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
         | ThreadOp::Paste { id, .. }
         | ThreadOp::Send { id, .. }
         | ThreadOp::Steer { id, .. }
+        | ThreadOp::EditSent { id, .. }
+        | ThreadOp::Continue { id, .. }
         | ThreadOp::Queue { id }
         | ThreadOp::EditQueued { id, .. }
         | ThreadOp::Unqueue { id, .. }

@@ -101,6 +101,11 @@ pub enum EventKind {
         severity: NoticeSeverity,
         text: String,
     },
+    /// Events from `before_seq` up to this one left the transcript: an edit replaced them. Reads
+    /// skip them; the rows stay.
+    Rewound {
+        before_seq: u64,
+    },
     /// The person answered a pending interaction. `option` is the choice; `title` is the request.
     /// `fields` holds values from an ask form when the question declared them (decision 144), and
     /// `text` the words shown for the choice: the option's label, or the text typed under Other.
@@ -235,6 +240,7 @@ impl EventKind {
             Self::ToolStarted { .. } => "tool.started",
             Self::ToolEnded { .. } => "tool.ended",
             Self::Notice { .. } => "notice",
+            Self::Rewound { .. } => "rewound",
             Self::Answered { .. } => "answered",
         }
     }

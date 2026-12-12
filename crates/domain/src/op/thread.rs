@@ -17,12 +17,10 @@ use super::environment::environment_spec;
 use super::json;
 use super::terminal::{SelectMode, TerminalOp};
 
-/// The thread commands that act on a thread's run or record: stop, cancel, archive, delete and
-/// move. Each can name the running thread only with `--self`.
+/// The thread commands that act on a thread's run or record: stop, cancel, archive, delete and move. Each can name the running thread only with `--self`.
 pub const OWN_THREAD: [&str; 5] = ["archive", "stop", "delete", "cancel", "move"];
 
-/// Adds `--self` to those commands. `kg` adds it to its command line; the op never carries
-/// the flag, because the op `kg` sends always names a thread.
+/// Adds `--self` to those commands. `kg` adds it to its command line; the op never carries the flag, because the op `kg` sends always names a thread.
 #[must_use]
 pub fn with_self(root: clap::Command) -> clap::Command {
     root.mut_subcommands(|command| {
@@ -70,8 +68,7 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that
-    /// runs it)
+    /// Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that runs it)
     Cancel {
         /// The thread. Required unless `--self` is given
         #[arg(env = "KG_THREAD_ID")]
@@ -157,8 +154,7 @@ pub enum ThreadOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terminal: Option<u32>,
     },
-    /// Send mouse-report bytes to the program, as decimal byte values such as `27 91 77 32 128 33`.
-    /// Unlike `input`, it keeps a scrolled view where it is.
+    /// Send mouse-report bytes to the program, as decimal byte values such as `27 91 77 32 128 33`. Unlike `input`, it keeps a scrolled view where it is.
     Report {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -213,8 +209,7 @@ pub enum ThreadOp {
         /// The text it sends instead
         text: String,
     },
-    /// Send text now: cancel the agent's reply and send it as the next message. Without it, a send
-    /// while the reply runs waits its turn
+    /// Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
     Steer {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -231,6 +226,31 @@ pub enum ThreadOp {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
     },
+    /// Edit one of your sent chat messages and run it again from there. The replies after it leave
+    /// the thread and the folder keeps every change they made. Offered only where the agent can fork
+    /// before that message
+    EditSent {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        /// The message's seq, as `thread events` lists it
+        seq: u64,
+        /// The text it sends instead; its files go again unchanged
+        text: String,
+    },
+    /// Continue the conversation in a new thread in the same folder: the agent's own fork of it,
+    /// up to the end of the reply at `--after`, or all of it
+    Continue {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        /// Any seq of the reply to continue after; the whole conversation when left out
+        #[arg(long)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
+        /// The new thread's title
+        #[arg(long)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
     /// Extra terminals: login shells in the thread's folder
     #[command(subcommand)]
     Terminal(TerminalOp),
@@ -242,8 +262,7 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// http and https links printed in the thread's terminals: the program's, then each extra one.
-    /// A link printed again moves to the end
+    /// http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
     Links {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -370,8 +389,7 @@ pub enum ThreadOp {
         #[arg(long)]
         timeout_ms: u64,
     },
-    /// Ask the person a question and wait for their answer. The answer is the chosen option's
-    /// text, or the text typed under Other; a cancelled question answers `cancel`
+    /// Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
     Ask {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -392,8 +410,7 @@ pub enum ThreadOp {
     },
     /// Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running.
     ///
-    /// A claude, cursor-agent, or agent thread, and a plain codex thread, resume their conversation;
-    /// when kagan cannot find it, the agent starts a new one and the thread says so.
+    /// A claude, cursor-agent, or agent thread, and a plain codex thread, resume their conversation; when kagan cannot find it, the agent starts a new one and the thread says so.
     StartAgain {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -403,8 +420,7 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// The thread folder's files, as paths relative to it: what git tracks, and what it does not
-    /// ignore
+    /// The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
     Files {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,

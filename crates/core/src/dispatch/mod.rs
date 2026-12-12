@@ -229,6 +229,8 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         ThreadOp::Stop { .. }
         | ThreadOp::Cancel { .. }
         | ThreadOp::Steer { .. }
+        | ThreadOp::EditSent { .. }
+        | ThreadOp::Continue { .. }
         | ThreadOp::EditQueued { .. }
         | ThreadOp::Unqueue { .. }
         | ThreadOp::Archive { .. }

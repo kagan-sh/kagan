@@ -202,6 +202,9 @@ pub(crate) async fn dispatch_thread(
             attachments,
         } => queue::steer(this, &id, text, attachments, message, cx).await,
         ThreadOp::Queue { id } => queue::list(this, &id, cx),
+        ThreadOp::EditSent { .. } | ThreadOp::Continue { .. } => {
+            Err(OpError::Invalid("not yet".into()))
+        }
         ThreadOp::EditQueued { id, message, text } => {
             queue::edit(this, &id, message, text, cx).await
         }

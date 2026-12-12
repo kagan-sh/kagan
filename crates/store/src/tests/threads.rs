@@ -1,10 +1,11 @@
 use kg_domain::{
-    Conversation, EventKind, Order, PluginId, ProjectId, Thread, ThreadStatus, Timestamp,
+    Conversation, Cursor, EventKind, ForkSource, Forks, Order, PluginId, ProjectId, Thread,
+    ThreadId, ThreadStatus, Timestamp,
 };
 use serde_json::json;
 
 use super::{id, owned, sorted, store, thread};
-use crate::store::SeqRange;
+use crate::store::{Seed, SeqRange};
 use crate::{Error, Store};
 
 fn ready_environment(store: &Store) -> kg_domain::Environment {
@@ -40,6 +41,7 @@ fn a_created_thread_arrives_with_its_metadata_and_events() {
             &record,
             Some(&metadata),
             [EventKind::Created, EventKind::TurnStarted],
+            None,
         )
         .unwrap();
     assert_eq!(events.len(), 2);
@@ -85,7 +87,8 @@ fn a_failed_creation_rolls_back_the_thread_metadata_events_and_retirement() {
             .create_thread(
                 &record,
                 Some(&metadata),
-                [EventKind::Created, EventKind::TurnStarted]
+                [EventKind::Created, EventKind::TurnStarted],
+                None
             )
             .is_err()
     );
@@ -111,7 +114,7 @@ fn a_failed_creation_rolls_back_the_thread_metadata_events_and_retirement() {
         .execute_batch("DROP TRIGGER refuse_second_event")
         .unwrap();
     let events = store
-        .create_thread(&record, Some(&metadata), [EventKind::Created])
+        .create_thread(&record, Some(&metadata), [EventKind::Created], None)
         .unwrap();
     assert_eq!(events[0].seq, 1);
 }
@@ -128,7 +131,7 @@ fn creation_refuses_an_environment_that_is_not_ready_or_in_the_project() {
     store.put_environment(&environment).unwrap();
     assert!(
         store
-            .create_thread(&record, None, [EventKind::Created])
+            .create_thread(&record, None, [EventKind::Created], None)
             .is_err()
     );
     environment.status = kg_domain::EnvironmentStatus::Ready;
@@ -139,7 +142,7 @@ fn creation_refuses_an_environment_that_is_not_ready_or_in_the_project() {
     };
     assert!(
         store
-            .create_thread(&other, None, [EventKind::Created])
+            .create_thread(&other, None, [EventKind::Created], None)
             .is_err()
     );
     let missing_owner = Thread {
@@ -148,7 +151,7 @@ fn creation_refuses_an_environment_that_is_not_ready_or_in_the_project() {
     };
     assert!(
         store
-            .create_thread(&missing_owner, None, [EventKind::Created])
+            .create_thread(&missing_owner, None, [EventKind::Created], None)
             .is_err()
     );
     assert_eq!(
@@ -620,4 +623,371 @@ fn a_thread_keeps_the_link_it_was_put_with() {
         store.thread(&id("thr_1")).unwrap().unwrap().link,
         kg_domain::Link::Terminal
     );
+}
+
+#[test]
+fn fork_points_read_only_for_the_current_conversation() {
+    let store = store();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
+    let first = Conversation::fresh();
+    let second = Conversation::fresh();
+    store.set_conversation(&id("thr_1"), &first).unwrap();
+    store
+        .put_fork_point(&id("thr_1"), 2, &first, &"c_1".parse().unwrap())
+        .unwrap();
+    assert_eq!(
+        store.fork_cursor(&id("thr_1"), 2).unwrap(),
+        Some("c_1".parse::<Cursor>().unwrap())
+    );
+    store
+        .put_fork_point(&id("thr_1"), 2, &first, &"c_9".parse().unwrap())
+        .unwrap();
+    assert_eq!(
+        store.fork_cursor(&id("thr_1"), 2).unwrap(),
+        Some("c_9".parse::<Cursor>().unwrap()),
+        "a repeated point replaces the cursor it named"
+    );
+    store.set_conversation(&id("thr_1"), &second).unwrap();
+    assert_eq!(
+        store.fork_cursor(&id("thr_1"), 2).unwrap(),
+        None,
+        "a point another conversation announced never reads"
+    );
+    store
+        .put_fork_point(&id("thr_1"), 2, &second, &"c_2".parse().unwrap())
+        .unwrap();
+    assert_eq!(
+        store.fork_cursor(&id("thr_1"), 2).unwrap(),
+        Some("c_2".parse::<Cursor>().unwrap())
+    );
+    store.drop_fork_point(&id("thr_1"), 2).unwrap();
+    assert_eq!(store.fork_cursor(&id("thr_1"), 2).unwrap(), None);
+}
+
+#[test]
+fn claiming_a_conversation_clears_fork_from_and_drops_old_points() {
+    let mut store = store();
+    let environment = ready_environment(&store);
+    let mut source = thread("thr_src", 1);
+    source.status = ThreadStatus::Active;
+    store.put_thread(&source).unwrap();
+    let source_conversation = Conversation::fresh();
+    store
+        .set_conversation(&source.id, &source_conversation)
+        .unwrap();
+    store
+        .append_events(&source.id, Timestamp(10), [EventKind::Started])
+        .unwrap();
+    let fork = ForkSource {
+        thread: source.id.clone(),
+        conversation: source_conversation.clone(),
+        cursor: None,
+    };
+    let mut dest = thread("thr_new", 2);
+    dest.environment_id = Some(environment.id.clone());
+    dest.status = ThreadStatus::Starting;
+    store
+        .create_thread(
+            &dest,
+            None,
+            [EventKind::Notice {
+                severity: kg_domain::NoticeSeverity::Info,
+                text: "Continued".into(),
+            }],
+            Some(&Seed {
+                from: source.id.clone(),
+                before: None,
+                fork: fork.clone(),
+            }),
+        )
+        .unwrap();
+    assert_eq!(store.fork_from(&dest.id).unwrap(), Some(fork));
+    store
+        .put_fork_point(&dest.id, 2, &source_conversation, &"c_1".parse().unwrap())
+        .unwrap();
+    store
+        .append_events(&dest.id, Timestamp(11), [EventKind::Started])
+        .unwrap();
+    let next = Conversation::fresh();
+    assert!(
+        store
+            .claim_conversation(&dest.id, &next, None, Timestamp(11))
+            .unwrap()
+    );
+    assert_eq!(store.fork_from(&dest.id).unwrap(), None);
+    assert_eq!(
+        store.fork_cursor(&dest.id, 2).unwrap(),
+        None,
+        "the old conversation's points go with the fork"
+    );
+    assert!(matches!(
+        store.fork_from(&id("thr_missing")),
+        Err(Error::NotFound { .. })
+    ));
+}
+
+fn copied_source(store: &mut Store) -> ThreadId {
+    let source = thread("thr_src", 1);
+    store.put_thread(&source).unwrap();
+    let user = |text: &str| EventKind::Message {
+        role: kg_domain::Role::User,
+        text: text.into(),
+        message_id: None,
+        attachments: Vec::new(),
+    };
+    let agent = |text: &str| EventKind::Message {
+        role: kg_domain::Role::Agent,
+        text: text.into(),
+        message_id: None,
+        attachments: Vec::new(),
+    };
+    store
+        .append_events(&source.id, Timestamp(10), [EventKind::Created, user("one")])
+        .unwrap();
+    store
+        .append_events(&source.id, Timestamp(11), [agent("reply")])
+        .unwrap();
+    store
+        .append_events(
+            &source.id,
+            Timestamp(12),
+            [
+                EventKind::TurnStarted,
+                EventKind::Usage { used: 1, size: 2 },
+            ],
+        )
+        .unwrap();
+    store
+        .append_events(&source.id, Timestamp(13), [user("two")])
+        .unwrap();
+    store
+        .append_events(
+            &source.id,
+            Timestamp(14),
+            [EventKind::Rewound { before_seq: 6 }],
+        )
+        .unwrap();
+    store
+        .append_events(
+            &source.id,
+            Timestamp(15),
+            [
+                user("three"),
+                EventKind::TurnEnded {
+                    outcome: kg_domain::TurnOutcome::Completed,
+                    error: None,
+                },
+            ],
+        )
+        .unwrap();
+    source.id
+}
+
+fn continued(store: &mut Store, name: &str, at: i64, seed: &Seed) -> ThreadId {
+    let environment = store
+        .environment(&kg_domain::EnvironmentId("env_1".into()))
+        .unwrap()
+        .unwrap();
+    let mut dest = thread(name, at);
+    dest.environment_id = Some(environment.id.clone());
+    store
+        .create_thread(
+            &dest,
+            None,
+            [EventKind::Notice {
+                severity: kg_domain::NoticeSeverity::Info,
+                text: "Continued".into(),
+            }],
+            Some(seed),
+        )
+        .unwrap();
+    dest.id
+}
+
+#[test]
+fn copy_conversation_keeps_times_order_and_only_visible_conversation_rows() {
+    let mut store = store();
+    ready_environment(&store);
+    let from = copied_source(&mut store);
+    let conversation = Conversation::fresh();
+    let dest = continued(
+        &mut store,
+        "thr_whole",
+        20,
+        &Seed {
+            from,
+            before: None,
+            fork: ForkSource {
+                thread: id("thr_src"),
+                conversation,
+                cursor: None,
+            },
+        },
+    );
+    let events = store
+        .events(&dest, SeqRange::ALL, None, Order::Asc, None)
+        .unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (event.seq, event.at, event.kind.type_name()))
+            .collect::<Vec<_>>(),
+        [
+            (1, Timestamp(20), "created"),
+            (2, Timestamp(10), "message"),
+            (3, Timestamp(11), "message"),
+            (4, Timestamp(12), "turn.started"),
+            (5, Timestamp(15), "message"),
+            (6, Timestamp(15), "turn.ended"),
+            (7, Timestamp(20), "notice"),
+        ],
+        "the copy keeps each row's time and order, and leaves the lifecycle, usage and rewound rows"
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.kind.type_name() == "message")
+            .map(|event| match &event.kind {
+                EventKind::Message { text, .. } => text.clone(),
+                _ => unreachable!(),
+            })
+            .collect::<Vec<_>>(),
+        ["one", "reply", "three"]
+    );
+}
+
+#[test]
+fn copy_conversation_before_a_seq_copies_only_the_rows_before_it() {
+    let mut store = store();
+    ready_environment(&store);
+    let from = copied_source(&mut store);
+    let conversation = Conversation::fresh();
+    let dest = continued(
+        &mut store,
+        "thr_part",
+        21,
+        &Seed {
+            from,
+            before: Some(6),
+            fork: ForkSource {
+                thread: id("thr_src"),
+                conversation,
+                cursor: None,
+            },
+        },
+    );
+    let events = store
+        .events(&dest, SeqRange::ALL, None, Order::Asc, None)
+        .unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| event.kind.type_name())
+            .collect::<Vec<_>>(),
+        ["created", "message", "message", "turn.started", "notice"],
+        "a bound copies only the rows before it"
+    );
+}
+
+#[test]
+fn a_seeded_thread_lists_the_copy_before_its_notice() {
+    let mut store = store();
+    let environment = ready_environment(&store);
+    let source = thread("thr_src", 1);
+    store.put_thread(&source).unwrap();
+    let conversation = Conversation::fresh();
+    store
+        .append_events(
+            &source.id,
+            Timestamp(3),
+            [
+                EventKind::Created,
+                EventKind::Message {
+                    role: kg_domain::Role::User,
+                    text: "hi".into(),
+                    message_id: None,
+                    attachments: Vec::new(),
+                },
+                EventKind::Message {
+                    role: kg_domain::Role::Agent,
+                    text: "hello".into(),
+                    message_id: None,
+                    attachments: Vec::new(),
+                },
+            ],
+        )
+        .unwrap();
+    let fork = ForkSource {
+        thread: source.id.clone(),
+        conversation: conversation.clone(),
+        cursor: None,
+    };
+    let mut dest = thread("thr_new", 4);
+    dest.environment_id = Some(environment.id.clone());
+    store
+        .create_thread(
+            &dest,
+            None,
+            [EventKind::Notice {
+                severity: kg_domain::NoticeSeverity::Info,
+                text: "Continued from \"t\".".into(),
+            }],
+            Some(&Seed {
+                from: source.id.clone(),
+                before: None,
+                fork: fork.clone(),
+            }),
+        )
+        .unwrap();
+    assert_eq!(store.fork_from(&dest.id).unwrap(), Some(fork));
+    let events = store
+        .events(&dest.id, SeqRange::ALL, None, Order::Asc, None)
+        .unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| event.kind.type_name())
+            .collect::<Vec<_>>(),
+        ["created", "message", "message", "notice"]
+    );
+    assert!(
+        events[3].seq > events[2].seq,
+        "the run's notice reads after the copied history"
+    );
+}
+
+#[test]
+fn forks_all_is_none_when_the_agent_does_not_fork() {
+    let store = store();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
+    store.put_thread(&thread("thr_2", 2)).unwrap();
+    let conversation = Conversation::fresh();
+    store.set_conversation(&id("thr_1"), &conversation).unwrap();
+    store.set_conversation(&id("thr_2"), &conversation).unwrap();
+    store.set_forks(&id("thr_1"), true).unwrap();
+    store
+        .put_fork_point(&id("thr_1"), 2, &conversation, &"c_1".parse().unwrap())
+        .unwrap();
+    store
+        .put_fork_point(&id("thr_1"), 4, &conversation, &"c_2".parse().unwrap())
+        .unwrap();
+    store
+        .put_fork_point(&id("thr_2"), 2, &conversation, &"c_1".parse().unwrap())
+        .unwrap();
+    let mut before = std::collections::BTreeSet::new();
+    before.insert(2u64);
+    before.insert(4u64);
+    assert_eq!(
+        store.forks_all().unwrap(),
+        [
+            (id("thr_1"), Forks::Session { before }),
+            (id("thr_2"), Forks::None),
+        ]
+        .into_iter()
+        .collect()
+    );
+    assert!(matches!(
+        store.set_forks(&id("thr_missing"), true),
+        Err(Error::NotFound { .. })
+    ));
 }

@@ -398,7 +398,9 @@ pub(crate) async fn commit(
     };
     let saved = record.clone();
     let events = database
-        .call(move |store| store.create_thread(&saved, metadata.as_ref(), created_with(notices)))
+        .call(move |store| {
+            store.create_thread(&saved, metadata.as_ref(), created_with(notices), None)
+        })
         .await?;
     this.update(cx, |_, cx| {
         for event in events {

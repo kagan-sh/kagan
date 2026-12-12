@@ -1,4 +1,5 @@
 use kg_domain::ProjectId;
+use rusqlite::OptionalExtension as _;
 
 use super::{id, store, thread};
 use crate::store::Migration;
@@ -225,6 +226,25 @@ fn a_new_database_is_current_schema_and_marked_as_kagan() {
         .pragma_query_value(None, "application_id", |row| row.get(0))
         .unwrap();
     assert_eq!(application, crate::store::APPLICATION_ID);
+}
+
+#[test]
+fn the_fork_migration_adds_columns_table_and_index() {
+    let store = store();
+    assert!(crate::has_column(&store.conn, "threads", "forks").unwrap());
+    assert!(crate::has_column(&store.conn, "threads", "fork_from").unwrap());
+    for name in ["fork_points", "events_rewinds"] {
+        let found: Option<String> = store
+            .conn
+            .query_row(
+                "SELECT name FROM sqlite_master WHERE name = ?1",
+                [name],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap();
+        assert_eq!(found.as_deref(), Some(name));
+    }
 }
 
 #[test]
