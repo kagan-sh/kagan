@@ -161,3 +161,52 @@ async fn a_thread_ask_in_a_preview_is_refused_at_once(cx: &mut TestAppContext) {
     };
     assert_eq!(message, NO_ONE_HERE);
 }
+
+#[gpui_kit::test]
+async fn interactive_approvals_preview_allows_thread_ask(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let project = fixture.project.clone();
+    let _fixture = fixture
+        .restart(cx, move |store| {
+            store
+                .set_setting(prefs::PREVIEW, &json!({ "interactiveApprovals": true }))
+                .unwrap();
+            store
+                .put_thread(&idle_thread("thr_preview", project))
+                .unwrap();
+        })
+        .await;
+    let option = |id: &str| InteractionOption {
+        id: id.into(),
+        label: id.into(),
+        description: None,
+        role: None,
+    };
+    let asked = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: ThreadId("thr_preview".into()),
+                title: "Which way?".into(),
+                options: vec![option("left"), option("right")],
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let interactions = crate::tests::op(
+        Op::Thread(ThreadOp::Interactions {
+            id: ThreadId("thr_preview".into()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let kg_domain::OpResult::Interactions(list) = interactions else {
+        panic!("interactions");
+    };
+    assert_eq!(list.len(), 1);
+    drop(asked);
+}

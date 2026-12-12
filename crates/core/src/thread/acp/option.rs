@@ -151,9 +151,18 @@ pub(crate) async fn last_options(
         .unwrap_or_default())
 }
 
-// What a fresh session takes from the agent's last one: the model and the effort. A mode is never
-// carried, because a mode lets an agent act without asking (decision 321).
+// What a fresh session takes from the agent's last one: the model, the effort, and any
+// non-risky mode (decision 321).
 const CARRIED: [&str; 2] = ["model", "thought_level"];
+
+fn mode_is_risky(options: &[ThreadOption], value: &str) -> bool {
+    let name = options
+        .iter()
+        .find(|option| option.id == MODE_CATEGORY)
+        .and_then(|option| option.values.iter().find(|offered| offered.value == value))
+        .map_or("", |offered| offered.name.as_str());
+    kg_domain::ModeRisk::of(value, name)
+}
 
 // What a start asks for again: the recorded value of each option the agent still offers, when the
 // agent came back with another.
@@ -168,16 +177,43 @@ pub(super) fn kept(remembered: &[ThreadOption], offered: &[ThreadOption]) -> Vec
         .collect()
 }
 
-// The model and the effort a fresh session starts with: the same rule as `kept`, for the options
-// the person's last thread with this agent recorded.
+// The model, effort, and non-risky mode a fresh session starts with: the same rule as `kept`, for
+// the options the parent thread or the person's last thread with this agent recorded.
 pub(super) fn carried(
     remembered: &[ThreadOption],
     offered: &[ThreadOption],
 ) -> Vec<(String, String)> {
     kept(remembered, offered)
         .into_iter()
-        .filter(|(id, _)| CARRIED.contains(&id.as_str()))
+        .filter(|(id, value)| {
+            if id == MODE_CATEGORY {
+                !mode_is_risky(offered, value) && !mode_is_risky(remembered, value)
+            } else {
+                CARRIED.contains(&id.as_str())
+            }
+        })
         .collect()
+}
+
+pub(super) fn default_mode(offered: &[ThreadOption], preferred: &str) -> Option<(String, String)> {
+    let preferred = preferred.trim();
+    if preferred.is_empty() {
+        return None;
+    }
+    let mode = offered.iter().find(|option| option.id == MODE_CATEGORY)?;
+    let chosen = mode
+        .values
+        .iter()
+        .find(|v| v.value == preferred)
+        .or_else(|| {
+            mode.values.iter().find(|v| {
+                v.value.eq_ignore_ascii_case(preferred) || v.name.eq_ignore_ascii_case(preferred)
+            })
+        })?;
+    if kg_domain::ModeRisk::of(&chosen.value, &chosen.name) || mode.value == chosen.value {
+        return None;
+    }
+    Some((MODE_CATEGORY.to_owned(), chosen.value.clone()))
 }
 
 // The last options event among the threads this agent runs.
@@ -191,4 +227,68 @@ pub(super) async fn agent_options(
         .call(move |store| store.latest_options(&provider))
         .await?
         .unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use kg_domain::{MODE_CATEGORY, ThreadOption, ThreadOptionValue};
+
+    use super::{carried, default_mode};
+
+    fn mode_option(current: &str) -> ThreadOption {
+        ThreadOption {
+            id: MODE_CATEGORY.into(),
+            name: "Mode".into(),
+            description: None,
+            category: Some(MODE_CATEGORY.into()),
+            value: current.into(),
+            values: vec![
+                ThreadOptionValue {
+                    value: "default".into(),
+                    name: "Default".into(),
+                    description: None,
+                },
+                ThreadOptionValue {
+                    value: "acceptEdits".into(),
+                    name: "Accept Edits".into(),
+                    description: None,
+                },
+                ThreadOptionValue {
+                    value: "plan".into(),
+                    name: "Plan".into(),
+                    description: None,
+                },
+                ThreadOptionValue {
+                    value: "bypassPermissions".into(),
+                    name: "Bypass Permissions".into(),
+                    description: None,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn carries_non_risky_mode_and_strips_risky_mode() {
+        let offered = vec![mode_option("default")];
+        let safe = vec![mode_option("acceptEdits")];
+        assert_eq!(
+            carried(&safe, &offered),
+            vec![(MODE_CATEGORY.into(), "acceptEdits".into())]
+        );
+
+        let risky = vec![mode_option("bypassPermissions")];
+        assert!(carried(&risky, &offered).is_empty());
+    }
+
+    #[test]
+    fn default_mode_clamps_risky_modes() {
+        let offered = vec![mode_option("default")];
+        assert_eq!(
+            default_mode(&offered, "acceptEdits"),
+            Some((MODE_CATEGORY.into(), "acceptEdits".into()))
+        );
+        assert_eq!(default_mode(&offered, "bypassPermissions"), None);
+        assert_eq!(default_mode(&offered, "full-access"), None);
+        assert_eq!(default_mode(&offered, "yolo"), None);
+    }
 }

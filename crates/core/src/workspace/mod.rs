@@ -20,7 +20,7 @@ use crate::{Environment, Project, Requester, Thread};
 pub(crate) mod approval;
 mod clock;
 mod data;
-pub use data::seed_preview;
+pub use data::{seed_preview, seed_preview_with_approvals};
 pub(crate) mod entity;
 mod keymap;
 mod lifecycle;
@@ -138,6 +138,13 @@ pub enum PluginRequest {
 /// Lets the plugin host serve its operations without core depending on it.
 pub type PluginDispatch = Rc<dyn Fn(PluginRequest, &mut App) -> Task<Result<OpResult>>>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PreviewMode {
+    Off,
+    Headless,
+    Interactive,
+}
+
 pub struct Workspace {
     pub(crate) pending: BTreeMap<PendingInteractionId, Waiting>,
     pub(crate) database: Database,
@@ -146,7 +153,7 @@ pub struct Workspace {
     /// Where this app listens for `kg`; every process it starts gets it as `KG_SOCKET`.
     pub(crate) socket: Option<std::ffi::OsString>,
     /// Whether this data folder is a preview's, which `seed_preview` made (decision 274).
-    pub(crate) preview: bool,
+    pub(crate) preview: PreviewMode,
     pub(crate) projects: BTreeMap<ProjectId, Entity<Project>>,
     pub(crate) preparing_projects: BTreeMap<ProjectId, usize>,
     pub(crate) removing_projects: BTreeSet<ProjectId>,
@@ -258,9 +265,21 @@ impl Workspace {
             let (store, data_dir) = opened.await?;
             let (database, database_task) = Database::new(store, &executor);
             database.call(interrupted).await?;
-            let preview = database
-                .call(|store| Ok(store.setting(kg_domain::prefs::PREVIEW)?.is_some()))
+            let preview_setting = database
+                .call(|store| store.setting(kg_domain::prefs::PREVIEW))
                 .await?;
+            let preview = match preview_setting {
+                None => PreviewMode::Off,
+                Some(value)
+                    if value
+                        .get("interactiveApprovals")
+                        .and_then(serde_json::Value::as_bool)
+                        == Some(true) =>
+                {
+                    PreviewMode::Interactive
+                }
+                Some(_) => PreviewMode::Headless,
+            };
             let updates = database.clone();
             let workspace = cx.update(|cx| {
                 crate::update::Updater::install(updates, cx);

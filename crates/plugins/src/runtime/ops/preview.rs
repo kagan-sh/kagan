@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::{AppContext as _, AsyncApp, Entity};
-use kg_core::{Requester, seed_preview};
+use kg_core::{Requester, seed_preview_with_approvals};
 use kg_domain::{OpError, OpResult, Plugin, PluginPreview, PluginPreviewOp, PreviewId, ThreadId};
 use kg_process::Process;
 
@@ -21,9 +21,11 @@ pub(in crate::runtime::ops) async fn run(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     match op {
-        PluginPreviewOp::Start { path, thread_id } => {
-            start(host, path, thread_id, requester, cx).await
-        }
+        PluginPreviewOp::Start {
+            path,
+            thread_id,
+            interactive_approvals,
+        } => start(host, path, thread_id, interactive_approvals, requester, cx).await,
         PluginPreviewOp::Stop { id } => stop(host, id, cx).await,
         PluginPreviewOp::List => Ok(list(host, cx)),
     }
@@ -35,6 +37,7 @@ async fn start(
     host: &Entity<PluginHost>,
     path: PathBuf,
     thread_id: Option<ThreadId>,
+    interactive_approvals: bool,
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
@@ -86,7 +89,7 @@ async fn start(
         socket,
     };
     host.update(cx, |host, _| host.previews.reserve(id.clone()));
-    let built = build(host, &info, &folder, plugin, cx).await;
+    let built = build(host, &info, &folder, plugin, interactive_approvals, cx).await;
     host.update(cx, |host, _| host.previews.release(&id));
     let (app, watch) = match built {
         Ok(processes) => processes,
@@ -119,9 +122,10 @@ async fn build(
     info: &PluginPreview,
     folder: &Path,
     plugin: Plugin,
+    interactive_approvals: bool,
     cx: &mut AsyncApp,
 ) -> Result<(Process, Process)> {
-    prepare(host, info, folder, plugin, cx).await?;
+    prepare(host, info, folder, plugin, interactive_approvals, cx).await?;
     boot(host, info, folder, cx).await
 }
 
@@ -132,6 +136,7 @@ async fn prepare(
     info: &PluginPreview,
     folder: &Path,
     plugin: Plugin,
+    interactive_approvals: bool,
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let (data_dir, keep, exe) = host.read_with(cx, |host, _| {
@@ -146,7 +151,7 @@ async fn prepare(
     cx.background_spawn(async move {
         preview::sweep(&exe, &data_dir, &keep)?;
         std::fs::create_dir_all(&folder)?;
-        seed_preview(&preview_data, &plugin)
+        seed_preview_with_approvals(&preview_data, &plugin, interactive_approvals)
     })
     .await
 }

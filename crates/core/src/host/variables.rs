@@ -98,6 +98,7 @@ pub(crate) fn forget_project(data_dir: &Path, project: &ProjectId) -> Result<(),
 pub(crate) async fn run(
     this: &WeakEntity<Workspace>,
     op: EnvOp,
+    requester: Option<crate::Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
     let data_dir = this
@@ -112,6 +113,11 @@ pub(crate) async fn run(
             return Err(missing("project", id));
         }
     }
+    if requester.is_some()
+        && let Some((thread_id, question)) = env_approval_question(&op)
+    {
+        crate::workspace::approve(thread_id, requester, question, "Allow", cx).await?;
+    }
     let writes = !matches!(op, EnvOp::List { .. });
     let listed = cx
         .background_executor()
@@ -121,6 +127,43 @@ pub(crate) async fn run(
         crate::workspace::changed(this, cx)?;
     }
     Ok(listed)
+}
+
+fn env_approval_question(op: &EnvOp) -> Option<(Option<kg_domain::ThreadId>, String)> {
+    match op {
+        EnvOp::List { .. } => None,
+        EnvOp::Set {
+            name,
+            project_id,
+            thread_id,
+            ..
+        } => {
+            let scope = if project_id.is_some() {
+                " for this project"
+            } else {
+                ""
+            };
+            Some((
+                thread_id.clone(),
+                format!("Set environment variable “{name}”{scope}?"),
+            ))
+        }
+        EnvOp::Remove {
+            name,
+            project_id,
+            thread_id,
+        } => {
+            let scope = if project_id.is_some() {
+                " from this project"
+            } else {
+                ""
+            };
+            Some((
+                thread_id.clone(),
+                format!("Remove environment variable “{name}”{scope}?"),
+            ))
+        }
+    }
 }
 
 fn scope_of(op: &EnvOp) -> Option<&ProjectId> {

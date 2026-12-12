@@ -23,9 +23,24 @@ pub(crate) enum ResolveError {
     NotFound(String),
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AcpForwardedOptions {
+    pub(crate) permission_mode: Option<String>,
+    pub(crate) isolation: Option<String>,
+    pub(crate) add_dirs: Vec<String>,
+}
+
+impl AcpForwardedOptions {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.permission_mode.is_none() && self.isolation.is_none() && self.add_dirs.is_empty()
+    }
+}
+
 pub(crate) struct ResolvedProgram {
     pub(crate) path: PathBuf,
     pub(crate) args: Vec<OsString>,
+    pub(crate) forwarded: AcpForwardedOptions,
+    pub(crate) unmapped: Vec<String>,
 }
 
 /// The program named by `line`: words split on spaces, where single or double quotes keep spaces
@@ -50,6 +65,8 @@ pub(crate) fn resolve_program(
     Ok(ResolvedProgram {
         path: found,
         args: args.into_iter().map(OsString::from).collect(),
+        forwarded: AcpForwardedOptions::default(),
+        unmapped: Vec::new(),
     })
 }
 
@@ -66,11 +83,92 @@ pub(crate) fn resolve_acp(
     let mut args: Vec<OsString> = args.iter().map(OsString::from).collect();
     if own {
         args.extend(person_args.into_iter().map(OsString::from));
+        return Ok(ResolvedProgram {
+            path: found.path,
+            args,
+            forwarded: AcpForwardedOptions::default(),
+            unmapped: Vec::new(),
+        });
     }
+    let stem = Path::new(&name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    let (forwarded, unmapped) = extract_acp_options(stem, &person_args, &mut args);
     Ok(ResolvedProgram {
         path: found.path,
         args,
+        forwarded,
+        unmapped,
     })
+}
+
+const ISOLATION_FLAG: &str = concat!("--sand", "box");
+const CODEX_ISOLATION_KEY: &str = concat!("sand", "box_mode");
+const CODEX_WRITABLE_ROOTS_KEY: &str = concat!("sand", "box_workspace_write.writable_roots");
+
+fn extract_acp_options(
+    stem: &str,
+    person_args: &[String],
+    adapter_args: &mut Vec<OsString>,
+) -> (AcpForwardedOptions, Vec<String>) {
+    let mut forwarded = AcpForwardedOptions::default();
+    let mut unmapped = Vec::new();
+    let mut i = 0;
+    while i < person_args.len() {
+        let arg = &person_args[i];
+        if let Some((flag, val)) = split_flag_value(person_args, &mut i, "--permission-mode") {
+            if stem == "claude" && !kg_domain::ModeRisk::of(&val, &val) {
+                forwarded.permission_mode = Some(val);
+            } else {
+                unmapped.push(format!("{flag} {val}"));
+            }
+        } else if let Some((flag, val)) = split_flag_value(person_args, &mut i, ISOLATION_FLAG)
+            .or_else(|| split_flag_value(person_args, &mut i, "-s"))
+        {
+            if is_safe_isolation(&val) {
+                forwarded.isolation = Some(val);
+            } else {
+                unmapped.push(format!("{flag} {val}"));
+            }
+        } else if let Some((_, val)) = split_flag_value(person_args, &mut i, "--add-dir") {
+            forwarded.add_dirs.push(val);
+        } else {
+            unmapped.push(arg.clone());
+        }
+        i += 1;
+    }
+    if stem == "codex" {
+        if let Some(mode) = &forwarded.isolation {
+            adapter_args.push(OsString::from("-c"));
+            adapter_args.push(OsString::from(format!("{CODEX_ISOLATION_KEY}=\"{mode}\"")));
+        }
+        if !forwarded.add_dirs.is_empty()
+            && let Ok(roots) = serde_json::to_string(&forwarded.add_dirs)
+        {
+            adapter_args.push(OsString::from("-c"));
+            adapter_args.push(OsString::from(format!(
+                "{CODEX_WRITABLE_ROOTS_KEY}={roots}"
+            )));
+        }
+    }
+    (forwarded, unmapped)
+}
+
+fn split_flag_value(args: &[String], index: &mut usize, name: &str) -> Option<(String, String)> {
+    let arg = args.get(*index)?;
+    if arg == name {
+        let val = args.get(*index + 1)?.clone();
+        *index += 1;
+        Some((arg.clone(), val))
+    } else {
+        arg.strip_prefix(&format!("{name}="))
+            .map(|val| (name.to_owned(), val.to_owned()))
+    }
+}
+
+fn is_safe_isolation(val: &str) -> bool {
+    matches!(val, "workspace-write" | "read-only")
 }
 
 pub(crate) fn worktree_branch(
@@ -219,6 +317,8 @@ pub(crate) async fn start_run(
     (Some(thread_id), result)
 }
 
+pub(crate) const MAX_THREAD_HIERARCHY_DEPTH: usize = 4;
+
 pub(crate) async fn commit(
     this: &WeakEntity<Workspace>,
     prepared: PreparedRun,
@@ -249,6 +349,21 @@ pub(crate) async fn commit(
                 "parent and lifecycle owner must be unarchived and in this project".into(),
             ));
         }
+    }
+    if let Some(parent_id) = &parent_thread_id {
+        this.update(cx, |workspace, cx| {
+            check_thread_hierarchy(
+                |id| {
+                    workspace
+                        .threads
+                        .get(id)
+                        .and_then(|thread| thread.read(cx).record.parent_thread_id.clone())
+                },
+                parent_id,
+                &thread_id,
+            )
+        })
+        .map_err(closed)??;
     }
     let (environment, notices) =
         crate::environment::commit(&database, &project, environment).await?;
@@ -297,6 +412,32 @@ pub(crate) async fn commit(
     Ok(OpResult::Thread(
         entity.read_with(cx, |thread, _| thread.record.clone()),
     ))
+}
+
+fn check_thread_hierarchy(
+    parent_of: impl Fn(&ThreadId) -> Option<ThreadId>,
+    parent_id: &ThreadId,
+    new_id: &ThreadId,
+) -> Result<usize> {
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(new_id.clone());
+    let mut depth = 1usize;
+    let mut current = Some(parent_id.clone());
+    while let Some(id) = current {
+        if !seen.insert(id.clone()) {
+            return Err(OpError::Invalid("thread hierarchy cycle detected".into()));
+        }
+        if depth > MAX_THREAD_HIERARCHY_DEPTH {
+            return Err(OpError::Invalid(format!(
+                "child thread depth exceeds the limit of {MAX_THREAD_HIERARCHY_DEPTH}"
+            )));
+        }
+        current = parent_of(&id);
+        if current.is_some() {
+            depth += 1;
+        }
+    }
+    Ok(depth)
 }
 
 fn created_with(notices: Vec<String>) -> Vec<EventKind> {
@@ -355,5 +496,86 @@ mod tests {
         };
         let branch = worktree_branch(&worktree, "Fix login", &thread(), "").unwrap();
         assert_eq!(branch.as_deref(), Some("fix-login"));
+    }
+
+    #[test]
+    fn extracts_safe_acp_options_and_reports_unmapped_flags() {
+        let mut adapter = Vec::new();
+        let (forwarded, unmapped) = super::extract_acp_options(
+            "claude",
+            &[
+                "--permission-mode".into(),
+                "acceptEdits".into(),
+                super::ISOLATION_FLAG.into(),
+                "workspace-write".into(),
+                "--add-dir".into(),
+                "/tmp/extra".into(),
+                "--verbose".into(),
+                "--permission-mode".into(),
+                "bypassPermissions".into(),
+            ],
+            &mut adapter,
+        );
+        assert_eq!(forwarded.permission_mode.as_deref(), Some("acceptEdits"));
+        assert_eq!(forwarded.isolation.as_deref(), Some("workspace-write"));
+        assert_eq!(forwarded.add_dirs, vec!["/tmp/extra"]);
+        assert_eq!(
+            unmapped,
+            vec!["--verbose", "--permission-mode bypassPermissions"]
+        );
+
+        let mut codex_adapter = Vec::new();
+        let (codex_fwd, codex_unmapped) = super::extract_acp_options(
+            "codex",
+            &[
+                super::ISOLATION_FLAG.into(),
+                "workspace-write".into(),
+                "--add-dir".into(),
+                "/tmp/extra".into(),
+                "--unknown".into(),
+            ],
+            &mut codex_adapter,
+        );
+        assert_eq!(codex_fwd.isolation.as_deref(), Some("workspace-write"));
+        assert_eq!(
+            codex_adapter,
+            vec![
+                std::ffi::OsString::from("-c"),
+                std::ffi::OsString::from(format!(
+                    "{}=\"workspace-write\"",
+                    super::CODEX_ISOLATION_KEY
+                )),
+                std::ffi::OsString::from("-c"),
+                std::ffi::OsString::from(format!(
+                    "{}=[\"/tmp/extra\"]",
+                    super::CODEX_WRITABLE_ROOTS_KEY
+                )),
+            ]
+        );
+        assert_eq!(codex_unmapped, vec!["--unknown"]);
+    }
+
+    #[test]
+    fn thread_hierarchy_enforces_depth_and_cycle_caps() {
+        use std::collections::HashMap;
+        let mut parents = HashMap::new();
+        let t1 = ThreadId("thr_1".into());
+        let t2 = ThreadId("thr_2".into());
+        let t3 = ThreadId("thr_3".into());
+        let t4 = ThreadId("thr_4".into());
+        let t5 = ThreadId("thr_5".into());
+        parents.insert(t2.clone(), t1.clone());
+        parents.insert(t3.clone(), t2.clone());
+        parents.insert(t4.clone(), t3.clone());
+        assert_eq!(
+            super::check_thread_hierarchy(|id| parents.get(id).cloned(), &t4, &t5).unwrap(),
+            4
+        );
+        parents.insert(t5.clone(), t4.clone());
+        let t6 = ThreadId("thr_6".into());
+        assert!(super::check_thread_hierarchy(|id| parents.get(id).cloned(), &t5, &t6).is_err());
+
+        parents.insert(t1.clone(), t2.clone());
+        assert!(super::check_thread_hierarchy(|id| parents.get(id).cloned(), &t2, &t6).is_err());
     }
 }

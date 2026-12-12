@@ -124,6 +124,7 @@ pub(super) async fn option(
     id: &ThreadId,
     option: &str,
     value: &str,
+    requester: Option<crate::Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     if !running(this, id, cx)? {
@@ -138,6 +139,26 @@ pub(super) async fn option(
         return Err(OpError::Invalid(format!(
             "the agent offers no {value} for {option}"
         )));
+    }
+    if requester.is_some() && chosen.is_mode() {
+        let offered_name = chosen
+            .values
+            .iter()
+            .find(|offered| offered.value == value)
+            .map_or(value, |offered| offered.name.as_str());
+        if kg_domain::ModeRisk::of(value, offered_name) {
+            crate::workspace::approve(
+                Some(id.clone()),
+                requester,
+                format!("Switch mode to “{offered_name}”?"),
+                "Switch mode",
+                cx,
+            )
+            .await?;
+            if !running(this, id, cx)? {
+                return Err(OpError::Failed("the agent is not running".into()));
+            }
+        }
     }
     send(
         this,
@@ -328,9 +349,38 @@ async fn permission(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let thread = crate::thread::thread(this, id, cx)?;
-    let provider = thread.read_with(cx, |thread, _| {
-        kg_domain::program_label(&thread.record.provider).clone()
+    let (provider, record) = thread.read_with(cx, |thread, _| {
+        (
+            kg_domain::program_label(&thread.record.provider).clone(),
+            thread.record.clone(),
+        )
     });
+    let is_automation = {
+        let database = crate::workspace::database(this, cx)?;
+        let lookup = id.clone();
+        database
+            .call(move |store| store.is_automation_thread(&lookup))
+            .await?
+    };
+    if record.visibility == kg_domain::Visibility::Hidden || is_automation {
+        let folder = crate::thread::thread_folder(this, &thread, cx).ok();
+        if let Some(folder) = folder.as_deref()
+            && unattended_read_allowed(&call, folder)
+            && let Some(allow) = options
+                .iter()
+                .find(|option| option.role == Some(kg_domain::OptionRole::Primary))
+        {
+            let _ = answer.try_send(crate::workspace::Reply {
+                option: allow.id.clone(),
+                fields: std::collections::BTreeMap::new(),
+            });
+            call.status = Some(kg_domain::ToolStatus::InProgress);
+            return tool_event(this, id, call, cx).await;
+        }
+        drop(answer);
+        call.status = Some(kg_domain::ToolStatus::Failed);
+        return tool_event(this, id, call, cx).await;
+    }
     let title = format!("{provider} wants to {}", map::phrase(call.kind));
     let asked = crate::thread::Question {
         title,
@@ -364,6 +414,66 @@ async fn permission(
     tool_event(this, id, call, cx).await
 }
 
+fn unattended_read_allowed(call: &kg_domain::ToolCall, folder: &std::path::Path) -> bool {
+    if !matches!(
+        call.kind,
+        Some(kg_domain::ToolKind::Read | kg_domain::ToolKind::Search)
+    ) {
+        return false;
+    }
+    let root = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    call.locations.iter().all(|location| {
+        let candidate = std::path::Path::new(&location.path);
+        let resolved = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            root.join(candidate)
+        };
+        let canonical = dunce::canonicalize(&resolved).unwrap_or(resolved);
+        canonical.starts_with(&root)
+    })
+}
+
+async fn initial_options(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    thread: &Entity<Thread>,
+    options: &[kg_domain::ThreadOption],
+    again: bool,
+    cx: &mut AsyncApp,
+) -> Result<Vec<(String, String)>> {
+    if again {
+        return Ok(kept(&last_options(this, id, cx).await?, options));
+    }
+    let (provider, parent_id) = thread.read_with(cx, |thread, _| {
+        (
+            thread.record().provider.clone(),
+            thread.record().parent_thread_id.clone(),
+        )
+    });
+    let parent_options = match parent_id {
+        Some(parent_id) => last_options(this, &parent_id, cx).await?,
+        None => Vec::new(),
+    };
+    let mut asked = if parent_options.is_empty() {
+        carried(&agent_options(this, provider, cx).await?, options)
+    } else {
+        carried(&parent_options, options)
+    };
+    if !asked.iter().any(|(id, _)| id == kg_domain::MODE_CATEGORY) {
+        let database = crate::workspace::database(this, cx)?;
+        let preferred = database
+            .call(|store| store.setting(kg_domain::prefs::DEFAULT_ACP_MODE))
+            .await?;
+        if let Some(preferred) = preferred.as_ref().and_then(serde_json::Value::as_str)
+            && let Some(chosen) = option::default_mode(options, preferred)
+        {
+            asked.push(chosen);
+        }
+    }
+    Ok(asked)
+}
+
 struct Opened {
     session: String,
     restored: Restored,
@@ -386,14 +496,9 @@ async fn named(
     let thread = crate::thread::thread(this, id, cx)?;
     Workspace::events_at(this, id.clone(), at, vec![EventKind::Started], cx).await?;
     status(this, &thread, ThreadStatus::Active, cx).await?;
-    // A fresh session starts on the model and the effort the person last used with this agent.
-    // Start again asks for what this thread recorded, which includes the mode.
-    let asked = if again {
-        kept(&last_options(this, id, cx).await?, &options)
-    } else {
-        let provider = thread.read_with(cx, |thread, _| thread.record().provider.clone());
-        carried(&agent_options(this, provider, cx).await?, &options)
-    };
+    // A fresh session starts on the model, effort, and non-risky mode the parent or agent last
+    // used. Start again asks for what this thread recorded, which includes the mode.
+    let asked = initial_options(this, id, &thread, &options, again, cx).await?;
     if !options.is_empty() {
         let kinds = vec![EventKind::Options {
             options: options.clone(),

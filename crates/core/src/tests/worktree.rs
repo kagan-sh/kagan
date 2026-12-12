@@ -1695,3 +1695,51 @@ async fn a_worktree_in_a_personal_project_points_to_the_personal_environment(
         "{error:?}"
     );
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn hidden_caller_owned_stopped_clean_thread_deletes_without_approval(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let OpResult::Thread(caller) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("caller")
+    };
+    let Op::Thread(ThreadOp::Run(mut run)) = worktree_run(&fixture, Some("ephemeral"), None) else {
+        panic!("run")
+    };
+    run.visibility = Some(kg_domain::Visibility::Hidden);
+    run.parent_thread_id = Some(caller.id.clone());
+    run.lifecycle_owner_thread_id = Some(caller.id.clone());
+    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("child")
+    };
+    op(
+        Op::Thread(ThreadOp::Stop {
+            id: child.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    wait_for_status(&child.id, ThreadStatus::Idle, cx).await;
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let deleted = cx.update(|cx| {
+        Workspace::dispatch_for(
+            Op::Thread(ThreadOp::Delete {
+                id: child.id.clone(),
+                approval_thread_id: Some(caller.id.clone()),
+            }),
+            Some(crate::Requester::new(gone)),
+            cx,
+        )
+    });
+    deleted.await.unwrap();
+    assert!(
+        op(Op::Thread(ThreadOp::Get { id: child.id }), cx)
+            .await
+            .is_err()
+    );
+}

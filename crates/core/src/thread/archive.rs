@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{
     EnvironmentId, Event, InteractionOption, OpError, OpResult, ProjectId, Thread, ThreadId,
     Timestamp, prefs,
@@ -110,7 +110,9 @@ pub(super) async fn delete(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let title = thread(this, &id, cx)?.read_with(cx, |thread, _| thread.record.title.clone());
+    let (record, running) =
+        thread(this, &id, cx)?.read_with(cx, |thread, _| (thread.record.clone(), thread.running()));
+    let title = record.title.clone();
     let lookup = id.clone();
     let blocked = database.call(move |store| refused(store, &lookup)).await?;
     if blocked {
@@ -119,15 +121,26 @@ pub(super) async fn delete(
         ));
     }
     let folders = environment::personal_folders(&database, id.clone()).await?;
-    let question = if folders.is_empty() {
-        format!("Delete “{title}”?")
-    } else {
-        let described = environment::describe(&folders, cx).await;
-        format!(
-            "Delete “{title}” and permanently delete {described}? Its files cannot be recovered."
-        )
-    };
-    crate::workspace::approve(approval_thread_id, requester, question, "Delete", cx).await?;
+    let auto_cleanup = can_auto_delete(
+        this,
+        &record,
+        running,
+        &folders,
+        approval_thread_id.as_ref(),
+        cx,
+    )
+    .await?;
+    if !auto_cleanup {
+        let question = if folders.is_empty() {
+            format!("Delete “{title}”?")
+        } else {
+            let described = environment::describe(&folders, cx).await;
+            format!(
+                "Delete “{title}” and permanently delete {described}? Its files cannot be recovered."
+            )
+        };
+        crate::workspace::approve(approval_thread_id, requester, question, "Delete", cx).await?;
+    }
     crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
     thread(this, &id, cx)?;
     let expected = folders
@@ -144,6 +157,50 @@ pub(super) async fn delete(
     Workspace::refresh(this, cx).await?;
     super::agent::forget(this, ids, cx).await;
     Ok(OpResult::Done)
+}
+
+async fn can_auto_delete(
+    this: &WeakEntity<Workspace>,
+    record: &kg_domain::Thread,
+    running: bool,
+    folders: &[crate::environment::Retirement],
+    caller: Option<&ThreadId>,
+    cx: &mut AsyncApp,
+) -> Result<bool> {
+    if record.visibility != kg_domain::Visibility::Hidden
+        || running
+        || !folders.is_empty()
+        || caller.is_none_or(|id| record.lifecycle_owner_thread_id.as_ref() != Some(id))
+    {
+        return Ok(false);
+    }
+    let Some(env_id) = record.environment_id.as_ref() else {
+        return Ok(true);
+    };
+    let environment = this
+        .update(cx, |workspace, cx| {
+            workspace
+                .environments
+                .get(env_id)
+                .map(|env| env.read(cx).record.clone())
+        })
+        .map_err(closed)?;
+    let Some(environment) = environment else {
+        return Ok(false);
+    };
+    if !environment.provider.managed() {
+        return Ok(false);
+    }
+    if environment.status == kg_domain::EnvironmentStatus::Destroyed || !environment.path.exists() {
+        return Ok(true);
+    }
+    let path = environment.path;
+    Ok(cx
+        .background_spawn(async move {
+            crate::host::git::git(&path, &["status", "--porcelain", "-uall"])
+                .is_ok_and(|out| out.trim().is_empty())
+        })
+        .await)
 }
 
 pub(super) async fn delete_archived(

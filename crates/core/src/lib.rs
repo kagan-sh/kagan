@@ -37,6 +37,7 @@ pub use workspace::entity::{Environment, Project, Thread};
 
 pub use workspace::{
     NO_ONE_HERE, Permit, PluginDispatch, PluginRequest, Workspace, WorkspaceEvent, seed_preview,
+    seed_preview_with_approvals,
 };
 
 // How long the person must stop typing before held questions show, and before a child's line

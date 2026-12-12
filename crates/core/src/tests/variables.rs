@@ -403,3 +403,35 @@ async fn a_stored_loader_variable_is_not_given_to_a_program(cx: &mut TestAppCont
         "the other values stay: {variables:?}"
     );
 }
+
+#[gpui_kit::test]
+async fn socket_env_set_requires_person_approval(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(cx).await;
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let requester = crate::Requester::new(gone);
+    let setting = cx.update(|cx| {
+        Workspace::dispatch_for(set("SOCKET_TOKEN", None, "secret"), Some(requester), cx)
+    });
+    cx.run_until_parked();
+    let pending_id = cx.read(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .map(|approval| approval.id.clone())
+    });
+    let id = pending_id.expect("socket env set should raise a standalone approval");
+    cx.update(|cx| {
+        Workspace::answer_standalone(id, kg_domain::InteractionOption::APPROVE.into(), cx)
+    })
+    .await
+    .unwrap();
+    setting.await.unwrap();
+    let OpResult::Variables(names) = op(Op::Env(EnvOp::List { project_id: None }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("list");
+    };
+    assert!(names.contains(&"SOCKET_TOKEN".to_owned()));
+}

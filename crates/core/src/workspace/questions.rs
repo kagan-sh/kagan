@@ -118,7 +118,7 @@ impl Workspace {
         options: Vec<InteractionOption>,
         cx: &mut App,
     ) -> Task<Result<String>> {
-        if Self::global(cx).read(cx).is_preview() {
+        if Self::global(cx).read(cx).blocks_approvals() {
             return Task::ready(Err(OpError::Invalid(NO_ONE_HERE.into())));
         }
         if let Some(requester) = &requester {
@@ -278,7 +278,7 @@ pub(crate) async fn ask_archived_delete(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<DeleteAnswer> {
-    if cx.update(|cx| Workspace::global(cx).read(cx).is_preview()) {
+    if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
         return Err(OpError::Invalid(NO_ONE_HERE.into()));
     }
     let (id, asked) = cx.update(|cx| {

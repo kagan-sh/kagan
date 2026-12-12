@@ -228,6 +228,13 @@ impl super::Store {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(runs)
     }
+
+    pub fn is_automation_thread(&self, thread_id: &ThreadId) -> Result<bool> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT 1 FROM automation_runs WHERE thread_id = ?1 LIMIT 1")?;
+        Ok(statement.exists([Text(thread_id)])?)
+    }
 }
 
 fn automation_row(row: &Row<'_>) -> rusqlite::Result<Automation> {

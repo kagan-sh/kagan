@@ -26,6 +26,22 @@ pub(super) async fn launch(
     let home = crate::host::program::program_home_of(this, cx);
     let program = resolve_acp(&record.provider, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
+    if !program.unmapped.is_empty() {
+        let text = format!(
+            "Some saved program flags are not forwarded in Chat (ACP) mode: {}",
+            program.unmapped.join(" ")
+        );
+        let _ = Workspace::events(
+            this,
+            record.id.clone(),
+            vec![kg_domain::EventKind::Notice {
+                severity: kg_domain::NoticeSeverity::Warning,
+                text,
+            }],
+            cx,
+        )
+        .await;
+    }
     let integration = agent::integrate(this, record, folder, start, cx).await?;
     let (cli, socket) = this
         .update(cx, |workspace, _| {
@@ -46,6 +62,8 @@ pub(super) async fn launch(
             servers: mcp_servers(&record.id, &cli, socket.as_deref()),
             note: integration.note,
             plugin: integration.plugin,
+            allow_native_subagents: integration.allow_native_subagents,
+            forwarded: program.forwarded,
         },
     })
 }

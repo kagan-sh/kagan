@@ -207,7 +207,9 @@ pub(crate) async fn dispatch_thread(
         }
         ThreadOp::Unqueue { id, message } => queue::remove(this, &id, message, cx).await,
         ThreadOp::Cancel { id } => acp::cancel(this, &id, cx).await,
-        ThreadOp::Option { id, option, value } => acp::option(this, &id, &option, &value, cx).await,
+        ThreadOp::Option { id, option, value } => {
+            acp::option(this, &id, &option, &value, requester, cx).await
+        }
         ThreadOp::Turn(op) => terminal::turn_hook(this, op, cx).await,
         ThreadOp::Terminal(op) => extra::run(this, op, cx).await,
         ThreadOp::Details { id } => details::read(database, id, cx).await,
