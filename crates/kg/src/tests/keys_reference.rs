@@ -23,33 +23,23 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 ";
 
 const TAIL: &str = "\
-Every saved built-in key lives in `<dataDir>/keymap.json`, one map per context, so the window, a
-review, a chat, the new-thread form and the saved prompts list can each use the same key. A plugin
-command's key is stored with its plugin instead. kagan reads the file again when it changes, so an
-edit lands without a restart. The file starts at [`keymap.example.json`](keymap.example.json): copy
-it into your data folder as `keymap.json` to import it.
+## Focus and Escape
 
-The shortcut sheet, from its row above, lists every key grouped by where it applies and is
-read-only; typing narrows it by name or by key, and Escape closes it. The welcome screen
-prints the command list's and the shortcut sheet's keys while no thread is open.
+- **Cycle sections:** `F6` / `Shift+F6` and `Cmd+Shift+L` (`Ctrl+Shift+L`) cycle focus between the thread list, the center page, and the panels. Hiding the thread list while no thread is open moves focus to **Show list** so keyboard focus is never lost.
+- **Jump to work:** ``Ctrl+` `` jumps straight to the active terminal, chat prompt, or open question card.
+- **Sidebar list:** `Up` and `Down` move between rows; `Enter` or `Space` opens a thread. In a terminal, `Up` and `Down` go to the program.
+- **Escape peels one layer at a time:**
+  1. Cancels a streaming chat reply.
+  2. Closes an open menu, card, search overlay, or toast.
+  3. Closes the focused Panels drawer.
+  4. On **Archived**, a first `Escape` closes a page-raised delete question (leaving it waiting), and a second `Escape` closes the page.
 
-Settings → Keyboard groups a row by where it applies. A window key can fire while a panel is open; a
-panel key wins while that panel has the keyboard. A key another action already holds in the same
-context is refused, and the row offers **Use <key>** and says the other action would lose it; taking it
-leaves that action with no key. A fixed system key such as
-**Quit** or the context-menu key keeps its key in every context, so no row can take it; a saved key it
-owns is not bound, and its row says so. A plugin command's key is changed or removed on that
-command's own row. Two actions in contexts that can be open at once may share a key; both rows say the screen in
-front gets the key. Escape cancels a chord you are recording.
+## Keymap file and rules
 
-A key is one chord or two, such as `secondary-k secondary-n`. The recorder waits one second for a
-second key. A window or new-thread shortcut must use Cmd, Alt, Ctrl+Shift, or an F key; a chat or
-review shortcut may use a named key such as Escape. The terminal needs the plain keys, so the bare
-Control chords kagan accepts are Ctrl+Tab, Ctrl+backtick, Ctrl+Page Up, Ctrl+Page Down and, off
-macOS, Ctrl+1 through Ctrl+9, Ctrl+comma and Ctrl+full stop.
-
-In the left sidebar, Up and Down move between rows. Enter or Space opens a thread. In the terminal,
-Up and Down go to the program.
+- **Storage:** Every saved built-in key lives in `<dataDir>/keymap.json`, one map per context, so the window, a review, a chat, the new-thread form and the saved prompts list can each use the same key. A plugin command's key is stored with its plugin instead. kagan reads the file again when it changes, so an edit lands without a restart. Start from [`keymap.example.json`](keymap.example.json) by copying it into your data folder as `keymap.json`.
+- **Shortcut sheet:** Lists every key grouped by where it applies and is read-only; typing narrows it by name or by key, and Escape closes it. The welcome screen prints the command list's and the shortcut sheet's keys while no thread is open.
+- **Precedence & conflicts:** Settings → Keyboard groups rows by context. A window key can fire while a panel is open; a panel key wins while that panel has the keyboard. A key already held in the same context is refused, offering **Use <key>** (which clears the other action's key). A fixed system key such as **Quit** keeps its key in every context. Two actions in contexts that can be open at once may share a key; the screen in front gets the key.
+- **Chords & modifiers:** A key is one chord or two, such as `secondary-k secondary-n` (the recorder waits one second for a second key). A window or new-thread shortcut must use Cmd, Alt, Ctrl+Shift, or an F key; a chat or review shortcut may use a named key such as Escape. Bare Control chords accepted by kagan are `Ctrl+Tab`, `Ctrl+backtick`, `Ctrl+Page Up`, `Ctrl+Page Down`, and (off macOS) `Ctrl+1`–`Ctrl+9`, `Ctrl+comma`, and `Ctrl+full stop`.
 
 [Review changes](review.md#review-keys) lists the letters and arrows a review uses inside its body.
 

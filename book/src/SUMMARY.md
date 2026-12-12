@@ -7,6 +7,8 @@
 # Using kagan
 
 - [Threads](threads.md)
+- [Agents & usage](agents.md)
+- [Automations](automations.md)
 - [Review changes](review.md)
 - [The window](window.md)
 
@@ -19,6 +21,7 @@
 
 # Reference
 
+- [`kg` quick reference](cli-quick-ref.md)
 - [`kg` command](cli.md)
 - [Keyboard shortcuts](keys.md)
 - [Your data and privacy](data.md)

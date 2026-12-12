@@ -6,7 +6,7 @@ A thread is one program in one folder, shown as a chat or a terminal on the page
 
 Click **+** next to a project, or press Cmd+N.
 
-The New thread screen lists Claude Code and Codex even when they are not installed, other known agents on your `PATH`, your login shell, and the programs you saved, as one row of round seals. Type a name, or leave the field empty to keep the program's name. Click a seal, or Tab to the row and use the arrow keys; Enter picks the seal, and **Start** starts the thread. **Custom command…**, the last row of the program list, types a different command.
+The New thread screen lists Claude Code and Codex even when they are not installed, other known agents on your `PATH` (and `~/.local/bin/agy`), your login shell, and the programs you saved, as one row of round seals. Type a name, or leave the field empty to keep the program's name. Click a seal, or Tab to the row and use the arrow keys; Enter picks the seal, **Run as** chooses **Terminal** or **Chat** (for ACP-capable agents—see [Agents & usage](agents.md)), and **Start** starts the thread. **Custom command…**, the last row of the program list, types a different command.
 
 ```bash
 kg thread run --project-id <project-id> --program claude
@@ -50,6 +50,10 @@ A repository can have `.kagan/setup` and `.kagan/teardown` in git. kagan runs `.
 
 If setup fails, the program does not start. The screen shows the error and **Retry**. Add the files the script makes to `.gitignore`.
 
+### Environment variables
+
+Set shared variables in **Settings → General**, or per-project variables on a project's page (or via `kg env set <KEY> --project <project-id>`). Variables are passed to every program kagan starts in that scope.
+
 ## Stop and start again
 
 - **Stop** (Cmd+.) ends the program. `kg thread stop <id>` does the same.
@@ -80,7 +84,15 @@ If a very large screen does not fit, the thread keeps less of it and tells you.
 
 When a thread has child threads nested under it, the window asks first with one line, `Also archives N child threads.`, before anything happens, and Archive takes them with it. **Archive** is the default, Escape cancels, and **Don’t ask again** saves the choice; the **Ask before archiving** switch in Settings turns it back on. `kg thread archive` never asks.
 
-**Delete** removes the thread and its history. kagan asks you first. In **Archived**, **Delete archived…** does the same for every archived thread at once, and then shrinks the database file; Settings can also delete archived threads older than a number of days you set.
+**Delete** removes the thread and its history. kagan asks you first. In **Archived**, each row has **Restore** and **Delete** (with single-thread confirmation), and **Delete all N…** deletes every archived thread at once (showing the full archived count even when filtered), then shrinks the database file. If you restore or archive another thread while a bulk delete approval is waiting, kagan withdraws and refreshes the approval with the updated count. Settings can also delete archived threads older than a number of days you set.
+
+After the last thread of a worktree stays archived for 10 seconds, kagan removes the worktree:
+
+- Files that git ignores go with the folder.
+- If git does not ignore some files, kagan keeps the folder and names them. Commit, delete, or ignore them, then click **Retry** (hover for the git error details).
+- The branch and its commits stay. `kg environment restore <thread-id>` makes the folder again.
+
+kagan keeps a Personal folder until you delete its thread. kagan never removes a project folder.
 
 ```bash
 kg thread archive <id>
@@ -93,7 +105,7 @@ kg thread delete <id>
 
 ## Move to another project
 
-A thread can be filed under another project without leaving its folder. Open the thread's menu and choose **Move to project**, or run:
+A thread can be filed under another project without leaving its folder. Press Cmd+Shift+E (`Ctrl+Shift+E` on Windows and Linux), or open the thread's menu and choose **Move to project**, to open a searchable card listing your other projects (naming the current project). Type to filter case-insensitively, press Enter to move, or press Escape to close and restore focus. From a terminal, run:
 
 ```bash
 kg thread move <id> --project-id <project>
@@ -101,14 +113,6 @@ kg thread move --self --project-id <project>
 ```
 
 Only the filing changes: the title, transcript, folder, branch, child threads and a running program stay as they are. The folder still belongs to the project that made it, so archiving the thread removes that worktree in that project. A project cannot be removed while a thread filed elsewhere still runs in one of its folders; move the thread back or delete it first.
-
-After the last thread of a worktree stays archived for 10 seconds, kagan removes the worktree:
-
-- Files that git ignores go with the folder.
-- If git does not ignore some files, kagan keeps the folder and names them. Commit, delete, or ignore them, then click **Remove again**.
-- The branch and its commits stay. `kg environment restore <thread-id>` makes the folder again.
-
-kagan keeps a Personal folder until you delete its thread. kagan never removes a project folder.
 
 ## Notifications
 
