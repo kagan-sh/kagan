@@ -12,7 +12,7 @@ use kg_domain::{Skill, SkillSource, SkillTemplate};
 use super::{LeaveSkills, New, Page, Save, Sort};
 use crate::design;
 use crate::design::{Empty, PageClose, PageHeader};
-use crate::kagan::controls::{hint, note};
+use crate::kagan::controls::note;
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -82,7 +82,7 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
         .when_some(page.new.clone(), |this, new| match new {
             New::Ask(input) => this
                 .child(ask_form(page, &input, window, cx))
-                .child(hint(
+                .child(note(
                     "skills-build-hint",
                     "Starts a Personal thread with your agent, which writes the skill and checks it. Press Enter in the thread to send it.",
                     cx.theme().muted_foreground,
@@ -199,7 +199,7 @@ fn ask_form(
 
 // The reason the Project row is off, under both new-skill rows.
 fn scope_reason(cx: &App) -> AnyElement {
-    hint(
+    note(
         "skills-scope-reason",
         "Save in Project needs a project. Pick one in the project list.",
         cx.theme().muted_foreground,

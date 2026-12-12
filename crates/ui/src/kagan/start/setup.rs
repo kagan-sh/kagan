@@ -11,7 +11,7 @@ use kg_domain::{ProjectId, SetupFile};
 
 use super::{StartFolder, setup_announcement, setup_script};
 use crate::kagan::Kagan;
-use crate::kagan::controls::hint;
+use crate::kagan::controls::note;
 use crate::ui_observe::UiObserveExt as _;
 
 // The lines the consent card draws. A longer script says the rest is not shown, the same note as
@@ -172,7 +172,7 @@ impl Kagan {
         v_flex()
             .gap_sm(cx)
             .items_start()
-            .child(hint(
+            .child(note(
                 "setup-skipped",
                 ".kagan/setup was skipped for this version.",
                 cx.theme().muted_foreground,
@@ -191,7 +191,7 @@ impl Kagan {
         if let Some((project, hash)) = self.setup_pending() {
             let mut rows = vec![self.setup_consent(project, hash, cx)];
             if let Some(failure) = &self.start.setup_failure {
-                rows.push(hint("setup-failure", failure.to_string(), failed, cx));
+                rows.push(note("setup-failure", failure.to_string(), failed, cx));
             }
             return Some(
                 v_flex()
@@ -214,14 +214,14 @@ impl Kagan {
             {
                 rows.push(Self::setup_skipped(project.clone(), hash, cx));
             } else if let Some(message) = setup_announcement(setup) {
-                rows.push(hint("setup-script", message, muted, cx));
+                rows.push(note("setup-script", message, muted, cx));
             }
             if let Some(seen) = setup_script(setup) {
                 rows.push(self.setup_disclosure(seen, cx));
             }
         }
         if let Some(failure) = &self.start.setup_failure {
-            rows.push(hint("setup-failure", failure.to_string(), failed, cx));
+            rows.push(note("setup-failure", failure.to_string(), failed, cx));
         }
         (!rows.is_empty()).then(|| {
             v_flex()

@@ -7,8 +7,8 @@ use super::Kagan;
 use super::appearance::{density_row, mode_group, terminal_size, theme_group};
 use super::fonts::font_row;
 use super::general::{
-    agents, branch_group, copy_on_select_row, environment, links_row, plugin_status_row,
-    program_group, setup_guide_group, usage_row,
+    COPY_ON_SELECT_FLAG, PLUGIN_STATUS_FLAG, TERMINAL_LINKS_FLAG, USAGE_FLAG, agents, branch_group,
+    environment, flag_row, program_group, setup_guide_group,
 };
 use super::indexes;
 use super::installed;
@@ -61,8 +61,8 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
                 "terminal",
                 "Terminal",
                 vec![
-                    copy_on_select_row(copy_on_select, window, cx),
-                    links_row(links_in_tab, window, cx),
+                    flag_row(COPY_ON_SELECT_FLAG, copy_on_select, window, cx),
+                    flag_row(TERMINAL_LINKS_FLAG, links_in_tab, window, cx),
                 ],
             ),
             Category::General,
@@ -88,14 +88,18 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         out.push(within(suggested, Category::Installed));
     }
     out.push(within(
-        group("usage", "Usage", vec![usage_row(usage_limits, window, cx)]),
+        group(
+            "usage",
+            "Usage",
+            vec![flag_row(USAGE_FLAG, usage_limits, window, cx)],
+        ),
         Category::General,
     ));
     out.push(within(
         group(
             "activity",
             "Activity",
-            vec![plugin_status_row(plugin_status, window, cx)],
+            vec![flag_row(PLUGIN_STATUS_FLAG, plugin_status, window, cx)],
         ),
         Category::Installed,
     ));

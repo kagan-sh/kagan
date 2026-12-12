@@ -345,22 +345,6 @@ fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKey
     LayerKeys { stops, enter }
 }
 
-fn layer_step(stops: &[FocusHandle], backwards: bool, window: &mut Window, cx: &mut App) {
-    if stops.is_empty() {
-        return;
-    }
-    let at = window
-        .focused(cx)
-        .and_then(|focused| stops.iter().position(|stop| *stop == focused));
-    let next = match (at, backwards) {
-        (Some(at), false) => (at + 1) % stops.len(),
-        (Some(at), true) => (at + stops.len() - 1) % stops.len(),
-        (None, false) => 0,
-        (None, true) => stops.len() - 1,
-    };
-    window.focus(&stops[next], cx);
-}
-
 // The card's frame and the keys every mode shares; the Tab ring and Enter targets stay with
 // the mode's own key list.
 fn layer_card(
@@ -466,11 +450,11 @@ pub(super) fn layer(
     .on_action({
         let stops = stops.clone();
         move |_: &LayerNext, window: &mut Window, cx: &mut App| {
-            layer_step(&stops, false, window, cx);
+            super::focus_ring::step(&stops, false, window, cx);
         }
     })
     .on_action(move |_: &LayerPrevious, window, cx| {
-        layer_step(&stops, true, window, cx);
+        super::focus_ring::step(&stops, true, window, cx);
     })
     .on_action({
         let targets = enter.clone();

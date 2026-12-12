@@ -881,7 +881,7 @@ fn draft_footer(
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)))
         .children(waiting.map(|text| {
-            controls::hint(
+            controls::note(
                 "saved-prompt-needs",
                 text.to_owned(),
                 cx.theme().muted_foreground,

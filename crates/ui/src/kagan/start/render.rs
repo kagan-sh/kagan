@@ -17,7 +17,7 @@ use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
 use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
-use crate::kagan::controls::{bound_strokes, hint, keys_text};
+use crate::kagan::controls::{bound_strokes, keys_text, note};
 use crate::kagan::{Kagan, StartNextField, StartPreviousField};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -311,7 +311,7 @@ impl Kagan {
                     .min_w_0()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .child(hint("start-reason", text, muted, cx))
+                    .child(note("start-reason", text, muted, cx))
             }))
             .children(no_reason.then(|| div().flex_1()))
             .child(cancel_control(window, cx))

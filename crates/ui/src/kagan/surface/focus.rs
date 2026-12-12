@@ -41,7 +41,10 @@ impl Kagan {
             }
             Center::Review(_) => self.focus_review(window, cx),
             Center::Page(_) => window.focus(&self.surface_close_focus, cx),
-            Center::Archived(_) => window.focus(&self.archive_close_focus, cx),
+            Center::Archived(_) => {
+                let focus = self.archived.read(cx).close_focus();
+                window.focus(&focus, cx);
+            }
             Center::Skills(_) => {
                 let focus = super::super::tab_stop(window, cx, "skills-close-focus");
                 window.focus(&focus, cx);

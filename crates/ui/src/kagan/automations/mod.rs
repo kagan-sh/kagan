@@ -77,56 +77,56 @@ impl Open {
         cx: &gpui_kit::App,
     ) -> Vec<FocusHandle> {
         let edit = &self.edit;
-        let program = edit.program().read(cx).value().trim().to_owned();
+        let program = edit.program.read(cx).value().trim().to_owned();
         let agent = kg_domain::acp_command(&program).is_some();
-        let mut order = vec![edit.back_focus()];
+        let mut order = vec![edit.back_focus.clone()];
         if self.automation.is_some() {
             // The header's switch and menu, drawn on this page's title line.
-            order.push(edit.switch_focus());
-            order.push(edit.menu_focus());
+            order.push(edit.switch_focus.clone());
+            order.push(edit.menu_focus.clone());
         }
-        if edit.editing().is_none() {
-            order.push(edit.project_focus());
+        if edit.editing.is_none() {
+            order.push(edit.project_focus.clone());
         }
-        order.push(edit.name_focus(cx));
+        order.push(edit.name.read(cx).focus_handle(cx));
         // When: the repeat, then the controls that kind draws.
-        order.push(edit.kind_focus());
-        match edit.kind() {
+        order.push(edit.kind_focus.clone());
+        match edit.kind {
             Kind::Daily | Kind::Weekdays => {
-                order.push(edit.hour_focus());
-                order.push(edit.minute_focus());
+                order.push(edit.hour_focus.clone());
+                order.push(edit.minute_focus.clone());
             }
-            Kind::Every | Kind::Once => order.push(edit.minutes_focus()),
-            Kind::Cron => order.push(edit.value_focus(cx)),
+            Kind::Every | Kind::Once => order.push(edit.minutes_focus.clone()),
+            Kind::Cron => order.push(edit.value.read(cx).focus_handle(cx)),
         }
         // Agent, then Run as when the program is an agent.
-        if edit.custom() {
-            order.push(edit.program_line_focus(cx));
+        if edit.custom {
+            order.push(edit.program.read(cx).focus_handle(cx));
             if !programs.is_empty() {
-                order.push(edit.program_pick_focus());
+                order.push(edit.program_pick_focus.clone());
             }
         } else {
-            order.push(edit.program_focus());
+            order.push(edit.program_focus.clone());
         }
         if agent {
-            order.push(edit.link_focus());
+            order.push(edit.link_focus.clone());
         }
-        order.push(edit.folder_focus());
-        if agent && edit.link() == Link::Acp {
-            order.push(edit.options_focus(cx));
+        order.push(edit.folder_focus.clone());
+        if agent && edit.link == Link::Acp {
+            order.push(edit.options.read(cx).focus_handle(cx));
         }
-        order.push(edit.text().read(cx).focus_handle(cx));
+        order.push(edit.text.read(cx).focus_handle(cx));
         if self.automation.is_some() {
-            order.push(edit.runs_focus());
+            order.push(edit.runs_focus.clone());
             if self.runs {
                 order.extend(runs_opens.iter().cloned());
             }
         }
-        if edit.changed(cx) || edit.editing().is_none() {
-            order.push(edit.cancel_focus());
+        if edit.changed(cx) || edit.editing.is_none() {
+            order.push(edit.cancel_focus.clone());
         }
         if edit.changed(cx) && edit.saveable(cx) {
-            order.push(edit.save_focus());
+            order.push(edit.save_focus.clone());
         }
         order
     }
@@ -194,8 +194,8 @@ impl Page {
     pub(in crate::kagan) fn focus(&self, cx: &gpui_kit::App) -> FocusHandle {
         if let Some(open) = &self.open {
             return match open.automation {
-                Some(_) => open.edit.name_focus(cx),
-                None => open.edit.kind_focus(),
+                Some(_) => open.edit.name.read(cx).focus_handle(cx),
+                None => open.edit.kind_focus.clone(),
             };
         }
         self.rows
@@ -292,7 +292,7 @@ impl Page {
             return;
         };
         let edit = Draft::from(&project, &automation, window, cx);
-        let focus = edit.name_focus(cx);
+        let focus = edit.name.read(cx).focus_handle(cx);
         self.open = Some(Open {
             automation: Some(automation),
             edit,
@@ -307,7 +307,7 @@ impl Page {
     // A new automation opens on its first bracket.
     fn focus_first_bracket(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &self.open {
-            let focus = open.edit.kind_focus();
+            let focus = open.edit.kind_focus.clone();
             window.focus(&focus, cx);
         }
     }
@@ -326,7 +326,7 @@ impl Page {
             return;
         };
         let edit = Draft::from(&project, &automation, window, cx);
-        let focus = edit.name_focus(cx);
+        let focus = edit.name.read(cx).focus_handle(cx);
         if let Some(open) = &mut self.open {
             open.automation = Some(automation);
             open.edit = edit;
@@ -522,7 +522,7 @@ impl Page {
                 let project = self
                     .projects
                     .iter()
-                    .find(|project| project.id == *open.edit.project());
+                    .find(|project| project.id == open.edit.project);
                 almanac::body(self, open, project, window, cx)
             }
             None => v_flex()
@@ -581,7 +581,7 @@ impl Render for Page {
                 let project = self
                     .projects
                     .iter()
-                    .find(|project| project.id == *open.edit.project());
+                    .find(|project| project.id == open.edit.project);
                 almanac::header(self, open, project, window, cx)
             }
             None => self.header(cx),

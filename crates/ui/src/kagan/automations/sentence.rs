@@ -2,8 +2,8 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div, px,
+    AnyElement, App, Context, ElementId, Focusable as _, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use kg_domain::{
     Automation, AutomationTime, Clock, Link, Project, ProjectKind, acp_command, program_label,
@@ -31,14 +31,14 @@ pub(super) fn fields(
 ) -> AnyElement {
     let kind_of = project.map_or(ProjectKind::Standard, |project| project.kind);
     let name = project.map_or("the project folder", |project| project.name.as_str());
-    let agent = acp_command(edit.program().read(cx).value().trim()).is_some();
+    let agent = acp_command(edit.program.read(cx).value().trim()).is_some();
     let when = Field::new("automation-when-field").label("When").render(
         h_flex()
             .w_full()
             .items_center()
             .gap(px(space(SpaceStep::Sm, cx)))
-            .child(kind_bracket(edit, edit.kind(), cx))
-            .child(time_controls(edit, edit.kind(), window, cx)),
+            .child(kind_bracket(edit, edit.kind, cx))
+            .child(time_controls(edit, edit.kind, window, cx)),
         cx,
     );
     let agent_field = Field::new("automation-agent-field").label("Agent").render(
@@ -70,8 +70,8 @@ pub(super) fn fields(
 }
 
 pub(super) fn summary(edit: &Draft, project: &str, cx: &App) -> String {
-    let value = edit.value().read(cx).value().trim().to_owned();
-    let program = edit.program().read(cx).value().trim().to_owned();
+    let value = edit.value.read(cx).value().trim().to_owned();
+    let program = edit.program.read(cx).value().trim().to_owned();
     let agent = if program.is_empty() {
         "a program".to_owned()
     } else {
@@ -80,13 +80,13 @@ pub(super) fn summary(edit: &Draft, project: &str, cx: &App) -> String {
     let when = if value.is_empty() {
         "Pick a time".to_owned()
     } else {
-        edit.kind().when(&value)
+        edit.kind.when(&value)
     };
-    format!("{when} · {agent} · {}", edit.folder().words(project))
+    format!("{when} · {agent} · {}", edit.folder.words(project))
 }
 
 fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
-    let link = edit.link();
+    let link = edit.link;
     let label = match link {
         Link::Acp => "Chat",
         Link::Terminal => "Terminal",
@@ -106,7 +106,7 @@ fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
                     .on_click(move |_, _, cx| {
                         _ = page.update(cx, |page, cx| {
                             if let Some(open) = &mut page.open {
-                                open.edit.set_link(value);
+                                open.edit.link = value;
                             }
                             cx.notify();
                         });
@@ -114,7 +114,7 @@ fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
                 )
             })
     };
-    let focus = edit.link_focus();
+    let focus = edit.link_focus.clone();
     let trigger = quiet(label, &focus, cx)
         .h(px(control_height(cx)))
         .tooltip("Run as")
@@ -132,9 +132,9 @@ fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
 
 // The program: its label at rest, or its own line when the person types one.
 fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> AnyElement {
-    let state = edit.program();
+    let state = &edit.program;
     let line = state.read(cx).value().trim().to_owned();
-    if edit.custom() {
+    if edit.custom {
         return program_line(edit, programs, cx);
     }
     let label = if line.is_empty() {
@@ -165,16 +165,16 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
             .on_click(move |_, window, cx| {
                 _ = page.update(cx, |page, cx| {
                     if let Some(open) = &mut page.open {
-                        let state = open.edit.program().clone();
+                        let state = open.edit.program.clone();
                         state.update(cx, |state, cx| {
                             state.set_value(chosen.clone(), window, cx);
                         });
                         let run_as = if acp_command(&chosen).is_some() {
-                            open.edit.link()
+                            open.edit.link
                         } else {
                             kg_domain::Link::Terminal
                         };
-                        open.edit.set_link(run_as);
+                        open.edit.link = run_as;
                     }
                     cx.notify();
                 });
@@ -192,8 +192,8 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
                         let Some(open) = &mut page.open else {
                             return;
                         };
-                        open.edit.set_custom(true);
-                        let focus = open.edit.program_line_focus(cx);
+                        open.edit.custom = true;
+                        let focus = open.edit.program.read(cx).focus_handle(cx);
                         window.focus(&focus, cx);
                         cx.notify();
                     });
@@ -211,7 +211,7 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
         label,
         "Run",
         line,
-        &edit.program_focus(),
+        &edit.program_focus,
         menu,
         cx,
     )
@@ -220,7 +220,7 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
 // The program line itself, for a command no installed program has. Its `…` goes back to the
 // installed list, so a line of its own is never a one-way door.
 fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> AnyElement {
-    let state = edit.program();
+    let state = &edit.program;
     let width = almanac::PROGRAM;
     let muted = cx.theme().muted_foreground;
     let input = flush_input(state)
@@ -254,17 +254,17 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
                     .on_click(move |_, window, cx| {
                         _ = page.update(cx, |page, cx| {
                             if let Some(open) = &mut page.open {
-                                let state = open.edit.program().clone();
+                                let state = open.edit.program.clone();
                                 state.update(cx, |state, cx| {
                                     state.set_value(chosen.clone(), window, cx);
                                 });
                                 let run_as = if acp_command(&chosen).is_some() {
-                                    open.edit.link()
+                                    open.edit.link
                                 } else {
                                     kg_domain::Link::Terminal
                                 };
-                                open.edit.set_link(run_as);
-                                open.edit.set_custom(false);
+                                open.edit.link = run_as;
+                                open.edit.custom = false;
                             }
                             cx.notify();
                         });
@@ -275,7 +275,7 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
         line = line.child(reported(
             "automation-program-pick",
             Facts {
-                focus: Some(edit.program_pick_focus()),
+                focus: Some(edit.program_pick_focus.clone()),
                 ..Facts::button("Pick an installed program")
             },
             crate::design::IconButton::new(
@@ -284,7 +284,7 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
                 "Pick an installed program",
             )
             .tooltip("Pick an installed program")
-            .focus(&edit.program_pick_focus())
+            .focus(&edit.program_pick_focus)
             .menu(menu),
         ));
     }
@@ -297,9 +297,9 @@ fn folder_bracket(
     project: &str,
     cx: &mut Context<Page>,
 ) -> AnyElement {
-    let folder = edit.folder().clone();
+    let folder = edit.folder.clone();
     let shown = folder.clone();
-    let thread = edit.thread();
+    let thread = edit.thread.clone();
     let page = cx.entity().downgrade();
     let mut choices = if kind == ProjectKind::Personal {
         vec![Folder::Personal]
@@ -323,7 +323,7 @@ fn folder_bracket(
                 .on_click(move |_, _, cx| {
                     _ = page.update(cx, |page, cx| {
                         if let Some(open) = &mut page.open {
-                            open.edit.set_folder(value.clone());
+                            open.edit.folder = value.clone();
                         }
                         cx.notify();
                     });
@@ -337,7 +337,7 @@ fn folder_bracket(
         words.clone(),
         "Folder",
         words,
-        &edit.folder_focus(),
+        &edit.folder_focus,
         menu,
         cx,
     )

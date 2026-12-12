@@ -139,32 +139,13 @@ fn panel_body(stops: Vec<FocusHandle>, body: impl IntoElement) -> AnyElement {
         .w(px(WIDTH))
         .key_context(super::CONTEXT)
         .on_action(move |_: &super::Next, window, cx| {
-            step(&forward, false, window, cx);
+            crate::kagan::focus_ring::step(&forward, false, window, cx);
         })
         .on_action(move |_: &super::Previous, window, cx| {
-            step(&backward, true, window, cx);
+            crate::kagan::focus_ring::step(&backward, true, window, cx);
         })
         .child(body)
         .into_any_element()
-}
-
-// The keyboard's next stop inside the card, wrapping at either end.
-fn step(stops: &[FocusHandle], back: bool, window: &mut Window, cx: &mut App) {
-    let Some(last) = stops.len().checked_sub(1) else {
-        return;
-    };
-    let at = window
-        .focused(cx)
-        .and_then(|focused| stops.iter().position(|stop| *stop == focused));
-    let next = match (at, back) {
-        (Some(at), false) => (at + 1) % stops.len(),
-        (Some(at), true) => (at + last) % stops.len(),
-        (None, false) => 0,
-        (None, true) => last,
-    };
-    if let Some(stop) = stops.get(next) {
-        window.focus(stop, cx);
-    }
 }
 
 // The popover's one header: what it is, when it was read, and the refresh, which becomes the retry

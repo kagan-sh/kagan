@@ -480,27 +480,17 @@ impl Kagan {
     }
 
     fn reveal_start(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let Some(focus) = window.focused(cx) else {
-            return;
-        };
-        let Some(field) = crate::ui_registry::bounds_for_focus(window, &focus) else {
-            return;
-        };
-        let viewport = self.start.scroll.bounds();
-        if viewport.size.height <= gpui_kit::px(0.) {
-            return;
+        if let Some(focus) = window.focused(cx)
+            && super::focus_ring::reveal_focus(
+                &self.start.scroll,
+                &focus,
+                window,
+                crate::theme::SpaceStep::Xl,
+                cx,
+            )
+        {
+            cx.notify();
         }
-        let margin = gpui_kit::px(crate::theme::space(crate::theme::SpaceStep::Xl, cx));
-        let current = self.start.scroll.offset();
-        let y = if field.bottom() + margin > viewport.bottom() {
-            current.y - (field.bottom() + margin - viewport.bottom())
-        } else if field.top() - margin < viewport.top() {
-            current.y + (viewport.top() - (field.top() - margin))
-        } else {
-            return;
-        };
-        self.start.scroll.set_offset(gpui_kit::point(current.x, y));
-        cx.notify();
     }
 
     pub(super) fn toggle_start_fold(
