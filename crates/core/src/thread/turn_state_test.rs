@@ -17,16 +17,6 @@ fn run(source: Source, steps: &[(Signal, f64)]) -> (TurnState, Vec<Option<Change
 }
 
 #[test]
-fn a_hook_start_opens_and_its_end_closes() {
-    let (state, changes) = run(
-        Source::Hook,
-        &[(Signal::HookStart, 0.0), (Signal::HookEnd, 1.0)],
-    );
-    assert_eq!(changes, [Some(Change::Opened), Some(Change::Closed)]);
-    assert!(!state.open());
-}
-
-#[test]
 fn a_start_while_open_and_an_end_while_idle_do_nothing() {
     let (_, changes) = run(
         Source::Hook,

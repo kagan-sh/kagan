@@ -28,7 +28,7 @@ pub(crate) use script::pinned_setup;
 #[cfg(all(test, unix))]
 pub(crate) use script::run_script;
 #[cfg(test)]
-pub(crate) use script::{SCRIPT_LIMIT, SetupEnd, become_ready, shell_from};
+pub(crate) use script::{SetupEnd, become_ready, shell_from};
 
 pub(crate) enum Prepared {
     Reuse(EnvironmentId),

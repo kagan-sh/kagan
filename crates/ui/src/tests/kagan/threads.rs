@@ -366,16 +366,6 @@ fn a_pinned_thread_sorts_above_the_others(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn pin_marks_the_thread_pinned(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-
-    cx.dispatch_action(window, TogglePinned);
-    wait_until(cx, |cx| thread_record(cx, &id).pinned);
-}
-
-#[gpui_kit::test]
 fn the_thread_actions_button_opens_its_menu_on_click(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);

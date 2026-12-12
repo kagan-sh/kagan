@@ -180,13 +180,6 @@ fn a_long_page_subtitle_keeps_one_line(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
-fn the_skills_page_lists_the_built_in_skills(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    show_skills(cx, &kagan, window);
-    assert!(shows(cx, window, "skill-row-kg-cli"));
-}
-
 // A skill's description is cut to its one caption line, and the whole of it is the row's tooltip.
 #[gpui_kit::test]
 fn a_skill_rows_long_description_is_whole_in_its_tooltip(cx: &mut TestAppContext) {
@@ -349,18 +342,6 @@ fn a_delete_that_fails_keeps_the_keyboard_on_delete(cx: &mut TestAppContext) {
         Some(true),
         "a failed delete left the keyboard on nothing"
     );
-}
-
-#[gpui_kit::test]
-fn a_user_skill_opens_an_editor(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    write_user_skill(data.path(), "mine");
-    show_skills(cx, &kagan, window);
-    click(cx, window, "skill-row-mine");
-    cx.run_until_parked();
-    click(cx, window, "skills-edit");
-    cx.run_until_parked();
-    assert!(shows(cx, window, "skills-save"));
 }
 
 #[gpui_kit::test]

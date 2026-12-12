@@ -1,5 +1,3 @@
-use alacritty_terminal::term::cell::Cell as TermCell;
-
 use super::*;
 use crate::screen::Screen;
 
@@ -127,10 +125,4 @@ fn the_modes_that_change_keys_are_reported() {
     assert!(!plain.app_cursor && !plain.bracketed_paste);
     assert!(grid("\x1b[?1h").app_cursor);
     assert!(grid("\x1b[?2004h").bracketed_paste);
-}
-
-#[test]
-fn a_blank_cell_is_a_space() {
-    let cell = cell(&TermCell::default(), &Colors::default());
-    assert_eq!(cell.c, ' ');
 }

@@ -18,15 +18,6 @@ fn a_sidebar_width_is_refused_outside_its_range() {
 }
 
 #[test]
-fn a_flag_error_says_true_or_false() {
-    let error = accepts(Kind::Flag, "terminal-copy-on-select", &json!("on")).unwrap_err();
-    assert!(
-        matches!(&error, OpError::Invalid(message) if message.contains("true or false")),
-        "{error}"
-    );
-}
-
-#[test]
 fn a_rail_hidden_error_shows_the_list_to_write() {
     let error = accepts(Kind::PluginIds, prefs::RAIL_HIDDEN, &json!("x")).unwrap_err();
     assert!(

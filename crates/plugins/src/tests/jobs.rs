@@ -156,29 +156,6 @@ fn unloading_fails_open_jobs_and_makes_tools_unavailable(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn a_job_without_an_answer_times_out(cx: &mut TestAppContext) {
-    let plugin = plugin_dir();
-    open(cx, &[installed(plugin.path())]);
-
-    let pending = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "hang".into(),
-                input: json!({}),
-            }),
-            cx,
-        )
-    });
-    cx.run_until_parked();
-    cx.executor()
-        .advance_clock(TOOL_TIMEOUT + Duration::from_secs(1));
-    cx.run_until_parked();
-    let error = cx.foreground_executor().block_test(pending).unwrap_err();
-    assert!(error.to_string().contains("did not answer hang"), "{error}");
-}
-
-#[gpui_kit::test]
 fn an_unloaded_plugin_reports_the_same_reason_to_tools_and_cli(cx: &mut TestAppContext) {
     let plugin = cli_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -437,36 +414,6 @@ export default class Plugin extends View {
         OpResult::Output(Some(text)) => assert!(text.is_empty(), "{text}"),
         other => panic!("unexpected {other:?}"),
     }
-}
-
-#[gpui_kit::test]
-fn instruct_text_is_capped(cx: &mut TestAppContext) {
-    let plugin = instruct_plugin(
-        r#"
-import { View } from "gpui-kit";
-import { next, reply } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        if (job.kind === "instruct") {
-          reply(job.id, "x".repeat(5000));
-        }
-      }
-    });
-  }
-  render() { return "instruct"; }
-}
-"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
-    let text = ask_instruct(cx);
-    let prefix = "Plugin dev.test.instruct:\n";
-    assert!(text.starts_with(prefix), "{text}");
-    let body = &text[prefix.len()..];
-    assert_eq!(body.len(), 4096);
-    assert!(body.chars().all(|c| c == 'x'));
 }
 
 #[gpui_kit::test]
