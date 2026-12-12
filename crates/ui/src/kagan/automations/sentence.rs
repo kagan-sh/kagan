@@ -32,11 +32,13 @@ pub(super) fn fields(
     let kind_of = project.map_or(ProjectKind::Standard, |project| project.kind);
     let name = project.map_or("the project folder", |project| project.name.as_str());
     let agent = acp_command(edit.program.read(cx).value().trim()).is_some();
+    let pad = px(space(SpaceStep::Sm, cx));
     let when = Field::new("automation-when-field").label("When").render(
         h_flex()
             .w_full()
+            .px(pad)
             .items_center()
-            .gap(px(space(SpaceStep::Sm, cx)))
+            .gap(pad)
             .child(kind_bracket(edit, edit.kind, cx))
             .child(time_controls(edit, edit.kind, window, cx)),
         cx,
@@ -44,8 +46,9 @@ pub(super) fn fields(
     let agent_field = Field::new("automation-agent-field").label("Agent").render(
         h_flex()
             .w_full()
+            .px(pad)
             .items_center()
-            .gap(px(space(SpaceStep::Sm, cx)))
+            .gap(pad)
             .child(program_bracket(edit, programs, cx))
             .children(agent.then(|| link(edit, cx))),
         cx,
@@ -55,6 +58,7 @@ pub(super) fn fields(
         .render(
             h_flex()
                 .w_full()
+                .px(pad)
                 .items_center()
                 .child(folder_bracket(edit, kind_of, name, cx)),
             cx,

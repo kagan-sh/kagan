@@ -246,7 +246,6 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
         },
         gpui_kit::component::popover::Popover::new("usage-popover")
             .anchor(Anchor::BottomLeft)
-            .appearance(false)
             .trigger(trigger)
             .open(open)
             .on_open_change(move |open, _, cx| {

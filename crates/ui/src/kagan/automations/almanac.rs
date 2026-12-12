@@ -327,6 +327,8 @@ fn prompt(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
     let editor = editor
         .id("automation-text-editor")
         .ui_report_as(Facts::label("The text's words", ""));
+    let pad_x = px(space(SpaceStep::Sm, cx));
+    let pad_y = px(space(SpaceStep::Xs, cx));
     let text = div()
         .id("automation-text")
         .ui_observe_as(Facts {
@@ -337,6 +339,8 @@ fn prompt(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
         })
         .relative()
         .w_full()
+        .px(pad_x)
+        .py(pad_y)
         .rounded(cx.theme().radius)
         .child(editor)
         .child(
@@ -358,8 +362,8 @@ fn prompt(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
             div()
                 .id("automation-text-empty")
                 .absolute()
-                .top_0()
-                .left_0()
+                .top(pad_y)
+                .left(pad_x)
                 .type_body(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(if agent {
@@ -381,15 +385,13 @@ fn options(open: &Open, cx: &mut Context<Page>) -> AnyElement {
         .text_size(px(crate::theme::type_caption(cx)))
         .font(mono_font(cx))
         .bg(cx.theme().background)
-        .w(px(geometry::OPTIONS));
+        .w_full();
     let field = div()
         .id("automation-options")
         .ui_observe_as(Facts::input("Agent options", state, cx))
-        .w(px(geometry::OPTIONS))
+        .w_full()
         .h(px(control_height(cx)))
-        .border_b_1()
-        .border_dashed()
-        .border_color(cx.theme().muted_foreground)
+        .px(px(space(SpaceStep::Sm, cx)))
         .child(input.h_full());
     let mut form = Field::new("automation-options-field").label("Options");
     if let Some(word) = open.edit.options_problem(cx) {

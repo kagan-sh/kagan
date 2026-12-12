@@ -918,13 +918,15 @@ fn the_title_starts_on_the_pages_spine(cx: &mut TestAppContext) {
     let back = bounds_of(cx, window, "automation-back");
     let title = bounds_of(cx, window, "automation-name");
     let bracket = bounds_of(cx, window, "automation-when-kind");
+    let pad = cx.update(|cx| gpui_kit::px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)));
     assert_eq!(
         title.origin.x, back.origin.x,
         "the title starts on the crumb's x"
     );
     assert_eq!(
-        title.origin.x, bracket.origin.x,
-        "the title starts on the sentence's first bracket"
+        title.origin.x + pad,
+        bracket.origin.x,
+        "the first bracket sits inset inside the field's rounded border"
     );
 }
 
@@ -979,14 +981,15 @@ fn the_engraved_text_starts_under_its_label(cx: &mut TestAppContext) {
     let label = bounds_of(cx, window, "automation-prompt-field-label");
     let editor = bounds_of(cx, window, "automation-text-editor");
     let inset = gpui_kit::component::Size::Small.input_px();
+    let pad = cx.update(|cx| gpui_kit::px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)));
     assert_eq!(
         label.origin.x, name.origin.x,
         "the block's label sits on the page's spine"
     );
     assert_eq!(
         editor.origin.x + inset,
-        label.origin.x,
-        "the text's first ink, not its frame, starts under the label"
+        label.origin.x + pad,
+        "the text's first ink sits inset inside the field's rounded border"
     );
     assert!(
         bounds_of(cx, window, "automation-text").size.height > gpui_kit::px(0.),

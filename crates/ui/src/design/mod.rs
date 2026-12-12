@@ -220,7 +220,6 @@ pub(crate) mod almanac {
     pub(crate) const TIMELINE_DIAMOND: f32 = 8.;
     /// A program line typed in the sentence, and the options beside it.
     pub(crate) const PROGRAM: f32 = 180.;
-    pub(crate) const OPTIONS: f32 = 200.;
     /// A row's leading seal: its circle, and the agent's mark inside it.
     pub(crate) const SEAL: f32 = 16.;
     pub(crate) const SEAL_MARK: f32 = 12.;
