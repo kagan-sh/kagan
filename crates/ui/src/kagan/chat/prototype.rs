@@ -171,9 +171,9 @@ impl Placed {
         Self {
             view: held.view.clone(),
             note: held.note.clone(),
-            source: held.source,
-            open: held.open.clone(),
-            reveal: held.reveal.clone(),
+            source: held.meta.source,
+            open: held.meta.open.clone(),
+            reveal: held.meta.reveal.clone(),
         }
     }
 }
@@ -190,8 +190,8 @@ pub(crate) fn sync(cx: &mut App) {
     };
     pool.sync_visibility(
         |page| {
-            let visible = page.seen == drawn;
-            page.seen = drawn;
+            let visible = page.meta.seen == drawn;
+            page.meta.seen = drawn;
             SyncAction::Keep { visible }
         },
         cx,
@@ -481,7 +481,7 @@ fn toggle_source(key: &Key, cx: &mut App) {
     else {
         return;
     };
-    page.source = !page.source;
+    page.meta.source = !page.meta.source;
     cx.refresh_windows();
 }
 
@@ -503,7 +503,7 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
             reveal: cx.focus_handle(),
         };
         let mut pool = std::mem::take(&mut cx.default_global::<Prototypes>().pool);
-        pool.evict_oldest_by(fixed::PROTOTYPE_WARM, |page| page.seen, cx);
+        pool.evict_oldest_by(fixed::PROTOTYPE_WARM, |page| page.meta.seen, cx);
         pool.save(
             None,
             Held {
@@ -526,10 +526,10 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
     };
     let (rebuild, current) = {
         let prototypes = &mut *cx.default_global::<Prototypes>();
-        let theme_changed = prototypes.pool.pages[index].theme != prototypes.theme;
+        let theme_changed = prototypes.pool.pages[index].meta.theme != prototypes.theme;
         let page = &mut prototypes.pool.pages[index];
-        page.seen = stamp;
-        let rebuild = theme_changed || page.body != body || page.scripts != scripts;
+        page.meta.seen = stamp;
+        let rebuild = theme_changed || page.meta.body != body || page.meta.scripts != scripts;
         (rebuild, Placed::of(page))
     };
     if !rebuild {
@@ -545,9 +545,9 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
     let (view, note) = build(&document(&theme, body, scripts), window, cx);
     let placed = {
         let page = &mut cx.default_global::<Prototypes>().pool.pages[index];
-        body.clone_into(&mut page.body);
-        page.theme = theme;
-        page.scripts = scripts;
+        body.clone_into(&mut page.meta.body);
+        page.meta.theme = theme;
+        page.meta.scripts = scripts;
         page.view = view;
         page.note = note;
         Placed::of(page)
@@ -573,7 +573,7 @@ impl Prototypes {
             .pages
             .iter()
             .find(|page| page.key == *key)
-            .map(|page| page.scripts)
+            .map(|page| page.meta.scripts)
     }
 }
 

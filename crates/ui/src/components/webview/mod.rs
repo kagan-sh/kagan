@@ -267,7 +267,7 @@ fn owned(
                 crate::web_page::conceal_global_at::<PageKey, PageMeta>(cx, index);
                 let slot = &mut cx.default_global::<Pages>().pages[index];
                 slot.view = None;
-                slot.page = None;
+                slot.meta.page = None;
                 write(cx, index, "", None);
             }
             blank()
@@ -356,11 +356,11 @@ fn open_owned(open: Open<'_>, window: &mut Window, cx: &mut App) -> Shown {
         let (saved_url, saved_hosts, saved_store, note, page) = {
             let slot = &cx.default_global::<Pages>().pages[index];
             (
-                slot.url.clone(),
-                slot.hosts.clone(),
-                slot.store,
+                slot.meta.url.clone(),
+                slot.meta.hosts.clone(),
+                slot.meta.store,
                 slot.note.clone(),
-                slot.page.clone(),
+                slot.meta.page.clone(),
             )
         };
         if saved_url == url && saved_hosts == hosts && saved_store == store {
@@ -386,7 +386,7 @@ fn open_owned(open: Open<'_>, window: &mut Window, cx: &mut App) -> Shown {
             crate::web_page::conceal_view(&view, cx);
             let slot = &mut cx.default_global::<Pages>().pages[index];
             slot.view = None;
-            slot.page = None;
+            slot.meta.page = None;
         }
     }
     match build(url, hosts, store, window, cx) {

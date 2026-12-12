@@ -7,7 +7,7 @@ use crate::web_page::SyncAction;
 
 pub(super) fn write(cx: &mut App, index: usize, url: &str, note: Option<String>) {
     let slot = &mut cx.default_global::<Pages>().pages[index];
-    url.clone_into(&mut slot.url);
+    url.clone_into(&mut slot.meta.url);
     slot.note = note;
 }
 
@@ -19,10 +19,10 @@ pub(super) fn write_page(
 ) {
     let view = page.read(cx).view().clone();
     let slot = &mut cx.default_global::<Pages>().pages[index];
-    url.clone_into(&mut slot.url);
+    url.clone_into(&mut slot.meta.url);
     slot.note = None;
     slot.view = Some(view);
-    slot.page = Some(page);
+    slot.meta.page = Some(page);
 }
 
 pub(super) fn held(
@@ -62,7 +62,8 @@ pub(crate) fn drop_stores(stores: &[[u8; 16]], cx: &mut App) {
     #[cfg(target_os = "macos")]
     if !stores.is_empty() && cx.has_global::<Pages>() {
         cx.default_global::<Pages>().pages.retain(|page| {
-            page.store
+            page.meta
+                .store
                 .is_none_or(|id| !stores.iter().any(|store| store == &id))
         });
     }
@@ -88,7 +89,12 @@ pub(crate) fn native_shown(cx: &App, id: &str) -> Option<bool> {
             .pages
             .iter()
             .find(|page| page.key.id == id)
-            .and_then(|page| page.page.as_ref().map(|view| view.read(cx).visible(cx)))
+            .and_then(|page| {
+                page.meta
+                    .page
+                    .as_ref()
+                    .map(|view| view.read(cx).visible(cx))
+            })
     })
 }
 

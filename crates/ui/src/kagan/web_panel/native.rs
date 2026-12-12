@@ -9,29 +9,13 @@ use crate::web::{self, BRIDGE};
 use crate::web_page::{SyncAction, WebViewPool, reveal_view, sync_global_visibility};
 
 pub(super) type Pages = WebViewPool<String, SlotMeta>;
-type SlotHeld = crate::web_page::Held<String, SlotMeta>;
+pub(super) type SlotHeld = crate::web_page::Held<String, SlotMeta>;
 
 pub(super) struct SlotMeta {
     pub(super) plugin: PluginId,
     pub(super) panel: String,
     pub(super) file: String,
     pub(super) generation: u64,
-    pub(super) theme: web::ThemeCss,
-    pub(super) _drain: gpui_kit::Task<()>,
-    pub(super) ipc: async_channel::Sender<String>,
-    pub(super) life: std::sync::Arc<()>,
-    pub(super) shown: Option<bool>,
-}
-
-#[cfg(all(test, target_os = "macos"))]
-pub(super) struct Held {
-    pub(super) slot: String,
-    pub(super) plugin: PluginId,
-    pub(super) panel: String,
-    pub(super) file: String,
-    pub(super) generation: u64,
-    pub(super) note: Option<String>,
-    pub(super) view: Option<Entity<gpui_webview::WebView>>,
     pub(super) theme: web::ThemeCss,
     pub(super) _drain: gpui_kit::Task<()>,
     pub(super) ipc: async_channel::Sender<String>,
@@ -88,9 +72,9 @@ pub(crate) fn deliver(
         pages
             .pages
             .iter()
-            .find(|page| page.plugin == *plugin && page.panel == panel)
+            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
             .map(|page| {
-                let shown = page.shown.unwrap_or_else(|| {
+                let shown = page.meta.shown.unwrap_or_else(|| {
                     page.view
                         .as_ref()
                         .is_some_and(|view| view.read(cx).visible())
@@ -132,7 +116,7 @@ pub(crate) fn page(
             pages
                 .pages
                 .iter()
-                .find(|page| page.plugin == *plugin && page.panel == panel)
+                .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
         })
         .ok_or_else(|| {
             OpError::NotFound("the web panel is not open; open it with kg surface open".into())
@@ -155,11 +139,11 @@ pub(crate) fn drop_plugin(plugin: &PluginId, cx: &mut App) {
         .pages
         .iter()
         .enumerate()
-        .filter_map(|(index, page)| (page.plugin == *plugin).then_some(index))
+        .filter_map(|(index, page)| (page.meta.plugin == *plugin).then_some(index))
         .collect();
     for index in indexes.into_iter().rev() {
         let page = cx.default_global::<Pages>().pages.remove(index);
-        page.ipc.close();
+        page.meta.ipc.close();
         let SlotHeld {
             meta: SlotMeta { life, .. },
             ..
@@ -171,7 +155,7 @@ pub(crate) fn drop_plugin(plugin: &PluginId, cx: &mut App) {
 pub(crate) fn forget(slot: &str, cx: &mut App) {
     if let Some(index) = find(cx, slot) {
         let page = cx.default_global::<Pages>().pages.remove(index);
-        page.ipc.close();
+        page.meta.ipc.close();
         // Dropping the life token expires any page job still waiting in `next()`.
         let SlotHeld {
             meta: SlotMeta { life, .. },
@@ -219,10 +203,11 @@ pub(crate) fn repaint(cx: &mut App) {
             .filter_map(|(index, page)| page.view.clone().map(|view| (index, view)))
             .collect();
         for (index, view) in views {
-            if cx.default_global::<Pages>().pages[index].theme.get() == css {
+            if cx.default_global::<Pages>().pages[index].meta.theme.get() == css {
                 continue;
             }
             cx.default_global::<Pages>().pages[index]
+                .meta
                 .theme
                 .set(css.clone());
             paint_theme(&view, cx);
@@ -267,7 +252,7 @@ fn open_page(
     if let Some(index) = find(cx, &slot.id) {
         let same = {
             let held = &cx.default_global::<Pages>().pages[index];
-            held.generation == generation && held.file == file
+            held.meta.generation == generation && held.meta.file == file
         };
         if same {
             refresh_theme(cx, index);
@@ -474,10 +459,11 @@ fn refresh_theme(cx: &mut App, index: usize) {
 }
 
 fn refresh_theme_with(cx: &mut App, index: usize, css: &str) {
-    if cx.default_global::<Pages>().pages[index].theme.get() == css {
+    if cx.default_global::<Pages>().pages[index].meta.theme.get() == css {
         return;
     }
     cx.default_global::<Pages>().pages[index]
+        .meta
         .theme
         .set(css.to_owned());
     if let Some(view) = cx.default_global::<Pages>().pages[index].view.clone() {
@@ -509,38 +495,6 @@ pub(super) fn find(cx: &App, slot: &str) -> Option<usize> {
 }
 
 #[cfg(all(test, target_os = "macos"))]
-pub(super) fn save(cx: &mut App, slot: Held) {
-    let Held {
-        slot,
-        plugin,
-        panel,
-        file,
-        generation,
-        note,
-        view,
-        theme,
-        _drain: drain,
-        ipc,
-        life,
-        shown,
-    } = slot;
-    cx.default_global::<Pages>().save(
-        None,
-        SlotHeld {
-            key: slot,
-            view,
-            note,
-            meta: SlotMeta {
-                plugin,
-                panel,
-                file,
-                generation,
-                theme,
-                _drain: drain,
-                ipc,
-                life,
-                shown,
-            },
-        },
-    );
+pub(super) fn save(cx: &mut App, slot: SlotHeld) {
+    cx.default_global::<Pages>().save(None, slot);
 }

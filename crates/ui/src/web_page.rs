@@ -1,4 +1,3 @@
-use std::ops::{Deref, DerefMut};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering::Relaxed},
@@ -399,28 +398,14 @@ pub(crate) enum SyncAction {
     Evict,
 }
 
-pub(crate) struct Held<K, M = ()> {
+pub(crate) struct Held<K, M> {
     pub(crate) key: K,
     pub(crate) view: Option<Entity<gpui_webview::WebView>>,
     pub(crate) note: Option<String>,
     pub(crate) meta: M,
 }
 
-impl<K, M> Deref for Held<K, M> {
-    type Target = M;
-
-    fn deref(&self) -> &Self::Target {
-        &self.meta
-    }
-}
-
-impl<K, M> DerefMut for Held<K, M> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.meta
-    }
-}
-
-pub(crate) struct WebViewPool<K, M = ()> {
+pub(crate) struct WebViewPool<K, M> {
     pub(crate) pages: Vec<Held<K, M>>,
 }
 
@@ -451,7 +436,7 @@ impl<K: Eq, M> WebViewPool<K, M> {
         mut order: impl FnMut(&Held<K, M>) -> u64,
         cx: &mut App,
     ) {
-        if self.pages.len() < limit {
+        if self.pages.is_empty() || self.pages.len() < limit {
             return;
         }
         let oldest = self
