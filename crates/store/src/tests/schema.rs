@@ -245,11 +245,11 @@ fn a_pre_release_database_is_refused_with_its_path_and_left_alone() {
         let Err(error) = Store::open(&path) else {
             panic!("a pre-release schema {version} was opened");
         };
-        assert!(matches!(error, Error::PreRelease { .. }), "{error}");
+        assert!(matches!(error, Error::Foreign { .. }), "{error}");
         assert_eq!(
             error.to_string(),
             format!(
-                "{} was made by a pre-release build of kagan and cannot be opened. Nothing was changed. Move it, and any -wal or -shm file beside it, out of that folder, then start kagan again for a new database",
+                "{} is not a kagan database, so kagan did not open it. Nothing was changed. Move it out of that folder, or set KG_DATA_DIR to a different folder",
                 path.display()
             )
         );

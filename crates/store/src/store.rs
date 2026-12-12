@@ -272,6 +272,12 @@ CREATE INDEX IF NOT EXISTS events_options ON events(thread_id, seq)
     WHERE json_extract(kind, '$.type') = 'options';
 ",
     ),
+    Migration::Sql(
+        r"
+DROP VIEW IF EXISTS current_events;
+DROP INDEX IF EXISTS events_rewinds;
+",
+    ),
 ];
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once
@@ -428,10 +434,7 @@ fn refuse_unknown(path: &Path) -> Result<()> {
     if application != APPLICATION_ID {
         return match (version, schema_cookie) {
             (0, 0) => Ok(()),
-            (0, _) => Err(foreign()),
-            _ => Err(Error::PreRelease {
-                path: path.to_owned(),
-            }),
+            _ => Err(foreign()),
         };
     }
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -508,21 +511,7 @@ fn latest_start(thread: &str) -> String {
     format!(
         "(SELECT MAX(start.seq) FROM events AS start INDEXED BY events_started \
          WHERE start.thread_id = {thread} \
-         AND json_extract(start.kind, '$.type') = 'started' AND {})",
-        not_rewound("start")
-    )
-}
-
-// The rows a rewind took back: its range opens at `beforeSeq` and closes at its own seq, the
-// same range `current_events` draws; no read selects from that view now, so edit both until it
-// goes. `INDEXED BY` makes a dropped index fail here instead of quietly scanning the log.
-fn not_rewound(row: &str) -> String {
-    format!(
-        "NOT EXISTS (SELECT 1 FROM events AS rewind INDEXED BY events_rewinds \
-         WHERE rewind.thread_id = {row}.thread_id \
-         AND json_extract(rewind.kind, '$.type') = 'rewound' \
-         AND {row}.seq >= json_extract(rewind.kind, '$.data.beforeSeq') \
-         AND {row}.seq < rewind.seq)"
+         AND json_extract(start.kind, '$.type') = 'started')"
     )
 }
 

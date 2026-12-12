@@ -273,32 +273,6 @@ pub(super) async fn link_skills(
     .await
 }
 
-pub(super) async fn retire_legacy(
-    folder: &Path,
-    agent: &Path,
-    cx: &mut AsyncApp,
-) -> std::io::Result<()> {
-    let folder = folder.to_owned();
-    let legacy = agent.join("skills");
-    cx.background_spawn(async move {
-        let _turn = links_turn();
-        let root = folder.join(".agents").join("skills");
-        let entries = match std::fs::read_dir(&root) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        for entry in entries {
-            let entry = entry?;
-            if own_link(&entry.path(), &legacy) {
-                std::fs::remove_file(entry.path())?;
-            }
-        }
-        Ok(())
-    })
-    .await
-}
-
 fn links_turn() -> std::sync::MutexGuard<'static, ()> {
     static LINKS: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LINKS

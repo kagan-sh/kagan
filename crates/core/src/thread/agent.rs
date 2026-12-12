@@ -428,12 +428,6 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         Known::Claude | Known::Cursor | Known::Kimi | Known::Pi => &[],
     };
     let mut warning = None;
-    if let Err(error) = files::retire_legacy(folder, &agent, cx).await {
-        warning = Some(format!(
-            "kagan could not remove its old skill links in {}: {error}",
-            folder.display()
-        ));
-    }
     if !skill_errors.is_empty() {
         let text = format!(
             "kagan could not use some skills: {}",

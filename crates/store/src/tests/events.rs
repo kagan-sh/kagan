@@ -32,42 +32,6 @@ fn last_started_is_the_newest_started_event() {
 }
 
 // A rewind takes a start back, so the run it opened is not the one ends belong to.
-#[test]
-fn a_rewound_start_is_not_the_latest_start() {
-    let mut store = store();
-    let thread = thread("thr_1", 1);
-    store.put_thread(&thread).unwrap();
-    store
-        .append_events(
-            &thread.id,
-            Timestamp(9),
-            [EventKind::Started, EventKind::Stopped],
-        )
-        .unwrap();
-    store
-        .append_events(&thread.id, Timestamp(10), [EventKind::Started])
-        .unwrap();
-    store
-        .append_events(
-            &thread.id,
-            Timestamp(11),
-            [EventKind::Rewound { before_seq: 3 }],
-        )
-        .unwrap();
-    store
-        .append_events(&thread.id, Timestamp(12), [EventKind::Stopped])
-        .unwrap();
-    assert_eq!(store.last_started(&thread.id).unwrap(), Some(Timestamp(9)));
-    assert_eq!(
-        store.endings().unwrap(),
-        vec![(
-            thread.id.clone(),
-            vec![EventKind::Stopped, EventKind::Stopped]
-        )],
-        "the second run's start is gone, so both stops end the run that is left"
-    );
-}
-
 fn model(value: &str) -> EventKind {
     let names = [("sonnet", "Sonnet"), ("opus", "Opus")];
     EventKind::Options {
@@ -264,135 +228,28 @@ fn events_are_append_only() {
     );
 }
 #[test]
-fn rewind_keeps_the_log_append_only_and_never_resurrects_discarded_turns() {
-    let mut store = store();
-    let thread = thread("thr_1", 1);
-    store.put_thread(&thread).unwrap();
-    store
-        .append_events(
-            &thread.id,
-            Timestamp(1),
-            [
-                EventKind::Created,
-                EventKind::TurnStarted,
-                EventKind::TurnEnded {
-                    outcome: kg_domain::TurnOutcome::Completed,
-                    error: None,
-                },
-                EventKind::TurnStarted,
-            ],
-        )
-        .unwrap();
-    store
-        .append_events(
-            &thread.id,
-            Timestamp(2),
-            [EventKind::Rewound { before_seq: 4 }],
-        )
-        .unwrap();
-    store
-        .append_events(&thread.id, Timestamp(3), [EventKind::TurnStarted])
-        .unwrap();
-    store
-        .append_events(
-            &thread.id,
-            Timestamp(4),
-            [EventKind::Rewound { before_seq: 2 }],
-        )
-        .unwrap();
-    let events = store
-        .events(&thread.id, SeqRange::ALL, None, kg_domain::Order::Asc, None)
-        .unwrap();
-    assert_eq!(
-        events.iter().map(|event| event.seq).collect::<Vec<_>>(),
-        [1, 7]
-    );
-    let newest = store
-        .events(
-            &thread.id,
-            SeqRange::after(1),
-            Some(1),
-            kg_domain::Order::Desc,
-            None,
-        )
-        .unwrap();
-    assert_eq!(
-        newest.iter().map(|event| event.seq).collect::<Vec<_>>(),
-        [7],
-        "the limit counts the rows that are still current"
-    );
-    let raw: u64 = store
-        .conn
-        .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(raw, 7);
-    assert!(
-        store
-            .conn
-            .execute("DELETE FROM events WHERE seq = 4", [])
-            .is_err()
-    );
-}
-
-#[test]
-fn a_kind_filter_keeps_one_type_newest_first_and_still_drops_a_rewind() {
-    let mut store = store();
-    let thread = thread("thr_1", 1);
-    store.put_thread(&thread).unwrap();
-    let message = |text: &str| EventKind::Message {
-        role: Role::Agent,
-        text: text.into(),
-        message_id: None,
-        attachments: Vec::new(),
-    };
-    store
-        .append_events(
-            &thread.id,
-            Timestamp(1),
-            [
-                EventKind::Created,
-                message("one"),
-                EventKind::Idle,
-                message("two"),
-                message("hidden"),
-                EventKind::Rewound { before_seq: 5 },
-                message("three"),
-            ],
-        )
-        .unwrap();
-    let events = store
-        .events(
-            &thread.id,
-            SeqRange::ALL,
-            Some(2),
-            Order::Desc,
-            Some("message"),
-        )
-        .unwrap();
-    assert_eq!(
-        events
-            .iter()
-            .map(|event| (event.seq, event.kind.type_name()))
-            .collect::<Vec<_>>(),
-        [(7, "message"), (4, "message")],
-        "the newest two messages, and the rewind still hides its own range"
-    );
-}
-
-#[test]
 fn old_experiment_rows_and_the_predict_setting_still_load() {
     let mut store = store();
     store.put_thread(&thread("thr_1", 1)).unwrap();
     store.set_setting("predict", &json!(true)).unwrap();
     assert_eq!(store.setting("predict").unwrap(), Some(json!(true)));
 
-    let predicted = EventKind::FilePredicted {
-        path: "a.rs".into(),
-        line: "renames it".into(),
-    };
-    store
-        .append_events(&id("thr_1"), Timestamp(1), [predicted])
-        .unwrap();
+    for (seq, kind) in [
+        (
+            1i64,
+            json!({ "type": "file.predicted", "data": { "path": "a.rs", "line": "renames it" } }),
+        ),
+        (2, json!({ "type": "rewound", "data": { "beforeSeq": 1 } })),
+        (3, json!({ "type": "opened" })),
+    ] {
+        store
+            .conn
+            .execute(
+                "INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, 1, ?3)",
+                rusqlite::params!["thr_1", seq, kind.to_string()],
+            )
+            .unwrap();
+    }
     let answered: EventKind = serde_json::from_value(json!({
         "type": "answered",
         "data": { "title": "Allow?", "option": "allow", "line": "because" }
@@ -405,12 +262,9 @@ fn old_experiment_rows_and_the_predict_setting_still_load() {
     let events = store
         .events(&id("thr_1"), SeqRange::ALL, None, Order::Asc, None)
         .unwrap();
-    assert!(matches!(
-        &events[0].kind,
-        EventKind::FilePredicted { path, line } if path == "a.rs" && line == "renames it"
-    ));
+    assert_eq!(events.len(), 1);
     assert_eq!(
-        events[1].kind,
+        events[0].kind,
         EventKind::Answered {
             title: "Allow?".into(),
             option: "allow".into(),
@@ -519,12 +373,9 @@ fn long_chunk() -> String {
     "a long line the agent streamed back, with what the command printed. ".repeat(120)
 }
 
-// One chat thread's run: a start, thoughts, an option every quarter of the log, a rewind that
-// takes the last quarter's choices back, and the run's stop, idle and failure. A rewind opens at
-// its `beforeSeq` and closes at its own seq, so the choices at `3/4` are hidden and the one at
-// `1/2` is the newest a reader sees.
+// One chat thread's run: a start, thoughts, an option every quarter of the log,
+// and the run's stop, idle and failure.
 fn chat_events(events: usize, chunk: &str) -> Vec<EventKind> {
-    let hidden_from = events / 2 + 1;
     (1..=events)
         .map(|seq| match seq {
             1 => EventKind::Started,
@@ -532,9 +383,6 @@ fn chat_events(events: usize, chunk: &str) -> Vec<EventKind> {
             seq if seq == events - 1 => EventKind::Idle,
             seq if seq == events => EventKind::Failed {
                 error: Some("boom".into()),
-            },
-            seq if seq == events - 3 => EventKind::Rewound {
-                before_seq: hidden_from as u64,
             },
             seq if seq.is_multiple_of(events / 4) => model(&format!("model-{seq}")),
             _ => EventKind::Thought {
@@ -644,10 +492,7 @@ fn the_last_options_of_a_long_thread_read_in_under_a_budget() {
     let started = Instant::now();
     let options = store.last_options(&id("thr_long")).unwrap().unwrap();
     let read = started.elapsed();
-    assert_eq!(
-        options[0].value, "model-3000",
-        "the choice the rewind took back is not the last one"
-    );
+    assert_eq!(options[0].value, "model-4500");
     assert!(
         read < Duration::from_millis(8),
         "the last options of a {LONG_EVENTS}-event thread read in {read:?}"
@@ -661,7 +506,7 @@ fn the_latest_options_across_a_large_log_read_in_under_a_budget() {
     let options = store.latest_options("claude-code").unwrap().unwrap();
     let read = started.elapsed();
     assert_eq!(
-        options[0].value, "model-3000",
+        options[0].value, "model-4500",
         "the newest choice the provider's threads still show"
     );
     assert!(

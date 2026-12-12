@@ -806,12 +806,6 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
         matches!(&event.kind, EventKind::Tool(ToolCall { id, .. }) if id == "tool-1")
     }));
     assert!(
-        events(&child.id, cx)
-            .await
-            .iter()
-            .any(|event| { matches!(event.kind, EventKind::Rewound { .. }) })
-    );
-    assert!(
         !events(&child.id, cx).await.iter().any(|event| {
             matches!(&event.kind, EventKind::Failed { error: Some(text) } if text == "kagan quit while the program was running")
         }),

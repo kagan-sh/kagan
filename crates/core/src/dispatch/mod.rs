@@ -99,7 +99,7 @@ pub(crate) async fn execute(
             crate::environment::remove_again(this, id, cx).await
         }
         Op::Theme(op) => theme(this, database, op, cx).await,
-        Op::Keymap(op) => keymap(this, database, op, cx).await,
+        Op::Keymap(op) => keymap(this, op, cx).await,
         Op::Preference(op) => preference(this, database, op, cx).await,
         Op::Instructions(op) => crate::instructions::run(this, op, cx).await,
         Op::Ui(op) => crate::dispatch::ui::drive(this, crate::UiJob::Op(op), cx).await,

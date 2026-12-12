@@ -8,13 +8,12 @@ use kg_domain::{
     PluginKeymap, SHORTCUTS, Shortcut, expand_secondary,
 };
 
-use crate::host::database::{Database, Result};
+use crate::host::database::Result;
 use crate::settings::function_key;
 use crate::settings::keys::{PROGRAM_KEY, for_window, os, parse_chord};
 use crate::workspace::closed;
 use crate::{PluginRequest, Workspace};
 
-const KEYMAP: &str = "keymap";
 const KEYMAP_FILE: &str = "keymap.json";
 
 /// The keymap file in a data folder. One data directory is one machine, so the file is not
@@ -26,13 +25,12 @@ pub fn keymap_file(data_dir: &Path) -> PathBuf {
 
 pub(crate) async fn keymap(
     this: &WeakEntity<Workspace>,
-    database: Database,
     op: KeymapOp,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     match op {
         KeymapOp::Get => {
-            let mut value = serde_json::to_value(load_keymap(this, &database, cx).await?)?;
+            let mut value = serde_json::to_value(load_keymap(this, cx).await?)?;
             let OpResult::Setting(plugins) =
                 crate::dispatch::forward(this, PluginRequest::Keymap(PluginKeymap::Get), cx)
                     .await?
@@ -43,7 +41,7 @@ pub(crate) async fn keymap(
             Ok(OpResult::Setting(value))
         }
         KeymapOp::Export { path } => {
-            let keymap = load_keymap(this, &database, cx).await?;
+            let keymap = load_keymap(this, cx).await?;
             if let Some(path) = path {
                 let written = path.clone();
                 cx.background_spawn(async move { write_keymap(&written, &keymap) })
@@ -53,10 +51,10 @@ pub(crate) async fn keymap(
                 Ok(OpResult::Setting(serde_json::to_value(keymap)?))
             }
         }
-        KeymapOp::Import { file, force } => import(this, &database, file, force, cx).await,
+        KeymapOp::Import { file, force } => import(this, file, force, cx).await,
         KeymapOp::Check { platform } => {
             let platform = platform.unwrap_or_else(KeyPlatform::host);
-            let collisions = collisions(&load_keymap(this, &database, cx).await?, platform);
+            let collisions = collisions(&load_keymap(this, cx).await?, platform);
             let stdout = if collisions.is_empty() {
                 "No collisions.\n".to_owned()
             } else {
@@ -84,7 +82,7 @@ pub(crate) async fn keymap(
                 crate::dispatch::forward(this, PluginRequest::Keymap(op), cx).await
             }
             KeymapAction::BuiltIn(shortcut) => {
-                set_built_in(this, &database, shortcut, &key, reset, replace, cx).await
+                set_built_in(this, shortcut, &key, reset, replace, cx).await
             }
         },
         KeymapOp::Remove { action } => match KeymapAction::parse(&action)? {
@@ -97,13 +95,13 @@ pub(crate) async fn keymap(
                 .await
             }
             KeymapAction::BuiltIn(shortcut) => {
-                let mut overrides = load_keymap(this, &database, cx).await?;
+                let mut overrides = load_keymap(this, cx).await?;
                 overrides.unbind(shortcut.name.to_owned(), shortcut.scope.context());
                 store_keymap(this, &overrides, cx).await
             }
         },
         KeymapOp::Reset { context } => {
-            let mut overrides = load_keymap(this, &database, cx).await?;
+            let mut overrides = load_keymap(this, cx).await?;
             match context {
                 Some(context) => overrides.reset_context(context),
                 None => overrides.clear(),
@@ -115,7 +113,6 @@ pub(crate) async fn keymap(
 
 async fn set_built_in(
     this: &WeakEntity<Workspace>,
-    database: &Database,
     shortcut: &Shortcut,
     key: &str,
     reset: bool,
@@ -123,7 +120,7 @@ async fn set_built_in(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let context = shortcut.scope.context();
-    let mut overrides = load_keymap(this, database, cx).await?;
+    let mut overrides = load_keymap(this, cx).await?;
     if reset {
         overrides.reset(shortcut.name);
     } else {
@@ -173,7 +170,6 @@ async fn plugin_conflict(
 
 async fn import(
     this: &WeakEntity<Workspace>,
-    database: &Database,
     file: Option<PathBuf>,
     force: bool,
     cx: &mut AsyncApp,
@@ -192,7 +188,7 @@ async fn import(
     if !found.is_empty() && !force {
         return Err(OpError::Conflict(found[0].clone()));
     }
-    let current = load_keymap(this, database, cx).await?;
+    let current = load_keymap(this, cx).await?;
     let diff = changes(&current, &imported, platform);
     save_keymap(this, &imported, cx).await?;
     Ok(OpResult::Warnings(diff))
@@ -298,11 +294,10 @@ fn keymap_path(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<PathBu
 }
 
 pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
     let path = keymap_path(this, cx)?;
     let (overrides, error) = match read_keymap(&path, cx).await {
         Ok(Some(keymap)) => (keymap, None),
-        Ok(None) => (migrate(&database, &path, cx).await?, None),
+        Ok(None) => (kg_domain::Keymap::default(), None),
         // A file the person edited by hand is reported by the keymap ops and Settings; the window
         // keeps the last map it read and still starts.
         Err(error) => {
@@ -321,29 +316,9 @@ pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut Async
     Ok(())
 }
 
-async fn load_keymap(
-    this: &WeakEntity<Workspace>,
-    database: &Database,
-    cx: &mut AsyncApp,
-) -> Result<kg_domain::Keymap> {
+async fn load_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<kg_domain::Keymap> {
     let path = keymap_path(this, cx)?;
-    match read_keymap(&path, cx).await? {
-        Some(keymap) => Ok(keymap),
-        None => migrate(database, &path, cx).await,
-    }
-}
-
-// The settings row is read once to write the file, then deleted, so a deleted file means defaults.
-async fn migrate(database: &Database, path: &Path, cx: &mut AsyncApp) -> Result<kg_domain::Keymap> {
-    let value = database.call(|store| store.setting(KEYMAP)).await?;
-    let keymap = kg_domain::Keymap::from_setting(value)
-        .map_err(|error| OpError::Failed(error.to_string()))?;
-    let written = path.to_owned();
-    let saved = keymap.clone();
-    cx.background_spawn(async move { write_keymap(&written, &saved) })
-        .await?;
-    database.call(|store| store.delete_setting(KEYMAP)).await?;
-    Ok(keymap)
+    Ok(read_keymap(&path, cx).await?.unwrap_or_default())
 }
 
 fn read_keymap(

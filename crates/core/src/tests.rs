@@ -319,7 +319,7 @@ fn plant_old_turn(db: &Path, id: &ThreadId) {
     store
         .set_thread_status(id, ThreadStatus::Active, Timestamp(1))
         .unwrap();
-    let planted = store
+    store
         .append_events(
             id,
             Timestamp(1),
@@ -343,15 +343,6 @@ fn plant_old_turn(db: &Path, id: &ThreadId) {
                     approval: None,
                 }),
             ],
-        )
-        .unwrap();
-    store
-        .append_events(
-            id,
-            Timestamp(1),
-            [EventKind::Rewound {
-                before_seq: planted.last().map_or(1, |event| event.seq) + 1,
-            }],
         )
         .unwrap();
     store
