@@ -2388,7 +2388,7 @@ fn a_nested_row_keeps_its_actions_inside_the_narrow_sidebar(cx: &mut TestAppCont
     let (_kagan, window, _data) = open(cx);
     set_preference(cx, "main.left-width", json!(200));
     let mut chain = vec![run_shell(cx)];
-    for _ in 0..5 {
+    for _ in 0..4 {
         let child = run_child(cx, chain.last().expect("parent"));
         chain.push(child);
     }

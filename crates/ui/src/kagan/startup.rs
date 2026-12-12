@@ -7,9 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
-use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement as _, Subscription, Task, Window,
-};
+use gpui_kit::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
 use kg_core::{Updater, Workspace, WorkspaceEvent};
 use kg_domain::ProjectId;
 

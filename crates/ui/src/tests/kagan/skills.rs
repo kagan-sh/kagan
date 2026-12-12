@@ -200,8 +200,8 @@ fn a_skill_rows_long_description_is_whole_in_its_tooltip(cx: &mut TestAppContext
         "the row's tooltip is not its whole description"
     );
     assert!(
-        skill.description.contains("show me"),
-        "the description's trigger words are the part a cut would lose: {}",
+        skill.description.contains("ASCII art"),
+        "the description's tail words are the part a cut would lose: {}",
         skill.description
     );
 }
