@@ -473,21 +473,14 @@ pub(crate) async fn tools(
 }
 
 pub(crate) fn skill_load_tool(catalog: &Catalog) -> kg_domain::AgentTool {
-    let names: Vec<&str> = catalog.skills.keys().map(String::as_str).collect();
-    let name_schema = if names.is_empty() {
-        serde_json::json!({ "type": "string" })
-    } else {
-        serde_json::json!({ "type": "string", "enum": names })
-    };
+    let mut name = serde_json::json!({ "type": "string" });
+    if !catalog.skills.is_empty() {
+        name["enum"] = serde_json::json!(catalog.skills.keys().collect::<Vec<_>>());
+    }
     kg_domain::AgentTool {
         name: SKILL_LOAD.into(),
         description: "Load a kagan skill's full instructions and exact kg CLI commands. Call this BEFORE running unfamiliar kg commands or substituting built-in tools.".into(),
-        input_schema: serde_json::json!({
-            "type": "object",
-            "properties": { "name": name_schema },
-            "required": ["name"],
-            "additionalProperties": false,
-        }),
+        input_schema: serde_json::json!({ "type": "object", "properties": { "name": name }, "required": ["name"], "additionalProperties": false }),
     }
 }
 
