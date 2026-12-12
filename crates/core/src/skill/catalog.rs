@@ -29,7 +29,8 @@ pub(crate) struct Catalog {
 impl Catalog {
     pub(super) fn prompt(&self) -> String {
         let mut lines = vec![
-            "Available skills (load with skill_load { name }, or kg skill show <name>):".into(),
+            "Available skills (call skill_load { name } or kg skill show <name> before acting):"
+                .into(),
         ];
         lines.extend(
             self.skills

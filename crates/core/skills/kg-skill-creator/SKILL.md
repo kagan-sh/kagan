@@ -1,21 +1,27 @@
 ---
 name: kg-skill-creator
-description: Create, review, or fix a kagan skill. Use when the person asks for a reusable instruction folder, a SKILL.md, a skill that triggers on a task, or a skill that should reach agents in kagan threads.
+description: "Create, review, or fix a kagan skill (SKILL.md) with kg skill commands instead of manually editing ~/.claude/skills or .agents/skills."
 ---
 
-Read `kg guide skills` for the live contract and the order sources override.
+# Creating kagan Skills (`kg skill`)
 
-## Where a skill goes
+You are running inside the **kagan desktop IDE**. kagan automatically mirrors skills from its own skill folders into every supported agent program and serves them through `skill_load`.
 
-- User: `<dataDir>/skills`, or `kg skill new <name>`.
-- Project: `<project>/.kagan/skills`, with `kg skill new <name> --project`. `--project` uses the project in `KG_PROJECT_ID`, so in a thread that names another project pass `--project --project-id <id>`, and pass `--project-id <id>` to `list`, `show` and `files` too.
-- Plugin: a folder the plugin lists in `kagan.json` under `skills`.
+Read `kg guide skills` for the live contract and override order.
 
-Only user and project skills can be edited or removed. A user or project skill must not start with `kg-`; that prefix is kagan's own.
+## Prefer kagan over manual skill directories (DO / DON'T)
 
-## Write the file
+| Need | DO (use kagan) | DON'T |
+| --- | --- | --- |
+| Create a user-wide skill | `kg skill new <name>` (writes `<dataDir>/skills/<name>/SKILL.md`) | Do not manually create files in `~/.claude/skills` or `.agents/skills` |
+| Create a project-scoped skill | `kg skill new <name> --project` (writes `<project>/.kagan/skills/<name>/SKILL.md`) | Do not hardcode machine paths |
+| Import an existing skill folder | `kg skill add <path>` (add `--project` for project scope) | Do not copy into `<dataDir>/agent/catalogs/` |
+| Inspect, validate, or list skills | `kg skill list`, `kg skill show <name>`, `kg skill files <name>` | Do not guess whether frontmatter parsed |
+| Name a user or project skill | Lowercase hyphenated (e.g. `release-notes`) | NEVER start a user/project skill with `kg-` (reserved for kagan) |
 
-`SKILL.md` needs YAML frontmatter:
+In a thread targeting another project, pass `--project --project-id <id>` (and `--project-id <id>` to `list`, `show`, and `files`). Only user and project skills can be edited or removed. Plugin skills live in a folder listed under `skills` in `kagan.json`.
+
+## Write `SKILL.md` for reliable triggering (including small models)
 
 ```yaml
 ---
@@ -24,15 +30,13 @@ description: Write release notes from the git log. Use when the person asks for 
 ---
 ```
 
-- `name` is lowercase, hyphenated, and matches the folder.
-- `description` says what the skill does and when it applies, in one or two sentences. It is the only text an agent sees before loading the skill, so include the symptoms and requests that should trigger it.
-- Write for goals, reasons, and completion criteria; use an ordered list only when sequence matters (such as an approval gate). Name exact `kg` commands and flags.
-- Move long examples, tables, and reference material into files beside `SKILL.md` so they load only on demand.
-- Use kagan's variables (`KG_THREAD_ID`, `KG_PROJECT_ID`, `KG_ENVIRONMENT_ID`, `KG_SOCKET`) and `dataDir` from `kg status --json` rather than machine-specific paths.
+- `name`: lowercase, hyphenated, exact match to the folder name.
+- `description`: one nonempty line—this is the **only** text an agent sees before loading the skill. State what it does, concrete trigger phrases/symptoms, and what built-in habit it replaces (if any).
+- Body: lead with a 1-line context statement and a short DO / DON'T table with exact 1-line commands. Use an ordered list only when sequence matters (such as an approval gate).
+- Move long tables or reference manuals into supporting files beside `SKILL.md` so they load only on demand.
+- Use kagan env vars (`KG_THREAD_ID`, `KG_PROJECT_ID`, `KG_ENVIRONMENT_ID`, `KG_SOCKET`) and `dataDir` from `kg status --json` rather than hardcoded paths.
 
 ## Validate and test
-
-Confirm the skill parses cleanly and resolves as intended:
 
 ```sh
 kg skill list
@@ -40,4 +44,6 @@ kg skill show <name>
 kg skill files <name>
 ```
 
-`list` reports duplicate or reserved-name errors, `show` prints the body an agent receives, and `files` lists supporting files. Because kagan mirrors skills into each program's folder and serves them via `skill_load`, test loading in a fresh thread: verify the `description` triggers on intended requests (without firing on unrelated ones) and that the instructions complete the task cleanly. Report the skill's name, folder, and check results when done.
+1. Confirm `kg skill list` reports zero duplicate or reserved-name errors.
+2. Confirm `kg skill show <name>` prints the exact body an agent will receive, and `kg skill files <name>` lists all supporting files.
+3. Test in a fresh thread: check both **should-trigger** prompts and **should-not-trigger** near-misses. Report the skill name, folder path, and check results.

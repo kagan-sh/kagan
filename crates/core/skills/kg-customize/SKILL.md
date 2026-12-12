@@ -1,15 +1,45 @@
 ---
 name: kg-customize
-description: Change how kagan looks or behaves, with its theme, keys, preferences, agent rules, or skill folders. Use when the person asks to change the theme or colors, rebind a key, turn a setting on or off, change a sidebar, or set a standing rule for agents.
+description: "Change kagan theme, colors, keybindings, preferences, fonts, density, agent rules, skills, or UI slots via kg instead of editing config files."
 ---
 
-Read `kg guide customize` for the live commands, keys, files, and limits. Change only what the person asked for:
+# Customizing kagan
 
-- **Theme**: copy the active theme with `kg theme new <id>`, edit the copy (leaving built-in themes alone), and select it with `kg theme set <id> <light|dark|system>`. A theme colors the chat too.
-- **Keybinding**: `kg keymap set <action> <key>` (`ToggleSidebar` or `<plugin id>:<command>`). `kg keymap get` shows saved overrides; `--reset` restores defaults.
-- **Preference**: read with `kg preference get <key>`, then set with `kg preference set <key> <value>`. `density` and `font-ui` are not colors (`font-ui` names a font family).
-- **Agent rules**: `kg instructions set` (or `--project <id>` for one project). See the guide for the size limit and which programs read it.
-- **Skill**: create or add with `kg skill new` or `kg skill add`, then verify with `kg skill list`.
-- **Slot**: `kg plugin use threads|review|chat <plugin|kagan>` (same as Settings → Installed → Replace parts).
+You are running inside the **kagan desktop IDE**. Change kagan appearance and behavior through `kg` commands—never by editing internal database files or built-in theme files directly.
 
-Read the updated setting back once and tell the person what changed and where. Only the person approves plugin powers in the app; a chat plugin draws while the host handles input and approvals.
+Read `kg guide customize` for the live keys, files, and size limits. Change **only** what the person asked for.
+
+## Prefer kagan over manual file edits (DO / DON'T)
+
+| Need | DO (use kagan) | DON'T |
+| --- | --- | --- |
+| Change colors or create a theme | `kg theme new <id>`, edit the copy, then `kg theme set <id> <light\|dark\|system>` | NEVER edit built-in themes or raw files in `dataDir` |
+| Rebind or reset a keyboard shortcut | `kg keymap set <action> <key>`, `kg keymap get`, `kg keymap reset` | Do not edit keymap config files manually |
+| Toggle a setting, sidebar, density, or UI font | `kg preference get <key>`, then `kg preference set <key> <value>` | Do not guess keys or put `density`/`font-ui` into a theme |
+| Set standing rules for all agents in kagan | `kg instructions set` (add `--project <id>` for one project) | Do not edit `~/.claude/CLAUDE.md` when asked for kagan agent rules |
+| Create or import a skill | `kg skill new <name>` or `kg skill add <path>`, then `kg skill list` | Do not copy files into internal catalog folders |
+| Replace a UI slot (`threads`, `review`, `chat`) | `kg plugin use threads\|review\|chat <plugin\|kagan>` | Do not edit plugin state files manually |
+
+## Quick command reference
+
+```sh
+kg theme new <id>
+kg theme set <id> dark
+kg keymap get
+kg keymap set ToggleSidebar <key>
+kg preference get <key>
+kg preference set <key> <value>
+kg instructions set
+kg skill list
+kg plugin use chat <plugin>
+```
+
+- Keymap actions are built-in names (`ToggleSidebar`) or `<plugin-id>:<command>`.
+- `density` and `font-ui` are preferences, not theme colors (`font-ui` takes a font family name). A theme colors chat as well.
+- Check `kg guide customize` for the `kg instructions` byte limit and which programs read it.
+
+## Always verify after changing
+
+1. Read the updated setting back once (`kg theme get`, `kg keymap get`, `kg preference get <key>`, `kg instructions get`, or `kg skill list`).
+2. Tell the person concisely what changed and where.
+3. Only the person approves plugin powers in the app; a chat plugin draws while the host handles input and approvals.
