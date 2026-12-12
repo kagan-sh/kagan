@@ -917,7 +917,7 @@ async fn a_claude_chat_refuses_its_own_subagents_and_appends_the_note(cx: &mut T
     assert!(
         !instructions
             .unwrap()
-            .contains("You are working inside kagan"),
+            .contains("You are running inside the kagan desktop IDE"),
         "the session carries the note, so the server's instructions leave it out"
     );
     op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
@@ -1056,7 +1056,7 @@ async fn a_claude_chat_sends_no_prompt_to_an_agent_without_the_capability(cx: &m
     assert!(
         instructions
             .unwrap()
-            .contains("You are working inside kagan"),
+            .contains("You are running inside the kagan desktop IDE"),
         "with no system prompt the server's instructions are the note's only channel"
     );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
