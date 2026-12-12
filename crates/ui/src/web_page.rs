@@ -1,9 +1,19 @@
+use std::ops::{Deref, DerefMut};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering::Relaxed},
 };
 
-use gpui_kit::{App, AppContext as _, Context, Entity, IntoElement, Render, Window};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, Role, SharedString, Styled as _, Window, div,
+};
+
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 
 struct LoadMark {
     armed: AtomicU64,
@@ -381,6 +391,190 @@ pub(crate) fn with_store(
     {
         let _ = store;
         builder
+    }
+}
+
+pub(crate) enum SyncAction {
+    Keep { visible: bool },
+    Evict,
+}
+
+pub(crate) struct Held<K, M = ()> {
+    pub(crate) key: K,
+    pub(crate) view: Option<Entity<gpui_webview::WebView>>,
+    pub(crate) note: Option<String>,
+    pub(crate) meta: M,
+}
+
+impl<K, M> Deref for Held<K, M> {
+    type Target = M;
+
+    fn deref(&self) -> &Self::Target {
+        &self.meta
+    }
+}
+
+impl<K, M> DerefMut for Held<K, M> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.meta
+    }
+}
+
+pub(crate) struct WebViewPool<K, M = ()> {
+    pub(crate) pages: Vec<Held<K, M>>,
+}
+
+impl<K, M> Default for WebViewPool<K, M> {
+    fn default() -> Self {
+        Self { pages: Vec::new() }
+    }
+}
+
+impl<K: 'static, M: 'static> gpui_kit::Global for WebViewPool<K, M> {}
+
+impl<K: Eq, M> WebViewPool<K, M> {
+    pub(crate) fn find(&self, key: &K) -> Option<usize> {
+        self.pages.iter().position(|page| &page.key == key)
+    }
+
+    pub(crate) fn save(&mut self, index: Option<usize>, slot: Held<K, M>) {
+        if let Some(index) = index {
+            self.pages[index] = slot;
+        } else {
+            self.pages.push(slot);
+        }
+    }
+
+    pub(crate) fn evict_oldest_by(
+        &mut self,
+        limit: usize,
+        mut order: impl FnMut(&Held<K, M>) -> u64,
+        cx: &mut App,
+    ) {
+        if self.pages.len() < limit {
+            return;
+        }
+        let oldest = self
+            .pages
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, page)| order(page))
+            .map_or(0, |(index, _)| index);
+        let dropped = self.pages.remove(oldest);
+        if let Some(view) = dropped.view {
+            conceal_view(&view, cx);
+        }
+    }
+
+    pub(crate) fn sync_visibility(
+        &mut self,
+        mut classify: impl FnMut(&mut Held<K, M>) -> SyncAction,
+        cx: &mut App,
+    ) {
+        let mut actions = Vec::with_capacity(self.pages.len());
+        let mut updates = Vec::with_capacity(self.pages.len());
+        for (index, page) in self.pages.iter_mut().enumerate() {
+            let action = classify(page);
+            let want = matches!(action, SyncAction::Keep { visible: true });
+            if let Some(view) = page.view.clone() {
+                updates.push((view, want));
+            }
+            actions.push((index, matches!(action, SyncAction::Evict)));
+        }
+        for (view, want) in updates {
+            if want {
+                reveal_view(&view, cx);
+            } else {
+                conceal_view(&view, cx);
+            }
+        }
+        for (index, evict) in actions.into_iter().rev() {
+            if evict {
+                self.pages.remove(index);
+            }
+        }
+    }
+}
+
+pub(crate) fn conceal_global_at<K: 'static, M: 'static>(cx: &mut App, index: usize) {
+    if let Some(view) = cx.default_global::<WebViewPool<K, M>>().pages[index]
+        .view
+        .clone()
+    {
+        conceal_view(&view, cx);
+    }
+}
+
+pub(crate) fn sync_global_visibility<K: Eq + 'static, M: 'static>(
+    cx: &mut App,
+    classify: impl FnMut(&mut Held<K, M>) -> SyncAction,
+) {
+    if !cx.has_global::<WebViewPool<K, M>>() {
+        return;
+    }
+    let mut pool = WebViewPool {
+        pages: std::mem::take(&mut cx.default_global::<WebViewPool<K, M>>().pages),
+    };
+    pool.sync_visibility(classify, cx);
+    cx.default_global::<WebViewPool<K, M>>().pages = pool.pages;
+}
+
+pub(crate) fn reveal_view(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
+    if !view.read(cx).visible() {
+        view.update(cx, |view, _| view.show());
+    }
+}
+
+pub(crate) fn conceal_view(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
+    if view.read(cx).visible() {
+        view.update(cx, |view, _| view.hide());
+    }
+}
+
+pub(crate) fn note_banner(
+    id: ElementId,
+    note: &str,
+    fill: bool,
+    danger: bool,
+    cx: &App,
+) -> AnyElement {
+    let color = if danger {
+        cx.theme().danger
+    } else {
+        cx.theme().muted_foreground
+    };
+    div()
+        .w_full()
+        .when(fill, gpui_kit::Styled::flex_1)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .id(id)
+                .ui_observe_as(Facts {
+                    role: Role::Label,
+                    ..Facts::button(note.to_owned())
+                })
+                .type_caption(cx)
+                .text_color(color)
+                .child(SharedString::from(note.to_owned())),
+        )
+        .into_any_element()
+}
+
+pub(crate) fn panel_body(note: Option<AnyElement>, page: Option<AnyElement>) -> AnyElement {
+    match (note, page) {
+        (Some(note), None) => note,
+        (Some(note), Some(page)) => div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(note)
+            .child(div().min_h_0().flex_1().child(page))
+            .into_any_element(),
+        (None, Some(page)) => page,
+        (None, None) => div().into_any_element(),
     }
 }
 

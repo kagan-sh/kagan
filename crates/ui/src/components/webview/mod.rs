@@ -4,14 +4,10 @@
 
 use std::sync::Arc;
 
-use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Refineable as _, Role, SharedString, Styled as _, WeakEntity, Window, div,
+    ParentElement as _, Refineable as _, Styled as _, WeakEntity, Window, div,
 };
 use gpui_shell::{
     ArgumentDescriptor, ArgumentSchema, ComponentArgument, ComponentDescriptor,
@@ -166,10 +162,17 @@ fn frame(
     shown: &Shown,
     cx: &App,
 ) -> impl gpui_kit::Styled + gpui_kit::ParentElement + gpui_kit::IntoElement {
-    let note = shown.note.clone();
-    let page = shown.page.clone();
-    let fill_note = page.is_none();
-    let element = div()
+    let fill = shown.page.is_none();
+    let note = shown.note.as_deref().map(|note| {
+        crate::web_page::note_banner(
+            ElementId::Name(format!("webview-{id}-note").into()),
+            note,
+            fill,
+            true,
+            cx,
+        )
+    });
+    div()
         .id(ElementId::Name(format!("webview-{id}").into()))
         .ui_container()
         .size_full()
@@ -177,31 +180,13 @@ fn frame(
         .overflow_hidden()
         .flex()
         .flex_col()
-        .when_some(note, |element, note| {
-            element.child(sentence(id, note.as_str(), fill_note, cx))
-        });
-    element.when_some(page, |element, page| element.child(page).min_h_0().flex_1())
-}
-
-fn sentence(id: &str, note: &str, fill: bool, cx: &App) -> AnyElement {
-    div()
-        .w_full()
-        .when(fill, gpui_kit::Styled::flex_1)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .id(ElementId::Name(format!("webview-{id}-note").into()))
-                .ui_observe_as(Facts {
-                    role: Role::Label,
-                    ..Facts::button(note.to_owned())
-                })
-                .type_caption(cx)
-                .text_color(cx.theme().danger)
-                .child(SharedString::from(note.to_owned())),
-        )
-        .into_any_element()
+        .child(crate::web_page::panel_body(
+            note,
+            shown
+                .page
+                .clone()
+                .map(gpui_kit::IntoElement::into_any_element),
+        ))
 }
 
 enum Gate {
@@ -280,15 +265,17 @@ fn owned(
     match gate(url, hosts) {
         Gate::Empty => {
             if let Some(index) = index {
-                conceal_at(cx, index);
-                cx.default_global::<Pages>().pages[index].page = None;
+                crate::web_page::conceal_global_at::<PageKey, PageMeta>(cx, index);
+                let slot = &mut cx.default_global::<Pages>().pages[index];
+                slot.view = None;
+                slot.page = None;
                 write(cx, index, "", None);
             }
             blank()
         }
         Gate::Note(reason) => {
             if let Some(index) = index {
-                conceal_at(cx, index);
+                crate::web_page::conceal_global_at::<PageKey, PageMeta>(cx, index);
                 write(cx, index, url, Some(reason.to_owned()));
             }
             noted(reason)
@@ -296,7 +283,7 @@ fn owned(
         Gate::Open => match keep {
             Some(Err(message)) => {
                 if let Some(index) = index {
-                    conceal_at(cx, index);
+                    crate::web_page::conceal_global_at::<PageKey, PageMeta>(cx, index);
                     write(cx, index, url, Some(message.clone()));
                 }
                 noted(&message)
@@ -379,7 +366,8 @@ fn open_owned(open: Open<'_>, window: &mut Window, cx: &mut App) -> Shown {
         };
         if saved_url == url && saved_hosts == hosts && saved_store == store {
             if let Some(page) = page {
-                reveal(&page, cx);
+                let view = page.read(cx).view().clone();
+                crate::web_page::reveal_view(&view, cx);
                 return page_shown(page);
             }
             if note.is_some() {
@@ -390,21 +378,23 @@ fn open_owned(open: Open<'_>, window: &mut Window, cx: &mut App) -> Shown {
             && let Some(page) = page.clone()
         {
             page.update(cx, |page, cx| page.load_url(url, cx));
-            reveal(&page, cx);
+            let view = page.read(cx).view().clone();
+            crate::web_page::reveal_view(&view, cx);
             write_page(cx, index, url, page.clone());
             return page_shown(page);
         } else if let Some(page) = page {
-            conceal(&page, cx);
-            cx.default_global::<Pages>().pages[index].page = None;
+            let view = page.read(cx).view().clone();
+            crate::web_page::conceal_view(&view, cx);
+            let slot = &mut cx.default_global::<Pages>().pages[index];
+            slot.view = None;
+            slot.page = None;
         }
     }
     match build(url, hosts, store, window, cx) {
         Ok(page) => {
-            save(
-                cx,
-                index,
-                held(owner, id, url, hosts, store, Some(page.clone()), None),
-            );
+            let mut slot = held(owner, id, url, hosts, store, Some(page.clone()), None);
+            slot.view = Some(page.read(cx).view().clone());
+            save(cx, index, slot);
             page_shown(page)
         }
         Err(message) => {
@@ -435,41 +425,28 @@ fn build(
     })
 }
 
-fn reveal(page: &Entity<crate::web_page::WebPage>, cx: &mut App) {
-    if !page.read(cx).visible(cx) {
-        page.update(cx, |page, cx| page.show(cx));
+pub(super) struct PageKey {
+    pub(super) owner: WeakEntity<ScriptView>,
+    pub(super) id: String,
+}
+
+impl PartialEq for PageKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.owner.entity_id() == other.owner.entity_id() && self.id == other.id
     }
 }
 
-fn conceal(page: &Entity<crate::web_page::WebPage>, cx: &mut App) {
-    if page.read(cx).visible(cx) {
-        page.update(cx, |page, cx| page.hide(cx));
-    }
+impl Eq for PageKey {}
+
+pub(super) struct PageMeta {
+    pub(super) url: String,
+    pub(super) hosts: Vec<String>,
+    pub(super) store: Option<[u8; 16]>,
+    pub(super) page: Option<Entity<crate::web_page::WebPage>>,
 }
 
-fn conceal_at(cx: &mut App, index: usize) {
-    let Some(page) = cx.default_global::<Pages>().pages[index].page.clone() else {
-        return;
-    };
-    conceal(&page, cx);
-}
-
-#[derive(Default)]
-struct Pages {
-    pages: Vec<Held>,
-}
-
-impl gpui_kit::Global for Pages {}
-
-struct Held {
-    owner: WeakEntity<ScriptView>,
-    id: String,
-    url: String,
-    note: Option<String>,
-    hosts: Vec<String>,
-    store: Option<[u8; 16]>,
-    page: Option<Entity<crate::web_page::WebPage>>,
-}
+type Held = crate::web_page::Held<PageKey, PageMeta>;
+type Pages = crate::web_page::WebViewPool<PageKey, PageMeta>;
 
 mod pages;
 

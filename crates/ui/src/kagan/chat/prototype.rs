@@ -16,6 +16,7 @@ use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use crate::web;
+use crate::web_page::{SyncAction, WebViewPool, conceal_view, reveal_view};
 
 pub(super) const NAME: &str = "prototype";
 
@@ -135,22 +136,21 @@ impl Fence {
     }
 }
 
-struct Held {
-    key: Key,
+struct ProtoMeta {
     body: String,
     theme: String,
     scripts: Scripts,
-    view: Option<Entity<gpui_webview::WebView>>,
-    note: Option<String>,
     source: bool,
     open: FocusHandle,
     reveal: FocusHandle,
     seen: u64,
 }
 
+type Held = crate::web_page::Held<Key, ProtoMeta>;
+
 #[derive(Default)]
 pub(crate) struct Prototypes {
-    pages: Vec<Held>,
+    pool: WebViewPool<Key, ProtoMeta>,
     frame: u64,
     // The page tokens as of this frame, so a theme change rebuilds a frame and no draw formats it.
     theme: String,
@@ -181,24 +181,22 @@ impl Placed {
 // Hides a frame whose row left the transcript; a page drawn again is shown by its next render.
 pub(crate) fn sync(cx: &mut App) {
     let theme = web::theme_css(cx);
-    let stale: Vec<_> = {
+    let (mut pool, drawn) = {
         let prototypes = cx.default_global::<Prototypes>();
         prototypes.theme = theme;
         prototypes.frame = prototypes.frame.wrapping_add(1);
         let drawn = prototypes.frame.wrapping_sub(1);
-        prototypes
-            .pages
-            .iter_mut()
-            .filter(|page| page.seen != drawn)
-            .filter_map(|page| {
-                page.seen = drawn;
-                page.view.clone()
-            })
-            .collect()
+        (std::mem::take(&mut prototypes.pool), drawn)
     };
-    for view in stale {
-        hide(&view, cx);
-    }
+    pool.sync_visibility(
+        |page| {
+            let visible = page.seen == drawn;
+            page.seen = drawn;
+            SyncAction::Keep { visible }
+        },
+        cx,
+    );
+    cx.default_global::<Prototypes>().pool = pool;
 }
 
 pub(super) fn draw(node: &MarkdownNode, window: &mut Window, cx: &mut App) -> AnyElement {
@@ -476,6 +474,7 @@ fn open_in_preview(text: String, window: &mut Window, cx: &mut App) {
 fn toggle_source(key: &Key, cx: &mut App) {
     let Some(page) = cx
         .default_global::<Prototypes>()
+        .pool
         .pages
         .iter_mut()
         .find(|page| page.key == *key)
@@ -492,11 +491,7 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
         cx.default_global::<Prototypes>().theme = theme;
     }
     let stamp = cx.default_global::<Prototypes>().frame;
-    let found = cx
-        .default_global::<Prototypes>()
-        .pages
-        .iter()
-        .position(|page| page.key == *key);
+    let found = cx.default_global::<Prototypes>().pool.find(key);
     let Some(index) = found else {
         let theme = cx.default_global::<Prototypes>().theme.clone();
         let (view, note) = build(&document(&theme, body, scripts), window, cx);
@@ -507,50 +502,49 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
             open: cx.focus_handle(),
             reveal: cx.focus_handle(),
         };
-        let dropped = {
-            let prototypes = cx.default_global::<Prototypes>();
-            let dropped = (prototypes.pages.len() >= fixed::PROTOTYPE_WARM)
-                .then(|| prototypes.pages.remove(prototypes.oldest()));
-            prototypes.pages.push(Held {
+        let mut pool = std::mem::take(&mut cx.default_global::<Prototypes>().pool);
+        pool.evict_oldest_by(fixed::PROTOTYPE_WARM, |page| page.seen, cx);
+        pool.save(
+            None,
+            Held {
                 key: key.clone(),
-                body: body.to_owned(),
-                theme,
-                scripts,
                 view,
                 note,
-                source: false,
-                open: placed.open.clone(),
-                reveal: placed.reveal.clone(),
-                seen: stamp,
-            });
-            dropped
-        };
-        if let Some(view) = dropped.and_then(|page| page.view) {
-            hide(&view, cx);
-        }
+                meta: ProtoMeta {
+                    body: body.to_owned(),
+                    theme,
+                    scripts,
+                    source: false,
+                    open: placed.open.clone(),
+                    reveal: placed.reveal.clone(),
+                    seen: stamp,
+                },
+            },
+        );
+        cx.default_global::<Prototypes>().pool = pool;
         return placed;
     };
     let (rebuild, current) = {
         let prototypes = &mut *cx.default_global::<Prototypes>();
-        let theme_changed = prototypes.pages[index].theme != prototypes.theme;
-        let page = &mut prototypes.pages[index];
+        let theme_changed = prototypes.pool.pages[index].theme != prototypes.theme;
+        let page = &mut prototypes.pool.pages[index];
         page.seen = stamp;
         let rebuild = theme_changed || page.body != body || page.scripts != scripts;
         (rebuild, Placed::of(page))
     };
     if !rebuild {
         if let Some(view) = &current.view {
-            show(view, cx);
+            reveal_view(view, cx);
         }
         return current;
     }
     if let Some(view) = &current.view {
-        hide(view, cx);
+        conceal_view(view, cx);
     }
     let theme = cx.default_global::<Prototypes>().theme.clone();
     let (view, note) = build(&document(&theme, body, scripts), window, cx);
     let placed = {
-        let page = &mut cx.default_global::<Prototypes>().pages[index];
+        let page = &mut cx.default_global::<Prototypes>().pool.pages[index];
         body.clone_into(&mut page.body);
         page.theme = theme;
         page.scripts = scripts;
@@ -559,44 +553,27 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
         Placed::of(page)
     };
     if let Some(view) = &placed.view {
-        show(view, cx);
+        reveal_view(view, cx);
     }
     placed
-}
-
-impl Prototypes {
-    fn oldest(&self) -> usize {
-        self.pages
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, page)| page.seen)
-            .map_or(0, |(index, _)| index)
-    }
 }
 
 #[cfg(test)]
 impl Prototypes {
     pub(crate) fn frames(&self) -> Vec<Key> {
-        self.pages.iter().map(|page| page.key.clone()).collect()
+        self.pool
+            .pages
+            .iter()
+            .map(|page| page.key.clone())
+            .collect()
     }
 
     pub(crate) fn scripts(&self, key: &Key) -> Option<Scripts> {
-        self.pages
+        self.pool
+            .pages
             .iter()
             .find(|page| page.key == *key)
             .map(|page| page.scripts)
-    }
-}
-
-fn show(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
-    if !view.read(cx).visible() {
-        view.update(cx, |view, _| view.show());
-    }
-}
-
-fn hide(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
-    if view.read(cx).visible() {
-        view.update(cx, |view, _| view.hide());
     }
 }
 

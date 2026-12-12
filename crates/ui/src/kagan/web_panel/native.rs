@@ -1,6 +1,4 @@
-use gpui_kit::{
-    AnyElement, App, Entity, IntoElement as _, ParentElement as _, Styled as _, Window, div,
-};
+use gpui_kit::{AnyElement, App, Entity, Window};
 use kg_domain::PluginId;
 use kg_plugins::{PluginHost, SCHEME};
 
@@ -8,14 +6,24 @@ use super::{page_watch, sentence};
 use crate::kagan::surface::Slot;
 use crate::kagan::{Kagan, right, screen};
 use crate::web::{self, BRIDGE};
+use crate::web_page::{SyncAction, WebViewPool, reveal_view, sync_global_visibility};
 
-#[derive(Default)]
-pub(super) struct Pages {
-    pub(super) pages: Vec<Held>,
+pub(super) type Pages = WebViewPool<String, SlotMeta>;
+type SlotHeld = crate::web_page::Held<String, SlotMeta>;
+
+pub(super) struct SlotMeta {
+    pub(super) plugin: PluginId,
+    pub(super) panel: String,
+    pub(super) file: String,
+    pub(super) generation: u64,
+    pub(super) theme: web::ThemeCss,
+    pub(super) _drain: gpui_kit::Task<()>,
+    pub(super) ipc: async_channel::Sender<String>,
+    pub(super) life: std::sync::Arc<()>,
+    pub(super) shown: Option<bool>,
 }
 
-impl gpui_kit::Global for Pages {}
-
+#[cfg(all(test, target_os = "macos"))]
 pub(super) struct Held {
     pub(super) slot: String,
     pub(super) plugin: PluginId,
@@ -64,18 +72,7 @@ pub(super) fn panel_body(
 ) -> AnyElement {
     let fill = page.is_none();
     let note = note.map(|note| sentence(id, note, fill, cx));
-    match (note, page) {
-        (Some(note), None) => note,
-        (Some(note), Some(page)) => div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(note)
-            .child(div().min_h_0().flex_1().child(page))
-            .into_any_element(),
-        (None, Some(page)) => page,
-        (None, None) => div().into_any_element(),
-    }
+    crate::web_page::panel_body(note, page)
 }
 
 pub(crate) fn deliver(
@@ -163,7 +160,11 @@ pub(crate) fn drop_plugin(plugin: &PluginId, cx: &mut App) {
     for index in indexes.into_iter().rev() {
         let page = cx.default_global::<Pages>().pages.remove(index);
         page.ipc.close();
-        drop(page.life);
+        let SlotHeld {
+            meta: SlotMeta { life, .. },
+            ..
+        } = page;
+        drop(life);
     }
 }
 
@@ -172,7 +173,11 @@ pub(crate) fn forget(slot: &str, cx: &mut App) {
         let page = cx.default_global::<Pages>().pages.remove(index);
         page.ipc.close();
         // Dropping the life token expires any page job still waiting in `next()`.
-        drop(page.life);
+        let SlotHeld {
+            meta: SlotMeta { life, .. },
+            ..
+        } = page;
+        drop(life);
     }
 }
 
@@ -183,62 +188,22 @@ pub(crate) fn sync(kagan: &Kagan, cx: &mut App) {
     page_watch::drop_stale(cx);
     let open = listed(kagan, cx);
     let css = web::theme_css(cx);
-    let plan: Vec<(usize, bool, bool)> = {
-        let pages = &cx.default_global::<Pages>().pages;
-        pages
-            .iter()
-            .enumerate()
-            .map(|(index, page)| {
-                let found = open.iter().find(|(id, _)| id == &page.slot);
-                (
-                    index,
-                    found.is_none(),
-                    found.is_some_and(|(_, drawn)| *drawn),
-                )
-            })
-            .collect()
-    };
-    let views: Vec<_> = {
-        let pages = &cx.default_global::<Pages>().pages;
-        plan.iter()
-            .filter_map(|(index, dead, drawn)| {
-                pages[*index].view.clone().map(|view| (view, *dead, *drawn))
-            })
-            .collect()
-    };
-    for (view, dead, drawn) in views {
-        let want = drawn && !dead;
-        if view.read(cx).visible() != want {
-            view.update(cx, |view, _| {
-                if want {
-                    view.show();
-                } else {
-                    view.hide();
-                }
-            });
+    sync_global_visibility::<String, SlotMeta>(cx, |page| {
+        match open.iter().find(|(id, _)| id == &page.key) {
+            Some((_, drawn)) => SyncAction::Keep { visible: *drawn },
+            None => SyncAction::Evict,
         }
-    }
-    for index in plan
+    });
+    let updates: Vec<_> = cx
+        .default_global::<Pages>()
+        .pages
         .iter()
-        .filter_map(|(index, dead, drawn)| drawn.then_some(*index).filter(|_| !*dead))
-    {
-        let changed = cx.default_global::<Pages>().pages[index].theme.get() != css;
-        if changed {
-            cx.default_global::<Pages>().pages[index]
-                .theme
-                .set(css.clone());
-            if let Some(view) = cx.default_global::<Pages>().pages[index].view.clone() {
-                paint_theme(&view, cx);
-            }
-        }
-    }
-    let pages = &mut cx.default_global::<Pages>().pages;
-    for index in plan
-        .into_iter()
-        .rev()
-        .filter_map(|(index, dead, _)| dead.then_some(index))
-    {
-        pages.remove(index);
+        .enumerate()
+        .filter(|(_, page)| open.iter().any(|(id, drawn)| *drawn && id == &page.key))
+        .map(|(index, _)| index)
+        .collect();
+    for index in updates {
+        refresh_theme_with(cx, index, &css);
     }
 }
 
@@ -308,33 +273,35 @@ fn open_page(
             refresh_theme(cx, index);
             let view = cx.default_global::<Pages>().pages[index].view.clone();
             if let Some(view) = &view {
-                reveal(view, cx);
+                reveal_view(view, cx);
             }
             let note = cx.default_global::<Pages>().pages[index].note.clone();
             return Shown { note, page: view };
         }
-        conceal_at(cx, index);
+        crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
         cx.default_global::<Pages>().pages.remove(index);
     }
     match build(slot, file, root, hosts, generation, window, cx) {
         Ok(built) => {
             let view = built.view.clone();
             let note = built.note.clone();
-            save(
-                cx,
-                Held {
-                    slot: slot.id.clone(),
-                    plugin: slot.plugin.clone(),
-                    panel: slot.contribution.clone(),
-                    file: file.to_owned(),
-                    generation,
-                    note: note.clone(),
+            cx.default_global::<Pages>().save(
+                None,
+                SlotHeld {
+                    key: slot.id.clone(),
                     view: Some(built.view),
-                    theme: built.theme,
-                    _drain: built.drain,
-                    ipc: built.ipc,
-                    life: built.life,
-                    shown: None,
+                    note: note.clone(),
+                    meta: SlotMeta {
+                        plugin: slot.plugin.clone(),
+                        panel: slot.contribution.clone(),
+                        file: file.to_owned(),
+                        generation,
+                        theme: built.theme,
+                        _drain: built.drain,
+                        ipc: built.ipc,
+                        life: built.life,
+                        shown: None,
+                    },
                 },
             );
             Shown {
@@ -345,21 +312,23 @@ fn open_page(
         Err(message) => {
             let (ipc, disconnected) = async_channel::bounded(1);
             drop(disconnected);
-            save(
-                cx,
-                Held {
-                    slot: slot.id.clone(),
-                    plugin: slot.plugin.clone(),
-                    panel: slot.contribution.clone(),
-                    file: file.to_owned(),
-                    generation,
-                    note: Some(message.clone()),
+            cx.default_global::<Pages>().save(
+                None,
+                SlotHeld {
+                    key: slot.id.clone(),
                     view: None,
-                    theme: web::ThemeCss::new(String::new()),
-                    _drain: gpui_kit::Task::ready(()),
-                    ipc,
-                    life: std::sync::Arc::new(()),
-                    shown: None,
+                    note: Some(message.clone()),
+                    meta: SlotMeta {
+                        plugin: slot.plugin.clone(),
+                        panel: slot.contribution.clone(),
+                        file: file.to_owned(),
+                        generation,
+                        theme: web::ThemeCss::new(String::new()),
+                        _drain: gpui_kit::Task::ready(()),
+                        ipc,
+                        life: std::sync::Arc::new(()),
+                        shown: None,
+                    },
                 },
             );
             noted(&message)
@@ -501,10 +470,16 @@ fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
 
 fn refresh_theme(cx: &mut App, index: usize) {
     let css = web::theme_css(cx);
+    refresh_theme_with(cx, index, &css);
+}
+
+fn refresh_theme_with(cx: &mut App, index: usize, css: &str) {
     if cx.default_global::<Pages>().pages[index].theme.get() == css {
         return;
     }
-    cx.default_global::<Pages>().pages[index].theme.set(css);
+    cx.default_global::<Pages>().pages[index]
+        .theme
+        .set(css.to_owned());
     if let Some(view) = cx.default_global::<Pages>().pages[index].view.clone() {
         paint_theme(&view, cx);
     }
@@ -526,28 +501,36 @@ fn paint_theme(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
     });
 }
 
-fn reveal(page: &Entity<gpui_webview::WebView>, cx: &mut App) {
-    if !page.read(cx).visible() {
-        page.update(cx, |page, _| page.show());
-    }
-}
-
-fn conceal_at(cx: &mut App, index: usize) {
-    let Some(page) = cx.default_global::<Pages>().pages[index].view.clone() else {
-        return;
-    };
-    if page.read(cx).visible() {
-        page.update(cx, |page, _| page.hide());
-    }
-}
-
 pub(super) fn find(cx: &App, slot: &str) -> Option<usize> {
     cx.try_global::<Pages>()?
         .pages
         .iter()
-        .position(|page| page.slot == slot)
+        .position(|page| page.key == slot)
 }
 
+#[cfg(all(test, target_os = "macos"))]
 pub(super) fn save(cx: &mut App, slot: Held) {
-    cx.default_global::<Pages>().pages.push(slot);
+    cx.default_global::<Pages>().save(
+        None,
+        SlotHeld {
+            key: slot.slot,
+            view: slot.view,
+            note: slot.note,
+            meta: SlotMeta {
+                plugin: slot.plugin,
+                panel: slot.panel,
+                file: slot.file,
+                generation: slot.generation,
+                theme: slot.theme,
+                #[expect(
+                    clippy::used_underscore_binding,
+                    reason = "forwards the test slot's drain task"
+                )]
+                _drain: slot._drain,
+                ipc: slot.ipc,
+                life: slot.life,
+                shown: slot.shown,
+            },
+        },
+    );
 }
