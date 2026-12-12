@@ -13,7 +13,9 @@ mod ledger;
 mod rail;
 
 use super::ChatView;
+use super::composer;
 use super::part::MessageMark;
+use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
 use crate::design::{SpaceStep, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use card::{card_box, opened_list};
@@ -527,6 +529,13 @@ pub(super) fn render(
         .filter(|mark| mark.role == Role::User)
         .count();
     if rows == 0 || prompts < 3 {
+        return None;
+    }
+    let lane = fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND;
+    let gutter = if chat.meridian_gutter { lane } else { 0. };
+    if chat.row_width.unwrap_or(f32::INFINITY) + 2. * TRANSCRIPT_ROW_INSET + gutter
+        < composer::COLUMN + lane
+    {
         return None;
     }
     let inset = space(SpaceStep::Sm, cx);

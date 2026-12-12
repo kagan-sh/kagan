@@ -2447,6 +2447,47 @@ fn a_thread_with_three_prompts_draws_the_meridian(cx: &mut TestAppContext) {
     );
 }
 
+// The rail keeps its own lane: a medium pane draws it beside the messages, and a narrow pane
+// hides it rather than painting it over them.
+#[gpui_kit::test]
+fn the_meridian_never_paints_over_chat_messages(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, turns(5));
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1400.), gpui_kit::px(900.)),
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    // The column no longer fills the pane, so the rail's lane is the messages' right edge.
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1100.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    let band = bounds_of(cx, window, "chat-meridian");
+    let mut drawn = 0;
+    for seq in 1..=10_u64 {
+        let name = format!("chat-message-{seq}");
+        if !shows(cx, window, &name) {
+            continue;
+        }
+        drawn += 1;
+        let message = bounds_of(cx, window, &name);
+        assert!(
+            message.right() <= band.left() + gpui_kit::px(1.),
+            "the rail paints over {name}: {message:?} over {band:?}"
+        );
+    }
+    assert!(drawn >= 3, "the thread draws no messages to clear");
+    // No room for the column and the lane: the rail hides instead of covering the messages.
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-meridian"));
+}
+
 #[gpui_kit::test]
 fn a_frame_maps_the_cached_marks_without_rebuilding_them(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_chat_with(cx, turns(25));
