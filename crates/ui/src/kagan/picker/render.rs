@@ -21,7 +21,7 @@ use super::saved;
 use super::{CONTEXT, CUSTOM_CONTEXT, GRID_CONTEXT, Mode, Picker, Programs};
 use super::{CloseCustomCommand, RetryPrograms};
 use crate::kagan::controls::program_key;
-use crate::kagan::controls::{dispatch, hint};
+use crate::kagan::controls::{dispatch, note};
 use crate::theme::fixed::{
     PROGRAM_CELL, PROGRAM_CELL_HEIGHT, PROGRAM_MARK, PROGRAM_MENU, PROGRAM_SEAL,
 };
@@ -475,7 +475,7 @@ impl Picker {
             .child(div().w_full().h(px(fixed::HAIRLINE)).bg(cx.theme().border))
             .child(custom_row(&self.custom, cx))
             .when_some(reason, |this, reason| {
-                this.child(hint("program-reason", reason, muted, cx))
+                this.child(note("program-reason", reason, muted, cx))
             })
             .when_some(self.notice.clone(), |this, text| {
                 this.child(saved::notice(text, cx))

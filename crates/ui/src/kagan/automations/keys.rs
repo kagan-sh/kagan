@@ -1,14 +1,8 @@
-use gpui_kit::{Context, FocusHandle, Focusable as _, Window, px};
+use gpui_kit::{Context, FocusHandle, Focusable as _, Window};
 
 use super::Page;
-use crate::theme::{SpaceStep, space};
-use crate::ui_registry::bounds;
-
-#[derive(Clone, Copy)]
-pub(super) enum Step {
-    Forward,
-    Back,
-}
+use crate::kagan::focus_ring;
+use crate::theme::SpaceStep;
 
 impl Page {
     // Enter on a focused row opens it, so the list is a keyboard away from one automation.
@@ -28,21 +22,25 @@ impl Page {
     }
 
     pub(super) fn next_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.step_field(Step::Forward, window, cx);
+        self.step_field(false, window, cx);
     }
 
     pub(super) fn previous_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.step_field(Step::Back, window, cx);
+        self.step_field(true, window, cx);
     }
 
     // Tab and Shift+Tab ring inside the page and wrap through Close, so the window behind it never
     // takes the keyboard. A control outside the ring (a menu's own row, the page's own background)
     // still steps, and a step that leaves the page comes back to Close.
-    fn step_field(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.cycle(step, window, cx) {
-            match step {
-                Step::Forward => window.focus_next(cx),
-                Step::Back => window.focus_prev(cx),
+    fn step_field(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let ring = self.ring(cx);
+        if focus_ring::step_if_in_ring(&ring, backwards, window, cx).is_some() {
+            cx.notify();
+        } else {
+            if backwards {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
             }
             if !self.focus.contains_focused(window, cx) {
                 window.focus(&self.close_focus, cx);
@@ -71,57 +69,12 @@ impl Page {
         ring
     }
 
-    // One walk inside that ring, so Tab never leaves the page before Save and the keyboard alone can
-    // finish a sentence.
-    fn cycle(&self, step: Step, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let ring = self.ring(cx);
-        if ring.len() < 2 {
-            return false;
-        }
-        let Some(current) = window.focused(cx) else {
-            return false;
-        };
-        let at = ring
-            .iter()
-            .position(|handle| *handle == current)
-            .or_else(|| {
-                ring.iter()
-                    .position(|handle| handle.contains(&current, window))
-            });
-        let Some(at) = at else {
-            return false;
-        };
-        let next = match step {
-            Step::Forward => (at + 1) % ring.len(),
-            Step::Back => (at + ring.len() - 1) % ring.len(),
-        };
-        window.focus(&ring[next], cx);
-        cx.notify();
-        true
-    }
-
     // The page scrolls the control the keyboard just reached into view.
     pub(super) fn reveal_focused(&self, window: &Window, cx: &gpui_kit::App) {
         let Some(id) = self.focused_id(window, cx) else {
             return;
         };
-        let Some(field) = bounds(window, &id) else {
-            return;
-        };
-        let viewport = self.scroll.bounds();
-        if viewport.size.height <= px(0.) {
-            return;
-        }
-        let margin = px(space(SpaceStep::Xl, cx));
-        let current = self.scroll.offset();
-        let y = if field.bottom() + margin > viewport.bottom() {
-            current.y - (field.bottom() + margin - viewport.bottom())
-        } else if field.top() - margin < viewport.top() {
-            current.y + (viewport.top() - (field.top() - margin))
-        } else {
-            return;
-        };
-        self.scroll.set_offset(gpui_kit::point(current.x, y));
+        focus_ring::reveal_id(&self.scroll, &id, window, SpaceStep::Xl, cx);
     }
 
     // The id the page draws the focused control under, so Tab can scroll it into view.
@@ -148,22 +101,28 @@ impl Page {
         }
         let open = self.open.as_ref()?;
         let fields = [
-            ("automation-back", open.edit.back_focus()),
-            ("automation-name", open.edit.name_focus(cx)),
-            ("automation-when-kind", open.edit.kind_focus()),
-            ("automation-when", open.edit.value_focus(cx)),
-            ("automation-program", open.edit.program_line_focus(cx)),
-            ("automation-program-pick", open.edit.program_pick_focus()),
-            ("automation-folder", open.edit.folder_focus()),
-            ("automation-link", open.edit.link_focus()),
+            ("automation-back", open.edit.back_focus.clone()),
+            ("automation-name", open.edit.name.read(cx).focus_handle(cx)),
+            ("automation-when-kind", open.edit.kind_focus.clone()),
+            ("automation-when", open.edit.value.read(cx).focus_handle(cx)),
             (
-                "automation-text",
-                open.edit.text().read(cx).focus_handle(cx),
+                "automation-program",
+                open.edit.program.read(cx).focus_handle(cx),
             ),
-            ("automation-options", open.edit.options_focus(cx)),
-            ("automation-save", open.edit.save_focus()),
-            ("automation-cancel", open.edit.cancel_focus()),
-            ("automation-all-runs", open.edit.runs_focus()),
+            (
+                "automation-program-pick",
+                open.edit.program_pick_focus.clone(),
+            ),
+            ("automation-folder", open.edit.folder_focus.clone()),
+            ("automation-link", open.edit.link_focus.clone()),
+            ("automation-text", open.edit.text.read(cx).focus_handle(cx)),
+            (
+                "automation-options",
+                open.edit.options.read(cx).focus_handle(cx),
+            ),
+            ("automation-save", open.edit.save_focus.clone()),
+            ("automation-cancel", open.edit.cancel_focus.clone()),
+            ("automation-all-runs", open.edit.runs_focus.clone()),
         ];
         if let Some(id) = self
             .runs_opens

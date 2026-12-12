@@ -344,22 +344,12 @@ impl Kagan {
         let scroll = &self.settings.scroll;
         let view = scroll.bounds();
         // The section list and the header sit beside or above the page, so they never scroll it.
-        if view.size.height <= px(0.)
-            || control.left() < view.left()
-            || control.right() > view.right()
-        {
+        if control.left() < view.left() || control.right() > view.right() {
             return;
         }
-        let room = px(space(SpaceStep::Sm, cx));
-        let current = scroll.offset();
-        let y = if control.bottom() + room > view.bottom() {
-            current.y - (control.bottom() + room - view.bottom())
-        } else if control.top() - room < view.top() {
-            current.y + (view.top() - (control.top() - room))
-        } else {
-            return;
-        };
-        self.scroll_to(y, cx);
+        if let Some(y) = crate::kagan::focus_ring::reveal_y(scroll, control, SpaceStep::Sm, cx) {
+            self.scroll_to(y, cx);
+        }
     }
 }
 

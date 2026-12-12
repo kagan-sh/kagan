@@ -45,8 +45,8 @@ pub(super) fn body(
     window: &Window,
     cx: &mut Context<Page>,
 ) -> AnyElement {
-    let agent = acp_command(open.edit.program().read(cx).value().trim()).is_some();
-    let chat = agent && open.edit.link() == Link::Acp;
+    let agent = acp_command(open.edit.program.read(cx).value().trim()).is_some();
+    let chat = agent && open.edit.link == Link::Acp;
     let mut body = v_flex()
         .id("automation-page")
         .ui_container()
@@ -108,7 +108,7 @@ fn crumb(
     project: Option<&Project>,
     cx: &mut Context<Page>,
 ) -> AnyElement {
-    let focus = open.edit.back_focus();
+    let focus = open.edit.back_focus.clone();
     let back = crate::design::Button::quiet("automation-back", "Automations")
         .focus(&focus)
         .tooltip("All automations")
@@ -118,7 +118,7 @@ fn crumb(
         .gap(px(space(SpaceStep::Xs, cx)))
         .child(door(back, Page::back, cx))
         .child(div().text_color(cx.theme().muted_foreground).child("/"));
-    match (open.edit.editing().is_none(), project) {
+    match (open.edit.editing.is_none(), project) {
         (true, Some(project)) => line = line.child(project_picker(view, open, project, cx)),
         (_, Some(project)) => {
             let name = crate::kagan::sidebar::project_name(
@@ -165,7 +165,7 @@ fn project_picker(
                     .on_click(move |_, _, cx| {
                         _ = page.update(cx, |page, cx| {
                             if let Some(open) = &mut page.open {
-                                open.edit.set_project(chosen.clone());
+                                open.edit.project = chosen.clone();
                             }
                             cx.notify();
                         });
@@ -173,7 +173,7 @@ fn project_picker(
                 )
             })
     };
-    let focus = open.edit.project_focus();
+    let focus = open.edit.project_focus.clone();
     let trigger = quiet_as("button-automation-project-quiet", shown.clone(), &focus, cx)
         .tooltip("Project")
         .dropdown_menu(menu);
@@ -191,7 +191,7 @@ fn project_picker(
 // The name is the page's title: an input with no frame or inset, so its words start on the
 // page's spine like the crumb and the sentence do, and it edits where it reads.
 fn name(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
-    let state = open.edit.name();
+    let state = &open.edit.name;
     let focused = state.focus_handle(cx).is_focused(window);
     let ring = cx.theme().ring;
     let input = flush_input(state)
@@ -222,14 +222,14 @@ fn controls(open: &Open, cx: &mut Context<Page>) -> AnyElement {
             .child(super::list::switch(
                 automation,
                 super::list::Ring::Inside,
-                &open.edit.switch_focus(),
+                &open.edit.switch_focus,
                 cx,
             ))
             .child(super::list::menu(
                 automation,
                 Pick::Here,
                 super::list::Ring::Inside,
-                Some(&open.edit.menu_focus()),
+                Some(&open.edit.menu_focus),
                 cx,
             ));
     }
@@ -241,13 +241,13 @@ fn controls(open: &Open, cx: &mut Context<Page>) -> AnyElement {
 fn foot(open: &Open, cx: &mut Context<Page>) -> AnyElement {
     let missing = open.edit.missing(cx);
     let changed = open.edit.changed(cx);
-    let draft = open.edit.editing().is_none();
+    let draft = open.edit.editing.is_none();
     let mut actions = h_flex()
         .flex_shrink_0()
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)));
     if changed || draft {
-        let focus = open.edit.cancel_focus();
+        let focus = open.edit.cancel_focus.clone();
         actions = actions.child(door(
             crate::design::Button::quiet("automation-cancel", "Cancel")
                 .focus(&focus)
@@ -257,7 +257,7 @@ fn foot(open: &Open, cx: &mut Context<Page>) -> AnyElement {
         ));
     }
     if changed && missing.is_none() && open.edit.saveable(cx) {
-        let focus = open.edit.save_focus();
+        let focus = open.edit.save_focus.clone();
         let label = if draft { "Create" } else { "Save" };
         actions = actions.child(door(
             crate::design::Button::primary("automation-save", label)
@@ -311,10 +311,10 @@ pub(super) fn door(
 
 // The text the automation sends: a labelled field whose body is edited where it reads.
 fn prompt(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
-    let state = open.edit.text();
+    let state = &open.edit.text;
     let focused = state.focus_handle(cx).is_focused(window);
     let ring = cx.theme().ring;
-    let agent = acp_command(open.edit.program().read(cx).value().trim()).is_some();
+    let agent = acp_command(open.edit.program.read(cx).value().trim()).is_some();
     let label = if agent { "Prompt" } else { "Script" };
     let empty = state.read(cx).value().trim().is_empty();
     let mut editor = flush_body(state, cx)
@@ -375,7 +375,7 @@ fn prompt(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
 
 // The agent's options, as `id=value` words, and the words that say how the field is written.
 fn options(open: &Open, cx: &mut Context<Page>) -> AnyElement {
-    let state = open.edit.options();
+    let state = &open.edit.options;
     let input = flush_input(state)
         .id(ElementId::Name("automation-options-input".into()))
         .text_size(px(crate::theme::type_caption(cx)))
@@ -401,7 +401,7 @@ fn options(open: &Open, cx: &mut Context<Page>) -> AnyElement {
 fn all_runs_toggle(open: &Open, cx: &mut Context<Page>) -> AnyElement {
     let runs = open.runs;
     let label = if runs { "Hide runs" } else { "All runs" };
-    let focus = open.edit.runs_focus();
+    let focus = open.edit.runs_focus.clone();
     h_flex()
         .child(door(
             crate::design::Button::quiet("automation-all-runs", label)

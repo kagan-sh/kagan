@@ -283,75 +283,51 @@ pub(super) fn program_group(kagan: &Kagan, window: &mut Window, cx: &mut App) ->
     Some(group("program", "Programs", vec![row]))
 }
 
-pub(super) fn usage_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
-    row(
-        "usage-limits",
-        "Provider usage",
-        "Show how much of your Claude and Codex limits you have used, in the sidebar footer. Claude: kagan runs the installed `claude` for a moment to ask your usage. Codex: kagan reads Codex's sign-in file and asks chatgpt.com. Nothing is saved.",
-        switch(
-            "usage-limits",
-            "Provider usage",
-            on,
-            window,
-            cx,
-            |on, _, cx| {
-                set_flag(kg_domain::prefs::USAGE_LIMITS, on, cx);
-            },
-        ),
-    )
+#[derive(Clone, Copy)]
+pub(super) struct Flag {
+    pub(super) id: &'static str,
+    pub(super) title: &'static str,
+    pub(super) body: &'static str,
+    pub(super) key: &'static str,
 }
 
-pub(super) fn plugin_status_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
-    row(
-        "plugin-status",
-        "Plugin status",
-        "Show items that plugins add to the activity strip. Off hides them all; each plugin can still be turned off in Installed.",
-        switch(
-            "plugin-status",
-            "Plugin status",
-            on,
-            window,
-            cx,
-            |on, _, cx| {
-                set_flag(kg_domain::prefs::PLUGIN_STATUS, on, cx);
-            },
-        ),
-    )
-}
+pub(super) const USAGE_FLAG: Flag = Flag {
+    id: "usage-limits",
+    title: "Provider usage",
+    body: "Show how much of your Claude and Codex limits you have used, in the sidebar footer. Claude: kagan runs the installed `claude` for a moment to ask your usage. Codex: kagan reads Codex's sign-in file and asks chatgpt.com. Nothing is saved.",
+    key: kg_domain::prefs::USAGE_LIMITS,
+};
 
-pub(super) fn copy_on_select_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
-    row(
-        "copy-on-select",
-        "Copy on select",
-        "Selecting text copies it, in a terminal and in a chat.",
-        switch(
-            "copy-on-select",
-            "Copy on select",
-            on,
-            window,
-            cx,
-            |on, _, cx| {
-                set_flag(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, on, cx);
-            },
-        ),
-    )
-}
+pub(super) const PLUGIN_STATUS_FLAG: Flag = Flag {
+    id: "plugin-status",
+    title: "Plugin status",
+    body: "Show items that plugins add to the activity strip. Off hides them all; each plugin can still be turned off in Installed.",
+    key: kg_domain::prefs::PLUGIN_STATUS,
+};
 
-pub(super) fn links_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
+pub(super) const COPY_ON_SELECT_FLAG: Flag = Flag {
+    id: "copy-on-select",
+    title: "Copy on select",
+    body: "Selecting text copies it, in a terminal and in a chat.",
+    key: kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+};
+
+pub(super) const TERMINAL_LINKS_FLAG: Flag = Flag {
+    id: "terminal-links",
+    title: "Open links in the Browser tab",
+    body: "Click a link in a thread with Cmd, or Ctrl off macOS, to open it in the Browser tab.",
+    key: kg_domain::prefs::TERMINAL_LINKS_BROWSER,
+};
+
+pub(super) fn flag_row(flag: Flag, on: bool, window: &mut Window, cx: &mut App) -> Row {
+    let key = flag.key;
     row(
-        "terminal-links",
-        "Open links in the Browser tab",
-        "Click a link in a thread with Cmd, or Ctrl off macOS, to open it in the Browser tab.",
-        switch(
-            "terminal-links",
-            "Open links in the Browser tab",
-            on,
-            window,
-            cx,
-            |on, _, cx| {
-                set_flag(kg_domain::prefs::TERMINAL_LINKS_BROWSER, on, cx);
-            },
-        ),
+        flag.id,
+        flag.title,
+        flag.body,
+        switch(flag.id, flag.title, on, window, cx, move |on, _, cx| {
+            set_flag(key, on, cx);
+        }),
     )
 }
 

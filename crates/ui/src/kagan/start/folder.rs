@@ -11,7 +11,7 @@ use gpui_kit::{
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
 
 use super::{BranchPick, Branches, StartFolder, base_label};
-use crate::kagan::controls::{dispatch, hint};
+use crate::kagan::controls::{dispatch, note};
 use crate::kagan::{Kagan, RetryBranches, UseProjectFolder, UseWorktreeFolder};
 use kg_domain::{BranchList, ProjectKind};
 use std::path::{Path, PathBuf};
@@ -126,7 +126,7 @@ impl Kagan {
         let where_hint = if chosen == Some(StartFolder::Worktree) {
             self.worktree_hint(branches, cx)
         } else {
-            hint(
+            note(
                 "project-hint",
                 "Changes land in the project folder.",
                 muted,

@@ -1,7 +1,5 @@
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::{
-    AppContext as _, Context, Entity, FocusHandle, Focusable as _, Subscription, Window,
-};
+use gpui_kit::{AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
 use kg_core::Workspace;
 use kg_domain::{
     Automation, AutomationId, AutomationTime, Clock, EnvironmentId, INTERVAL_MAX, Link,
@@ -46,25 +44,25 @@ pub(super) struct Draft {
     pub(super) origin: Option<Automation>,
     pub(super) link: Link,
     pub(super) folder: Folder,
-    thread: Option<EnvironmentId>,
-    custom: bool,
-    program_seeded: bool,
+    pub(super) thread: Option<EnvironmentId>,
+    pub(super) custom: bool,
+    pub(super) program_seeded: bool,
     half: Option<Picked>,
-    kind_focus: FocusHandle,
-    hour_focus: FocusHandle,
-    minute_focus: FocusHandle,
-    minutes_focus: FocusHandle,
-    program_focus: FocusHandle,
-    program_pick_focus: FocusHandle,
-    folder_focus: FocusHandle,
-    link_focus: FocusHandle,
-    project_focus: FocusHandle,
-    save_focus: FocusHandle,
-    cancel_focus: FocusHandle,
-    back_focus: FocusHandle,
-    runs_focus: FocusHandle,
-    switch_focus: FocusHandle,
-    menu_focus: FocusHandle,
+    pub(super) kind_focus: FocusHandle,
+    pub(super) hour_focus: FocusHandle,
+    pub(super) minute_focus: FocusHandle,
+    pub(super) minutes_focus: FocusHandle,
+    pub(super) program_focus: FocusHandle,
+    pub(super) program_pick_focus: FocusHandle,
+    pub(super) folder_focus: FocusHandle,
+    pub(super) link_focus: FocusHandle,
+    pub(super) project_focus: FocusHandle,
+    pub(super) save_focus: FocusHandle,
+    pub(super) cancel_focus: FocusHandle,
+    pub(super) back_focus: FocusHandle,
+    pub(super) runs_focus: FocusHandle,
+    pub(super) switch_focus: FocusHandle,
+    pub(super) menu_focus: FocusHandle,
     watch: Vec<Subscription>,
 }
 
@@ -279,74 +277,6 @@ impl Draft {
         }
     }
 
-    pub(super) fn editing(&self) -> Option<&AutomationId> {
-        self.editing.as_ref()
-    }
-
-    pub(super) fn project(&self) -> &ProjectId {
-        &self.project
-    }
-
-    pub(super) fn set_project(&mut self, project: ProjectId) {
-        self.project = project;
-    }
-
-    pub(super) fn name(&self) -> &Entity<InputState> {
-        &self.name
-    }
-
-    pub(super) fn text(&self) -> &Entity<TextareaState> {
-        &self.text
-    }
-
-    pub(super) fn value(&self) -> &Entity<InputState> {
-        &self.value
-    }
-
-    pub(super) fn program(&self) -> &Entity<InputState> {
-        &self.program
-    }
-
-    pub(super) fn options(&self) -> &Entity<InputState> {
-        &self.options
-    }
-
-    pub(super) fn kind(&self) -> Kind {
-        self.kind
-    }
-
-    pub(super) fn link(&self) -> Link {
-        self.link
-    }
-
-    pub(super) fn folder(&self) -> &Folder {
-        &self.folder
-    }
-
-    pub(super) fn thread(&self) -> Option<EnvironmentId> {
-        self.thread.clone()
-    }
-
-    pub(super) fn value_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
-        self.value.read(cx).focus_handle(cx)
-    }
-
-    pub(super) fn kind_focus(&self) -> FocusHandle {
-        self.kind_focus.clone()
-    }
-
-    pub(super) fn hour_focus(&self) -> FocusHandle {
-        self.hour_focus.clone()
-    }
-
-    pub(super) fn minute_focus(&self) -> FocusHandle {
-        self.minute_focus.clone()
-    }
-
-    pub(super) fn minutes_focus(&self) -> FocusHandle {
-        self.minutes_focus.clone()
-    }
-
     pub(super) fn held(&self, cx: &gpui_kit::App) -> (Option<u8>, Option<u8>) {
         match (self.clock(cx), self.half) {
             (Some(clock), _) => (Some(clock.hour), Some(clock.minute)),
@@ -397,82 +327,14 @@ impl Draft {
         });
     }
 
-    pub(super) fn program_focus(&self) -> FocusHandle {
-        self.program_focus.clone()
-    }
-
-    pub(super) fn program_pick_focus(&self) -> FocusHandle {
-        self.program_pick_focus.clone()
-    }
-
-    pub(super) fn folder_focus(&self) -> FocusHandle {
-        self.folder_focus.clone()
-    }
-
-    pub(super) fn link_focus(&self) -> FocusHandle {
-        self.link_focus.clone()
-    }
-
-    pub(super) fn project_focus(&self) -> FocusHandle {
-        self.project_focus.clone()
-    }
-
-    pub(super) fn custom(&self) -> bool {
-        self.custom
-    }
-
     pub(super) fn program_seeded(&self, cx: &gpui_kit::App) -> bool {
         self.program_seeded || !self.program.read(cx).value().trim().is_empty()
-    }
-
-    pub(super) fn mark_program_seeded(&mut self) {
-        self.program_seeded = true;
-    }
-
-    pub(super) fn save_focus(&self) -> FocusHandle {
-        self.save_focus.clone()
-    }
-
-    pub(super) fn cancel_focus(&self) -> FocusHandle {
-        self.cancel_focus.clone()
-    }
-
-    pub(super) fn back_focus(&self) -> FocusHandle {
-        self.back_focus.clone()
-    }
-
-    pub(super) fn runs_focus(&self) -> FocusHandle {
-        self.runs_focus.clone()
-    }
-
-    pub(super) fn switch_focus(&self) -> FocusHandle {
-        self.switch_focus.clone()
-    }
-
-    pub(super) fn menu_focus(&self) -> FocusHandle {
-        self.menu_focus.clone()
     }
 
     pub(super) fn options_problem(&self, cx: &gpui_kit::App) -> Option<&'static str> {
         super::op::option_choices(self.options.read(cx).value().as_ref())
             .err()
             .map(Missing::words)
-    }
-
-    pub(super) fn set_custom(&mut self, custom: bool) {
-        self.custom = custom;
-    }
-
-    pub(super) fn program_line_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
-        self.program.read(cx).focus_handle(cx)
-    }
-
-    pub(super) fn name_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
-        self.name.read(cx).focus_handle(cx)
-    }
-
-    pub(super) fn options_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
-        self.options.read(cx).focus_handle(cx)
     }
 
     pub(super) fn set_kind(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Page>) {
@@ -488,14 +350,6 @@ impl Draft {
         };
         self.value
             .update(cx, |state, cx| state.set_value(value, window, cx));
-    }
-
-    pub(super) fn set_link(&mut self, link: Link) {
-        self.link = link;
-    }
-
-    pub(super) fn set_folder(&mut self, folder: Folder) {
-        self.folder = folder;
     }
 }
 

@@ -11,7 +11,7 @@ use gpui_kit::{
 use super::{BranchPick, Branches, ProjectIntent, StartFolder, base_label};
 use crate::design::{self, SpaceScale as _, fixed};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{control, hint};
+use crate::kagan::controls::{control, note};
 use crate::theme::{SpaceStep, TypeScale as _, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -323,7 +323,7 @@ impl Kagan {
                         cx,
                     ))
             })
-            .children(block.map(|message| hint("branch-block", message, muted, cx)))
+            .children(block.map(|message| note("branch-block", message, muted, cx)))
             .when(show_list, |rows| {
                 let heading = if project && self.start.intent == ProjectIntent::Checkout {
                     "Checkout:"
@@ -399,7 +399,7 @@ impl Kagan {
                 } else {
                     "No branches match.".into()
                 };
-                rows.child(hint("branch-empty", text, cx.theme().muted_foreground, cx))
+                rows.child(note("branch-empty", text, cx.theme().muted_foreground, cx))
             })
             .into_any_element()
     }

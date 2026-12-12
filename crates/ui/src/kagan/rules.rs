@@ -9,7 +9,7 @@ use gpui_kit::{
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, Op, OpError, OpResult, ProjectId};
 
-use crate::kagan::controls::hint;
+use crate::kagan::controls::note;
 use crate::theme::{SpaceStep, TypeScale as _, space, type_body};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -272,7 +272,7 @@ impl Render for RulesEditor {
                             .gap(px(space(SpaceStep::Sm, cx)))
                             .items_center()
                             .children((on_disk && over == 0).then(|| {
-                                hint("agent-rules-reason", "No changes to save.", muted, cx)
+                                note("agent-rules-reason", "No changes to save.", muted, cx)
                             }))
                             .child(save),
                     ),

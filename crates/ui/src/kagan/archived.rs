@@ -6,9 +6,10 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
+    actions, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{
@@ -56,12 +57,48 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
-pub(super) fn watch(query: &Entity<InputState>, cx: &mut Context<Kagan>) -> Subscription {
-    cx.subscribe(query, |_, _, event, cx| {
-        if matches!(event, InputEvent::Change) {
-            cx.notify();
+pub(in crate::kagan) struct Page {
+    close_focus: FocusHandle,
+    delete_focus: FocusHandle,
+    load: Task<()>,
+    query: Entity<InputState>,
+    rows: Vec<FocusHandle>,
+    scroll: ScrollHandle,
+    focus_on_load: bool,
+    was_empty: bool,
+    deleting: bool,
+    _watch: Subscription,
+}
+
+impl Page {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search archived threads"));
+        let watch = cx.subscribe(&query, |_, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        Self {
+            close_focus: cx.focus_handle().tab_stop(true),
+            delete_focus: cx.focus_handle().tab_stop(true),
+            load: Task::ready(()),
+            query,
+            rows: Vec::new(),
+            scroll: ScrollHandle::default(),
+            focus_on_load: false,
+            was_empty: false,
+            deleting: false,
+            _watch: watch,
         }
-    })
+    }
+
+    pub(in crate::kagan) fn close_focus(&self) -> FocusHandle {
+        self.close_focus.clone()
+    }
+
+    pub(in crate::kagan) fn query_focus(&self, cx: &App) -> FocusHandle {
+        self.query.focus_handle(cx)
+    }
 }
 
 impl Kagan {
@@ -74,7 +111,8 @@ impl Kagan {
         self.load_retired(cx);
         // Once the rows arrive, an empty list keeps the keyboard on Close; a filled one moves it
         // into the search, which only exists while there is something to search.
-        self.archive_focus = true;
+        self.archived
+            .update(cx, |page, _| page.focus_on_load = true);
         cx.notify();
     }
 
@@ -88,7 +126,7 @@ impl Kagan {
             }),
             cx,
         );
-        self.retired_load = cx.spawn(async move |this, cx| {
+        let load = cx.spawn(async move |this, cx| {
             let Ok(OpResult::Threads(mut threads)) = listed.await else {
                 return;
             };
@@ -106,11 +144,13 @@ impl Kagan {
                 this.screen.list_archived(threads);
                 // The row that had the keyboard is gone; Close is the page's only control left.
                 if now_empty && !was_empty {
-                    this.archive_focus = true;
+                    this.archived
+                        .update(cx, |page, _| page.focus_on_load = true);
                 }
                 cx.notify();
             });
         });
+        self.archived.update(cx, |page, _| page.load = load);
     }
 
     pub(super) fn shows_archived(&self) -> bool {
@@ -126,13 +166,13 @@ impl Kagan {
     }
 
     fn delete_archived(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.archive_deleting = true;
+        self.archived.update(cx, |page, _| page.deleting = true);
         self.screen.expect_page_question();
         self.run_then(
             Op::Thread(ThreadOp::DeleteArchived),
             cx,
             |this, result, window, cx| {
-                this.archive_deleting = false;
+                this.archived.update(cx, |page, _| page.deleting = false);
                 this.screen.take_page_question();
                 if let Ok(OpResult::Text(ref said)) = result {
                     this.show_toast(Toast::said(said.clone()), cx);
@@ -164,40 +204,33 @@ impl Kagan {
     // row's stops (the row, Restore, Delete). A control the frame does not draw or cannot take is
     // not a step: while a delete runs the search and Delete all go, and an empty list draws neither.
     fn ring(&self, cx: &App) -> Vec<FocusHandle> {
-        let mut ring = vec![self.archive_close_focus.clone()];
+        let page = self.archived.read(cx);
+        let mut ring = vec![page.close_focus.clone()];
         let listed = self.archived_listed();
         let empty = listed.is_some_and(<[Thread]>::is_empty);
         let freeing = Workspace::global(cx).read(cx).freeing_space();
         if !freeing && !empty {
-            ring.push(self.archive_query.focus_handle(cx));
+            ring.push(page.query.focus_handle(cx));
         }
-        if !freeing && !self.archive_deleting && listed.is_some_and(|threads| !threads.is_empty()) {
-            ring.push(self.archive_delete_focus.clone());
+        if !freeing && !page.deleting && listed.is_some_and(|threads| !threads.is_empty()) {
+            ring.push(page.delete_focus.clone());
         }
-        ring.extend(self.archive_rows.iter().cloned());
+        ring.extend(page.rows.iter().cloned());
         ring
     }
 
     fn step_field(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let ring = self.ring(cx);
-        if ring.len() > 1
-            && let Some(current) = window.focused(cx)
-            && let Some(at) = ring
-                .iter()
-                .position(|handle| *handle == current)
-                .or_else(|| {
-                    ring.iter()
-                        .position(|handle| handle.contains(&current, window))
-                })
-        {
-            let next = if forward {
-                (at + 1) % ring.len()
-            } else {
-                (at + ring.len() - 1) % ring.len()
-            };
-            window.focus(&ring[next], cx);
-            if self.archive_rows.contains(&ring[next]) {
-                self.reveal_archived_row(window, cx);
+        if let Some(next) = super::focus_ring::step_if_in_ring(&ring, !forward, window, cx) {
+            let page = self.archived.read(cx);
+            if page.rows.contains(&ring[next]) {
+                super::focus_ring::reveal_focus(
+                    &page.scroll,
+                    &ring[next],
+                    window,
+                    SpaceStep::Sm,
+                    cx,
+                );
             }
             cx.notify();
             return;
@@ -212,33 +245,10 @@ impl Kagan {
             .focused(cx)
             .is_some_and(|current| ring.iter().any(|handle| handle.contains(&current, window)));
         if !held {
-            let close = self.archive_close_focus.clone();
+            let close = self.archived.read(cx).close_focus.clone();
             window.focus(&close, cx);
         }
         cx.notify();
-    }
-
-    // A row the keyboard reaches can sit below the fold, where the person sees no ring; the list
-    // scrolls it whole into view with the 8-point room Settings gives a stop.
-    fn reveal_archived_row(&self, window: &Window, cx: &App) {
-        let Some(row) = crate::ui_registry::focused_bounds(window, cx) else {
-            return;
-        };
-        let view = self.archive_scroll.bounds();
-        if view.size.height <= px(0.) {
-            return;
-        }
-        let room = px(space(SpaceStep::Sm, cx));
-        let current = self.archive_scroll.offset();
-        let y = if row.bottom() + room > view.bottom() {
-            current.y - (row.bottom() + room - view.bottom())
-        } else if row.top() - room < view.top() {
-            current.y + (view.top() - (row.top() - room))
-        } else {
-            return;
-        };
-        self.archive_scroll
-            .set_offset(gpui_kit::point(current.x, y));
     }
 
     // Escape unwinds one layer: a question drawn for this page closes first, and the page stays.
@@ -262,34 +272,45 @@ pub(super) fn list(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> impl IntoElement {
-    let query = kagan.archive_query.read(cx).value().trim().to_lowercase();
+    let (query_entity, query, close, focus_on_load, was_empty) = {
+        let page = kagan.archived.read(cx);
+        (
+            page.query.clone(),
+            page.query.read(cx).value().trim().to_lowercase(),
+            page.close_focus.clone(),
+            page.focus_on_load,
+            page.was_empty,
+        )
+    };
     let (listed_now, empty) = match kagan.archived_listed() {
         Some(threads) => (true, threads.is_empty()),
         None => (false, false),
     };
     let freeing = Workspace::global(cx).read(cx).freeing_space();
-    let close = kagan.archive_close_focus.clone();
-    let opened = listed_now && std::mem::take(&mut kagan.archive_focus);
+    let opened = listed_now && focus_on_load;
     if opened {
+        kagan
+            .archived
+            .update(cx, |page, _| page.focus_on_load = false);
         let target = if empty {
             close.clone()
         } else {
-            kagan.archive_query.focus_handle(cx)
+            query_entity.focus_handle(cx)
         };
         window.focus(&target, cx);
     }
     if listed_now {
         // A search or a row that held the keyboard was just removed; the page's one control left
         // is Close. `window.focused` can still name the removed handle, so the count decides.
-        if empty && !kagan.archive_was_empty && !opened {
+        if empty && !was_empty && !opened {
             window.focus(&close, cx);
         }
-        kagan.archive_was_empty = empty;
+        kagan.archived.update(cx, |page, _| page.was_empty = empty);
     }
     let listed = kagan.archived_listed();
     let count = listed.map_or(0, <[Thread]>::len);
     let (body, rows) = archived_body(kagan, &query, listed, window, cx);
-    kagan.archive_rows = rows;
+    kagan.archived.update(cx, |page, _| page.rows = rows);
     let header = PageHeader::new("archived-title", "Archived")
         .subtitle(archived_count(count))
         .close(PageClose::action("archived-close", close, CloseArchived).context("ArchivedClose"));
@@ -322,13 +343,9 @@ pub(super) fn list(
             page.child(
                 div()
                     .id("archived-search")
-                    .ui_observe_as(Facts::input(
-                        "Search archived threads",
-                        &kagan.archive_query,
-                        cx,
-                    ))
+                    .ui_observe_as(Facts::input("Search archived threads", &query_entity, cx))
                     .child(
-                        Input::new(&kagan.archive_query)
+                        Input::new(&query_entity)
                             .text_size(gpui_kit::px(crate::theme::type_body(cx)))
                             .prefix(IconName::Search),
                     ),
@@ -341,7 +358,7 @@ pub(super) fn list(
 // The list's one scroll line: the rows end before the six-point gutter the thumb sits in, and a
 // fade softens the row the viewport cuts under the note while the list is scrolled.
 fn retired_list(kagan: &Kagan, body: AnyElement, cx: &mut Context<Kagan>) -> AnyElement {
-    let scroll = &kagan.archive_scroll;
+    let scroll = &kagan.archived.read(cx).scroll;
     let scrolled = scroll.offset().y < px(0.);
     div()
         .id("archived-list")
@@ -506,14 +523,15 @@ fn archived_count(count: usize) -> String {
 // question asks. It reads Deleting… only once the delete runs, and takes no input while either runs.
 fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
     let freeing = Workspace::global(cx).read(cx).freeing_space();
-    let busy = kagan.archive_deleting || freeing;
+    let page = kagan.archived.read(cx);
+    let busy = page.deleting || freeing;
+    let focus = page.delete_focus.clone();
     let label: SharedString = if freeing {
         "Deleting…".into()
     } else {
         let count = kagan.archived_listed().map_or(0, <[Thread]>::len);
         format!("Delete all {count}…").into()
     };
-    let focus = kagan.archive_delete_focus.clone();
     let mut delete = crate::design::Button::secondary("archived-delete", label)
         .focus(&focus)
         .on_click(cx.listener(|this, _, window, cx| this.delete_archived(window, cx)));

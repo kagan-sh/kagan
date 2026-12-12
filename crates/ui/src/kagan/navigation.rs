@@ -152,11 +152,13 @@ impl Kagan {
                 true
             }
             Center::Archived(super::archived::List::Listed(threads)) if threads.is_empty() => {
-                window.focus(&self.archive_close_focus, cx);
+                let focus = self.archived.read(cx).close_focus();
+                window.focus(&focus, cx);
                 true
             }
             Center::Archived(_) => {
-                window.focus(&self.archive_query.focus_handle(cx), cx);
+                let focus = self.archived.read(cx).query_focus(cx);
+                window.focus(&focus, cx);
                 true
             }
             Center::Skills(open) => {

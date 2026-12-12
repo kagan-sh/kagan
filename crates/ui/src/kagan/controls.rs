@@ -205,23 +205,6 @@ pub(super) fn note(
         .into_any_element()
 }
 
-pub(super) fn hint(
-    id: &'static str,
-    text: impl Into<SharedString>,
-    color: Hsla,
-    cx: &App,
-) -> AnyElement {
-    let text = text.into();
-    div()
-        .id(id)
-        .ui_container()
-        .aria_label(text.clone())
-        .type_caption(cx)
-        .text_color(color)
-        .child(text)
-        .into_any_element()
-}
-
 // The menu, under the button it is wrapped in.
 pub(super) fn menu_popup(
     menu: &Entity<PopupMenu>,

@@ -57,6 +57,7 @@ pub(crate) use web_panel::drop_plugin as drop_web_panel;
 
 mod events;
 mod files;
+mod focus_ring;
 mod font;
 mod host;
 mod render;
@@ -87,11 +88,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::terminal::TerminalView;
 
 use chat::ChatView;
-use gpui_kit::component::input::InputState;
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::{
-    AnyWindowHandle, App, ElementId, Entity, FocusHandle, ScrollHandle, SharedString, Subscription,
-    Task, Window, actions,
+    AnyWindowHandle, App, ElementId, Entity, FocusHandle, SharedString, Subscription, Task, Window,
+    actions,
 };
 
 use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
@@ -178,10 +178,6 @@ enum Shown {
     Chat(Entity<ChatView>),
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is one panel's own one-frame state"
-)]
 pub(crate) struct Kagan {
     screen: screen::Screen,
     terminal_font_size: u8,
@@ -191,7 +187,6 @@ pub(crate) struct Kagan {
     picker: Entity<picker::Picker>,
     start: start::StartState,
     questions: Entity<attention::Attention>,
-    _questions_watch: Subscription,
     note: Option<SharedString>,
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
     prompt_notice: Option<(ThreadId, String)>,
@@ -204,9 +199,6 @@ pub(crate) struct Kagan {
     // The header's own focus path, so F6 reads a focused header control as the page.
     header_group: FocusHandle,
     surface_close_focus: FocusHandle,
-    archive_close_focus: FocusHandle,
-    // The page's Delete all… is its one other button, and part of its ring.
-    archive_delete_focus: FocusHandle,
     slots: surface::SlotState,
     typing: bool,
     quiet: Task<()>,
@@ -222,7 +214,6 @@ pub(crate) struct Kagan {
     layout: Layout,
     viewport: gpui_kit::Pixels,
     prefs: Entity<settings::Prefs>,
-    _settings_watch: [Subscription; 3],
     panes: layout::Panes,
     left_overlay_focus: FocusHandle,
     start_on_load: Option<ProjectId>,
@@ -232,30 +223,13 @@ pub(crate) struct Kagan {
     window: AnyWindowHandle,
     title: shown::TitleState,
     open_thread: Option<Thread>,
-    retired_load: Task<()>,
-    archive_query: Entity<InputState>,
-    // The rows the page drew last, so Tab walks the ring of controls that are on screen.
-    archive_rows: Vec<FocusHandle>,
-    // The list's scroll, so a row Tab lands on below the fold is brought into view.
-    archive_scroll: ScrollHandle,
-    // The first frame with archived rows moves the keyboard from Close into the search.
-    archive_focus: bool,
-    archive_was_empty: bool,
-    archive_deleting: bool,
-    _archive_watch: Subscription,
+    archived: Entity<archived::Page>,
     browser: browser::Browser,
-    _subscriptions: [Subscription; 5],
-    _sidebar_watch: [Subscription; 2],
-    _appearance: Subscription,
-    _theme_paint: Subscription,
-    _theme_notice: Subscription,
+    _subscriptions: Vec<Subscription>,
     setup_replay: bool,
     agent_scan: Option<Task<()>>,
     toasts: toast::Toasts,
     activity: activity::Strip,
-    _update_watch: Subscription,
-    _pending_watch: Subscription,
-    _release: Subscription,
     _poll: Task<()>,
     commands: Option<commands::CommandList>,
     // The first frame focuses this named row, once the sidebar or rail has drawn it.

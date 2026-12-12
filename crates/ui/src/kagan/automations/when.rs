@@ -48,7 +48,7 @@ pub(super) fn kind_bracket(edit: &Draft, kind: Kind, cx: &mut Context<Page>) -> 
         kind.words().0,
         "When it runs",
         kind.menu().to_owned(),
-        &edit.kind_focus(),
+        &edit.kind_focus,
         menu,
         cx,
     )
@@ -68,7 +68,7 @@ pub(super) fn time_controls(
 }
 
 fn cron_input(edit: &Draft, window: &Window, cx: &mut Context<Page>) -> AnyElement {
-    let state = edit.value();
+    let state = &edit.value;
     let focused = state.focus_handle(cx).is_focused(window);
     let ring = cx.theme().ring;
     let input = Input::new(state)
@@ -177,8 +177,8 @@ fn clock_menu(edit: &Draft, cx: &mut Context<Page>, part: ClockPart) -> AnyEleme
         })
     };
     let focus = match part {
-        ClockPart::Hour => edit.hour_focus(),
-        ClockPart::Minute => edit.minute_focus(),
+        ClockPart::Hour => edit.hour_focus.clone(),
+        ClockPart::Minute => edit.minute_focus.clone(),
     };
     let width = match part {
         ClockPart::Hour => almanac::CLOCK,
@@ -229,7 +229,7 @@ fn minutes_picker(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
             )
         })
     };
-    let focus = edit.minutes_focus();
+    let focus = edit.minutes_focus.clone();
     let label = current.map_or("--".to_owned(), |current| format!("{current} minutes"));
     let trigger = quiet(label.clone(), &focus, cx)
         .h(px(control_height(cx)))
