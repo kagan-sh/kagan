@@ -4,7 +4,7 @@ The kagan window has three regions: the **thread list** on the left, the active 
 
 - `Cmd+B` (`Ctrl+Shift+B` on Windows and Linux) hides or shows the thread list.
 - `Cmd+Alt+B` (`Ctrl+Shift+K, B` on Windows and Linux) opens or closes the panels, and `Escape` peels back the focused layer. On narrow windows the panels overlay the page instead of squeezing it.
-- See [Keyboard shortcuts](keys.md#focus-and-escape) for focus cycling (`F6`, `Cmd+Shift+L`, `Ctrl+\``) and Escape rules.
+- See [Keyboard shortcuts](keys.md#focus-and-escape) for focus cycling (`F6`, `Cmd+Shift+L`, ``Ctrl+` ``) and Escape rules.
 
 ## Use the window
 

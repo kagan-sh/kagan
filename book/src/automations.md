@@ -15,7 +15,7 @@ kg automation open
 Click **New automation** to open the single-column form:
 
 - **Name & Prompt**: give the automation a short name and the prompt body to send once the program starts.
-- **Project, Folder & Program**: pick the project, whether to use a **New worktree** or the **Project folder**, and the program (Terminal or Chat). For Chat (ACP) automations, you can pass `--option id=value` in the CLI.
+- **Project, Folder & Program**: pick the project, whether to use a **New worktree** or the **Project folder**, and the program (Terminal or Chat). For Chat (ACP) automations in the CLI, pass `--link acp` (with optional `--option id=value`).
 - **Schedule**:
   - **Daily** / **Weekdays**: enter the hour and minute in the typed time picker.
   - **Interval** / **One-time**: pick a preset span (or `--every` / `--in` in the CLI).
@@ -44,7 +44,7 @@ If an automation fails **3 consecutive runs**, kagan automatically pauses it and
 ```bash
 kg automation list
 kg automation add --project-id <project-id> --program claude --weekdays 09:00 "Morning triage" "Check open PRs and failing tests."
-kg automation add --project-id <project-id> --program claude --chat --option model=sonnet --every 60 "Hourly check" "Summarize new errors."
+kg automation add --project-id <project-id> --program claude --link acp --option model=sonnet --every 60 "Hourly check" "Summarize new errors."
 kg automation run <id>
 kg automation pause <id>
 kg automation resume <id>
