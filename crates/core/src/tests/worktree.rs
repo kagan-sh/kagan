@@ -1744,6 +1744,7 @@ async fn hidden_caller_owned_stopped_clean_thread_deletes_without_approval(
     );
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 async fn hidden_caller_owned_thread_with_dependent_requires_approval(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
