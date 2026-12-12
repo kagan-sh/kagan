@@ -219,7 +219,7 @@ pub(crate) struct Integration {
     pub(crate) plugin: Option<PathBuf>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(super) enum Known {
     Claude,
     Codex,
@@ -227,6 +227,77 @@ pub(super) enum Known {
     Kimi,
     OpenCode,
     Pi,
+}
+
+pub(super) struct AgentSpec {
+    pub(super) subcommands: &'static [&'static str],
+    pub(super) value_flags: &'static [&'static str],
+    pub(super) skill_roots: &'static [&'static str],
+    pub(super) resume_flags: &'static [&'static str],
+}
+
+impl Known {
+    pub(super) const fn spec(self) -> AgentSpec {
+        match self {
+            Self::Claude => AgentSpec {
+                subcommands: CLAUDE_SUBCOMMANDS,
+                value_flags: &[],
+                skill_roots: &[],
+                resume_flags: &[
+                    "-c",
+                    "--continue",
+                    "-r",
+                    "--resume",
+                    "--session-id",
+                    "--fork-session",
+                    "--from-pr",
+                    "--teleport",
+                    "-p",
+                    "--print",
+                    "--no-session-persistence",
+                ],
+            },
+            Self::Codex => AgentSpec {
+                subcommands: &[],
+                value_flags: &[],
+                skill_roots: &[".agents/skills"],
+                resume_flags: &["resume", "fork"],
+            },
+            Self::Cursor => AgentSpec {
+                subcommands: CURSOR_SUBCOMMANDS,
+                value_flags: CURSOR_VALUE_FLAGS,
+                skill_roots: &[],
+                resume_flags: &["--continue", "--new-session-id", "--resume"],
+            },
+            Self::Kimi => AgentSpec {
+                subcommands: KIMI_SUBCOMMANDS,
+                value_flags: KIMI_VALUE_FLAGS,
+                skill_roots: &[],
+                resume_flags: &["--session", "-S", "--continue", "-c"],
+            },
+            Self::OpenCode => AgentSpec {
+                subcommands: OPENCODE_SUBCOMMANDS,
+                value_flags: OPENCODE_VALUE_FLAGS,
+                skill_roots: &[".opencode/skills"],
+                resume_flags: &["--session", "-s", "--continue", "-c"],
+            },
+            Self::Pi => AgentSpec {
+                subcommands: PI_SUBCOMMANDS,
+                value_flags: PI_VALUE_FLAGS,
+                skill_roots: &[],
+                resume_flags: &[
+                    "--session",
+                    "--session-id",
+                    "--continue",
+                    "-c",
+                    "--resume",
+                    "-r",
+                    "--fork",
+                    "--no-session",
+                ],
+            },
+        }
+    }
 }
 
 pub(super) async fn variables(
@@ -422,11 +493,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
     };
     write_agent_files(known, files, cx).await?;
 
-    let roots: &[&str] = match known {
-        Known::Codex => &[".agents/skills"],
-        Known::OpenCode => &[".opencode/skills"],
-        Known::Claude | Known::Cursor | Known::Kimi | Known::Pi => &[],
-    };
+    let roots = known.spec().skill_roots;
     let mut warning = None;
     if !skill_errors.is_empty() {
         let text = format!(
@@ -503,7 +570,7 @@ fn known(program: &Path) -> Option<Known> {
     AGENTS
         .iter()
         .find(|(name, _)| *name == stem)
-        .map(|(_, kind)| kind.clone())
+        .map(|(_, kind)| *kind)
 }
 
 // Claude takes no flag before a subcommand, so kagan adds nothing to a line that names one. Codex
@@ -511,23 +578,17 @@ fn known(program: &Path) -> Option<Known> {
 // its conversation, so kagan adds nothing to that line either. The other programs take flags
 // before a subcommand, and a subcommand line is not a conversation.
 fn subcommand(known: &Known, args: &[String]) -> bool {
-    match known {
-        Known::Claude => args
+    let spec = known.spec();
+    if spec.subcommands.is_empty() {
+        return false;
+    }
+    if matches!(known, Known::Claude) {
+        return args
             .iter()
             .find(|arg| !CLAUDE_PERMISSION_FLAGS.iter().any(|flag| arg == flag))
-            .is_some_and(|arg| CLAUDE_SUBCOMMANDS.contains(&arg.as_str())),
-        Known::Cursor => first_word(args, CURSOR_VALUE_FLAGS)
-            .is_some_and(|arg| CURSOR_SUBCOMMANDS.contains(&arg)),
-        Known::Kimi => {
-            first_word(args, KIMI_VALUE_FLAGS).is_some_and(|arg| KIMI_SUBCOMMANDS.contains(&arg))
-        }
-        Known::OpenCode => first_word(args, OPENCODE_VALUE_FLAGS)
-            .is_some_and(|arg| OPENCODE_SUBCOMMANDS.contains(&arg)),
-        Known::Pi => {
-            first_word(args, PI_VALUE_FLAGS).is_some_and(|arg| PI_SUBCOMMANDS.contains(&arg))
-        }
-        Known::Codex => false,
+            .is_some_and(|arg| spec.subcommands.contains(&arg.as_str()));
     }
+    first_word(args, spec.value_flags).is_some_and(|arg| spec.subcommands.contains(&arg))
 }
 
 // The first argument that is not a flag, past the values of `value_flags`.

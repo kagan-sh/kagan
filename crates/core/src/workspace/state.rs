@@ -1,7 +1,7 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use gpui_kit::{App, AppContext as _, AsyncApp, Entity, WeakEntity};
+use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, WeakEntity};
 use kg_domain::{EnvironmentId, ProjectId, ThreadId};
 
 use crate::host::database::Result;
@@ -84,53 +84,30 @@ impl Workspace {
         let unshown = this
             .update(cx, |workspace, cx| {
                 workspace.sections = sections;
-                let project_ids: BTreeSet<&ProjectId> =
-                    projects.iter().map(|record| &record.id).collect();
-                workspace.projects.retain(|id, _| project_ids.contains(id));
-                let environment_ids: BTreeSet<&EnvironmentId> =
-                    environments.iter().map(|record| &record.id).collect();
-                workspace
-                    .environments
-                    .retain(|id, _| environment_ids.contains(id));
-                for record in projects {
-                    if let Some(entity) = workspace.projects.get(&record.id) {
-                        entity.update(cx, |project, cx| {
-                            project.record = record;
-                            cx.notify();
-                        });
-                    } else {
-                        workspace
-                            .projects
-                            .insert(record.id.clone(), cx.new(|_| Project { record }));
-                    }
-                }
-                for record in environments {
-                    if let Some(entity) = workspace.environments.get(&record.id) {
-                        entity.update(cx, |environment, cx| {
-                            environment.record = record;
-                            cx.notify();
-                        });
-                    } else {
-                        workspace
-                            .environments
-                            .insert(record.id.clone(), cx.new(|_| Environment { record }));
-                    }
-                }
-                let thread_ids: BTreeSet<&ThreadId> =
-                    threads.iter().map(|record| &record.id).collect();
-                workspace.threads.retain(|id, _| thread_ids.contains(id));
-                for record in threads {
-                    if let Some(entity) = workspace.threads.get(&record.id) {
-                        entity.update(cx, |thread, cx| {
-                            thread.record = record;
-                            cx.notify();
-                        });
-                    } else {
-                        workspace
-                            .threads
-                            .insert(record.id.clone(), cx.new(|_| Thread::new(record)));
-                    }
-                }
+                sync_entities(
+                    &mut workspace.projects,
+                    projects,
+                    |record| &record.id,
+                    |project, record, _| project.record = record,
+                    |record| Project { record },
+                    cx,
+                );
+                sync_entities(
+                    &mut workspace.environments,
+                    environments,
+                    |record| &record.id,
+                    |environment, record, _| environment.record = record,
+                    |record| Environment { record },
+                    cx,
+                );
+                sync_entities(
+                    &mut workspace.threads,
+                    threads,
+                    |record| &record.id,
+                    |thread, record, _| thread.record = record,
+                    Thread::new,
+                    cx,
+                );
                 for run in workspace.runs.values_mut() {
                     run.end = None;
                     run.loss = None;
@@ -224,5 +201,31 @@ impl Workspace {
             cx.notify();
         })
         .map_err(closed)
+    }
+}
+
+fn sync_entities<K, R, E: 'static>(
+    map: &mut BTreeMap<K, Entity<E>>,
+    records: Vec<R>,
+    id_of: impl Fn(&R) -> &K,
+    update: impl Fn(&mut E, R, &mut Context<E>),
+    create: impl Fn(R) -> E,
+    cx: &mut App,
+) where
+    K: Ord + Clone,
+{
+    let ids: BTreeSet<K> = records.iter().map(|record| id_of(record).clone()).collect();
+    map.retain(|id, _| ids.contains(id));
+    for record in records {
+        let id = id_of(&record);
+        if let Some(entity) = map.get(id) {
+            entity.update(cx, |entity, cx| {
+                update(entity, record, cx);
+                cx.notify();
+            });
+        } else {
+            let id = id.clone();
+            map.insert(id, cx.new(|_| create(record)));
+        }
     }
 }

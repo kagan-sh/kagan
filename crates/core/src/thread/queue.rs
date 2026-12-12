@@ -18,8 +18,15 @@ const LIMIT: usize = 32;
 pub(crate) struct Queue {
     next: u64,
     rows: Vec<QueuedMessage>,
-    draining: bool,
-    sending: bool,
+    state: DrainState,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum DrainState {
+    #[default]
+    Idle,
+    Draining,
+    Sending,
 }
 
 enum Next {
@@ -40,7 +47,7 @@ impl Queue {
     }
 
     pub(crate) fn draining(&self) -> bool {
-        self.draining
+        self.state != DrainState::Idle
     }
 
     fn restored(&mut self, row: QueuedMessage) {
@@ -87,8 +94,7 @@ impl Queue {
 
     fn take_for_send(&mut self, id: u64) -> Option<(usize, QueuedMessage)> {
         let taken = self.take(id)?;
-        self.draining = true;
-        self.sending = true;
+        self.state = DrainState::Sending;
         Some(taken)
     }
 
@@ -107,25 +113,27 @@ impl Queue {
     }
 
     fn begin_drain(&mut self) {
-        self.draining = !self.rows.is_empty();
+        self.state = if self.rows.is_empty() {
+            DrainState::Idle
+        } else {
+            DrainState::Draining
+        };
     }
 
     fn take_front(&mut self) -> Next {
-        if self.sending {
+        if self.state == DrainState::Sending {
             return Next::Busy;
         }
         if self.rows.is_empty() {
-            self.draining = false;
+            self.state = DrainState::Idle;
             return Next::Empty;
         }
-        self.draining = true;
-        self.sending = true;
+        self.state = DrainState::Sending;
         Next::Row(self.rows.remove(0))
     }
 
     fn release(&mut self) {
-        self.draining = false;
-        self.sending = false;
+        self.state = DrainState::Idle;
     }
 }
 
