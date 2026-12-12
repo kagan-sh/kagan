@@ -409,7 +409,7 @@ impl Kagan {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Option<AnyElement> {
         let working = Workspace::global(cx).read(cx).busy_threads(cx);
         let summary: Option<SharedString> = match working {
             0 => None,
@@ -432,24 +432,26 @@ impl Kagan {
         let pending = window
             .pending_input_keystrokes()
             .map_or_default(<[gpui_kit::Keystroke]>::to_vec);
-        let foot = self.strip_foot(summary.as_ref(), plugins, &hidden, open, &pending, cx);
-        v_flex()
-            .id("activity-strip")
-            .ui_observe_as(Facts {
-                role: Role::Unknown,
-                name: "Activity strip".into(),
-                value: None,
-                disabled: false,
-                selected: None,
-                focus: None,
-                hint: None,
-            })
-            .flex_none()
-            .w_full()
-            .overflow_hidden()
-            .key_context(CONTEXT)
-            .child(foot)
-            .into_any_element()
+        let foot = self.strip_foot(summary.as_ref(), plugins, &hidden, open, &pending, cx)?;
+        Some(
+            v_flex()
+                .id("activity-strip")
+                .ui_observe_as(Facts {
+                    role: Role::Unknown,
+                    name: "Activity strip".into(),
+                    value: None,
+                    disabled: false,
+                    selected: None,
+                    focus: None,
+                    hint: None,
+                })
+                .flex_none()
+                .w_full()
+                .overflow_hidden()
+                .key_context(CONTEXT)
+                .child(foot)
+                .into_any_element(),
+        )
     }
 }
 

@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::v_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyBinding,
-    ParentElement as _, Styled as _, Window, actions, div,
+    ParentElement as _, Styled as _, Window, actions, div, px,
 };
 use kg_domain::{PluginId, ThreadId};
 
@@ -163,6 +165,29 @@ pub(super) fn render(
             .is_some_and(|slot| fills(slot, cx)),
         Tab::Questions | Tab::Changes | Tab::Details => false,
     });
+    let fill = kagan.right.fill;
+    let body_row = {
+        let body_row = div()
+            .id("right-sidebar-body")
+            .ui_container()
+            .flex_1()
+            .min_h_0();
+        if whole {
+            body_row.overflow_hidden().children(body).into_any_element()
+        } else {
+            let lines: Vec<AnyElement> = body.into_iter().collect();
+            body_row
+                .child(crate::design::scroll_port(
+                    "right-scroll",
+                    "right-rows",
+                    "right-scrollbar",
+                    lines,
+                    &kagan.right.scroll,
+                    cx,
+                ))
+                .into_any_element()
+        }
+    };
     v_flex()
         .size_full()
         .ui_observe_as(crate::ui_registry::Facts {
@@ -171,29 +196,19 @@ pub(super) fn render(
             ..crate::ui_registry::Facts::button("Panels")
         })
         .id("right-sidebar")
-        .child(tab_bar(kagan, selected.as_ref(), window, cx))
-        .child({
-            let body_row = div()
-                .id("right-sidebar-body")
-                .ui_container()
-                .flex_1()
-                .min_h_0();
-            if whole {
-                body_row.overflow_hidden().children(body).into_any_element()
-            } else {
-                let lines: Vec<AnyElement> = body.into_iter().collect();
-                body_row
-                    .child(crate::design::scroll_port(
-                        "right-scroll",
-                        "right-rows",
-                        "right-scrollbar",
-                        lines,
-                        &kagan.right.scroll,
-                        cx,
-                    ))
-                    .into_any_element()
-            }
+        .when(fill != Fill::Window, |panel| {
+            panel
+                .bg(super::shell::page_ground(cx))
+                .rounded(px(crate::design::radius(cx)))
+                .border_1()
+                .border_color(cx.theme().border)
         })
+        .child(tab_bar(kagan, selected.as_ref(), window, cx))
+        .child(body_row)
+        .when(
+            fill != Fill::Window && !kagan.screen.drawn(super::screen::Side::Right),
+            |panel| panel.child(super::shell::corner_masks("right-corners", cx)),
+        )
 }
 
 pub(super) fn selected_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {

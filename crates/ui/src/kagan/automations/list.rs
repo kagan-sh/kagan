@@ -317,8 +317,8 @@ pub(super) fn menu(
                     let page = page.clone();
                     let automation = delete.clone();
                     move |_, window, cx| {
-                        _ = page.update(cx, |page, cx| {
-                            page.delete(automation.id.clone(), window, cx);
+                        _ = page.update(cx, |_, cx| {
+                            Page::delete(automation.id.clone(), &automation.name, window, cx);
                         });
                     }
                 }),

@@ -99,51 +99,34 @@ fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
         "the drawer did not open"
     );
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
-        "the door is not the drawer's own control"
+        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
+        "the door is not in the page header"
     );
     assert!(
-        !shows_within(cx, window, "right-sidebar-toggle", "page-header"),
-        "a second door is in the page header"
+        !shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
+        "a second door is in the right sidebar"
+    );
+    assert!(
+        shows_within(cx, window, "left-sidebar-toggle", "page-header"),
+        "the left toggle is not in the page header"
+    );
+    assert!(
+        !shows_within(cx, window, "left-sidebar-toggle", "sidebar-pane"),
+        "a second left toggle is in the sidebar pane"
     );
     let door = bounds_of(cx, window, "right-sidebar-toggle");
-    let column = bounds_of(cx, window, "page-drawer-column");
-    let door_right = f32::from(door.origin.x + door.size.width);
-    let column_right = f32::from(column.origin.x + column.size.width);
-    let width = viewport_width(cx, window);
-    assert!(
-        (width - door_right - 20.).abs() < 1.,
-        "the door ends {} from the window's right, not the sky's 8 and the column's 12",
-        width - door_right
-    );
-    assert!(
-        (column_right - door_right - 12.).abs() < 1.,
-        "the door ends {} inside the drawer column, not 12",
-        column_right - door_right
-    );
     let toggle = bounds_of(cx, window, "left-sidebar-toggle");
-    let pane = bounds_of(cx, window, "sidebar-pane");
-    let toggle_right = f32::from(toggle.origin.x + toggle.size.width);
-    let pane_right = f32::from(pane.origin.x + pane.size.width);
-    assert!(
-        (pane_right - toggle_right - 12.).abs() < 1.,
-        "the list's toggle ends {} inside the list, not 12",
-        pane_right - toggle_right
-    );
-    // The door sits on the row's own line, level with the `+N` gate beside it and with the page
-    // header's controls, and it is the list toggle's 24 points.
-    let gate = bounds_of(cx, window, "right-tab-more");
     assert!(
         (f32::from(door.size.height) - f32::from(toggle.size.height)).abs() < 1.,
         "the door is not the list toggle's size: {door:?} against {toggle:?}"
     );
-    let (door_middle, gate_middle) = (
+    let (door_middle, toggle_middle) = (
         f32::from(door.origin.y) + f32::from(door.size.height) / 2.,
-        f32::from(gate.origin.y) + f32::from(gate.size.height) / 2.,
+        f32::from(toggle.origin.y) + f32::from(toggle.size.height) / 2.,
     );
     assert!(
-        (door_middle - gate_middle).abs() < 1.5,
-        "the door is off the tab row's line: {door_middle} against {gate_middle}"
+        (door_middle - toggle_middle).abs() < 1.5,
+        "the door is off the header's line: {door_middle} against {toggle_middle}"
     );
     click(cx, window, "right-sidebar-toggle");
     assert!(
@@ -173,8 +156,8 @@ fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert!(shows(cx, window, "right-sidebar"), "Enter opened no drawer");
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
-        "the door stayed in the header"
+        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
+        "the door left the header"
     );
     cx.simulate_keystrokes(window, "shift-tab");
     cx.run_until_parked();
@@ -182,11 +165,11 @@ fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) 
         tab_to(cx, window, "right-sidebar-toggle"),
         "Tab never came back to the open drawer's door"
     );
-    cx.simulate_keystrokes(window, "escape");
+    cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     assert!(
         !shows(cx, window, "right-sidebar"),
-        "Escape kept the drawer open"
+        "Enter kept the drawer open"
     );
     assert!(
         shows_within(cx, window, "right-sidebar-toggle", "page-header"),
@@ -217,8 +200,12 @@ fn tab_reaches_the_more_panels_gate_and_opens_its_menu(cx: &mut TestAppContext) 
 }
 
 // Tab forward until the named control holds the keyboard, or give up after a screen's worth.
-fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> bool {
-    for _ in 0..8 {
+pub(in crate::tests) fn tab_to(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) -> bool {
+    for _ in 0..16 {
         cx.simulate_keystrokes(window, "tab");
         cx.run_until_parked();
         if focused_of(cx, window, name) == Some(true) {
@@ -542,7 +529,6 @@ fn the_drawer_sits_on_the_sky_eight_points_from_the_page(cx: &mut TestAppContext
     cx.run_until_parked();
     let page = bounds_of(cx, window, "page-surface");
     let drawer = bounds_of(cx, window, "right-sidebar");
-    let header = bounds_of(cx, window, "page-header");
     let viewport = cx
         .update_window(window, |_, window, _| {
             f32::from(window.viewport_size().width)
@@ -551,7 +537,8 @@ fn the_drawer_sits_on_the_sky_eight_points_from_the_page(cx: &mut TestAppContext
     assert!(
         (f32::from(drawer.origin.x) - f32::from(page.origin.x + page.size.width) - 8.).abs() < 1.
     );
-    assert!((f32::from(drawer.origin.y) - f32::from(header.origin.y)).abs() < 1.);
+    assert!((f32::from(drawer.origin.y) - f32::from(page.origin.y)).abs() < 1.);
+    assert!((f32::from(drawer.size.height) - f32::from(page.size.height)).abs() < 1.);
     assert!(
         (f32::from(drawer.origin.x + drawer.size.width) - (viewport - 8.)).abs() < 1.,
         "drawer right {} window {viewport}",
@@ -615,12 +602,12 @@ fn the_tab_row_ends_with_the_more_gate_and_the_panels_door(cx: &mut TestAppConte
         cx,
         window,
         "right-sidebar-toggle",
-        "right-sidebar"
+        "page-header"
     ));
     assert!(!present(cx, window, "right-tab-close"));
     assert!(
-        col_x(cx, window, "right-tab-more") < col_x(cx, window, "right-sidebar-toggle"),
-        "the door is the row's last control"
+        col_x(cx, window, "right-tab-more") < col_x(cx, window, "right-full"),
+        "full screen is the tab row's last control"
     );
     assert!(!present(cx, window, "right-tab-add"));
     click(cx, window, "right-tab-more");
@@ -1124,6 +1111,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
     // The question drew the panels over the center; the toggle turns that into the column.
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "right-sidebar"));
+    assert!(present(cx, window, "right-corners"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     let width = viewport_width(cx, window);
@@ -1139,6 +1127,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "needs-you"));
     assert!(shows(cx, window, "right-overlay-panel"));
+    assert!(!present(cx, window, "right-corners"));
     assert!(!shows(cx, window, "right-sidebar-waiting"));
     assert_eq!(
         focused_of(cx, window, "needs-you-header"),
@@ -2886,18 +2875,18 @@ fn a_narrow_window_still_covers_the_page_with_a_question(cx: &mut TestAppContext
         cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "page-drawer"), "the page was squeezed");
-    // The overlay is the drawer, so the one door is its own last control there too.
+    // The door stays in the header even when the narrow window draws the drawer as an overlay.
     assert!(shows_within(
         cx,
         window,
         "right-sidebar-toggle",
-        "right-overlay-panel"
+        "page-header"
     ));
     assert!(!shows_within(
         cx,
         window,
         "right-sidebar-toggle",
-        "page-header"
+        "right-overlay-panel"
     ));
 }
 
@@ -3207,10 +3196,10 @@ fn sidebar_doors_and_project_actions_keep_their_accessible_names(cx: &mut TestAp
     let project = add_project(cx, &project_dir);
     cx.run_until_parked();
 
-    assert_eq!(label(cx, window, "kagan-door"), "kagan");
-    assert_eq!(label(cx, window, "kagan-door-button"), "kagan");
+    assert_eq!(label(cx, window, "automations-door"), "Automations");
+    assert_eq!(label(cx, window, "skills-door"), "Skills");
     assert_eq!(label(cx, window, "plugins-door"), "Plugins");
-    assert_eq!(label(cx, window, "plugins-door-button"), "Plugins");
+    assert_eq!(label(cx, window, "settings-door"), "Settings");
 
     let actions_id = format!("project-actions-{}", project.id.0);
     assert_eq!(label(cx, window, &actions_id), "Project actions");

@@ -11,7 +11,7 @@ mod when;
 mod words;
 
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
@@ -412,22 +412,44 @@ impl Page {
         self.send(Op::Automation(AutomationOp::Run { id }), window, cx);
     }
 
-    // The delete may ask; the question it raises is the one the keyboard goes to, as on Archived.
-    pub(super) fn delete(&mut self, id: AutomationId, window: &mut Window, cx: &mut Context<Self>) {
-        let kagan = self.kagan.clone();
-        _ = kagan.update(cx, |kagan, _| kagan.screen.expect_page_question());
-        let task = Workspace::dispatch(Op::Automation(AutomationOp::Delete { id }), cx);
-        self.change = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            _ = kagan.update(cx, |kagan, _| kagan.screen.take_page_question());
-            _ = this.update_in(cx, |this, _, cx| {
-                if let Err(error) = result {
-                    this.note = Some(error.to_string().into());
-                }
-                this.reload(cx);
-                cx.notify();
-            });
-        }));
+    pub(super) fn delete(
+        id: AutomationId,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let page = cx.entity().downgrade();
+        let focus = cx.focus_handle().tab_stop(true);
+        let footer_focus = focus.clone();
+        let title = SharedString::from(format!("Delete the automation “{name}”?"));
+        window.open_alert_dialog(cx, move |dialog, _, cx| {
+            let page = page.clone();
+            let id = id.clone();
+            dialog
+                .title(title.clone())
+                .footer(crate::kagan::controls::confirm_footer(
+                    "automation-delete",
+                    "Delete",
+                    &footer_focus,
+                    cx.theme().danger,
+                    cx.theme().danger_foreground,
+                    cx,
+                ))
+                .on_ok(move |_, window, cx| {
+                    _ = page.update(cx, |page, cx| {
+                        page.send(
+                            Op::Automation(AutomationOp::Delete {
+                                id: id.clone(),
+                                confirmed: true,
+                            }),
+                            window,
+                            cx,
+                        );
+                    });
+                    true
+                })
+        });
+        window.focus(&focus, cx);
     }
 
     fn send(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) {

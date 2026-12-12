@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Placement, Selectable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, Placement, Selectable, Sizable as _,
 };
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement as _,
@@ -224,6 +224,17 @@ impl Button {
             Height::Form => fixed::FORM_CONTROL_HEIGHT,
             Height::Row => ROW_ONE_LINE,
         }
+    }
+}
+
+impl Selectable for Button {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected
     }
 }
 

@@ -40,6 +40,7 @@ pub const AGENT_MARKS: &[(&str, &str)] = &[
     ("opencode", "agents/opencode.svg"),
     ("cursor-agent", "agents/cursor.svg"),
     ("kimi", "agents/kimi.svg"),
+    ("agy", "agents/antigravity.svg"),
 ];
 
 /// The command that starts each agent over the agent protocol: the agent, the program to run, and
@@ -253,7 +254,7 @@ mod tests {
         );
         assert_eq!(program_label("gemini"), "gemini");
         assert_eq!(program_label("/usr/local/bin/gemini --yolo"), "gemini");
-        assert_eq!(agent_mark("agy"), None);
+        assert_eq!(agent_mark("agy"), Some(("agy", "agents/antigravity.svg")));
         assert_eq!(agent_mark("gemini"), None);
     }
 

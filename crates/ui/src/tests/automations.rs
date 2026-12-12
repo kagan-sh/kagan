@@ -11,9 +11,8 @@ use kg_domain::{
 };
 
 use crate::tests::kagan::{
-    bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, open_kagan_menu,
-    present, press, release, ringed_with, run_shell, shell, shows, thread_record, value_of,
-    visible_of, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
+    release, ringed_with, run_shell, shell, shows, thread_record, value_of, visible_of, wait_until,
 };
 
 fn program() -> &'static str {
@@ -442,7 +441,7 @@ fn the_page_and_its_sentence_fit_the_narrowest_window(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_shortcut_opens_the_page_and_kagans_menu_does_too(cx: &mut TestAppContext) {
+fn the_shortcut_opens_the_page_and_the_sidebar_door_does_too(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
     cx.simulate_keystrokes(window, &chord("OpenAutomations"));
@@ -457,12 +456,11 @@ fn the_shortcut_opens_the_page_and_kagans_menu_does_too(cx: &mut TestAppContext)
         !present(cx, window, "automations-close"),
         "Escape closed the page"
     );
-    open_kagan_menu(cx, window);
-    click(cx, window, "kagan-menu-automations");
+    click(cx, window, "automations-door");
     cx.run_until_parked();
     assert!(
         present(cx, window, "automations-close"),
-        "kagan's menu opened the page"
+        "the sidebar door opened the page"
     );
 }
 
@@ -2077,4 +2075,47 @@ fn the_hour_and_minute_triggers_read_as_hour_and_minute(cx: &mut TestAppContext)
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     assert_eq!(label(cx, window, "automation-hour"), "Hour");
     assert_eq!(label(cx, window, "automation-minute"), "Minute");
+}
+
+#[gpui_kit::test]
+fn delete_cancel_keeps_automation_without_questions_drawer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Nightly", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+
+    click(cx, window, &format!("automation-menu-{id}"));
+    click(cx, window, "automation-delete");
+    wait_until(cx, |cx| shows(cx, window, "automation-delete-confirm"));
+    assert!(shows(cx, window, "automation-delete-cancel"));
+    assert!(!shows(cx, window, "right-sidebar"));
+    assert!(!shows(cx, window, "right-overlay-panel"));
+
+    click(cx, window, "automation-delete-cancel");
+    cx.run_until_parked();
+    assert_eq!(rows(cx).len(), 1, "Cancel kept the automation");
+    assert!(!shows(cx, window, "right-sidebar"));
+    assert!(!shows(cx, window, "right-overlay-panel"));
+}
+
+#[gpui_kit::test]
+fn delete_confirm_removes_automation_without_questions_drawer(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Nightly", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+
+    click(cx, window, &format!("automation-menu-{id}"));
+    click(cx, window, "automation-delete");
+    wait_until(cx, |cx| shows(cx, window, "automation-delete-confirm"));
+    click(cx, window, "automation-delete-confirm");
+    wait_until(cx, |cx| rows(cx).is_empty());
+    assert!(!shows(cx, window, "right-sidebar"));
+    assert!(!shows(cx, window, "right-overlay-panel"));
 }

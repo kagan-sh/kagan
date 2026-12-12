@@ -304,7 +304,12 @@ pub enum AutomationOp {
     /// Let a paused automation start threads again
     Resume { id: AutomationId },
     /// Remove an automation. A thread it already started keeps running
-    Delete { id: AutomationId },
+    Delete {
+        id: AutomationId,
+        #[arg(skip)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        confirmed: bool,
+    },
     /// List automations, and the last ten threads their runs started
     List {
         #[arg(long, env = "KG_PROJECT_ID")]

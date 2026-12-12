@@ -653,9 +653,9 @@ fn a_narrow_row_keeps_its_title_and_restore_under_a_long_project(cx: &mut TestAp
     );
 }
 
-// An Automations delete asks first, and its question opens on Cancel as the Archived delete's does.
+// An Automations delete confirms in a modal, and Cancel leaves the automation in place.
 #[gpui_kit::test]
-fn an_automation_delete_question_opens_on_cancel(cx: &mut TestAppContext) {
+fn an_automation_delete_modal_cancels_without_removing(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let add = Op::Automation(AutomationOp::Add {
         name: "Nightly".into(),
@@ -681,10 +681,11 @@ fn an_automation_delete_question_opens_on_cancel(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click(cx, window, &format!("automation-menu-{}", automation.id));
     click(cx, window, "automation-delete");
-    wait_until(cx, |cx| approvals_waiting(cx) == 1);
-    let (id, _) = question(cx);
-    let cancel = format!("answer-{}-decline", id.0);
-    wait_until(cx, |cx| focused_of(cx, window, &cancel) == Some(true));
+    wait_until(cx, |cx| shows(cx, window, "automation-delete-confirm"));
+    assert!(!shows(cx, window, "right-sidebar"));
+    click(cx, window, "automation-delete-cancel");
+    cx.run_until_parked();
+    assert!(shows(cx, window, &format!("automation-{}", automation.id)));
 }
 
 // A thread started in a worktree the test then blocks from removal: a file it left untracked keeps

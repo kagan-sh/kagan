@@ -1414,7 +1414,7 @@ fn enter_in_the_search_picks_the_program_not_the_custom_command(cx: &mut TestApp
 #[gpui_kit::test]
 fn an_agent_shows_its_icon_and_an_unknown_program_keeps_its_letter(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    let bin = fixture_programs(cx, data.path(), &["claude"]);
+    let bin = fixture_programs(cx, data.path(), &["claude", "agy"]);
     start_in_plain_folder(cx, window, data.path());
     wait_until(cx, |cx| {
         value_of(cx, window, "program-claude") == Some("1.2.3".to_owned())
@@ -1424,8 +1424,9 @@ fn an_agent_shows_its_icon_and_an_unknown_program_keeps_its_letter(cx: &mut Test
     assert!(!shows(cx, window, "program-mark-claude"));
     let shell = bin.join("fixture-shell").display().to_string();
     assert!(shows(cx, window, &format!("program-icon-{shell}")));
-    // Codex is listed as a row while it is missing, and it has its icon all the same.
+    // Codex and Antigravity are listed as rows while missing, and keep their icons all the same.
     assert!(shows(cx, window, "program-icon-codex"));
+    assert!(shows(cx, window, "program-icon-agy"));
 }
 
 // The border colour the window paints around the element with this id, from the quad that

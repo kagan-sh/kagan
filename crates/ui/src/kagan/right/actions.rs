@@ -246,11 +246,14 @@ impl Kagan {
 impl Kagan {
     // Full screen gives the drawer the window and takes the page away; pressing again gives the
     // page back. It is window state, not a preference.
-    pub(in crate::kagan) fn toggle_fill(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::kagan) fn toggle_fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.right.fill = match self.right.fill {
             Fill::Column => Fill::Window,
             Fill::Window => Fill::Column,
         };
+        if self.right.fill == Fill::Window && !self.right_holds_focus(window, cx) {
+            self.focus_right_panel(window, cx);
+        }
         cx.notify();
     }
 

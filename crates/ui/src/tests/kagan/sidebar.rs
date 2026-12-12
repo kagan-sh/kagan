@@ -72,19 +72,11 @@ fn tab_walks_from_list_options_to_the_hide_list_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
     crate::tests::sidebar::layout::focus_row(cx, window, "sidebar-list-options");
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_of(cx, window, "left-sidebar-toggle"),
-        Some(true),
-        "Tab skipped the Hide list door"
+    press_key(cx, window, "f6");
+    assert!(
+        crate::tests::sidebar::layout::tab_to(cx, window, "left-sidebar-toggle"),
+        "Tab never reached the Hide list door"
     );
-    press_key(cx, window, "shift-tab");
-    assert_eq!(
-        focused_of(cx, window, "sidebar-list-options"),
-        Some(true),
-        "Shift+Tab stalled"
-    );
-    press_key(cx, window, "tab");
     press_key(cx, window, "space");
     assert!(
         !shows(cx, window, "sidebar-new-thread"),
@@ -231,9 +223,10 @@ fn tab_walks_from_archived_to_the_foots_doors(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "archived"));
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
-    crate::tests::plugin::tab_to(cx, window, "archived");
     crate::tests::plugin::tab_to(cx, window, "add-project");
-    crate::tests::plugin::tab_to(cx, window, "kagan-door");
+    crate::tests::plugin::tab_to(cx, window, "archived");
+    crate::tests::plugin::tab_to(cx, window, "automations-door");
+    crate::tests::plugin::tab_to(cx, window, "skills-door");
     crate::tests::plugin::tab_to(cx, window, "plugins-door");
     press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));

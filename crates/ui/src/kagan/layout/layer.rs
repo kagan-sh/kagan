@@ -1,4 +1,3 @@
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled, Window, div, px,
@@ -165,10 +164,6 @@ impl Kagan {
                             .right_0()
                             .bottom_0()
                             .w(px(crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH))
-                            .bg(cx.theme().sidebar)
-                            .border_l_1()
-                            .border_color(cx.theme().border)
-                            .rounded(px(crate::theme::radius(cx)))
                             .occlude()
                             .child(right::render(self, window, cx)),
                     )

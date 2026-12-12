@@ -6,3 +6,4 @@ All marks are trademarks of their owners, used only to name the program they sta
   - cursor.svg, for cursor-agent: source listed by Simple Icons: https://cursor.com/brand
   - kimi.svg, for kimi: source listed by Simple Icons: https://moonshotai.github.io/Branding-Guide
 - copilot.svg: the GitHub Copilot mark from Primer Octicons, taken through Simple Icons, which lists it as MIT. Licence text: Primer-MIT.txt, copied unchanged from https://github.com/primer/octicons (LICENSE, 2026 GitHub Inc.).
+- antigravity.svg: the Antigravity mark from LobeHub `lobe-icons`, MIT.

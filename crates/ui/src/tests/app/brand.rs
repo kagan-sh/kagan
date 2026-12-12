@@ -55,9 +55,16 @@ fn the_serif_style_has_its_five_callers() {
 }
 
 #[gpui_kit::test]
-fn the_list_foot_holds_two_named_doors(cx: &mut TestAppContext) {
+fn the_list_foot_holds_rooms_and_utility_rail(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    for (id, name) in [("kagan-door", "kagan"), ("plugins-door", "Plugins")] {
+    assert!(!shows(cx, window, "kagan-door"));
+    for (id, name) in [
+        ("add-project", "Add project"),
+        ("automations-door", "Automations"),
+        ("skills-door", "Skills"),
+        ("plugins-door", "Plugins"),
+        ("settings-door", "Settings"),
+    ] {
         assert!(shows(cx, window, id), "{id} is drawn");
         assert_eq!(label(cx, window, id), name);
         assert_eq!(role_of(cx, window, id), Some(Role::Button));
@@ -69,7 +76,7 @@ fn the_list_foot_holds_two_named_doors(cx: &mut TestAppContext) {
     );
     assert!(
         !shows(cx, window, "settings-gear"),
-        "the foot is the two doors again"
+        "the foot uses the named Settings utility button"
     );
 }
 

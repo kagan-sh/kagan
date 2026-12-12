@@ -262,7 +262,7 @@ fn the_driven_page_and_the_title_bar_do_not_name_one_action_twice(cx: &mut TestA
 fn the_browser_fills_the_drawer_edge_to_edge(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
-    let side = bounds_of(cx, window, "right-sidebar");
+    let side = bounds_of(cx, window, "right-sidebar-body");
     let page = bounds_of(cx, window, "browser");
     assert_eq!(
         page.origin.x, side.origin.x,

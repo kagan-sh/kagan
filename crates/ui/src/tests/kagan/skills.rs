@@ -3,9 +3,8 @@ use kg_core::Workspace;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    bounds_of, chord, click, focused_name, focused_of, grid_text, hint_of, label, open,
-    open_kagan_menu, present, press_key, scroll_form_to_end, shell, shows, value_of,
-    wait_for_screen, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, grid_text, hint_of, label, open, present,
+    press_key, scroll_form_to_end, shell, shows, value_of, wait_for_screen, wait_until,
 };
 use kg_domain::{Op, OpResult, SkillOp};
 
@@ -610,15 +609,14 @@ fn yours_with_no_skills_says_so_and_points_at_new_skill(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn kagans_menu_marks_the_room_that_is_open(cx: &mut TestAppContext) {
+fn the_sidebar_marks_the_room_that_is_open(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
-    open_kagan_menu(cx, window);
     assert_eq!(
-        value_of(cx, window, "kagan-menu-skills").as_deref(),
+        value_of(cx, window, "skills-door").as_deref(),
         Some("shown")
     );
-    assert_eq!(value_of(cx, window, "kagan-menu-automations"), None);
+    assert_eq!(value_of(cx, window, "automations-door"), None);
 }
 
 #[gpui_kit::test]
