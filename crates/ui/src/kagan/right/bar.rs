@@ -387,7 +387,6 @@ fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> Any
                 .value(label.clone())
                 .tooltip(name)
                 .skip_tab()
-                .focus(&focus)
                 .when(menu.is_some(), crate::design::Button::selected)
                 .content(
                     div()

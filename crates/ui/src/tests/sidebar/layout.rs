@@ -194,6 +194,28 @@ fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) 
     );
 }
 
+#[gpui_kit::test]
+fn tab_reaches_the_more_panels_gate_and_opens_its_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert!(
+        tab_to(cx, window, "right-tab-more"),
+        "Tab never reached the More panels gate"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "right-tab-all-menu"),
+        "Enter on the More panels gate did not open its menu"
+    );
+}
+
 // Tab forward until the named control holds the keyboard, or give up after a screen's worth.
 fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> bool {
     for _ in 0..8 {
