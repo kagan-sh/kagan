@@ -42,14 +42,14 @@ impl Kagan {
             Some(branch)
         };
         let focus = crate::kagan::tab_stop(window, cx, "branch-from-focus");
-        let has_value = value.is_some();
         let starting = self.start.starting;
-        let content = h_flex()
+        let mut content = h_flex()
             .w_full()
             .items_center()
-            .gap(px(space(SpaceStep::Xs, cx)))
-            .when_some(value, |row, value| {
-                row.child(
+            .gap(px(space(SpaceStep::Xs, cx)));
+        if let Some(value) = value {
+            content = content
+                .child(
                     div()
                         .flex_shrink_0()
                         .type_body(cx)
@@ -63,23 +63,22 @@ impl Kagan {
                         .text_ellipsis()
                         .type_body(cx)
                         .child(value),
-                )
-            })
-            .when(!has_value, |row| {
-                row.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_ellipsis()
-                        .type_body(cx)
-                        .child(label.clone()),
-                )
-            })
-            .child(
-                Icon::new(IconName::ChevronDown)
-                    .with_size(px(fixed::KIND_COLUMN))
-                    .when(!starting, |icon| icon.text_color(muted)),
+                );
+        } else {
+            content = content.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_ellipsis()
+                    .type_body(cx)
+                    .child(label.clone()),
             );
+        }
+        let content = content.child(
+            Icon::new(IconName::ChevronDown)
+                .with_size(px(fixed::KIND_COLUMN))
+                .when(!starting, |icon| icon.text_color(muted)),
+        );
         let mut button = design::Button::secondary("branch-from", label.clone())
             .height(design::Height::Form)
             .fill()
@@ -91,7 +90,7 @@ impl Kagan {
         if open {
             button = button.selected();
         }
-        if starting {
+        if self.start.starting {
             button = button.disabled("Starting…");
         }
         div()
@@ -129,22 +128,19 @@ impl Kagan {
     }
 
     fn branch_label(&self, branches: &BranchList) -> SharedString {
-        let text = if self.chosen_folder() == Some(StartFolder::Project) {
-            match &self.start.pick {
-                BranchPick::Current => match &branches.current {
-                    Some(name) => format!("Current ({name})"),
-                    None if branches.head.is_some() => "Current (detached)".into(),
-                    None => "Current".into(),
-                },
-                BranchPick::Named(name) => format!("Checkout: {name}"),
-                BranchPick::NewFrom(name) => format!("New branch from: {name}"),
+        let text = match (self.chosen_folder(), &self.start.pick) {
+            (Some(StartFolder::Project), BranchPick::Current) => match &branches.current {
+                Some(name) => format!("Current ({name})"),
+                None if branches.head.is_some() => "Current (detached)".into(),
+                None => "Current".into(),
+            },
+            (Some(StartFolder::Project), BranchPick::Named(name)) => format!("Checkout: {name}"),
+            (Some(StartFolder::Project), BranchPick::NewFrom(name)) => {
+                format!("New branch from: {name}")
             }
-        } else {
-            match &self.start.pick {
-                BranchPick::Current => format!("Branch from: {}", base_label(branches)),
-                BranchPick::Named(name) | BranchPick::NewFrom(name) => {
-                    format!("Branch from: {name}")
-                }
+            (_, BranchPick::Current) => format!("Branch from: {}", base_label(branches)),
+            (_, BranchPick::Named(name) | BranchPick::NewFrom(name)) => {
+                format!("Branch from: {name}")
             }
         };
         text.into()
@@ -252,14 +248,14 @@ impl Kagan {
     }
 
     fn clear_branch_query(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(query) = &self.start.branch_query {
-            query.update(cx, |state, cx| state.set_value("", window, cx));
+        if let Some(q) = &self.start.branch_query {
+            q.update(cx, |s, cx| s.set_value("", window, cx));
         }
     }
 
     fn focus_branch_query(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(query) = &self.start.branch_query {
-            window.focus(&query.focus_handle(cx), cx);
+        if let Some(q) = &self.start.branch_query {
+            window.focus(&q.focus_handle(cx), cx);
         }
     }
 
@@ -280,10 +276,9 @@ impl Kagan {
             .as_ref()
             .map_or_default(|query| query.read(cx).value().to_string());
         let show_list = self.branch_search_shown() && block.is_none();
-        let focus = self.start.branch_focus.clone();
-        v_flex()
+        let mut list = v_flex()
             .id("branch-panel")
-            .when_some(focus, |panel, focus| panel.track_focus(&focus))
+            .when_some(self.start.branch_focus.clone(), |p, f| p.track_focus(&f))
             .ui_container()
             .key_context(BRANCH_CONTEXT)
             .on_action(cx.listener(|this, _: &CloseBranchMenu, window, cx| {
@@ -298,43 +293,47 @@ impl Kagan {
             .rounded(cx.theme().radius)
             .bg(cx.theme().background)
             .p(px(space(SpaceStep::Xs, cx)))
-            .gap(px(space(SpaceStep::Xs, cx)))
-            .when(project, |rows| {
-                rows.child(section("Start from:", cx))
-                    .child(self.intent_row(
-                        "branch-current",
-                        &current_intent_label(branches),
-                        ProjectIntent::Current,
-                        false,
-                        cx,
-                    ))
-                    .child(self.intent_row(
-                        "branch-new",
-                        "New branch",
-                        ProjectIntent::New,
-                        block.is_some(),
-                        cx,
-                    ))
-                    .child(self.intent_row(
-                        "branch-checkout",
-                        "Checkout",
-                        ProjectIntent::Checkout,
-                        block.is_some(),
-                        cx,
-                    ))
-            })
-            .children(block.map(|message| hint("branch-block", message, muted, cx)))
-            .when(show_list, |rows| {
-                let heading = if project && self.start.intent == ProjectIntent::Checkout {
-                    "Checkout:"
-                } else {
-                    "Branch from:"
-                };
-                rows.child(section(heading, cx))
-                    .children(self.branch_search(cx))
-                    .child(self.branch_list(branches, &query, cx))
-            })
-            .into_any_element()
+            .gap(px(space(SpaceStep::Xs, cx)));
+        if project {
+            list = list
+                .child(section("Start from:", cx))
+                .child(self.intent_row(
+                    "branch-current",
+                    &current_intent_label(branches),
+                    ProjectIntent::Current,
+                    false,
+                    cx,
+                ))
+                .child(self.intent_row(
+                    "branch-new",
+                    "New branch",
+                    ProjectIntent::New,
+                    block.is_some(),
+                    cx,
+                ))
+                .child(self.intent_row(
+                    "branch-checkout",
+                    "Checkout",
+                    ProjectIntent::Checkout,
+                    block.is_some(),
+                    cx,
+                ));
+        }
+        if let Some(message) = block {
+            list = list.child(hint("branch-block", message, muted, cx));
+        }
+        if show_list {
+            let heading = if project && self.start.intent == ProjectIntent::Checkout {
+                "Checkout:"
+            } else {
+                "Branch from:"
+            };
+            list = list
+                .child(section(heading, cx))
+                .children(self.branch_search(cx))
+                .child(self.branch_list(branches, &query, cx));
+        }
+        list.into_any_element()
     }
 
     fn intent_row(
@@ -345,13 +344,11 @@ impl Kagan {
         blocked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = self.start.intent == intent;
-        let starting = self.start.starting;
         branch_row(
             id,
             label,
-            selected,
-            blocked || starting,
+            self.start.intent == intent,
+            blocked || self.start.starting,
             cx.listener(move |this, _, window, cx| {
                 if !blocked {
                     this.set_intent(intent, window, cx);
@@ -368,7 +365,6 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let names = filtered(branches, query);
-        let none = names.is_empty();
         let picked = match &self.start.pick {
             BranchPick::Current => branches.current.clone(),
             BranchPick::Named(name) | BranchPick::NewFrom(name) => Some(name.clone()),
@@ -376,12 +372,18 @@ impl Kagan {
         let head = self.chosen_folder() != Some(StartFolder::Project)
             && branches.current.is_none()
             && query.trim().is_empty();
-        let head_selected = matches!(self.start.pick, BranchPick::Current);
+        let empty = names.is_empty() && !head;
+        let empty_text = if query.trim().is_empty() {
+            "No branches found."
+        } else {
+            "No branches match."
+        };
         v_flex()
             .gap_0()
             .children(head.then(|| {
                 let label = base_label(branches);
-                self.branch_choice("branch-head", &label, head_selected, cx, |this, cx| {
+                let selected = matches!(self.start.pick, BranchPick::Current);
+                self.branch_choice("branch-head", &label, selected, cx, |this, cx| {
                     this.apply_pick(BranchPick::Current, cx);
                 })
             }))
@@ -393,13 +395,13 @@ impl Kagan {
                     this.take_branch(chosen.clone(), cx);
                 })
             }))
-            .when(none && !head, |rows| {
-                let text: SharedString = if query.trim().is_empty() {
-                    "No branches found.".into()
-                } else {
-                    "No branches match.".into()
-                };
-                rows.child(hint("branch-empty", text, cx.theme().muted_foreground, cx))
+            .when(empty, |rows| {
+                rows.child(hint(
+                    "branch-empty",
+                    empty_text,
+                    cx.theme().muted_foreground,
+                    cx,
+                ))
             })
             .into_any_element()
     }
@@ -437,37 +439,6 @@ impl Kagan {
     }
 }
 
-fn current_intent_label(branches: &BranchList) -> SharedString {
-    match &branches.current {
-        Some(name) => format!("Current: {name}").into(),
-        None if branches.head.is_some() => "Current (detached)".into(),
-        None => "Current".into(),
-    }
-}
-
-fn section(label: &'static str, cx: &App) -> AnyElement {
-    div()
-        .px_sm(cx)
-        .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(label)
-        .into_any_element()
-}
-
-fn filtered(branches: &BranchList, query: &str) -> Vec<String> {
-    let needle = query.trim().to_lowercase();
-    let mut names: Vec<String> = branches
-        .names
-        .iter()
-        .filter(|name| needle.is_empty() || name.to_lowercase().contains(&needle))
-        .cloned()
-        .collect();
-    if let Some(current) = &branches.current {
-        names.sort_by_key(|name| name != current);
-    }
-    names
-}
-
 fn branch_row(
     id: &str,
     label: &str,
@@ -476,8 +447,7 @@ fn branch_row(
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let hover = cx.theme().list_hover;
+    let (muted, hover) = (cx.theme().muted_foreground, cx.theme().list_hover);
     h_flex()
         .id(SharedString::from(id))
         .ui_observe_as(Facts {
@@ -512,4 +482,35 @@ fn branch_row(
             }
         })
         .into_any_element()
+}
+
+fn current_intent_label(branches: &BranchList) -> SharedString {
+    match &branches.current {
+        Some(name) => format!("Current: {name}").into(),
+        None if branches.head.is_some() => "Current (detached)".into(),
+        None => "Current".into(),
+    }
+}
+
+fn section(label: &'static str, cx: &App) -> AnyElement {
+    div()
+        .px_sm(cx)
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(label)
+        .into_any_element()
+}
+
+fn filtered(branches: &BranchList, query: &str) -> Vec<String> {
+    let needle = query.trim().to_lowercase();
+    let mut names: Vec<String> = branches
+        .names
+        .iter()
+        .filter(|name| needle.is_empty() || name.to_lowercase().contains(&needle))
+        .cloned()
+        .collect();
+    if let Some(current) = &branches.current {
+        names.sort_by_key(|name| name != current);
+    }
+    names
 }

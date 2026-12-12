@@ -87,7 +87,10 @@ pub(super) fn plus(
     }
     let focus = crate::kagan::tab_stop(window, cx, "chat-attach-focus");
     let item_focus = crate::kagan::tab_stop(window, cx, "chat-attach-files-focus");
-    let open = matches!(view.composer_menu(), Some(ComposerMenu::Attach));
+    let open = matches!(
+        view.popover,
+        Some(super::ActivePopover::Composer(ComposerMenu::Attach))
+    );
     let weak = cx.weak_entity();
     let opened = weak.clone();
     let closed = weak.clone();

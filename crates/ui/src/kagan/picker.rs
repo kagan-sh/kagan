@@ -244,19 +244,13 @@ impl Picker {
                 let (name, args) = split_program(&command).unwrap_or_default();
                 let preview = match args.len() {
                     0 => format!("Runs {name}"),
-                    count => format!(
-                        "Runs {name} with {count} {}",
-                        if count == 1 { "argument" } else { "arguments" }
-                    ),
+                    1 => format!("Runs {name} with 1 argument"),
+                    n => format!("Runs {name} with {n} arguments"),
                 };
                 (None, Some(crate::design::FieldNote::Help(preview.into())))
             }
-            Err((Field::Program, message)) => {
-                (Some(crate::design::FieldNote::Error(message.into())), None)
-            }
-            Err((Field::Arguments, message)) => {
-                (None, Some(crate::design::FieldNote::Error(message.into())))
-            }
+            Err((Field::Program, m)) => (Some(crate::design::FieldNote::Error(m.into())), None),
+            Err((Field::Arguments, m)) => (None, Some(crate::design::FieldNote::Error(m.into()))),
         };
         crate::design::inline_form(
             "custom-form",

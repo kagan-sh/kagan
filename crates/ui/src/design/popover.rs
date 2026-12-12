@@ -7,10 +7,11 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    RenderOnce, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
 use super::{SpaceStep, fixed, palette_tokens, space, token_color};
+use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -109,41 +110,16 @@ pub(crate) fn fade_on(edge: Edge, fill: gpui_kit::Hsla, cx: &App) -> gpui_kit::D
         ))
 }
 
-#[derive(IntoElement)]
-pub(crate) struct ScrolledList {
-    id: &'static str,
-    scroll: ScrollHandle,
-    max_h: Pixels,
-    min_h: Pixels,
-    pad_right: Pixels,
-    rows: Vec<AnyElement>,
-    fill: Hsla,
-    fade_top_id: Option<&'static str>,
-    fade_bottom_id: Option<&'static str>,
-    facts: Option<Facts>,
-}
-
-impl ScrolledList {
-    pub(crate) fn min_h(mut self, min_h: Pixels) -> Self {
-        self.min_h = min_h;
-        self
-    }
-
-    pub(crate) fn pad_right(mut self, pad_right: Pixels) -> Self {
-        self.pad_right = pad_right;
-        self
-    }
-
-    pub(crate) fn fade_ids(mut self, top: &'static str, bottom: &'static str) -> Self {
-        self.fade_top_id = Some(top);
-        self.fade_bottom_id = Some(bottom);
-        self
-    }
-
-    pub(crate) fn facts(mut self, facts: Facts) -> Self {
-        self.facts = Some(facts);
-        self
-    }
+pub(crate) fn empty_row(id: &'static str, name: &str, text: String, cx: &App) -> AnyElement {
+    div()
+        .id(id)
+        .ui_observe_as(Facts::label(name.to_owned(), text.clone()))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .py(px(space(SpaceStep::Xs, cx)))
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
 }
 
 pub(crate) fn scrolled_list(
@@ -152,71 +128,78 @@ pub(crate) fn scrolled_list(
     max_h: Pixels,
     rows: Vec<AnyElement>,
     fill: Hsla,
-    _cx: &App,
-) -> ScrolledList {
-    ScrolledList {
+    cx: &App,
+) -> gpui_kit::Div {
+    scrolled_list_with(
         id,
-        scroll: scroll.clone(),
+        scroll,
         max_h,
-        min_h: px(0.),
-        pad_right: px(0.),
+        px(0.),
+        px(0.),
         rows,
         fill,
-        fade_top_id: None,
-        fade_bottom_id: None,
-        facts: None,
-    }
+        None,
+        None,
+        cx,
+    )
 }
 
-impl RenderOnce for ScrolledList {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let offset = self.scroll.offset().y;
-        let above = offset < px(0.);
-        let below = offset > -self.scroll.max_offset().y + px(fixed::SCROLL_EDGE);
-        let list = v_flex()
-            .id(self.id)
-            .w_full()
-            .max_h(self.max_h)
-            .when(self.min_h > px(0.), |list| list.min_h(self.min_h))
-            .when(self.pad_right > px(0.), |list| list.pr(self.pad_right))
-            .track_scroll(&self.scroll)
-            .overflow_y_scroll()
-            .children(self.rows)
-            .vertical_scrollbar(&self.scroll);
-        let list = if let Some(facts) = self.facts {
-            list.ui_report_as(facts).into_any_element()
-        } else {
-            list.ui_container().into_any_element()
-        };
-        let edge_fade = |edge: Edge, id: Option<&'static str>| {
-            let mut overlay = fade_on(edge, self.fill, cx).absolute().left_0().right_0();
-            overlay = match edge {
-                Edge::Top => overlay.top_0(),
-                Edge::Bottom => overlay.bottom_0(),
-            };
-            if let Some(id) = id {
-                div()
-                    .id(id)
-                    .ui_container()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .when(matches!(edge, Edge::Top), gpui_kit::Styled::top_0)
-                    .when(matches!(edge, Edge::Bottom), gpui_kit::Styled::bottom_0)
-                    .child(fade_on(edge, self.fill, cx))
-                    .into_any_element()
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared scrollable-list primitive with optional min-height, gutter, fade IDs, and facts"
+)]
+pub(crate) fn scrolled_list_with(
+    id: &'static str,
+    scroll: &ScrollHandle,
+    max_h: Pixels,
+    min_h: Pixels,
+    pad_right: Pixels,
+    rows: Vec<AnyElement>,
+    fill: Hsla,
+    fade_ids: Option<(&'static str, &'static str)>,
+    facts: Option<Facts>,
+    cx: &App,
+) -> gpui_kit::Div {
+    let offset = scroll.offset().y;
+    let above = offset < px(0.);
+    let below = offset > -scroll.max_offset().y + px(fixed::SCROLL_EDGE);
+    let list = v_flex()
+        .id(id)
+        .w_full()
+        .max_h(max_h)
+        .when(min_h > px(0.), |l| l.min_h(min_h))
+        .when(pad_right > px(0.), |l| l.pr(pad_right))
+        .track_scroll(scroll)
+        .overflow_y_scroll()
+        .children(rows)
+        .vertical_scrollbar(scroll);
+    let list = match facts {
+        Some(facts) => list.ui_report_as(facts).into_any_element(),
+        None => list.ui_container().into_any_element(),
+    };
+    let (top_id, bottom_id) = fade_ids.unzip();
+    let edge_fade = |edge: Edge, id: Option<&'static str>| {
+        let fade = fade_on(edge, fill, cx);
+        let pos = |d: gpui_kit::Div| {
+            let d = d.absolute().left_0().right_0();
+            if matches!(edge, Edge::Top) {
+                d.top_0()
             } else {
-                overlay.into_any_element()
+                d.bottom_0()
             }
         };
-        div()
-            .relative()
-            .child(list)
-            .when(above, |wrap| {
-                wrap.child(edge_fade(Edge::Top, self.fade_top_id))
-            })
-            .when(below, |wrap| {
-                wrap.child(edge_fade(Edge::Bottom, self.fade_bottom_id))
-            })
-    }
+        match id {
+            Some(id) => pos(div())
+                .id(id)
+                .ui_container()
+                .child(fade)
+                .into_any_element(),
+            None => pos(fade).into_any_element(),
+        }
+    };
+    div()
+        .relative()
+        .child(list)
+        .when(above, |w| w.child(edge_fade(Edge::Top, top_id)))
+        .when(below, |w| w.child(edge_fade(Edge::Bottom, bottom_id)))
 }

@@ -33,7 +33,7 @@ pub(crate) fn card(
             Trigger::Command => NO_COMMAND,
             Trigger::File => NO_FILE,
         };
-        nothing(text, cx)
+        design::popover::empty_row("chat-picker-empty", text, text.to_owned(), cx)
     } else {
         let rows = weak.clone();
         uniform_list(
@@ -77,11 +77,12 @@ fn count(picker: &Picker, cx: &App) -> AnyElement {
             .lines
             .iter()
             .take(SHOWN)
-            .filter(|line| matches!(line, Line::Row(_)))
+            .filter(|l| matches!(l, Line::Row(_)))
             .count();
-        let noun = match picker.trigger {
-            Trigger::Command => "commands",
-            Trigger::File => "mentions",
+        let noun = if matches!(picker.trigger, Trigger::Command) {
+            "commands"
+        } else {
+            "mentions"
         };
         format!("{} {noun}, {shown} shown", picker.search.all.len())
     } else {
@@ -92,18 +93,6 @@ fn count(picker: &Picker, cx: &App) -> AnyElement {
         )
     };
     option_menu::count_line("chat-picker-count", "Count", text, cx)
-}
-
-fn nothing(text: &'static str, cx: &App) -> AnyElement {
-    div()
-        .id("chat-picker-empty")
-        .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
-        .py(px(space(SpaceStep::Sm, cx)))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
-        .into_any_element()
 }
 
 // Keeps the uniform_list row height assumed of every line.
@@ -147,6 +136,7 @@ fn row(
     weak: &WeakEntity<ChatView>,
     cx: &mut App,
 ) -> AnyElement {
+    let (_, icon, prefix) = choice.kind.spec();
     let muted = cx.theme().muted_foreground;
     let label = SharedString::from(choice.label.clone());
     let mut tip = choice.label.clone();
@@ -159,7 +149,7 @@ fn row(
     let name = choice.label.clone();
     div()
         .id(gpui_kit::ElementId::Name(
-            format!("chat-{}-row-{}", choice.kind.prefix(), choice.key).into(),
+            format!("chat-{prefix}-row-{}", choice.key).into(),
         ))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .h(px(geo::PICKER_ROW))
@@ -176,11 +166,11 @@ fn row(
         .on_click(move |_, window, cx| {
             _ = clicked.update(cx, |this, cx| this.pick_index(index, window, cx));
         })
-        .child(Icon::new(choice.kind.icon()).xsmall().text_color(muted))
+        .child(Icon::new(icon).xsmall().text_color(muted))
         .child(
             div()
                 .id(gpui_kit::ElementId::Name(
-                    format!("chat-{}-name-{}", choice.kind.prefix(), choice.key).into(),
+                    format!("chat-{prefix}-name-{}", choice.key).into(),
                 ))
                 .ui_observe_as(Facts::label(name.clone(), name))
                 .min_w_0()
@@ -205,15 +195,14 @@ fn row(
         .children(
             choice
                 .badge
-                .map(|text| kind_badge(choice.kind, &choice.key, text, selected, cx)),
+                .map(|t| kind_badge(choice.kind, &choice.key, t, selected, cx)),
         )
         .children(choice.hint.clone().map(|hint| {
             div()
                 .id(gpui_kit::ElementId::Name(
-                    format!("chat-{}-hint-{}", choice.kind.prefix(), choice.key).into(),
+                    format!("chat-{prefix}-hint-{}", choice.key).into(),
                 ))
                 .ui_observe_as(Facts::label(hint.clone(), hint.clone()))
-                // The agent's hint gives way before the command's name: it is cut at PICKER_HINT.
                 .max_w(px(geo::PICKER_HINT))
                 .min_w_0()
                 .overflow_hidden()
@@ -223,12 +212,10 @@ fn row(
                 .text_color(muted)
                 .child(hint)
         }))
-        .children(selected.then(|| {
-            design::choice::check(
-                format!("chat-{}-check-{}", choice.kind.prefix(), choice.key),
-                cx,
-            )
-        }))
+        .children(
+            selected
+                .then(|| design::choice::check(format!("chat-{prefix}-check-{}", choice.key), cx)),
+        )
         .ui_observe_as(Facts {
             role: Role::MenuItem,
             selected: Some(selected),
@@ -240,7 +227,7 @@ fn row(
 fn kind_badge(kind: Kind, key: &str, text: &'static str, selected: bool, cx: &App) -> AnyElement {
     h_flex()
         .id(gpui_kit::ElementId::Name(
-            format!("chat-{}-badge-{key}", kind.prefix()).into(),
+            format!("chat-{}-badge-{key}", kind.spec().2).into(),
         ))
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
         .flex_none()

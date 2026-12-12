@@ -105,14 +105,10 @@ impl<T: Clone> SearchCard<T> {
         window.focus(&self.input.focus_handle(cx), cx);
     }
 
-    pub(crate) fn lock_height(&mut self) {
+    pub(crate) fn apply_query(&mut self, keeps: impl Fn(&T, &str) -> bool, cx: &App) {
         if self.list_h <= px(0.) {
             self.list_h = self.scroll.bounds().size.height;
         }
-    }
-
-    pub(crate) fn apply_query(&mut self, keeps: impl Fn(&T, &str) -> bool, cx: &App) {
-        self.lock_height();
         let query = self.input.read(cx).value().to_string();
         self.search.search(&query, keeps);
         self.scroll.scroll_to_item(self.search.cursor);
@@ -120,8 +116,8 @@ impl<T: Clone> SearchCard<T> {
 
     pub(crate) fn reveal(&self, step: isize) {
         let last = self.search.matches.len().saturating_sub(1);
-        let ahead = self.search.cursor.saturating_add_signed(step).min(last);
-        self.scroll.scroll_to_item(ahead);
+        self.scroll
+            .scroll_to_item(self.search.cursor.saturating_add_signed(step).min(last));
     }
 
     pub(crate) fn step(&mut self, delta: isize) {

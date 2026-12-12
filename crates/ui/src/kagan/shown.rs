@@ -422,8 +422,7 @@ impl Kagan {
     // The project rows of the card: the matches the query leaves, the cursor's row marked, and a
     // line when nothing matches.
     fn move_card_rows(card: &MoveCard, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let mut rows: Vec<AnyElement> = card
+        let rows: Vec<AnyElement> = card
             .card
             .search
             .matches
@@ -458,20 +457,16 @@ impl Kagan {
                 .into_any_element()
             })
             .collect();
-        if card.card.search.matches.is_empty() {
-            let text = empty_projects(&card.card.search.query);
-            rows.push(
-                div()
-                    .id("thread-move-empty")
-                    .px(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-                    .py(px(crate::theme::space(crate::theme::SpaceStep::Xs, cx)))
-                    .type_caption(cx)
-                    .text_color(muted)
-                    .ui_observe_as(Facts::label("Projects", text.clone()))
-                    .child(text)
-                    .into_any_element(),
-            );
-        }
+        let rows = if rows.is_empty() {
+            vec![crate::design::popover::empty_row(
+                "thread-move-empty",
+                "Projects",
+                empty_projects(&card.card.search.query),
+                cx,
+            )]
+        } else {
+            rows
+        };
         crate::design::popover::scrolled_list(
             "thread-move-rows",
             &card.card.scroll,
@@ -485,6 +480,7 @@ impl Kagan {
 
     fn move_card_current(here: &str, cx: &App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
+        let pad = px(crate::theme::space(crate::theme::SpaceStep::Sm, cx));
         control(
             ElementId::Name("thread-move-current".into()),
             Facts::label("This thread is here", here.to_owned()),
@@ -493,8 +489,8 @@ impl Kagan {
                 .h(px(crate::design::ROW_ONE_LINE))
                 .flex_shrink_0()
                 .items_center()
-                .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-                .px(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+                .gap(pad)
+                .px(pad)
                 .ui_container()
                 .child(
                     div()
@@ -519,10 +515,41 @@ impl Kagan {
         .into_any_element()
     }
 
-    fn move_card_heading(title: &str, cx: &App) -> AnyElement {
-        let heading = format!("Move “{title}” to…");
-        let tip = title.to_owned();
-        control(
+    // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
+    fn move_card_element(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(card) = self.title.move_card.as_ref() else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().muted_foreground;
+        let rows = Self::move_card_rows(card, cx);
+        let here = project_name(&card.projects, &card.suffixes, &card.current);
+        let current = Self::move_card_current(&here, cx);
+        let heading = format!("Move “{}” to…", card.title);
+        let tip = card.title.clone();
+        let card = crate::design::popover::card(
+            "thread-move-card",
+            crate::design::popover::Width::At(crate::design::popover::NARROW),
+            cx,
+        )
+        .ui_container()
+        .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+        .capture_key_down(
+            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                use crate::kagan::search::{CardAction, SearchCard};
+                match SearchCard::<Project>::key_action(event.keystroke.key.as_str()) {
+                    Some(CardAction::Step(delta)) => this.move_card_cursor(delta, cx),
+                    Some(CardAction::Close) => this.close_move_card(window, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }),
+        )
+        .on_mouse_down_out(
+            cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| {
+                this.close_move_card(window, cx);
+            }),
+        )
+        .child(control(
             ElementId::Name("thread-move-heading".into()),
             Facts::label(heading.clone(), heading),
             h_flex()
@@ -540,52 +567,10 @@ impl Kagan {
                             gpui_kit::component::tooltip::Tooltip::new(tip.clone())
                                 .build(window, cx)
                         })
-                        .child(heading_title(title)),
+                        .child(heading_title(&card.title)),
                 )
                 .child(div().flex_shrink_0().child("” to…")),
-        )
-        .into_any_element()
-    }
-
-    // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
-    fn move_card_element(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(card) = self.title.move_card.as_ref() else {
-            return div().into_any_element();
-        };
-        let muted = cx.theme().muted_foreground;
-        let rows = Self::move_card_rows(card, cx);
-        let here = project_name(&card.projects, &card.suffixes, &card.current);
-        let current = Self::move_card_current(&here, cx);
-        let card = crate::design::popover::card(
-            "thread-move-card",
-            crate::design::popover::Width::At(crate::design::popover::NARROW),
-            cx,
-        )
-        .ui_container()
-        .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-        .capture_key_down(
-            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                let Some(action) = crate::kagan::search::SearchCard::<Project>::key_action(
-                    event.keystroke.key.as_str(),
-                ) else {
-                    return;
-                };
-                match action {
-                    crate::kagan::search::CardAction::Step(delta) => {
-                        this.move_card_cursor(delta, cx);
-                    }
-                    crate::kagan::search::CardAction::Close => this.close_move_card(window, cx),
-                    crate::kagan::search::CardAction::Pick => return,
-                }
-                cx.stop_propagation();
-            }),
-        )
-        .on_mouse_down_out(
-            cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| {
-                this.close_move_card(window, cx);
-            }),
-        )
-        .child(Self::move_card_heading(&card.title, cx))
+        ))
         .child(crate::design::search_field(
             "thread-move-search",
             "Search projects",

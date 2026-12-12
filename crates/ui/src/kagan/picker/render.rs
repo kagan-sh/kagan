@@ -69,31 +69,26 @@ impl RenderOnce for ProgramSeal {
         } else {
             label.clone()
         };
-        let tip = detail.as_ref().map_or_else(
-            || label.clone(),
-            |detail| format!("{label} · {}", detail.tip),
-        );
-        let value = detail.map(|detail| SharedString::from(detail.value));
-        let mark_color = if self.selected {
-            cx.theme().foreground
-        } else {
-            cx.theme().muted_foreground
-        };
+        let tip = detail
+            .as_ref()
+            .map_or_else(|| label.clone(), |d| format!("{label} · {}", d.tip));
+        let value = detail.map(|d| SharedString::from(d.value));
         let group = format!("program-seal-{key}");
-        let hover_group = group.clone();
-        let hover = cx.theme().list_hover;
-        let ink = cx.theme().foreground;
-        let selected = self.selected;
+        let (hover, ink, selected, picker, index) = (
+            cx.theme().list_hover,
+            cx.theme().foreground,
+            self.selected,
+            self.picker.clone(),
+            self.index,
+        );
         let actions = saved::card_actions(&self.program, &self.picker, &group, self.selected);
-        let picker = self.picker.clone();
-        let index = self.index;
         v_flex()
             .relative()
             .w(px(PROGRAM_CELL))
             .h(px(PROGRAM_CELL_HEIGHT))
             .items_center()
             .gap(px(space(SpaceStep::Xs, cx)))
-            .group(group)
+            .group(group.clone())
             .child(
                 div()
                     .relative()
@@ -127,7 +122,7 @@ impl RenderOnce for ProgramSeal {
                             .when(!self.selected, |seal| {
                                 seal.border_1().border_color(cx.theme().border)
                             })
-                            .group_hover(hover_group, move |seal| {
+                            .group_hover(group, move |seal| {
                                 let seal = seal.bg(hover);
                                 if selected {
                                     seal
@@ -141,31 +136,45 @@ impl RenderOnce for ProgramSeal {
                             })
                             .child(program_mark(
                                 &self.program,
-                                mark_color,
+                                if self.selected {
+                                    ink
+                                } else {
+                                    cx.theme().muted_foreground
+                                },
                                 PROGRAM_MARK,
                                 "",
                                 cx,
                             )),
                     )
-                    // Its own frame just outside the circle, so the choice and the keyboard focus
-                    // never read alike.
-                    .children(self.focused.then(|| {
-                        div()
-                            .absolute()
-                            .inset(px(-FOCUS_WIDTH))
-                            .border(px(FOCUS_WIDTH))
-                            .border_color(cx.theme().ring)
-                            .rounded_full()
-                    })),
+                    .children(self.focused.then(|| seal_focus_ring(cx))),
             )
             .children(actions)
-            .child(seal_name(&key, &label, self.selected, cx))
+            .child(seal_name(
+                format!("program-name-{key}"),
+                &label,
+                self.selected,
+                cx,
+            ))
     }
 }
 
-fn seal_name(key: &str, label: &str, selected: bool, cx: &App) -> AnyElement {
+fn seal_focus_ring(cx: &App) -> gpui_kit::Div {
     div()
-        .id(format!("program-name-{key}"))
+        .absolute()
+        .inset(px(-FOCUS_WIDTH))
+        .border(px(FOCUS_WIDTH))
+        .border_color(cx.theme().ring)
+        .rounded_full()
+}
+
+fn seal_name(
+    id: impl Into<gpui_kit::ElementId>,
+    label: &str,
+    selected: bool,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .id(id)
         .ui_container()
         .w_full()
         .min_w_0()
@@ -184,18 +193,6 @@ fn seal_name(key: &str, label: &str, selected: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn card_rest_height(cx: &App) -> f32 {
-    let inset = space(SpaceStep::Sm, cx);
-    let row = crate::theme::row_height(cx);
-    2. * inset
-        + crate::theme::fixed::FORM_CONTROL_HEIGHT
-        + f32::from(VISIBLE_ROWS) * row
-        + 1.
-        + row
-        + 3. * inset
-        + row
-}
-
 // The card opens under its opener, or over it when the form's foot — Cancel and Start — is
 // closer than the card is tall: a popover that covers the commit button hides the way out.
 fn opens_above(window: &Window, cx: &App) -> bool {
@@ -205,7 +202,12 @@ fn opens_above(window: &Window, cx: &App) -> bool {
     ) else {
         return false;
     };
-    foot.top() - seat.bottom() < px(card_rest_height(cx))
+    let (inset, row) = (space(SpaceStep::Sm, cx), crate::theme::row_height(cx));
+    let rest = 5. * inset
+        + crate::theme::fixed::FORM_CONTROL_HEIGHT
+        + (f32::from(VISIBLE_ROWS) + 2.) * row
+        + 1.;
+    foot.top() - seat.bottom() < px(rest)
 }
 
 // The end of the row: `+N` when programs sit past it, `⋯` when they all fit. Both open the
@@ -216,28 +218,28 @@ fn more_seal(
     window: &mut Window,
     cx: &mut Context<Picker>,
 ) -> AnyElement {
-    let name = if hidden == 0 {
-        "All programs".to_owned()
+    let (name, caption, face): (String, &'static str, AnyElement) = if hidden == 0 {
+        (
+            "All programs".to_owned(),
+            "All programs",
+            Icon::new(IconName::Ellipsis)
+                .with_size(px(fixed::MARK_SLOT))
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element(),
+        )
     } else {
-        format!("{hidden} more programs")
+        (
+            format!("{hidden} more programs"),
+            "More",
+            div()
+                .type_body(cx)
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .text_color(cx.theme().foreground)
+                .child(format!("+{hidden}"))
+                .into_any_element(),
+        )
     };
-    // The face and the caption say the same word, so a one-program form never draws `⋯` over
-    // `More` with no count.
-    let caption = if hidden == 0 { "All programs" } else { "More" };
     let focus = crate::kagan::tab_stop(window, cx, "program-more-focus");
-    let face: AnyElement = if hidden == 0 {
-        Icon::new(IconName::Ellipsis)
-            .with_size(px(fixed::MARK_SLOT))
-            .text_color(cx.theme().muted_foreground)
-            .into_any_element()
-    } else {
-        div()
-            .type_body(cx)
-            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .text_color(cx.theme().foreground)
-            .child(format!("+{hidden}"))
-            .into_any_element()
-    };
     let button = design::Button::secondary("program-more", name.clone())
         .round(PROGRAM_SEAL)
         .focus(&focus)
@@ -250,21 +252,7 @@ fn more_seal(
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
         .child(button)
-        .child(
-            div()
-                .id("program-more-name")
-                .ui_container()
-                .w_full()
-                .min_w_0()
-                .px(px(fixed::GAP_TIGHT))
-                .type_caption(cx)
-                .text_center()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_color(cx.theme().muted_foreground)
-                .aria_label(caption)
-                .child(caption),
-        );
+        .child(seal_name("program-more-name", caption, false, cx));
     let Some(card) = card else {
         return cell.into_any_element();
     };
@@ -391,16 +379,7 @@ impl Picker {
                 let cursor = self.cards.search.cursor;
                 // The chosen program is always one of the seals: a remembered program past the
                 // row's last slot takes that slot, so the choice is never hidden.
-                let indexes: Vec<usize> = (0..shown)
-                    .map(|index| {
-                        if index + 1 == shown && cursor >= shown {
-                            cursor
-                        } else {
-                            index
-                        }
-                    })
-                    .collect();
-                let mut row = h_flex()
+                let row = h_flex()
                     .id("program-row")
                     .key_context(GRID_CONTEXT)
                     .ui_observe_as(Facts {
@@ -411,19 +390,22 @@ impl Picker {
                     .w_full()
                     .items_start()
                     .justify_center()
-                    .gap(px(gap));
-                for index in indexes {
-                    let Some(program) = self.cards.search.matches.get(index) else {
-                        continue;
-                    };
-                    row = row.child(ProgramSeal {
-                        program: program.clone(),
-                        selected: cursor == index && self.mode == Mode::Catalog,
-                        focused: focused && cursor == index && self.mode == Mode::Catalog,
-                        index,
-                        picker: picker.clone(),
-                    });
-                }
+                    .gap(px(gap))
+                    .children((0..shown).filter_map(|slot| {
+                        let index = if slot + 1 == shown && cursor >= shown {
+                            cursor
+                        } else {
+                            slot
+                        };
+                        let program = self.cards.search.matches.get(index)?;
+                        Some(ProgramSeal {
+                            program: program.clone(),
+                            selected: cursor == index && self.mode == Mode::Catalog,
+                            focused: focused && cursor == index && self.mode == Mode::Catalog,
+                            index,
+                            picker: picker.clone(),
+                        })
+                    }));
                 row.child(more_seal(hidden, card, window, cx))
                     .into_any_element()
             }
@@ -483,15 +465,9 @@ impl Picker {
     }
 
     fn rows(&self, cx: &mut Context<Self>) -> AnyElement {
-        let rows = f32::from(VISIBLE_ROWS);
-        let height = design::ROW_ONE_LINE * rows;
-        let picker: WeakEntity<Picker> = cx.weak_entity();
-        let items: Vec<AnyElement> = self
-            .cards
-            .search
-            .matches
-            .iter()
-            .enumerate()
+        let height = design::ROW_ONE_LINE * f32::from(VISIBLE_ROWS);
+        let picker = cx.weak_entity();
+        let items = (self.cards.search.matches.iter().enumerate())
             .map(|(index, program)| {
                 ProgramRow {
                     program: program.clone(),
@@ -502,19 +478,22 @@ impl Picker {
                 .into_any_element()
             })
             .collect();
-        design::popover::scrolled_list(
+        design::popover::scrolled_list_with(
             "program-list",
             &self.scroll,
             px(height),
+            px(0.),
+            px(0.),
             items,
             cx.theme().popover,
+            None,
+            Some(Facts {
+                role: Role::ListBox,
+                focus: Some(self.grid.clone()),
+                ..Facts::button("Programs")
+            }),
             cx,
         )
-        .facts(Facts {
-            role: Role::ListBox,
-            focus: Some(self.grid.clone()),
-            ..Facts::button("Programs")
-        })
         .into_any_element()
     }
 }
@@ -540,7 +519,7 @@ impl Render for Picker {
                     .child("AGENT"),
             )
             .child(self.row(focused, card, window, cx))
-            .children(self.mode.eq(&Mode::Custom).then(|| {
+            .children(custom.then(|| {
                 v_flex()
                     .gap_sm(cx)
                     .w_full()

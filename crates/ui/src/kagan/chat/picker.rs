@@ -64,33 +64,13 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    fn group(self) -> &'static str {
+    fn spec(self) -> (&'static str, IconName, &'static str) {
         match self {
-            Self::Command => "Commands",
-            Self::Thread => "Threads",
-            Self::Project => "Projects",
-            Self::Folder => "Folders",
-            Self::File => "Files",
-        }
-    }
-
-    fn icon(self) -> IconName {
-        match self {
-            Self::Command => IconName::Command,
-            Self::Thread => IconName::MessagesSquare,
-            Self::Project => IconName::Boxes,
-            Self::Folder => IconName::Folder,
-            Self::File => IconName::FileText,
-        }
-    }
-
-    fn prefix(self) -> &'static str {
-        match self {
-            Self::Command => "command",
-            Self::Thread => "thread",
-            Self::Project => "project",
-            Self::Folder => "folder",
-            Self::File => "file",
+            Self::Command => ("Commands", IconName::Command, "command"),
+            Self::Thread => ("Threads", IconName::MessagesSquare, "thread"),
+            Self::Project => ("Projects", IconName::Boxes, "project"),
+            Self::Folder => ("Folders", IconName::Folder, "folder"),
+            Self::File => ("Files", IconName::FileText, "file"),
         }
     }
 }
@@ -104,6 +84,20 @@ pub(super) struct Choice {
     badge: Option<&'static str>,
     insert: String,
     hint: Option<String>,
+}
+
+impl Choice {
+    fn simple(kind: Kind, key: String, insert: String) -> Self {
+        Self {
+            kind,
+            label: key.clone(),
+            key,
+            detail: None,
+            badge: None,
+            insert,
+            hint: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -184,9 +178,10 @@ impl Picker {
         self.lines.clear();
         let mut group = None;
         for (index, choice) in self.search.matches.iter().enumerate() {
-            if group != Some(choice.kind.group()) {
-                group = Some(choice.kind.group());
-                self.lines.push(Line::Header(choice.kind.group()));
+            let group_name = choice.kind.spec().0;
+            if group != Some(group_name) {
+                group = Some(group_name);
+                self.lines.push(Line::Header(group_name));
             }
             self.lines.push(Line::Row(index));
         }
@@ -280,14 +275,11 @@ impl ChatView {
         self.transcript
             .commands
             .iter()
-            .map(|command| Choice {
-                kind: Kind::Command,
-                key: command.name.clone(),
-                label: format!("/{}", command.name),
-                detail: (!command.description.is_empty()).then(|| command.description.clone()),
-                badge: None,
-                insert: format!("/{}", command.name),
-                hint: command.hint.clone(),
+            .map(|c| Choice {
+                detail: (!c.description.is_empty()).then(|| c.description.clone()),
+                hint: c.hint.clone(),
+                label: format!("/{}", c.name),
+                ..Choice::simple(Kind::Command, c.name.clone(), format!("/{}", c.name))
             })
             .collect()
     }
@@ -305,17 +297,15 @@ impl ChatView {
         let mut threads: Vec<&kg_domain::Thread> = sidebar
             .threads
             .iter()
-            .filter(|thread| {
-                Some(&thread.project_id) == project_id.as_ref() && thread.id != self.thread
-            })
+            .filter(|t| Some(&t.project_id) == project_id.as_ref() && t.id != self.thread)
             .collect();
-        threads.sort_by_key(|thread| thread.parent_thread_id.is_none());
+        threads.sort_by_key(|t| t.parent_thread_id.is_none());
         for thread in threads {
             let project = sidebar
                 .projects
                 .iter()
-                .find(|project| project.id == thread.project_id)
-                .map(|project| project.name.clone());
+                .find(|p| p.id == thread.project_id)
+                .map(|p| p.name.clone());
             choices.push(Choice {
                 kind: Kind::Thread,
                 key: thread.id.0.clone(),
@@ -326,17 +316,14 @@ impl ChatView {
                 hint: None,
             });
         }
-        for project in &sidebar.projects {
-            choices.push(Choice {
-                kind: Kind::Project,
-                key: project.id.0.clone(),
-                label: project.name.clone(),
-                detail: None,
-                badge: None,
-                insert: format!("@project:{}", project.id.0),
-                hint: None,
-            });
-        }
+        choices.extend(sidebar.projects.iter().map(|p| Choice {
+            label: p.name.clone(),
+            ..Choice::simple(
+                Kind::Project,
+                p.id.0.clone(),
+                format!("@project:{}", p.id.0),
+            )
+        }));
         let files = self.files.list();
         let mut folders = BTreeSet::new();
         for path in files {
@@ -346,28 +333,15 @@ impl ChatView {
                 rest = folder;
             }
         }
-        for folder in folders {
-            choices.push(Choice {
-                kind: Kind::Folder,
-                key: folder.clone(),
-                label: folder.clone(),
-                detail: None,
-                badge: None,
-                insert: mention(&folder),
-                hint: None,
-            });
-        }
-        for path in files {
-            choices.push(Choice {
-                kind: Kind::File,
-                key: path.clone(),
-                label: path.clone(),
-                detail: None,
-                badge: None,
-                insert: mention(path),
-                hint: None,
-            });
-        }
+        choices.extend(folders.into_iter().map(|f| {
+            let ins = mention(&f);
+            Choice::simple(Kind::Folder, f, ins)
+        }));
+        choices.extend(
+            files
+                .iter()
+                .map(|p| Choice::simple(Kind::File, p.clone(), mention(p))),
+        );
         choices
     }
 

@@ -231,37 +231,16 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
 }
 
 impl ChatView {
-    fn option_menu(&self) -> Option<&option_menu::Menu> {
-        match &self.popover {
-            Some(ActivePopover::Option(menu)) => Some(menu),
-            _ => None,
-        }
-    }
-
-    fn option_menu_mut(&mut self) -> Option<&mut option_menu::Menu> {
-        match &mut self.popover {
-            Some(ActivePopover::Option(menu)) => Some(menu),
-            _ => None,
-        }
-    }
-
-    fn composer_menu(&self) -> Option<&ComposerMenu> {
-        match &self.popover {
-            Some(ActivePopover::Composer(menu)) => Some(menu),
-            _ => None,
-        }
-    }
-
     fn picker(&self) -> Option<&picker::Picker> {
         match &self.popover {
-            Some(ActivePopover::Picker(picker)) => Some(picker),
+            Some(ActivePopover::Picker(p)) => Some(p),
             _ => None,
         }
     }
 
     fn picker_mut(&mut self) -> Option<&mut picker::Picker> {
         match &mut self.popover {
-            Some(ActivePopover::Picker(picker)) => Some(picker),
+            Some(ActivePopover::Picker(p)) => Some(p),
             _ => None,
         }
     }
@@ -280,14 +259,13 @@ impl ChatView {
     }
 
     pub(super) fn close_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.popover.take() {
-            Some(ActivePopover::Option(_)) => {
-                window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
-                cx.notify();
-            }
-            Some(ActivePopover::Composer(_) | ActivePopover::Picker(_)) => cx.notify(),
-            None => {}
+        let Some(old) = self.popover.take() else {
+            return;
+        };
+        if matches!(old, ActivePopover::Option(_)) {
+            window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
         }
+        cx.notify();
     }
 
     // The box goes with this view when the center shows another thread, so every change is kept

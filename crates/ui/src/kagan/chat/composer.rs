@@ -441,18 +441,19 @@ fn drop_hidden_popovers(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) {
-    if !asked && !question && chip {
-        return;
-    }
-    let dropped = match &view.popover {
-        Some(
-            super::ActivePopover::Option(_)
-            | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
-        ) => true,
-        Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question,
-        Some(super::ActivePopover::Picker(_)) | None => false,
+    let drop = if asked || question || !chip {
+        match &view.popover {
+            Some(
+                super::ActivePopover::Option(_)
+                | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
+            ) => true,
+            Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question,
+            Some(super::ActivePopover::Picker(_)) | None => false,
+        }
+    } else {
+        false
     };
-    if dropped {
+    if drop {
         view.popover = None;
         if !question {
             let focus = view.prompt.read(cx).focus_handle(cx);

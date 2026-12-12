@@ -48,9 +48,10 @@ pub(super) fn controls(
         .iter()
         .filter(|option| option.is_mode())
         .map(|option| {
-            let open = view
-                .composer_menu()
-                .is_some_and(|menu| menu.is_mode(&option.id));
+            let open = matches!(
+                &view.popover,
+                Some(super::ActivePopover::Composer(menu)) if menu.is_mode(&option.id)
+            );
             value_chip(option, &current(option), open, window, cx)
         })
         .collect();
@@ -60,12 +61,11 @@ pub(super) fn controls(
         .filter(|option| !option.is_mode())
         .collect();
     if !rest.is_empty() {
-        controls.push(super::option_menu::model_chip(
-            &rest,
-            view.option_menu(),
-            window,
-            cx,
-        ));
+        let menu = match &view.popover {
+            Some(super::ActivePopover::Option(m)) => Some(m),
+            _ => None,
+        };
+        controls.push(super::option_menu::model_chip(&rest, menu, window, cx));
     }
     controls
 }
