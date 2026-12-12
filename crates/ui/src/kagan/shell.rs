@@ -437,7 +437,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let inset = crate::design::fixed::PAGE_INSET;
+        let inset = space(SpaceStep::Sm, cx);
         div()
             .id("page-drawer")
             .ui_container()
