@@ -1,12 +1,13 @@
 use std::io::{self, BufRead, Read as _, Write};
 
-use kg_domain::{Op, OpError, OpResult, ThreadId, ThreadOp};
+use kg_domain::{AgentTool, InteractionOption, Op, OpError, OpResult, ThreadId, ThreadOp};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 const MODERN: &[&str] = &["2026-07-28"];
 const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+const THREAD_ASK: &str = "thread_ask";
 // One request is one JSON line. A tool's arguments are capped at 8 KiB, so a megabyte is already
 // generous; a longer line is answered and its rest discarded, so a client cannot grow the app.
 pub(crate) const LINE_MAX: u64 = 1 << 20;
@@ -181,18 +182,22 @@ fn handle(
             let Some(name) = params["name"].as_str() else {
                 return Err(Error::new(-32602, "tools/call needs a name"));
             };
-            let op = Op::Thread(ThreadOp::CallTool {
-                id: thread.clone(),
-                name: name.to_owned(),
-                input: match &params["arguments"] {
-                    Value::Null => json!({}),
-                    arguments => arguments.clone(),
-                },
-            });
-            let (text, is_error) = match call(op) {
-                Ok(OpResult::ToolReply { text, is_error }) => (text, is_error),
-                Ok(other) => return Err(unexpected(&other)),
-                Err(error) => (error.to_string(), true),
+            let (text, is_error) = if name == THREAD_ASK {
+                call_thread_ask(thread, &params["arguments"], call)?
+            } else {
+                let op = Op::Thread(ThreadOp::CallTool {
+                    id: thread.clone(),
+                    name: name.to_owned(),
+                    input: match &params["arguments"] {
+                        Value::Null => json!({}),
+                        arguments => arguments.clone(),
+                    },
+                });
+                match call(op) {
+                    Ok(OpResult::ToolReply { text, is_error }) => (text, is_error),
+                    Ok(other) => return Err(unexpected(&other)),
+                    Err(error) => (error.to_string(), true),
+                }
             };
             Ok(json!({
                 "resultType": "complete",
@@ -204,6 +209,118 @@ fn handle(
     }
 }
 
+#[derive(Deserialize)]
+struct ThreadAskInput {
+    title: String,
+    options: Vec<ThreadAskOption>,
+    #[serde(default)]
+    other: bool,
+    thread_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ThreadAskOption {
+    id: String,
+    label: String,
+    #[serde(default)]
+    description: Option<String>,
+}
+
+fn thread_ask_tool() -> AgentTool {
+    AgentTool {
+        name: THREAD_ASK.into(),
+        description: "Ask the person a multiple-choice question in the kagan UI instead of plain text. Waits for their answer and returns the chosen option.".into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "Short question shown on the card"
+                },
+                "options": {
+                    "type": "array",
+                    "minItems": 1,
+                    "description": "Choices to present",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string" },
+                            "label": { "type": "string" },
+                            "description": { "type": "string" }
+                        },
+                        "required": ["id", "label"],
+                        "additionalProperties": false
+                    }
+                },
+                "other": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Allow a free-text \"Other\" answer"
+                },
+                "thread_id": {
+                    "type": "string",
+                    "description": "Defaults to the MCP server's --thread ID"
+                }
+            },
+            "required": ["title", "options"],
+            "additionalProperties": false
+        }),
+    }
+}
+
+fn call_thread_ask(
+    thread: &ThreadId,
+    arguments: &Value,
+    call: &mut impl FnMut(Op) -> Result<OpResult, OpError>,
+) -> Result<(String, bool), Error> {
+    let raw = match arguments {
+        Value::Null => json!({}),
+        value => value.clone(),
+    };
+    let input: ThreadAskInput = match serde_json::from_value(raw) {
+        Ok(input) => input,
+        Err(error) => return Ok((format!("invalid thread_ask arguments: {error}"), true)),
+    };
+    if input.options.is_empty() {
+        return Ok(("thread_ask requires at least one option".into(), true));
+    }
+    let target = input
+        .thread_id
+        .filter(|id| !id.trim().is_empty())
+        .map_or_else(|| thread.clone(), ThreadId);
+    let options = input
+        .options
+        .into_iter()
+        .map(|option| InteractionOption {
+            id: option.id,
+            label: option.label,
+            description: option.description,
+            role: None,
+        })
+        .collect();
+    let op = Op::Thread(ThreadOp::Ask {
+        id: target,
+        title: input.title,
+        options,
+        describe: Vec::new(),
+        other: input.other,
+        fields: None,
+    });
+    match call(op) {
+        Ok(OpResult::Answered { option, text }) => {
+            let reply = if option == InteractionOption::CANCEL {
+                "cancelled".to_owned()
+            } else {
+                text
+            };
+            Ok((reply, false))
+        }
+        Ok(OpResult::Text(text)) => Ok((text, false)),
+        Ok(other) => Err(unexpected(&other)),
+        Err(error) => Ok((error.to_string(), true)),
+    }
+}
+
 fn tools(
     thread: &ThreadId,
     call: &mut impl FnMut(Op) -> Result<OpResult, OpError>,
@@ -211,8 +328,13 @@ fn tools(
     match call(Op::Thread(ThreadOp::Tools { id: thread.clone() })) {
         Ok(OpResult::Tools {
             instructions,
-            tools,
-        }) => Ok((instructions, json!(tools))),
+            mut tools,
+        }) => {
+            if !tools.iter().any(|tool| tool.name == THREAD_ASK) {
+                tools.push(thread_ask_tool());
+            }
+            Ok((instructions, json!(tools)))
+        }
         Ok(other) => Err(unexpected(&other)),
         Err(error) => Err(Error::new(-32603, error.to_string())),
     }
