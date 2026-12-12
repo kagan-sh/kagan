@@ -1,7 +1,6 @@
 use crate::kagan::dispatch;
 use std::rc::Rc;
 
-use crate::theme::TypeScale as _;
 use gpui_kit::base::actions::{Cancel, SelectDown, SelectUp};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::input::{Escape, InputEvent, InputState};
@@ -20,6 +19,8 @@ use kg_plugins::{CommandWhen, RunCommand};
 
 use super::{Kagan, Shown};
 use crate::design;
+use crate::design::geometry::pages;
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -48,13 +49,6 @@ actions!(
         SavedPromptEnter,
     ]
 );
-
-const HEIGHT: f32 = 420.;
-
-// The kit's command row adds 6 points above and below its content, so the overlay's rows take
-// their 28 and 44 from these content heights plus that inset.
-pub(super) const ROW_ONE_CONTENT: f32 = design::ROW_ONE_LINE - 12.;
-pub(super) const ROW_TWO_CONTENT: f32 = design::ROW_TWO_LINE - 12.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -86,8 +80,6 @@ impl Mode {
 
 pub(super) struct CommandList {
     state: Entity<CommandState>,
-    /// The layer's own search field: the kit draws none when a list is not searchable, and its
-    /// own field has no focus ring to ask for, so every layer draws this one.
     query: Entity<InputState>,
     changes: gpui_kit::Subscription,
     mode: Mode,
@@ -118,7 +110,6 @@ struct Entry {
     run: Run,
     off: Option<&'static str>,
     plugin: Option<String>,
-    /// The chord the table binds, so a row shows its key even from another context.
     chord: Option<String>,
 }
 
@@ -354,22 +345,6 @@ fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKey
     LayerKeys { stops, enter }
 }
 
-fn layer_step(stops: &[FocusHandle], backwards: bool, window: &mut Window, cx: &mut App) {
-    if stops.is_empty() {
-        return;
-    }
-    let at = window
-        .focused(cx)
-        .and_then(|focused| stops.iter().position(|stop| *stop == focused));
-    let next = match (at, backwards) {
-        (Some(at), false) => (at + 1) % stops.len(),
-        (Some(at), true) => (at + stops.len() - 1) % stops.len(),
-        (None, false) => 0,
-        (None, true) => stops.len() - 1,
-    };
-    window.focus(&stops[next], cx);
-}
-
 // The card's frame and the keys every mode shares; the Tab ring and Enter targets stay with
 // the mode's own key list.
 fn layer_card(
@@ -475,11 +450,11 @@ pub(super) fn layer(
     .on_action({
         let stops = stops.clone();
         move |_: &LayerNext, window: &mut Window, cx: &mut App| {
-            layer_step(&stops, false, window, cx);
+            super::focus_ring::step(&stops, false, window, cx);
         }
     })
     .on_action(move |_: &LayerPrevious, window, cx| {
-        layer_step(&stops, true, window, cx);
+        super::focus_ring::step(&stops, true, window, cx);
     })
     .on_action({
         let targets = enter.clone();
@@ -589,13 +564,14 @@ fn wrapped(after: IndexPath, before: IndexPath, down: bool) -> bool {
     }
 }
 
-// A page is the rows the card shows: its list caps at `HEIGHT` and keeps an 8-point inset, so the
-// page keys move the highlight by one viewport instead of a fixed count that can overrun it.
+// A page is the rows the card shows: its list caps at `COMMAND_HEIGHT` and keeps an 8-point
+// inset, so the page keys move the highlight by one viewport instead of a fixed count that can
+// overrun it.
 pub(super) fn page_rows(heights: impl IntoIterator<Item = f32>) -> usize {
     let mut used = 0.;
     let mut rows = 0;
     for height in heights {
-        if used + height > HEIGHT - 8. {
+        if used + height > pages::COMMAND_HEIGHT - 8. {
             break;
         }
         used += height;
@@ -604,7 +580,6 @@ pub(super) fn page_rows(heights: impl IntoIterator<Item = f32>) -> usize {
     rows.max(1)
 }
 
-/// The layer's search field, inset to the card's own margin.
 pub(super) fn search_row(
     mode: Mode,
     query: &Entity<InputState>,
@@ -657,7 +632,7 @@ fn commands(
     let page = page_rows(heights.iter().copied());
     let fade = if 24. * f32::from(u16::try_from(groups.len()).unwrap_or(u16::MAX))
         + heights.iter().sum::<f32>()
-        > HEIGHT
+        > pages::COMMAND_HEIGHT
     {
         design::overlay::Fade::Cut
     } else {
@@ -691,7 +666,7 @@ fn commands(
         command
             .searchable(false)
             .bordered(false)
-            .max_h(px(HEIGHT))
+            .max_h(px(pages::COMMAND_HEIGHT))
             .header(move |_, window, cx| search_row(mode, &query, window, cx))
             .footer(move |_, _, cx| {
                 let muted = cx.theme().muted_foreground;
@@ -703,7 +678,7 @@ fn commands(
                         super::controls::keys_text(footer_key.iter()),
                     ))
                     .items_center()
-                    .gap(px(6.))
+                    .gap(px(pages::COMMAND_FOOTER_GAP))
                     .child(div().type_caption(cx).text_color(muted).child("This list"))
                     .children(keys.map(Kbd::new))
                     .into_any_element();
@@ -765,7 +740,6 @@ fn command_item(entry: Entry, keys: Vec<gpui_kit::Keystroke>) -> CommandItem {
     )
 }
 
-/// One label and its keys, which the command list and the shortcut sheet both draw.
 pub(super) fn key_item(
     prefix: &str,
     id: &str,
@@ -791,13 +765,13 @@ pub(super) fn key_item(
                     ..Facts::button(label.clone())
                 })
                 .w_full()
-                .gap_2()
+                .gap_sm(cx)
                 .justify_between()
                 .line_height(relative(1.2))
                 .h(px(if off.is_some() {
-                    ROW_TWO_CONTENT
+                    pages::COMMAND_ROW_TWO_CONTENT
                 } else {
-                    ROW_ONE_CONTENT
+                    pages::COMMAND_ROW_ONE_CONTENT
                 }))
                 .child(
                     v_flex()
@@ -814,14 +788,13 @@ pub(super) fn key_item(
                 )
                 .child(
                     h_flex()
-                        .gap_1()
+                        .gap(px(space(SpaceStep::Xs, cx)))
                         .flex_shrink_0()
                         .children(keys.iter().cloned().map(key_cap)),
                 )
         })
 }
 
-/// One key's cap. Escape gets its word, because its glyph reads as an undo arrow.
 fn key_cap(stroke: gpui_kit::Keystroke) -> Kbd {
     if stroke.key == "escape" && !stroke.modifiers.modified() {
         Kbd::label("Esc")
@@ -991,7 +964,6 @@ type Keyless = (
     Rc<dyn Action>,
 );
 
-/// The actions with no row in `SHORTCUTS`: the menu's commands and the toast's focus.
 fn menu_keys() -> [Keyless; 8] {
     [
         (

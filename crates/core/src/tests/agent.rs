@@ -231,7 +231,7 @@ async fn a_claude_thread_reads_the_note_once_and_a_codex_thread_reads_it_in_the_
     let agent = dunce::canonicalize(fixture.dir.path())
         .unwrap()
         .join("agent");
-    let first = "You are working inside kagan, a workspace for programs in threads.";
+    let first = "You are running inside the kagan desktop IDE";
 
     let run = fixture.dir.path().join("claude-note");
     let (claude, _claude_reap) = started(&fixture, &claude_line(&run), cx).await;
@@ -1185,43 +1185,6 @@ async fn kimi_reads_skills_from_the_folder_its_workspace_names(cx: &mut TestAppC
         args.chunks(2)
             .any(|pair| pair[0] == "--skills-dir" && Path::new(&pair[1]) == home.join("skills")),
         "{args:?}"
-    );
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-async fn a_start_retires_the_old_agent_skills_links(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    assert!(
-        std::process::Command::new("git")
-            .args(["init"])
-            .current_dir(fixture.dir.path())
-            .status()
-            .unwrap()
-            .success()
-    );
-    let old = fixture.dir.path().join("agent/skills/kg-threads");
-    std::fs::create_dir_all(&old).unwrap();
-    std::fs::write(
-        old.join("SKILL.md"),
-        "---\nname: kg-threads\ndescription: old\n---\n\nold body\n",
-    )
-    .unwrap();
-    let old = dunce::canonicalize(old).unwrap();
-    let link = fixture.dir.path().join(".agents/skills/kg-threads");
-    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&old, &link).unwrap();
-    let exclude = fixture.dir.path().join(".git/info/exclude");
-    std::fs::write(&exclude, ".agents/skills/kg-threads\n").unwrap();
-
-    let run = fixture.dir.path().join("claude-legacy");
-    let (_id, _reap) = started(&fixture, &claude_line(&run), cx).await;
-    ran(&run);
-    assert!(!link.exists());
-    assert!(
-        std::fs::read_to_string(&exclude)
-            .unwrap()
-            .contains(".agents/skills/kg-threads")
     );
 }
 

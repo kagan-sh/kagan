@@ -2,14 +2,13 @@ use std::path::PathBuf;
 
 use gpui_kit::AsyncApp;
 use kg_core::{Requester, Workspace};
-use kg_domain::{ApprovalDetail, InteractionOption, OpError, OptionRole, ThreadId};
+use kg_domain::{ApprovalDetail, InteractionOption, OpError, ThreadId};
 use serde_json::Value;
 
 use crate::Result;
 use crate::index::Origin;
 use crate::manifest::Setting;
 
-/// `origin` says where the code comes from, between the question and the powers.
 pub(in crate::runtime::ops) async fn approve(
     thread_id: Option<&ThreadId>,
     requester: Option<Requester>,
@@ -28,41 +27,26 @@ pub(in crate::runtime::ops) async fn approve(
         powers: lines,
         caution,
     };
-    choose(
-        thread_id,
-        requester,
-        question,
-        Some(detail),
-        options(verb, false),
-        cx,
-    )
+    cx.update(|cx| {
+        Workspace::confirm(
+            thread_id,
+            requester,
+            question,
+            Some(detail),
+            verb,
+            false,
+            cx,
+        )
+    })
     .await
 }
 
-/// Cancel, and the one thing a person can agree to.
 pub(in crate::runtime::ops) fn options(verb: &str, destructive: bool) -> Vec<InteractionOption> {
-    vec![
-        InteractionOption {
-            id: InteractionOption::DECLINE.into(),
-            label: "Cancel".into(),
-            description: None,
-            role: Some(OptionRole::Safe),
-        },
-        InteractionOption {
-            id: InteractionOption::APPROVE.into(),
-            label: verb.into(),
-            description: None,
-            role: if destructive {
-                Some(OptionRole::Destructive)
-            } else {
-                Some(OptionRole::Primary)
-            },
-        },
-    ]
+    Workspace::confirm_options(verb, destructive)
 }
 
 pub(in crate::runtime::ops) fn refuse_in_preview(cx: &mut AsyncApp) -> Result<()> {
-    if cx.update(|cx| Workspace::global(cx).read(cx).is_preview()) {
+    if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
         return Err(OpError::Invalid(kg_core::NO_ONE_HERE.into()));
     }
     Ok(())

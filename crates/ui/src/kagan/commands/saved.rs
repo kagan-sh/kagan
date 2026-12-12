@@ -1,16 +1,15 @@
 use std::rc::Rc;
 
 use crate::design;
+use crate::design::geometry::pages;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, StyledExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -499,7 +498,7 @@ fn prompt_list(
     let query = list.query.clone();
     let count = list.prompts.len();
     let faded = f32::from(u16::try_from(count).unwrap_or(u16::MAX)) * design::ROW_TWO_LINE;
-    let fade = if faded > super::HEIGHT {
+    let fade = if faded > pages::COMMAND_HEIGHT {
         design::overlay::Fade::Cut
     } else {
         design::overlay::Fade::None
@@ -508,7 +507,7 @@ fn prompt_list(
     let mut command = Command::new(&list.state)
         .searchable(false)
         .bordered(false)
-        .max_h(px(super::HEIGHT))
+        .max_h(px(pages::COMMAND_HEIGHT))
         .header(move |_, window, cx| {
             let adding = adding.clone();
             let new_focus = new_focus.clone();
@@ -570,19 +569,10 @@ fn prompt_list(
 fn new_button(owner: WeakEntity<Kagan>, focus: &FocusHandle) -> AnyElement {
     let focus = focus.clone();
     div()
-        .id("saved-prompt-new")
-        .ui_report_as(Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button("New saved prompt")
-        })
         .key_context(CONTEXT)
         .child(
-            Button::new("saved-prompt-new-button")
-                .small()
-                .ghost()
-                .label("New saved prompt")
-                .track_focus(&focus)
-                .tab_stop(true)
+            crate::design::Button::quiet("saved-prompt-new", "New saved prompt")
+                .focus(&focus)
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     _ = owner.update(cx, |this, cx| this.open_draft(None, window, cx));
@@ -647,7 +637,7 @@ fn row(
                 .gap(gap)
                 .items_center()
                 .line_height(relative(1.2))
-                .h(px(super::ROW_TWO_CONTENT))
+                .h(px(pages::COMMAND_ROW_TWO_CONTENT))
                 .child(star)
                 .child(
                     v_flex()
@@ -694,17 +684,13 @@ fn row_menu_button(
             ..Facts::button("Saved prompt actions")
         })
         .key_context(CONTEXT)
-        .child(
-            Button::new(ElementId::Name(
-                format!("saved-prompt-menu-button-{}", id.0).into(),
-            ))
-            .small()
-            .ghost()
-            .icon(IconName::Ellipsis)
-            .accessibility_label("Saved prompt actions")
+        .child({
+            let mut trigger = crate::design::IconButton::new(
+                format!("saved-prompt-menu-button-{}", id.0),
+                IconName::Ellipsis,
+                "Saved prompt actions",
+            )
             .tooltip("Saved prompt actions")
-            .when(selected, |button| button.track_focus(&focus).tab_stop(true))
-            .when(!selected, |button| button.tab_stop(false))
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 let prompt = opened.clone();
@@ -712,8 +698,14 @@ fn row_menu_button(
                 _ = owner.update(cx, |this, cx| {
                     this.open_saved_menu(&prompt, window, cx);
                 });
-            }),
-        )
+            });
+            if selected {
+                trigger = trigger.focus(&focus);
+            } else {
+                trigger = trigger.skip_tab();
+            }
+            trigger
+        })
         .when_some(menu, |wrap, menu| {
             wrap.child(controls::menu_popup_above(
                 &menu,
@@ -763,7 +755,7 @@ fn draft_view(
     let saving = this.clone();
     v_flex()
         .id("saved-prompt-draft")
-        .max_h(px(super::HEIGHT))
+        .max_h(px(pages::COMMAND_HEIGHT))
         .capture_key_down(move |event: &KeyDownEvent, window, cx| {
             if event.keystroke.key == "enter" && event.keystroke.modifiers.secondary(cx) {
                 cx.stop_propagation();
@@ -782,7 +774,7 @@ fn draft_view(
                 .child(title_field)
                 .child(body_field),
         )
-        .child(draft_footer(waiting, this, window, cx))
+        .child(draft_footer(waiting.as_deref(), this, window, cx))
         .into_any_element()
 }
 
@@ -810,17 +802,16 @@ fn draft_header(
                 })
                 .key_context(CONTEXT)
                 .child(
-                    Button::new("saved-prompt-back-button")
-                        .small()
-                        .ghost()
-                        .icon(IconName::ChevronLeft)
-                        .accessibility_label("Back")
-                        .tooltip("Back")
-                        .track_focus(&back)
-                        .tab_stop(true)
-                        .on_click(move |_, window, cx| {
-                            _ = closing.update(cx, |this, cx| this.cancel_draft(window, cx));
-                        }),
+                    crate::design::IconButton::new(
+                        "saved-prompt-back-button",
+                        IconName::ChevronLeft,
+                        "Back",
+                    )
+                    .tooltip("Back")
+                    .focus(&back)
+                    .on_click(move |_, window, cx| {
+                        _ = closing.update(cx, |this, cx| this.cancel_draft(window, cx));
+                    }),
                 ),
         )
         .child(div().type_title(cx).font_semibold().child(if editing {
@@ -877,7 +868,7 @@ fn waiting_on(title: &str, body: &str, prompts: &[SavedPrompt], editing: bool) -
 }
 
 fn draft_footer(
-    waiting: Option<String>,
+    waiting: Option<&str>,
     this: &WeakEntity<Kagan>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
@@ -886,61 +877,37 @@ fn draft_footer(
     let saving = this.clone();
     let cancel_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-cancel-focus");
     let save_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-save-focus");
-    let missing = waiting.is_some();
     let tail = h_flex()
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)))
-        .children(waiting.as_ref().map(|text| {
-            controls::hint(
+        .children(waiting.map(|text| {
+            controls::note(
                 "saved-prompt-needs",
-                text.clone(),
+                text.to_owned(),
                 cx.theme().muted_foreground,
                 cx,
             )
         }))
         .child(
-            div()
-                .id("saved-prompt-cancel")
-                .ui_report_as(Facts {
-                    focus: Some(cancel_focus.clone()),
-                    ..Facts::button("Cancel saved prompt")
-                })
-                .key_context(CONTEXT)
-                .child(
-                    Button::new("saved-prompt-cancel-button")
-                        .small()
-                        .ghost()
-                        .label("Cancel")
-                        .track_focus(&cancel_focus)
-                        .tab_stop(true)
-                        .on_click(move |_, window, cx| {
-                            _ = cancelling.update(cx, |this, cx| this.cancel_draft(window, cx));
-                        }),
-                ),
+            div().key_context(CONTEXT).child(
+                crate::design::Button::quiet("saved-prompt-cancel", "Cancel")
+                    .focus(&cancel_focus)
+                    .on_click(move |_, window, cx| {
+                        _ = cancelling.update(cx, |this, cx| this.cancel_draft(window, cx));
+                    }),
+            ),
         )
-        .child(
-            div()
-                .id("saved-prompt-save")
-                .ui_report_as(Facts {
-                    focus: Some(save_focus.clone()),
-                    disabled: missing,
-                    hint: waiting.map(SharedString::from),
-                    ..Facts::button("Save saved prompt")
-                })
-                .key_context(CONTEXT)
-                .child(
-                    Button::new("saved-prompt-save-button")
-                        .small()
-                        .primary()
-                        .label("Save")
-                        .disabled(missing)
-                        .track_focus(&save_focus)
-                        .tab_stop(!missing)
-                        .on_click(move |_, window, cx| {
-                            _ = saving.update(cx, |this, cx| this.save_draft(window, cx));
-                        }),
-                ),
-        )
+        .child(div().key_context(CONTEXT).child({
+            let mut save = crate::design::Button::primary("saved-prompt-save", "Save")
+                .focus(&save_focus)
+                .on_click(move |_, window, cx| {
+                    _ = saving.update(cx, |this, cx| this.save_draft(window, cx));
+                });
+            if let Some(reason) = waiting {
+                save = save.disabled(reason).skip_tab();
+            }
+            save
+        }))
         .into_any_element();
     design::overlay::footer(Some(tail), design::overlay::Fade::None, cx)
 }

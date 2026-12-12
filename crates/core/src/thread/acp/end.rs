@@ -1,5 +1,3 @@
-//! What an agent's reply end does: the turn's state, its questions, and the message that waited.
-
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{ThreadId, ThreadStatus, TurnOutcome};
 

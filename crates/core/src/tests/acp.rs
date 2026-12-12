@@ -917,7 +917,7 @@ async fn a_claude_chat_refuses_its_own_subagents_and_appends_the_note(cx: &mut T
     assert!(
         !instructions
             .unwrap()
-            .contains("You are working inside kagan"),
+            .contains("You are running inside the kagan desktop IDE"),
         "the session carries the note, so the server's instructions leave it out"
     );
     op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
@@ -1056,7 +1056,7 @@ async fn a_claude_chat_sends_no_prompt_to_an_agent_without_the_capability(cx: &m
     assert!(
         instructions
             .unwrap()
-            .contains("You are working inside kagan"),
+            .contains("You are running inside the kagan desktop IDE"),
         "with no system prompt the server's instructions are the note's only channel"
     );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
@@ -2391,6 +2391,47 @@ async fn a_session_answer_with_modes_writes_one_options_event(cx: &mut TestAppCo
         ModeRisk::of(&mode.values[1].value, &mode.values[1].name),
         "a mode that asks nothing is risky: {mode:?}"
     );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn socket_risky_mode_change_requires_person_approval(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_risky"], &[]);
+    agent.answering(
+        "new",
+        &modes("default", &[("default", "Manual"), ("yolo", "YOLO")]),
+    );
+    let id = started(&fixture, &agent, cx).await;
+    wait_for(&id, |kinds| !options_of(kinds).is_empty(), cx).await;
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let switching = cx.update(|cx| {
+        Workspace::dispatch_for(
+            choice(&id, "mode", "yolo"),
+            Some(crate::Requester::new(gone)),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let OpResult::Interactions(asked) =
+        op(Op::Thread(ThreadOp::Interactions { id: id.clone() }), cx)
+            .await
+            .unwrap()
+    else {
+        panic!("interactions")
+    };
+    assert_eq!(asked.len(), 1);
+    cx.update(|cx| {
+        Workspace::answer(
+            &id,
+            asked[0].id.clone(),
+            kg_domain::InteractionOption::APPROVE.into(),
+            cx,
+        )
+    })
+    .await
+    .unwrap();
+    switching.await.unwrap();
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 

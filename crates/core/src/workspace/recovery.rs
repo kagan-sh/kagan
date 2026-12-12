@@ -114,17 +114,13 @@ pub(super) fn interrupted(store: &mut Store) -> kg_store::Result<()> {
     close_left_environments(store)
 }
 
-/// Whether this open starts the thread's program again, so its turn's end is not its failure.
 fn left_running(record: &Thread, resume: &BTreeSet<ThreadId>) -> bool {
     record.status.live() || (record.status == ThreadStatus::Stopping && resume.contains(&record.id))
 }
 
-/// Who hears that the turn a quit left open has ended.
 #[derive(Clone, Copy)]
 enum Tell {
-    /// The parent: the thread's program starts again, or it stays idle, so only its turn stopped.
     Parent,
-    /// No one extra: the same open fails the thread, and its failure notice says what happened.
     Nobody,
 }
 
@@ -163,7 +159,6 @@ fn interrupted_turn(open: OpenTurn) -> impl Iterator<Item = EventKind> {
     calls.chain(end)
 }
 
-/// Starts again every thread the last process left running, in the order they were created.
 pub(super) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
     let database = crate::workspace::database(this, cx)?;
     let remembered = database.call(|store| resume_threads(store)).await?;

@@ -49,7 +49,7 @@ NOT_RUN = {
 }
 
 
-AGENTS = ("opencode", "claude", "codex", "gemini", "cursor-agent", "kimi", "amp", "copilot", "pi", "grok", "goose", "aider")
+AGENTS = ("opencode", "claude", "codex", "agy", "cursor-agent", "kimi", "amp", "copilot", "pi", "grok", "goose", "aider")
 
 
 class TaskFailed(Exception):
@@ -547,7 +547,9 @@ class Harness:
                 break
         else:
             raise TaskFailed("F6 never reached the right panel")
-        for _ in range(4):
+        # The row draws whole tabs and keeps the waiting Questions tab and the chosen one, so a
+        # tab with more company can sit in the `+N` gate; the gate is a Tab stop of its own.
+        for _ in range(8):
             snap = self.app.snapshot()
             if any(element["id"] == f'Name("{element_id}")' for element in snap.focused()):
                 self.app.key("enter")
@@ -557,8 +559,38 @@ class Harness:
                     f"{element_id} selected",
                 )
                 return
+            if any(element["id"] == 'Name("right-tab-more")' for element in snap.focused()):
+                self.right_tab_from_gate(element_id)
+                return
             self.app.key("tab", tab=True)
         raise TaskFailed(f"the right panel never reached {element_id}")
+
+    def right_tab_from_gate(self, element_id: str) -> None:
+        tab = element_id.removesuffix("-header")
+        row = f'Name("right-tab-all-{tab}")'
+        self.app.key("enter")
+        self.app.wait(
+            lambda snap: snap.one("right-tab-all-menu") is not None, "the tab gate"
+        )
+        snap = self.app.snapshot()
+        rows = [
+            element["id"]
+            for element in snap.elements
+            if element["id"].startswith('Name("right-tab-all-')
+            and element.get("role") == "MenuItem"
+        ]
+        if row not in rows:
+            raise TaskFailed(f"the tab gate does not list {tab}: {rows}")
+        # A fresh menu selects nothing, and the first Down takes the first row, so reaching the
+        # row takes its place plus one.
+        for _ in range(rows.index(row) + 1):
+            self.app.key("down")
+        self.app.key("enter")
+        self.app.wait(
+            lambda snap: snap.one(element_id) is not None
+            and snap.one(element_id).get("selected") is True,
+            f"{element_id} selected from the tab gate",
+        )
 
     def changes_review(self) -> None:
         self.select("Review PR: retry policy")

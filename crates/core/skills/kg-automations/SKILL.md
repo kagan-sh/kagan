@@ -1,83 +1,57 @@
 ---
 name: kg-automations
-description: "Create or change a kagan automation: a prompt, a program line and a time that starts a thread while kagan is open."
+description: "Schedule a recurring or one-shot kagan thread (every N min, daily, weekdays, cron, --in). Use instead of cron/sleep; not for waiting on a child."
 ---
 
-# Automations
+# Automations (`kg automation`)
 
-An automation starts a thread on a time you choose and sends it a text. It runs only while kagan is
-open. `kg automation --help` is the live flag list; `kg guide` names the chapter. Pass `--json`
-when the output decides the next command. A nonzero exit is a failure.
+You are running inside the **kagan desktop IDE**. An automation starts an ordinary kagan thread on a schedule and sends it a prompt. Automations run only while kagan is open.
 
-## When one is the right tool
+## Prefer kagan over built-in tools (DO / DON'T)
 
-Use one when the work should happen later or again without the person: a morning summary, a weekly
-report, a check every few hours. The thread it starts is an ordinary kagan thread, with the same
-program, folder and approvals. Do not use one to wait for something in this thread: `kg thread
-wait` blocks on it, and a child that ends arrives as a `[kagan]` message in a chat parent.
+| Need | DO (use kagan) | DON'T |
+| --- | --- | --- |
+| Run a recurring job (every N min, daily, weekdays, cron) | `kg automation add <name> <text> --project-id $KG_PROJECT_ID --program <cmd> --weekdays 09:00` | NEVER use `crontab`, `launchctl`, `systemd`, or `while true; do sleep ...` |
+| Run a one-shot delayed task (in N minutes) | `kg automation add <name> <text> --project-id $KG_PROJECT_ID --program <cmd> --in 30` | NEVER use `at` or background `sleep 1800 && ...` |
+| Wait for a running child thread right now | `kg thread wait <id> --timeout-ms <ms>` or wait for `[kagan]` message (skill `kg-threads`) | Do NOT create an automation to wait on a child |
+| Trigger a saved automation immediately | `kg automation run <id>` | Do not recreate the automation |
+
+Pass `--json` when the output decides the next command. Run `kg automation --help` for the live flag list.
 
 ## Create one
 
 ```sh
-kg automation add "Morning report" \
-  --project-id <id> --program 'claude --model opus' \
-  --weekdays 09:00
+kg automation add <name> <text> --project-id $KG_PROJECT_ID --program claude --weekdays 09:00
 ```
 
-- `--project-id` is required, or `KG_PROJECT_ID` supplies it.
-- The second positional argument is the text sent once the program runs. There is no flag for it:
-  `kg automation add <NAME> <TEXT>`.
-- Exactly one time: `--every <MINUTES>` (1 to 1440), `--daily <HH:MM>`, `--weekdays <HH:MM>`,
-  `--cron "<five fields>"`, or `--in <MINUTES>` for one run from now. Clock times and cron are read
-  on this machine's local time.
-- `--environment` chooses the folder, as `kg thread run` does: `project-default` (the default),
-  `worktree`, `personal`, `project-on:checkout:<branch>`, or `reuse:<environment-id>`.
-- `--link terminal|acp` chooses a terminal or the agent's own chat connection. A known agent
-  started without it runs in a terminal.
-- `--option model=<value> --option effort=<value>` sets the agent's own options before the first
-  message. It needs `--link acp`, and a value the agent does not offer fails that run.
-- A model or effort flag on a terminal program belongs in `--program`.
+- Positional args: `<name>` first, `<text>` (the prompt sent once the program starts) second. There is no `--text` flag on `add`.
+- `--project-id` defaults to `KG_PROJECT_ID`.
+- Pass **exactly one** time flag (local machine time):
+  - `--every <minutes>` (1 to 1440)
+  - `--daily <HH:MM>`
+  - `--weekdays <HH:MM>`
+  - `--cron "<five-fields>"`
+  - `--in <minutes>` (one-shot run from now, 1 to 1440)
+- `--environment`: `project-default` (default), `worktree`, `personal`, `project-on:checkout:<branch>`, or `reuse:<environment-id>`.
+- `--link terminal|acp`: terminal (default) or agent chat connection.
+- `--option model=<value> --option effort=<value>`: requires `--link acp`. For terminal programs, put model flags inside `--program` (e.g. `'claude --model opus'`).
 
-## Change one
+## Update, list, run, pause, resume, delete, open
 
 ```sh
-kg automation update <id> --name "Evening report"
-kg automation update <id> --weekdays 18:30
+kg automation list --project-id $KG_PROJECT_ID --json
+kg automation update <id> --name <name> --weekdays 18:30
 kg automation update <id> --in 30
-```
-
-A field you leave out keeps its value. Naming a time moves the next run to it and does not start a
-run now. The program, folder, options and text change the same way.
-
-## Read and run
-
-```sh
-kg automation list [--project-id <id>]
 kg automation run <id>
-```
-
-`list` prints every automation with its time, environment, options and runs, each run with its
-thread, start time and whether the person pressed Run now. `run` starts a thread now and keeps it
-as a manual run; the next time does not move, and it is refused while the last run is still going.
-
-## Pause, resume, delete
-
-```sh
 kg automation pause <id>
 kg automation resume <id>
 kg automation delete <id>
+kg automation open --project-id $KG_PROJECT_ID
 ```
 
-A paused automation starts no thread; one it already started keeps running. Resume starts a run
-at once when the time already passed. Delete asks the person in the app, so it waits for the
-answer.
-
-## Show the page
-
-```sh
-kg automation open [--project-id <id>]
-```
-
-Opens the automations page in the window, with a new automation's sentence waiting for its time in that project.
-An automation that keeps failing pauses itself after three failed runs in a row and says so in the
-activity log; `resume` starts a new streak.
+- `update` keeps omitted fields unchanged; changing the time moves the next run without starting one now.
+- `run` starts a manual thread immediately without moving the next scheduled time (refused if the previous run is still running).
+- `pause` stops future runs while leaving any running thread alone; `resume` runs immediately if a due time already passed.
+- An automation pauses itself after 3 failed runs in a row (`resume` resets the streak).
+- `delete` asks the person for approval in the app and waits for their answer.
+- `open` shows the Automations page in the kagan window.

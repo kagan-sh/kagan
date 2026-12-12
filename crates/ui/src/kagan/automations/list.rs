@@ -1,9 +1,6 @@
-//! The list: every automation as one sentence row, its last runs, and the switch that pauses it.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -18,12 +15,11 @@ use super::Page;
 use super::sentence;
 use super::words::Folder;
 use crate::design::{Empty, almanac, popover};
-use crate::kagan::controls::{control, reported};
+use crate::kagan::controls::control;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// Every row, or the one empty state when there is nothing to list.
 pub(super) fn body(page: &Page, window: &Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
     if page.rows.is_empty() {
         return vec![empty(&page.empty_focus, cx)];
@@ -42,19 +38,11 @@ fn empty(focus: &gpui_kit::FocusHandle, cx: &mut Context<Page>) -> AnyElement {
         "New automation starts one at a time you choose.",
         IconName::Clock,
     )
-    .action(reported(
-        "automations-empty-new",
-        Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button("New automation")
-        },
-        Button::new("button-automations-empty-new")
-            .small()
-            .outline()
-            .label("New automation")
-            .track_focus(focus)
+    .action(
+        crate::design::Button::secondary("automations-empty-new", "New automation")
+            .focus(focus)
             .on_click(cx.listener(|this, _, window, cx| this.new_one(window, cx))),
-    ))
+    )
     .into_any_element()
 }
 
@@ -68,12 +56,16 @@ fn row(
     let id = automation.id.clone();
     let name = automation.name.clone();
     let focus = page.row_focus(&automation.id);
-    // The row's controls stay drawn and reachable while the keyboard is anywhere in the row.
-    let focused = focus.is_some_and(|focus| {
+    // The row is one Tab stop; its switch and menu join the ring only while the keyboard is in it.
+    let ring = if focus.is_some_and(|focus| {
         [&focus.row, &focus.switch, &focus.menu]
             .into_iter()
             .any(|handle| handle.is_focused(window))
-    });
+    }) {
+        Ring::Inside
+    } else {
+        Ring::Outside
+    };
     let fallback = cx.focus_handle();
     let threads = threads(cx);
     let project = page.project_name(&automation.project_id);
@@ -129,14 +121,14 @@ fn row(
         .child(super::runs::constellation(automation, &threads, cx))
         .child(switch(
             automation,
-            focused,
+            ring,
             focus.map_or(&fallback, |focus| &focus.switch),
             cx,
         ))
         .child(menu(
             automation,
             Pick::Open,
-            focused,
+            ring,
             focus.map(|focus| &focus.menu),
             cx,
         ));
@@ -198,12 +190,12 @@ fn seal(program: &str, id: &kg_domain::AutomationId, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The switch rests out of sight until the row is hovered or its keyboard focus arrives. It is our
-// own focusable control around the design's switch, because the kit's switch keeps a handle the
+// The switch rests drawn on its row, and joins the Tab order only while the keyboard is in the row.
+// It is our own focusable control around the design's switch, because the kit's switch keeps a handle the
 // page cannot track: Tab reaches it, Space toggles it, and its click never opens the row.
 pub(super) fn switch(
     automation: &Automation,
-    shown: bool,
+    ring: Ring,
     focus: &gpui_kit::FocusHandle,
     cx: &mut Context<Page>,
 ) -> AnyElement {
@@ -219,14 +211,13 @@ pub(super) fn switch(
     div()
         .id(ElementId::Name(format!("automation-switch-{id}").into()))
         .flex_shrink_0()
-        .when(!shown, gpui_kit::Styled::invisible)
-        .group_hover("automation-row", gpui_kit::Styled::visible)
+        .ui_container()
         .child(
             div()
                 .id(ElementId::Name(format!("automation-pause-{id}").into()))
                 .track_focus(focus)
                 .tab_index(0)
-                .tab_stop(shown)
+                .tab_stop(ring == Ring::Inside)
                 .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
                 .cursor_pointer()
                 .ui_report_as(Facts {
@@ -261,20 +252,22 @@ pub(super) fn switch(
         .into_any_element()
 }
 
-/// Which page a menu is drawn on: the list, or the automation's own page.
 #[derive(Clone, Copy)]
 pub(super) enum Pick {
-    /// The list: History and Edit open the automation's page.
     Open,
-    /// The automation's page: History lists its runs here.
     Here,
 }
 
-/// The one menu an automation keeps: everything a person does to it but open it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ring {
+    Inside,
+    Outside,
+}
+
 pub(super) fn menu(
     automation: &Automation,
     pick: Pick,
-    shown: bool,
+    ring: Ring,
     focus: Option<&gpui_kit::FocusHandle>,
     cx: &mut Context<Page>,
 ) -> AnyElement {
@@ -324,32 +317,30 @@ pub(super) fn menu(
                     let page = page.clone();
                     let automation = delete.clone();
                     move |_, window, cx| {
-                        _ = page.update(cx, |page, cx| {
-                            page.delete(automation.id.clone(), window, cx);
+                        _ = page.update(cx, |_, cx| {
+                            Page::delete(automation.id.clone(), &automation.name, window, cx);
                         });
                     }
                 }),
         )
     };
     let name = format!("Actions for {}", automation.name);
-    let mut trigger = Button::new(ElementId::Name(
-        format!("button-automation-menu-{id}").into(),
-    ))
-    .small()
-    .ghost()
-    .icon(IconName::Ellipsis)
-    .accessibility_label(name.clone())
+    let mut trigger = crate::design::IconButton::new(
+        format!("button-automation-menu-{id}"),
+        IconName::Ellipsis,
+        name.clone(),
+    )
     .tooltip("Automation actions")
-    .tab_stop(shown);
-    if let Some(focus) = focus {
-        trigger = trigger.track_focus(focus);
+    .menu(menu);
+    if ring != Ring::Inside {
+        trigger = trigger.skip_tab();
     }
-    let trigger = trigger.dropdown_menu(menu);
+    if let Some(focus) = focus {
+        trigger = trigger.focus(focus);
+    }
     div()
         .id(ElementId::Name(format!("automation-menu-{id}").into()))
         .flex_shrink_0()
-        .when(!shown, gpui_kit::Styled::invisible)
-        .group_hover("automation-row", gpui_kit::Styled::visible)
         .child(
             div()
                 .id(ElementId::Name(format!("automation-menu-{id}").into()))

@@ -111,17 +111,17 @@ fn a_custom_command_saved_under_a_name_is_listed_and_the_form_closes(cx: &mut Te
     open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
-    cx.simulate_input(window, "gemini");
+    cx.simulate_input(window, "agy");
     cx.simulate_keystrokes(window, "tab");
     cx.simulate_input(window, "--yolo");
     click(cx, window, "custom-name");
-    cx.simulate_input(window, "Gemini, yolo");
+    cx.simulate_input(window, "Antigravity, yolo");
     click(cx, window, "saved-program-save");
     cx.run_until_parked();
     // The machine's own agents can fill the list, so a saved program is found by its name.
-    search(cx, window, "Gemini");
-    wait_until(cx, |cx| shows(cx, window, &row_id("Gemini, yolo")));
-    assert!(label(cx, window, &row_id("Gemini, yolo")).starts_with("Gemini, yolo"));
+    search(cx, window, "Antigravity");
+    wait_until(cx, |cx| shows(cx, window, &row_id("Antigravity, yolo")));
+    assert!(label(cx, window, &row_id("Antigravity, yolo")).starts_with("Antigravity, yolo"));
     assert!(!shows(cx, window, "custom-program"));
     assert_eq!(saved(cx).len(), 1);
 }
@@ -208,7 +208,7 @@ fn the_save_chord_saves_the_custom_command_under_its_name(cx: &mut TestAppContex
     open_programs(cx, window);
     click(cx, window, "custom-command-toggle");
     wait_until(cx, |cx| shows(cx, window, "custom-program"));
-    cx.simulate_input(window, "gemini");
+    cx.simulate_input(window, "agy");
     click(cx, window, "custom-name");
     cx.simulate_input(window, "Keyed");
     cx.simulate_keystrokes(window, &chord("SaveSavedProgram"));
@@ -442,7 +442,7 @@ fn the_keyboard_opens_a_saved_cards_menu(cx: &mut TestAppContext) {
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "zulu");
     focus_grid(cx, window, &kagan);
-    let button = "program-actions-saved-Zulu-button";
+    let button = "program-actions-saved-Zulu";
     for _ in 0..4 {
         if choice_focused(cx, window, button) == Some(true) {
             break;

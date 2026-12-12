@@ -42,7 +42,7 @@ pub(super) fn drop_stale(cx: &mut App) {
             .pages
             .iter()
             .enumerate()
-            .map(|(index, page)| (index, page.plugin.clone(), page.generation))
+            .map(|(index, page)| (index, page.meta.plugin.clone(), page.meta.generation))
             .collect();
         found
             .into_iter()
@@ -67,7 +67,9 @@ fn live(plugin: &PluginId, panel: &str, generation: u64, cx: &App) -> bool {
     }
     cx.try_global::<Pages>().is_some_and(|pages| {
         pages.pages.iter().any(|page| {
-            page.plugin == *plugin && page.panel == panel && page.generation == generation
+            page.meta.plugin == *plugin
+                && page.meta.panel == panel
+                && page.meta.generation == generation
         })
     })
 }

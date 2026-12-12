@@ -1,21 +1,20 @@
 #[cfg(test)]
 use std::collections::BTreeMap;
 
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, rems,
+    WeakEntity, Window, div, px,
 };
 use kg_domain::{OpError, OpResult, PluginId};
 use serde_json::{Value, json};
 
 use super::Change;
 use super::forget_queued;
+use crate::design::{self, SpaceScale as _, geometry::forms};
 use crate::kagan::Kagan;
-use crate::kagan::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui_kit::Role;
@@ -59,25 +58,16 @@ pub(super) fn string_control(
     let show_revert = error.is_some() || draft != committed;
     let revert = show_revert.then(|| {
         let field = field.clone();
-        control(
-            format!("setting-revert-{scope}"),
-            Facts::button("Revert"),
-            Button::new(ElementId::Name(
-                format!("button-setting-revert-{scope}").into(),
-            ))
-            .small()
-            .outline()
-            .label("Revert")
-            .on_click(move |_, window, cx| revert(&field, window, cx)),
-        )
+        design::Button::secondary(format!("setting-revert-{scope}"), "Revert")
+            .on_click(move |_, window, cx| revert(&field, window, cx))
     });
     let element = div()
         .id(ElementId::Name(format!("plugin-text-{scope}").into()))
         .ui_observe_as(input.facts(title, cx));
     let element = match &input {
         FieldInput::Line(state) => element
-            .w(rems(13.75))
-            .h(rems(1.75))
+            .w(px(forms::PLUGIN_FIELD_WIDTH))
+            .h(px(forms::PLUGIN_FIELD_HEIGHT))
             .child(
                 Input::new(state)
                     .text_size(gpui_kit::px(crate::theme::type_body(cx)))
@@ -96,28 +86,20 @@ pub(super) fn string_control(
     let control = if kind == FieldKind::Multiline {
         let save = {
             let field = field.clone();
-            control(
-                format!("setting-save-{scope}"),
-                Facts::button("Save"),
-                Button::new(ElementId::Name(
-                    format!("button-setting-save-{scope}").into(),
-                ))
-                .small()
-                .outline()
-                .label("Save")
-                .on_click(move |_, window, cx| {
+            design::Button::secondary(format!("setting-save-{scope}"), "Save").on_click(
+                move |_, window, cx| {
                     field.update(cx, |field, cx| field.submit(window, cx));
-                }),
+                },
             )
         };
         v_flex()
-            .gap_2()
+            .gap_sm(cx)
             .child(element)
-            .child(h_flex().gap_2().children(revert).child(save))
+            .child(h_flex().gap_sm(cx).children(revert).child(save))
             .into_any_element()
     } else {
         h_flex()
-            .gap_2()
+            .gap_sm(cx)
             .items_center()
             .children(revert)
             .child(element)

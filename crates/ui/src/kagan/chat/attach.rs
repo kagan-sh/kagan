@@ -1,12 +1,9 @@
-//! The files a prompt carries: the paperclip's menu, the row in the box, and the message's cards.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
@@ -20,17 +17,17 @@ use gpui_kit::{
 };
 use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
 
-use super::composer::Shown;
+use super::composer::{PopoverTrigger, Shown, interactive_chip};
 use super::{ChatView, ComposerMenu, PickComposerRow};
-use crate::design;
-use crate::design::note::ComposerNote;
+use crate::design::{
+    self, SpaceStep, control_height, fixed, geometry::composer as geo, note::ComposerNote, radius,
+    space,
+};
 use crate::kagan::controls::reported;
-use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
+use crate::theme::{TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// One file as the box and the transcript draw it: the log's attachment, its thumbnail when it is
-// an image, and how many bytes it holds.
 #[derive(Clone, Debug)]
 pub(super) struct Staged {
     pub(super) attachment: Attachment,
@@ -90,7 +87,10 @@ pub(super) fn plus(
     }
     let focus = crate::kagan::tab_stop(window, cx, "chat-attach-focus");
     let item_focus = crate::kagan::tab_stop(window, cx, "chat-attach-files-focus");
-    let open = matches!(view.composer_menu.as_ref(), Some(ComposerMenu::Attach));
+    let open = matches!(
+        view.popover,
+        Some(super::ActivePopover::Composer(ComposerMenu::Attach))
+    );
     let weak = cx.weak_entity();
     let opened = weak.clone();
     let closed = weak.clone();
@@ -99,13 +99,9 @@ pub(super) fn plus(
     let content = weak.clone();
     let content_item = item_focus.clone();
     let content_chip = focus.clone();
-    let button = Button::new("chat-attach-button")
-        .small()
-        .ghost()
-        .icon(IconName::Plus)
-        .accessibility_label("Add files")
+    let button = design::IconButton::new("chat-attach-button", IconName::Plus, "Add files")
         .tooltip("Add files")
-        .track_focus(&focus);
+        .focus(&focus);
     Some(
         reported(
             "chat-attach",
@@ -136,7 +132,7 @@ pub(super) fn plus(
                                 _ = closed.update(cx, ChatView::close_composer_menu);
                             }
                         })
-                        .trigger(button)
+                        .trigger(PopoverTrigger(button))
                         .content(move |_, _window, cx| {
                             content
                                 .update(cx, |_, cx| {
@@ -157,8 +153,6 @@ fn pick_attachments(weak: &WeakEntity<ChatView>, window: &mut Window, cx: &mut A
     });
 }
 
-// The + card's one two-line row. Tab or Escape closes it back to the + button, and Enter on the
-// row opens the file dialog, so the menu is never left open behind the keyboard.
 fn attach_menu(
     weak: &WeakEntity<ChatView>,
     row: &FocusHandle,
@@ -171,42 +165,36 @@ fn attach_menu(
     let picked = weak.clone();
     let focus = row.clone();
     let muted = cx.theme().muted_foreground;
-    let item = Button::new(ElementId::Name("chat-attach-files-button".into()))
-        .ghost()
+    let item = interactive_chip("chat-attach-files-button", &focus, cx)
         .w_full()
-        .justify_start()
         .h(px(design::ROW_TWO_LINE))
-        .px_2()
-        .track_focus(&focus)
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .rounded(px(radius(cx)))
+        .hover(|row| row.bg(cx.theme().list_hover))
         .on_click(move |_, window, cx| pick_attachments(&picked, window, cx))
+        .child(Icon::new(IconName::Paperclip).xsmall())
         .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap_2()
-                .child(Icon::new(IconName::Paperclip).xsmall())
+            v_flex()
+                .min_w_0()
+                .flex_1()
+                .line_height(relative(1.2))
                 .child(
-                    v_flex()
-                        .min_w_0()
-                        .flex_1()
-                        .line_height(relative(1.2))
-                        .child(
-                            div()
-                                .id("chat-attach-files-name")
-                                .ui_container()
-                                .child("Attach files"),
-                        )
-                        .child(
-                            div()
-                                .id("chat-attach-files-note")
-                                .ui_container()
-                                .type_caption(cx)
-                                .text_color(muted)
-                                .child(format!(
-                                    "Up to {ATTACHMENT_LIMIT} files, {} MB each",
-                                    ATTACHMENT_MAX_BYTES >> 20
-                                )),
-                        ),
+                    div()
+                        .id("chat-attach-files-name")
+                        .ui_container()
+                        .child("Attach files"),
+                )
+                .child(
+                    div()
+                        .id("chat-attach-files-note")
+                        .ui_container()
+                        .type_caption(cx)
+                        .text_color(muted)
+                        .child(format!(
+                            "Up to {ATTACHMENT_LIMIT} files, {} MB each",
+                            ATTACHMENT_MAX_BYTES >> 20
+                        )),
                 ),
         );
     design::popover::card(
@@ -239,8 +227,6 @@ fn attach_menu(
     .into_any_element()
 }
 
-// The files waiting in the box, above its controls: a thumbnail for an image, a named card for
-// anything else, and the x that takes each one back out.
 pub(super) fn row(
     view: &mut ChatView,
     window: &mut Window,
@@ -254,9 +240,7 @@ pub(super) fn row(
         .ui_container()
         .w_full()
         .flex_wrap()
-        .gap_2()
-        // The cards keep a gap from the bar under them, so the bar's own focus paint never
-        // touches a card and the box keeps one spacing step between its parts.
+        .gap(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Sm, cx)));
     for (index, staged) in view.attachments.iter().enumerate() {
         list = list.child(staged_card(staged, Some(index), window, cx));
@@ -291,25 +275,40 @@ fn staged_card(
     };
     let remove_id = format!("chat-attach-remove-{index}");
     let focus = crate::kagan::tab_stop(window, cx, format!("{remove_id}-focus"));
-    let glyph = Button::new(ElementId::Name(format!("{remove_id}-button").into()))
-        .ghost()
-        .icon(IconName::X)
-        .accessibility_label(format!("Remove {name}"))
-        .tooltip(format!("Remove {name}"))
-        .track_focus(&focus)
-        .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx)));
-    // A video's play mark sits at the tile's centre, so its remove control hangs over the tile's
-    // corner, clear of the mark; the other cards keep theirs inside their corner.
+    let tip = format!("Remove {name}");
+    // Video's play mark sits at center, so the remove control uses a compact 20pt chip at the corner.
     let (mark, inset) = if staged.video() {
-        (glyph.xsmall(), -space(SpaceStep::Xs, cx))
+        let mark = interactive_chip(
+            ElementId::Name(format!("{remove_id}-button").into()),
+            &focus,
+            cx,
+        )
+        .size(px(fixed::PILL))
+        .justify_center()
+        .rounded_full()
+        .hover(|button| button.bg(cx.theme().list_hover))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx)))
+        .child(Icon::new(IconName::X).xsmall())
+        .into_any_element();
+        (mark, -space(SpaceStep::Xs, cx))
     } else {
-        (glyph.small(), space(SpaceStep::Xs, cx))
+        let mark = design::IconButton::new(
+            format!("{remove_id}-button"),
+            IconName::X,
+            format!("Remove {name}"),
+        )
+        .tooltip(tip)
+        .focus(&focus)
+        .on_click(cx.listener(move |this, _, _, cx| this.remove_attachment(index, cx)))
+        .into_any_element();
+        (mark, space(SpaceStep::Xs, cx))
     };
     let chip = div()
         .absolute()
         .top(px(inset))
         .right(px(inset))
-        .rounded(px(999.))
+        .rounded_full()
         .bg(cx.theme().background)
         .child(reported(
             remove_id,
@@ -325,8 +324,7 @@ fn staged_card(
     card.child(chip).into_any_element()
 }
 
-// A click fires inside the window's own update, so it reads the front entity rather than
-// reopening the window, which a nested update cannot do.
+// Click fires inside window's update, so it reads the front entity rather than reopening.
 fn preview_file(path: String, window: &mut Window, cx: &mut App) {
     let Some((_, kagan)) = crate::kagan::window::front(cx) else {
         return;
@@ -336,7 +334,6 @@ fn preview_file(path: String, window: &mut Window, cx: &mut App) {
     });
 }
 
-// The slot an image or a video fills, scaled by the density the same way a row beside it is.
 fn tile_height(cx: &App) -> f32 {
     row_height(cx) * 2.
 }
@@ -433,8 +430,6 @@ fn video_card(
             v_flex()
                 .size_full()
                 .child(
-                    // The mark sits at the centre of what the caption leaves; the remove control
-                    // takes its own corner.
                     v_flex()
                         .flex_1()
                         .min_h_0()
@@ -456,7 +451,7 @@ fn video_card(
                         .id(ElementId::Name(format!("{id}-name").into()))
                         .ui_container()
                         .w_full()
-                        .px_1()
+                        .px(px(space(SpaceStep::Xs, cx)))
                         .bg(cx.theme().background)
                         .line_height(relative(1.2))
                         .child(
@@ -491,10 +486,10 @@ fn file_card(
         .id(ElementId::Name(id.into()))
         .relative()
         .h(px(file_height(cx)))
-        .min_w(px(120.))
-        .max_w(px(220.))
-        .gap_2()
-        .px_2()
+        .min_w(px(geo::FILE_CARD_MIN))
+        .max_w(px(geo::FILE_CARD_MAX))
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
         // The x is drawn over the card's corner; this keeps the name out from under it.
         .pr(px(control_height(cx) + space(SpaceStep::Xs, cx)))
         .items_center()
@@ -535,14 +530,12 @@ fn file_card(
         )
 }
 
-// The cards on a sent message, in the transcript. Each opens in the preview panel, and its index
-// keeps two files of one name apart, for the person reading them aloud and for `kg ui`.
 pub(super) fn sent(attachments: &[Staged], cx: &mut App) -> Option<AnyElement> {
     if attachments.is_empty() {
         return None;
     }
     let total = attachments.len();
-    let mut list = h_flex().flex_wrap().gap_2();
+    let mut list = h_flex().flex_wrap().gap(px(space(SpaceStep::Sm, cx)));
     for (index, staged) in attachments.iter().enumerate() {
         let name = staged.name();
         let size = kg_core::human_size(staged.size);
@@ -592,8 +585,6 @@ impl ChatView {
         .detach();
     }
 
-    // A dialog, a drop and a paste all land here: each file is read once, and one the box cannot
-    // take is named rather than silently dropped.
     pub(crate) fn attach_paths(
         &mut self,
         paths: Vec<PathBuf>,
@@ -673,8 +664,7 @@ impl ChatView {
         }
     }
 
-    // The clipboard is read before the text area's own paste: a file or an image becomes an
-    // attachment, and plain text still goes to the draft.
+    // Run before textarea paste so files/images become attachments while text stays in draft.
     pub(super) fn paste_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(clipboard) = cx.read_from_clipboard() else {
             return;

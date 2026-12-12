@@ -1,13 +1,13 @@
+use crate::design::{IconButton, SpaceStep, fixed, space};
 use crate::kagan::dispatch;
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::{Copy, Input, SelectAll};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::Op;
 
@@ -166,10 +166,10 @@ impl Kagan {
                 h_flex()
                     .id("review-file-bar")
                     .ui_container()
-                    .h_9()
+                    .h(px(fixed::BAR_HEIGHT))
                     .flex_none()
-                    .px_3()
-                    .gap_3()
+                    .px(px(space(SpaceStep::Md, cx)))
+                    .gap(px(space(SpaceStep::Md, cx)))
                     .items_center()
                     .border_b_1()
                     .border_color(cx.theme().border)
@@ -186,8 +186,8 @@ impl Kagan {
                         .id("review-search")
                         .ui_observe_as(Facts::input("Find in file", &review.search, cx))
                         .w_full()
-                        .px_3()
-                        .py_1()
+                        .px(px(space(SpaceStep::Md, cx)))
+                        .py(px(space(SpaceStep::Xs, cx)))
                         .border_b_1()
                         .border_color(cx.theme().border)
                         .child(
@@ -228,23 +228,22 @@ impl Kagan {
         crate::kagan::controls::control(
             "review-toggle-files",
             Facts::button(label),
-            gpui_kit::component::button::Button::new("button-review-toggle-files")
-                .ghost()
-                .small()
-                .icon(gpui_kit::assets::IconName::PanelRight)
-                .accessibility_label(label)
-                .tooltip(label)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if let Some(review) = this.screen.review_mut() {
-                        review.pane = if review.pane == Pane::Files {
-                            Pane::File
-                        } else {
-                            Pane::Files
-                        };
-                        window.focus(&review.focus, cx);
-                    }
-                    cx.notify();
-                })),
+            IconButton::new(
+                "button-review-toggle-files",
+                gpui_kit::assets::IconName::PanelRight,
+                label,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(review) = this.screen.review_mut() {
+                    review.pane = if review.pane == Pane::Files {
+                        Pane::File
+                    } else {
+                        Pane::Files
+                    };
+                    window.focus(&review.focus, cx);
+                }
+                cx.notify();
+            })),
         )
         .into_any_element()
     }

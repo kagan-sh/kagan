@@ -1,12 +1,8 @@
-//! The things a prompt names with `@`: files and folders in the thread's folder, and threads or
-//! projects by id. Read from the text as it is sent, so a queued message and a restart keep them.
-
 use std::path::{Component, Path};
 
 use agent_client_protocol::v1::schema::{ContentBlock, ResourceLink};
 use kg_domain::{MentionOf, ThreadId};
 
-/// What one `@` token named.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Target {
     File(String),
@@ -15,15 +11,12 @@ pub(super) enum Target {
     Project(String),
 }
 
-/// One thing the agent receives beside the words: a `file://` or `kg://` address, the title a
-/// person reads, and, for a thread or project, the command that reads it.
 #[derive(Clone, Debug)]
 pub(super) struct Mention {
     pub(super) name: String,
     pub(super) title: String,
     pub(super) uri: String,
     pub(super) description: Option<String>,
-    /// None for a file, which the message records as a file of its own.
     pub(super) of: Option<MentionOf>,
 }
 
@@ -53,8 +46,6 @@ impl Mention {
     }
 }
 
-/// Every thing a prompt names, in the order the words first name it. A token that names nothing
-/// here stays words: kagan never guesses.
 pub(super) fn find(folder: &Path, text: &str) -> Vec<Target> {
     let mut found: Vec<Target> = Vec::new();
     let mut rest = text;
@@ -82,8 +73,6 @@ pub(super) fn find(folder: &Path, text: &str) -> Vec<Target> {
     found
 }
 
-/// The token a `@` starts, and the text after it. A quoted token may hold spaces; a bare one ends
-/// at whitespace.
 fn token(text: &str) -> Option<(&str, &str)> {
     if let Some(quoted) = text.strip_prefix('"') {
         let end = quoted.find('"')?;

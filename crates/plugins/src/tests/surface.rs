@@ -100,6 +100,7 @@ fn a_preview_page_takes_a_fill_a_click_and_a_plugin_answer(cx: &mut TestAppConte
             op: PluginPreviewOp::Start {
                 path: fixture(),
                 thread_id: None,
+                interactive_approvals: false,
             },
         },
     );

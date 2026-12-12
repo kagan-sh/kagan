@@ -10,7 +10,7 @@ use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
 #[cfg(target_os = "macos")]
-use super::native::{Held, Pages, find, save};
+use super::native::{Pages, SlotHeld, SlotMeta, find, save};
 #[cfg(target_os = "macos")]
 use super::page_watch;
 
@@ -21,11 +21,11 @@ pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> boo
         pages
             .pages
             .iter()
-            .find(|page| page.plugin == *plugin && page.panel == panel)
+            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
     }) else {
         return false;
     };
-    page.ipc.try_send(raw.to_owned()).is_ok()
+    page.meta.ipc.try_send(raw.to_owned()).is_ok()
 }
 
 // Queues a page job with the open page's lifetime token, as the IPC drain does after its checks.
@@ -35,12 +35,12 @@ pub(crate) fn queue_page(plugin: &PluginId, panel: &str, raw: &str, cx: &mut App
         pages
             .pages
             .iter()
-            .find(|page| page.plugin == *plugin && page.panel == panel)
+            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
             .map(|page| {
                 (
-                    std::sync::Arc::downgrade(&page.life),
-                    page.plugin.clone(),
-                    page.panel.clone(),
+                    std::sync::Arc::downgrade(&page.meta.life),
+                    page.meta.plugin.clone(),
+                    page.meta.panel.clone(),
                 )
             })
     }) else {
@@ -58,7 +58,7 @@ pub(crate) fn mark_stale(slot: &str, cx: &mut App) -> bool {
     let Some(index) = find(cx, slot) else {
         return false;
     };
-    cx.default_global::<Pages>().pages[index].generation = u64::MAX;
+    cx.default_global::<Pages>().pages[index].meta.generation = u64::MAX;
     true
 }
 
@@ -82,19 +82,21 @@ pub(crate) fn testing_page(plugin: &PluginId, panel: &str, slot: &str, shown: bo
     );
     save(
         cx,
-        Held {
-            slot: slot.to_owned(),
-            plugin: plugin.clone(),
-            panel: panel.to_owned(),
-            file: "ui/index.html".to_owned(),
-            generation,
-            note: None,
+        SlotHeld {
+            key: slot.to_owned(),
             view: None,
-            theme: crate::web::ThemeCss::new(String::new()),
-            _drain: drain,
-            ipc,
-            life,
-            shown: Some(shown),
+            note: None,
+            meta: SlotMeta {
+                plugin: plugin.clone(),
+                panel: panel.to_owned(),
+                file: "ui/index.html".to_owned(),
+                generation,
+                theme: crate::web::ThemeCss::new(String::new()),
+                _drain: drain,
+                ipc,
+                life,
+                shown: Some(shown),
+            },
         },
     );
 }

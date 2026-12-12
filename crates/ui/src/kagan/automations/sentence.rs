@@ -1,31 +1,28 @@
-//! The sentence: one automation in words, the brackets that change it, and what it still needs.
-
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{FocusableExt as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Focusable as _, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use kg_domain::{
-    Automation, AutomationTime, Clock, Project, ProjectKind, acp_command, program_label,
+    Automation, AutomationTime, Clock, Link, Project, ProjectKind, acp_command, program_label,
 };
 
 use super::Page;
+use super::doors::{bracket, word};
 use super::draft::Draft;
 use super::runs::when;
-use super::words::{Folder, Kind};
-use crate::design::{almanac, flush_input};
+use super::when::{kind_bracket, time_controls};
+use super::words::Folder;
+
+use crate::design::{Field, almanac, flush_input, quiet};
 use crate::kagan::controls::{choice_item, reported};
-use crate::theme::{SpaceStep, TypeScale as _, control_height, mono_font, space};
+use crate::theme::{SpaceStep, control_height, mono_font, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// The sentence at the top of one automation, editable where it stands.
-pub(super) fn page(
+pub(super) fn fields(
     edit: &Draft,
     project: Option<&Project>,
     programs: &[String],
@@ -34,123 +31,114 @@ pub(super) fn page(
 ) -> AnyElement {
     let kind_of = project.map_or(ProjectKind::Standard, |project| project.kind);
     let name = project.map_or("the project folder", |project| project.name.as_str());
-    let size = crate::theme::type_title(cx);
-    let kind = edit.kind();
-    let (_, after) = kind.words();
-    let words = h_flex()
-        .w_full()
-        .flex_wrap()
-        .items_center()
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .child(kind_bracket(edit, kind, cx))
-        .child(value_control(edit, kind, window, cx))
-        .children((!after.is_empty()).then(|| word(after, size, cx)))
-        .child(word("run", size, cx))
-        .child(program_bracket(edit, programs, cx))
-        .child(word("in", size, cx))
-        .child(folder_bracket(edit, kind_of, name, cx))
-        .child(word("and send:", size, cx));
-    let missing = edit.missing(cx).map(|missing| {
-        div()
-            .id("automation-missing")
-            .ui_observe_as(Facts::label("The sentence is missing", missing.words()))
-            .type_caption(cx)
-            .text_color(cx.theme().muted_foreground)
-            .child(missing.words())
-    });
+    let agent = acp_command(edit.program.read(cx).value().trim()).is_some();
+    let pad = px(space(SpaceStep::Sm, cx));
+    let when = Field::new("automation-when-field").label("When").render(
+        h_flex()
+            .w_full()
+            .px(pad)
+            .items_center()
+            .gap(pad)
+            .child(kind_bracket(edit, edit.kind, cx))
+            .child(time_controls(edit, edit.kind, window, cx)),
+        cx,
+    );
+    let agent_field = Field::new("automation-agent-field").label("Agent").render(
+        h_flex()
+            .w_full()
+            .px(pad)
+            .items_center()
+            .gap(pad)
+            .child(program_bracket(edit, programs, cx))
+            .children(agent.then(|| link(edit, cx))),
+        cx,
+    );
+    let folder = Field::new("automation-folder-field")
+        .label("Folder")
+        .render(
+            h_flex()
+                .w_full()
+                .px(pad)
+                .items_center()
+                .child(folder_bracket(edit, kind_of, name, cx)),
+            cx,
+        );
     v_flex()
-        .id("automation-sentence")
+        .id("automation-fields")
         .w_full()
-        .min_w_0()
-        .gap(px(space(SpaceStep::Sm, cx)))
-        .child(words)
-        .children(missing)
+        .gap(px(space(SpaceStep::Lg, cx)))
+        .child(when)
+        .child(agent_field)
+        .child(folder)
         .into_any_element()
 }
 
-/// What the schedule's bracket calls itself: the words its kind puts before the value.
-fn kind_bracket(edit: &Draft, kind: Kind, cx: &mut Context<Page>) -> AnyElement {
+pub(super) fn summary(edit: &Draft, project: &str, cx: &App) -> String {
+    let value = edit.value.read(cx).value().trim().to_owned();
+    let program = edit.program.read(cx).value().trim().to_owned();
+    let agent = if program.is_empty() {
+        "a program".to_owned()
+    } else {
+        program_label(&program)
+    };
+    let when = if value.is_empty() {
+        "Pick a time".to_owned()
+    } else {
+        edit.kind.when(&value)
+    };
+    format!("{when} · {agent} · {}", edit.folder.words(project))
+}
+
+fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
+    let link = edit.link;
+    let label = match link {
+        Link::Acp => "Chat",
+        Link::Terminal => "Terminal",
+    };
     let page = cx.entity().downgrade();
     let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-        Kind::ALL.into_iter().fold(menu, |menu, choice| {
-            let page = page.clone();
-            menu.item(
-                choice_item(
-                    format!("automation-when-{}", choice.menu()),
-                    choice.menu().to_owned(),
-                    choice == kind,
+        [("Chat", Link::Acp), ("Terminal", Link::Terminal)]
+            .into_iter()
+            .fold(menu, |menu, (word, value)| {
+                let page = page.clone();
+                menu.item(
+                    choice_item(
+                        format!("automation-link-{word}"),
+                        word.to_owned(),
+                        value == link,
+                    )
+                    .on_click(move |_, _, cx| {
+                        _ = page.update(cx, |page, cx| {
+                            if let Some(open) = &mut page.open {
+                                open.edit.link = value;
+                            }
+                            cx.notify();
+                        });
+                    }),
                 )
-                .on_click(move |_, window, cx| {
-                    _ = page.update(cx, |page, cx| {
-                        if let Some(open) = &mut page.open {
-                            open.edit.set_kind(choice, window, cx);
-                        }
-                        cx.notify();
-                    });
-                }),
-            )
-        })
+            })
     };
-    bracket(
-        "automation-when-kind",
-        kind.words().0,
-        "When it runs",
-        kind.menu().to_owned(),
-        &edit.kind_focus(),
-        menu,
-        cx,
-    )
-}
-
-/// The value itself: a clock, an interval or an expression, typed where the sentence reads it.
-fn value_control(edit: &Draft, kind: Kind, window: &Window, cx: &mut Context<Page>) -> AnyElement {
-    let width = match kind {
-        Kind::Every | Kind::Once => almanac::MINUTES,
-        Kind::Daily | Kind::Weekdays => almanac::CLOCK,
-        Kind::Cron => almanac::CRON,
-    };
-    let state = edit.value();
-    let focused = state.focus_handle(cx).is_focused(window);
-    let muted = cx.theme().muted_foreground;
-    let ring = cx.theme().ring;
-    let input = Input::new(state)
-        .id(ElementId::Name("automation-when-input".into()))
-        .bordered(false)
-        .focus_ring(false)
-        .bg(cx.theme().background)
-        .text_size(px(crate::theme::type_title(cx)))
-        .font(mono_font(cx))
-        .w(px(width))
-        .h(px(control_height(cx)));
-    // The value closes the words before it, so the comma follows the bracket rather than them.
-    let comma = kind.words().1.is_empty();
-    h_flex()
-        .gap_0()
-        .items_center()
-        .child(
-            div()
-                .id("automation-when")
-                .ui_observe_as(Facts::input("When it runs", state, cx))
-                .w(px(width))
-                .h(px(control_height(cx)))
-                .flex_shrink_0()
-                .overflow_hidden()
-                .when(focused, gpui_kit::Styled::border_b_2)
-                .when(!focused, gpui_kit::Styled::border_b_1)
-                .border_color(if focused { ring } else { muted })
-                .child(input.h_full()),
-        )
-        .when(comma, |line| {
-            line.child(word(",", crate::theme::type_title(cx), cx))
+    let focus = edit.link_focus.clone();
+    let trigger = quiet(label, &focus, cx)
+        .h(px(control_height(cx)))
+        .tooltip("Run as")
+        .dropdown_menu(menu);
+    div()
+        .id("automation-link")
+        .ui_report_as(Facts {
+            value: Some(label.into()),
+            focus: Some(focus),
+            ..Facts::button("Run as")
         })
+        .child(trigger)
         .into_any_element()
 }
 
-/// The program: its label at rest, or its own line when the person types one.
+// The program: its label at rest, or its own line when the person types one.
 fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> AnyElement {
-    let state = edit.program();
+    let state = &edit.program;
     let line = state.read(cx).value().trim().to_owned();
-    if edit.custom() {
+    if edit.custom {
         return program_line(edit, programs, cx);
     }
     let label = if line.is_empty() {
@@ -181,16 +169,16 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
             .on_click(move |_, window, cx| {
                 _ = page.update(cx, |page, cx| {
                     if let Some(open) = &mut page.open {
-                        let state = open.edit.program().clone();
+                        let state = open.edit.program.clone();
                         state.update(cx, |state, cx| {
                             state.set_value(chosen.clone(), window, cx);
                         });
                         let run_as = if acp_command(&chosen).is_some() {
-                            open.edit.link()
+                            open.edit.link
                         } else {
                             kg_domain::Link::Terminal
                         };
-                        open.edit.set_link(run_as);
+                        open.edit.link = run_as;
                     }
                     cx.notify();
                 });
@@ -208,8 +196,8 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
                         let Some(open) = &mut page.open else {
                             return;
                         };
-                        open.edit.set_custom(true);
-                        let focus = open.edit.program_line_focus(cx);
+                        open.edit.custom = true;
+                        let focus = open.edit.program.read(cx).focus_handle(cx);
                         window.focus(&focus, cx);
                         cx.notify();
                     });
@@ -227,7 +215,7 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
         label,
         "Run",
         line,
-        &edit.program_focus(),
+        &edit.program_focus,
         menu,
         cx,
     )
@@ -236,7 +224,7 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
 // The program line itself, for a command no installed program has. Its `…` goes back to the
 // installed list, so a line of its own is never a one-way door.
 fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> AnyElement {
-    let state = edit.program();
+    let state = &edit.program;
     let width = almanac::PROGRAM;
     let muted = cx.theme().muted_foreground;
     let input = flush_input(state)
@@ -270,17 +258,17 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
                     .on_click(move |_, window, cx| {
                         _ = page.update(cx, |page, cx| {
                             if let Some(open) = &mut page.open {
-                                let state = open.edit.program().clone();
+                                let state = open.edit.program.clone();
                                 state.update(cx, |state, cx| {
                                     state.set_value(chosen.clone(), window, cx);
                                 });
                                 let run_as = if acp_command(&chosen).is_some() {
-                                    open.edit.link()
+                                    open.edit.link
                                 } else {
                                     kg_domain::Link::Terminal
                                 };
-                                open.edit.set_link(run_as);
-                                open.edit.set_custom(false);
+                                open.edit.link = run_as;
+                                open.edit.custom = false;
                             }
                             cx.notify();
                         });
@@ -291,17 +279,17 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
         line = line.child(reported(
             "automation-program-pick",
             Facts {
-                focus: Some(edit.program_pick_focus()),
+                focus: Some(edit.program_pick_focus.clone()),
                 ..Facts::button("Pick an installed program")
             },
-            Button::new("button-automation-program-pick")
-                .small()
-                .ghost()
-                .icon(gpui_kit::assets::IconName::Ellipsis)
-                .track_focus(&edit.program_pick_focus())
-                .tab_stop(true)
-                .tooltip("Pick an installed program")
-                .dropdown_menu(menu),
+            crate::design::IconButton::new(
+                "automation-program-pick-button",
+                gpui_kit::assets::IconName::Ellipsis,
+                "Pick an installed program",
+            )
+            .tooltip("Pick an installed program")
+            .focus(&edit.program_pick_focus)
+            .menu(menu),
         ));
     }
     line.into_any_element()
@@ -313,9 +301,9 @@ fn folder_bracket(
     project: &str,
     cx: &mut Context<Page>,
 ) -> AnyElement {
-    let folder = edit.folder().clone();
+    let folder = edit.folder.clone();
     let shown = folder.clone();
-    let thread = edit.thread();
+    let thread = edit.thread.clone();
     let page = cx.entity().downgrade();
     let mut choices = if kind == ProjectKind::Personal {
         vec![Folder::Personal]
@@ -339,7 +327,7 @@ fn folder_bracket(
                 .on_click(move |_, _, cx| {
                     _ = page.update(cx, |page, cx| {
                         if let Some(open) = &mut page.open {
-                            open.edit.set_folder(value.clone());
+                            open.edit.folder = value.clone();
                         }
                         cx.notify();
                     });
@@ -353,71 +341,10 @@ fn folder_bracket(
         words.clone(),
         "Folder",
         words,
-        &edit.folder_focus(),
+        &edit.folder_focus,
         menu,
         cx,
     )
-}
-
-/// The sentence's one quiet control: its words in ink over a dashed hairline, with its own Tab
-/// stop. The brackets, the link and `All runs` wear it, so a door reads as a door.
-pub(super) fn quiet(
-    label: impl Into<SharedString>,
-    focus: &gpui_kit::FocusHandle,
-    cx: &App,
-) -> Button {
-    let label: SharedString = label.into();
-    quiet_as(
-        ElementId::Name(format!("button-quiet-{label}").into()),
-        label,
-        focus,
-        cx,
-    )
-}
-
-// The same door under an id of its own, for a label a person can set.
-pub(super) fn quiet_as(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    focus: &gpui_kit::FocusHandle,
-    cx: &App,
-) -> Button {
-    Button::new(id)
-        .text()
-        .label(label)
-        .border_b_1()
-        .border_dashed()
-        .border_color(cx.theme().muted_foreground)
-        .track_focus(focus)
-        .tab_stop(true)
-}
-
-/// One quiet bracket: a word of the sentence that opens its own small menu.
-fn bracket<M>(
-    id: &'static str,
-    label: impl Into<SharedString>,
-    name: &'static str,
-    spoken: String,
-    focus: &gpui_kit::FocusHandle,
-    menu: M,
-    cx: &mut Context<Page>,
-) -> AnyElement
-where
-    M: Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-{
-    let trigger = quiet(label, focus, cx)
-        .h(px(control_height(cx)))
-        .tooltip(name)
-        .dropdown_menu(menu);
-    div()
-        .id(id)
-        .ui_report_as(Facts {
-            value: Some(spoken.into()),
-            focus: Some(focus.clone()),
-            ..Facts::button(name)
-        })
-        .child(trigger)
-        .into_any_element()
 }
 
 // A menu row with one action, named the way every other menu row is named.
@@ -434,14 +361,6 @@ fn action_item(id: &'static str, label: &'static str) -> PopupMenuItem {
     .accessibility_label(label)
 }
 
-fn word(text: &str, size: f32, cx: &App) -> AnyElement {
-    div()
-        .text_size(px(size))
-        .text_color(cx.theme().muted_foreground)
-        .child(text.to_owned())
-        .into_any_element()
-}
-
 fn mono(text: &str, size: f32, color: Hsla, cx: &App) -> AnyElement {
     div()
         .text_size(px(size))
@@ -451,7 +370,6 @@ fn mono(text: &str, size: f32, color: Hsla, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The list's sentence: the same automation said in one line.
 pub(super) fn row(automation: &Automation, project: &str, cx: &App) -> AnyElement {
     let size = crate::theme::type_caption(cx);
     let muted = cx.theme().muted_foreground;
@@ -492,7 +410,6 @@ pub(super) fn row(automation: &Automation, project: &str, cx: &App) -> AnyElemen
         .into_any_element()
 }
 
-/// A schedule as the words around its value, so the list and the page say one sentence.
 pub(super) fn schedule(automation: &Automation) -> (&'static str, String, &'static str) {
     let clock = |hour: u8, minute: u8| Clock { hour, minute }.to_string();
     match &automation.time {
@@ -501,7 +418,30 @@ pub(super) fn schedule(automation: &Automation) -> (&'static str, String, &'stat
         AutomationTime::Weekdays { hour, minute } => {
             ("Every weekday at", clock(*hour, *minute), "")
         }
-        AutomationTime::Cron { expression } => ("Cron", expression.clone(), ""),
+        AutomationTime::Cron { expression } => cron_schedule(expression),
         AutomationTime::Once { at } => ("Once", when(*at), ""),
+    }
+}
+
+pub(super) fn cron_schedule(expression: &str) -> (&'static str, String, &'static str) {
+    let fallback = ("Cron", expression.to_owned(), "");
+    let fields: Vec<&str> = expression.split_whitespace().collect();
+    let [minute, hour, day, month, weekday] = fields.as_slice() else {
+        return fallback;
+    };
+    if *day != "*" || *month != "*" {
+        return fallback;
+    }
+    let (Ok(minute), Ok(hour)) = (minute.parse::<u8>(), hour.parse::<u8>()) else {
+        return fallback;
+    };
+    if hour >= 24 || minute >= 60 {
+        return fallback;
+    }
+    let clock = Clock { hour, minute }.to_string();
+    match *weekday {
+        "*" => ("Every day at", clock, ""),
+        "1-5" => ("Every weekday at", clock, ""),
+        _ => fallback,
     }
 }

@@ -1,6 +1,3 @@
-//! The one HTTPS request a usage read makes. The token goes only to the host its provider pins,
-//! no redirect is followed, and a reply is cut off at one mebibyte.
-
 use std::io::Read as _;
 use std::time::Duration;
 

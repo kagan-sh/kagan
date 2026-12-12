@@ -42,6 +42,7 @@ pub(crate) enum SpaceStep {
     Md,
     Lg,
     Xl,
+    Xxl,
 }
 
 pub(crate) use catalog::look;
@@ -54,6 +55,7 @@ pub(crate) fn space(step: SpaceStep, cx: &App) -> f32 {
         SpaceStep::Md => space.md,
         SpaceStep::Lg => space.lg,
         SpaceStep::Xl => space.xl,
+        SpaceStep::Xxl => space.xxl,
     })
 }
 

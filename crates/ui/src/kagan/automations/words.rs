@@ -1,9 +1,5 @@
-//! The sentence's vocabulary: the kinds, the folders and the words it still needs, so the page,
-//! its brackets and the list say one thing.
-
 use kg_domain::{EnvironmentId, EnvironmentSpec};
 
-/// The time kinds a person chooses between, in the sentence's words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Every,
@@ -22,7 +18,6 @@ impl Kind {
         Self::Once,
     ];
 
-    /// The menu's word for the kind.
     pub(super) fn menu(self) -> &'static str {
         match self {
             Self::Every => "Every N minutes",
@@ -33,7 +28,19 @@ impl Kind {
         }
     }
 
-    /// The sentence's words around its value: `Every day at` + `09:00`, `Every` + `30` + `minutes,`.
+    pub(super) fn when(self, value: &str) -> String {
+        match self {
+            Self::Every => format!("Every {value} minutes"),
+            Self::Daily => format!("Every day at {value}"),
+            Self::Weekdays => format!("Every weekday at {value}"),
+            Self::Cron => {
+                let (before, text, _) = super::sentence::cron_schedule(value);
+                format!("{before} {text}")
+            }
+            Self::Once => format!("Once in {value} minutes"),
+        }
+    }
+
     pub(super) fn words(self) -> (&'static str, &'static str) {
         match self {
             Self::Every => ("Every", "minutes,"),
@@ -45,19 +52,16 @@ impl Kind {
     }
 }
 
-/// The folder a run starts in, as the bracket and its menu read it.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Folder {
     Project,
     Worktree,
     Personal,
     Thread(EnvironmentId),
-    /// A stored folder an edit keeps verbatim until the person picks another one.
     Kept(EnvironmentSpec),
 }
 
 impl Folder {
-    /// The menu's word for the choice.
     pub(super) fn menu(&self) -> &'static str {
         match self {
             Self::Project => "Project folder",
@@ -68,7 +72,6 @@ impl Folder {
         }
     }
 
-    /// The sentence's word for where a run starts.
     pub(super) fn words(&self, project: &str) -> String {
         match self {
             Self::Project => project.to_owned(),
@@ -108,7 +111,6 @@ impl Folder {
     }
 }
 
-/// One plain word for a stored folder, so a spec the page cannot change still reads.
 pub(super) fn environment_label(environment: &EnvironmentSpec) -> &'static str {
     match environment {
         EnvironmentSpec::ProjectDefault => "Project folder",
@@ -119,7 +121,6 @@ pub(super) fn environment_label(environment: &EnvironmentSpec) -> &'static str {
     }
 }
 
-/// What the sentence is still missing, said in the sentence's own words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Missing {
     Name,

@@ -1,0 +1,21 @@
+id: narrative
+valid:
+  - |
+    // The row keeps its place: it is a fact, not a story.
+    fn open() {}
+  - |
+    // Whose row this is: a thread the person can open.
+    fn open() {}
+invalid:
+  - |
+    // This function reads the file.
+    fn open() {}
+  - |
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    /* Here we sort the rows. */
+    fn open() {}
+  - |
+    // Basically the same as before.
+    fn open() {}

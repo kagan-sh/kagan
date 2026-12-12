@@ -1,5 +1,3 @@
-//! Where a thread runs: the folder it names, the branch a worktree writes, and the kind in words.
-
 use gpui_kit::{App, SharedString};
 use kg_core::Workspace;
 use kg_domain::{EnvironmentProvider, Thread};

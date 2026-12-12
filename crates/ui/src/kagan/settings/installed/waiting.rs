@@ -1,14 +1,11 @@
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::{AnyElement, App, ClickEvent, IntoElement, Window, div};
 use kg_core::Workspace;
 use kg_domain::{Op, PluginOp};
 use kg_plugins::PluginHost;
 
 use super::super::row::{Row, row};
-use crate::kagan::controls::control;
+use crate::design;
 use crate::kagan::dispatch;
-use crate::ui_registry::Facts;
 
 // What the install that holds the slot is doing. The person is the one thing it can wait for
 // that the row has to name, because the request sits in the Questions above this page.
@@ -73,14 +70,7 @@ pub(super) fn install_waiting_row(state: InstallState) -> Row {
 }
 
 fn cancel(click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
-    control(
-        "plugin-install-cancel",
-        Facts::button("Cancel"),
-        Button::new("button-plugin-install-cancel")
-            .small()
-            .outline()
-            .label("Cancel")
-            .on_click(click),
-    )
-    .into_any_element()
+    design::Button::secondary("plugin-install-cancel", "Cancel")
+        .on_click(click)
+        .into_any_element()
 }

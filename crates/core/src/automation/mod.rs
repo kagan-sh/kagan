@@ -1,5 +1,3 @@
-//! While kagan is open, a due automation starts a thread and sends its text.
-
 mod time;
 
 use std::time::Duration;
@@ -21,6 +19,7 @@ use time::next_run;
 const MINUTE_MS: i64 = 60_000;
 const RETRY_MINUTES: u16 = 1;
 const REASON_MAX: usize = 200;
+pub(crate) const MAX_CONCURRENT_AUTOMATIONS: usize = 4;
 
 pub(crate) fn watch(cx: &mut Context<Workspace>) -> Task<()> {
     cx.spawn(async move |this, cx| {
@@ -115,7 +114,9 @@ pub(crate) async fn run(
         AutomationOp::Run { id } => run_now(this, &database, id, cx).await?,
         AutomationOp::Pause { id } => set_paused(&database, id, true, time(this, cx)?).await?,
         AutomationOp::Resume { id } => set_paused(&database, id, false, time(this, cx)?).await?,
-        AutomationOp::Delete { id } => delete(&database, id, requester, cx).await?,
+        AutomationOp::Delete { id, confirmed } => {
+            delete(&database, id, confirmed, requester, cx).await?
+        }
         AutomationOp::List { project_id } => {
             let rows = database
                 .call(move |store| store.automations(project_id.as_ref()))
@@ -130,7 +131,6 @@ pub(crate) async fn run(
     Ok(result)
 }
 
-/// The fields a new automation takes.
 struct New {
     name: String,
     body: String,
@@ -145,7 +145,6 @@ struct New {
     options: Vec<OptionChoice>,
 }
 
-/// The fields an update may name; a field left out keeps its value.
 struct Change {
     name: Option<String>,
     text: Option<String>,
@@ -195,6 +194,7 @@ async fn open(
 async fn delete(
     database: &Database,
     id: AutomationId,
+    confirmed: bool,
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
@@ -203,14 +203,16 @@ async fn delete(
         .call(move |store| store.automation(&lookup))
         .await?
         .ok_or_else(|| missing("automation", &id))?;
-    crate::workspace::approve(
-        None,
-        requester,
-        format!("Delete the automation “{}”?", automation.name),
-        "Delete",
-        cx,
-    )
-    .await?;
+    if !confirmed || requester.is_some() {
+        crate::workspace::approve(
+            None,
+            requester,
+            format!("Delete the automation “{}”?", automation.name),
+            "Delete",
+            cx,
+        )
+        .await?;
+    }
     let deleted = automation.id;
     database
         .call(move |store| store.delete_automation(&deleted))
@@ -332,6 +334,11 @@ async fn run_now(
             "the automation's last run is still going".into(),
         ));
     }
+    if running_count(this, database, cx).await? >= MAX_CONCURRENT_AUTOMATIONS {
+        return Err(OpError::Invalid(format!(
+            "at most {MAX_CONCURRENT_AUTOMATIONS} automations can run at once"
+        )));
+    }
     let firing = automation.clone();
     let saved = database.clone();
     let this = this.clone();
@@ -392,6 +399,7 @@ async fn tick(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<()> {
             return Some(());
         }
     };
+    let mut active = running_count(this, &database, cx).await.unwrap_or(0);
     for automation in due {
         if automation.failing {
             report(halt(this, &database, &automation, cx).await);
@@ -400,6 +408,10 @@ async fn tick(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<()> {
         if running(this, &automation, cx).unwrap_or(false) {
             continue;
         }
+        if active >= MAX_CONCURRENT_AUTOMATIONS {
+            break;
+        }
+        active += 1;
         fire(this, &database, &automation, RunKind::Scheduled, cx).await;
     }
     Some(())
@@ -440,6 +452,18 @@ fn running(
             .is_some_and(|thread| thread.read(cx).running())
     })
     .ok()
+}
+
+async fn running_count(
+    this: &WeakEntity<Workspace>,
+    database: &Database,
+    cx: &mut AsyncApp,
+) -> Result<usize> {
+    let all = database.call(|store| store.automations(None)).await?;
+    Ok(all
+        .iter()
+        .filter(|automation| running(this, automation, cx).unwrap_or(false))
+        .count())
 }
 
 async fn fire(

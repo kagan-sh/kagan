@@ -1,4 +1,4 @@
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use std::collections::BTreeSet;
 
 // What takes the keyboard when the right panels open over the center.
@@ -11,7 +11,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId, Timestamp};
@@ -118,7 +118,7 @@ impl Kagan {
             line("needs-held", text, cx.theme().muted_foreground, cx)
         });
         v_flex()
-            .gap_2()
+            .gap_sm(cx)
             .children(note)
             .children(cards)
             .into_any_element()
@@ -145,7 +145,7 @@ impl Kagan {
             .text_color(cx.theme().muted_foreground)
             .child(asked_caption(thread, asked.created_at));
         v_flex()
-            .gap_1()
+            .gap(px(space(SpaceStep::Xs, cx)))
             .child(caption)
             .child(question::card(
                 question::Question::thread(asked),
@@ -318,7 +318,12 @@ impl Kagan {
         if opening {
             self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
             if !self.screen.drawn(Side::Right) {
-                self.open_question_overlay(window, cx);
+                let activation = if self.screen.take_page_question() {
+                    super::screen::Activation::Focus
+                } else {
+                    super::screen::Activation::Quiet
+                };
+                self.open_question_overlay(activation, window, cx);
             }
         }
     }
@@ -340,6 +345,19 @@ impl Kagan {
         // The card is drawn later in this frame; the frame after places the keyboard on it.
         self.focus_card_on_paint = Some(key);
         cx.notify();
+    }
+
+    // A question drawn for the page closes with Escape; it keeps waiting, so the page stays.
+    pub(super) fn close_question_drawer(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.screen.drawn_for_question(Side::Right) {
+            return false;
+        }
+        self.dismiss_overlay(Side::Right, window, cx);
+        true
     }
 
     pub(super) fn overlay_focus(&self, cx: &App) -> OverlayFocus {

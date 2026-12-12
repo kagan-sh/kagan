@@ -1,6 +1,12 @@
 //! The one search model behind every searchable list: the query, the items it leaves, and the
 //! cursor into them.
 
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, Focusable as _, Pixels, ScrollHandle, Subscription,
+    Window, px,
+};
+
 /// A list, a query, and the matches the query leaves, with a cursor into the matches.
 ///
 /// The program picker and the chat's option overlay both read this, so a query narrows the same
@@ -57,5 +63,77 @@ impl<T: Clone> Search<T> {
         let last = self.matches.len().saturating_sub(1).cast_signed();
         let next = (self.cursor.cast_signed() + step).clamp(0, last);
         self.cursor = next.cast_unsigned();
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum CardAction {
+    Step(isize),
+    Pick,
+    Close,
+}
+
+impl CardAction {
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "up" => Some(Self::Step(-1)),
+            "down" => Some(Self::Step(1)),
+            "enter" => Some(Self::Pick),
+            "escape" => Some(Self::Close),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) struct SearchCard<T> {
+    pub(crate) search: Search<T>,
+    pub(crate) input: Entity<InputState>,
+    pub(crate) scroll: ScrollHandle,
+    pub(crate) list_h: Pixels,
+    _watch: Subscription,
+}
+
+impl<T: Clone> SearchCard<T> {
+    pub(crate) fn new<V: 'static>(
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<V>,
+        on_event: impl Fn(&mut V, &InputEvent, &mut Window, &mut Context<V>) + 'static,
+    ) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let watch = cx.subscribe_in(&input, window, move |this, _, event, window, cx| {
+            on_event(this, event, window, cx);
+        });
+        Self {
+            search: Search::default(),
+            input,
+            scroll: ScrollHandle::new(),
+            list_h: px(0.),
+            _watch: watch,
+        }
+    }
+
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.input.focus_handle(cx), cx);
+    }
+
+    pub(crate) fn apply_query(&mut self, keeps: impl Fn(&T, &str) -> bool, cx: &App) {
+        if self.list_h <= px(0.) {
+            self.list_h = self.scroll.bounds().size.height;
+        }
+        let query = self.input.read(cx).value().to_string();
+        self.search.search(&query, keeps);
+        self.scroll.scroll_to_item(self.search.cursor);
+    }
+
+    pub(crate) fn reveal(&self, step: isize) {
+        let last = self.search.matches.len().saturating_sub(1);
+        self.scroll
+            .scroll_to_item(self.search.cursor.saturating_add_signed(step).min(last));
+    }
+
+    pub(crate) fn step(&mut self, delta: isize) {
+        self.search.move_by(delta);
+        self.reveal(delta);
     }
 }

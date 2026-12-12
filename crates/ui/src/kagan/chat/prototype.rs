@@ -3,20 +3,20 @@
 use base64::Engine as _;
 use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, Role, Styled as _, Window, div, px,
 };
 use kg_domain::ThreadId;
 
-use crate::kagan::controls::control;
+use crate::design::Button;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use crate::web;
+use crate::web_page::{SyncAction, WebViewPool, conceal_view, reveal_view};
 
 pub(super) const NAME: &str = "prototype";
 
@@ -24,8 +24,25 @@ const OVER_LIMIT: &str = "This prototype is over the 64 KB limit, so it stays as
 
 // The page is the person's ground: no background of its own, and no network to reach.
 const PAGE_CSS: &str = "html,body{background:transparent}body{overflow:auto}";
-const CSP: &str = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; \
-font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
+
+// A reply's page runs no script; only the Preview tab, after the person's press, lets its own
+// inline script run, and nothing else in the policy changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scripts {
+    Inert,
+    Run,
+}
+
+fn policy(scripts: Scripts) -> String {
+    let scripts = match scripts {
+        Scripts::Inert => "'none'",
+        Scripts::Run => "'unsafe-inline'",
+    };
+    format!(
+        "default-src 'none'; script-src {scripts}; style-src 'unsafe-inline'; img-src data:; \
+         font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
+    )
+}
 
 pub(super) fn claim(
     node: &markdown_ast::Node,
@@ -119,21 +136,21 @@ impl Fence {
     }
 }
 
-struct Held {
-    key: Key,
+struct ProtoMeta {
     body: String,
     theme: String,
-    view: Option<Entity<gpui_webview::WebView>>,
-    note: Option<String>,
+    scripts: Scripts,
     source: bool,
     open: FocusHandle,
     reveal: FocusHandle,
     seen: u64,
 }
 
+type Held = crate::web_page::Held<Key, ProtoMeta>;
+
 #[derive(Default)]
 pub(crate) struct Prototypes {
-    pages: Vec<Held>,
+    pool: WebViewPool<Key, ProtoMeta>,
     frame: u64,
     // The page tokens as of this frame, so a theme change rebuilds a frame and no draw formats it.
     theme: String,
@@ -154,9 +171,9 @@ impl Placed {
         Self {
             view: held.view.clone(),
             note: held.note.clone(),
-            source: held.source,
-            open: held.open.clone(),
-            reveal: held.reveal.clone(),
+            source: held.meta.source,
+            open: held.meta.open.clone(),
+            reveal: held.meta.reveal.clone(),
         }
     }
 }
@@ -164,24 +181,22 @@ impl Placed {
 // Hides a frame whose row left the transcript; a page drawn again is shown by its next render.
 pub(crate) fn sync(cx: &mut App) {
     let theme = web::theme_css(cx);
-    let stale: Vec<_> = {
+    let (mut pool, drawn) = {
         let prototypes = cx.default_global::<Prototypes>();
         prototypes.theme = theme;
         prototypes.frame = prototypes.frame.wrapping_add(1);
         let drawn = prototypes.frame.wrapping_sub(1);
-        prototypes
-            .pages
-            .iter_mut()
-            .filter(|page| page.seen != drawn)
-            .filter_map(|page| {
-                page.seen = drawn;
-                page.view.clone()
-            })
-            .collect()
+        (std::mem::take(&mut prototypes.pool), drawn)
     };
-    for view in stale {
-        hide(&view, cx);
-    }
+    pool.sync_visibility(
+        |page| {
+            let visible = page.meta.seen == drawn;
+            page.meta.seen = drawn;
+            SyncAction::Keep { visible }
+        },
+        cx,
+    );
+    cx.default_global::<Prototypes>().pool = pool;
 }
 
 pub(super) fn draw(node: &MarkdownNode, window: &mut Window, cx: &mut App) -> AnyElement {
@@ -191,12 +206,12 @@ pub(super) fn draw(node: &MarkdownNode, window: &mut Window, cx: &mut App) -> An
     let Some(body) = fence.body.as_deref() else {
         return over_limit(fence, node.as_text(), cx);
     };
-    let placed = place(&fence.key(), body, window, cx);
+    let placed = place(&fence.key(), body, Scripts::Inert, window, cx);
     frame(fence, &placed, cx)
 }
 
-pub(crate) fn panel(text: &str, window: &mut Window, cx: &mut App) -> AnyElement {
-    let placed = place(&Key::Preview, text, window, cx);
+pub(crate) fn panel(text: &str, scripts: Scripts, window: &mut Window, cx: &mut App) -> AnyElement {
+    let placed = place(&Key::Preview, text, scripts, window, cx);
     let facts = Facts {
         role: Role::Document,
         value: Some(format!("{} bytes", text.len()).into()),
@@ -219,7 +234,7 @@ pub(crate) fn panel(text: &str, window: &mut Window, cx: &mut App) -> AnyElement
         .into_any_element()
 }
 
-fn document(theme: &str, page: &str) -> String {
+fn document(theme: &str, page: &str, scripts: Scripts) -> String {
     let head = format!(
         concat!(
             "<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">",
@@ -227,7 +242,7 @@ fn document(theme: &str, page: &str) -> String {
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
             "<style>{theme}{css}</style>"
         ),
-        csp = CSP,
+        csp = policy(scripts),
         theme = theme,
         css = PAGE_CSS,
     );
@@ -333,49 +348,26 @@ fn toolbar(fence: &Fence, placed: &Placed, cx: &App) -> AnyElement {
         .bg(cx.theme().background)
         .border_b_1()
         .border_color(cx.theme().border)
-        .child(control(
-            element_id(&fence.key(), "open"),
-            Facts {
-                focus: Some(placed.open.clone()),
-                ..Facts::button("Open in Preview")
-            },
-            Button::new(SharedString::from(format!(
-                "{}-button",
-                element_name(&fence.key(), "open")
-            )))
-            .small()
-            .ghost()
-            .track_focus(&placed.open)
-            .label("Open in Preview")
-            .on_click(move |_, window, cx| open_in_preview(open.clone(), window, cx)),
-        ))
-        .child(control(
-            element_id(&fence.key(), "reveal"),
-            Facts {
-                focus: Some(placed.reveal.clone()),
-                ..Facts::button(if placed.source {
+        .child(
+            Button::quiet(element_name(&fence.key(), "open"), "Open in Preview")
+                .focus(&placed.open)
+                .on_click(move |_, window, cx| open_in_preview(open.clone(), window, cx)),
+        )
+        .child(
+            Button::quiet(
+                element_name(&fence.key(), "reveal"),
+                if placed.source {
                     "Hide source"
                 } else {
                     "Show source"
-                })
-            },
-            Button::new(SharedString::from(format!(
-                "{}-button",
-                element_name(&fence.key(), "reveal")
-            )))
-            .small()
-            .ghost()
-            .track_focus(&placed.reveal)
-            .label(if placed.source {
-                "Hide source"
-            } else {
-                "Show source"
-            })
+                },
+            )
+            .focus(&placed.reveal)
             .on_click({
                 let key = fence.key();
                 move |_, _, cx| toggle_source(&key, cx)
             }),
-        ))
+        )
         .into_any_element()
 }
 
@@ -482,30 +474,27 @@ fn open_in_preview(text: String, window: &mut Window, cx: &mut App) {
 fn toggle_source(key: &Key, cx: &mut App) {
     let Some(page) = cx
         .default_global::<Prototypes>()
+        .pool
         .pages
         .iter_mut()
         .find(|page| page.key == *key)
     else {
         return;
     };
-    page.source = !page.source;
+    page.meta.source = !page.meta.source;
     cx.refresh_windows();
 }
 
-fn place(key: &Key, body: &str, window: &mut Window, cx: &mut App) -> Placed {
+fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut App) -> Placed {
     if cx.default_global::<Prototypes>().theme.is_empty() {
         let theme = web::theme_css(cx);
         cx.default_global::<Prototypes>().theme = theme;
     }
     let stamp = cx.default_global::<Prototypes>().frame;
-    let found = cx
-        .default_global::<Prototypes>()
-        .pages
-        .iter()
-        .position(|page| page.key == *key);
+    let found = cx.default_global::<Prototypes>().pool.find(key);
     let Some(index) = found else {
         let theme = cx.default_global::<Prototypes>().theme.clone();
-        let (view, note) = build(&document(&theme, body), window, cx);
+        let (view, note) = build(&document(&theme, body, scripts), window, cx);
         let placed = Placed {
             view: view.clone(),
             note: note.clone(),
@@ -513,87 +502,78 @@ fn place(key: &Key, body: &str, window: &mut Window, cx: &mut App) -> Placed {
             open: cx.focus_handle(),
             reveal: cx.focus_handle(),
         };
-        let dropped = {
-            let prototypes = cx.default_global::<Prototypes>();
-            let dropped = (prototypes.pages.len() >= fixed::PROTOTYPE_WARM)
-                .then(|| prototypes.pages.remove(prototypes.oldest()));
-            prototypes.pages.push(Held {
+        let mut pool = std::mem::take(&mut cx.default_global::<Prototypes>().pool);
+        pool.evict_oldest_by(fixed::PROTOTYPE_WARM, |page| page.meta.seen, cx);
+        pool.save(
+            None,
+            Held {
                 key: key.clone(),
-                body: body.to_owned(),
-                theme,
                 view,
                 note,
-                source: false,
-                open: placed.open.clone(),
-                reveal: placed.reveal.clone(),
-                seen: stamp,
-            });
-            dropped
-        };
-        if let Some(view) = dropped.and_then(|page| page.view) {
-            hide(&view, cx);
-        }
+                meta: ProtoMeta {
+                    body: body.to_owned(),
+                    theme,
+                    scripts,
+                    source: false,
+                    open: placed.open.clone(),
+                    reveal: placed.reveal.clone(),
+                    seen: stamp,
+                },
+            },
+        );
+        cx.default_global::<Prototypes>().pool = pool;
         return placed;
     };
     let (rebuild, current) = {
         let prototypes = &mut *cx.default_global::<Prototypes>();
-        let theme_changed = prototypes.pages[index].theme != prototypes.theme;
-        let page = &mut prototypes.pages[index];
-        page.seen = stamp;
-        let rebuild = theme_changed || page.body != body;
+        let theme_changed = prototypes.pool.pages[index].meta.theme != prototypes.theme;
+        let page = &mut prototypes.pool.pages[index];
+        page.meta.seen = stamp;
+        let rebuild = theme_changed || page.meta.body != body || page.meta.scripts != scripts;
         (rebuild, Placed::of(page))
     };
     if !rebuild {
         if let Some(view) = &current.view {
-            show(view, cx);
+            reveal_view(view, cx);
         }
         return current;
     }
     if let Some(view) = &current.view {
-        hide(view, cx);
+        conceal_view(view, cx);
     }
     let theme = cx.default_global::<Prototypes>().theme.clone();
-    let (view, note) = build(&document(&theme, body), window, cx);
+    let (view, note) = build(&document(&theme, body, scripts), window, cx);
     let placed = {
-        let page = &mut cx.default_global::<Prototypes>().pages[index];
-        body.clone_into(&mut page.body);
-        page.theme = theme;
+        let page = &mut cx.default_global::<Prototypes>().pool.pages[index];
+        body.clone_into(&mut page.meta.body);
+        page.meta.theme = theme;
+        page.meta.scripts = scripts;
         page.view = view;
         page.note = note;
         Placed::of(page)
     };
     if let Some(view) = &placed.view {
-        show(view, cx);
+        reveal_view(view, cx);
     }
     placed
-}
-
-impl Prototypes {
-    fn oldest(&self) -> usize {
-        self.pages
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, page)| page.seen)
-            .map_or(0, |(index, _)| index)
-    }
 }
 
 #[cfg(test)]
 impl Prototypes {
     pub(crate) fn frames(&self) -> Vec<Key> {
-        self.pages.iter().map(|page| page.key.clone()).collect()
+        self.pool
+            .pages
+            .iter()
+            .map(|page| page.key.clone())
+            .collect()
     }
-}
 
-fn show(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
-    if !view.read(cx).visible() {
-        view.update(cx, |view, _| view.show());
-    }
-}
-
-fn hide(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
-    if view.read(cx).visible() {
-        view.update(cx, |view, _| view.hide());
+    pub(crate) fn scripts(&self, key: &Key) -> Option<Scripts> {
+        self.pool
+            .pages
+            .iter()
+            .find(|page| page.key == *key)
+            .map(|page| page.meta.scripts)
     }
 }
 

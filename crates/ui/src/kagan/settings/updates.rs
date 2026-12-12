@@ -1,5 +1,4 @@
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{Disableable as _, Sizable as _, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{App, IntoElement, ParentElement as _, Window, div};
 use kg_core::Updater;
 use kg_domain::{InstallKind, Op, PreferenceOp, UpdateState};
@@ -7,10 +6,8 @@ use serde_json::json;
 
 use super::Kagan;
 use super::row::{Group, group as row_group, row, save, switch};
-use crate::kagan::controls::control;
-use crate::ui_registry::Facts;
+use crate::design;
 
-// How this copy was installed, in words a person who did not build kagan understands.
 fn install_line(kind: InstallKind) -> &'static str {
     match kind {
         InstallKind::Homebrew => "Installed with Homebrew.",
@@ -42,19 +39,11 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Group {
         updater.state(),
         UpdateState::Checking | UpdateState::Downloading { .. }
     );
-    let check = control(
-        "update-check-now",
-        Facts {
-            disabled: busy,
-            ..Facts::button("Check now")
-        },
-        Button::new("update-check-now-button")
-            .small()
-            .outline()
-            .label("Check now")
-            .disabled(busy)
-            .on_click(|_, _, cx| super::super::update::check(cx)),
-    );
+    let mut check = design::Button::secondary("update-check-now", "Check now")
+        .on_click(|_, _, cx| super::super::update::check(cx));
+    if busy {
+        check = check.disabled("Checking for updates");
+    }
     let mut group = row_group(
         "this-copy",
         "This copy",

@@ -71,16 +71,7 @@ pub(super) async fn start(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
-    let folder = this
-        .update(cx, |workspace, cx| {
-            record
-                .environment_id
-                .as_ref()
-                .and_then(|id| workspace.environments.get(id))
-                .map(|environment| environment.read(cx).record.path.clone())
-        })
-        .map_err(closed)?
-        .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))?;
+    let folder = crate::thread::thread_folder(this, thread, cx)?;
     crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = crate::workspace::time(this, cx)?;
@@ -88,7 +79,7 @@ pub(super) async fn start(
     let launch = match launch::launch(this, &record, &folder, start, conversation.clone(), cx).await
     {
         Ok(launch) => launch,
-        Err(error) => return failed(this, thread, error, cx).await,
+        Err(error) => return crate::thread::record_start_failure(this, thread, error, cx).await,
     };
     let (events, received) = async_channel::unbounded();
     let (commands, sent) = async_channel::unbounded();
@@ -133,6 +124,7 @@ pub(super) async fn option(
     id: &ThreadId,
     option: &str,
     value: &str,
+    requester: Option<crate::Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     if !running(this, id, cx)? {
@@ -148,6 +140,26 @@ pub(super) async fn option(
             "the agent offers no {value} for {option}"
         )));
     }
+    if requester.is_some() && chosen.is_mode() {
+        let offered_name = chosen
+            .values
+            .iter()
+            .find(|offered| offered.value == value)
+            .map_or(value, |offered| offered.name.as_str());
+        if kg_domain::ModeRisk::of(value, offered_name) {
+            crate::workspace::approve(
+                Some(id.clone()),
+                requester,
+                format!("Switch mode to “{offered_name}”?"),
+                "Switch mode",
+                cx,
+            )
+            .await?;
+            if !running(this, id, cx)? {
+                return Err(OpError::Failed("the agent is not running".into()));
+            }
+        }
+    }
     send(
         this,
         id,
@@ -158,21 +170,6 @@ pub(super) async fn option(
         cx,
     )?;
     Ok(OpResult::Done)
-}
-
-async fn failed(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    error: OpError,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
-    let kinds = vec![EventKind::Failed {
-        error: Some(error.to_string()),
-    }];
-    Workspace::events(this, id, kinds, cx).await?;
-    status(this, thread, ThreadStatus::Error, cx).await?;
-    Err(error)
 }
 
 async fn consume(
@@ -211,7 +208,6 @@ async fn consume(
     }
 }
 
-/// One event as the log keeps it. A session's open also releases a message the agent's absence held.
 async fn record(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
@@ -234,21 +230,8 @@ async fn record(
             };
             session_opened(this, id, at, again, opened, support, cx).await
         }
-        AcpEvent::Options(options) => {
-            Workspace::events(this, id.clone(), vec![EventKind::Options { options }], cx).await
-        }
-        AcpEvent::Commands(commands) => {
-            Workspace::events(this, id.clone(), vec![EventKind::Commands { commands }], cx).await
-        }
-        AcpEvent::Notice { severity, text } => {
-            Workspace::events(
-                this,
-                id.clone(),
-                vec![EventKind::Notice { severity, text }],
-                cx,
-            )
-            .await
-        }
+        AcpEvent::Log(EventKind::Tool(call)) => tool_event(this, id, call, cx).await,
+        AcpEvent::Log(kind) => Workspace::events(this, id.clone(), vec![kind], cx).await,
         AcpEvent::Chunk {
             thought: false,
             text,
@@ -269,13 +252,6 @@ async fn record(
         } => {
             let kinds = vec![EventKind::Thought { text, message_id }];
             Workspace::events(this, id.clone(), kinds, cx).await
-        }
-        AcpEvent::Tool(call) => tool_event(this, id, call, cx).await,
-        AcpEvent::Plan(entries) => {
-            Workspace::events(this, id.clone(), vec![EventKind::Plan { entries }], cx).await
-        }
-        AcpEvent::Usage { used, size } => {
-            Workspace::events(this, id.clone(), vec![EventKind::Usage { used, size }], cx).await
         }
         AcpEvent::Permission {
             tool,
@@ -373,16 +349,39 @@ async fn permission(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let thread = crate::thread::thread(this, id, cx)?;
-    let provider = thread.read_with(cx, |thread, _| {
-        kg_domain::program_label(&thread.record.provider).clone()
+    let (provider, record) = thread.read_with(cx, |thread, _| {
+        (
+            kg_domain::program_label(&thread.record.provider).clone(),
+            thread.record.clone(),
+        )
     });
-    let title = format!("{provider} wants to {}", map::phrase(call.kind));
-    let waiting = crate::workspace::Waiting {
-        thread: None,
-        answer,
-        for_a_person: true,
-        approval: None,
+    let is_automation = {
+        let database = crate::workspace::database(this, cx)?;
+        let lookup = id.clone();
+        database
+            .call(move |store| store.is_automation_thread(&lookup))
+            .await?
     };
+    if record.visibility == kg_domain::Visibility::Hidden || is_automation {
+        let folder = crate::thread::thread_folder(this, &thread, cx).ok();
+        if let Some(folder) = folder.as_deref()
+            && unattended_read_allowed(&call, folder)
+            && let Some(allow) = options
+                .iter()
+                .find(|option| option.role == Some(kg_domain::OptionRole::Primary))
+        {
+            let _ = answer.try_send(crate::workspace::Reply {
+                option: allow.id.clone(),
+                fields: std::collections::BTreeMap::new(),
+            });
+            call.status = Some(kg_domain::ToolStatus::InProgress);
+            return tool_event(this, id, call, cx).await;
+        }
+        drop(answer);
+        call.status = Some(kg_domain::ToolStatus::Failed);
+        return tool_event(this, id, call, cx).await;
+    }
+    let title = format!("{provider} wants to {}", map::phrase(call.kind));
     let asked = crate::thread::Question {
         title,
         detail: None,
@@ -390,7 +389,7 @@ async fn permission(
         fields: None,
         other: false,
     };
-    let raised = crate::thread::raise(this, &thread, asked, waiting, cx).await;
+    let raised = crate::thread::raise(this, &thread, asked, answer, true, cx).await;
     let approval = match raised {
         Ok(raised) => {
             let asked = raised.id.clone();
@@ -415,8 +414,77 @@ async fn permission(
     tool_event(this, id, call, cx).await
 }
 
-/// What the session answer brought: its id, whether the earlier conversation loaded, and the modes
-/// and options the agent offers.
+fn unattended_read_allowed(call: &kg_domain::ToolCall, folder: &std::path::Path) -> bool {
+    if !matches!(
+        call.kind,
+        Some(kg_domain::ToolKind::Read | kg_domain::ToolKind::Search)
+    ) || call.locations.is_empty()
+    {
+        return false;
+    }
+    let Ok(root) = dunce::canonicalize(folder) else {
+        return false;
+    };
+    call.locations.iter().all(|location| {
+        let candidate = std::path::Path::new(&location.path);
+        let resolved = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            root.join(candidate)
+        };
+        let Ok(canonical) = dunce::canonicalize(&resolved) else {
+            return false;
+        };
+        canonical.starts_with(&root)
+    })
+}
+
+async fn initial_options(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    thread: &Entity<Thread>,
+    options: &[kg_domain::ThreadOption],
+    again: bool,
+    cx: &mut AsyncApp,
+) -> Result<Vec<(String, String)>> {
+    if again {
+        return Ok(kept(&last_options(this, id, cx).await?, options));
+    }
+    let (provider, parent_id) = thread.read_with(cx, |thread, _| {
+        (
+            thread.record().provider.clone(),
+            thread.record().parent_thread_id.clone(),
+        )
+    });
+    let parent_options = match parent_id {
+        Some(parent_id) => last_options(this, &parent_id, cx).await?,
+        None => Vec::new(),
+    };
+    let mut asked = if parent_options.is_empty() {
+        carried(&agent_options(this, provider, cx).await?, options)
+    } else {
+        carried(&parent_options, options)
+    };
+    let has_mode = asked.iter().any(|(id, _)| {
+        options
+            .iter()
+            .find(|option| &option.id == id)
+            .is_some_and(kg_domain::ThreadOption::is_mode)
+    });
+    if !has_mode {
+        let database = crate::workspace::database(this, cx)?;
+        let preferred = database
+            .call(|store| store.setting(kg_domain::prefs::DEFAULT_ACP_MODE))
+            .await?;
+        if let Some(preferred) = preferred.as_ref().and_then(serde_json::Value::as_str)
+            && let Some(chosen) = option::default_mode(options, preferred)
+        {
+            asked.push(chosen);
+        }
+    }
+    Ok(asked)
+}
+
 struct Opened {
     session: String,
     restored: Restored,
@@ -439,14 +507,9 @@ async fn named(
     let thread = crate::thread::thread(this, id, cx)?;
     Workspace::events_at(this, id.clone(), at, vec![EventKind::Started], cx).await?;
     status(this, &thread, ThreadStatus::Active, cx).await?;
-    // A fresh session starts on the model and the effort the person last used with this agent.
-    // Start again asks for what this thread recorded, which includes the mode.
-    let asked = if again {
-        kept(&last_options(this, id, cx).await?, &options)
-    } else {
-        let provider = thread.read_with(cx, |thread, _| thread.record().provider.clone());
-        carried(&agent_options(this, provider, cx).await?, &options)
-    };
+    // A fresh session starts on the model, effort, and non-risky mode the parent or agent last
+    // used. Start again asks for what this thread recorded, which includes the mode.
+    let asked = initial_options(this, id, &thread, &options, again, cx).await?;
     if !options.is_empty() {
         let kinds = vec![EventKind::Options {
             options: options.clone(),
@@ -560,7 +623,7 @@ pub(super) async fn prompt(
     {
         return super::queue::send(this, id, text.to_owned(), prepared.stored, cx).await;
     }
-    let folder = folder(this, &thread, cx)?;
+    let folder = crate::thread::thread_folder(this, &thread, cx)?;
     let mentions: Vec<mention::Mention> = mention::find(&folder, text)
         .into_iter()
         .filter_map(|target| described(this, &folder, target, cx))
@@ -665,22 +728,6 @@ fn file(folder: &std::path::Path, path: &str, is_folder: bool) -> Option<mention
         description: None,
         of: is_folder.then_some(kg_domain::MentionOf::Folder),
     })
-}
-
-fn folder(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<std::path::PathBuf> {
-    let environment = thread.read_with(cx, |thread, _| thread.record.environment_id.clone());
-    this.update(cx, |workspace, cx| {
-        environment
-            .as_ref()
-            .and_then(|id| workspace.environments.get(id))
-            .map(|environment| environment.read(cx).record.path.clone())
-    })
-    .map_err(closed)?
-    .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
 }
 
 async fn prepare(

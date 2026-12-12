@@ -302,7 +302,7 @@ fn closing_the_drawer_in_full_screen_gives_the_page_back(cx: &mut TestAppContext
     click(cx, window, "right-full");
     assert!(!shows(cx, window, "center"));
 
-    click(cx, window, "right-sidebar-toggle");
+    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     wait_until(cx, |cx| !shows(cx, window, "right-sidebar"));
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "center"));

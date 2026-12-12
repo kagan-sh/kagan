@@ -8,8 +8,8 @@ use kg_domain::{InteractionOption, Op, ProjectId, ThreadOp};
 use crate::kagan::{ArchiveThread, FocusSidebar, TogglePinned, ToggleSidebar};
 
 use super::{
-    click, focused_of, label, open, pending, press_key, run_shell, selected_of, show_panels, shows,
-    thread_record, wait_until,
+    click, focused_of, label, open, pending, press_key, run_child, run_shell, selected_of,
+    show_panels, shows, thread_record, wait_until,
 };
 
 // K1: a row that leaves with the keyboard hands it to the next row, so the window is never left
@@ -72,19 +72,11 @@ fn tab_walks_from_list_options_to_the_hide_list_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
     crate::tests::sidebar::layout::focus_row(cx, window, "sidebar-list-options");
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_of(cx, window, "left-sidebar-toggle"),
-        Some(true),
-        "Tab skipped the Hide list door"
+    press_key(cx, window, "f6");
+    assert!(
+        crate::tests::sidebar::layout::tab_to(cx, window, "left-sidebar-toggle"),
+        "Tab never reached the Hide list door"
     );
-    press_key(cx, window, "shift-tab");
-    assert_eq!(
-        focused_of(cx, window, "sidebar-list-options"),
-        Some(true),
-        "Shift+Tab stalled"
-    );
-    press_key(cx, window, "tab");
     press_key(cx, window, "space");
     assert!(
         !shows(cx, window, "sidebar-new-thread"),
@@ -231,9 +223,10 @@ fn tab_walks_from_archived_to_the_foots_doors(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "archived"));
     cx.simulate_keystrokes(window, &chord("FocusSidebar"));
     cx.run_until_parked();
-    crate::tests::plugin::tab_to(cx, window, "archived");
     crate::tests::plugin::tab_to(cx, window, "add-project");
-    crate::tests::plugin::tab_to(cx, window, "kagan-door");
+    crate::tests::plugin::tab_to(cx, window, "archived");
+    crate::tests::plugin::tab_to(cx, window, "automations-door");
+    crate::tests::plugin::tab_to(cx, window, "skills-door");
     crate::tests::plugin::tab_to(cx, window, "plugins-door");
     press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
@@ -491,4 +484,31 @@ fn an_empty_archived_page_says_so_and_keeps_its_search_away(cx: &mut TestAppCont
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     assert!(!shows(cx, window, "archived-title"), "Escape did not close");
+}
+
+// U4: the archive dialog holds the keyboard, so the row it was opened from is remembered and the
+// row that takes over gets the keyboard when the dialog closes.
+#[gpui_kit::test]
+fn an_archive_confirmed_in_the_dialog_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    let leaving = run_shell(cx);
+    let _child = run_child(cx, &leaving);
+    click(cx, window, &format!("thread-{}", shown.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)).as_ref() == Some(&shown)
+    });
+    crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", leaving.0));
+    assert_eq!(
+        focused_of(cx, window, &format!("thread-{}", leaving.0)),
+        Some(true)
+    );
+
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| shows(cx, window, "archive-prompt"));
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &leaving).archived_at.is_some());
+    wait_until(cx, |cx| {
+        focused_of(cx, window, &format!("thread-{}", shown.0)) == Some(true)
+    });
 }

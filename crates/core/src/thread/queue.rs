@@ -10,8 +10,6 @@ use crate::{Workspace, WorkspaceEvent};
 
 use super::acp;
 
-/// How many messages one thread waits. No person reaches it; an agent that writes in a loop stops
-/// here instead of growing the window.
 const LIMIT: usize = 32;
 
 /// What a thread holds until its reply ends, oldest first. A row's id is never reused while it or
@@ -20,22 +18,23 @@ const LIMIT: usize = 32;
 pub(crate) struct Queue {
     next: u64,
     rows: Vec<QueuedMessage>,
-    /// The front row has left for its prompt, which is about to go: a send waits behind it.
-    draining: bool,
-    /// A drain has taken a row and not yet released it: a second drain takes nothing.
-    sending: bool,
+    state: DrainState,
 }
 
-/// What a drain finds when it reaches for the front row.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum DrainState {
+    #[default]
+    Idle,
+    Draining,
+    Sending,
+}
+
 enum Next {
     Row(QueuedMessage),
     Empty,
-    /// A row is already out for its prompt.
     Busy,
 }
 
-/// Where a waiting message goes: after the ones already waiting, or before them because it is
-/// being steered.
 #[derive(Clone, Copy)]
 enum At {
     End,
@@ -48,10 +47,9 @@ impl Queue {
     }
 
     pub(crate) fn draining(&self) -> bool {
-        self.draining
+        self.state != DrainState::Idle
     }
 
-    /// One row the store kept from the last time this process ran, oldest first.
     fn restored(&mut self, row: QueuedMessage) {
         self.next = self.next.max(row.id);
         self.rows.push(row);
@@ -96,8 +94,7 @@ impl Queue {
 
     fn take_for_send(&mut self, id: u64) -> Option<(usize, QueuedMessage)> {
         let taken = self.take(id)?;
-        self.draining = true;
-        self.sending = true;
+        self.state = DrainState::Sending;
         Some(taken)
     }
 
@@ -115,27 +112,28 @@ impl Queue {
         }
     }
 
-    /// Holds a send behind the front row while the turn's end gets ready to take it.
     fn begin_drain(&mut self) {
-        self.draining = !self.rows.is_empty();
+        self.state = if self.rows.is_empty() {
+            DrainState::Idle
+        } else {
+            DrainState::Draining
+        };
     }
 
     fn take_front(&mut self) -> Next {
-        if self.sending {
+        if self.state == DrainState::Sending {
             return Next::Busy;
         }
         if self.rows.is_empty() {
-            self.draining = false;
+            self.state = DrainState::Idle;
             return Next::Empty;
         }
-        self.draining = true;
-        self.sending = true;
+        self.state = DrainState::Sending;
         Next::Row(self.rows.remove(0))
     }
 
     fn release(&mut self) {
-        self.draining = false;
-        self.sending = false;
+        self.state = DrainState::Idle;
     }
 }
 
@@ -313,7 +311,6 @@ pub(crate) async fn drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut 
     }
 }
 
-/// Sends a row that has already left the queue, and puts it back where it was if anything fails.
 async fn send_row(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
@@ -343,7 +340,6 @@ async fn send_row(
     }
 }
 
-/// A chat thread, or the refusal a terminal thread gets.
 fn chat(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<Entity<Thread>> {
     let thread = crate::thread::thread(this, id, cx)?;
     if thread.read_with(cx, |thread, _| thread.record.link) == Link::Acp {
@@ -454,7 +450,6 @@ fn release(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
     });
 }
 
-/// Writes this thread's rows over the store's, so the next open holds what this one does.
 async fn save(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<()> {
     let rows = this
         .update(cx, |workspace, _| workspace.queued(id).to_vec())

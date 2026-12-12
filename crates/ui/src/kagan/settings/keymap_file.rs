@@ -45,7 +45,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let picker = Select::new(&contexts)
         .id("keymap-reset-context-select-input")
         .small()
-        .menu_width(px(200.))
+        .menu_width(px(crate::design::geometry::forms::KEYMAP_MENU_WIDTH))
         .placeholder("Choose a context")
         .accessibility_label("Context to reset");
     let picker = control(
@@ -67,7 +67,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let control = div()
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(crate::design::space(crate::design::SpaceStep::Sm, cx)))
         .child(picker)
         .child(reset_context)
         .into_any_element();
@@ -100,7 +100,6 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     row_group("keymap-file", "Keymap file", rows)
 }
 
-/// A damaged file is reported above the shortcuts it did not load, where the person looks first.
 pub(super) fn notice(cx: &App) -> Option<Group> {
     let error = Workspace::global(cx).read(cx).keymap_error()?.to_owned();
     Some(row_group(
@@ -129,7 +128,6 @@ fn unreadable(error: &str, cx: &App) -> Row {
     row
 }
 
-/// One choice in the reset picker: the context the person wants back to its defaults.
 pub(in crate::kagan) type ContextSelect = SelectState<SearchableVec<ContextItem>>;
 
 #[derive(Clone)]
@@ -160,7 +158,6 @@ pub(super) fn context_items() -> Vec<ContextItem> {
         .collect()
 }
 
-/// The picker's state lives with the window page, so leaving Settings drops the choice.
 fn context_state(window: &mut Window, cx: &mut Context<Kagan>) -> Entity<ContextSelect> {
     window.use_keyed_state(
         ElementId::Name("keymap-reset-context-state".into()),

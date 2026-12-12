@@ -61,7 +61,6 @@ pub(super) struct Updates {
 
 pub(super) struct Plugins {
     pub(super) updates: Option<Updates>,
-    /// What the last Update all did, shown until the next check.
     pub(super) note: Option<String>,
     pub(super) busy: bool,
     pub(super) source: Entity<InputState>,
@@ -171,7 +170,6 @@ impl Kagan {
         );
     }
 
-    /// Runs a plugin op and hands its result to `finish`, which decides where a failure shows.
     pub(super) fn run_plugin_op(
         &mut self,
         op: PluginOp,

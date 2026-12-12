@@ -1,5 +1,3 @@
-//! The meridian's field: the aim band, the hairline, the ticks and the bar that follows the scroll.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{

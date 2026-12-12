@@ -35,7 +35,7 @@ fn commands_need_an_id_a_title_and_a_unique_id() {
     ] {
         let manifest = parsed(&json!({ "commands": commands }));
         assert!(
-            matches!(manifest.check_commands(), Err(Error::Commands)),
+            matches!(manifest.check_commands(), Err(Error::Invalid(_))),
             "{commands}"
         );
     }
@@ -69,7 +69,7 @@ fn a_command_description_is_optional_and_one_short_line() {
         assert!(
             matches!(
                 manifest.check_commands(),
-                Err(Error::CommandDescription(id)) if id == "improve"
+                Err(Error::Invalid(msg)) if msg.contains("improve")
             ),
             "{description:?}"
         );
@@ -83,7 +83,7 @@ fn hotkey_bindings_are_reserved() {
     }));
     assert!(matches!(
         manifest.check_hotkeys(),
-        Err(Error::ReservedHotkeys)
+        Err(Error::Invalid(msg)) if msg.contains("$hotkeys")
     ));
     assert!(parsed(&json!({})).check_hotkeys().is_ok());
 }
@@ -114,7 +114,7 @@ fn native_programs_are_bare_names() {
     for program in ["", "bin/git", "../git"] {
         let manifest = parsed(&json!({ "powers": { "run": [{ "program": program }] } }));
         assert!(
-            matches!(manifest.check_native(), Err(Error::RunProgram)),
+            matches!(manifest.check_native(), Err(Error::Invalid(_))),
             "{program}"
         );
     }
@@ -137,7 +137,7 @@ fn local_fetches_stop_at_the_cap() {
     let over = (1..=LOCAL_FETCH_CAP + 1).map(fetch).collect::<Vec<_>>();
     assert!(matches!(
         parsed(&json!({ "powers": { "fetch": over } })).check_fetch(),
-        Err(Error::LocalFetch(_))
+        Err(Error::Invalid(_))
     ));
 }
 
@@ -146,13 +146,13 @@ fn select_options_need_a_default_that_exists() {
     let empty = parsed(&json!({
         "settings": { "pick": { "type": "select", "title": "Pick", "options": [] } }
     }));
-    assert!(matches!(empty.check_options(), Err(Error::Options(key)) if key == "pick"));
+    assert!(matches!(empty.check_options(), Err(Error::Invalid(msg)) if msg.contains("pick")));
     let missing = parsed(&json!({
         "settings": { "pick": {
             "type": "select", "title": "Pick", "options": ["a"], "default": "b"
         } }
     }));
-    assert!(matches!(missing.check_options(), Err(Error::Options(_))));
+    assert!(matches!(missing.check_options(), Err(Error::Invalid(_))));
     let good = parsed(&json!({
         "settings": { "pick": {
             "type": "select", "title": "Pick", "options": ["a"], "default": "a"
@@ -176,7 +176,7 @@ fn a_secret_key_may_be_exactly_the_maximum() {
     assert!(build(&longest).check_options().is_ok());
     assert!(matches!(
         build(&too_long).check_options(),
-        Err(Error::SecretKey { .. })
+        Err(Error::Invalid(_))
     ));
 }
 
@@ -197,7 +197,7 @@ fn skills_must_stay_inside_the_plugin() {
     let manifest = parsed(&json!({ "skills": ["skills/escaped"] }));
     assert!(matches!(
         manifest.check_skills(&root),
-        Err(Error::SkillMissing(_))
+        Err(Error::Invalid(msg)) if msg.contains("SKILL.md")
     ));
 }
 

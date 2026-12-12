@@ -1,11 +1,9 @@
-//! The composer's mode control, and the helpers the model chip's popover shares with it.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -15,10 +13,10 @@ use gpui_kit::{
 };
 use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 
-use super::composer::Shown;
+use super::composer::{PopoverTrigger, Shown, interactive_chip};
 use super::{ChatView, ComposerMenu, PickComposerRow};
-use crate::design;
 use crate::design::choice::ChoiceExt as _;
+use crate::design::{self, SpaceStep, control_height, geometry::composer as geo, radius, space};
 use crate::kagan::controls::reported;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
@@ -27,21 +25,10 @@ use crate::ui_registry::Facts;
 pub(super) const MODEL: &str = "model";
 pub(super) const EFFORT: &str = "thought_level";
 
-// The words agents give the two ends of one switch, checked on a value's id and its name.
 const OFF_WORDS: [&str; 3] = ["off", "false", "disabled"];
 const ON_WORDS: [&str; 3] = ["on", "true", "enabled"];
 
-// The mode keeps its word beside a long model, but a word past this ceiling truncates: a mode
-// takes no ceiling from its text, so without this it pushes the chip and Send out. 220 leaves the
-// chip and the 24-point Send their room in the narrowest bar the composer draws.
-const MODE_MAX: f32 = 220.;
-
-// The card stops at this height and scrolls, as the kit menu it replaced did: past 320 a long
-// mode list ran off the window, and rows the keyboard reached were never on screen.
-const MENU_MAX: f32 = 320.;
-
-// The bar holds the mode and then one model chip. The mode is a control of its own, so a mode
-// that lets the agent act without asking stays visible in the bar instead of hiding under a chip.
+// Mode keeps its visibility while a long model chip gives way.
 pub(super) fn controls(
     view: &ChatView,
     shown: &Shown,
@@ -61,10 +48,10 @@ pub(super) fn controls(
         .iter()
         .filter(|option| option.is_mode())
         .map(|option| {
-            let open = view
-                .composer_menu
-                .as_ref()
-                .is_some_and(|menu| menu.is_mode(&option.id));
+            let open = matches!(
+                &view.popover,
+                Some(super::ActivePopover::Composer(menu)) if menu.is_mode(&option.id)
+            );
             value_chip(option, &current(option), open, window, cx)
         })
         .collect();
@@ -74,12 +61,11 @@ pub(super) fn controls(
         .filter(|option| !option.is_mode())
         .collect();
     if !rest.is_empty() {
-        controls.push(super::option_menu::model_chip(
-            &rest,
-            view.option_menu.as_ref(),
-            window,
-            cx,
-        ));
+        let menu = match &view.popover {
+            Some(super::ActivePopover::Option(m)) => Some(m),
+            _ => None,
+        };
+        controls.push(super::option_menu::model_chip(&rest, menu, window, cx));
     }
     controls
 }
@@ -95,8 +81,6 @@ pub(super) fn current(option: &ThreadOption) -> ThreadOptionValue {
         })
 }
 
-// The icon that stands for a group. The group's word is in the tooltip and the name, so a person
-// who cannot see the icon still hears it.
 pub(super) fn icon(option: &ThreadOption) -> IconName {
     if option.is_mode() {
         IconName::Bot
@@ -130,47 +114,44 @@ fn value_chip(
     }
     let risky = option.is_mode() && ModeRisk::of(&current.value, &current.name);
     let value = SharedString::from(current.name.clone());
-    // The group's word is in the name, so `Auto` alone never has to be guessed at.
     let label = SharedString::from(format!("{}: {value}", option.name));
     let tooltip = describe(option, current);
     let id = format!("chat-option-{}", option.id);
     let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
     let button_id = format!("{id}-button");
     let muted = cx.theme().muted_foreground;
-    let mut button = Button::new(SharedString::from(button_id))
-        .small()
-        .min_w_0()
-        // The mode is the one choice that must stay visible, so it keeps its width and the model
-        // chip beside it gives way instead.
-        .flex_shrink(0.)
-        .max_w(px(MODE_MAX))
-        .accessibility_label(label.clone())
-        .tooltip(tooltip)
-        .track_focus(&focus)
-        .dropdown_caret(true)
-        .when(risky, |button| button.icon(IconName::TriangleAlert))
-        .child(
-            h_flex()
-                .min_w_0()
-                .items_center()
-                .gap_1()
-                .child(Icon::new(icon(option)).xsmall().text_color(muted))
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(value.clone()),
-                ),
-        );
-    button = if risky {
-        button.custom(ButtonCustomVariant::new(cx).foreground(cx.theme().warning))
+    let ink = if risky {
+        cx.theme().warning
     } else {
-        button.ghost()
+        cx.theme().foreground
     };
-    // The rows' handles are made here, so opening the card can give the value in force the
-    // keyboard before the card is painted.
+    // A mode takes no ceiling from its text, so without MODE_MAX it pushes the chip and Send out;
+    // 220 leaves the chip and the 24pt Send room in the narrowest bar.
+    let button = interactive_chip(SharedString::from(button_id), &focus, cx)
+        .h(px(control_height(cx)))
+        .min_w_0()
+        .flex_shrink(0.)
+        .max_w(px(geo::MODE_MAX))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .rounded(px(radius(cx)))
+        .type_caption(cx)
+        .text_color(ink)
+        .hover(|chip| chip.bg(cx.theme().list_hover))
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .when(risky, |chip| {
+            chip.child(Icon::new(IconName::TriangleAlert).xsmall().text_color(ink))
+        })
+        .child(Icon::new(icon(option)).xsmall().text_color(muted))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(value.clone()),
+        )
+        .child(Icon::new(IconName::ChevronDown).xsmall().text_color(muted));
     let handles: Vec<FocusHandle> = option
         .values
         .iter()
@@ -192,13 +173,13 @@ fn value_chip(
     )
     .min_w_0()
     .flex_shrink(0.)
-    .max_w(px(MODE_MAX))
+    .max_w(px(geo::MODE_MAX))
     .into_any_element()
 }
 
 fn mode_opener(
     option: &ThreadOption,
-    button: Button,
+    button: impl IntoElement + 'static,
     chip: FocusHandle,
     handles: &[FocusHandle],
     chosen: usize,
@@ -239,7 +220,7 @@ fn mode_opener(
                         _ = closed.update(cx, ChatView::close_composer_menu);
                     }
                 })
-                .trigger(button)
+                .trigger(PopoverTrigger(button))
                 .content(move |_, _window, cx| {
                     content
                         .update(cx, |this, cx| {
@@ -277,7 +258,7 @@ fn mode_row(
     let line = h_flex()
         .w_full()
         .items_center()
-        .gap_2()
+        .gap(px(space(SpaceStep::Sm, cx)))
         .child(
             div()
                 .flex_1()
@@ -291,28 +272,25 @@ fn mode_row(
                     .text_color(cx.theme().muted_foreground),
             )
         });
-    let button = Button::new(ElementId::Name(format!("{id}-button").into()))
-        .ghost()
+    let button = interactive_chip(ElementId::Name(format!("{id}-button").into()), focus, cx)
         .w_full()
-        .justify_start()
-        .h_auto()
-        .border_1()
-        .border_color(cx.theme().transparent)
-        // The kit's button draws its border outside the height it is given, so a row that
-        // reserves one asks for the remaining two points.
+        .rounded(px(radius(cx)))
         .h(px(if value.description.is_some() {
-            design::ROW_TWO_LINE - 2.
+            design::ROW_TWO_LINE
         } else {
-            design::ROW_ONE_LINE - 2.
+            design::ROW_ONE_LINE
         }))
-        .px_2()
-        .py_1()
-        .track_focus(focus)
+        .px(px(space(SpaceStep::Sm, cx)))
+        .py(px(space(SpaceStep::Xs, cx)))
+        .when(chosen, |row| row.chosen(cx))
+        .when(!chosen, |row| {
+            row.hover(|row| row.bg(cx.theme().list_hover))
+        })
         .on_click(move |_, window, cx| {
             pick_mode(&row_weak, &row_option, &row_value, &chip, window, cx);
         })
         .child(line);
-    let row = reported(
+    reported(
         id,
         Facts {
             role: Role::MenuItem,
@@ -321,14 +299,10 @@ fn mode_row(
             ..Facts::button(spoken)
         },
         button,
-    );
-    row.when(chosen, |row| row.chosen(cx).rounded(cx.theme().radius))
-        .into_any_element()
+    )
+    .into_any_element()
 }
 
-// The mode's values as rows: the name and the agent's description, a check on the value in
-// force. Up and Down move the keyboard between rows, Enter takes the focused one, and Tab or
-// Escape closes the card back to the chip, so a floating card is never left behind.
 fn mode_menu(
     option: &ThreadOption,
     weak: &WeakEntity<ChatView>,
@@ -360,7 +334,8 @@ fn mode_menu(
     .key_context(crate::kagan::keys::CHAT_MENU)
     .track_scroll(scroll)
     .overflow_y_scroll()
-    .max_h(px(MENU_MAX))
+    // Past 320 a long mode list ran off the window, and rows the keyboard reached were never on screen.
+    .max_h(px(geo::MODE_MENU_MAX))
     .on_action(move |_: &PickComposerRow, window, cx| {
         if let Some(value) = action_handles
             .iter()
@@ -447,7 +422,6 @@ fn end(value: &ThreadOptionValue) -> Option<End> {
     }
 }
 
-// A mode that asks nothing is confirmed once, before it is on.
 enum Click<'a> {
     Send(&'a ThreadOptionValue),
     Confirm(&'a ThreadOptionValue),
@@ -467,8 +441,6 @@ fn asks_first(option: &ThreadOption, on: &ThreadOptionValue) -> bool {
     option.is_mode() && ModeRisk::of(&on.value, &on.name)
 }
 
-// The name is the group and the value in force, and never the tooltip: a person who cannot see the
-// icon still hears which control this is and where it stands.
 fn switch_text(
     option: &ThreadOption,
     current: &ThreadOptionValue,
@@ -479,8 +451,6 @@ fn switch_text(
     (label, format!("{}. {hint}", describe(option, current)))
 }
 
-// A group of two, one off and one on: the chip is the switch, so it names the group and flips on a
-// click rather than opening a menu of two rows.
 fn switch_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
@@ -494,7 +464,6 @@ fn switch_chip(
     let id = format!("chat-option-{}", option.id);
     let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
     let weak = cx.weak_entity();
-    // A switch has no menu, so the tooltip says what the click does and the name says what it is.
     let (target, confirm) = match clicked(option, live, ends) {
         Click::Send(target) => (target, false),
         Click::Confirm(target) => (target, true),
@@ -517,9 +486,6 @@ fn switch_chip(
             send(&weak, &option_id, &target_value, cx);
         }
     };
-    // The on switch is a filled pill, so its state is a shape the off chip does not have: the ink
-    // fill with the window's `bg` (its primary foreground), or the warning fill for a mode
-    // that asks nothing.
     let (fill, ink) = if risky {
         (cx.theme().warning, cx.theme().warning_foreground)
     } else {
@@ -535,46 +501,32 @@ fn switch_chip(
             .xsmall()
             .text_color(if live { ink } else { cx.theme().warning })
     });
-    let toggle = Button::new(ElementId::Name(format!("{id}-button").into()))
-        .small()
+    let toggle = interactive_chip(ElementId::Name(format!("{id}-button").into()), &focus, cx)
+        .h(px(control_height(cx)))
         .min_w_0()
         .flex_shrink(0.)
-        .max_w(px(MODE_MAX))
-        .accessibility_label(label.clone())
-        .tooltip(tooltip)
-        .track_focus(&focus)
-        .toggled(live)
+        .max_w(px(geo::MODE_MAX))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .rounded(px(radius(cx)))
+        .type_caption(cx)
+        .when(live, |chip| chip.bg(fill).text_color(ink))
+        .when(!live, |chip| {
+            chip.text_color(cx.theme().foreground)
+                .hover(|chip| chip.bg(cx.theme().list_hover))
+        })
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .on_click(flip)
+        .child(Icon::new(icon(option)).xsmall().text_color(icon_color))
         .child(
-            h_flex()
+            div()
                 .min_w_0()
-                .items_center()
-                .gap_1()
-                .child(Icon::new(icon(option)).xsmall().text_color(icon_color))
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(option.name.clone()),
-                ),
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(option.name.clone()),
         )
         .children(mark);
-    // A lit pill keeps its fill under the pointer and while pressed; only the lit state carries one.
-    let toggle = if live {
-        toggle
-            .custom(
-                ButtonCustomVariant::new(cx)
-                    .foreground(ink)
-                    .hover(fill)
-                    .active(fill),
-            )
-            .bg(fill)
-            .text_color(ink)
-    } else {
-        toggle.ghost()
-    };
     reported(
         ElementId::Name(id.into()),
         Facts {
@@ -587,11 +539,10 @@ fn switch_chip(
     )
     .min_w_0()
     .flex_shrink(0.)
-    .max_w(px(MODE_MAX))
+    .max_w(px(geo::MODE_MAX))
     .into_any_element()
 }
 
-// One mode row, taken by a click or by Enter on the focused row.
 fn pick_mode(
     weak: &WeakEntity<ChatView>,
     option: &ThreadOption,
@@ -618,9 +569,7 @@ pub(super) fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &
     .ok();
 }
 
-// A mode that asks nothing is one click away from every other mode, so it asks once here. The
-// dialog is modal and the row that opened it is gone, so every way out gives the keyboard back to
-// the chip rather than leaving it on the unmounted row.
+// Modal dialog unmounts the row, so closing returns focus to the chip.
 pub(super) fn ask(
     weak: &WeakEntity<ChatView>,
     name: &str,
@@ -653,9 +602,6 @@ pub(super) fn ask(
     });
 }
 
-// One option value as the menu draws it: the name in the risk colour, a triangle beside a mode
-// that asks nothing, and the agent's description under it in muted. The check on the value in
-// force stays with each row, so the menu keeps it in the kit's slot.
 pub(super) fn value_line(
     value: &ThreadOptionValue,
     risky: bool,
@@ -668,16 +614,19 @@ pub(super) fn value_line(
     } else {
         cx.theme().foreground
     };
-    let mut line = h_flex().items_center().gap_1().child(
-        div()
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
-            .whitespace_nowrap()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(color)
-            .child(value.name.clone()),
-    );
+    let mut line = h_flex()
+        .items_center()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(color)
+                .child(value.name.clone()),
+        );
     if risky {
         line = line.child(
             div()

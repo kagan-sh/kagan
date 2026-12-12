@@ -44,14 +44,12 @@ impl Kagan {
                 | crate::kagan::screen::Center::Settings
         )
     }
-    /// Whether the `+N` gate has a panel door to offer, even when every tab fits.
     pub(in crate::kagan) fn right_panel_door(&self, cx: &App) -> bool {
         self.closed_right_panels().next().is_some()
             || self.can_open_browser(cx)
             || self.can_open_terminal(cx)
     }
 
-    /// Where the keyboard lands when no tab has a header: the gate, or the panels door.
     pub(in crate::kagan) fn door_focus(&self, cx: &App) -> gpui_kit::FocusHandle {
         if self.right_panel_door(cx) {
             self.right.overflow_focus.clone()
@@ -248,11 +246,14 @@ impl Kagan {
 impl Kagan {
     // Full screen gives the drawer the window and takes the page away; pressing again gives the
     // page back. It is window state, not a preference.
-    pub(in crate::kagan) fn toggle_fill(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::kagan) fn toggle_fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.right.fill = match self.right.fill {
             Fill::Column => Fill::Window,
             Fill::Window => Fill::Column,
         };
+        if self.right.fill == Fill::Window && !self.right_holds_focus(window, cx) {
+            self.focus_right_panel(window, cx);
+        }
         cx.notify();
     }
 

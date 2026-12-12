@@ -13,6 +13,10 @@ mod template;
 
 const BUNDLED: &[(&str, &[(&str, &str)])] = &[
     (
+        "kg-browser",
+        &[("SKILL.md", include_str!("../../skills/kg-browser/SKILL.md"))],
+    ),
+    (
         "kg-cli",
         &[("SKILL.md", include_str!("../../skills/kg-cli/SKILL.md"))],
     ),
@@ -448,7 +452,7 @@ pub(crate) async fn tools(
         return Err(OpError::Failed("plugin host returned no tools".into()));
     };
     tools.retain(|tool| tool.name != SKILL_LOAD);
-    tools.push(kg_domain::AgentTool { name: SKILL_LOAD.into(), description: "Load a skill's instructions and file list".into(), input_schema: serde_json::json!({ "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"], "additionalProperties": false }) });
+    tools.push(skill_load_tool(&catalog));
     let note = crate::thread::agent::note_in_mcp(&provider, link, note_in_session).then_some(note);
     // The skills come first, because an agent cuts a long instructions text at its end.
     let parts = [
@@ -466,6 +470,18 @@ pub(crate) async fn tools(
         ),
         tools,
     })
+}
+
+pub(crate) fn skill_load_tool(catalog: &Catalog) -> kg_domain::AgentTool {
+    let mut name = serde_json::json!({ "type": "string" });
+    if !catalog.skills.is_empty() {
+        name["enum"] = serde_json::json!(catalog.skills.keys().collect::<Vec<_>>());
+    }
+    kg_domain::AgentTool {
+        name: SKILL_LOAD.into(),
+        description: "Load a kagan skill's full instructions and exact kg CLI commands. Call this BEFORE running unfamiliar kg commands or substituting built-in tools.".into(),
+        input_schema: serde_json::json!({ "type": "object", "properties": { "name": name }, "required": ["name"], "additionalProperties": false }),
+    }
 }
 
 pub(crate) async fn load(

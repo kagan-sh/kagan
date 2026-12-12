@@ -31,7 +31,6 @@ pub(crate) async fn status(
     crate::workspace::changed(this, cx)
 }
 
-/// Stop and a natural exit both run it, and each then records its own event.
 pub(super) async fn settle(
     this: &WeakEntity<Workspace>,
     thread: &Entity<Thread>,

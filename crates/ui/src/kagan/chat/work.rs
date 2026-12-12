@@ -10,6 +10,8 @@ use gpui_kit::{
 };
 use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
 
+use crate::design::geometry::chat::LIVE_PREVIEW_INDENT;
+use crate::design::{SpaceStep, space};
 use crate::kagan::chat::ChatView;
 use crate::kagan::chat::body;
 use crate::kagan::chat::kind::{self, pick, plural, span_text};
@@ -185,7 +187,7 @@ fn live_preview(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
                 value: Some(text.clone().into()),
                 ..Facts::button("Preview")
             })
-            .pl(px(28.))
+            .pl(px(LIVE_PREVIEW_INDENT))
             .font_family(cx.theme().mono_font_family.clone())
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
@@ -479,7 +481,7 @@ fn members_under(
     div()
         .flex()
         .flex_col()
-        .gap(px(6.))
+        .gap(px(space(SpaceStep::Xs, cx)))
         .children(children)
         .into_any_element()
 }

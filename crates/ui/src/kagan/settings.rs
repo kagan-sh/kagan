@@ -1,4 +1,4 @@
-use crate::design::{PageClose, PageHeader};
+use crate::design::{self, PageClose, PageHeader, geometry::forms};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 mod appearance;
@@ -22,9 +22,6 @@ mod slots;
 mod suggested;
 mod updates;
 
-use crate::ui_registry::Facts;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::searchable_list::SearchableVec;
@@ -33,7 +30,7 @@ use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px, rems,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{NotifyLevel, PluginId};
@@ -108,7 +105,6 @@ pub(super) struct Prefs {
 
 #[derive(Default)]
 pub(super) struct ShortcutFilter {
-    /// Whether the Keyboard page lists only the keys the person changed.
     pub(super) changed: bool,
 }
 
@@ -126,7 +122,6 @@ pub(super) struct SettingsState {
     pub(super) cursor: usize,
     pub(super) query: Entity<InputState>,
     _query_watch: Subscription,
-    /// The Keyboard page's own search, which filters its list in place.
     pub(super) shortcuts: Entity<InputState>,
     pub(super) shortcuts_filter: Entity<ShortcutFilter>,
     _shortcuts_watch: [Subscription; 2],
@@ -530,11 +525,12 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
         .gap(px(space(SpaceStep::Xl, cx)))
         .track_scroll(&kagan.settings.scroll)
         .overflow_y_scroll()
-        .children(
-            items
-                .into_iter()
-                .map(|item| div().w_full().max_w(rems(39.5)).child(item)),
-        )
+        .children(items.into_iter().map(|item| {
+            div()
+                .w_full()
+                .max_w(px(forms::SETTINGS_COLUMN_WIDTH))
+                .child(item)
+        }))
         .ui_container();
     let content = div()
         .relative()
@@ -572,7 +568,7 @@ fn plugin_view(kagan: &Kagan, section: &Category) -> Option<AnyElement> {
         div()
             .id("settings-plugin-view")
             .ui_container()
-            .h(rems(20.))
+            .h(px(forms::SETTINGS_PLUGIN_HEIGHT))
             .child(view.clone())
             .into_any_element(),
     )
@@ -580,24 +576,13 @@ fn plugin_view(kagan: &Kagan, section: &Category) -> Option<AnyElement> {
 
 fn settings_header(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let close = super::tab_stop(window, cx, "settings-close-focus");
-    // The plugins page is the one plugin door, so it carries the door's own action.
     let new_plugin = matches!(kagan.settings.section, Category::Installed).then(|| {
         let focus = super::tab_stop(window, cx, "settings-new-plugin-focus");
-        super::controls::reported(
-            "settings-new-plugin",
-            Facts {
-                focus: Some(focus.clone()),
-                ..Facts::button("New plugin…")
-            },
-            Button::new("settings-new-plugin-button")
-                .small()
-                .ghost()
-                .label("New plugin…")
-                .tooltip("New plugin…")
-                .track_focus(&focus)
-                .on_click(cx.listener(|this, _, window, cx| this.add_plugin(window, cx))),
-        )
-        .into_any_element()
+        design::Button::quiet("settings-new-plugin", "New plugin…")
+            .tooltip("New plugin…")
+            .focus(&focus)
+            .on_click(cx.listener(|this, _, window, cx| this.add_plugin(window, cx)))
+            .into_any_element()
     });
     let header = PageHeader::new("settings-title", "Settings").close(PageClose::action(
         "settings-close",

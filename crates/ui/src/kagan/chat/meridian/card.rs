@@ -1,5 +1,3 @@
-//! The ledger's card: one box, for its own paint and for the pointer's hit test.
-
 use gpui_kit::{App, Bounds, Pixels, Point, px};
 
 use super::{ChatView, visible};

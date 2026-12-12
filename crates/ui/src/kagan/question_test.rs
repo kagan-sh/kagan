@@ -42,21 +42,67 @@ fn a_confirm_draws_cancel_first_and_its_commit_last_on_the_action_fill() {
         option(InteractionOption::DECLINE, Some(OptionRole::Safe)),
         option(InteractionOption::APPROVE, Some(OptionRole::Destructive)),
     ];
-    let ids: Vec<_> = ordered(&confirm, true)
-        .into_iter()
-        .map(|option| option.id)
-        .collect();
+    let drawn = answers(&confirm, true);
+    let ids: Vec<_> = drawn.iter().map(|(option, _)| option.id.as_str()).collect();
+    let fills: Vec<_> = drawn.iter().map(|(_, fill)| *fill).collect();
     assert_eq!(
         ids,
         ["decline", "approve"],
         "Delete is never the first hand"
     );
-    assert!(commits(&confirm[1]), "Delete takes the action fill");
-    assert!(!commits(&confirm[0]), "Cancel stays a ghost");
+    assert_eq!(
+        fills,
+        [Fill::Quiet, Fill::Action],
+        "Delete takes the action fill and Cancel stays a ghost"
+    );
+    // The option list is the one the render consumes: no later branch can change the fill.
     assert_eq!(
         opening_option(&confirm, true).map(|option| option.id.as_str()),
         Some("decline"),
         "the card still opens on Cancel"
+    );
+}
+
+// K8: the card draws what this list says, so the test reads the fill and the order a person sees.
+#[test]
+fn an_agents_permission_draws_its_reject_first_and_its_grant_last() {
+    let agent = vec![
+        option("allow-once", Some(OptionRole::Primary)),
+        option("allow-always", None),
+        option("reject-once", Some(OptionRole::Destructive)),
+    ];
+    let drawn = answers(&agent, true);
+    let pairs: Vec<_> = drawn
+        .iter()
+        .map(|(option, fill)| (option.id.as_str(), *fill))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("reject-once", Fill::Quiet),
+            ("allow-always", Fill::Quiet),
+            ("allow-once", Fill::Action),
+        ]
+    );
+}
+
+// An answer id `approve` is kagan's name for its own confirm, not a fill: a question's answer takes
+// the fill only when its asker marked it primary.
+#[test]
+fn a_questions_answer_named_approve_takes_no_fill() {
+    let asked = vec![
+        option(InteractionOption::APPROVE, None),
+        option("ship-it", Some(OptionRole::Primary)),
+    ];
+    let drawn = answers(&asked, false);
+    let pairs: Vec<_> = drawn
+        .iter()
+        .map(|(option, fill)| (option.id.as_str(), *fill))
+        .collect();
+    assert_eq!(
+        pairs,
+        [("approve", Fill::Quiet), ("ship-it", Fill::Action)],
+        "a question keeps the order it was asked in and fills only its primary"
     );
 }
 

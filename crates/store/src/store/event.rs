@@ -68,13 +68,9 @@ impl super::Store {
         let kind: Option<Json<EventKind>> = self
             .conn
             .query_row(
-                &format!(
-                    "SELECT kind FROM events INDEXED BY events_options
-                     WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'options'
-                       AND {}
-                     ORDER BY seq DESC LIMIT 1",
-                    super::not_rewound("events")
-                ),
+                "SELECT kind FROM events INDEXED BY events_options
+                 WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'options'
+                 ORDER BY seq DESC LIMIT 1",
                 [Text(id)],
                 |row| row.get("kind"),
             )
@@ -91,14 +87,10 @@ impl super::Store {
         let kind: Option<Json<EventKind>> = self
             .conn
             .query_row(
-                &format!(
-                    "SELECT kind FROM events INDEXED BY events_options
-                     WHERE json_extract(kind, '$.type') = 'options'
-                       AND thread_id IN (SELECT id FROM threads WHERE provider = ?1)
-                       AND {}
-                     ORDER BY at DESC, seq DESC LIMIT 1",
-                    super::not_rewound("events")
-                ),
+                "SELECT kind FROM events INDEXED BY events_options
+                 WHERE json_extract(kind, '$.type') = 'options'
+                   AND thread_id IN (SELECT id FROM threads WHERE provider = ?1)
+                 ORDER BY at DESC, seq DESC LIMIT 1",
                 [provider],
                 |row| row.get("kind"),
             )
@@ -145,24 +137,13 @@ impl super::Store {
             Order::Asc => "ASC",
             Order::Desc => "DESC",
         };
-        // The current log is the table less what a rewind took back. The `current_events` view
-        // asks that question per row and finds no index for it, so one read of a busy log scans
-        // every later event for every event; the rewinds are gathered once here instead.
         let events = self
             .conn
             .prepare(&format!(
-                "WITH rewinds AS MATERIALIZED (
-                     SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until
-                     FROM events
-                     WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound'
-                 )
-                 SELECT thread_id, seq, at, kind FROM events
+                "SELECT thread_id, seq, at, kind FROM events
                  WHERE thread_id = ?1 AND seq > ?2
                    AND (?5 IS NULL OR seq < ?5)
                    AND (?4 IS NULL OR json_extract(kind, '$.type') = ?4)
-                   AND NOT EXISTS (
-                       SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until
-                   )
                  ORDER BY seq {direction} LIMIT ?3"
             ))?
             .query_map(
@@ -175,6 +156,7 @@ impl super::Store {
                 ],
                 event_row,
             )?
+            .filter_map(Result::transpose)
             .collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(events)
     }
@@ -231,10 +213,10 @@ impl super::Store {
         // Every thread's latest start is gathered once. Asked per ending row, as a correlated
         // `MAX`, it walks that thread's log for every ending and no index answers it; the
         // `MATERIALIZED` CTE is what makes the planner reach `events_started`.
-        let mut statement = self.conn.prepare(&format!(
+        let mut statement = self.conn.prepare(
             "WITH starts AS MATERIALIZED ( \
                  SELECT thread_id, MAX(seq) AS seq FROM events INDEXED BY events_started \
-                 WHERE json_extract(kind, '$.type') = 'started' AND {} \
+                 WHERE json_extract(kind, '$.type') = 'started' \
                  GROUP BY thread_id \
              ) \
              SELECT thread_id, kind FROM ( \
@@ -245,8 +227,7 @@ impl super::Store {
                  WHERE json_extract(e.kind, '$.type') IN ('stopped', 'exited', 'failed') \
                      AND e.seq > COALESCE(s.seq, 0) \
               ) WHERE n <= 4 ORDER BY thread_id, n",
-            super::not_rewound("events")
-        ))?;
+        )?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, Text<_>>(0)?.0,
@@ -324,11 +305,23 @@ pub(super) fn append_events(
     Ok(events)
 }
 
-fn event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
-    Ok(Event {
+fn event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Event>> {
+    let raw: String = row.get("kind")?;
+    let kind = match serde_json::from_str::<EventKind>(&raw) {
+        Ok(kind) => kind,
+        Err(error) if error.is_data() => return Ok(None),
+        Err(error) => {
+            return Err(rusqlite::Error::FromSqlConversionFailure(
+                3,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            ));
+        }
+    };
+    Ok(Some(Event {
         thread_id: row.get::<_, Text<_>>("thread_id")?.0,
         seq: row.get("seq")?,
         at: Timestamp(row.get("at")?),
-        kind: row.get::<_, Json<_>>("kind")?.0,
-    })
+        kind,
+    }))
 }

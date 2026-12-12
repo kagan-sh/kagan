@@ -1,4 +1,3 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -14,10 +13,10 @@ use serde_json::json;
 use super::AddProject;
 use super::Kagan;
 use super::toast::Toast;
-use crate::kagan::controls::{control, dispatch};
+use crate::design::SpaceScale as _;
+use crate::kagan::controls::dispatch;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 const STEPS: usize = 4;
 const INSTALL_HINT: &str = "https://github.com/kagan-sh/kagan/blob/main/book/src/start.md";
@@ -165,7 +164,7 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
     let rows: [(&str, &str, &str); STEPS] = [
         (
             "Pick an agent",
-            "Install an agent such as Claude Code, Codex, Gemini or Copilot, or run any command.",
+            "Install an agent such as Claude Code, Codex, Antigravity or Copilot, or run any command.",
             "Choose agent",
         ),
         (
@@ -180,7 +179,7 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
         ),
         ("Add plugins (optional)", plugins.as_str(), "Browse plugins"),
     ];
-    let mut body = v_flex().gap_2();
+    let mut body = v_flex().gap_sm(cx);
     let mut next = true;
     for (index, ((title, note, action), done)) in rows.into_iter().zip(done).enumerate() {
         let hint = index == 0 && agent_missing;
@@ -199,9 +198,15 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
             .id("setup-guide")
             .ui_container()
             .w_full()
-            .max_w(gpui_kit::px(460.))
-            .p_4()
-            .gap_3()
+            .max_w(gpui_kit::px(crate::design::geometry::forms::GUIDE_WIDTH))
+            .p(gpui_kit::px(crate::design::space(
+                crate::design::SpaceStep::Lg,
+                cx,
+            )))
+            .gap(gpui_kit::px(crate::design::space(
+                crate::design::SpaceStep::Md,
+                cx,
+            )))
             .border_1()
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius)
@@ -222,17 +227,11 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
                                     .child(format!("{finished} of {STEPS} done")),
                             ),
                     )
-                    .child(control(
-                        "setup-guide-dismiss",
-                        Facts::button("Hide"),
-                        Button::new("setup-guide-dismiss-button")
-                            .small()
-                            .ghost()
-                            .label("Hide")
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.set_setup_guide(false, cx)),
-                            ),
-                    )),
+                    .child(
+                        crate::design::Button::quiet("setup-guide-dismiss", "Hide").on_click(
+                            cx.listener(|this, _, _, cx| this.set_setup_guide(false, cx)),
+                        ),
+                    ),
             )
             .child(body)
             .into_any_element(),
@@ -265,7 +264,9 @@ fn step(
             .into_any_element()
     } else {
         div()
-            .w(gpui_kit::px(14.))
+            .w(gpui_kit::px(
+                crate::design::geometry::forms::GUIDE_STEP_NUMBER,
+            ))
             .type_caption(cx)
             .text_color(muted)
             .child(format!("{}", index + 1))
@@ -281,11 +282,10 @@ fn step(
             .into_any_element()
     } else {
         let id = format!("setup-guide-step-{}", index + 1);
-        let button = Button::new(format!("{id}-button")).small().label(action);
         let button = if filled {
-            button.primary()
+            crate::design::Button::primary(id, action.to_owned())
         } else {
-            button.ghost()
+            crate::design::Button::quiet(id, action.to_owned())
         };
         let button = match index {
             0 => button.on_click(cx.listener(|this, _, window, cx| {
@@ -307,7 +307,7 @@ fn step(
                 Workspace::dispatch(Op::Settings(SettingsOp::Plugins), cx).detach();
             })),
         };
-        control(id.clone(), Facts::button(action), button).into_any_element()
+        button.into_any_element()
     };
     let mut text = v_flex()
         .flex_1()
@@ -324,20 +324,21 @@ fn step(
         );
     if hint {
         text = text.child(
-            div().id("setup-guide-install-hint").child(
-                Button::new("setup-guide-install-hint-button")
-                    .link()
-                    .label("How to install an agent")
-                    .on_click(|_, _, cx| cx.open_url(INSTALL_HINT)),
-            ),
+            crate::design::Button::link("setup-guide-install-hint", "How to install an agent")
+                .on_click(|_, _, cx| cx.open_url(INSTALL_HINT)),
         );
     }
     h_flex()
-        .gap_3()
+        .gap(gpui_kit::px(crate::design::space(
+            crate::design::SpaceStep::Md,
+            cx,
+        )))
         .items_center()
         .child(
             div()
-                .w(gpui_kit::px(20.))
+                .w(gpui_kit::px(
+                    crate::design::geometry::forms::GUIDE_STEP_SLOT,
+                ))
                 .flex()
                 .justify_center()
                 .child(mark),

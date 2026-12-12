@@ -1,6 +1,3 @@
-//! Codex's usage: the sign-in file in `CODEX_HOME` (default `~/.codex`) and the `ChatGPT` usage
-//! endpoint. The token goes only to that endpoint, and it is never refreshed.
-
 use std::path::PathBuf;
 use std::time::Duration;
 

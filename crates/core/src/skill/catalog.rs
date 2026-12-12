@@ -29,7 +29,8 @@ pub(crate) struct Catalog {
 impl Catalog {
     pub(super) fn prompt(&self) -> String {
         let mut lines = vec![
-            "Available skills (load with skill_load { name }, or kg skill show <name>):".into(),
+            "Available skills (call skill_load { name } or kg skill show <name> before acting):"
+                .into(),
         ];
         lines.extend(
             self.skills
@@ -50,9 +51,6 @@ impl Catalog {
             .ok_or_else(|| OpError::NotFound(format!("skill {name} is unavailable")))
     }
 }
-/// Writes the skill files, as (skill, path inside the skill, text), under
-/// `<data>/agent/bundled/<hash>`, named by their content, and returns that folder. The folder is
-/// built beside its final name and renamed into place.
 pub(super) fn materialize(data_dir: &Path, files: &[(&str, &str, &str)]) -> Result<PathBuf> {
     use sha2::{Digest as _, Sha256};
     let mut hash = Sha256::new();
@@ -96,7 +94,7 @@ pub(super) fn materialize(data_dir: &Path, files: &[(&str, &str, &str)]) -> Resu
     Ok(stable)
 }
 
-/// Removes temp and broken folders that a killed run left behind. A recent one may still be in use.
+// Removes temp and broken folders that a killed run left behind. A recent one may still be in use.
 fn sweep(folder: &Path) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
@@ -118,7 +116,6 @@ fn sweep(folder: &Path) {
     }
 }
 
-/// True when the folder holds exactly these files, with this text, and no link.
 fn intact(root: &Path, files: &[(&str, &str, &str)]) -> bool {
     let mut found = Vec::new();
     if files_under(root, root, &mut found).is_err() {
@@ -156,7 +153,6 @@ fn files_under(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Resu
     Ok(())
 }
 
-/// Moves a built folder into its final name. Another reader may have placed the same content first.
 pub(super) fn place(temp: &Path, stable: &Path) -> Result<()> {
     match std::fs::rename(temp, stable) {
         Ok(()) => Ok(()),

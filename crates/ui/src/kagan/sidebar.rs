@@ -22,10 +22,13 @@ use order::Place;
 
 use crate::theme::Tone;
 
-/// The right-hand foot door, which a closed tool's keyboard returns to.
 pub(in crate::kagan) const PLUGINS_DOOR: &str = "plugins-door";
-pub(in crate::kagan) const THREAD_ROW: &str = "thread-";
+const THREAD_ROW: &str = "thread-";
 pub(in crate::kagan) const PROJECT_ROW: &str = "project-";
+
+pub(in crate::kagan) fn thread_row(id: &ThreadId) -> String {
+    format!("{THREAD_ROW}{id}")
+}
 
 actions!(
     sidebar,
@@ -74,7 +77,6 @@ pub(super) enum Event {
     Automations,
 }
 
-/// The window's own pages, each drawn in the center.
 #[derive(Default, Clone, Copy)]
 pub(super) struct Pages {
     pub(super) archived: bool,
@@ -108,8 +110,8 @@ pub(super) struct Sidebar {
     archived: usize,
     // The frame's shown state, so a door opened between frames builds its rows from it.
     shown: Option<Shows>,
-    // The door whose shelf is open, and the width the foot last measured.
-    shelf: Option<(shelf::Which, Entity<shelf::Shelf>)>,
+    // The open plugins shelf, and the width the foot last measured.
+    shelf: Option<Entity<shelf::Shelf>>,
     room: Option<gpui_kit::Pixels>,
     chosen: Option<ProjectId>,
     // Projects whose threads are hidden. Kept on this window only, and not saved.
@@ -131,6 +133,9 @@ pub(super) struct Sidebar {
     options: ListOptions,
     pub(super) hidden_rail: BTreeSet<PluginId>,
     list_focus: FocusHandle,
+    // The strip's door back to the list. It outlives the list's drawing, so a hidden list can hand
+    // the keyboard to it.
+    show_list_focus: FocusHandle,
     list_menu: Option<(Entity<PopupMenu>, Subscription)>,
     drag: Option<ProjectId>,
     drop: Option<(ProjectId, Place)>,
@@ -162,6 +167,7 @@ impl Sidebar {
             options: ListOptions::default(),
             hidden_rail: BTreeSet::new(),
             list_focus: cx.focus_handle().tab_stop(true),
+            show_list_focus: cx.focus_handle().tab_stop(true),
             list_menu: None,
             drag: None,
             drop: None,
@@ -209,7 +215,10 @@ impl Sidebar {
         &self.focus
     }
 
-    /// Whether the keyboard is anywhere in this list: its own focus, the rail, or one of its rows.
+    pub(super) fn show_list_focus(&self) -> FocusHandle {
+        self.show_list_focus.clone()
+    }
+
     pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.contains_focused(window, cx)
             || self
@@ -222,9 +231,8 @@ impl Sidebar {
         self.row_focus.get(id)
     }
 
-    /// Whether the keyboard is on this thread's row, or on the menu that row opened.
     pub(super) fn holds_row(&self, thread: &ThreadId, window: &Window, cx: &App) -> bool {
-        let row = format!("{THREAD_ROW}{thread}");
+        let row = thread_row(thread);
         self.row_focus(&row)
             .is_some_and(|focus| focus.contains_focused(window, cx))
             || self
@@ -232,7 +240,6 @@ impl Sidebar {
                 .is_some_and(|menu| menu.read(cx).focus_handle(cx).contains_focused(window, cx))
     }
 
-    /// Whether a listed row is inside the list's viewport; `None` before its first paint.
     pub(super) fn row_in_view(&self, id: &str, _cx: &App) -> Option<bool> {
         let span = self.layout.span(self.layout.index(id)?)?;
         let view = f32::from(self.thread_scroll.bounds().size.height);
@@ -460,12 +467,10 @@ impl Sidebar {
         }
         let sidebar = cx.entity().downgrade();
         let id = thread.id.clone();
-        let projects = self.listing.projects.clone();
-        let row = format!("{THREAD_ROW}{}", thread.id);
+        let row = thread_row(&thread.id);
         let focus = self.row_focus.get(&row).cloned();
         let menu = thread_menu(
             thread,
-            &projects,
             move |pick, _, cx| {
                 _ = sidebar.update(cx, |_, cx| cx.emit(Event::RowPick(id.clone(), pick)));
             },
@@ -519,7 +524,7 @@ impl Sidebar {
         let Kind::Thread { id, .. } = &rows[index].kind else {
             return;
         };
-        let id = format!("{THREAD_ROW}{id}");
+        let id = thread_row(id);
         if self.scroll_thread.as_deref() == Some(id.as_str()) {
             return;
         }
@@ -545,9 +550,7 @@ enum Kind {
         depth: u16,
         children: bool,
         expanded: bool,
-        /// The agent's command name and mark path, when kagan bundles a mark for the provider.
         agent: Option<(&'static str, &'static str)>,
-        /// What runs the thread when no mark names it: a terminal or a chat.
         link: kg_domain::Link,
     },
 }

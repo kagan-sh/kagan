@@ -1,0 +1,11 @@
+id: comment
+valid:
+  - |
+    fn open() {}
+invalid:
+  - |
+    // A line comment is counted.
+    fn open() {}
+  - |
+    /* A block comment is counted. */
+    fn open() {}

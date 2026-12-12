@@ -1,6 +1,3 @@
-//! The page for one project: its environment variables, its default program, and the spot where
-//! its agent rules, which are the same editor the project menu opens. It lists the way Settings does.
-
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 
 use gpui_kit::component::menu::PopupMenu;
@@ -172,7 +169,11 @@ impl Page {
             label,
             move |menu, _, _| program_menu(menu, &page, picked.as_ref(), &programs),
         );
-        let mut column = v_flex().w_full().items_end().gap_2().child(choice);
+        let mut column = v_flex()
+            .w_full()
+            .items_end()
+            .gap(px(crate::design::space(crate::design::SpaceStep::Sm, cx)))
+            .child(choice);
         if let Some(stored) = current.filter(|stored| {
             self.programs_loaded && !self.programs.iter().any(|p| &p.command == stored)
         }) {

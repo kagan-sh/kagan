@@ -1,9 +1,6 @@
-//! The rows that are words alone: a person's or agent's message, and a notice.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -16,7 +13,8 @@ use kg_domain::{Attachment, MentionOf, Role, ThreadId, Timestamp};
 
 use super::composer;
 use super::work;
-use crate::design::{SpaceStep, prose, space};
+use crate::design::geometry::chat::FILE_CHIP_MAX;
+use crate::design::{IconButton, SpaceStep, prose, space};
 use crate::kagan::controls::control;
 use crate::theme::FOCUS_WIDTH;
 use crate::theme::{TypeScale as _, quiet_ink};
@@ -87,10 +85,9 @@ pub(super) fn message_view(
     let body = if user {
         bubble(id, cards, wording, files, hover, focused, cx)
     } else {
-        // A message with no words marks its body, its cards and files alone.
         let bare = wording.is_none() && focused;
         v_flex()
-            .gap_1()
+            .gap(px(space(SpaceStep::Xs, cx)))
             .when(bare, |column| {
                 column.relative().child(ring(crate::theme::radius(cx), cx))
             })
@@ -227,11 +224,11 @@ fn bubble(
         .relative()
         .bg(cx.theme().secondary)
         .rounded(px(radius))
-        .px_3()
-        .py_2()
+        .px(px(space(SpaceStep::Md, cx)))
+        .py(px(space(SpaceStep::Sm, cx)))
         .child(
             v_flex()
-                .gap_2()
+                .gap(px(space(SpaceStep::Sm, cx)))
                 .items_start()
                 .children(cards)
                 .when_some(wording, gpui_kit::ParentElement::child)
@@ -265,7 +262,8 @@ impl Chip {
     fn of(available: Option<f32>, ending: prose::Ending) -> Self {
         match available {
             Some(width)
-                if width + 2. * super::ROW_INSET >= composer::COLUMN
+                if width + 2. * crate::design::geometry::chat::TRANSCRIPT_ROW_INSET
+                    >= composer::COLUMN
                     && ending == prose::Ending::Words =>
             {
                 Self::Margin
@@ -305,7 +303,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
         .id(format!("chat-message-chip-{id}"))
         .absolute()
         .bottom_0()
-        .gap_2()
+        .gap(gap)
         .items_center()
         .rounded(px(crate::theme::radius(cx)));
     chip = match (place, user) {
@@ -328,17 +326,18 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
         .child(control(
             format!("chat-copy-{id}"),
             Facts::button("Copy"),
-            Button::new(SharedString::from(format!("chat-copy-{id}-button")))
-                .small()
-                .ghost()
-                .icon(gpui_kit::assets::IconName::Copy)
-                .tooltip("Copy the message")
-                // The message is the one Tab stop here: Enter or Space on it copies, and this
-                // button hides itself the moment the message loses the keyboard.
-                .tab_stop(false)
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                }),
+            IconButton::new(
+                format!("chat-copy-{id}-button"),
+                gpui_kit::assets::IconName::Copy,
+                "Copy",
+            )
+            .tooltip("Copy the message")
+            // The message is the one Tab stop here: Enter or Space on it copies, and this
+            // button hides itself the moment the message loses the keyboard.
+            .skip_tab()
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            }),
         ))
         .into_any_element()
 }
@@ -385,7 +384,7 @@ fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElemen
         .collect();
     (!files.is_empty()).then(|| {
         h_flex()
-            .gap_1()
+            .gap(px(space(SpaceStep::Xs, cx)))
             .flex_wrap()
             .min_w_0()
             .children(files)
@@ -403,10 +402,10 @@ fn chip(index: usize, id: u64, name: &str, kind: &str, icon: IconName, cx: &App)
         .ui_observe_as(Facts::label(label, name.to_owned()))
         .flex()
         .items_center()
-        .gap_1()
+        .gap(px(space(SpaceStep::Xs, cx)))
         .min_w_0()
-        .max_w(px(280.))
-        .px_2()
+        .max_w(px(FILE_CHIP_MAX))
+        .px(px(space(SpaceStep::Sm, cx)))
         .h(px(crate::theme::control_height(cx)))
         .rounded(px(crate::theme::radius(cx)))
         .bg(cx.theme().background)

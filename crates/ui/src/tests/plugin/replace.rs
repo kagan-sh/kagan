@@ -408,9 +408,10 @@ fn a_sidebar_plugin_draws_only_the_list_and_the_host_keeps_questions(cx: &mut Te
     choose(cx, Slot::Threads, SWAP);
     wait_until(cx, |cx| shows(cx, window, "swap-row-0"));
     assert!(shows(cx, window, "fake-approval"));
-    assert!(shows(cx, window, "kagan-door"));
+    assert!(shows(cx, window, "automations-door"));
+    assert!(shows(cx, window, "skills-door"));
     assert!(shows(cx, window, "plugins-door"));
-    assert!(!shows(cx, window, "settings-gear"));
+    assert!(shows(cx, window, "settings-door"));
     assert!(shows(cx, window, "sidebar-new-thread"));
     assert!(!shows(cx, window, &format!("thread-{}", thread.0)));
 

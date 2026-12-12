@@ -1,15 +1,13 @@
-//! The activity log: a flat list, newest first, one row per thing that happened.
-
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 
 use super::{CONTEXT, Entry, VISIBLE, What};
+use crate::design::geometry::pages;
 use crate::design::{self, SpaceStep, TypeScale as _, fixed, radius, space};
 use crate::kagan::Kagan;
 use crate::theme::Tone;
@@ -17,7 +15,6 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use kg_domain::Timestamp;
 
-/// What a row says happened, in words a reader needs no key to read.
 pub(super) fn event_text(what: &What) -> String {
     match what {
         What::Finished => "Finished".to_owned(),
@@ -40,7 +37,6 @@ fn tone(what: &What) -> Tone {
     }
 }
 
-/// How long ago a row happened, at reading distance: `now` up to five seconds, then the unit.
 pub(super) fn when(at: Timestamp, now: Timestamp) -> String {
     let seconds = (now.0 - at.0).max(0) / 1000;
     match seconds {
@@ -90,7 +86,7 @@ pub(in crate::kagan) fn card(
     let list = v_flex()
         .id("activity-scroll")
         .ui_container()
-        .h(px(shown * super::ROW))
+        .h(px(shown * pages::ACTIVITY_ROW))
         .flex_shrink_0()
         .overflow_y_scroll()
         .track_scroll(scroll)
@@ -121,24 +117,12 @@ pub(in crate::kagan) fn card(
                     .text_color(muted)
                     .child("Escape closes"),
             )
-            .child(crate::kagan::controls::control(
-                "activity-clear",
-                Facts {
-                    role: gpui_kit::Role::Button,
-                    ..Facts::button("Clear")
-                },
-                Button::new("activity-clear-button")
-                    .small()
-                    .ghost()
-                    .accessibility_label("Clear")
-                    .child(design::control_label("Clear", cx))
-                    .on_click({
-                        let kagan = kagan.clone();
-                        move |_, _, cx| {
-                            _ = kagan.update(cx, Kagan::clear_log);
-                        }
-                    }),
-            )),
+            .child(design::Button::quiet("activity-clear", "Clear").on_click({
+                let kagan = kagan.clone();
+                move |_, _, cx| {
+                    _ = kagan.update(cx, Kagan::clear_log);
+                }
+            })),
     )
     .into_any_element()
 }
@@ -178,7 +162,7 @@ fn row(
             value: Some(field(&entry.what)),
             ..Facts::button(title.clone())
         })
-        .h(px(super::ROW))
+        .h(px(pages::ACTIVITY_ROW))
         .w_full()
         .min_w_0()
         .flex_shrink_0()

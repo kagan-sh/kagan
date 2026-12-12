@@ -18,7 +18,7 @@ fn leaving_settings_returns_to_the_row_that_opened_them(cx: &mut TestAppContext)
     press_key(cx, window, "escape");
     cx.run_until_parked();
     assert!(!shows(cx, window, "settings-page"));
-    assert_eq!(focused_of(cx, window, "kagan-door"), Some(true));
+    assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }
 
 #[gpui_kit::test]

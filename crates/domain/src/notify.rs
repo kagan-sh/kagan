@@ -1,6 +1,3 @@
-//! Which thread events post a system notification. The global level is the `notify` preference;
-//! a thread's own level overrides it.
-
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 

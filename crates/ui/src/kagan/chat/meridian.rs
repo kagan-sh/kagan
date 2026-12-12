@@ -1,6 +1,3 @@
-//! The meridian: one hairline down the transcript's right margin, the person's messages engraved
-//! on it at their place in the thread, and the ledger it opens.
-
 use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -36,7 +33,6 @@ enum Opened {
     Pinned,
 }
 
-/// The meridian's state, kept with its chat: its Tab stop, its filter, and the ledger it opens.
 pub(super) struct Meridian {
     focus: FocusHandle,
     search: Entity<InputState>,
@@ -170,30 +166,29 @@ impl ChatView {
         self.meridian.list = opened_list(self, self.track_height.unwrap_or(0.), cx);
     }
 
+    fn meridian_pin(&mut self, how: Opened, cx: &mut Context<Self>) {
+        self.meridian_opens(how, cx);
+        if self.meridian.selected.is_none() {
+            self.meridian.selected = self.meridian_active(cx);
+        }
+        self.meridian.anchor = self.meridian_anchor(cx);
+        self.meridian_reveal(cx);
+    }
+
     pub(super) fn meridian_focused(&mut self, cx: &mut Context<Self>) {
         if self.meridian.dismissed {
             self.meridian.dismissed = false;
             return;
         }
         if self.meridian.open.is_none() {
-            self.meridian_opens(Opened::Pinned, cx);
-            if self.meridian.selected.is_none() {
-                self.meridian.selected = self.meridian_active(cx);
-            }
-            self.meridian.anchor = self.meridian_anchor(cx);
-            self.meridian_reveal(cx);
+            self.meridian_pin(Opened::Pinned, cx);
             cx.notify();
         }
     }
 
     // Enter or Down on the meridian: the ledger takes the keyboard on the message in view.
     pub(super) fn meridian_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.meridian_opens(Opened::Pinned, cx);
-        if self.meridian.selected.is_none() {
-            self.meridian.selected = self.meridian_active(cx);
-        }
-        self.meridian.anchor = self.meridian_anchor(cx);
-        self.meridian_reveal(cx);
+        self.meridian_pin(Opened::Pinned, cx);
         let search = self.meridian.search.read(cx).focus_handle(cx);
         window.focus(&search, cx);
         cx.notify();
@@ -438,26 +433,23 @@ impl ChatView {
     // Opt+Up and Opt+Down step between the person's messages from the transcript.
     pub(super) fn meridian_step_prompt(&mut self, forward: bool, cx: &mut Context<Self>) {
         let top = self.scroller.read(cx).logical_scroll_top().item_ix;
-        let prompts: Vec<usize> = self
+        let mut prompts = self
             .transcript
             .messages
             .iter()
             .filter(|mark| mark.role == Role::User)
-            .map(|mark| mark.index)
-            .collect();
+            .map(|mark| mark.index);
         let target = if forward {
             prompts
-                .iter()
-                .copied()
+                .clone()
                 .find(|index| *index > top)
-                .or_else(|| prompts.last().copied())
+                .or_else(|| prompts.next_back())
         } else {
             prompts
-                .iter()
+                .clone()
                 .rev()
-                .copied()
                 .find(|index| *index < top)
-                .or_else(|| prompts.first().copied())
+                .or_else(|| prompts.next())
         };
         let Some(index) = target else {
             return;
@@ -545,20 +537,17 @@ pub(super) fn render(
     let active = chat.meridian_active(cx);
     let plots = plot(&chat.transcript.messages, rows, span);
     let card = card_box(chat, height, cx);
-    let mut margin = div()
-        .id("chat-meridian-margin")
-        .ui_container()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .right_0()
-        .w(px(card.right + card.width))
-        .child(rail::pointer(weak));
-    if let Some(element) = ledger::card(chat, weak, active, card, window, cx) {
-        margin = margin.child(element);
-    }
     Some(
-        margin
+        div()
+            .id("chat-meridian-margin")
+            .ui_container()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right_0()
+            .w(px(card.right + card.width))
+            .child(rail::pointer(weak))
+            .children(ledger::card(chat, weak, active, card, window, cx))
             .child(rail::render(chat, &plots, active, span, window, cx))
             .into_any_element(),
     )

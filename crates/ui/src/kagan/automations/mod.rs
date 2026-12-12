@@ -1,6 +1,5 @@
-//! The automations page: every automation as one sentence, and one automation as its almanac.
-
 mod almanac;
+mod doors;
 mod draft;
 mod keys;
 mod list;
@@ -8,11 +7,11 @@ mod op;
 mod runs;
 mod sentence;
 mod store;
+mod when;
 mod words;
 
-use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
@@ -30,6 +29,7 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use draft::Draft;
+use words::Kind;
 
 actions!(
     automations,
@@ -37,7 +37,6 @@ actions!(
 );
 
 const CONTEXT: &str = "AutomationsPage";
-/// A list row's own key context, so Enter opens the row and never a button it does not own.
 pub(super) const ROW_CONTEXT: &str = "AutomationRow";
 
 pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
@@ -49,7 +48,6 @@ pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
-/// What the page opens with: a new automation for a project, optionally from a thread's setup.
 pub(in crate::kagan) struct Seed {
     pub project: Option<ProjectId>,
     pub name: String,
@@ -58,7 +56,6 @@ pub(in crate::kagan) struct Seed {
     pub environment: Option<EnvironmentId>,
 }
 
-/// A row's own focus handles: the row, its switch and its menu.
 pub(super) struct RowFocus {
     pub id: AutomationId,
     pub row: FocusHandle,
@@ -66,7 +63,6 @@ pub(super) struct RowFocus {
     pub menu: FocusHandle,
 }
 
-/// The one automation the page has open, and whether its runs are listed under it.
 pub(super) struct Open {
     automation: Option<Automation>,
     edit: Draft,
@@ -74,8 +70,6 @@ pub(super) struct Open {
 }
 
 impl Open {
-    /// The controls the page draws right now, in the order the keyboard walks them. A handle whose
-    /// control is not drawn is left out, or Tab would land on nothing.
     fn tab_order(
         &self,
         programs: &[String],
@@ -83,47 +77,56 @@ impl Open {
         cx: &gpui_kit::App,
     ) -> Vec<FocusHandle> {
         let edit = &self.edit;
-        let program = edit.program().read(cx).value().trim().to_owned();
+        let program = edit.program.read(cx).value().trim().to_owned();
         let agent = kg_domain::acp_command(&program).is_some();
-        let mut order = vec![edit.back_focus()];
+        let mut order = vec![edit.back_focus.clone()];
         if self.automation.is_some() {
             // The header's switch and menu, drawn on this page's title line.
-            order.push(edit.switch_focus());
-            order.push(edit.menu_focus());
+            order.push(edit.switch_focus.clone());
+            order.push(edit.menu_focus.clone());
         }
-        if edit.editing().is_none() {
-            order.push(edit.project_focus());
+        if edit.editing.is_none() {
+            order.push(edit.project_focus.clone());
         }
-        order.push(edit.name_focus(cx));
-        order.push(edit.kind_focus());
-        order.push(edit.value_focus(cx));
-        if edit.custom() {
-            order.push(edit.program_line_focus(cx));
+        order.push(edit.name.read(cx).focus_handle(cx));
+        // When: the repeat, then the controls that kind draws.
+        order.push(edit.kind_focus.clone());
+        match edit.kind {
+            Kind::Daily | Kind::Weekdays => {
+                order.push(edit.hour_focus.clone());
+                order.push(edit.minute_focus.clone());
+            }
+            Kind::Every | Kind::Once => order.push(edit.minutes_focus.clone()),
+            Kind::Cron => order.push(edit.value.read(cx).focus_handle(cx)),
+        }
+        // Agent, then Run as when the program is an agent.
+        if edit.custom {
+            order.push(edit.program.read(cx).focus_handle(cx));
             if !programs.is_empty() {
-                order.push(edit.program_pick_focus());
+                order.push(edit.program_pick_focus.clone());
             }
         } else {
-            order.push(edit.program_focus());
+            order.push(edit.program_focus.clone());
         }
-        order.push(edit.folder_focus());
         if agent {
-            order.push(edit.link_focus());
+            order.push(edit.link_focus.clone());
         }
-        order.push(edit.text().read(cx).focus_handle(cx));
-        if agent && edit.link() == Link::Acp {
-            order.push(edit.options_focus(cx));
+        order.push(edit.folder_focus.clone());
+        if agent && edit.link == Link::Acp {
+            order.push(edit.options.read(cx).focus_handle(cx));
         }
+        order.push(edit.text.read(cx).focus_handle(cx));
         if self.automation.is_some() {
-            order.push(edit.runs_focus());
+            order.push(edit.runs_focus.clone());
             if self.runs {
                 order.extend(runs_opens.iter().cloned());
             }
         }
-        if edit.changed(cx) || edit.editing().is_none() {
-            order.push(edit.cancel_focus());
+        if edit.changed(cx) || edit.editing.is_none() {
+            order.push(edit.cancel_focus.clone());
         }
         if edit.changed(cx) && edit.saveable(cx) {
-            order.push(edit.save_focus());
+            order.push(edit.save_focus.clone());
         }
         order
     }
@@ -134,11 +137,7 @@ pub(in crate::kagan) struct Page {
     projects: Vec<Project>,
     programs: Vec<String>,
     pub(super) open: Option<Open>,
-    /// One focus group per row: the row itself and the two controls it reveals, so Tab reaches
-    /// them and they stay drawn while the keyboard is anywhere in the row.
     pub(super) focuses: Vec<RowFocus>,
-    /// One focus listener per row, so entering or leaving a row redraws the switch it reveals.
-    pub(super) row_watch: Vec<(AutomationId, Subscription)>,
     note: Option<SharedString>,
     focus: FocusHandle,
     pub(super) close_focus: FocusHandle,
@@ -169,7 +168,6 @@ impl Page {
             programs: Vec::new(),
             open: None,
             focuses: Vec::new(),
-            row_watch: Vec::new(),
             note: None,
             focus: cx.focus_handle(),
             close_focus: cx.focus_handle().tab_stop(true),
@@ -196,8 +194,8 @@ impl Page {
     pub(in crate::kagan) fn focus(&self, cx: &gpui_kit::App) -> FocusHandle {
         if let Some(open) = &self.open {
             return match open.automation {
-                Some(_) => open.edit.name_focus(cx),
-                None => open.edit.kind_focus(),
+                Some(_) => open.edit.name.read(cx).focus_handle(cx),
+                None => open.edit.kind_focus.clone(),
             };
         }
         self.rows
@@ -294,7 +292,7 @@ impl Page {
             return;
         };
         let edit = Draft::from(&project, &automation, window, cx);
-        let focus = edit.name_focus(cx);
+        let focus = edit.name.read(cx).focus_handle(cx);
         self.open = Some(Open {
             automation: Some(automation),
             edit,
@@ -309,7 +307,7 @@ impl Page {
     // A new automation opens on its first bracket.
     fn focus_first_bracket(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &self.open {
-            let focus = open.edit.kind_focus();
+            let focus = open.edit.kind_focus.clone();
             window.focus(&focus, cx);
         }
     }
@@ -328,7 +326,7 @@ impl Page {
             return;
         };
         let edit = Draft::from(&project, &automation, window, cx);
-        let focus = edit.name_focus(cx);
+        let focus = edit.name.read(cx).focus_handle(cx);
         if let Some(open) = &mut self.open {
             open.automation = Some(automation);
             open.edit = edit;
@@ -414,8 +412,44 @@ impl Page {
         self.send(Op::Automation(AutomationOp::Run { id }), window, cx);
     }
 
-    pub(super) fn delete(&mut self, id: AutomationId, window: &mut Window, cx: &mut Context<Self>) {
-        self.send(Op::Automation(AutomationOp::Delete { id }), window, cx);
+    pub(super) fn delete(
+        id: AutomationId,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let page = cx.entity().downgrade();
+        let focus = cx.focus_handle().tab_stop(true);
+        let footer_focus = focus.clone();
+        let title = SharedString::from(format!("Delete the automation “{name}”?"));
+        window.open_alert_dialog(cx, move |dialog, _, cx| {
+            let page = page.clone();
+            let id = id.clone();
+            dialog
+                .title(title.clone())
+                .footer(crate::kagan::controls::confirm_footer(
+                    "automation-delete",
+                    "Delete",
+                    &footer_focus,
+                    cx.theme().danger,
+                    cx.theme().danger_foreground,
+                    cx,
+                ))
+                .on_ok(move |_, window, cx| {
+                    _ = page.update(cx, |page, cx| {
+                        page.send(
+                            Op::Automation(AutomationOp::Delete {
+                                id: id.clone(),
+                                confirmed: true,
+                            }),
+                            window,
+                            cx,
+                        );
+                    });
+                    true
+                })
+        });
+        window.focus(&focus, cx);
     }
 
     fn send(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) {
@@ -434,25 +468,6 @@ impl Page {
 
     fn scroll_to_top(&self) {
         self.scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
-    }
-
-    // A row's switch and menu are drawn from the row's focus, so the page redraws whenever the
-    // focus enters or leaves a row; a stale frame kept them out of the tab order.
-    fn watch_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rows: Vec<(AutomationId, FocusHandle)> = self
-            .focuses
-            .iter()
-            .map(|focus| (focus.id.clone(), focus.row.clone()))
-            .collect();
-        for (id, handle) in rows {
-            if self.row_watch.iter().any(|(seen, _)| *seen == id) {
-                continue;
-            }
-            let entered = cx.on_focus_in(&handle, window, |_, _, cx| cx.notify());
-            let left = cx.on_blur(&handle, window, |_, _, cx| cx.notify());
-            self.row_watch.push((id.clone(), entered));
-            self.row_watch.push((id, left));
-        }
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -482,13 +497,8 @@ impl Page {
                 "A named text, a program, and a time. A due one starts a thread while kagan is open.",
             )
             .actions(almanac::door(
-                "automation-new",
-                "New automation",
-                &self.new_focus,
-                Button::new("button-automation-new")
-                    .small()
-                    .outline()
-                    .label("New automation")
+                crate::design::Button::secondary("automation-new", "New automation")
+                    .focus(&self.new_focus)
                     .on_click(cx.listener(|this, _, window, cx| this.new_one(window, cx))),
                 Page::new_one,
                 cx,
@@ -534,12 +544,13 @@ impl Page {
                 let project = self
                     .projects
                     .iter()
-                    .find(|project| project.id == *open.edit.project());
+                    .find(|project| project.id == open.edit.project);
                 almanac::body(self, open, project, window, cx)
             }
             None => v_flex()
                 .w_full()
                 .max_w(px(geometry::COLUMN))
+                .mx_auto()
                 .gap(px(space(SpaceStep::Sm, cx)))
                 .children(list::body(self, window, cx))
                 .into_any_element(),
@@ -586,18 +597,22 @@ impl Page {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.watch_rows(window, cx);
         let note = self.note.clone();
         let head = match &self.open {
             Some(open) => {
                 let project = self
                     .projects
                     .iter()
-                    .find(|project| project.id == *open.edit.project());
+                    .find(|project| project.id == open.edit.project);
                 almanac::header(self, open, project, window, cx)
             }
             None => self.header(cx),
         };
+        let column = match self.open {
+            Some(_) => crate::design::prose::MEASURE,
+            None => geometry::COLUMN,
+        };
+        let head = div().w_full().max_w(px(column)).mx_auto().child(head);
         let body = self.body(window, cx);
         v_flex()
             .key_context(CONTEXT)

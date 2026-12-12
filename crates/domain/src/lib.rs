@@ -51,10 +51,11 @@ pub use op::{
     SettingsOp, SetupConsent, SetupFile, Shortcut, ShortcutGroup, ShortcutScope, ShortcutWhen,
     Skill, SkillOp, SkillSource, SkillTemplate, Slot, SlotChoice, SlotChoiceError, SurfaceAct,
     SurfaceItem, SurfaceOp, SurfacePlacement, TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp,
-    ThemeOp, ThemeSettings, ThreadOp, TurnOp, UI_PERSON_ONLY, UI_SCREENSHOT_UNAVAILABLE,
-    UI_UNAVAILABLE, UiBounds, UiElement, UiOp, UiSnapshot, UpdateTarget, WaitOutcome, WindowOp,
-    branch_slug, check, conflict, default_chord, expand_secondary, invalid_json, link_valid,
-    overlaps, refused_env_name, valid_branch, valid_theme_choice, valid_theme_id, with_self,
+    ThemeOp, ThemeSettings, ThreadOp, TurnOp, UI_PERSON_ONLY, UI_RESIZE_VISIBLE,
+    UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds, UiElement, UiOp, UiSnapshot, UpdateTarget,
+    WaitOutcome, WindowOp, branch_slug, check, conflict, default_chord, expand_secondary,
+    invalid_json, link_valid, overlaps, refused_env_name, valid_branch, valid_theme_choice,
+    valid_theme_id, with_self,
 };
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{

@@ -28,11 +28,6 @@ pub enum Error {
     )]
     Future { found: i64, understood: i64 },
     #[error(
-        "{} was made by a pre-release build of kagan and cannot be opened. Nothing was changed. Move it, and any -wal or -shm file beside it, out of that folder, then start kagan again for a new database",
-        path.display()
-    )]
-    PreRelease { path: PathBuf },
-    #[error(
         "{} is not a kagan database, so kagan did not open it. Nothing was changed. Move it out of that folder, or set KG_DATA_DIR to a different folder",
         path.display()
     )]

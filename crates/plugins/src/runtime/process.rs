@@ -172,13 +172,13 @@ async fn pipes(
 // A granted program runs in the plugin's own folder or in a folder kagan lists, never in a folder
 // the plugin made up: the program has the person's files, so its starting point is kagan's choice.
 fn allowed_folder(cx: &gpui_kit::App, cwd: &Path, root: &Path) -> Result<PathBuf, String> {
-    let wanted = std::fs::canonicalize(cwd).map_err(|error| {
+    let wanted = dunce::canonicalize(cwd).map_err(|error| {
         format!(
             "cannot use {} as the working folder: {error}",
             cwd.display()
         )
     })?;
-    let main = std::fs::canonicalize(root)
+    let main = dunce::canonicalize(root)
         .map_err(|error| format!("cannot read {}: {error}", root.display()))?;
     if wanted == main {
         return Ok(wanted);
@@ -188,7 +188,7 @@ fn allowed_folder(cx: &gpui_kit::App, cwd: &Path, root: &Path) -> Result<PathBuf
         .read(cx)
         .folders(cx)
         .into_iter()
-        .any(|folder| std::fs::canonicalize(folder).is_ok_and(|folder| folder == wanted));
+        .any(|folder| dunce::canonicalize(folder).is_ok_and(|folder| folder == wanted));
     if listed {
         Ok(wanted)
     } else {

@@ -1,5 +1,3 @@
-//! The lines `kg plugin preview` prints. Each command is ready to paste into a shell.
-
 use std::path::Path;
 
 use kg_domain::{Op, OpError, PluginOp, PluginPreview, PluginPreviewOp, PreviewFile, PreviewKind};

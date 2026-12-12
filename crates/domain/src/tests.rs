@@ -16,7 +16,7 @@ where
 }
 
 // Every `type` tag an old log may hold.
-const TYPES: [&str; 30] = [
+const TYPES: [&str; 22] = [
     "created",
     "started",
     "exited",
@@ -37,16 +37,8 @@ const TYPES: [&str; 30] = [
     "tool",
     "tool.started",
     "tool.ended",
-    "restore.failed",
-    "snapshot.failed",
     "notice",
     "answered",
-    "file.changed",
-    "file.read",
-    "file.predicted",
-    "opened",
-    "rewound",
-    "reconnecting",
 ];
 
 #[test]
@@ -182,14 +174,6 @@ fn thread_unread_when_attention_is_newer_than_read() {
     });
     let mut thread: Thread = serde_json::from_value(wire.clone()).unwrap();
     round_trip(&thread, &wire);
-    let mut legacy = wire.clone();
-    legacy.as_object_mut().unwrap().remove("titleLocked");
-    legacy.as_object_mut().unwrap().remove("mark");
-    assert!(
-        !serde_json::from_value::<Thread>(legacy)
-            .unwrap()
-            .title_locked
-    );
     assert!(!thread.unread());
     thread.latest_attention_at = Timestamp(6);
     assert!(thread.unread());
@@ -892,12 +876,6 @@ fn event_type_names_match_the_wire_tag() {
             id: String::new(),
             status: crate::ToolOutcome::Ok,
         },
-        EventKind::RestoreFailed {
-            error: String::new(),
-        },
-        EventKind::SnapshotFailed {
-            error: String::new(),
-        },
         EventKind::Notice {
             severity: crate::NoticeSeverity::Warning,
             text: String::new(),
@@ -906,21 +884,6 @@ fn event_type_names_match_the_wire_tag() {
             title: String::new(),
             option: String::new(),
             fields: std::collections::BTreeMap::new(),
-            text: String::new(),
-        },
-        EventKind::FileChanged {
-            path: String::new(),
-        },
-        EventKind::FileRead {
-            path: String::new(),
-        },
-        EventKind::FilePredicted {
-            path: String::new(),
-            line: String::new(),
-        },
-        EventKind::Opened,
-        EventKind::Rewound { before_seq: 1 },
-        EventKind::Reconnecting {
             text: String::new(),
         },
     ];
@@ -936,7 +899,7 @@ fn live_event_types_are_all_known_types() {
     for live in EventKind::LIVE_TYPES {
         assert!(TYPES.contains(&live), "{live}");
     }
-    assert!(EventKind::LIVE_TYPES.len() < TYPES.len());
+    assert_eq!(EventKind::LIVE_TYPES.len(), TYPES.len());
 }
 
 #[test]
@@ -1082,22 +1045,6 @@ fn tool_events_are_live_and_an_old_tool_row_still_reads() {
             status: crate::ToolOutcome::Error,
         }
     );
-}
-
-#[test]
-fn reset_drops_the_saved_shortcut_and_ignores_old_platform_maps() {
-    use crate::Keymap;
-    let mut keymap = Keymap::from_setting(Some(json!({
-        "shared": { "ToggleSidebar": "secondary-x" },
-        "mac": { "ToggleSidebar": "secondary-m" },
-        "windows": { "NewThread": "ctrl-n" },
-        "linux": { "NewThread": "ctrl-n" }
-    })))
-    .unwrap();
-    assert_eq!(keymap.binding("ToggleSidebar"), Some("secondary-x"));
-    assert!(keymap.binding("NewThread").is_none());
-    keymap.reset("ToggleSidebar");
-    assert!(keymap.binding("ToggleSidebar").is_none());
 }
 
 #[test]
@@ -1531,11 +1478,12 @@ fn an_acp_run_needs_an_agent_kagan_knows() {
     assert_eq!(crate::check(&acp("opencode")), Ok(()));
     assert_eq!(crate::check(&acp("/opt/bin/opencode --model fast")), Ok(()));
     assert_eq!(
+        crate::check(&acp("agy --model gemini-4-neon-medium")),
+        Ok(())
+    );
+    assert_eq!(
         crate::check(&acp("bash")),
-        Err(
-            "bash cannot be an ACP thread; kagan knows claude, codex, gemini, kimi, opencode"
-                .into()
-        )
+        Err("bash cannot be an ACP thread; kagan knows claude, codex, agy, kimi, opencode".into())
     );
     assert_eq!(
         crate::acp_command("opencode"),
@@ -1552,13 +1500,20 @@ fn an_acp_run_needs_an_agent_kagan_knows() {
             &["-y", "@agentclientprotocol/claude-agent-acp@0.110.1"][..]
         ))
     );
+    assert_eq!(crate::acp_command("agy"), Some(("agy", &["acp"][..])));
     assert_eq!(
-        crate::acp_command("gemini"),
-        Some(("gemini", &["--acp"][..]))
+        crate::acp_command("/Users/me/.local/bin/agy --effort medium"),
+        Some(("agy", &["acp"][..]))
     );
     assert_eq!(crate::acp_command("kimi"), Some(("kimi", &["acp"][..])));
     assert_eq!(crate::acp_command("bash"), None);
     assert_eq!(crate::acp_command("'opencode"), None);
+}
+
+#[test]
+fn gemini_is_not_an_acp_agent() {
+    assert_eq!(crate::acp_command("gemini"), None);
+    assert_eq!(crate::acp_command("/usr/local/bin/gemini --acp"), None);
 }
 
 #[test]
@@ -2070,8 +2025,6 @@ fn event_kind_fields_are_camel_case_on_the_wire() {
     assert_eq!(wire["data"]["messageId"], "turn-1");
     assert!(wire["data"].get("message_id").is_none());
     assert_eq!(serde_json::from_value::<EventKind>(wire).unwrap(), kind);
-    let rewound = serde_json::to_value(EventKind::Rewound { before_seq: 7 }).unwrap();
-    assert_eq!(rewound["data"]["beforeSeq"], 7);
 }
 
 #[test]

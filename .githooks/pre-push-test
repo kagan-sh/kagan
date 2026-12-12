@@ -111,7 +111,7 @@ new_repo() {
   cp "$root/scripts/mutants-diff.sh" "$repo/scripts/mutants-diff.sh"
   cp "$root/scripts/typos-version" "$repo/scripts/typos-version"
   cp "$root/scripts/cargo-mutants-version" "$repo/scripts/cargo-mutants-version"
-  for name in glossary-check decisions-check leftover-check test-env-check size-budget crate-boundaries view-colors notices-check; do
+  for name in glossary-check decisions-check leftover-check test-env-check size-budget crate-boundaries view-colors notices-check comment-check; do
     cat > "$repo/scripts/$name.sh" << EOF
 #!/bin/sh
 printf '%s\\n' "sh scripts/$name.sh" >> "\$LOG"
@@ -223,6 +223,7 @@ only_fmt "the push hook"
 : > "$LOG"
 (cd "$repo" && LOG="$LOG" PATH="$bindir:$PATH" sh .githooks/pre-commit) || fail "the commit hook failed"
 logged 'cargo fmt --check' "commit"
+logged 'sh scripts/comment-check.sh' "commit"
 only_fmt "the commit hook"
 
 run_mutants

@@ -1,6 +1,3 @@
-//! A cron expression: five fields, numbers only, lists with commas, ranges with dashes and steps
-//! with slashes. Whatever an expression does not name is any value.
-
 const FIELDS: usize = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

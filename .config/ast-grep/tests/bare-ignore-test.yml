@@ -1,0 +1,46 @@
+id: bare-ignore
+valid:
+  - |
+    // ast-grep-ignore: narrative -- the sort order is the reason here
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    // ast-grep-ignore: narrative, private-doc -- both rules are named with a reason
+    /// Note that the list is sorted first.
+    fn open() {}
+  - |
+    // A plain comment that mentions ast-grep-ignore in the middle.
+    fn open() {}
+invalid:
+  - |
+    // ast-grep-ignore
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    // ast-grep-ignore: narrative
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    // ast-grep-ignore: narrative, private-doc
+    /// Note that the list is sorted first.
+    fn open() {}
+  - |
+    // ast-grep-ignore: narrative --
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    /* ast-grep-ignore */
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    /* ast-grep-ignore: narrative -- reason inside block comment */
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    /// ast-grep-ignore
+    // Note that the list is sorted first.
+    fn open() {}
+  - |
+    //! ast-grep-ignore
+    // Note that the list is sorted first.
+    fn open() {}

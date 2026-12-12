@@ -31,17 +31,26 @@ fn ensure_personal(data_dir: &Path, store: &Store) -> Result<()> {
     Ok(())
 }
 
-/// Makes a preview's data folder with one plugin already in it, approved, and the `preview`
-/// preference that stops a reload from asking a question nobody can see.
-///
-/// # Errors
-/// When the folder or its database cannot be opened, or the plugin cannot be saved.
-pub fn seed_preview(data_dir: &Path, plugin: &Plugin) -> Result<()> {
+fn seed_preview_setting(data_dir: &Path, plugin: &Plugin, value: &serde_json::Value) -> Result<()> {
     let (store, _) = open_data(data_dir)?;
     store.insert_plugin(plugin).map_err(closed)?;
-    store
-        .set_setting(prefs::PREVIEW, &serde_json::Value::Bool(true))
-        .map_err(closed)
+    store.set_setting(prefs::PREVIEW, value).map_err(closed)
+}
+
+/// # Errors
+/// Fails when the folder or database cannot be opened or written.
+pub fn seed_preview(data_dir: &Path, plugin: &Plugin) -> Result<()> {
+    seed_preview_setting(data_dir, plugin, &serde_json::Value::Bool(true))
+}
+
+/// # Errors
+/// Fails when the folder or database cannot be opened or written.
+pub fn seed_preview_interactive(data_dir: &Path, plugin: &Plugin) -> Result<()> {
+    seed_preview_setting(
+        data_dir,
+        plugin,
+        &serde_json::json!({ "interactiveApprovals": true }),
+    )
 }
 
 pub(crate) fn open_data(data_dir: &Path) -> Result<(Store, PathBuf)> {

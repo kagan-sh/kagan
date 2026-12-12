@@ -60,6 +60,9 @@ pub(super) struct Screen {
     pending: Option<Pending>,
     center_focus: Option<WeakFocusHandle>,
     overlay_focus: Option<WeakFocusHandle>,
+    // A page op the person started with its own button may ask: the question it raises is the
+    // one the keyboard goes to. Cleared when the op ends, or when the question takes it.
+    page_asks: bool,
 }
 
 impl Screen {
@@ -71,7 +74,16 @@ impl Screen {
             pending: None,
             center_focus: None,
             overlay_focus: None,
+            page_asks: false,
         }
+    }
+
+    pub(super) fn expect_page_question(&mut self) {
+        self.page_asks = true;
+    }
+
+    pub(super) fn take_page_question(&mut self) -> bool {
+        std::mem::take(&mut self.page_asks)
     }
 
     pub(super) fn drawn(&self, side: Side) -> bool {
@@ -286,8 +298,13 @@ impl Kagan {
     }
 
     // The panels the question rule brings over the center for a waiting question.
-    pub(super) fn open_question_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.draw_overlay(Side::Right, Activation::Quiet, true, window, cx);
+    pub(super) fn open_question_overlay(
+        &mut self,
+        activation: Activation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.draw_overlay(Side::Right, activation, true, window, cx);
     }
 
     fn draw_overlay(

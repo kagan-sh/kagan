@@ -1,4 +1,3 @@
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme as _, FocusableExt as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -11,7 +10,8 @@ use serde_json::json;
 use super::Kagan;
 use super::pages::set_flag;
 use super::row::{Group, Row, group, row, save, switch};
-use crate::kagan::controls::{control, reported};
+use crate::design::{self, geometry::forms};
+use crate::kagan::controls::control;
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use crate::ui_registry::Facts;
 
@@ -23,16 +23,9 @@ pub(super) fn setup_guide_group(cx: &mut Context<Kagan>) -> Group {
             "setup-guide",
             "Setup guide",
             "Show the first steps again on the empty window.",
-            control(
-                "setup-guide-show",
-                Facts::button("Show setup guide"),
-                Button::new("setup-guide-show-button")
-                    .small()
-                    .outline()
-                    .label("Show setup guide")
-                    .on_click(cx.listener(|this, _, _, cx| this.set_setup_guide(true, cx))),
-            )
-            .into_any_element(),
+            design::Button::secondary("setup-guide-show", "Show setup guide")
+                .on_click(cx.listener(|this, _, _, cx| this.set_setup_guide(true, cx)))
+                .into_any_element(),
         )],
     )
 }
@@ -53,7 +46,7 @@ pub(super) fn branch_group(kagan: &Kagan, cx: &App) -> Group {
     let field = control(
         "branch-prefix",
         Facts::input("Branch prefix", &input, cx),
-        Input::new(&input).small().w(px(220.)),
+        Input::new(&input).small().w(px(forms::BRANCH_PREFIX_WIDTH)),
     );
     let field = div()
         .rounded(px(radius(cx)))
@@ -196,7 +189,7 @@ pub(super) fn archived_group(kagan: &Kagan, window: &mut Window, cx: &mut App) -
 pub(super) fn notify_row(level: NotifyLevel, window: &mut Window, cx: &mut App) -> Row {
     let choices = [
         (NotifyLevel::All, "all", "All"),
-        (NotifyLevel::Asks, "asks", "Only when it asks me"),
+        (NotifyLevel::Asks, "asks", "Questions"),
         (NotifyLevel::Off, "off", "Off"),
     ];
     let mut control = crate::design::Segmented::new("notify", "Notifications");
@@ -216,15 +209,12 @@ pub(super) fn notify_row(level: NotifyLevel, window: &mut Window, cx: &mut App) 
             },
         ));
     }
-    Row {
-        wide: true,
-        ..row(
-            "notify",
-            "Notifications",
-            "Post a system notification for a thread that is off screen.",
-            control.render(window, cx),
-        )
-    }
+    row(
+        "notify",
+        "Notifications",
+        "Post a system notification for a thread that is off screen: for every reply, only for its questions, or never.",
+        control.render(window, cx),
+    )
 }
 
 // The agent rules row sits in the Agents group: a second group in General would add a heading.
@@ -275,24 +265,14 @@ pub(super) fn program_group(kagan: &Kagan, window: &mut Window, cx: &mut App) ->
         .map_or_default(|project| project.name.clone());
     let focus = crate::kagan::tab_stop(window, cx, "program-door-focus");
     let opened = project.clone();
-    let door = reported(
-        "program-door",
-        Facts {
-            focus: Some(focus.clone()),
-            ..Facts::button("Open the project")
-        },
-        Button::new("button-program-door")
-            .small()
-            .outline()
-            .label("Open the project")
-            .track_focus(&focus)
-            .on_click(move |_, _, cx| {
-                save(
-                    Op::Settings(kg_domain::SettingsOp::Project { id: opened.clone() }),
-                    cx,
-                );
-            }),
-    );
+    let door = design::Button::secondary("program-door", "Open the project")
+        .focus(&focus)
+        .on_click(move |_, _, cx| {
+            save(
+                Op::Settings(kg_domain::SettingsOp::Project { id: opened.clone() }),
+                cx,
+            );
+        });
     let mut row = row(
         "default-program",
         "Default program",
@@ -303,75 +283,51 @@ pub(super) fn program_group(kagan: &Kagan, window: &mut Window, cx: &mut App) ->
     Some(group("program", "Programs", vec![row]))
 }
 
-pub(super) fn usage_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
-    row(
-        "usage-limits",
-        "Provider usage",
-        "Show how much of your Claude and Codex limits you have used, in the sidebar footer. Claude: kagan runs the installed `claude` for a moment to ask your usage. Codex: kagan reads Codex's sign-in file and asks chatgpt.com. Nothing is saved.",
-        switch(
-            "usage-limits",
-            "Provider usage",
-            on,
-            window,
-            cx,
-            |on, _, cx| {
-                set_flag(kg_domain::prefs::USAGE_LIMITS, on, cx);
-            },
-        ),
-    )
+#[derive(Clone, Copy)]
+pub(super) struct Flag {
+    pub(super) id: &'static str,
+    pub(super) title: &'static str,
+    pub(super) body: &'static str,
+    pub(super) key: &'static str,
 }
 
-pub(super) fn plugin_status_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
-    row(
-        "plugin-status",
-        "Plugin status",
-        "Show items that plugins add to the activity strip. Off hides them all; each plugin can still be turned off in Installed.",
-        switch(
-            "plugin-status",
-            "Plugin status",
-            on,
-            window,
-            cx,
-            |on, _, cx| {
-                set_flag(kg_domain::prefs::PLUGIN_STATUS, on, cx);
-            },
-        ),
-    )
-}
+pub(super) const USAGE_FLAG: Flag = Flag {
+    id: "usage-limits",
+    title: "Provider usage",
+    body: "Show how much of your Claude and Codex limits you have used, in the sidebar footer. Claude: kagan runs the installed `claude` for a moment to ask your usage. Codex: kagan reads Codex's sign-in file and asks chatgpt.com. Nothing is saved.",
+    key: kg_domain::prefs::USAGE_LIMITS,
+};
 
-pub(super) fn copy_on_select_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
-    row(
-        "copy-on-select",
-        "Copy on select",
-        "Selecting text copies it, in a terminal and in a chat.",
-        switch(
-            "copy-on-select",
-            "Copy on select",
-            on,
-            window,
-            cx,
-            |on, _, cx| {
-                set_flag(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, on, cx);
-            },
-        ),
-    )
-}
+pub(super) const PLUGIN_STATUS_FLAG: Flag = Flag {
+    id: "plugin-status",
+    title: "Plugin status",
+    body: "Show items that plugins add to the activity strip. Off hides them all; each plugin can still be turned off in Installed.",
+    key: kg_domain::prefs::PLUGIN_STATUS,
+};
 
-pub(super) fn links_row(on: bool, window: &mut Window, cx: &mut App) -> Row {
+pub(super) const COPY_ON_SELECT_FLAG: Flag = Flag {
+    id: "copy-on-select",
+    title: "Copy on select",
+    body: "Selecting text copies it, in a terminal and in a chat.",
+    key: kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+};
+
+pub(super) const TERMINAL_LINKS_FLAG: Flag = Flag {
+    id: "terminal-links",
+    title: "Open links in the Browser tab",
+    body: "Click a link in a thread with Cmd, or Ctrl off macOS, to open it in the Browser tab.",
+    key: kg_domain::prefs::TERMINAL_LINKS_BROWSER,
+};
+
+pub(super) fn flag_row(flag: Flag, on: bool, window: &mut Window, cx: &mut App) -> Row {
+    let key = flag.key;
     row(
-        "terminal-links",
-        "Open links in the Browser tab",
-        "Click a link in a thread with Cmd, or Ctrl off macOS, to open it in the Browser tab.",
-        switch(
-            "terminal-links",
-            "Open links in the Browser tab",
-            on,
-            window,
-            cx,
-            |on, _, cx| {
-                set_flag(kg_domain::prefs::TERMINAL_LINKS_BROWSER, on, cx);
-            },
-        ),
+        flag.id,
+        flag.title,
+        flag.body,
+        switch(flag.id, flag.title, on, window, cx, move |on, _, cx| {
+            set_flag(key, on, cx);
+        }),
     )
 }
 

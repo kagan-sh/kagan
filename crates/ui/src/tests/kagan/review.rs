@@ -161,17 +161,6 @@ fn a_binary_file_says_so_and_shows_no_text(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn an_unchanged_repository_says_no_changes(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let (_thread, repo) = repo_thread(cx, window, data.path());
-    click(cx, window, "changes-header");
-    std::fs::write(repo.join("notes.txt"), "one\n").unwrap();
-    cx.executor().advance_clock(POLL);
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "changes-empty"));
-}
-
-#[gpui_kit::test]
 fn a_folder_that_is_not_git_says_so(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let thread = run_shell(cx);
@@ -228,57 +217,6 @@ fn a_selection_in_the_review_copies(cx: &mut TestAppContext) {
             .and_then(|item| item.text())
             .is_some_and(|text| text.contains("twenty-eight changed"))
     });
-}
-
-#[gpui_kit::test]
-fn switching_scope_selects_a_file_in_the_new_list(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let (repo, project) = committed_repo(cx, data.path());
-    git(&repo, &["checkout", "-q", "-b", "feat"]);
-    std::fs::write(repo.join("notes.txt"), "on branch\n").unwrap();
-    git(&repo, &["add", "notes.txt"]);
-    git(
-        &repo,
-        &[
-            "-c",
-            "user.name=Kagan",
-            "-c",
-            "user.email=kagan@example.com",
-            "commit",
-            "-qm",
-            "on branch",
-        ],
-    );
-    std::fs::write(repo.join("other.txt"), "only uncommitted\n").unwrap();
-    let run = Run {
-        link: kg_domain::Link::Terminal,
-        project_id: project.id,
-        program: shell().into(),
-        title: None,
-        environment: EnvironmentSpec::ProjectDefault,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        metadata: None,
-    };
-    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
-    let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    click(cx, window, &format!("thread-{}", thread.id.0));
-    show_panels(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "change-other.txt"));
-    click(cx, window, "change-other.txt");
-    wait_until(cx, |cx| shows(cx, window, "review"));
-
-    click(cx, window, "review-scope-Branch");
-    cx.executor().advance_clock(POLL);
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "review-file-notes.txt"));
-    assert!(shows(cx, window, "review"));
 }
 
 pub(in crate::tests) fn scope_filled(

@@ -457,3 +457,34 @@ fn resolve(root: &clap::Command, rest: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn skill_load_tool_lists_bundled_skills_in_name_enum() {
+    let empty = Catalog::default();
+    let empty_tool = super::skill_load_tool(&empty);
+    assert!(empty_tool.description.contains("BEFORE"));
+    assert!(empty_tool.input_schema["properties"]["name"]["enum"].is_null());
+
+    let dir = tempfile::tempdir().unwrap();
+    let files: Vec<(&str, &str, &str)> = super::BUNDLED
+        .iter()
+        .flat_map(|&(name, entries)| entries.iter().map(move |&(path, text)| (name, path, text)))
+        .collect();
+    let names: Vec<&str> = super::BUNDLED.iter().map(|&(name, _)| name).collect();
+    let root = materialize(dir.path(), &files).unwrap();
+    let catalog = shared(Vec::new(), &root, &names).unwrap();
+    let tool = super::skill_load_tool(&catalog);
+    let enum_values: Vec<&str> = tool.input_schema["properties"]["name"]["enum"]
+        .as_array()
+        .expect("enum array")
+        .iter()
+        .map(|value| value.as_str().expect("string skill name"))
+        .collect();
+    for expected in names {
+        assert!(
+            enum_values.contains(&expected),
+            "missing {expected} in {enum_values:?}"
+        );
+    }
+    assert!(enum_values.contains(&"kg-browser"));
+}

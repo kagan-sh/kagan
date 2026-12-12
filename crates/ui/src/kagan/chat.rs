@@ -4,7 +4,6 @@ use std::time::Duration;
 use crate::theme::TypeScale as _;
 use gpui_kit::base::TextSelection;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::scroll::Scrollbar;
@@ -22,8 +21,9 @@ use kg_domain::{
     ThreadOp, program_label,
 };
 
+use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
 use crate::design::note::ComposerNote;
-use crate::design::{SpaceStep, space};
+use crate::design::{IconButton, SpaceStep, fixed, space};
 use crate::kagan::attention;
 use crate::kagan::controls::reported;
 use crate::kagan::{CancelTurn, Kagan, SendChat, Shown, screen};
@@ -107,9 +107,6 @@ struct Page {
 // A block can hold a heredoc, so its lines get more room than a row's two blocks need.
 const PARTS: u32 = 1 << 20;
 
-// The inset each transcript row carries, so the kit's bar at the panel's edge never sits on a word.
-const ROW_INSET: f32 = 16.;
-
 // The prompt box draws one line and grows to this many before it scrolls on its own.
 const BOX_ROWS: usize = 6;
 
@@ -124,6 +121,14 @@ impl ComposerMenu {
     pub(super) fn is_mode(&self, id: &str) -> bool {
         matches!(self, Self::Mode(open) if open == id)
     }
+}
+
+// Only one popover may be open over the composer at once: the model/options card, a small
+// composer menu (`+` or mode), or the `/` / `@` picker.
+enum ActivePopover {
+    Option(option_menu::Menu),
+    Composer(ComposerMenu),
+    Picker(picker::Picker),
 }
 
 // The interval a running step's time counts in, so it never needs an event to move.
@@ -162,14 +167,10 @@ pub(crate) struct ChatView {
     attachments: Vec<attach::Staged>,
     scroller: gpui_kit::Entity<MessageScrollerState>,
     more: BTreeSet<u64>,
-    // The long option group whose searchable overlay is open.
-    option_menu: Option<option_menu::Menu>,
-    // The small card open under the mode chip or the + button, and the scroll the mode card keeps
-    // so a long list opens on the value in force and follows the keyboard.
-    composer_menu: Option<ComposerMenu>,
+    // The one open popover over the composer, and the scroll the mode card keeps so a long list
+    // opens on the value in force and follows the keyboard.
+    popover: Option<ActivePopover>,
     composer_scroll: ScrollHandle,
-    // The command or file list open over the draft.
-    picker: Option<picker::Picker>,
     // The token a list was closed with, until the person types something else.
     dismissed: Option<String>,
     // The folder's files, read once per chat.
@@ -187,8 +188,6 @@ pub(crate) struct ChatView {
     // The composer's column width at the last paint, so a card open over a column that moved asks
     // for the frame that redraws it at the new width.
     column: Option<f32>,
-    // A press in the prompt's own text arms the copy its release takes.
-    copy_pressed: bool,
     notice: Option<ComposerNote>,
     sending: Option<gpui_kit::Task<()>>,
     // The focus path of the composer's controls row, so the row's reveal covers every Tab stop in
@@ -232,25 +231,41 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
 }
 
 impl ChatView {
+    fn picker(&self) -> Option<&picker::Picker> {
+        match &self.popover {
+            Some(ActivePopover::Picker(p)) => Some(p),
+            _ => None,
+        }
+    }
+
+    fn picker_mut(&mut self) -> Option<&mut picker::Picker> {
+        match &mut self.popover {
+            Some(ActivePopover::Picker(p)) => Some(p),
+            _ => None,
+        }
+    }
+
     // One panel at a time: a small card takes the place of the model card or a list over the box.
     pub(super) fn open_composer_menu(&mut self, menu: ComposerMenu, cx: &mut Context<Self>) {
-        self.picker = None;
-        self.option_menu = None;
-        self.composer_menu = Some(menu);
+        self.popover = Some(ActivePopover::Composer(menu));
         cx.notify();
     }
 
     pub(super) fn close_composer_menu(&mut self, cx: &mut Context<Self>) {
-        self.composer_menu = None;
-        cx.notify();
+        if matches!(self.popover, Some(ActivePopover::Composer(_))) {
+            self.popover = None;
+            cx.notify();
+        }
     }
 
     pub(super) fn close_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker = None;
-        self.close_composer_menu(cx);
-        if self.option_menu.is_some() {
-            self.close_option_menu(window, cx);
+        let Some(old) = self.popover.take() else {
+            return;
+        };
+        if matches!(old, ActivePopover::Option(_)) {
+            window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
         }
+        cx.notify();
     }
 
     // The box goes with this view when the center shows another thread, so every change is kept
@@ -359,10 +374,8 @@ impl ChatView {
             attachments,
             scroller,
             more: BTreeSet::new(),
-            option_menu: None,
-            composer_menu: None,
+            popover: None,
             composer_scroll: ScrollHandle::new(),
-            picker: None,
             dismissed: None,
             files: picker::Files::Idle,
             command_hint: None,
@@ -373,7 +386,6 @@ impl ChatView {
             meridian: meridian::new(window, cx),
             ticker: Ticker::default(),
             column: None,
-            copy_pressed: false,
             notice: None,
             sending: None,
             controls_focus: cx.focus_handle(),
@@ -712,35 +724,19 @@ impl ChatView {
         cx.notify();
     }
 
-    // The release ends the copy wherever it lands: a drag may run past the panel that owns its
-    // words, so a release outside it still asks this chat what it was selecting.
-    fn release_text(&mut self, window: &mut Window, cx: &mut App) -> Option<String> {
-        let pressed = std::mem::take(&mut self.copy_pressed);
-        if TextSelection::has_selection(window, cx) {
-            Some(TextSelection::selected_text(window, cx))
-        } else if pressed {
-            Some(self.prompt.read(cx).selected_value().to_string())
-        } else {
-            None
-        }
-    }
-
-    // A press in the prompt's text arms the copy: a press on Send or a chip is not a selection.
-    fn pressed_in_box(&mut self) {
-        self.copy_pressed = true;
-    }
-
+    // A release over the transcript copies the words its window selection crossed; the prompt box
+    // is the person's own field and keeps its selection, so it never comes here.
     pub(super) fn copied_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let selection = TextSelection::has_selection(window, cx);
-        let Some(text) = self.release_text(window, cx) else {
+        if !TextSelection::has_selection(window, cx) {
             return;
-        };
+        }
+        let text = TextSelection::selected_text(window, cx);
         // The kit took the keyboard to select the words, and a copied page leaves it nowhere, so
         // the center's box takes it back: the next keystroke and Enter continue the draft. The
         // text is read first, because focusing can clear the selection, and the move waits for
         // the release's own handlers so nothing later in the dispatch can take it back. An embed
         // never takes the window's keyboard.
-        if selection && self.place == embed::Place::Center {
+        if self.place == embed::Place::Center {
             cx.defer_in(window, |this, window, cx| {
                 let focus = this.prompt.read(cx).focus_handle(cx);
                 focus.focus(window, cx);
@@ -751,22 +747,8 @@ impl ChatView {
         _ = kagan.update(cx, |_, cx| Kagan::copied(text, Some(note), cx));
     }
 
-    // The kit copies the box's words without a word; this says the release's word and keeps the
-    // chord to itself, staying here rather than hopping through the window's weak entity.
-    fn copy_selected(&mut self, cx: &mut Context<Self>) -> bool {
-        let text = self.prompt.read(cx).selected_value().to_string();
-        let Some(text) = super::render::copied_words(text) else {
-            return false;
-        };
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-        self.say_copied(cx);
-        let kagan = self.kagan.clone();
-        _ = kagan.update(cx, Kagan::said_copied);
-        true
-    }
-
-    // The copy takes the box's highlight with it, and the caret stays where the selection ended,
-    // so the next keystroke continues the draft.
+    // A copy made elsewhere drops the box's highlight, and the caret stays where the selection
+    // ended, so the next keystroke continues the draft.
     pub(super) fn say_copied(&mut self, cx: &mut Context<Self>) {
         self.prompt.update(cx, |prompt, cx| {
             let end = prompt.selected_range().end;
@@ -990,8 +972,8 @@ impl ChatView {
                         .id("chat-embedded-thread")
                         .ui_observe_as(Facts::label("Thread", title.clone()))
                         .flex_none()
-                        .px_4()
-                        .pt_2()
+                        .px(px(space(SpaceStep::Lg, cx)))
+                        .pt(px(space(SpaceStep::Sm, cx)))
                         .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .child(title),
@@ -1033,8 +1015,16 @@ impl ChatView {
         let list = MessageScroller::new("chat-rows", scroller.clone(), move |index, window, cx| {
             row_at(&weak, index, window, cx)
         })
-        .with_row_style(StyleRefinement::default().px(px(ROW_INSET)).pb(px(0.)))
-        .with_list_style(StyleRefinement::default().pt(px(8.)).pb(px(8.)))
+        .with_row_style(
+            StyleRefinement::default()
+                .px(px(TRANSCRIPT_ROW_INSET))
+                .pb(px(0.)),
+        )
+        .with_list_style(
+            StyleRefinement::default()
+                .pt(px(space(SpaceStep::Sm, cx)))
+                .pb(px(space(SpaceStep::Sm, cx))),
+        )
         .with_bottom_fade(cx.theme().background)
         // The way back to the live end is kagan's own control, so it is in the accessibility tree
         // and on the Tab path; the kit's is drawn outside both.
@@ -1073,13 +1063,13 @@ impl ChatView {
                 v_flex()
                     .flex_1()
                     .min_h_0()
-                    .gap_1()
+                    .gap(px(space(SpaceStep::Xs, cx)))
                     .when(empty, |column| {
                         column
                             .max_w(px(composer::COLUMN))
                             .mx_auto()
                             .w_full()
-                            .px_4()
+                            .px(px(space(SpaceStep::Lg, cx)))
                             .items_center()
                             .justify_center()
                             .child(nothing_yet(empty_text.clone().into(), cx))
@@ -1094,9 +1084,9 @@ impl ChatView {
                                 .min_h_0()
                                 .on_children_prepainted(
                                     move |bounds: Vec<Bounds<Pixels>>, _, cx| {
-                                        let width = bounds
-                                            .first()
-                                            .map(|b| b.size.width.as_f32() - 2. * ROW_INSET);
+                                        let width = bounds.first().map(|b| {
+                                            b.size.width.as_f32() - 2. * TRANSCRIPT_ROW_INSET
+                                        });
                                         let height = bounds.first().map(|b| b.size.height.as_f32());
                                         _ = measured.update(cx, |this, cx| {
                                             if this.row_width != width
@@ -1199,19 +1189,15 @@ fn jump_to_latest(
                 focus: Some(focus.clone()),
                 ..Facts::button("Jump to latest")
             },
-            Button::new("chat-jump-button")
-                .secondary()
-                .icon(gpui_kit::assets::IconName::ArrowDown)
-                .rounded(cx.theme().radius_full())
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().background)
-                .text_color(cx.theme().foreground)
-                .tooltip("Jump to latest")
-                .track_focus(&focus)
-                .on_click(move |_, _, cx| {
-                    scroller.update(cx, MessageScrollerState::scroll_to_end);
-                }),
+            IconButton::secondary(
+                "chat-jump-button",
+                gpui_kit::assets::IconName::ArrowDown,
+                "Jump to latest",
+            )
+            .focus(&focus)
+            .on_click(move |_, _, cx| {
+                scroller.update(cx, MessageScrollerState::scroll_to_end);
+            }),
         ))
         .into_any_element()
 }
@@ -1360,7 +1346,7 @@ fn row_at(
         })
         .unwrap_or((None, 0, false, None));
     let tail = index + 1 == rows + usize::from(working) + usize::from(waiting.is_some());
-    let gap = if tail { 0. } else { 8. };
+    let gap = if tail { 0. } else { space(SpaceStep::Sm, cx) };
     let Some(row) = row else {
         let child = if index == rows && working {
             working_row(cx)
@@ -1408,7 +1394,7 @@ fn working_row(cx: &mut App) -> AnyElement {
         .h(px(crate::theme::row_height(cx)))
         .flex()
         .items_center()
-        .gap(px(6.))
+        .gap(px(fixed::GAP_ICON))
         .text_color(muted)
         .type_caption(cx)
         .child(crate::theme::Tone::Busy.mark(cx))

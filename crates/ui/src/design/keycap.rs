@@ -23,11 +23,9 @@ pub(crate) enum Ring {
     On,
 }
 
-/// What a cap holds: a key, nothing yet, or the key the row waits on.
 enum Look {
     Key(SharedString),
     Unset(SharedString),
-    /// Empty while the person records, or holding the key a decision would take.
     Waiting(Option<SharedString>),
 }
 

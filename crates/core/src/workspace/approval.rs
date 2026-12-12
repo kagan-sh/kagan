@@ -3,7 +3,7 @@ use futures::future::{Either, select};
 use gpui_kit::{App, Context, Task};
 use kg_domain::{ApprovalDetail, InteractionOption, OpError, OpResult, PendingInteractionId};
 
-use crate::workspace::{Request, Waiting};
+use crate::workspace::{Request, Waiting, WaitingKind};
 use crate::{Workspace, WorkspaceEvent};
 
 #[derive(Clone, Debug)]
@@ -72,35 +72,39 @@ impl Workspace {
     pub fn approvals(&self) -> impl Iterator<Item = &Approval> {
         self.pending
             .values()
-            .filter_map(|waiting| waiting.approval.as_ref())
+            .filter_map(|waiting| match &waiting.kind {
+                WaitingKind::Standalone(approval) => Some(approval),
+                WaitingKind::Thread(_) => None,
+            })
     }
 
+    // The question's id and its answer: the id is there before the answer, so the caller can keep
+    // it while the question waits.
     pub(crate) fn standalone(
         title: String,
         detail: Option<ApprovalDetail>,
         options: Vec<InteractionOption>,
         requester: Option<Requester>,
         cx: &mut App,
-    ) -> Task<Result<String, OpError>> {
+    ) -> (PendingInteractionId, Task<Result<String, OpError>>) {
+        let id = PendingInteractionId(crate::workspace::id("approval"));
         if requester.as_ref().is_some_and(Requester::is_gone) {
-            return Task::ready(Err(Requester::stopped()));
+            return (id, Task::ready(Err(Requester::stopped())));
         }
         let workspace = Self::global(cx);
         let (answer, answered) = async_channel::bounded(1);
-        let id = PendingInteractionId(crate::workspace::id("approval"));
         workspace.update(cx, |workspace, cx| {
             workspace.pending.insert(
                 id.clone(),
                 Waiting {
-                    thread: None,
-                    answer,
-                    for_a_person: true,
-                    approval: Some(Approval {
+                    kind: WaitingKind::Standalone(Approval {
                         id: id.clone(),
                         title,
                         detail,
                         options,
                     }),
+                    answer,
+                    for_a_person: true,
                 },
             );
             cx.emit(WorkspaceEvent::Open);
@@ -108,21 +112,23 @@ impl Workspace {
             cx.notify();
         });
         let workspace = workspace.downgrade();
-        cx.spawn(async move |cx| {
-            let Some(answer) = Requester::unless_gone(requester.as_ref(), answered.recv()).await
-            else {
+        let asked_id = id.clone();
+        let answer = cx.spawn(async move |cx| {
+            let reply = super::questions::await_reply(requester.as_ref(), answered, || async {
                 // The workspace is gone, so there is nothing left to withdraw from.
                 let _ = workspace.update(cx, |workspace, cx| {
-                    workspace.pending.remove(&id);
+                    workspace.pending.remove(&asked_id);
                     cx.emit(WorkspaceEvent::Changed);
                     cx.notify();
                 });
-                return Err(Requester::stopped());
-            };
-            answer
+                Ok(())
+            })
+            .await?;
+            reply
                 .map(|reply| reply.option)
                 .map_err(|_| OpError::Failed("the approval was cancelled".into()))
-        })
+        });
+        (id, answer)
     }
 
     /// Answers a standalone approval from native UI only; no operation exposes this method.
@@ -148,7 +154,10 @@ impl Workspace {
         let approval = self
             .pending
             .get(id)
-            .and_then(|waiting| waiting.approval.as_ref())
+            .and_then(|waiting| match &waiting.kind {
+                WaitingKind::Standalone(approval) => Some(approval),
+                WaitingKind::Thread(_) => None,
+            })
             .ok_or_else(|| OpError::NotFound("this request was already answered".into()))?;
         if !approval.options.iter().any(|choice| choice.id == option) {
             return Err(OpError::Invalid(format!(

@@ -1,0 +1,11 @@
+id: bare-ignore
+language: rust
+severity: error
+message: "an ast-grep-ignore comment needs a reason after --"
+rule:
+  any:
+    - kind: line_comment
+    - kind: block_comment
+  regex: '^(//[/!]?|/\*[*!]?)\s*ast-grep-ignore\b'
+  not:
+    regex: '^//\s*ast-grep-ignore:\s*[a-z-]+(\s*,\s*[a-z-]+)*\s+--\s+\S'

@@ -96,24 +96,9 @@ pub enum EventKind {
         id: String,
         status: ToolOutcome,
     },
-    /// Restoring the thread failed. The error stays on the event so an old log still opens.
-    #[serde(rename = "restore.failed")]
-    RestoreFailed {
-        error: String,
-    },
-    /// A worktree snapshot could not be stored; the turn went on.
-    #[serde(rename = "snapshot.failed")]
-    SnapshotFailed {
-        error: String,
-    },
     /// The agent told the person something about the thread, for example a setting it changed.
     Notice {
         severity: NoticeSeverity,
-        text: String,
-    },
-    /// The agent lost its connection to the model and is trying again, for example
-    /// "Reconnecting... 2/5".
-    Reconnecting {
         text: String,
     },
     /// The person answered a pending interaction. `option` is the choice; `title` is the request.
@@ -126,27 +111,6 @@ pub enum EventKind {
         fields: std::collections::BTreeMap<String, serde_json::Value>,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         text: String,
-    },
-    /// An edit, delete, or move tool named this path.
-    #[serde(rename = "file.changed")]
-    FileChanged {
-        path: String,
-    },
-    /// The person opened this file's diff.
-    #[serde(rename = "file.read")]
-    FileRead {
-        path: String,
-    },
-    /// The person wrote this line before that file's diff was shown.
-    #[serde(rename = "file.predicted")]
-    FilePredicted {
-        path: String,
-        line: String,
-    },
-    /// The person switched to this thread.
-    Opened,
-    Rewound {
-        before_seq: u64,
     },
 }
 
@@ -270,16 +234,8 @@ impl EventKind {
             Self::Tool { .. } => "tool",
             Self::ToolStarted { .. } => "tool.started",
             Self::ToolEnded { .. } => "tool.ended",
-            Self::RestoreFailed { .. } => "restore.failed",
-            Self::SnapshotFailed { .. } => "snapshot.failed",
             Self::Notice { .. } => "notice",
             Self::Answered { .. } => "answered",
-            Self::FileChanged { .. } => "file.changed",
-            Self::FileRead { .. } => "file.read",
-            Self::FilePredicted { .. } => "file.predicted",
-            Self::Opened => "opened",
-            Self::Rewound { .. } => "rewound",
-            Self::Reconnecting { .. } => "reconnecting",
         }
     }
 }
@@ -316,9 +272,7 @@ pub enum Attachment {
         name: String,
         #[serde(alias = "mime_type")]
         mime_type: String,
-        /// Base64, without a `data:` prefix.
         data: String,
-        /// The copy kagan keeps, once the message is sent; the preview panel opens it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         uri: Option<String>,
     },
@@ -370,7 +324,7 @@ pub enum ToolStatus {
 }
 
 /// What a tool call does, as the agent's ACP kind names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolKind {
     Read,

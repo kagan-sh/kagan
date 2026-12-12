@@ -1,11 +1,5 @@
-//! The agent rules editor. Settings → General holds the global rules; a project's rules open in
-//! a dialog from its row menu. Both read and save through `Op::Instructions`.
-
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
@@ -15,7 +9,7 @@ use gpui_kit::{
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, Op, OpError, OpResult, ProjectId};
 
-use crate::kagan::controls::{control, hint};
+use crate::kagan::controls::note;
 use crate::theme::{SpaceStep, TypeScale as _, space, type_body};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -28,8 +22,8 @@ const SHOWN: &str = "The rules changed elsewhere, so this shows them.";
 const PROGRAMS: &str =
     "Claude Code, Codex, Cursor Agent and Pi read these rules. Kimi and opencode do not.";
 
-/// What the box holds against the file. Save writes only in `Ready`, so a failed or slow read
-/// can never turn into a Clear of a file the person did not see.
+// What the box holds against the file. Save writes only in `Ready`, so a failed or slow read
+// can never turn into a Clear of a file the person did not see.
 enum Loaded {
     Pending,
     Ready { saved: String },
@@ -92,8 +86,8 @@ impl RulesEditor {
         editor
     }
 
-    /// Reads the stored rules. A box the person has not edited follows them; a draft is kept, and
-    /// the next Save is refused until the person saves again.
+    // Reads the stored rules. A box the person has not edited follows them; a draft is kept, and
+    // the next Save is refused until the person saves again.
     pub(super) fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.read(false, window, cx);
     }
@@ -232,19 +226,17 @@ impl Render for RulesEditor {
             focus: Some(focus.clone()),
             hint: None,
         };
-        let save = control(
-            "agent-rules-save",
-            Facts {
-                disabled: !can_save,
-                ..Facts::button("Save agent rules")
-            },
-            Button::new("agent-rules-save-button")
-                .small()
-                .primary()
-                .label("Save")
-                .disabled(!can_save)
-                .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-        );
+        let mut save = crate::design::Button::primary("agent-rules-save", "Save")
+            .accessible_name("Save agent rules")
+            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)));
+        if !can_save {
+            let reason = if over > 0 {
+                "Remove text to fit the limit"
+            } else {
+                "No changes to save"
+            };
+            save = save.disabled(reason);
+        }
         let muted = cx.theme().muted_foreground;
         v_flex()
             .gap(px(space(SpaceStep::Sm, cx)))
@@ -280,7 +272,7 @@ impl Render for RulesEditor {
                             .gap(px(space(SpaceStep::Sm, cx)))
                             .items_center()
                             .children((on_disk && over == 0).then(|| {
-                                hint("agent-rules-reason", "No changes to save.", muted, cx)
+                                note("agent-rules-reason", "No changes to save.", muted, cx)
                             }))
                             .child(save),
                     ),
@@ -299,7 +291,6 @@ impl Render for RulesEditor {
     }
 }
 
-/// Opens one project's rules in a dialog. The box takes focus, so typing goes straight in.
 pub(super) fn open_project(project: ProjectId, window: &mut Window, cx: &mut App) {
     let editor = cx.new(|cx| RulesEditor::new(Some(project), window, cx));
     let shown = editor.clone();

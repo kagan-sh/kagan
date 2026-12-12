@@ -1,6 +1,3 @@
-//! The page's store: the automations it lists, the projects and programs behind them, and the
-//! copy of the one automation it has open.
-
 use gpui_kit::{Context, Window};
 use kg_core::Workspace;
 use kg_domain::{AutomationOp, Link, Op, OpResult, Program, ProgramOp, ProjectOp, acp_command};
@@ -53,7 +50,7 @@ impl Page {
         if open.automation.is_some() || open.edit.program_seeded(cx) {
             return;
         }
-        let state = open.edit.program().clone();
+        let state = open.edit.program.clone();
         let chosen = program.clone();
         state.update(cx, |state, cx| state.set_value(chosen, window, cx));
         let link = if acp_command(&program).is_some() {
@@ -61,8 +58,8 @@ impl Page {
         } else {
             Link::Terminal
         };
-        open.edit.set_link(link);
-        open.edit.mark_program_seeded();
+        open.edit.link = link;
+        open.edit.program_seeded = true;
     }
 
     // Every row keeps one focus handle while it is listed, so Tab and the switch stay on it.

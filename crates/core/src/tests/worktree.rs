@@ -92,11 +92,6 @@ async fn a_skipped_setup_starts_without_running_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_repo_script_may_run_for_ten_minutes(_cx: &mut TestAppContext) {
-    assert_eq!(crate::environment::SCRIPT_LIMIT.as_secs(), 600);
-}
-
-#[gpui_kit::test]
 fn a_missing_shell_names_the_setup_script(_cx: &mut TestAppContext) {
     let error = crate::environment::shell_from(
         Some(std::ffi::OsStr::new("/kg-no-such-path")),
@@ -583,6 +578,101 @@ async fn deleting_the_thread_is_refused_until_the_worktree_is_removed(cx: &mut T
     assert_eq!(kept.status, EnvironmentStatus::Error, "{kept:?}");
     assert!(kept.path.exists(), "{kept:?}");
     assert!(kept.error.is_some(), "{kept:?}");
+}
+
+// Git drops its record of the worktree and the folder stays: what a removal git refused leaves.
+#[cfg(unix)]
+fn forget_worktree(fixture: &Fixture) {
+    let registrations = repo_dir(fixture).join(".git/worktrees");
+    for entry in std::fs::read_dir(&registrations).expect("a registered worktree") {
+        std::fs::remove_dir_all(entry.expect("a directory entry").path())
+            .expect("the registration goes");
+    }
+}
+
+// A folder git no longer lists, holding only a tool's dot-directory, is removed, and the removal
+// finishes instead of failing on every retry.
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_forgotten_folder_with_only_tool_leftovers_is_removed(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await.path;
+    forget_worktree(&fixture);
+    std::fs::remove_file(folder.join("kept-marker")).unwrap();
+    std::fs::create_dir(folder.join(".claude")).unwrap();
+    std::fs::write(folder.join(".claude/session.json"), "{}").unwrap();
+
+    op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(!folder.exists(), "{}", folder.display());
+    let gone = environment_of(&environment_id, cx).await;
+    assert_eq!(gone.status, EnvironmentStatus::Destroyed, "{gone:?}");
+    assert!(gone.error.is_none(), "{gone:?}");
+}
+
+// A forgotten folder that holds a real file is kept with its file, the removal finishes, and the
+// thread says which folder it kept.
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_forgotten_folder_with_a_file_is_kept_and_named(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await.path;
+    forget_worktree(&fixture);
+    std::fs::write(folder.join("notes.txt"), "keep me").unwrap();
+
+    op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(folder.join("notes.txt")).unwrap(),
+        "keep me"
+    );
+    let named = folder.display().to_string();
+    assert!(
+        events(&thread, cx).await.iter().any(|event| matches!(
+            &event.kind,
+            EventKind::Notice { text, .. } if text.contains(&named)
+        )),
+        "no notice names the kept folder {named}"
+    );
+}
+
+// A `.git` directory is a repository of its own, not git's pointer file, so a forgotten folder
+// that holds one is kept with it.
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_forgotten_folder_with_a_git_directory_is_kept(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await.path;
+    forget_worktree(&fixture);
+    std::fs::remove_file(folder.join("kept-marker")).unwrap();
+    std::fs::remove_file(folder.join(".git")).unwrap();
+    std::fs::create_dir(folder.join(".git")).unwrap();
+    std::fs::write(folder.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+
+    op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(folder.join(".git/HEAD").exists(), "{}", folder.display());
 }
 
 #[cfg(unix)]
@@ -1603,5 +1693,121 @@ async fn a_worktree_in_a_personal_project_points_to_the_personal_environment(
     assert!(
         matches!(&error, OpError::Invalid(text) if text == "git worktrees need a standard project; a personal project uses a personal environment."),
         "{error:?}"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn hidden_caller_owned_stopped_clean_thread_deletes_without_approval(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let OpResult::Thread(caller) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("caller")
+    };
+    let Op::Thread(ThreadOp::Run(mut run)) = worktree_run(&fixture, Some("ephemeral"), None) else {
+        panic!("run")
+    };
+    run.visibility = Some(kg_domain::Visibility::Hidden);
+    run.parent_thread_id = Some(caller.id.clone());
+    run.lifecycle_owner_thread_id = Some(caller.id.clone());
+    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("child")
+    };
+    op(
+        Op::Thread(ThreadOp::Stop {
+            id: child.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    wait_for_status(&child.id, ThreadStatus::Idle, cx).await;
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let deleted = cx.update(|cx| {
+        Workspace::dispatch_for(
+            Op::Thread(ThreadOp::Delete {
+                id: child.id.clone(),
+                approval_thread_id: Some(caller.id.clone()),
+            }),
+            Some(crate::Requester::new(gone)),
+            cx,
+        )
+    });
+    deleted.await.unwrap();
+    assert!(
+        op(Op::Thread(ThreadOp::Get { id: child.id }), cx)
+            .await
+            .is_err()
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn hidden_caller_owned_thread_with_dependent_requires_approval(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let OpResult::Thread(caller) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("caller")
+    };
+    let Op::Thread(ThreadOp::Run(mut run)) = worktree_run(&fixture, Some("ephemeral"), None) else {
+        panic!("run")
+    };
+    run.visibility = Some(kg_domain::Visibility::Hidden);
+    run.parent_thread_id = Some(caller.id.clone());
+    run.lifecycle_owner_thread_id = Some(caller.id.clone());
+    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("child")
+    };
+    let Op::Thread(ThreadOp::Run(mut dependent_run)) =
+        worktree_run(&fixture, Some("dependent"), None)
+    else {
+        panic!("dependent_run")
+    };
+    dependent_run.lifecycle_owner_thread_id = Some(child.id.clone());
+    let OpResult::Thread(dependent) = op(Op::Thread(ThreadOp::Run(dependent_run)), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("dependent")
+    };
+    op(
+        Op::Thread(ThreadOp::Stop {
+            id: child.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    wait_for_status(&child.id, ThreadStatus::Idle, cx).await;
+    let (gone_sender, gone) = async_channel::bounded::<()>(1);
+    let (questions, asked) = async_channel::unbounded();
+    let requester = crate::Requester::new(gone).waiting_on(questions);
+    let deleting = cx.update(|cx| {
+        Workspace::dispatch_for(
+            Op::Thread(ThreadOp::Delete {
+                id: child.id.clone(),
+                approval_thread_id: Some(caller.id.clone()),
+            }),
+            Some(requester),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert!(asked.try_recv().is_ok());
+    drop(gone_sender);
+    assert!(deleting.await.is_err());
+    assert!(
+        op(Op::Thread(ThreadOp::Get { id: child.id }), cx)
+            .await
+            .is_ok()
+    );
+    assert!(
+        op(Op::Thread(ThreadOp::Get { id: dependent.id }), cx,)
+            .await
+            .is_ok()
     );
 }

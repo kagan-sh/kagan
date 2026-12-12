@@ -1,6 +1,5 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
@@ -13,10 +12,10 @@ use kg_plugins::StatusItem;
 
 use super::plugins::{more_part, plugin_item};
 use super::{Kagan, Part};
-
-const INSTALL_MAX: f32 = 240.;
+use crate::design::geometry::pages;
+use crate::design::{self, SpaceStep, space};
 use crate::kagan::ToggleActivityLog;
-use crate::kagan::controls::{control, keys_text, tip};
+use crate::kagan::controls::{keys_text, tip};
 use crate::kagan::update;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
@@ -31,7 +30,7 @@ impl Kagan {
         open: bool,
         pending: &[gpui_kit::Keystroke],
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> Option<AnyElement> {
         let update_focus = self.activity.focus_of(Part::Update);
         let install_focus = self.activity.focus_of(Part::Install);
         let plugins: Vec<(StatusItem, Option<FocusHandle>)> = plugins
@@ -56,34 +55,54 @@ impl Kagan {
                 .text_color(cx.theme().muted_foreground)
                 .child(shown)
         });
-        let head = self.log_door(summary, open, cx);
-        let lines = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(6.))
-            .children(update_part(&update_focus, cx))
-            .children(self.install_part(&install_focus, cx));
-        let extra = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(6.))
-            .children(
-                plugins
-                    .into_iter()
-                    .map(|(item, focus)| plugin_item(item, focus.as_ref(), cx)),
-            )
-            .children(more_part(hidden, cx));
-        v_flex()
-            .id("activity-foot")
-            .w_full()
-            .flex_none()
-            .gap(px(4.))
-            .type_caption(cx)
-            .text_color(cx.theme().muted_foreground)
-            .children(pending)
-            .child(head)
-            .child(lines)
-            .child(extra)
+        let head = (summary.is_some() || open).then(|| self.log_door(summary, open, cx));
+        let update = update_part(&update_focus, cx);
+        let install = self.install_part(&install_focus, cx);
+        if head.is_none()
+            && pending.is_none()
+            && update.is_none()
+            && install.is_none()
+            && plugins.is_empty()
+            && hidden.is_empty()
+        {
+            return None;
+        }
+        let has_lines = update.is_some() || install.is_some();
+        let has_extra = !plugins.is_empty() || !hidden.is_empty();
+        let lines = has_lines.then(|| {
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(pages::ACTIVITY_GAP))
+                .children(update)
+                .children(install)
+        });
+        let extra = has_extra.then(|| {
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(pages::ACTIVITY_GAP))
+                .children(
+                    plugins
+                        .into_iter()
+                        .map(|(item, focus)| plugin_item(item, focus.as_ref(), cx)),
+                )
+                .children(more_part(hidden, cx))
+        });
+        Some(
+            v_flex()
+                .id("activity-foot")
+                .w_full()
+                .flex_none()
+                .gap(px(space(SpaceStep::Xs, cx)))
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .children(pending)
+                .children(head)
+                .children(lines)
+                .children(extra)
+                .into_any_element(),
+        )
     }
 
     fn log_door(
@@ -95,9 +114,7 @@ impl Kagan {
         let owner = cx.entity();
         let content = cx.entity();
         let toggle_focus = self.activity.focus_of(Part::Log);
-        // The door is the working count, and with none it is a quiet word in the same place, so
-        // the foot always has one line to open and the log pops over.
-        let words = summary.map_or_else(|| "Quiet".into(), Clone::clone);
+        let words = summary.map_or_else(|| "Activity".into(), Clone::clone);
         let trigger = Button::new("activity-toggle-button")
             .small()
             .ghost()
@@ -168,28 +185,17 @@ impl Kagan {
     fn install_part(&self, focus: &FocusHandle, cx: &mut Context<Self>) -> Option<AnyElement> {
         let install = self.activity.install.clone()?;
         Some(
-            control(
-                "activity-install",
-                Facts {
-                    role: Role::Button,
-                    name: install.line.clone(),
-                    value: None,
-                    disabled: false,
-                    selected: None,
-                    focus: Some(focus.clone()),
-                    hint: Some("Show the installed plugins in Settings".into()),
-                },
-                Button::new("activity-install-button")
-                    .small()
-                    .ghost()
-                    .max_w(px(INSTALL_MAX))
-                    .tooltip(install.source.clone())
-                    .child(crate::design::control_label(install.line.clone(), cx))
-                    .text_color(cx.theme().muted_foreground)
-                    .track_focus(focus)
-                    .on_click(cx.listener(|this, _, window, cx| this.manage_plugins(window, cx))),
-            )
-            .into_any_element(),
+            div()
+                .max_w(px(pages::ACTIVITY_INSTALL_MAX))
+                .child(
+                    design::Button::secondary("activity-install", install.line.clone())
+                        .tooltip(install.source.clone())
+                        .focus(focus)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.manage_plugins(window, cx)),
+                        ),
+                )
+                .into_any_element(),
         )
     }
 }
@@ -219,26 +225,10 @@ fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
         );
     }
     label.map(|label| {
-        control(
-            "activity-update",
-            Facts {
-                role: Role::Button,
-                name: label.into(),
-                value: None,
-                disabled: false,
-                selected: None,
-                focus: Some(focus.clone()),
-                hint: Some("Update options".into()),
-            },
-            Button::new("activity-update-button")
-                .small()
-                .ghost()
-                .tooltip("Update options")
-                .text_color(cx.theme().muted_foreground)
-                .child(crate::design::control_label(label, cx))
-                .track_focus(focus)
-                .dropdown_menu(|menu, _, cx| update::menu_items(menu, cx)),
-        )
-        .into_any_element()
+        design::Button::secondary("activity-update", label)
+            .tooltip("Update options")
+            .focus(focus)
+            .menu(|menu, _, cx| update::menu_items(menu, cx))
+            .into_any_element()
     })
 }

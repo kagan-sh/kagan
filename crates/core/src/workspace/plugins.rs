@@ -120,7 +120,12 @@ impl Workspace {
     /// Whether this data folder is a preview's, which `seed_preview` made.
     #[must_use]
     pub fn is_preview(&self) -> bool {
-        self.preview
+        self.preview != crate::workspace::PreviewMode::Off
+    }
+
+    #[must_use]
+    pub fn blocks_approvals(&self) -> bool {
+        self.preview == crate::workspace::PreviewMode::Headless
     }
 
     /// # Errors

@@ -1,10 +1,6 @@
-//! One automation's runs: the last few as a constellation on its row, the night of them as a
-//! timeline on its page, and the plain list behind `All runs`.
-
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
@@ -20,7 +16,6 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// One run's diamond: filled when it settled fine, hatched when it failed, hollow while unsettled.
 fn mark(run: &AutomationRun, threads: &[Thread]) -> Diamond {
     match result(run, threads) {
         Some(ThreadStatus::Error) => Diamond::Failed,
@@ -36,7 +31,6 @@ fn result(run: &AutomationRun, threads: &[Thread]) -> Option<ThreadStatus> {
         .map(|thread| thread.status)
 }
 
-/// The row's last runs, then the next one, in one quiet line at the row's end.
 pub(super) fn constellation(automation: &Automation, threads: &[Thread], cx: &App) -> AnyElement {
     let last = last_line(automation, threads);
     let next = next_run(automation);
@@ -122,7 +116,6 @@ fn last_line(automation: &Automation, threads: &[Thread]) -> String {
     )
 }
 
-/// The page's night of runs: one hairline, the past runs where they fell, the next one at its end.
 pub(super) fn timeline(
     automation: &Automation,
     threads: &[Thread],
@@ -267,7 +260,6 @@ fn spacer(millis: i64) -> AnyElement {
     div().flex_grow(f32::from(minutes)).into_any_element()
 }
 
-/// The plain list of the last runs, behind `All runs`.
 pub(super) fn all_runs(
     automation: &Automation,
     threads: &[Thread],
@@ -296,20 +288,16 @@ pub(super) fn all_runs(
         .children(runs.into_iter().enumerate().map(|(index, run)| {
             let word = run_word(run, threads);
             let thread = run.thread_id.clone();
-            let open = run.thread_id.clone();
             let focus = opens.get(index).cloned();
-            let mut button = Button::new(ElementId::Name(
-                format!("button-automation-open-{open}").into(),
-            ))
-            .small()
-            .ghost()
-            .label("Open")
-            .on_click(cx.listener(move |_, _, _, cx| {
-                let thread = thread.clone();
-                cx.defer(move |cx| open_thread(&thread, cx));
-            }));
+            let mut button =
+                crate::design::Button::quiet(format!("automation-open-{}", run.thread_id), "Open")
+                    .accessible_name("Open thread")
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        let thread = thread.clone();
+                        cx.defer(move |cx| open_thread(&thread, cx));
+                    }));
             if let Some(handle) = &focus {
-                button = button.track_focus(handle);
+                button = button.focus(handle);
             }
             h_flex()
                 .w_full()
@@ -326,20 +314,12 @@ pub(super) fn all_runs(
                         .ui_observe_as(Facts::label("Run", word.clone()))
                         .child(word),
                 )
-                .child(super::super::controls::reported(
-                    format!("automation-open-{}", run.thread_id),
-                    Facts {
-                        focus: focus.clone(),
-                        ..Facts::button("Open thread")
-                    },
-                    button,
-                ))
+                .child(button)
                 .into_any_element()
         }))
         .into_any_element()
 }
 
-/// The next run's instant, unless the automation is paused or has already run its one time.
 pub(super) fn next_run(automation: &Automation) -> Option<At> {
     if automation.paused {
         return None;
@@ -347,7 +327,6 @@ pub(super) fn next_run(automation: &Automation) -> Option<At> {
     automation.next_at
 }
 
-/// One run as a person reads it: when it started, how long its thread ran, and how it ended.
 pub(super) fn run_word(run: &AutomationRun, threads: &[Thread]) -> String {
     let thread = threads.iter().find(|thread| thread.id == run.thread_id);
     let result = thread.map_or("its thread is gone", |thread| result_word(thread.status));
@@ -362,7 +341,6 @@ pub(super) fn run_word(run: &AutomationRun, threads: &[Thread]) -> String {
     }
 }
 
-/// How long a run's thread took, in the roughest unit that still says something.
 fn lasted(millis: i64) -> String {
     match millis {
         millis if millis < 60_000 => format!("{} s", (millis / 1_000).max(0)),
@@ -381,7 +359,6 @@ pub(super) fn result_word(status: ThreadStatus) -> &'static str {
     }
 }
 
-/// A local time, read the way a person says it.
 pub(super) fn when(at: At) -> String {
     let zone = jiff::tz::TimeZone::system();
     let Some(zoned) = jiff::Timestamp::from_millisecond(at.0)

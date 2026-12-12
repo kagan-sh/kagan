@@ -18,15 +18,11 @@ use crate::plugins::{Refused, Why};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 
-/// What a row says under its keys, and what it offers: a conflict is a decision, not a failure.
 pub(super) struct Line {
     pub(super) text: String,
     tone: Tone,
-    /// The key another command holds and that command, while the person may take it anyway.
     pub(super) take: Option<(String, String)>,
-    /// The row's menu holds a Reset to default.
     pub(super) reset: bool,
-    /// The row's menu holds a Remove.
     pub(super) remove: bool,
 }
 

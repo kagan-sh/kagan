@@ -52,7 +52,15 @@ async fn automations(cx: &mut TestAppContext) -> Vec<Automation> {
 }
 
 fn delete(id: &AutomationId, cx: &mut TestAppContext) -> Task<Result<OpResult, OpError>> {
-    cx.update(|cx| Workspace::dispatch(Op::Automation(AutomationOp::Delete { id: id.clone() }), cx))
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Automation(AutomationOp::Delete {
+                id: id.clone(),
+                confirmed: false,
+            }),
+            cx,
+        )
+    })
 }
 
 async fn approve(cx: &mut TestAppContext) {
@@ -493,6 +501,7 @@ async fn a_person_question_is_reported_to_the_requester_by_title(cx: &mut TestAp
         Workspace::dispatch_for(
             Op::Automation(AutomationOp::Delete {
                 id: saved.id.clone(),
+                confirmed: false,
             }),
             Some(requester),
             cx,
@@ -505,6 +514,56 @@ async fn a_person_question_is_reported_to_the_requester_by_title(cx: &mut TestAp
     );
     approve(cx).await;
     deleting.await.unwrap();
+    drop(gone_sender);
+}
+
+#[gpui_kit::test]
+async fn confirmed_delete_without_requester_skips_the_question(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
+    else {
+        panic!("add")
+    };
+    op(
+        Op::Automation(AutomationOp::Delete {
+            id: saved.id.clone(),
+            confirmed: true,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(automations(cx).await.is_empty());
+}
+
+#[gpui_kit::test]
+async fn confirmed_delete_with_requester_still_asks_the_person(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
+    else {
+        panic!("add")
+    };
+    let (gone_sender, gone) = async_channel::bounded::<()>(1);
+    let (questions, asked) = async_channel::unbounded();
+    let requester = Requester::new(gone).waiting_on(questions);
+    let deleting = cx.update(|cx| {
+        Workspace::dispatch_for(
+            Op::Automation(AutomationOp::Delete {
+                id: saved.id.clone(),
+                confirmed: true,
+            }),
+            Some(requester),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        asked.try_recv().unwrap(),
+        "Delete the automation “Morning”?"
+    );
+    approve(cx).await;
+    deleting.await.unwrap();
+    assert!(automations(cx).await.is_empty());
     drop(gone_sender);
 }
 
@@ -657,5 +716,67 @@ async fn opening_a_page_for_a_missing_project_is_refused(cx: &mut TestAppContext
     assert!(
         matches!(result, Err(OpError::NotFound(_))),
         "a stale project must not open another one's page: {result:?}"
+    );
+}
+
+#[gpui_kit::test]
+async fn manual_run_is_refused_at_max_concurrent_automations(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let mut ids = Vec::new();
+    for index in 0..=crate::automation::MAX_CONCURRENT_AUTOMATIONS {
+        let OpResult::Automation(saved) = op(
+            Op::Automation(AutomationOp::Add {
+                name: format!("Auto {index}"),
+                body: "ping".into(),
+                project_id: fixture.project.clone(),
+                program: program().into(),
+                link: Link::Terminal,
+                every: Some(1),
+                daily: None,
+                weekdays: None,
+                cron: None,
+                in_minutes: None,
+                environment: EnvironmentSpec::ProjectDefault,
+                options: Vec::new(),
+            }),
+            cx,
+        )
+        .await
+        .unwrap() else {
+            panic!("add")
+        };
+        ids.push(saved.id);
+    }
+    for id in ids
+        .iter()
+        .take(crate::automation::MAX_CONCURRENT_AUTOMATIONS)
+    {
+        op(Op::Automation(AutomationOp::Run { id: id.clone() }), cx)
+            .await
+            .unwrap();
+        let mut started = false;
+        for _ in 0..200 {
+            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.run_until_parked();
+            if automations(cx)
+                .await
+                .into_iter()
+                .find(|row| row.id == *id)
+                .is_some_and(|row| !row.runs.is_empty())
+            {
+                started = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(started, "automation {id:?} did not start");
+    }
+    let overflow = ids.last().unwrap().clone();
+    let refused = op(Op::Automation(AutomationOp::Run { id: overflow }), cx)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(refused, OpError::Invalid(ref message) if message.contains("at most")),
+        "{refused:?}"
     );
 }

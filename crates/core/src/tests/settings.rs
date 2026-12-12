@@ -235,96 +235,6 @@ async fn the_example_keymap_in_the_book_imports(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn the_old_settings_map_migrates_to_the_file_once(cx: &mut TestAppContext) {
-    let fixture = Fixture::seeded(cx, |store| {
-        store
-            .set_setting(
-                "keymap",
-                &json!({ "shared": { "NewThread": "secondary-j" } }),
-            )
-            .unwrap();
-    })
-    .await;
-    let path = fixture.dir.path().join("keymap.json");
-    let saved: Keymap =
-        serde_json::from_str(&std::fs::read_to_string(&path).expect("migrated")).unwrap();
-    assert_eq!(saved.binding("NewThread"), Some("secondary-j"));
-    let binding = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .keymap()
-            .binding("NewThread")
-            .map(str::to_owned)
-    });
-    assert_eq!(binding.as_deref(), Some("secondary-j"));
-}
-
-#[gpui_kit::test]
-async fn a_migrated_new_thread_key_keeps_its_own_context(cx: &mut TestAppContext) {
-    let fixture = Fixture::seeded(cx, |store| {
-        store
-            .set_setting(
-                "keymap",
-                &json!({ "shared": { "UseProjectFolder": "secondary-alt-j" } }),
-            )
-            .unwrap();
-    })
-    .await;
-    let path = fixture.dir.path().join("keymap.json");
-    let saved: Keymap =
-        serde_json::from_str(&std::fs::read_to_string(&path).expect("migrated")).unwrap();
-    assert_eq!(
-        saved.context_of("UseProjectFolder"),
-        Some(KeyContext::Start)
-    );
-    let copy = fixture.dir.path().join("export.json");
-    op(
-        Op::Keymap(KeymapOp::Export {
-            path: Some(copy.clone()),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    op(
-        Op::Keymap(KeymapOp::Import {
-            file: Some(copy),
-            force: false,
-        }),
-        cx,
-    )
-    .await
-    .expect("the migrated file imports");
-}
-
-#[gpui_kit::test]
-async fn deleting_the_keymap_file_does_not_bring_back_the_settings_row(cx: &mut TestAppContext) {
-    let fixture = Fixture::seeded(cx, |store| {
-        store
-            .set_setting(
-                "keymap",
-                &json!({ "shared": { "NewThread": "secondary-j" } }),
-            )
-            .unwrap();
-    })
-    .await;
-    let path = fixture.dir.path().join("keymap.json");
-    let _fixture = fixture
-        .restart(cx, move |_| {
-            std::fs::remove_file(&path).unwrap();
-        })
-        .await;
-    let binding = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .keymap()
-            .binding("NewThread")
-            .map(str::to_owned)
-    });
-    assert_eq!(binding, None, "the old settings row came back");
-}
-
-#[gpui_kit::test]
 async fn a_keymap_file_kagan_cannot_read_does_not_stop_the_app(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -445,18 +355,17 @@ fn a_saved_chord_a_fixed_key_owns_is_named() {
 
 #[gpui_kit::test]
 async fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
-    let fixture = Fixture::seeded(cx, |store| {
-        store
-            .set_setting(
-                "keymap",
-                &json!({
-                    "version": 1,
-                    "bindings": { "saved-prompts": { "NewSavedPrompt": "cmd-q" } }
-                }),
-            )
-            .unwrap();
-    })
-    .await;
+    let fixture = Fixture::new(cx).await;
+    std::fs::write(
+        fixture.dir.path().join("keymap.json"),
+        json!({
+            "version": 1,
+            "bindings": { "saved-prompts": { "NewSavedPrompt": "cmd-q" } }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fixture.workspace.update(cx, Workspace::reload_keymap);
     let quit = FIXED_KEYS
         .iter()
         .find(|key| key.name == "Quit kagan")
@@ -917,15 +826,17 @@ async fn keymap_check_finds_no_collision_in_the_shipped_table(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 async fn keymap_check_reports_a_stored_collision(cx: &mut TestAppContext) {
-    let _fixture = Fixture::seeded(cx, |store| {
-        store
-            .set_setting(
-                "keymap",
-                &json!({ "shared": { "NewThread": "secondary-b" } }),
-            )
-            .unwrap();
-    })
-    .await;
+    let fixture = Fixture::new(cx).await;
+    std::fs::write(
+        fixture.dir.path().join("keymap.json"),
+        json!({
+            "version": 1,
+            "bindings": { "window": { "NewThread": "secondary-b" } }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fixture.workspace.update(cx, Workspace::reload_keymap);
     let OpResult::Cli {
         exit_code,
         stdout,
@@ -979,24 +890,6 @@ fn the_checker_judges_a_shared_chord_by_the_context_it_binds_in() {
             }
         }
     }
-}
-
-#[test]
-fn a_chat_key_and_a_review_key_may_share_one_chord() {
-    let overrides = Keymap::default();
-    for action in ["SendChat", "SendReview"] {
-        assert_eq!(
-            crate::settings::keymap_conflict(
-                action,
-                "secondary-enter",
-                &overrides,
-                KeyPlatform::Mac
-            ),
-            None,
-            "{action}"
-        );
-    }
-    assert!(crate::settings::collisions(&overrides, KeyPlatform::Mac).is_empty());
 }
 
 #[test]

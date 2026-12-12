@@ -1,9 +1,8 @@
 use gpui_kit::base::actions::{Cancel, Confirm};
-use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -16,11 +15,11 @@ use gpui_kit::{
 use kg_domain::{PluginId, Program, ProgramSource};
 
 use super::Kagan;
+use crate::design::{self, SpaceScale as _, control_height, geometry::forms};
 use crate::theme::{TypeScale as _, fixed};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// A small muted icon for a state. Its label is the accessible name and the tooltip.
 pub(super) fn state_mark(
     id: String,
     icon: gpui_kit::assets::IconName,
@@ -29,8 +28,7 @@ pub(super) fn state_mark(
 ) -> AnyElement {
     div()
         .id(ElementId::Name(id.into()))
-        .w_4()
-        .h(px(16.))
+        .size(px(fixed::MARK_SLOT))
         .flex()
         .flex_shrink_0()
         .justify_center()
@@ -54,7 +52,6 @@ pub(super) fn menu_item(id: &'static str, label: &'static str) -> impl IntoEleme
     )
 }
 
-/// A menu row's key: the chords' display text, drawn once in the shared muted column.
 #[derive(Clone)]
 pub(super) struct MenuKey {
     text: SharedString,
@@ -76,7 +73,6 @@ impl MenuKey {
     }
 }
 
-// A menu row at the popover's height, with its key in one right-aligned column.
 pub(super) fn menu_item_with_keys(
     id: &'static str,
     label: &'static str,
@@ -166,20 +162,13 @@ fn choice(
             value: Some(shown.clone().into()),
             ..Facts::button(shown.clone())
         },
-        Button::new(ElementId::Name(format!("button-{id}").into()))
-            .small()
-            .outline()
-            .h(px(CONTROL_HEIGHT))
-            .label(shown)
-            .dropdown_caret(true)
-            .track_focus(focus)
-            .dropdown_menu(menu),
+        design::Button::secondary(format!("button-{id}"), shown)
+            .height(design::Height::Form)
+            .focus(focus)
+            .menu(menu),
     )
     .into_any_element()
 }
-
-// One height for every control in the new-thread form: its search, segments, dropdown and buttons.
-pub(super) const CONTROL_HEIGHT: f32 = 32.;
 
 pub(super) fn control(
     id: impl Into<gpui_kit::ElementId>,
@@ -200,24 +189,6 @@ pub(super) fn reported(
 }
 
 pub(super) fn note(
-    id: &'static str,
-    text: impl Into<SharedString>,
-    color: Hsla,
-    cx: &App,
-) -> AnyElement {
-    let text = text.into();
-    div()
-        .id(id)
-        .ui_container()
-        .aria_label(text.clone())
-        .type_caption(cx)
-        .text_color(color)
-        .child(text)
-        .into_any_element()
-}
-
-// A helper line under a form control: caption size, as look.md sets hints.
-pub(super) fn hint(
     id: &'static str,
     text: impl Into<SharedString>,
     color: Hsla,
@@ -487,20 +458,12 @@ pub(super) fn act<A: Action + Clone>(
     focus: FocusHandle,
     action: A,
 ) -> AnyElement {
-    let name = name.into();
-    control(
-        name.clone(),
-        Facts::button(label),
-        Button::new(ElementId::Name(format!("button-{name}").into()))
-            .small()
-            .outline()
-            .label(label)
-            .on_click(move |_, window, cx| {
-                window.focus(&focus, cx);
-                window.dispatch_action(Box::new(action.clone()), cx);
-            }),
-    )
-    .into_any_element()
+    design::Button::secondary(name.into(), label)
+        .on_click(move |_, window, cx| {
+            window.focus(&focus, cx);
+            window.dispatch_action(Box::new(action.clone()), cx);
+        })
+        .into_any_element()
 }
 
 // A key press keeps focus on the button; a mouse press moves focus to `focus`, because a press
@@ -511,23 +474,15 @@ pub(super) fn send<A: Action + Clone>(
     focus: &FocusHandle,
     action: A,
 ) -> AnyElement {
-    let name = name.into();
     let focus = focus.clone();
-    control(
-        name.clone(),
-        Facts::button(label),
-        Button::new(ElementId::Name(format!("button-{name}").into()))
-            .small()
-            .outline()
-            .label(label)
-            .on_click(move |event, window, cx| {
-                if matches!(event, ClickEvent::Mouse(_)) {
-                    window.focus(&focus, cx);
-                }
-                window.dispatch_action(Box::new(action.clone()), cx);
-            }),
-    )
-    .into_any_element()
+    design::Button::secondary(name.into(), label)
+        .on_click(move |event, window, cx| {
+            if matches!(event, ClickEvent::Mouse(_)) {
+                window.focus(&focus, cx);
+            }
+            window.dispatch_action(Box::new(action.clone()), cx);
+        })
+        .into_any_element()
 }
 
 pub(super) fn answer<A: Action, E: InteractiveElement>(
@@ -540,8 +495,6 @@ pub(super) fn answer<A: Action, E: InteractiveElement>(
     row.on_action(cx.listener(move |this, _: &A, _, cx| run(this, &id, cx)))
 }
 
-// The width `text` takes in `family` at `size`, so a row can cut a title, or keep a tab whole,
-// to the room it really has.
 pub(crate) fn text_width(
     text: &str,
     family: &SharedString,
@@ -587,9 +540,9 @@ pub(super) fn confirm_footer(
         })
         .track_focus(focus)
         .tab_stop(true)
-        .h_6()
-        .min_w(px(80.))
-        .px_2()
+        .h(px(control_height(cx)))
+        .min_w(px(forms::CONFIRM_MIN_WIDTH))
+        .px_sm(cx)
         .flex()
         .items_center()
         .justify_center()
@@ -600,30 +553,20 @@ pub(super) fn confirm_footer(
         .child(
             div()
                 .absolute()
-                .top(px(2.))
-                .left(px(2.))
-                .right(px(2.))
-                .bottom(px(2.))
+                .inset(px(design::FOCUS_WIDTH))
                 .track_focus(focus)
                 .rounded(cx.theme().radius)
-                .border_2()
+                .border(px(design::FOCUS_WIDTH))
                 .in_focus(|ring| ring.border_color(foreground)),
         )
         .child(label)
         .on_click(|_, window, cx| {
             window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
         });
-    let cancel = div()
-        .id(ElementId::Name(format!("{prefix}-cancel").into()))
-        .ui_observe_as(Facts::button("Cancel"))
-        .child(
-            Button::new(ElementId::Name(format!("button-{prefix}-cancel").into()))
-                .small()
-                .outline()
-                .label("Cancel")
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(Cancel), cx);
-                }),
-        );
+    let cancel = design::Button::secondary(format!("{prefix}-cancel"), "Cancel").on_click(
+        |_, window, cx| {
+            window.dispatch_action(Box::new(Cancel), cx);
+        },
+    );
     DialogFooter::new().child(cancel).child(confirm)
 }

@@ -53,13 +53,13 @@ The same name twice in one place: kagan uses neither, and `kg skill list` shows 
 - `kg-cli`: threads, projects, and folders.
 - `kg-threads`: create and operate a thread. The note names it before a child thread. A new thread's program receives this skill.
 - `kg-plugin-authoring`: make a plugin.
-- `kg-prototype`: show a page inline in a reply — an interactive page, chart, table, diagram, mockup, demo, report, visualization or dashboard. It runs no script.
+- `kg-prototype`: show a page inline in a reply — an interactive page, chart, table, diagram, mockup, demo, report, visualization or dashboard. Inline prototypes render inert; click **Open in Preview** and **`Run scripts`** in the Preview tab to opt in to inline scripts.
 - `kg-skill-creator`: write a skill.
 - `kg-ui`: operate the open window from `kg`.
 - `kg-plugin-commands`: the `kg` commands that running plugins add. Only when a plugin adds one.
 - `kg-customize`: change the theme, keys, preferences, agent rules, or skill folders.
 
-## Where skills come from
+### Skill discovery and loading
 
 kagan reads only its own skill folders: built-in, plugin, your skills in `<data folder>/skills`, and project skills in `.kagan/skills`. It does not read another app's skills.
 
@@ -74,7 +74,7 @@ Each start resolves those. A change gets a new hash, so a running thread keeps t
 - **Kimi** receives `--skills-dir`. That flag replaces Kimi's own discovery, so kagan also passes Kimi's usual user and project roots.
 - **Pi** receives `--skill`.
 
-A chat whose agent launches through an adapter takes no flags: a `claude` chat gets the plugin through its session, and a `kimi` or `gemini` chat gets no skills. A program kagan does not recognize, for example `gemini`, `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, or `droid`, gets no skills from this path.
+A chat whose agent launches through an ACP adapter takes no skills-folder flags: a `claude` chat gets skills through its session, while `agy` and `kimi` chats do not receive native skill folders. Recognized agents without a native skills-folder integration (such as `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, or `droid`) and unrecognized custom programs do not receive kagan's skill folders either.
 
 ### Links kagan adds
 
@@ -86,6 +86,6 @@ On Windows, if the account cannot create a symlink, Codex or OpenCode starts wit
 
 ### Folders other programs also read
 
-Codex uses `.agents/skills`. Cursor, Gemini, Kimi, and OpenCode in that repository also read that folder.
+Codex uses `.agents/skills`. Cursor, Kimi, and OpenCode in that repository also read that folder.
 
 A Codex or OpenCode program opened in the same repository outside kagan also sees the links in `.agents/skills` or `.opencode/skills`. kagan has no per-run skills path for those programs that keeps their own skills separate. Two Codex or OpenCode threads in one folder share the links, so a later start repoints them. OpenCode may list a skill twice when a Codex thread linked it under `.agents/skills` and an OpenCode thread linked it under `.opencode/skills`. Kimi, Pi, Claude, and Cursor do not add a repository folder.

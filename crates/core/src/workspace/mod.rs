@@ -20,13 +20,12 @@ use crate::{Environment, Project, Requester, Thread};
 pub(crate) mod approval;
 mod clock;
 mod data;
-pub use data::seed_preview;
+pub use data::{seed_preview, seed_preview_interactive};
 pub(crate) mod entity;
 mod keymap;
 mod lifecycle;
-
 mod plugins;
-mod questions;
+pub(crate) mod questions;
 pub use questions::NO_ONE_HERE;
 pub(crate) mod recovery;
 mod screens;
@@ -35,7 +34,9 @@ mod state;
 pub(crate) use clock::{changed, closed, database, id, missing, now, time};
 pub(crate) use data::open_data;
 pub use plugins::Permit;
-pub(crate) use questions::{Reply, Waiting, approve};
+pub(crate) use questions::{
+    DeleteAnswer, Reply, Waiting, WaitingKind, approve, ask_archived_delete,
+};
 
 use recovery::interrupted;
 
@@ -137,6 +138,13 @@ pub enum PluginRequest {
 /// Lets the plugin host serve its operations without core depending on it.
 pub type PluginDispatch = Rc<dyn Fn(PluginRequest, &mut App) -> Task<Result<OpResult>>>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PreviewMode {
+    Off,
+    Headless,
+    Interactive,
+}
+
 pub struct Workspace {
     pub(crate) pending: BTreeMap<PendingInteractionId, Waiting>,
     pub(crate) database: Database,
@@ -145,7 +153,7 @@ pub struct Workspace {
     /// Where this app listens for `kg`; every process it starts gets it as `KG_SOCKET`.
     pub(crate) socket: Option<std::ffi::OsString>,
     /// Whether this data folder is a preview's, which `seed_preview` made (decision 274).
-    pub(crate) preview: bool,
+    pub(crate) preview: PreviewMode,
     pub(crate) projects: BTreeMap<ProjectId, Entity<Project>>,
     pub(crate) preparing_projects: BTreeMap<ProjectId, usize>,
     pub(crate) removing_projects: BTreeSet<ProjectId>,
@@ -159,10 +167,12 @@ pub struct Workspace {
     pub(crate) removing: BTreeSet<EnvironmentId>,
     /// Whether the archived delete is removing threads and shrinking the file.
     pub(crate) freeing_space: bool,
+    // The archived delete's questions that wait, so a restore or an archive can withdraw the words
+    // they name.
+    pub(crate) archived_delete_questions: BTreeSet<PendingInteractionId>,
     pub(crate) diffs: std::sync::Arc<crate::diff::Cache>,
     pub(crate) usage: crate::usage::Cache,
     keymap: kg_domain::Keymap,
-    /// Why the keymap file could not be read, when it could not: Settings says so.
     keymap_error: Option<String>,
     pub(crate) plugins: Option<PluginDispatch>,
     /// Where this workspace finds programs, when a test has set it; None is the login PATH
@@ -255,9 +265,21 @@ impl Workspace {
             let (store, data_dir) = opened.await?;
             let (database, database_task) = Database::new(store, &executor);
             database.call(interrupted).await?;
-            let preview = database
-                .call(|store| Ok(store.setting(kg_domain::prefs::PREVIEW)?.is_some()))
+            let preview_setting = database
+                .call(|store| store.setting(kg_domain::prefs::PREVIEW))
                 .await?;
+            let preview = match preview_setting {
+                None => PreviewMode::Off,
+                Some(value)
+                    if value
+                        .get("interactiveApprovals")
+                        .and_then(serde_json::Value::as_bool)
+                        == Some(true) =>
+                {
+                    PreviewMode::Interactive
+                }
+                Some(_) => PreviewMode::Headless,
+            };
             let updates = database.clone();
             let workspace = cx.update(|cx| {
                 crate::update::Updater::install(updates, cx);
@@ -306,6 +328,7 @@ impl Workspace {
                         watching: false,
                         removing: BTreeSet::new(),
                         freeing_space: false,
+                        archived_delete_questions: BTreeSet::new(),
                         diffs: crate::diff::Cache::new(),
                         usage: crate::usage::Cache::new(),
                         keymap: kg_domain::Keymap::default(),

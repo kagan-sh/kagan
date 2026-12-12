@@ -3,15 +3,15 @@ use std::time::Duration;
 use super::Kagan;
 use super::controls;
 use super::screen::Center;
+use crate::design::geometry::pages::TOAST_MAX_WIDTH;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -22,16 +22,12 @@ use kg_plugins::RunCommand;
 
 pub(super) const CONTEXT: &str = "Toast";
 
-/// Where the toast stack is measured from: its own center (no layer) or the window root (above a
-/// layer's scrim).
 #[derive(Clone, Copy)]
 pub(super) enum Anchor {
     Center,
     Window,
 }
 const MAX: usize = 3;
-// A toast is content-sized up to this width, and stays inside the visible centre.
-const MAX_WIDTH: f32 = 380.;
 const PLAIN: Duration = Duration::from_secs(5);
 const UNDO: Duration = Duration::from_secs(10);
 const ACTION: Duration = Duration::from_secs(8);
@@ -301,7 +297,14 @@ impl Kagan {
         let names: Option<&[&str]> = match self.screen.current() {
             Center::Work(_) => None,
             Center::Settings => Some(&["settings-close"]),
-            Center::Archived(_) => Some(&["archived-close", "archived-search", "archived-note"]),
+            Center::Archived(_) => Some(&[
+                "archived-close",
+                "archived-search",
+                "archived-note",
+                // The empty page draws neither search nor note; its one sentence is what the
+                // corner holds, so the stack starts below it.
+                "archived-empty",
+            ]),
             Center::Review(_) => Some(&[
                 "review-close",
                 "review-file-bar",
@@ -336,10 +339,20 @@ impl Kagan {
         }
     }
 
-    // The band a toast lands under is measured after the frame that draws it, so a moved band asks
-    // for the next frame rather than leaving the stack where the old one put it. An unmeasured band
-    // draws no card, so a screen switch never puts one over the new screen's controls.
-    pub(super) fn place_toasts(&mut self, window: &Window, cx: &mut Context<Self>) {
+    // The band is read after the frame that drew it: a render reads the registry from the paint
+    // before it, and a notify made during a draw does not ask for another frame. The deferred read
+    // notifies only when the top moved, so the stack settles in the frame after the change.
+    pub(super) fn place_toasts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.toasts.visible || self.toasts.shown.is_empty() {
+            return;
+        }
+        let kagan = cx.entity();
+        window.defer(cx, move |window, cx| {
+            kagan.update(cx, |this, cx| this.measure_toasts(window, cx));
+        });
+    }
+
+    fn measure_toasts(&mut self, window: &Window, cx: &mut Context<Self>) {
         if !self.toasts.visible || self.toasts.shown.is_empty() {
             return;
         }
@@ -359,7 +372,7 @@ impl Kagan {
         );
         // A drawer drawn over the page owns the page's right edge, 8 points in from it.
         let covered = if self.drawer_over_page() {
-            super::right::WIDTH + crate::design::fixed::PAGE_INSET
+            crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH + crate::design::fixed::PAGE_INSET
         } else {
             0.
         };
@@ -464,15 +477,11 @@ impl Kagan {
         let close = controls::control(
             name("toast-dismiss"),
             Facts::button("Dismiss"),
-            Button::new(SharedString::from(format!(
-                "{}-control",
-                name("toast-dismiss")
-            )))
-            .small()
-            .ghost()
-            .icon(IconName::Close)
-            .accessibility_label("Dismiss")
-            .tooltip("Dismiss")
+            crate::design::IconButton::new(
+                format!("{}-button", name("toast-dismiss")),
+                IconName::Close,
+                "Dismiss",
+            )
             .on_click(cx.listener(move |this, _, window, cx| this.close_toast(id, window, cx))),
         );
         let card = h_flex()
@@ -532,9 +541,10 @@ impl Kagan {
     }
 }
 
-// The card takes the page left between its 16-point insets and a drawer drawn over it, up to 380.
+// The card takes the page left between its 16-point insets and a drawer drawn over it, up to
+// the toast width.
 fn fitted_width(centre: f32, covered: f32, inset: f32) -> f32 {
-    (centre - covered - 2. * inset).min(MAX_WIDTH)
+    (centre - covered - 2. * inset).min(TOAST_MAX_WIDTH)
 }
 
 fn toast_id(base: &str, newest: bool, id: u64) -> SharedString {
@@ -550,21 +560,14 @@ pub(super) fn toast_button(
     label: SharedString,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    controls::control(
-        ElementId::Name(id.to_owned().into()),
-        Facts::button(label.clone()),
-        Button::new(SharedString::from(format!("{id}-control")))
-            .small()
-            .ghost()
-            .label(label)
-            .on_click(on_click),
-    )
-    .into_any_element()
+    crate::design::Button::quiet(id, label)
+        .on_click(on_click)
+        .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_WIDTH, fitted_width};
+    use super::{TOAST_MAX_WIDTH as MAX_WIDTH, fitted_width};
 
     #[test]
     fn a_toast_stays_inside_the_visible_centre() {

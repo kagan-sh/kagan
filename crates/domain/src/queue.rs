@@ -1,5 +1,3 @@
-//! A chat message that waits for the running reply to end.
-
 use serde::{Deserialize, Serialize};
 
 use crate::Attachment;

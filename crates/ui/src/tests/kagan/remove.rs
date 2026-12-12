@@ -56,10 +56,13 @@ fn a_blocked_removal_is_shown_and_can_be_tried_again(cx: &mut TestAppContext) {
     assert!(reason.contains("git-ignore"), "{reason}");
     click(cx, window, "archived");
     let removal = format!("removal-{}", thread.0);
-    wait_until(cx, |cx| label(cx, window, &removal).contains("kept-marker"));
-    assert!(label(cx, window, &removal).contains("remove the worktree again"));
+    // The row says it once, in muted words; the git text is in the tooltip, not the row's name.
+    wait_until(cx, |cx| {
+        label(cx, window, &removal).contains("could not be removed")
+    });
+    assert!(!label(cx, window, &removal).contains("kept-marker"));
     std::fs::remove_file(environment.path.join("kept-marker")).unwrap();
-    click(cx, window, &format!("remove-again-{}", environment.id.0));
+    click(cx, window, &format!("retry-removal-{}", environment.id.0));
     for _ in 0..40 {
         cx.run_until_parked();
         environment = environment_of(cx, &thread);

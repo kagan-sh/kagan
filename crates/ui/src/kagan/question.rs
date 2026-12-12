@@ -2,15 +2,13 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, div, px,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    div, px,
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{
@@ -30,7 +28,6 @@ pub(super) struct Question {
     options: Vec<InteractionOption>,
     asked: Option<PendingInteraction>,
     region: &'static str,
-    numbered: bool,
 }
 
 impl Question {
@@ -43,7 +40,6 @@ impl Question {
             options: asked.options.clone(),
             asked: Some(asked.clone()),
             region: "",
-            numbered: false,
         }
     }
 
@@ -56,7 +52,6 @@ impl Question {
             options: approval.options.clone(),
             asked: None,
             region: "",
-            numbered: false,
         }
     }
 
@@ -66,6 +61,46 @@ impl Question {
             ..Self::thread(asked)
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CardStyle {
+    Question,
+    Dock { focused: bool },
+    Drawer,
+}
+
+pub(super) fn card_chrome(id: ElementId, style: CardStyle, cx: &App) -> Stateful<gpui_kit::Div> {
+    let base = v_flex().id(id);
+    match style {
+        CardStyle::Question => base
+            .p(px(space(SpaceStep::Md, cx)))
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .rounded(px(crate::theme::radius(cx)))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().muted),
+        CardStyle::Dock { focused } => base
+            .w_full()
+            .rounded(px(crate::theme::radius(cx)))
+            .border_1()
+            .border_color(if focused {
+                cx.theme().ring
+            } else {
+                cx.theme().border
+            })
+            .bg(cx.theme().muted),
+        CardStyle::Drawer => base.w_full().py(px(space(SpaceStep::Md, cx))),
+    }
+}
+
+pub(super) fn number_key(keystroke: &gpui_kit::Keystroke, max: usize) -> Option<usize> {
+    let modifiers = &keystroke.modifiers;
+    if modifiers.control || modifiers.alt || modifiers.platform || modifiers.shift {
+        return None;
+    }
+    let number = keystroke.key.parse::<usize>().ok()?;
+    (1..=max.min(9)).contains(&number).then_some(number - 1)
 }
 
 pub(super) fn card(
@@ -156,60 +191,52 @@ fn body(
 ) -> impl IntoElement + use<> {
     let failed = Rc::clone(failed);
     let parts = parts(&question, cx);
-    let options = ordered(&question.options, question.asks_permission());
+    let answers = answers(&question.options, question.asks_permission());
     let handles = number_focuses(
         &format!("{}{}", question.region, question.id.0),
-        &question.options,
-        question.asks_permission(),
+        &answers,
         window,
         cx,
     );
-    let buttons = answer_buttons(&question, &options, &handles, &failed, window, cx);
-    v_flex()
-        .id(ElementId::Name(
-            format!("question-{}{}", question.region, question.id.0).into(),
-        ))
-        .ui_container()
-        .p(px(space(SpaceStep::Md, cx)))
-        .gap(px(space(SpaceStep::Sm, cx)))
-        .rounded(px(crate::theme::radius(cx)))
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().muted)
-        .child(
-            div()
-                .id(ElementId::Name(
-                    format!("question-title-{}{}", question.region, question.id.0).into(),
-                ))
-                .ui_observe_as(Facts::label("Question", question.title.clone()))
-                .type_body(cx)
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .child(question.title),
-        )
-        .children(detail)
-        .children(parts)
-        .child(
-            h_flex()
-                .justify_end()
-                .gap(px(space(SpaceStep::Sm, cx)))
-                .children(buttons),
-        )
+    let buttons = answer_buttons(&question, &answers, &handles, &failed, window, cx);
+    card_chrome(
+        ElementId::Name(format!("question-{}{}", question.region, question.id.0).into()),
+        CardStyle::Question,
+        cx,
+    )
+    .ui_container()
+    .child(
+        div()
+            .id(ElementId::Name(
+                format!("question-title-{}{}", question.region, question.id.0).into(),
+            ))
+            .ui_observe_as(Facts::label("Question", question.title.clone()))
+            .type_body(cx)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .child(question.title),
+    )
+    .children(detail)
+    .children(parts)
+    .child(
+        h_flex()
+            .justify_end()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .children(buttons),
+    )
 }
 
 // One focusable answer per option, with the number that picks it and Enter that answers.
 fn answer_buttons(
     question: &Question,
-    options: &[InteractionOption],
+    answers: &[(InteractionOption, Fill)],
     handles: &[FocusHandle],
     failed: &Failed,
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<AnyElement> {
-    let mut buttons = Vec::with_capacity(options.len());
-    let numbered = question.numbered;
-    for (at, option) in options.iter().enumerate() {
+    let mut buttons = Vec::with_capacity(answers.len());
+    for (at, (option, fill)) in answers.iter().enumerate() {
         let focus = handles[at].clone();
-        let numbers = handles.to_vec();
         let answer_now: Rc<dyn Fn(&mut App)> = {
             let (thread, id, choice) = (
                 question.thread.clone(),
@@ -237,75 +264,39 @@ fn answer_buttons(
             .when(focused, |answer| {
                 answer.border_1().border_color(cx.theme().ring)
             })
-            .on_key_down(move |event, window, cx| {
-                if numbered && let Some(at) = number(&event.keystroke) {
-                    if let Some(focus) = numbers.get(at) {
-                        window.focus(focus, cx);
-                        cx.stop_propagation();
-                    }
-                    return;
-                }
+            .on_key_down(move |event, _, cx| {
                 if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                     on_key(cx);
                 }
             })
             .child({
-                let mut button = Button::new(SharedString::from(
-                    question.element("answer-button", &option.id),
-                ))
-                .small()
-                .tab_stop(false)
-                .accessibility_label(option.label.clone())
-                .child(crate::design::control_label(option.label.clone(), cx));
-                // The one commit carries the action fill and sits last; every other answer is a
-                // plain ghost, so Cancel reads as the safe answer rather than a failure.
-                button = if commits(option) {
-                    button.primary()
-                } else {
-                    button.ghost()
+                let button = match fill {
+                    Fill::Action => crate::design::Button::primary(
+                        question.element("answer-button", &option.id),
+                        option.label.clone(),
+                    ),
+                    Fill::Quiet => crate::design::Button::quiet(
+                        question.element("answer-button", &option.id),
+                        option.label.clone(),
+                    ),
                 };
-                button.on_click(move |_, _, cx| on_click(cx))
+                button.skip_tab().on_click(move |_, _, cx| on_click(cx))
             });
-        let answer = h_flex()
-            .items_center()
-            .gap(px(space(SpaceStep::Xs, cx)))
-            .children(
-                (question.numbered && at < 2)
-                    .then(|| kg_core::parse_key(&(at + 1).to_string()).ok())
-                    .flatten()
-                    .map(|stroke| Kbd::new(stroke).outline()),
-            )
-            .child(answer)
-            .into_any_element();
-        buttons.push(answer);
+        buttons.push(answer.into_any_element());
     }
     buttons
 }
 
-// `1` and `2` pick the first two answers in the popup; any other key is left alone.
-pub(super) fn number(keystroke: &gpui_kit::Keystroke) -> Option<usize> {
-    let modifiers = &keystroke.modifiers;
-    if modifiers.control || modifiers.alt || modifiers.platform || modifiers.shift {
-        return None;
-    }
-    match keystroke.key.as_str() {
-        "1" => Some(0),
-        "2" => Some(1),
-        _ => None,
-    }
-}
-
 // Each answer's focus handle in the order it is drawn, so a key can land on one.
-pub(super) fn number_focuses(
+fn number_focuses(
     question: &str,
-    options: &[InteractionOption],
-    permission: bool,
+    answers: &[(InteractionOption, Fill)],
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<FocusHandle> {
-    ordered(options, permission)
+    answers
         .iter()
-        .map(|option| {
+        .map(|(option, _)| {
             super::tab_stop(
                 window,
                 cx,
@@ -435,10 +426,42 @@ fn power_lines(
     parts
 }
 
-// The one answer that commits the decision: kagan's own confirm marks it `APPROVE`, and an agent's
-// grant is its `Primary`.
-fn commits(option: &InteractionOption) -> bool {
-    option.id == InteractionOption::APPROVE || option.role == Some(OptionRole::Primary)
+// What an answer is drawn as: the one commit takes the action fill, every other answer a ghost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Fill {
+    Quiet,
+    Action,
+}
+
+// The answers a card draws, in the order it draws them, each with its fill: the render takes this
+// list and chooses nothing, so a test asserts exactly what the person sees.
+pub(super) fn answers(
+    options: &[InteractionOption],
+    permission: bool,
+) -> Vec<(InteractionOption, Fill)> {
+    ordered(options, permission)
+        .into_iter()
+        .map(|option| {
+            let commits = if permission {
+                permission_commits(&option)
+            } else {
+                question_commits(&option)
+            };
+            let fill = if commits { Fill::Action } else { Fill::Quiet };
+            (option, fill)
+        })
+        .collect()
+}
+
+// A question's answer that commits is its `Primary`. `APPROVE` is kagan's name for its own confirm,
+// so it never fills a question's answer that happens to carry the id.
+fn question_commits(option: &InteractionOption) -> bool {
+    option.role == Some(OptionRole::Primary)
+}
+
+// A permission's committing answer is an agent's grant, its `Primary`, or kagan's own confirm.
+fn permission_commits(option: &InteractionOption) -> bool {
+    question_commits(option) || option.id == InteractionOption::APPROVE
 }
 
 // The order a permission's answers are drawn in: a reject the agent marked `Destructive` first as a
@@ -452,7 +475,8 @@ enum Rank {
 }
 
 fn rank(option: &InteractionOption) -> Rank {
-    if commits(option) {
+    // Only a permission ranks; a question keeps the order it was asked in.
+    if permission_commits(option) {
         Rank::Commit
     } else if option.role == Some(OptionRole::Destructive) {
         Rank::Reject

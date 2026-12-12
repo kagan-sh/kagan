@@ -22,19 +22,15 @@ fn is_default(action: &str, key: &str) -> bool {
 #[derive(Default)]
 pub(in crate::kagan) struct Recorder {
     pub(super) recording: Option<(String, Subscription)>,
-    /// The first key of a chord the person is recording; the next key or a one-second wait ends it.
     pub(super) first: Option<String>,
     pub(super) epoch: u64,
     pub(super) fault: Option<(String, String)>,
-    /// A key a refused save wanted, the command that holds it, and the key itself, kept so the
-    /// row can offer to take it anyway.
     pub(super) replace: Option<(String, String, String)>,
-    /// The command a take freed, with the key it lost, so the row says what happened.
     pub(super) freed: Option<(String, String)>,
 }
 
 impl Recorder {
-    /// The epoch only grows, so a timer left by an earlier recording cannot end a new one early.
+    // The epoch only grows, so a timer left by an earlier recording cannot end a new one early.
     fn anew(&self, recording: Option<(String, Subscription)>) -> Self {
         Self {
             recording,

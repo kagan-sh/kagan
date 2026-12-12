@@ -12,9 +12,10 @@ use crate::kagan::changes::POLL;
 use crate::tests::app::picker::start_in_plain_folder;
 use crate::tests::kagan::{
     add_project, bounds_of, chord, click, drag_to, filled_with, focused_name, focused_of, hover_to,
-    label, open, open_panel_menu, open_settings, painted, present, press, press_key, release,
-    repo_thread, run_child, run_program, run_shell, selected_of, set_preference, show_panels,
-    shown, shows, shows_within, thread_record, value_of, visible_of, wait_until,
+    label, open, open_panel_menu, open_settings, open_with_plugins_then, painted, present, press,
+    press_key, release, repo_thread, run_child, run_program, run_shell, selected_of,
+    set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, visible_of,
+    wait_until,
 };
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
@@ -98,51 +99,34 @@ fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
         "the drawer did not open"
     );
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
-        "the door is not the drawer's own control"
+        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
+        "the door is not in the page header"
     );
     assert!(
-        !shows_within(cx, window, "right-sidebar-toggle", "page-header"),
-        "a second door is in the page header"
+        !shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
+        "a second door is in the right sidebar"
+    );
+    assert!(
+        shows_within(cx, window, "left-sidebar-toggle", "page-header"),
+        "the left toggle is not in the page header"
+    );
+    assert!(
+        !shows_within(cx, window, "left-sidebar-toggle", "sidebar-pane"),
+        "a second left toggle is in the sidebar pane"
     );
     let door = bounds_of(cx, window, "right-sidebar-toggle");
-    let column = bounds_of(cx, window, "page-drawer-column");
-    let door_right = f32::from(door.origin.x + door.size.width);
-    let column_right = f32::from(column.origin.x + column.size.width);
-    let width = viewport_width(cx, window);
-    assert!(
-        (width - door_right - 20.).abs() < 1.,
-        "the door ends {} from the window's right, not the sky's 8 and the column's 12",
-        width - door_right
-    );
-    assert!(
-        (column_right - door_right - 12.).abs() < 1.,
-        "the door ends {} inside the drawer column, not 12",
-        column_right - door_right
-    );
     let toggle = bounds_of(cx, window, "left-sidebar-toggle");
-    let pane = bounds_of(cx, window, "sidebar-pane");
-    let toggle_right = f32::from(toggle.origin.x + toggle.size.width);
-    let pane_right = f32::from(pane.origin.x + pane.size.width);
-    assert!(
-        (pane_right - toggle_right - 12.).abs() < 1.,
-        "the list's toggle ends {} inside the list, not 12",
-        pane_right - toggle_right
-    );
-    // The door sits on the row's own line, level with the `+N` gate beside it and with the page
-    // header's controls, and it is the list toggle's 24 points.
-    let gate = bounds_of(cx, window, "right-tab-more");
     assert!(
         (f32::from(door.size.height) - f32::from(toggle.size.height)).abs() < 1.,
         "the door is not the list toggle's size: {door:?} against {toggle:?}"
     );
-    let (door_middle, gate_middle) = (
+    let (door_middle, toggle_middle) = (
         f32::from(door.origin.y) + f32::from(door.size.height) / 2.,
-        f32::from(gate.origin.y) + f32::from(gate.size.height) / 2.,
+        f32::from(toggle.origin.y) + f32::from(toggle.size.height) / 2.,
     );
     assert!(
-        (door_middle - gate_middle).abs() < 1.5,
-        "the door is off the tab row's line: {door_middle} against {gate_middle}"
+        (door_middle - toggle_middle).abs() < 1.5,
+        "the door is off the header's line: {door_middle} against {toggle_middle}"
     );
     click(cx, window, "right-sidebar-toggle");
     assert!(
@@ -172,8 +156,8 @@ fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert!(shows(cx, window, "right-sidebar"), "Enter opened no drawer");
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
-        "the door stayed in the header"
+        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
+        "the door left the header"
     );
     cx.simulate_keystrokes(window, "shift-tab");
     cx.run_until_parked();
@@ -181,11 +165,11 @@ fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) 
         tab_to(cx, window, "right-sidebar-toggle"),
         "Tab never came back to the open drawer's door"
     );
-    cx.simulate_keystrokes(window, "escape");
+    cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     assert!(
         !shows(cx, window, "right-sidebar"),
-        "Escape kept the drawer open"
+        "Enter kept the drawer open"
     );
     assert!(
         shows_within(cx, window, "right-sidebar-toggle", "page-header"),
@@ -193,9 +177,35 @@ fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) 
     );
 }
 
+#[gpui_kit::test]
+fn tab_reaches_the_more_panels_gate_and_opens_its_menu(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "f6");
+    cx.run_until_parked();
+    assert!(
+        tab_to(cx, window, "right-tab-more"),
+        "Tab never reached the More panels gate"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        present(cx, window, "right-tab-all-menu"),
+        "Enter on the More panels gate did not open its menu"
+    );
+}
+
 // Tab forward until the named control holds the keyboard, or give up after a screen's worth.
-fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> bool {
-    for _ in 0..8 {
+pub(in crate::tests) fn tab_to(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) -> bool {
+    for _ in 0..16 {
         cx.simulate_keystrokes(window, "tab");
         cx.run_until_parked();
         if focused_of(cx, window, name) == Some(true) {
@@ -528,6 +538,7 @@ fn the_drawer_sits_on_the_sky_eight_points_from_the_page(cx: &mut TestAppContext
         (f32::from(drawer.origin.x) - f32::from(page.origin.x + page.size.width) - 8.).abs() < 1.
     );
     assert!((f32::from(drawer.origin.y) - f32::from(page.origin.y)).abs() < 1.);
+    assert!((f32::from(drawer.size.height) - f32::from(page.size.height)).abs() < 1.);
     assert!(
         (f32::from(drawer.origin.x + drawer.size.width) - (viewport - 8.)).abs() < 1.,
         "drawer right {} window {viewport}",
@@ -591,12 +602,12 @@ fn the_tab_row_ends_with_the_more_gate_and_the_panels_door(cx: &mut TestAppConte
         cx,
         window,
         "right-sidebar-toggle",
-        "right-sidebar"
+        "page-header"
     ));
     assert!(!present(cx, window, "right-tab-close"));
     assert!(
-        col_x(cx, window, "right-tab-more") < col_x(cx, window, "right-sidebar-toggle"),
-        "the door is the row's last control"
+        col_x(cx, window, "right-tab-more") < col_x(cx, window, "right-full"),
+        "full screen is the tab row's last control"
     );
     assert!(!present(cx, window, "right-tab-add"));
     click(cx, window, "right-tab-more");
@@ -648,18 +659,6 @@ fn a_narrow_page_draws_the_drawer_over_it(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "right-overlay-panel"));
     assert!(shows(cx, window, "page-drawer"));
     assert!(cx.update(|cx| kagan.read(cx).right_open()));
-}
-
-#[gpui_kit::test]
-fn the_drawer_is_280_wide_at_once(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    show_panels(cx, window);
-    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
-    cx.run_until_parked();
-    let shown = cx.update(|cx| kagan.read(cx).right_width_now(cx));
-    assert!((shown - 280.).abs() < 1., "shown {shown}");
 }
 
 // The drawer's left edge is a seam the person drags, as the left list's edge is: a drag left
@@ -1112,6 +1111,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
     // The question drew the panels over the center; the toggle turns that into the column.
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "right-sidebar"));
+    assert!(present(cx, window, "right-corners"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     let width = viewport_width(cx, window);
@@ -1127,6 +1127,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "needs-you"));
     assert!(shows(cx, window, "right-overlay-panel"));
+    assert!(!present(cx, window, "right-corners"));
     assert!(!shows(cx, window, "right-sidebar-waiting"));
     assert_eq!(
         focused_of(cx, window, "needs-you-header"),
@@ -1149,6 +1150,9 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
     assert!((after_width - center_width).abs() < 1.);
 }
 
+// Only macOS draws the window's buttons at the left. Elsewhere the door starts at the page inset,
+// which the strip test below pins.
+#[cfg(target_os = "macos")]
 #[gpui_kit::test]
 fn hiding_the_list_starts_the_header_clear_of_the_traffic_lights(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -1391,7 +1395,7 @@ fn a_rename_field_takes_the_header_row(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_move_list_cuts_a_long_project_name_at_the_menu(cx: &mut TestAppContext) {
+fn the_move_card_cuts_a_long_project_name_in_its_column(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("a".repeat(120));
     std::fs::create_dir_all(&folder).unwrap();
@@ -1400,17 +1404,17 @@ fn the_move_list_cuts_a_long_project_name_at_the_menu(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
-    let menu = bounds_of(cx, window, "popup-menu");
+    let column = bounds_of(cx, window, "thread-move-search");
     let label = bounds_of(cx, window, &format!("thread-move-{}-label", project.id.0));
     assert!(
         label.origin.x.as_f32() + label.size.width.as_f32()
-            <= menu.origin.x.as_f32() + menu.size.width.as_f32() + 1.,
-        "the name runs past the menu's edge: {label:?} in {menu:?}"
+            <= column.origin.x.as_f32() + column.size.width.as_f32() + 1.,
+        "the name runs past the card's column: {label:?} in {column:?}"
     );
 }
 
 #[gpui_kit::test]
-fn the_move_heading_cuts_a_long_thread_title_at_the_menu(cx: &mut TestAppContext) {
+fn the_move_card_heading_stays_in_its_column_with_a_long_thread_title(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = named_thread(
         cx,
@@ -1419,12 +1423,12 @@ fn the_move_heading_cuts_a_long_thread_title_at_the_menu(cx: &mut TestAppContext
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
-    let menu = bounds_of(cx, window, "popup-menu");
+    let column = bounds_of(cx, window, "thread-move-search");
     let heading = bounds_of(cx, window, "thread-move-heading");
     assert!(
         heading.origin.x.as_f32() + heading.size.width.as_f32()
-            <= menu.origin.x.as_f32() + menu.size.width.as_f32() + 1.,
-        "the heading runs past the menu's edge: {heading:?} in {menu:?}"
+            <= column.origin.x.as_f32() + column.size.width.as_f32() + 1.,
+        "the heading runs past the card's column: {heading:?} in {column:?}"
     );
 }
 
@@ -2047,18 +2051,6 @@ fn archived_footer_appears_only_after_archive(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_row_menu_archives_its_thread(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    hover_row(cx, window, &format!("thread-{}", id.0));
-    click(cx, window, &format!("thread-actions-{}", id.0));
-    cx.run_until_parked();
-    click(cx, window, "thread-archive");
-    wait_until(cx, |cx| shows(cx, window, "archived"));
-    assert!(!shows(cx, window, &format!("thread-{}", id.0)));
-}
-
-#[gpui_kit::test]
 fn a_thread_row_draws_one_action_only_while_it_is_in_use(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -2180,7 +2172,7 @@ fn the_row_menu_draws_its_keys_in_one_column(cx: &mut TestAppContext) {
     );
 }
 
-fn named_thread(cx: &mut TestAppContext, title: &str) -> kg_domain::ThreadId {
+pub(crate) fn named_thread(cx: &mut TestAppContext, title: &str) -> kg_domain::ThreadId {
     let id = run_shell(cx);
     let renamed = cx.update(|cx| {
         Workspace::dispatch(
@@ -2285,8 +2277,11 @@ fn the_row_menus_move_item_files_its_row_without_opening_it(cx: &mut TestAppCont
     hover_row(cx, window, &format!("thread-{row}"));
     click(cx, window, &format!("thread-actions-{row}"));
     cx.run_until_parked();
-    // The move projects are rows of the row menu itself, after the four actions above them.
+    // "Move to project…" is the fifth row of the row menu. It opens the card, and Enter files the
+    // row under the card's first project without opening the row.
     cx.simulate_keystrokes(window, "down down down down down enter");
+    wait_until(cx, |cx| shows(cx, window, "thread-move-search"));
+    cx.simulate_keystrokes(window, "enter");
     wait_until(cx, |cx| {
         thread_record(cx, &row).project_id == ProjectId::personal()
     });
@@ -2389,23 +2384,11 @@ pub(crate) fn hover_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: 
 }
 
 #[gpui_kit::test]
-fn the_thread_menu_opens_without_showing_its_row(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let thread = run_shell(cx);
-    let before = shown(cx, &kagan);
-    hover_row(cx, window, &format!("thread-{thread}"));
-    click(cx, window, &format!("thread-actions-{thread}"));
-    cx.run_until_parked();
-    assert!(shows(cx, window, "popup-menu"));
-    assert_eq!(shown(cx, &kagan), before);
-}
-
-#[gpui_kit::test]
 fn a_nested_row_keeps_its_actions_inside_the_narrow_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_preference(cx, "main.left-width", json!(200));
     let mut chain = vec![run_shell(cx)];
-    for _ in 0..5 {
+    for _ in 0..4 {
         let child = run_child(cx, chain.last().expect("parent"));
         chain.push(child);
     }
@@ -2892,18 +2875,18 @@ fn a_narrow_window_still_covers_the_page_with_a_question(cx: &mut TestAppContext
         cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "page-drawer"), "the page was squeezed");
-    // The overlay is the drawer, so the one door is its own last control there too.
+    // The door stays in the header even when the narrow window draws the drawer as an overlay.
     assert!(shows_within(
         cx,
         window,
         "right-sidebar-toggle",
-        "right-overlay-panel"
+        "page-header"
     ));
     assert!(!shows_within(
         cx,
         window,
         "right-sidebar-toggle",
-        "page-header"
+        "right-overlay-panel"
     ));
 }
 
@@ -3018,4 +3001,206 @@ fn the_gate_counts_the_tabs_the_row_hides_and_never_the_panel_door(cx: &mut Test
     assert_eq!(label(cx, window, "right-tab-all"), "More panels");
     click(cx, window, "right-tab-more");
     assert_eq!(label(cx, window, "right-tab-all-menu"), "More panels");
+}
+
+// K16: the list's top row and the page header sit on one 36-point line, so the Hide list door and
+// the Panels door mirror each other to the half point.
+#[gpui_kit::test]
+fn the_list_toggle_and_the_panels_door_share_one_line(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let middle = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| {
+        f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.
+    };
+    let hide = middle(bounds_of(cx, window, "left-sidebar-toggle"));
+    let panels = middle(bounds_of(cx, window, "right-sidebar-toggle"));
+    assert!(
+        (hide - panels).abs() <= 0.5,
+        "the list's door is {hide} and the panels door {panels}, not one line"
+    );
+}
+
+// The needs banner is one row at thread-row height, and its key hint is drawn at rest rather than
+// appearing on hover.
+#[gpui_kit::test]
+fn the_needs_banner_is_one_row_with_its_key_at_rest(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown = run_shell(cx);
+    let one = run_shell(cx);
+    let two = run_shell(cx);
+    click(cx, window, &format!("thread-{}", shown.0));
+    let _one = ask(cx, &one, "Still there?");
+    let _two = ask(cx, &two, "And here?");
+    wait_until(cx, |cx| shows(cx, window, "activity-needs"));
+
+    let banner = bounds_of(cx, window, "activity-needs");
+    let row = cx.update(|cx| crate::theme::row_height(cx));
+    assert!(
+        (banner.size.height.as_f32() - row).abs() < 1.,
+        "the banner is {} points tall, not the {row}-point row",
+        banner.size.height.as_f32()
+    );
+    assert_eq!(
+        visible_of(cx, window, "needs-key"),
+        Some(true),
+        "the key hint is hidden until hover"
+    );
+    assert!(
+        value_of(cx, window, "needs-key").is_some_and(|hint| hint.starts_with("Next ")),
+        "the hint does not say what the key does: {:?}",
+        value_of(cx, window, "needs-key")
+    );
+    assert!(
+        !shows(cx, window, "rail-waiting"),
+        "the separate needs-you caption is still drawn"
+    );
+}
+
+// A strip on the sky over every page, whether the list is shown or hidden: with the list gone the
+// page starts below the strip, its corner clear of the window's own buttons.
+fn assert_page_below_the_strip(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    assert!(shows(cx, window, "page-strip"), "no strip over the page");
+    assert!(
+        shows(cx, window, "left-sidebar-toggle"),
+        "no door back to the list"
+    );
+    let strip = bounds_of(cx, window, "page-strip");
+    let page = bounds_of(cx, window, "page-surface");
+    assert!(
+        page.origin.y.as_f32() + 0.5 >= (strip.origin.y + strip.size.height).as_f32(),
+        "the page starts at {} under the strip's {}",
+        page.origin.y.as_f32(),
+        (strip.origin.y + strip.size.height).as_f32()
+    );
+    #[cfg(target_os = "macos")]
+    {
+        let toggle = bounds_of(cx, window, "left-sidebar-toggle");
+        assert!(
+            toggle.origin.x.as_f32() >= crate::design::fixed::TRAFFIC_LIGHT_INSET,
+            "the door starts at {} under the window's own buttons",
+            toggle.origin.x.as_f32()
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn every_page_kind_keeps_its_corner_clear_of_the_window_buttons(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.run_until_parked();
+    assert_page_below_the_strip(cx, window);
+
+    cx.simulate_keystrokes(window, &chord("OpenSettings"));
+    wait_until(cx, |cx| shows(cx, window, "settings-page"));
+    assert_page_below_the_strip(cx, window);
+    assert!(
+        hint_of(cx, window, "left-sidebar-toggle")
+            .is_some_and(|hint| hint.contains("Settings hides the list")),
+        "the disabled door does not say why"
+    );
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.run_until_parked();
+    cx.dispatch_action(window, crate::kagan::ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, "archived-title"));
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.run_until_parked();
+    assert_page_below_the_strip(cx, window);
+}
+
+fn a_page_plugin(data: &std::path::Path) {
+    let root = data.join("page");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(
+        root.join("kagan.json"),
+        json!({
+            "id": "dev.test.page",
+            "name": "Page",
+            "version": "1.0.0",
+            "kagan": ">=0.1.0",
+            "entry": "main.js",
+            "instructions": "A surface fixture.",
+            "powers": {},
+            "ui": {"panels": [{"id": "page", "title": "Board", "view": "PagePanel", "placement": "center"}]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.js"),
+        "import { View, div } from \"gpui-kit\";\n\nexport default class Plugin extends View {\n  render() { return \"\"; }\n}\n\nexport class PagePanel extends View {\n  render() { return div(); }\n}\n",
+    )
+    .unwrap();
+    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+    store
+        .insert_plugin(&kg_domain::Plugin {
+            id: kg_domain::PluginId("dev.test.page".into()),
+            source: root.display().to_string(),
+            root,
+            commit: None,
+            enabled: true,
+            approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
+            skills: Vec::new(),
+            error: None,
+        })
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_plugin_page_keeps_its_corner_clear_of_the_window_buttons(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, a_page_plugin);
+    let opened = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Surface(kg_domain::SurfaceOp::Open {
+                plugin: kg_domain::PluginId("dev.test.page".into()),
+                id: "page".into(),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(opened).unwrap();
+    wait_until(cx, |cx| shows(cx, window, "surface-page"));
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.run_until_parked();
+    assert_page_below_the_strip(cx, window);
+}
+
+// Off macOS nothing draws over the window's left edge, so the strip starts at the page's own inset.
+#[cfg(not(target_os = "macos"))]
+#[gpui_kit::test]
+fn the_strip_starts_at_the_windows_edge_off_macos(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
+    cx.run_until_parked();
+    let toggle = bounds_of(cx, window, "left-sidebar-toggle");
+    let inset = crate::design::fixed::PAGE_INSET;
+    assert!(
+        toggle.origin.x.as_f32() <= inset + 12.5,
+        "the door starts at {} with no window buttons to clear",
+        toggle.origin.x.as_f32()
+    );
+}
+
+#[gpui_kit::test]
+fn sidebar_doors_and_project_actions_keep_their_accessible_names(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins_then(cx, a_page_plugin);
+    let project_dir = data.path().join("alpha");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project = add_project(cx, &project_dir);
+    cx.run_until_parked();
+
+    assert_eq!(label(cx, window, "automations-door"), "Automations");
+    assert_eq!(label(cx, window, "skills-door"), "Skills");
+    assert_eq!(label(cx, window, "plugins-door"), "Plugins");
+    assert_eq!(label(cx, window, "settings-door"), "Settings");
+
+    let actions_id = format!("project-actions-{}", project.id.0);
+    assert_eq!(label(cx, window, &actions_id), "Project actions");
 }

@@ -28,15 +28,9 @@ pub(super) enum Update {
     Thought(Chunk),
     Tool(ToolCall),
     Plan(Vec<PlanEntry>),
-    Usage {
-        used: u64,
-        size: u64,
-    },
-    /// The agent changed its mode.
+    Usage { used: u64, size: u64 },
     Mode(String),
-    /// The agent's whole set of options and their values.
     Config(Vec<ThreadOption>),
-    /// The agent's whole set of slash commands.
     Commands(Vec<ThreadCommand>),
 }
 
@@ -97,8 +91,6 @@ pub(super) fn session_options(
     options
 }
 
-/// The configuration options of one answer or update. Only a select is kept: its values have names
-/// the chip's menu shows, where a boolean has only on and off.
 pub(super) fn config_options(config: &[SessionConfigOption]) -> Vec<ThreadOption> {
     config.iter().filter_map(option).collect()
 }

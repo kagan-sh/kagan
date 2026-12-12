@@ -1,5 +1,3 @@
-//! The `Op` the CLI and the window share, its result, and its error.
-
 mod automation;
 mod browser;
 mod check;
@@ -92,8 +90,8 @@ pub use thread::{
 };
 pub use turn::TurnOp;
 pub use ui::{
-    DropSide, UI_PERSON_ONLY, UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds, UiElement, UiOp,
-    UiSnapshot,
+    DropSide, UI_PERSON_ONLY, UI_RESIZE_VISIBLE, UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE,
+    UiBounds, UiElement, UiOp, UiSnapshot,
 };
 pub use window::WindowOp;
 
@@ -160,7 +158,7 @@ pub enum Op {
     /// Keyboard shortcuts: built-in ones and plugin commands
     #[command(subcommand)]
     Keymap(KeymapOp),
-    /// Read or save a preference: confirm-archive, agent-integration, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+    /// Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
     #[command(subcommand)]
     Preference(PreferenceOp),
     /// Agent rules: the global rules, or one project's, that a thread's program is told
@@ -237,7 +235,6 @@ pub enum OpResult {
     Updated {
         updated: Vec<PluginId>,
         failed: Vec<String>,
-        /// Plugins whose update adds powers, so the person must approve them one at a time
         needs_approval: Vec<PluginId>,
     },
     PluginLogs(Vec<PluginLog>),
@@ -322,8 +319,7 @@ pub enum OpResult {
     Usage(crate::UsageView),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
-#[serde(into = "Wire", from = "Wire")]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum OpError {
     #[error("{0}")]
     NotFound(String),
@@ -355,48 +351,60 @@ impl From<serde_json::Error> for OpError {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Wire {
-    error: Body,
+#[serde(rename_all = "kebab-case")]
+enum ErrorKind {
+    NotFound,
+    Invalid,
+    Failed,
+    SetupChanged,
+    Changed,
+    Full,
+    Conflict,
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(tag = "kind", content = "message", rename_all = "kebab-case")]
-enum Body {
-    NotFound(String),
-    Invalid(String),
-    Failed(String),
-    SetupChanged(String),
-    Changed(String),
-    Full(String),
-    Conflict(String),
+struct ErrorBody<M> {
+    kind: ErrorKind,
+    message: M,
 }
 
-impl From<OpError> for Wire {
-    fn from(error: OpError) -> Self {
-        let error = match error {
-            OpError::NotFound(message) => Body::NotFound(message),
-            OpError::Invalid(message) => Body::Invalid(message),
-            OpError::Failed(message) => Body::Failed(message),
-            OpError::SetupChanged(message) => Body::SetupChanged(message),
-            OpError::Changed(message) => Body::Changed(message),
-            OpError::Full(message) => Body::Full(message),
-            OpError::Conflict(action) => Body::Conflict(action),
+#[derive(Serialize, Deserialize)]
+struct Wire<M> {
+    error: ErrorBody<M>,
+}
+
+impl Serialize for OpError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (kind, message) = match self {
+            Self::NotFound(message) => (ErrorKind::NotFound, message.as_str()),
+            Self::Invalid(message) => (ErrorKind::Invalid, message.as_str()),
+            Self::Failed(message) => (ErrorKind::Failed, message.as_str()),
+            Self::SetupChanged(message) => (ErrorKind::SetupChanged, message.as_str()),
+            Self::Changed(message) => (ErrorKind::Changed, message.as_str()),
+            Self::Full(message) => (ErrorKind::Full, message.as_str()),
+            Self::Conflict(message) => (ErrorKind::Conflict, message.as_str()),
         };
-        Self { error }
+        Wire {
+            error: ErrorBody { kind, message },
+        }
+        .serialize(serializer)
     }
 }
 
-impl From<Wire> for OpError {
-    fn from(wire: Wire) -> Self {
-        match wire.error {
-            Body::NotFound(message) => Self::NotFound(message),
-            Body::Invalid(message) => Self::Invalid(message),
-            Body::Failed(message) => Self::Failed(message),
-            Body::SetupChanged(message) => Self::SetupChanged(message),
-            Body::Changed(message) => Self::Changed(message),
-            Body::Full(message) => Self::Full(message),
-            Body::Conflict(action) => Self::Conflict(action),
-        }
+impl<'de> Deserialize<'de> for OpError {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let Wire {
+            error: ErrorBody { kind, message },
+        } = Wire::<String>::deserialize(deserializer)?;
+        Ok(match kind {
+            ErrorKind::NotFound => Self::NotFound(message),
+            ErrorKind::Invalid => Self::Invalid(message),
+            ErrorKind::Failed => Self::Failed(message),
+            ErrorKind::SetupChanged => Self::SetupChanged(message),
+            ErrorKind::Changed => Self::Changed(message),
+            ErrorKind::Full => Self::Full(message),
+            ErrorKind::Conflict => Self::Conflict(message),
+        })
     }
 }
 

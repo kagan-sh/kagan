@@ -1,8 +1,3 @@
-//! Claude's usage, asked of the installed Claude Code CLI the way the Claude Agent SDK asks it:
-//! the CLI starts in stream-json mode, and two control requests go in on stdin, `initialize` and
-//! then `get_usage`. kagan never reads Claude's sign-in or token. `get_usage` is experimental in
-//! Claude Code, so a reply kagan cannot read shows as an error, never as 0%.
-
 use std::io;
 use std::path::Path;
 use std::process::Command;
@@ -11,7 +6,7 @@ use std::time::Duration;
 use kg_domain::{UsageAccount, UsageProvider, UsageStatus, UsageWindow};
 use serde_json::{Value, json};
 
-use super::{Answer, as_text, error, plain};
+use super::{Answer, as_text, as_time, error, plain};
 
 const PROGRAM: &str = "claude";
 const ARGS: &[&str] = &[
@@ -31,11 +26,8 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone)]
 pub(super) enum Search {
-    /// No search at all: the source is not wired up, as in a test.
     Off,
-    /// Find `claude` on the person's PATH, resolved when a read starts.
     Login,
-    /// Find `claude` on this PATH. `None` means no PATH, so nothing is found.
     #[cfg(any(test, feature = "test"))]
     Path(Option<std::ffi::OsString>),
 }
@@ -123,8 +115,8 @@ pub(super) fn read(source: &Source, now: i64) -> Option<Answer> {
     )
 }
 
-/// An MCP config with no servers, in a file removed when the read ends. A path has no quotes or
-/// spaces for a Windows `.cmd` shim to mangle, unlike inline JSON.
+// An MCP config with no servers, in a file removed when the read ends. A path has no quotes or
+// spaces for a Windows `.cmd` shim to mangle, unlike inline JSON.
 fn empty_mcp_config() -> io::Result<tempfile::TempPath> {
     use io::Write as _;
 
@@ -133,7 +125,6 @@ fn empty_mcp_config() -> io::Result<tempfile::TempPath> {
     Ok(file.into_temp_path())
 }
 
-/// The control replies in the CLI's output, one JSON object per line. Other lines are skipped.
 fn replies(stdout: &[u8]) -> Vec<Value> {
     String::from_utf8_lossy(stdout)
         .lines()
@@ -211,8 +202,8 @@ fn answer(stdout: &[u8], now: i64) -> Answer {
     }
 }
 
-/// The windows from `rate_limits`: the five-hour and seven-day windows, then one weekly bar per
-/// model. A `null` `rate_limits` means the plan has no limits, such as an API key.
+// The windows from `rate_limits`: the five-hour and seven-day windows, then one weekly bar per
+// model. A `null` `rate_limits` means the plan has no limits, such as an API key.
 fn parse(usage: &Value) -> (UsageStatus, Vec<UsageWindow>) {
     let Some(limits) = usage.get("rate_limits").filter(|limits| !limits.is_null()) else {
         return (UsageStatus::NoLimits, Vec::new());
@@ -249,15 +240,6 @@ fn window(value: &Value, label: String) -> Option<UsageWindow> {
     })
 }
 
-fn as_time(value: &Value) -> Option<i64> {
-    value
-        .as_str()?
-        .parse::<jiff::Timestamp>()
-        .ok()
-        .map(jiff::Timestamp::as_second)
-}
-
-/// `max` and `claude_max` both read as `Max`.
 fn badge(raw: &str) -> Option<String> {
     let name = raw.strip_prefix("claude_").unwrap_or(raw);
     let mut chars = name.chars();

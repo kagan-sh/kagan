@@ -13,12 +13,14 @@ use std::time::Duration;
 
 use crate::kagan::{ArchiveThread, FocusLatestToast, FocusSidebar, TogglePinned};
 use crate::tests::settings::page::saved;
+use crate::tests::sidebar::layout::{hover_row, named_thread};
 
 use super::{
-    bounds_of, click, contrast, disabled, filled_with, focused_name, focused_of, highlighted_at,
-    hover_to, label, open, open_with_plugins, point_at, press_key, quad_at_row, repo_thread,
-    ringed_inside, role_of, row_top, run_child, run_hidden_child, run_program, run_shell,
-    selected_of, set_preference, shell, show_panels, shows, thread_record, value_of, wait_until,
+    add_project, bounds_of, click, contrast, disabled, filled_with, focused_name, focused_of,
+    highlighted_at, hover_to, label, open, open_with_plugins, point_at, press_key, quad_at_row,
+    repo_thread, ringed_inside, role_of, row_top, run_child, run_hidden_child, run_program,
+    run_shell, selected_of, set_preference, shell, show_panels, shows, thread_record, value_of,
+    wait_until,
 };
 
 // Archive lives only in a row's `…` menu, so a test that archives from a row opens it first.
@@ -364,16 +366,6 @@ fn a_pinned_thread_sorts_above_the_others(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn pin_marks_the_thread_pinned(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-
-    cx.dispatch_action(window, TogglePinned);
-    wait_until(cx, |cx| thread_record(cx, &id).pinned);
-}
-
-#[gpui_kit::test]
 fn the_thread_actions_button_opens_its_menu_on_click(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -421,7 +413,7 @@ fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppCon
     cx.run_until_parked();
     assert!(shows(cx, window, "thread-move-personal"));
     assert!(!shows(cx, window, "thread-move-prj_kagan"));
-    cx.simulate_keystrokes(window, "down enter");
+    cx.simulate_keystrokes(window, "enter");
     wait_until(cx, |cx| {
         thread_record(cx, &id).project_id == ProjectId::personal()
     });
@@ -433,17 +425,161 @@ fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppCon
     );
 }
 
-// The list opens at the window's edge, away from the row it names, so it says which thread moves.
+// The card opens with its heading and the project the thread is in now, so a move shows what changes.
 #[gpui_kit::test]
-fn the_move_menu_names_the_thread_it_moves(cx: &mut TestAppContext) {
+fn the_move_card_opens_with_its_heading_and_current_project(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
+    let title = thread_record(cx, &id).title;
     assert_eq!(
         label(cx, window, "thread-move-heading"),
-        format!("Move “{}” to…", thread_record(cx, &id).title)
+        format!("Move “{title}” to…")
+    );
+    assert!(shows(cx, window, "thread-move-current"));
+}
+
+// Sixteen projects do not fit the card, so a person types a name and the one match is picked.
+#[gpui_kit::test]
+fn the_move_card_finds_one_project_among_sixteen(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    let mut ids = Vec::new();
+    for index in 0..16 {
+        let folder = data.path().join(format!("review-{index:02}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        ids.push(add_project(cx, &folder).id);
+    }
+    let (first, target) = (ids[0].clone(), ids[7].clone());
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    cx.simulate_input(window, "review-07");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("thread-move-{}", target.0))
+    });
+    assert!(!shows(cx, window, &format!("thread-move-{}", first.0)));
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &id).project_id == target);
+}
+
+// Eight rows show at once, so the cursor's row scrolls into view as it moves and Enter takes that row.
+#[gpui_kit::test]
+fn the_move_card_keeps_the_cursor_row_in_view(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    let mut candidates = vec![ProjectId::personal()];
+    for index in 0..12 {
+        let folder = data.path().join(format!("review-{index:02}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        candidates.push(add_project(cx, &folder).id);
+    }
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "down down down down down down down down down");
+    cx.run_until_parked();
+    let cursor = candidates
+        .iter()
+        .find(|project| {
+            selected_of(cx, window, &format!("thread-move-{}", project.0)) == Some(true)
+        })
+        .cloned()
+        .expect("no row reports the cursor");
+    assert!(
+        shows(cx, window, &format!("thread-move-{}", cursor.0)),
+        "the cursor's row is scrolled out of the card"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &id).project_id == cursor);
+}
+
+// A search that finds nothing says why and how to see the projects again.
+#[gpui_kit::test]
+fn the_move_card_says_how_to_clear_a_search_with_no_match(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    cx.simulate_input(window, "zzz");
+    wait_until(cx, |cx| value_of(cx, window, "thread-move-empty").is_some());
+    assert_eq!(
+        value_of(cx, window, "thread-move-empty").as_deref(),
+        Some("No project matches “zzz”. Clear the search to see them all.")
+    );
+}
+
+// Escape closes the card and gives the keyboard back to the control that opened it.
+#[gpui_kit::test]
+fn escape_closes_the_move_card_and_returns_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let opener = focused_name(cx, window);
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-move-search"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "thread-move-search"));
+    assert_eq!(focused_name(cx, window), opener);
+}
+
+// The card opened from a row's menu takes the keyboard back to that row when Escape closes it.
+#[gpui_kit::test]
+fn escape_from_a_row_menus_move_card_returns_focus_to_the_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    hover_row(cx, window, &format!("thread-{row}"));
+    click(cx, window, &format!("thread-actions-{row}"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "down down down down down enter");
+    wait_until(cx, |cx| shows(cx, window, "thread-move-search"));
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
+    assert_eq!(focused_of(cx, window, &format!("thread-{row}")), Some(true));
+}
+
+// The title bar's menu opens the card too; Escape gives the keyboard back to the terminal.
+#[gpui_kit::test]
+fn escape_from_the_title_menus_move_card_returns_focus_to_the_terminal(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    click(cx, window, "thread-actions-trigger");
+    cx.run_until_parked();
+    click(cx, window, "thread-menu-move");
+    wait_until(cx, |cx| shows(cx, window, "thread-move-search"));
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
+    let focused = cx
+        .update_window(window, |_, window, cx| {
+            screen_read::terminal_focused(kagan.read(cx), window, cx)
+        })
+        .unwrap();
+    assert!(focused, "focus did not return to the terminal");
+}
+
+// A row's card names the row's thread, even while another thread's header is the one it draws over.
+#[gpui_kit::test]
+fn the_move_card_from_a_row_names_the_row_thread(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Focused row");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    hover_row(cx, window, &format!("thread-{row}"));
+    click(cx, window, &format!("thread-actions-{row}"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "down down down down down enter");
+    wait_until(cx, |cx| shows(cx, window, "thread-move-heading"));
+    assert_eq!(
+        label(cx, window, "thread-move-heading"),
+        "Move “Focused row” to…"
     );
 }
 
@@ -457,7 +593,6 @@ fn the_thread_menu_reports_its_move_and_notification_rows(cx: &mut TestAppContex
     for row in [
         "thread-menu-move",
         "thread-menu-notify",
-        "thread-move-personal",
         "thread-notify-default",
         "thread-notify-all",
         "thread-notify-asks",
@@ -465,7 +600,7 @@ fn the_thread_menu_reports_its_move_and_notification_rows(cx: &mut TestAppContex
     ] {
         assert!(shows(cx, window, row), "{row} is missing from the menu");
     }
-    assert_eq!(label(cx, window, "thread-menu-move"), "Move to project");
+    assert_eq!(label(cx, window, "thread-menu-move"), "Move to project…");
 }
 
 // The archive question states the thread's title, and a terminal thread's screen goes with it.
@@ -1531,6 +1666,36 @@ fn a_toast_stays_off_the_archived_pages_close_and_search(cx: &mut TestAppContext
         "the toast is over the search field: {toast:?}"
     );
     assert_below_the_band(cx, window, &toast, &["archived-close", "archived-search"]);
+}
+
+// Restoring the last archived thread draws the empty state in the corner the stack uses; the card
+// that says what came back must not land on its title or its one sentence.
+#[gpui_kit::test]
+fn a_restore_toast_keeps_clear_of_the_empty_archived_state(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_titled(cx, "The one archived thread");
+    archive_from_row(cx, window, &id);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("restore-{}", id.0)));
+
+    click(cx, window, &format!("restore-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "archived-empty"));
+    wait_until(cx, |cx| shows(cx, window, "toast"));
+    // The stack measures the empty band a frame after the list loads; the toast waits for it, so
+    // the test waits until the toast clears the empty state.
+    wait_until(cx, |cx| {
+        let toast = bounds_of(cx, window, "toast");
+        let empty = bounds_of(cx, window, "archived-empty");
+        !toast.intersects(&empty)
+    });
+    let toast = bounds_of(cx, window, "toast");
+    let empty = bounds_of(cx, window, "archived-empty");
+    assert!(
+        !toast.intersects(&empty),
+        "the toast {toast:?} covers the empty state {empty:?}"
+    );
+    assert_below_the_band(cx, window, &toast, &["archived-empty"]);
 }
 
 // A toast that settled before a screen switch is not left at the old screen's top: the frame the

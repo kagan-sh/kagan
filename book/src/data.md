@@ -22,8 +22,6 @@ The socket is the connection between `kg` and the window. You need this when `kg
 - Else on Linux: `$XDG_DATA_HOME/kagan/kg.sock`, or `~/.local/share/kagan/kg.sock`.
 - Otherwise on Windows: a named pipe, `kagan-<your user name>`. It is not a file.
 - `KG_SOCKET` names a different socket. It wins over the data folder. On macOS and Linux the socket file is readable and writable only by you, and a folder you name for it under the data folder must be private to you too.
-- One request is one line of JSON, at most 16 MiB. A longer line is answered `invalid` and the connection is closed [decision 252].
-- kagan answers at most 64 connections at once; a later one is told kagan is busy, and try again. Each connection may have at most 16 requests waiting, so a program that sends without waiting is slowed rather than letting kagan grow.
 
 ## Network
 
@@ -34,7 +32,7 @@ kagan uses the network only to fetch a git plugin or a plugin index you add or u
 
 Programs in threads can use the network. A plugin can use the network only after you approve that power.
 
-kagan runs each known agent on your `PATH` with `--version`, to show its version. The known agents are `claude`, `codex`, `gemini`, `opencode`, `cursor-agent`, `pi`, `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, `kimi`, `cline`, and `droid`. kagan does not run other programs this way.
+kagan runs each known agent on your `PATH` with `--version`, to show its version. The known agents are `claude`, `codex`, `agy`, `opencode`, `cursor-agent`, `pi`, `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, `kimi`, `cline`, and `droid`. kagan does not run other programs this way.
 
 ## Programs in threads
 

@@ -16,6 +16,15 @@ fn delete_archived() -> Op {
         .expect("delete-archived is an op")
 }
 
+// A run of the test program under a title the delete question can name.
+fn titled(fixture: &Fixture, title: &str) -> Op {
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run(program()) else {
+        panic!("a run")
+    };
+    run.title = Some(title.into());
+    Op::Thread(ThreadOp::Run(run))
+}
+
 async fn archive(id: &ThreadId, cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
         .await
@@ -89,6 +98,187 @@ async fn deleting_the_archived_threads_asks_once_with_the_count_the_history_and_
         std::fs::read_to_string(folder.join("valuable-note.txt")).unwrap(),
         "keep me"
     );
+}
+
+// A restore made while the delete question waits leaves that thread out, and the question is asked
+// again with the set it now names, so the words on screen are never the ones for the old set.
+#[gpui_kit::test]
+async fn a_restore_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(kept) = op(titled(&fixture, "Kept"), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    let OpResult::Thread(gone) = op(titled(&fixture, "Gone"), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    archive(&kept.id, cx).await;
+    archive(&gone.id, cx).await;
+
+    let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
+    cx.run_until_parked();
+    let (first, question) = pending_delete(cx);
+    assert!(question.contains("2 archived threads"), "{question}");
+
+    op(
+        Op::Thread(ThreadOp::Unarchive {
+            id: kept.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    cx.run_until_parked();
+
+    let (second, question) = pending_delete(cx);
+    assert_ne!(second, first, "the question for the old set is gone");
+    assert!(question.contains("1 archived thread"), "{question}");
+    assert!(
+        !question.contains("Kept"),
+        "the restored thread is not named: {question}"
+    );
+    assert!(
+        question.contains("Gone"),
+        "the archived thread is named: {question}"
+    );
+
+    cx.update(|cx| Workspace::answer_standalone(second, "approve".into(), cx))
+        .await
+        .unwrap();
+    let OpResult::Text(result) = deleting.await.unwrap() else {
+        panic!("a result line")
+    };
+    assert!(result.contains("Deleted 1 archived thread"), "{result}");
+    assert!(
+        op(Op::Thread(ThreadOp::Get { id: kept.id }), cx)
+            .await
+            .is_ok(),
+        "the restored thread was deleted"
+    );
+    assert!(
+        op(Op::Thread(ThreadOp::Get { id: gone.id }), cx)
+            .await
+            .is_err(),
+        "the archived thread was kept"
+    );
+}
+
+// An archive made while the delete question waits adds a thread the words do not name, so the
+// question is asked again: the delete never removes a thread its question did not name.
+#[gpui_kit::test]
+async fn an_archive_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(first) = op(titled(&fixture, "First"), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    let OpResult::Thread(second) = op(titled(&fixture, "Second"), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    archive(&first.id, cx).await;
+
+    let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
+    cx.run_until_parked();
+    let (asked, question) = pending_delete(cx);
+    assert!(question.contains("1 archived thread"), "{question}");
+
+    archive(&second.id, cx).await;
+    cx.run_until_parked();
+
+    let (again, question) = pending_delete(cx);
+    assert_ne!(again, asked, "the question for the old set is gone");
+    assert!(question.contains("2 archived threads"), "{question}");
+    cx.update(|cx| Workspace::answer_standalone(again, "decline".into(), cx))
+        .await
+        .unwrap();
+    assert!(deleting.await.is_err(), "Cancel deleted nothing");
+    for id in [first.id, second.id] {
+        assert!(thread(&id, cx).await.archived_at.is_some(), "it stays");
+    }
+}
+
+// A restore and an archive of the same thread, made while the delete question waits, leave the set
+// as it was. The question was withdrawn, not declined: the delete asks again and deletes on approval.
+#[gpui_kit::test]
+async fn a_restore_and_an_archive_back_to_the_same_set_asks_again_instead_of_declining(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(kept) = op(titled(&fixture, "Kept"), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    let OpResult::Thread(gone) = op(titled(&fixture, "Gone"), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    archive(&kept.id, cx).await;
+    archive(&gone.id, cx).await;
+
+    let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
+    cx.run_until_parked();
+    let (asked, _) = pending_delete(cx);
+
+    op(
+        Op::Thread(ThreadOp::Unarchive {
+            id: kept.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    archive(&kept.id, cx).await;
+    cx.run_until_parked();
+
+    let (again, question) = pending_delete(cx);
+    assert_ne!(again, asked, "the withdrawn question is still open");
+    assert!(question.contains("2 archived threads"), "{question}");
+    cx.update(|cx| Workspace::answer_standalone(again, "approve".into(), cx))
+        .await
+        .unwrap();
+    let OpResult::Text(result) = deleting.await.unwrap() else {
+        panic!("the delete ends with a text result")
+    };
+    assert!(result.contains("Deleted 2 archived threads"), "{result}");
+}
+
+// A restore that leaves nothing archived ends the delete: no question waits, and the op says so.
+#[gpui_kit::test]
+async fn a_restore_that_leaves_nothing_archived_ends_the_delete(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(only) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    archive(&only.id, cx).await;
+
+    let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
+    cx.run_until_parked();
+    let (asked, question) = pending_delete(cx);
+    assert!(question.contains("1 archived thread"), "{question}");
+
+    op(
+        Op::Thread(ThreadOp::Unarchive {
+            id: only.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    cx.run_until_parked();
+
+    assert_eq!(
+        cx.read(|cx| Workspace::global(cx).read(cx).approvals().count()),
+        0,
+        "a question still waits for a set that is empty"
+    );
+    let OpResult::Text(result) = deleting.await.unwrap() else {
+        panic!("a result line")
+    };
+    assert!(result.contains("No archived threads"), "{result}");
+    assert!(
+        !cx.read(|cx| Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .any(|approval| { approval.id == asked })),
+        "the withdrawn question is gone"
+    );
+    assert!(thread(&only.id, cx).await.archived_at.is_none());
 }
 
 #[gpui_kit::test]

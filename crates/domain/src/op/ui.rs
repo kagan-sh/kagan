@@ -9,6 +9,8 @@ pub const UI_PERSON_ONLY: &str = "person-only approvals cannot be answered with 
 
 pub const UI_SCREENSHOT_UNAVAILABLE: &str = "ui screenshot is not available on this platform";
 
+pub const UI_RESIZE_VISIBLE: &str = "ui resize needs an offscreen window";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiBounds {
@@ -111,6 +113,13 @@ pub enum UiOp {
     /// Save a PNG without focusing the window
     Screenshot {
         path: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        window: u32,
+    },
+    /// Resize an offscreen window, so a narrow state can be captured
+    Resize {
+        width: u16,
+        height: u16,
         #[arg(long, default_value_t = 0)]
         window: u32,
     },

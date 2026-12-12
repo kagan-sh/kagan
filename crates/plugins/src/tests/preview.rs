@@ -38,6 +38,7 @@ fn start(path: &Path) -> PluginOp {
         op: PluginPreviewOp::Start {
             path: path.to_path_buf(),
             thread_id: Some(thread()),
+            interactive_approvals: false,
         },
     }
 }

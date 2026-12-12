@@ -122,8 +122,6 @@ pub(in crate::runtime::ops) async fn write_setting(
     Ok(OpResult::Done)
 }
 
-/// Writes or clears a secret in the store, never in the database, and returns the store's
-/// warning when it fell back to a file.
 pub(in crate::runtime::ops) async fn keep_secret(
     host: &Entity<PluginHost>,
     id: &PluginId,

@@ -1,21 +1,20 @@
 use std::collections::BTreeSet;
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{
-    EnvironmentId, Event, OpError, OpResult, ProjectId, Thread, ThreadId, Timestamp, prefs,
+    EnvironmentId, Event, InteractionOption, OpError, OpResult, ProjectId, Thread, ThreadId,
+    Timestamp, prefs,
 };
 
 use crate::environment;
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, time};
+use crate::workspace::{DeleteAnswer, closed, time};
 use crate::{Requester, Workspace, WorkspaceEvent};
 
 use super::interaction::{remove_interactions, take_thread_replies};
 use super::thread;
 
-/// A day, as the age limit reads it.
 const DAY_MILLIS: i64 = 86_400_000;
-/// How many thread titles the delete question names before it counts the rest.
 const NAMED: usize = 3;
 
 pub(super) async fn archive(
@@ -70,6 +69,7 @@ fn set_archived(
                 });
             }
         }
+        workspace.withdraw_delete_questions(cx);
         cx.emit(WorkspaceEvent::Changed);
         cx.notify();
     })
@@ -110,7 +110,9 @@ pub(super) async fn delete(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let title = thread(this, &id, cx)?.read_with(cx, |thread, _| thread.record.title.clone());
+    let (record, running) =
+        thread(this, &id, cx)?.read_with(cx, |thread, _| (thread.record.clone(), thread.running()));
+    let title = record.title.clone();
     let lookup = id.clone();
     let blocked = database.call(move |store| refused(store, &lookup)).await?;
     if blocked {
@@ -119,15 +121,27 @@ pub(super) async fn delete(
         ));
     }
     let folders = environment::personal_folders(&database, id.clone()).await?;
-    let question = if folders.is_empty() {
-        format!("Delete “{title}”?")
-    } else {
-        let described = environment::describe(&folders, cx).await;
-        format!(
-            "Delete “{title}” and permanently delete {described}? Its files cannot be recovered."
-        )
-    };
-    crate::workspace::approve(approval_thread_id, requester, question, "Delete", cx).await?;
+    let auto_cleanup = can_auto_delete(
+        this,
+        &database,
+        &record,
+        running,
+        &folders,
+        approval_thread_id.as_ref(),
+        cx,
+    )
+    .await?;
+    if !auto_cleanup {
+        let question = if folders.is_empty() {
+            format!("Delete “{title}”?")
+        } else {
+            let described = environment::describe(&folders, cx).await;
+            format!(
+                "Delete “{title}” and permanently delete {described}? Its files cannot be recovered."
+            )
+        };
+        crate::workspace::approve(approval_thread_id, requester, question, "Delete", cx).await?;
+    }
     crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
     thread(this, &id, cx)?;
     let expected = folders
@@ -146,24 +160,88 @@ pub(super) async fn delete(
     Ok(OpResult::Done)
 }
 
-/// Deletes every archived thread after one question, then shrinks the file once.
+async fn can_auto_delete(
+    this: &WeakEntity<Workspace>,
+    database: &Database,
+    record: &kg_domain::Thread,
+    running: bool,
+    folders: &[crate::environment::Retirement],
+    caller: Option<&ThreadId>,
+    cx: &mut AsyncApp,
+) -> Result<bool> {
+    if record.visibility != kg_domain::Visibility::Hidden
+        || running
+        || !folders.is_empty()
+        || caller.is_none_or(|id| record.lifecycle_owner_thread_id.as_ref() != Some(id))
+    {
+        return Ok(false);
+    }
+    let id = record.id.clone();
+    let owned = database.call(move |store| store.owned_threads(&id)).await?;
+    if owned.len() > 1 {
+        return Ok(false);
+    }
+    let Some(env_id) = record.environment_id.as_ref() else {
+        return Ok(true);
+    };
+    let environment = this
+        .update(cx, |workspace, cx| {
+            workspace
+                .environments
+                .get(env_id)
+                .map(|env| env.read(cx).record.clone())
+        })
+        .map_err(closed)?;
+    let Some(environment) = environment else {
+        return Ok(false);
+    };
+    if !environment.provider.managed() {
+        return Ok(false);
+    }
+    if environment.status == kg_domain::EnvironmentStatus::Destroyed || !environment.path.exists() {
+        return Ok(true);
+    }
+    let path = environment.path;
+    Ok(cx
+        .background_spawn(async move {
+            crate::host::git::git(&path, &["status", "--porcelain", "-uall"])
+                .is_ok_and(|out| out.trim().is_empty())
+        })
+        .await)
+}
+
 pub(super) async fn delete_archived(
     this: &WeakEntity<Workspace>,
     database: Database,
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let archived = archived(&database).await?;
-    if archived.count == 0 {
-        return Ok(OpResult::Text("No archived threads.".into()));
+    loop {
+        let set = archived(&database).await?;
+        if set.count == 0 {
+            return Ok(OpResult::Text("No archived threads.".into()));
+        }
+        if set.blocked {
+            return Err(OpError::Invalid(
+                "remove the worktree again before deleting the archived threads".into(),
+            ));
+        }
+        let question = question(&set, cx).await;
+        let answer =
+            crate::workspace::ask_archived_delete(question.clone(), requester.clone(), cx).await;
+        // A restore, or an archive, changed the set: ask again with the words the set now has, so
+        // the person deletes what the question names.
+        if archived(&database).await?.ids != set.ids {
+            continue;
+        }
+        match answer? {
+            DeleteAnswer::Chosen(option) if option == InteractionOption::APPROVE => break,
+            DeleteAnswer::Chosen(_) => {
+                return Err(OpError::Invalid(format!("declined: {question}")));
+            }
+            DeleteAnswer::Withdrawn => {}
+        }
     }
-    if archived.blocked {
-        return Err(OpError::Invalid(
-            "remove the worktree again before deleting the archived threads".into(),
-        ));
-    }
-    let question = question(&archived, cx).await;
-    crate::workspace::approve(None, requester, question, "Delete", cx).await?;
     crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
     this.update(cx, |workspace, cx| {
         workspace.freeing_space = true;
@@ -181,10 +259,10 @@ pub(super) async fn delete_archived(
     result
 }
 
-/// What the delete question needs, read in one pass: the archived threads, their history, and the
-/// personal folders the whole delete would destroy.
 struct Archived {
     titles: Vec<String>,
+    // Every archived thread: the set the question names, read again after the answer.
+    ids: BTreeSet<ThreadId>,
     roots: Vec<ThreadId>,
     count: usize,
     history: u64,
@@ -235,6 +313,7 @@ async fn archived(database: &Database) -> Result<Archived> {
             }
             Ok(Archived {
                 titles: archived.iter().map(|thread| thread.title.clone()).collect(),
+                ids: ids.iter().cloned().collect(),
                 count: archived.len(),
                 history: store.archived_history_bytes()?,
                 roots,
@@ -353,6 +432,8 @@ pub(crate) async fn sweep_archived(
     }
     let ids = forget(this, deleted, cx)?;
     super::agent::forget(this, ids, cx).await;
+    this.update(cx, Workspace::withdraw_delete_questions)
+        .map_err(closed)?;
     Ok(true)
 }
 

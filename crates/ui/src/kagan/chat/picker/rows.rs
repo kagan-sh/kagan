@@ -1,5 +1,3 @@
-//! The card one list draws: its count, its group headers and its rows.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
@@ -12,23 +10,12 @@ use gpui_kit::{
 
 use super::super::{ChatView, option_menu};
 use super::{Choice, Kind, Line, Picker, Trigger};
-use crate::design;
-use crate::theme::{TypeScale as _, control_height};
+use crate::design::{self, SpaceStep, control_height, geometry::composer as geo, radius, space};
+use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-const ROW: f32 = 28.;
-// The rows the card shows before it scrolls.
-const ROWS: u8 = 10;
-// The list's cap: the rows it shows, which is the frame's less the count line and the inset at
-// each end.
-const LIST: f32 = ROW * ROWS as f32;
-// The lines a capped list holds, for the count line's "shown".
-const SHOWN: usize = ROWS as usize;
-// The card's own frame leaves at least this much for its rows.
-const _: () = assert!(LIST <= option_menu::HEIGHT);
-// The agent's hint gives way before the command's name: it is cut at this width.
-const HINT: f32 = 160.;
+const SHOWN: usize = geo::PICKER_ROWS as usize;
 const NO_COMMAND: &str = "No command matches.";
 const NO_FILE: &str = "No file matches.";
 
@@ -37,7 +24,7 @@ pub(crate) fn card(
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
-    let picker = view.picker.as_ref()?;
+    let picker = view.picker()?;
     let count =
         (!picker.search.query.is_empty() || picker.lines.len() > SHOWN).then(|| count(picker, cx));
     let body = if picker.lines.is_empty() {
@@ -46,7 +33,7 @@ pub(crate) fn card(
             Trigger::Command => NO_COMMAND,
             Trigger::File => NO_FILE,
         };
-        nothing(text, cx)
+        design::popover::empty_row("chat-picker-empty", text, text.to_owned(), cx)
     } else {
         let rows = weak.clone();
         uniform_list(
@@ -71,12 +58,10 @@ pub(crate) fn card(
             },
         )
         .flex_none()
-        // The rows have one height, so the list's own height is known: they stack to their count,
-        // capped at the card's, and the part past the cap scrolls.
         .h(px((f32::from(
             u16::try_from(picker.lines.len()).unwrap_or(u16::MAX),
-        ) * ROW)
-            .min(LIST)))
+        ) * geo::PICKER_ROW)
+            .min(geo::PICKER_LIST)))
         .track_scroll(&picker.scroll)
         .into_any_element()
     };
@@ -86,19 +71,18 @@ pub(crate) fn card(
     Some(option_menu::overlay("chat-picker-overlay", cx, children))
 }
 
-// The line over the rows: how many the query leaves, or, with no query, the whole count and how
-// many of it the card is showing, so a list cut at the cap never looks complete.
 fn count(picker: &Picker, cx: &App) -> AnyElement {
     let text = if picker.search.query.is_empty() {
         let shown = picker
             .lines
             .iter()
             .take(SHOWN)
-            .filter(|line| matches!(line, Line::Row(_)))
+            .filter(|l| matches!(l, Line::Row(_)))
             .count();
-        let noun = match picker.trigger {
-            Trigger::Command => "commands",
-            Trigger::File => "mentions",
+        let noun = if matches!(picker.trigger, Trigger::Command) {
+            "commands"
+        } else {
+            "mentions"
         };
         format!("{} {noun}, {shown} shown", picker.search.all.len())
     } else {
@@ -111,27 +95,14 @@ fn count(picker: &Picker, cx: &App) -> AnyElement {
     option_menu::count_line("chat-picker-count", "Count", text, cx)
 }
 
-fn nothing(text: &'static str, cx: &App) -> AnyElement {
-    div()
-        .id("chat-picker-empty")
-        .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
-        .py_2()
-        .px_2()
-        .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
-        .into_any_element()
-}
-
-// A file list's own line about its folder, under the groups: it keeps the row height the list
-// assumes of every line.
+// Keeps the uniform_list row height assumed of every line.
 fn note(text: &'static str, cx: &App) -> AnyElement {
     div()
         .id("chat-picker-empty")
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
-        .h(px(ROW))
+        .h(px(geo::PICKER_ROW))
         .w_full()
-        .px_2()
+        .px(px(space(SpaceStep::Sm, cx)))
         .flex()
         .items_center()
         .type_caption(cx)
@@ -146,9 +117,9 @@ fn header(group: &'static str, cx: &App) -> AnyElement {
             format!("chat-picker-group-{}", group.to_lowercase()).into(),
         ))
         .ui_observe_as(Facts::label(group.to_owned(), group.to_owned()))
-        .h(px(ROW))
+        .h(px(geo::PICKER_ROW))
         .w_full()
-        .px_2()
+        .px(px(space(SpaceStep::Sm, cx)))
         .flex()
         .items_center()
         .type_caption(cx)
@@ -165,6 +136,7 @@ fn row(
     weak: &WeakEntity<ChatView>,
     cx: &mut App,
 ) -> AnyElement {
+    let (_, icon, prefix) = choice.kind.spec();
     let muted = cx.theme().muted_foreground;
     let label = SharedString::from(choice.label.clone());
     let mut tip = choice.label.clone();
@@ -177,16 +149,16 @@ fn row(
     let name = choice.label.clone();
     div()
         .id(gpui_kit::ElementId::Name(
-            format!("chat-{}-row-{}", choice.kind.prefix(), choice.key).into(),
+            format!("chat-{prefix}-row-{}", choice.key).into(),
         ))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .h(px(ROW))
+        .h(px(geo::PICKER_ROW))
         .w_full()
         .overflow_hidden()
-        .px_2()
+        .px(px(space(SpaceStep::Sm, cx)))
         .flex()
         .items_center()
-        .gap_2()
+        .gap(px(space(SpaceStep::Sm, cx)))
         .when(selected, |row| row.bg(cx.theme().sidebar_accent))
         .when(!selected, |row| {
             row.hover(|row| row.bg(cx.theme().list_hover))
@@ -194,11 +166,11 @@ fn row(
         .on_click(move |_, window, cx| {
             _ = clicked.update(cx, |this, cx| this.pick_index(index, window, cx));
         })
-        .child(Icon::new(choice.kind.icon()).xsmall().text_color(muted))
+        .child(Icon::new(icon).xsmall().text_color(muted))
         .child(
             div()
                 .id(gpui_kit::ElementId::Name(
-                    format!("chat-{}-name-{}", choice.kind.prefix(), choice.key).into(),
+                    format!("chat-{prefix}-name-{}", choice.key).into(),
                 ))
                 .ui_observe_as(Facts::label(name.clone(), name))
                 .min_w_0()
@@ -223,15 +195,16 @@ fn row(
         .children(
             choice
                 .badge
-                .map(|text| kind_badge(choice.kind, &choice.key, text, selected, cx)),
+                .map(|t| kind_badge(choice.kind, &choice.key, t, selected, cx)),
         )
         .children(choice.hint.clone().map(|hint| {
             div()
                 .id(gpui_kit::ElementId::Name(
-                    format!("chat-{}-hint-{}", choice.kind.prefix(), choice.key).into(),
+                    format!("chat-{prefix}-hint-{}", choice.key).into(),
                 ))
                 .ui_observe_as(Facts::label(hint.clone(), hint.clone()))
-                .max_w(px(HINT))
+                // The agent's hint gives way before the command's name: it is cut at PICKER_HINT.
+                .max_w(px(geo::PICKER_HINT))
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
@@ -240,12 +213,10 @@ fn row(
                 .text_color(muted)
                 .child(hint)
         }))
-        .children(selected.then(|| {
-            design::choice::check(
-                format!("chat-{}-check-{}", choice.kind.prefix(), choice.key),
-                cx,
-            )
-        }))
+        .children(
+            selected
+                .then(|| design::choice::check(format!("chat-{prefix}-check-{}", choice.key), cx)),
+        )
         .ui_observe_as(Facts {
             role: Role::MenuItem,
             selected: Some(selected),
@@ -257,14 +228,14 @@ fn row(
 fn kind_badge(kind: Kind, key: &str, text: &'static str, selected: bool, cx: &App) -> AnyElement {
     h_flex()
         .id(gpui_kit::ElementId::Name(
-            format!("chat-{}-badge-{key}", kind.prefix()).into(),
+            format!("chat-{}-badge-{key}", kind.spec().2).into(),
         ))
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
         .flex_none()
         .items_center()
         .h(px(control_height(cx)))
-        .px_2()
-        .rounded(px(crate::theme::radius(cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .rounded(px(radius(cx)))
         // The picked row is filled with the badge's own token, so the badge takes the window's
         // fill there to keep its pill.
         .bg(if selected {

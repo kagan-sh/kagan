@@ -277,7 +277,11 @@ pub(crate) async fn remove_folder(
                     if let Ok(found) = script::teardown(&path, &variables) {
                         notices = found;
                     }
-                    git(&project, &["worktree", "remove"], Some(&path), None)
+                    if registered(&project, &path) {
+                        git(&project, &["worktree", "remove"], Some(&path), None)
+                    } else {
+                        forgotten(&project, &path, &mut notices)
+                    }
                 }
                 Provider::Project | Provider::Personal | Provider::Worktree => Ok(()),
             };
@@ -288,6 +292,52 @@ pub(crate) async fn remove_folder(
         tell_removal(this, &environment_id, notices, cx).await;
     }
     outcome
+}
+
+// When git cannot say, the folder counts as registered, so `git worktree remove` answers as it did.
+fn registered(project: &Path, folder: &Path) -> bool {
+    let Ok(listed) = crate::host::git::git(project, &["worktree", "list", "--porcelain"]) else {
+        return true;
+    };
+    let folder = canonical(folder);
+    listed
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .any(|line| canonical(Path::new(line)) == folder)
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+// Git's record is gone and the folder stayed, so the folder is all that is left. It goes only when
+// every entry is a tool's dot-directory (git's own `.git` pointer aside); anything else stays, and the
+// thread is told which folder it kept, so the removal finishes instead of retrying forever.
+fn forgotten(project: &Path, folder: &Path, notices: &mut Vec<String>) -> Result<()> {
+    // Best effort: a stale record that prune cannot drop does not keep the folder.
+    let _ = git(project, &["worktree", "prune"], None, None);
+    let entries = std::fs::read_dir(folder)
+        .map_err(OpError::from)?
+        .collect::<std::io::Result<Vec<_>>>()
+        .map_err(OpError::from)?;
+    if entries.iter().all(is_tool_leftover) {
+        std::fs::remove_dir_all(folder).map_err(OpError::from)?;
+    } else {
+        notices.push(format!(
+            "kept {}: git no longer lists it as a worktree, and it holds files",
+            folder.display()
+        ));
+    }
+    Ok(())
+}
+
+fn is_tool_leftover(entry: &std::fs::DirEntry) -> bool {
+    let name = entry.file_name();
+    let kind = entry.file_type();
+    if name == ".git" {
+        return kind.as_ref().is_ok_and(std::fs::FileType::is_file);
+    }
+    name.to_string_lossy().starts_with('.') && kind.as_ref().is_ok_and(std::fs::FileType::is_dir)
 }
 
 async fn tell_removal(

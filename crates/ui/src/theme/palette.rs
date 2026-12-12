@@ -142,7 +142,6 @@ pub(super) fn fjord() -> ThemeFile {
     }
 }
 
-/// The default theme's file, or Fjord when the embedded default does not parse.
 pub(super) fn default_theme() -> ThemeFile {
     builtins()
         .into_iter()

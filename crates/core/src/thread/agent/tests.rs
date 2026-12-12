@@ -33,9 +33,14 @@ fn note_with_appends_plugin_text() {
 #[test]
 fn the_note_says_how_to_show_a_page_inline() {
     let plain = note_with("thr_1", "", "");
-    assert!(plain.contains("```prototype fence"), "{plain}");
+    assert!(plain.contains("```prototype"), "{plain}");
     assert!(plain.contains("kg-prototype"), "{plain}");
     assert!(plain.contains("runs no script"), "{plain}");
+    assert!(plain.contains("kg browser"), "{plain}");
+    assert!(plain.contains("kg diff"), "{plain}");
+    assert!(plain.contains("kg preview"), "{plain}");
+    assert!(plain.contains("kg automation"), "{plain}");
+    assert!(plain.contains("kg thread ask"), "{plain}");
 }
 
 #[test]
@@ -65,21 +70,21 @@ fn line(items: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_value_flag_hides_the_word_after_it_from_the_subcommand_check() {
-    assert!(!subcommand(&Known::Pi, &line(&["--model", "update"])));
-    assert!(subcommand(&Known::Pi, &line(&["--model=x", "update"])));
+    assert!(!subcommand(Known::Pi, &line(&["--model", "update"])));
+    assert!(subcommand(Known::Pi, &line(&["--model=x", "update"])));
 }
 
 #[test]
 fn a_flag_that_takes_no_value_leaves_the_next_word_a_subcommand() {
-    assert!(subcommand(&Known::Pi, &line(&["--verbose", "update"])));
-    assert!(!subcommand(&Known::Pi, &line(&["--verbose", "build"])));
+    assert!(subcommand(Known::Pi, &line(&["--verbose", "update"])));
+    assert!(!subcommand(Known::Pi, &line(&["--verbose", "build"])));
 }
 
 #[test]
 fn a_word_after_a_double_dash_is_the_subcommand_word() {
-    assert!(subcommand(&Known::Kimi, &line(&["--", "doctor"])));
-    assert!(subcommand(&Known::Cursor, &line(&["--", "login"])));
-    assert!(!subcommand(&Known::Cursor, &line(&["--", "fix the bug"])));
+    assert!(subcommand(Known::Kimi, &line(&["--", "doctor"])));
+    assert!(subcommand(Known::Cursor, &line(&["--", "login"])));
+    assert!(!subcommand(Known::Cursor, &line(&["--", "fix the bug"])));
 }
 
 #[test]

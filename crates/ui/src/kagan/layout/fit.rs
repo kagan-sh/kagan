@@ -57,7 +57,7 @@ impl Kagan {
         self.sync_panels_keeping_widths(window, cx);
         if held.left && !self.panes.left && list_held {
             // The pane that held the keyboard is gone; the thread list's own door is not drawn.
-            self.focus_work(window, cx);
+            self.focus_after_list_hidden(window, cx);
         }
         cx.notify();
     }
@@ -78,9 +78,9 @@ impl Kagan {
         self.restore_widths(kept, window, cx);
     }
 
-    /// The drawer's own width: the width the person gave it, no wider than the room that leaves
-    /// the page its minimum. A drag moves the panel before its saved width is read, so while the
-    /// column is drawn this asks the panel.
+    // The drawer's own width: the width the person gave it, no wider than the room that leaves
+    // the page its minimum. A drag moves the panel before its saved width is read, so while the
+    // column is drawn this asks the panel.
     pub(in crate::kagan) fn drawer_width(&self, cx: &App) -> f32 {
         if self.panes.right
             && let Some(size) = self
@@ -108,7 +108,6 @@ impl Kagan {
             .max(right::WIDTH_RANGE.0))
     }
 
-    /// Whether the drawer has room on the sky beside a 480 point work column.
     pub(in crate::kagan) fn drawer_fits(&self) -> bool {
         let room = (f32::from(self.viewport) - CENTER_PANEL_MIN).max(LEFT_RANGE.0);
         let left = if self.panes.left {
@@ -116,7 +115,8 @@ impl Kagan {
         } else {
             0.
         };
-        f32::from(self.viewport) - left - CENTER_PANEL_MIN - PAGE_INSET >= right::WIDTH
+        f32::from(self.viewport) - left - CENTER_PANEL_MIN - PAGE_INSET
+            >= crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH
     }
 
     pub(in crate::kagan) fn room_panes(&self, left_open: bool, right_open: bool) -> Panes {
@@ -197,7 +197,7 @@ impl Kagan {
             cx.defer_in(window, move |this, window, cx| {
                 this.sync_panels(cx);
                 if list_held && !this.panes.left {
-                    this.focus_work(window, cx);
+                    this.focus_after_list_hidden(window, cx);
                 }
                 cx.defer_in(window, |this, window, cx| {
                     this.restore_widths(this.panes, window, cx);
@@ -227,7 +227,7 @@ impl Kagan {
         let Some(have) = self.columns.read(cx).sizes().first().copied() else {
             return false;
         };
-        have + px(0.5) < want && self.side_fits(want)
+        have + px(crate::design::geometry::shell::RESIZE_EPSILON) < want && self.side_fits(want)
     }
 
     pub(in crate::kagan) fn hold_resizes(&mut self, cx: &mut Context<Self>) {
@@ -254,11 +254,14 @@ impl Kagan {
         } else {
             0.
         };
-        f32::from(self.viewport) - CENTER_PANEL_MIN - right + 0.5 >= f32::from(width)
+        f32::from(self.viewport) - CENTER_PANEL_MIN - right
+            + crate::design::geometry::shell::RESIZE_EPSILON
+            >= f32::from(width)
     }
 
     pub(super) fn chosen_width(&self, width: Pixels) -> bool {
-        width + px(0.5) >= self.layout.left_width || self.side_fits(self.layout.left_width)
+        width + px(crate::design::geometry::shell::RESIZE_EPSILON) >= self.layout.left_width
+            || self.side_fits(self.layout.left_width)
     }
 
     // Whether the window has hidden a sidebar the layout shows. Widths are not saved while it

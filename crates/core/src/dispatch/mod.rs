@@ -1,12 +1,10 @@
-//! The global `Op` router: one match over every operation, and the queue policy around it.
-
 mod diagnostics;
 mod guide;
 pub(crate) mod ui;
 
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{
-    AutomationOp, EnvOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PluginKeymap,
+    AutomationOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PluginKeymap,
     PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, SurfaceOp, TerminalOp, ThemeOp,
     ThreadOp, order_sidebar_projects,
 };
@@ -93,7 +91,7 @@ pub(crate) async fn execute(
         Op::Program(ProgramOp::Pin { name, pinned }) => {
             crate::host::saved_program::pin(database, name, pinned).await
         }
-        Op::Env(op) => crate::host::variables::run(this, op, cx).await,
+        Op::Env(op) => crate::host::variables::run(this, op, requester, cx).await,
         Op::Environment(EnvironmentOp::SetBase { id, base }) => {
             crate::host::git::set_base(this, &database, id, base, cx).await
         }
@@ -101,7 +99,7 @@ pub(crate) async fn execute(
             crate::environment::remove_again(this, id, cx).await
         }
         Op::Theme(op) => theme(this, database, op, cx).await,
-        Op::Keymap(op) => keymap(this, database, op, cx).await,
+        Op::Keymap(op) => keymap(this, op, cx).await,
         Op::Preference(op) => preference(this, database, op, cx).await,
         Op::Instructions(op) => crate::instructions::run(this, op, cx).await,
         Op::Ui(op) => crate::dispatch::ui::drive(this, crate::UiJob::Op(op), cx).await,
@@ -226,13 +224,10 @@ fn announce(
     Ok(OpResult::Done)
 }
 
-/// Whether a thread op runs on the one-at-a-time request queue: a change that takes no waiting
-/// answer does, and reading a thread's log, screen or terminal does not.
 fn thread_serialized(op: &ThreadOp) -> bool {
     match op {
         ThreadOp::Stop { .. }
         | ThreadOp::Cancel { .. }
-        | ThreadOp::Option { .. }
         | ThreadOp::Steer { .. }
         | ThreadOp::EditQueued { .. }
         | ThreadOp::Unqueue { .. }
@@ -258,6 +253,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Send { .. }
         | ThreadOp::Queue { .. }
         | ThreadOp::Report { .. }
+        | ThreadOp::Option { .. }
         | ThreadOp::Delete { .. }
         | ThreadOp::DeleteArchived
         | ThreadOp::Get { .. }
@@ -278,7 +274,6 @@ fn thread_serialized(op: &ThreadOp) -> bool {
     }
 }
 
-/// Whether a saved program change runs on the one-at-a-time request queue.
 fn saved_program_change(op: &ProgramOp) -> bool {
     matches!(
         op,
@@ -292,7 +287,7 @@ fn saved_program_change(op: &ProgramOp) -> bool {
 /// answers. `UiOp::Snapshot` is serialized because a window job never submits a request.
 pub(crate) fn serialized(op: &Op) -> bool {
     match op {
-        Op::Env(EnvOp::List { .. })
+        Op::Env(_)
         | Op::Status { .. }
         | Op::Guide { .. }
         | Op::Skill(_)
@@ -327,7 +322,6 @@ pub(crate) fn serialized(op: &Op) -> bool {
         Op::Project(
             ProjectOp::Add { .. } | ProjectOp::Reorder { .. } | ProjectOp::SetProgram { .. },
         )
-        | Op::Env(EnvOp::Set { .. } | EnvOp::Remove { .. })
         | Op::Environment(
             EnvironmentOp::Restore { .. }
             | EnvironmentOp::SetBase { .. }

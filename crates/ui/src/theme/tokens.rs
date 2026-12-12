@@ -33,12 +33,18 @@ pub(crate) mod fixed {
     /// The most a project's name takes in a move row: under the thread menu's widest row, so a
     /// long name is cut at its own ellipsis rather than at the menu's edge.
     pub(crate) const MOVE_NAME: f32 = 400.;
+    /// The most characters a move card's heading keeps of a thread title before its ellipsis, so
+    /// the words it keeps fit the card; the full title stays in the tooltip.
+    pub(crate) const MOVE_HEADING_CHARS: usize = 28;
     /// One slice of a page corner's mask.
     pub(crate) const CORNER_STEP: f32 = 0.5;
     /// The thread list's right gutter, so its rows end clear of the scroll thumb.
     pub(crate) const SCROLL_GUTTER: f32 = 6.;
     /// The thread list's scroll thumb, a hairline at rest.
     pub(crate) const SCROLL_THUMB: f32 = 2.;
+    /// The slack a scroll offset gets at its far edge: within it, a list counts as scrolled to
+    /// that edge, so rounding never draws a cut edge that is not there.
+    pub(crate) const SCROLL_EDGE: f32 = 1.;
     /// The rows a frame of the thread list draws past its window, each side, so a nudge of the
     /// wheel never shows a gap before the next frame fills it.
     pub(crate) const LIST_OVERSCAN: usize = 3;
@@ -63,8 +69,6 @@ pub(crate) mod fixed {
     pub(crate) const BAR_GATE: f32 = 32.;
     /// A field or a button in a form.
     pub(crate) const FORM_CONTROL_HEIGHT: f32 = 32.;
-    /// The foot's one line under the hairline, holding both doors at every plugin count.
-    pub(crate) const DOOR_LINE: f32 = 32.;
     /// The shelf's widest card, at a wide list.
     pub(crate) const SHELF_MAX: f32 = 320.;
     /// The shelf's whole rows before it scrolls.
@@ -75,6 +79,10 @@ pub(crate) mod fixed {
     pub(crate) const ICON_SLOT: f32 = 24.;
     /// One state mark's slot in a row.
     pub(crate) const MARK_SLOT: f32 = 16.;
+    pub(crate) const PILL: f32 = 20.;
+    pub(crate) const TOOL: f32 = 16.;
+    pub(crate) const RULE_HEIGHT: f32 = 16.;
+    pub(crate) const KIND_COLUMN: f32 = 12.;
     /// The narrowest a theme tile may be before the grid wraps: four fit the settings row.
     pub(crate) const TILE_MIN: f32 = 140.;
     /// A settings row's number field, such as the days an archived thread is kept.
@@ -127,11 +135,10 @@ pub(crate) mod fixed {
     /// The widest label in the kit's popup menu: its 31.25rem cap less the menu's insets, because
     /// an element row does not shrink to that cap.
     pub(crate) const MENU_LABEL: f32 = 476.;
-    /// The cap a question's body scrolls at, its radio mark and dot, and its answer key chip.
+    /// The cap a question's body scrolls at, its radio mark and dot.
     pub(crate) const QUESTION_BODY: f32 = 320.;
     pub(crate) const CHOICE_RADIO: f32 = 14.;
     pub(crate) const CHOICE_DOT: f32 = 6.;
-    pub(crate) const KEY_CHIP: f32 = 18.;
     /// About's own window: 360 wide and 368 tall for its first frame, before the painted rows set
     /// both sides; the app icon is 96, and 24 sits under the footer and on each side of the card.
     pub(crate) const ABOUT_WIDTH: f32 = 360.;

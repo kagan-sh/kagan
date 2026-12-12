@@ -21,6 +21,7 @@ pub(super) fn confirm_archive(
     kagan: gpui_kit::WeakEntity<Kagan>,
     thread: &Thread,
     children: usize,
+    from_row: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -53,7 +54,7 @@ pub(super) fn confirm_archive(
                 cx.theme().primary_foreground,
                 cx,
             ))
-            .on_ok(move |_, window, cx| {
+            .on_ok(move |_, _window, cx| {
                 if read.read(cx).dont_ask {
                     dispatch::logged(
                         Op::Preference(PreferenceOp::Set {
@@ -65,7 +66,7 @@ pub(super) fn confirm_archive(
                 }
                 _ = kagan.update(cx, |kagan, cx| {
                     if let Some(thread) = kagan.record(&id, cx).cloned() {
-                        kagan.archive_now(&thread, window, cx);
+                        kagan.archive_now(&thread, from_row, cx);
                     }
                 });
                 true
@@ -101,8 +102,6 @@ impl gpui_kit::Render for ArchivePrompt {
         } else {
             line.clone()
         };
-        // The kit draws the question as the dialog's title; the body states it too, so `kg ui` and
-        // a reader meet the dialog's name inside it rather than an unnamed box.
         let mut facts = Facts::label(self.title.clone(), said);
         facts.role = Role::Group;
         v_flex()
@@ -139,10 +138,10 @@ impl gpui_kit::Render for ArchivePrompt {
                     .tab_stop(true)
                     .focus(|row| row.border_1().border_color(cx.theme().ring))
                     .rounded(cx.theme().radius)
-                    .h_6()
+                    .h(px(crate::design::control_height(cx)))
                     .flex()
                     .items_center()
-                    .px_1()
+                    .px(px(space(SpaceStep::Xs, cx)))
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                         if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                             this.dont_ask = !this.dont_ask;

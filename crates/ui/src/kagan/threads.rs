@@ -411,6 +411,10 @@ impl Kagan {
         );
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "events.rs (L2's file, outside this lane) passes a clone by value; taking &ThreadPick follows that file"
+    )]
     pub(super) fn thread_pick(
         &mut self,
         id: &ThreadId,
@@ -436,7 +440,11 @@ impl Kagan {
                 self.begin_rename(&RenameThread, window, cx);
             }
             ThreadPick::CopyId => self.copy_thread_id(id, cx),
-            ThreadPick::Move(project) => self.move_thread(id, project, cx),
+            ThreadPick::OpenMove => {
+                if let Some(thread) = self.record(id, cx).cloned() {
+                    self.open_move_menu_for(&thread, window, cx);
+                }
+            }
             ThreadPick::NewAutomation => self.new_automation_from_thread(id, window, cx),
             ThreadPick::SaveDiagnostics => self.save_diagnostics(&SaveDiagnostics, window, cx),
         }
@@ -500,10 +508,12 @@ impl Kagan {
         let Some(thread) = self.record(id, cx).cloned() else {
             return;
         };
+        // The dialog takes the keyboard, so the row it was opened from is remembered now.
+        let from_row = self.sidebar.read(cx).holds_row(id, window, cx);
         let records = Workspace::global(cx).read(cx).thread_records(cx);
         let children = archive_span(&records, &thread.id);
         if children == 0 {
-            self.archive_now(&thread, window, cx);
+            self.archive_now(&thread, from_row, cx);
             return;
         }
         let confirm = Workspace::dispatch(
@@ -521,28 +531,24 @@ impl Kagan {
             );
             _ = cx.update_window(handle, |_, window, cx| {
                 if ask {
-                    confirm_archive(this, &thread, children, window, cx);
+                    confirm_archive(this, &thread, children, from_row, window, cx);
                 } else {
-                    _ = this.update(cx, |this, cx| this.archive_now(&thread, window, cx));
+                    _ = this.update(cx, |this, cx| {
+                        this.archive_now(&thread, from_row, cx);
+                    });
                 }
             });
         })
         .detach();
     }
 
-    pub(super) fn archive_now(
-        &mut self,
-        thread: &Thread,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn archive_now(&mut self, thread: &Thread, from_row: bool, cx: &mut Context<Self>) {
         let id = thread.id.clone();
         let leaving = archived_with(&Workspace::global(cx).read(cx).thread_records(cx), &id);
         let shown_leaves = self
             .shown_thread(cx)
             .is_some_and(|shown| leaving.contains(&shown));
-        let row_leaves = self.sidebar.read(cx).holds_row(&id, window, cx);
-        let next = (shown_leaves || row_leaves)
+        let next = (shown_leaves || from_row)
             .then(|| self.next_thread(&id, &leaving, cx))
             .flatten();
         self.dismiss_thread_menus(cx);
@@ -557,7 +563,7 @@ impl Kagan {
             },
             cx,
         );
-        if !shown_leaves && !row_leaves {
+        if !shown_leaves && !from_row {
             self.run(
                 Op::Thread(ThreadOp::Archive { id }),
                 "archive the thread",
@@ -583,7 +589,7 @@ impl Kagan {
                         window.focus(&this.focus, cx);
                     }
                 } else if let Some(next) = next {
-                    let row = format!("{}{next}", super::sidebar::THREAD_ROW);
+                    let row = super::sidebar::thread_row(&next);
                     this.sidebar
                         .update(cx, |sidebar, cx| sidebar.reveal_row(&row, window, cx));
                 } else {

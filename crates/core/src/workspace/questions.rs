@@ -1,5 +1,5 @@
 use async_channel::Sender;
-use gpui_kit::{App, AsyncApp, Task};
+use gpui_kit::{App, AsyncApp, Context, Task};
 
 use crate::host::database::Result;
 use kg_domain::{
@@ -19,11 +19,15 @@ pub(crate) struct Reply {
 }
 
 /// A question that waits for an answer: on a thread, or standalone with an `Approval`.
+pub(crate) enum WaitingKind {
+    Thread(ThreadId),
+    Standalone(Approval),
+}
+
 pub(crate) struct Waiting {
-    pub(crate) thread: Option<ThreadId>,
+    pub(crate) kind: WaitingKind,
     pub(crate) answer: Sender<Reply>,
     pub(crate) for_a_person: bool,
-    pub(crate) approval: Option<Approval>,
 }
 
 impl Workspace {
@@ -114,7 +118,7 @@ impl Workspace {
         options: Vec<InteractionOption>,
         cx: &mut App,
     ) -> Task<Result<String>> {
-        if Self::global(cx).read(cx).is_preview() {
+        if Self::global(cx).read(cx).blocks_approvals() {
             return Task::ready(Err(OpError::Invalid(NO_ONE_HERE.into())));
         }
         if let Some(requester) = &requester {
@@ -124,7 +128,7 @@ impl Workspace {
             Some(thread_id) => {
                 Self::raise_question(thread_id, title, detail, options, true, requester, cx)
             }
-            None => Self::standalone(title, detail, options, requester, cx),
+            None => Self::standalone(title, detail, options, requester, cx).1,
         }
     }
     fn raise_question(
@@ -152,12 +156,6 @@ impl Workspace {
                 )));
             }
             let (answer, answered) = async_channel::bounded(1);
-            let waiting = Waiting {
-                thread: None,
-                answer,
-                for_a_person,
-                approval: None,
-            };
             let asked = crate::thread::Question {
                 title,
                 detail,
@@ -165,13 +163,13 @@ impl Workspace {
                 fields: None,
                 other: false,
             };
-            let raised = crate::thread::raise(&this, &thread, asked, waiting, cx).await?;
-            let Some(answer) = Requester::unless_gone(requester.as_ref(), answered.recv()).await
-            else {
-                crate::thread::withdraw(&this, raised, cx).await?;
-                return Err(Requester::stopped());
-            };
-            answer.map(|reply| reply.option).map_err(|_| {
+            let raised =
+                crate::thread::raise(&this, &thread, asked, answer, for_a_person, cx).await?;
+            let reply = await_reply(requester.as_ref(), answered, || {
+                crate::thread::withdraw(&this, raised, cx)
+            })
+            .await?;
+            reply.map(|reply| reply.option).map_err(|_| {
                 OpError::Failed(format!("the question on thread {thread_id} was cancelled"))
             })
         })
@@ -183,10 +181,134 @@ impl Workspace {
             .get(id)
             .is_some_and(|waiting| waiting.for_a_person)
     }
+
+    #[must_use]
+    pub fn confirm_options(verb: &str, destructive: bool) -> Vec<InteractionOption> {
+        vec![
+            InteractionOption {
+                id: InteractionOption::DECLINE.into(),
+                label: "Cancel".into(),
+                description: None,
+                role: Some(OptionRole::Safe),
+            },
+            InteractionOption {
+                id: InteractionOption::APPROVE.into(),
+                label: verb.into(),
+                description: None,
+                role: Some(if destructive {
+                    OptionRole::Destructive
+                } else {
+                    OptionRole::Primary
+                }),
+            },
+        ]
+    }
+
+    pub fn confirm(
+        thread_id: Option<&ThreadId>,
+        requester: Option<Requester>,
+        question: String,
+        detail: Option<ApprovalDetail>,
+        verb: &str,
+        destructive: bool,
+        cx: &mut App,
+    ) -> Task<Result<()>> {
+        let options = Self::confirm_options(verb, destructive);
+        let refusal = format!("declined: {question}");
+        let asked =
+            Self::ask_for_person_detail(thread_id, requester, question, detail, options, cx);
+        cx.spawn(async move |_| {
+            if asked.await? == InteractionOption::APPROVE {
+                Ok(())
+            } else {
+                Err(OpError::Invalid(refusal))
+            }
+        })
+    }
+}
+
+pub(crate) async fn await_reply<F, Fut>(
+    requester: Option<&Requester>,
+    answered: async_channel::Receiver<Reply>,
+    on_gone: F,
+) -> Result<std::result::Result<Reply, async_channel::RecvError>>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<()>>,
+{
+    let Some(reply) = Requester::unless_gone(requester, answered.recv()).await else {
+        on_gone().await?;
+        return Err(Requester::stopped());
+    };
+    Ok(reply)
 }
 
 /// What a question in a preview says: no one can see it there, so it is refused where it starts.
 pub const NO_ONE_HERE: &str = "this is a preview kagan; no one can answer here. Run this without KG_DATA_DIR and KG_SOCKET set";
+
+impl Workspace {
+    // A restore or an archive changed the set the archived delete's question named, so the
+    // question goes and the delete asks again with the words it now has.
+    pub(crate) fn withdraw_delete_questions(&mut self, cx: &mut Context<Self>) {
+        for id in std::mem::take(&mut self.archived_delete_questions) {
+            let Some(waiting) = self.pending.remove(&id) else {
+                continue;
+            };
+            let _ = waiting.answer.try_send(Reply {
+                option: InteractionOption::DECLINE.into(),
+                fields: std::collections::BTreeMap::new(),
+            });
+            cx.emit(crate::WorkspaceEvent::Changed);
+            cx.notify();
+        }
+    }
+}
+
+// How the archived delete's question ended: a person's choice, or a restore or an archive that
+// withdrew it because it changed the set the question named.
+pub(crate) enum DeleteAnswer {
+    Chosen(String),
+    Withdrawn,
+}
+
+// The archived delete's own question: it keeps its id while it waits, so a restore can withdraw it
+// and the delete can ask again with the set it now names.
+pub(crate) async fn ask_archived_delete(
+    question: String,
+    requester: Option<Requester>,
+    cx: &mut AsyncApp,
+) -> Result<DeleteAnswer> {
+    if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
+        return Err(OpError::Invalid(NO_ONE_HERE.into()));
+    }
+    let (id, asked) = cx.update(|cx| {
+        Workspace::standalone(
+            question,
+            None,
+            Workspace::confirm_options("Delete", true),
+            requester,
+            cx,
+        )
+    });
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.archived_delete_questions.insert(id.clone());
+        });
+    });
+    let answer = asked.await;
+    // A withdrawal empties the set before it answers, so the id is gone when the answer lands.
+    let still_waiting = cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.archived_delete_questions.remove(&id)
+        })
+    });
+    let answer = answer?;
+    Ok(if still_waiting {
+        DeleteAnswer::Chosen(answer)
+    } else {
+        DeleteAnswer::Withdrawn
+    })
+}
 
 pub(crate) async fn approve(
     thread_id: Option<ThreadId>,
@@ -195,28 +317,16 @@ pub(crate) async fn approve(
     verb: &str,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let options = vec![
-        InteractionOption {
-            id: InteractionOption::DECLINE.into(),
-            label: "Cancel".into(),
-            description: None,
-            role: Some(OptionRole::Safe),
-        },
-        InteractionOption {
-            id: InteractionOption::APPROVE.into(),
-            label: verb.into(),
-            description: None,
-            role: Some(OptionRole::Destructive),
-        },
-    ];
-    let answer = cx
-        .update(|cx| {
-            Workspace::ask_for_person(thread_id.as_ref(), requester, question.clone(), options, cx)
-        })
-        .await?;
-    if answer == InteractionOption::APPROVE {
-        Ok(())
-    } else {
-        Err(OpError::Invalid(format!("declined: {question}")))
-    }
+    cx.update(|cx| {
+        Workspace::confirm(
+            thread_id.as_ref(),
+            requester,
+            question,
+            None,
+            verb,
+            true,
+            cx,
+        )
+    })
+    .await
 }

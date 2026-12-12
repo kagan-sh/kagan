@@ -11,7 +11,6 @@ use gpui_kit::{
 
 use crate::ui_observe::UiObserveExt as _;
 
-/// The check's slot, in points.
 const CHECK: f32 = 16.;
 
 /// The fill and the one `line` hairline a chosen row, card, tile or segment wears. Call it on the

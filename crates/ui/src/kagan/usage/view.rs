@@ -1,7 +1,4 @@
-//! What the usage popover draws: one header, one section per sign-in, and one row per limit.
-
-use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window, div, px,
@@ -142,32 +139,13 @@ fn panel_body(stops: Vec<FocusHandle>, body: impl IntoElement) -> AnyElement {
         .w(px(WIDTH))
         .key_context(super::CONTEXT)
         .on_action(move |_: &super::Next, window, cx| {
-            step(&forward, false, window, cx);
+            crate::kagan::focus_ring::step(&forward, false, window, cx);
         })
         .on_action(move |_: &super::Previous, window, cx| {
-            step(&backward, true, window, cx);
+            crate::kagan::focus_ring::step(&backward, true, window, cx);
         })
         .child(body)
         .into_any_element()
-}
-
-// The keyboard's next stop inside the card, wrapping at either end.
-fn step(stops: &[FocusHandle], back: bool, window: &mut Window, cx: &mut App) {
-    let Some(last) = stops.len().checked_sub(1) else {
-        return;
-    };
-    let at = window
-        .focused(cx)
-        .and_then(|focused| stops.iter().position(|stop| *stop == focused));
-    let next = match (at, back) {
-        (Some(at), false) => (at + 1) % stops.len(),
-        (Some(at), true) => (at + last) % stops.len(),
-        (None, false) => 0,
-        (None, true) => last,
-    };
-    if let Some(stop) = stops.get(next) {
-        window.focus(stop, cx);
-    }
 }
 
 // The popover's one header: what it is, when it was read, and the refresh, which becomes the retry
@@ -308,28 +286,20 @@ fn section(
                             .child("Signed out."),
                     )
                     .child(div().flex_1())
-                    .child(control(
-                        ElementId::Name(format!("usage-sign-in-{slug}").into()),
-                        Facts {
-                            focus: door.cloned(),
-                            ..Facts::button(format!("Sign in to {}", provider.label()))
-                        },
-                        {
-                            let mut button = gpui_kit::component::button::Button::new(
-                                ElementId::Name(format!("usage-sign-in-{slug}-button").into()),
-                            )
-                            .small()
-                            .ghost()
-                            .label("Sign in…")
-                            .on_click(move |_, _, cx| {
-                                owner.update(cx, |usage, cx| usage.sign_in(provider, cx));
-                            });
-                            if let Some(door) = door {
-                                button = button.track_focus(door);
-                            }
-                            button
-                        },
-                    )),
+                    .child({
+                        let mut button = crate::design::Button::secondary(
+                            format!("usage-sign-in-{slug}"),
+                            "Sign in…",
+                        )
+                        .accessible_name(format!("Sign in to {}", provider.label()))
+                        .on_click(move |_, _, cx| {
+                            owner.update(cx, |usage, cx| usage.sign_in(provider, cx));
+                        });
+                        if let Some(door) = door {
+                            button = button.focus(door);
+                        }
+                        button
+                    }),
             )
         }
         UsageStatus::NoLimits => body.child(issue_line(
@@ -369,6 +339,7 @@ fn seal(provider: UsageProvider, cx: &mut App) -> AnyElement {
     let command = match provider {
         UsageProvider::Claude => "claude",
         UsageProvider::Codex => "codex",
+        UsageProvider::Agy => "agy",
     };
     let glyph = command_mark(command).map_or(crate::design::Glyph::Terminal, |path| {
         crate::design::Glyph::Agent(path)
@@ -401,7 +372,6 @@ fn issue_line(id: impl Into<ElementId>, text: String, tone: Hsla, cx: &App) -> A
         .into_any_element()
 }
 
-/// An 11-point mono label, the tone its meaning carries.
 pub(super) fn mono(text: String, tone: Hsla, cx: &App) -> AnyElement {
     div()
         .type_caption(cx)

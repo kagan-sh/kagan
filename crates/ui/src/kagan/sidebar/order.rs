@@ -44,8 +44,8 @@ impl DragProject {
 impl Render for DragProject {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .px_2()
-            .py(px(2.))
+            .px(px(crate::design::space(crate::design::SpaceStep::Sm, cx)))
+            .py(px(crate::design::fixed::GAP_TIGHT))
             .rounded(cx.theme().radius)
             .bg(cx.theme().sidebar_accent)
             .text_color(cx.theme().muted_foreground)

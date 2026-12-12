@@ -6,13 +6,12 @@ use gpui_kit::{
 };
 use kg_domain::{DiffLine, DiffSide};
 
-use super::lines::{GUTTER, ROW_HEIGHT, fold_key, line_fade, line_key, line_width, owns_comment};
+use super::lines::{fold_key, gutter, line_fade, line_key, line_width, owns_comment, row_height};
 use super::rows::{ReviewRow, SplitRow, split_rows};
+use crate::design::geometry::review;
 use crate::kagan::Kagan;
 
-/// The narrowest a code column may be, in the theme's mono columns, before the file draws inline.
 const MIN_COLUMNS: usize = 40;
-const INSET: f32 = 4.;
 
 // One half of a drawn row: the side it paints, its number on that side, and the line they come from.
 #[derive(Clone, Copy)]
@@ -31,7 +30,6 @@ impl SideLine<'_> {
 }
 
 impl Kagan {
-    /// The review's width rule: under 640 points the file and its tree take turns.
     pub(super) fn review_narrow(&self) -> bool {
         f32::from(self.viewport)
             - if self.panes.left {
@@ -56,7 +54,7 @@ impl Kagan {
         let centre = f32::from(self.viewport) - super::super::layout::RAIL_WIDTH - left - right;
         let tree =
             !self.review_narrow() && self.screen.review().is_some_and(|review| review.tree_shown);
-        centre - if tree { super::tree::WIDTH } else { 0. }
+        centre - if tree { review::TREE_WIDTH } else { 0. }
     }
 
     pub(super) fn review_side_by_side(&self, cx: &App) -> bool {
@@ -171,7 +169,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(line) = line else {
-            return div().flex_1().min_w_0().h(ROW_HEIGHT).into_any_element();
+            return div().flex_1().min_w_0().h(row_height()).into_any_element();
         };
         let fade = if self.layout.review.wrap {
             None
@@ -261,5 +259,5 @@ pub(super) fn split_row_of(rows: &[ReviewRow], canonical: usize) -> Option<usize
 }
 
 pub(super) fn side_by_side_room(cx: &App) -> f32 {
-    2. * (crate::theme::mono_width(MIN_COLUMNS, cx) + f32::from(GUTTER) + INSET)
+    2. * (crate::theme::mono_width(MIN_COLUMNS, cx) + f32::from(gutter()) + review::SPLIT_INSET)
 }

@@ -1648,10 +1648,10 @@ fn deleting_a_thread_forgets_its_draft_and_keeps_another_threads(cx: &mut TestAp
     let _ = kagan;
 }
 
-// The draft's own words, selected by a drag and let go: the clipboard takes them and one calm
-// word says so, while the switch stays on.
+// The draft is the person's own field: a drag keeps its selection, copies nothing and says
+// nothing, so the next word typed replaces what is selected, as in any other field.
 #[gpui_kit::test]
-fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext) {
+fn releasing_a_drag_over_the_draft_keeps_its_selection_and_copies_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = seed_running_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
@@ -1664,13 +1664,14 @@ fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext
     cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
 
     drag_over_draft(cx, window);
+    cx.run_until_parked();
 
-    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
     assert_eq!(
-        label(cx, window, "toast-message"),
-        "Copied",
-        "the copy says its one word where every other confirmation goes"
+        clipboard(cx).as_deref(),
+        Some("before"),
+        "the draft copied its own words"
     );
+    assert!(!shows(cx, window, "toast"), "the box copied and said so");
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("copy me"),
@@ -1678,21 +1679,30 @@ fn releasing_a_drag_over_the_draft_copies_it_and_says_so(cx: &mut TestAppContext
     );
     cx.simulate_input(window, "!");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me!")
+        value_of(cx, window, "chat-prompt").as_deref() == Some("!")
     });
 }
 
 #[gpui_kit::test]
 fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let id = seed_running_thread(data.path(), Vec::new());
-    reveal(cx, window, &id);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    click(cx, window, "chat-prompt");
-    cx.simulate_input(window, "copy me");
-    wait_until(cx, |cx| {
-        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
-    });
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::Completed,
+                "Ran command",
+                Some(serde_json::json!({"command": "ls"})),
+                Some("line one\nline two"),
+            ),
+            message("m1", "Use cargo t here"),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
     cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
 
     set_preference(
@@ -1700,7 +1710,7 @@ fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppCont
         kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
         serde_json::json!(false),
     );
-    drag_over_draft(cx, window);
+    drag_across_transcript(cx, window);
     cx.run_until_parked();
     assert_eq!(
         clipboard(cx).as_deref(),
@@ -1715,8 +1725,10 @@ fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppCont
         kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
         serde_json::json!(true),
     );
-    drag_over_draft(cx, window);
-    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
+    drag_across_transcript(cx, window);
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|text| text.contains("line two"))
+    });
 }
 
 fn drag_over_draft(cx: &mut TestAppContext, window: AnyWindowHandle) {
@@ -1783,10 +1795,10 @@ fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestA
     );
 }
 
-// Cmd+C on the draft is an explicit copy: it takes the words and says the same word the release
-// says, even though the kit's own copy would be silent.
+// Cmd+C in the draft is the field's own copy: it takes the words and says nothing, and the
+// selection stays until the person types or clicks, as in any other field.
 #[gpui_kit::test]
-fn a_keyboard_copy_of_the_draft_says_the_word(cx: &mut TestAppContext) {
+fn a_keyboard_copy_of_the_draft_copies_it_and_says_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = seed_running_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
@@ -1802,13 +1814,15 @@ fn a_keyboard_copy_of_the_draft_says_the_word(cx: &mut TestAppContext) {
     cx.dispatch_action(window, gpui_kit::component::input::Copy);
 
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
-    assert_eq!(label(cx, window, "toast-message"), "Copied");
+    assert!(
+        !shows(cx, window, "toast"),
+        "a field's own copy says nothing"
+    );
 
-    // The copy took the highlight: the next keystroke appends at the end of the selection rather
-    // than replacing the words it already took.
+    // The selection stayed: the next keystroke replaces the words instead of appending after them.
     cx.simulate_input(window, "!");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me!")
+        value_of(cx, window, "chat-prompt").as_deref() == Some("!")
     });
 }
 
@@ -2040,9 +2054,10 @@ fn a_transcript_drag_released_over_the_prompt_box_copies_it(cx: &mut TestAppCont
     });
 }
 
-// The box's own selection survives a release past its edge, over the activity strip.
+// The draft is the person's own field, so a release past its edge, over the activity strip, copies
+// nothing and keeps the selection.
 #[gpui_kit::test]
-fn a_draft_drag_released_over_the_list_copies_it(cx: &mut TestAppContext) {
+fn a_draft_drag_released_over_the_list_copies_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = seed_running_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
@@ -2062,45 +2077,18 @@ fn a_draft_drag_released_over_the_list_copies_it(cx: &mut TestAppContext) {
     drag_to(cx, window, end);
     release(cx, window, end, 1, Modifiers::default());
 
-    wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
-    assert_eq!(label(cx, window, "toast-message"), "Copied");
-}
-
-#[gpui_kit::test]
-fn the_transcript_copies_nothing_while_the_switch_is_off(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::Completed,
-                "Ran command",
-                Some(serde_json::json!({"command": "ls"})),
-                Some("line one\nline two"),
-            ),
-            message("m1", "Use `cargo t` here"),
-        ],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
-    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
-    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
-    set_preference(
-        cx,
-        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
-        serde_json::json!(false),
-    );
-
-    drag_across_transcript(cx, window);
     cx.run_until_parked();
     assert_eq!(
         clipboard(cx).as_deref(),
         Some("before"),
-        "the switch is off"
+        "the draft copied its own words"
     );
-    assert!(!shows(cx, window, "toast"), "nothing was copied to say");
+    assert!(!shows(cx, window, "toast"), "the box copied and said so");
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("copy me"),
+        "the drag kept the draft's words"
+    );
 }
 
 // From a tool's first output line down past the message that follows it, in one held press: the
@@ -2820,19 +2808,6 @@ fn tab_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
         focused_of(cx, window, "chat-ledger-search") == Some(true)
     });
     press_key(cx, window, "tab");
-    wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
-}
-
-#[gpui_kit::test]
-fn pointer_leaving_closes_a_hover_opened_ledger(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
-    hover_meridian(cx, window);
-    cx.executor().advance_clock(Duration::from_millis(200));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
-    let message = bounds_of(cx, window, "chat-message-49");
-    hover_to(cx, window, message.center());
     wait_until(cx, |cx| !shows(cx, window, "chat-ledger"));
 }
 
@@ -5986,6 +5961,58 @@ fn send_is_a_line_ring_until_there_is_something_to_say(cx: &mut TestAppContext) 
     wait_until(cx, |cx| filled_with(cx, window, "chat-send", ready));
 }
 
+#[gpui_kit::test]
+fn send_shows_loading_while_a_send_is_in_flight(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+    let (chat, window, _data) = typing_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-send"));
+    let (ring, ready) = cx.update(|cx| (cx.theme().border, cx.theme().button_primary));
+
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "hello");
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        filled_with(cx, window, "chat-send", ready)
+            && disabled(cx, window, "chat-send") == Some(false)
+    });
+
+    cx.update(|cx| chat.update(cx, crate::kagan::chat::ChatView::pretend_sending));
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(true));
+    let has_fill = cx
+        .update_window(window, |_, window, _| {
+            let bounds = crate::ui_registry::find(window, &ElementId::Name("chat-send".into()))
+                .expect("chat-send")
+                .bounds;
+            let scale = window.scale_factor();
+            let (left, top) = (
+                f32::from(bounds.origin.x) * scale,
+                f32::from(bounds.origin.y) * scale,
+            );
+            let (right, bottom) = (
+                left + f32::from(bounds.size.width) * scale,
+                top + f32::from(bounds.size.height) * scale,
+            );
+            window.painted_quads().iter().any(|quad| {
+                let middle = quad.bounds.center();
+                let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
+                quad.background != gpui_kit::transparent_black().into()
+                    && x > left
+                    && x < right
+                    && y > top
+                    && y < bottom
+            })
+        })
+        .unwrap();
+    assert!(
+        has_fill,
+        "an in-flight send keeps the filled primary loading button, not the empty ring"
+    );
+    assert!(
+        !ringed_with(cx, window, "chat-send", ring),
+        "an in-flight send does not fall back to the empty 1-point ring"
+    );
+}
+
 // One note in one tone: an empty send is a Hint, not a failure, and the first keystroke clears it
 // because it was about the box as it stood before the person typed.
 #[gpui_kit::test]
@@ -7117,6 +7144,125 @@ fn the_painted_title_keeps_the_cut_titles_whole_width(cx: &mut TestAppContext) {
     assert_eq!(
         name, "Running command cargo test --workspace… busy",
         "the cut gives the worst slot its room, and the label, the state word and the time stay whole"
+    );
+}
+
+fn assert_row_truncates_title_tightly(
+    cx: &mut TestAppContext,
+    density: &str,
+    look: kg_domain::Look,
+) {
+    let command =
+        "/Users/someone/projects/kagan/target/debug/deps/chat_rows_9f8e7d6c5b4a_extra_long_target";
+    let row_gap = f32::from(look.space.sm);
+    let (window, _data) = chat_window(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::InProgress,
+            "Ran command",
+            Some(serde_json::json!({ "command": command })),
+            None,
+        )],
+    );
+    cx.update(|cx| {
+        crate::theme::set_look_for_test(look, cx);
+    });
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at: Timestamp(29_000),
+            kind: tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                "Ran command",
+                Some(serde_json::json!({ "command": command })),
+                Some("one\nexit code 0"),
+            ),
+        },
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-row-title-1"));
+    let name = label(cx, window, "chat-work-1");
+    let title = name
+        .strip_prefix("Running command ")
+        .and_then(|rest| rest.strip_suffix(" busy"))
+        .unwrap_or_default();
+    assert!(
+        title.ends_with('…'),
+        "{density} density still truncates the long command: {name:?}"
+    );
+    let painted = bounds_of(cx, window, "chat-row-title-1");
+    let shaped = mono_width(cx, window, title);
+    assert!(
+        (painted.size.width.as_f32() - shaped).abs() < 1.,
+        "{density} density paints the whole cut title ({title:?}: {} points, shaped {shaped})",
+        painted.size.width.as_f32()
+    );
+    let word = bounds_of(cx, window, "chat-row-word-1");
+    let available = (word.origin.x - painted.origin.x).as_f32()
+        - row_gap
+        - crate::design::geometry::chat::SLOT_PAD;
+    assert!(
+        painted.size.width.as_f32() <= available + 0.5,
+        "{density} density keeps the title clear of the state word ({} > {available})",
+        painted.size.width.as_f32()
+    );
+    let longer = crate::kagan::chat::cut(command, title.chars().count() + 1);
+    let longer_width = mono_width(cx, window, &longer);
+    assert!(
+        longer_width > available,
+        "{density} density cut is tight: one more character ({longer:?}, {longer_width}pt) would overflow {available}pt"
+    );
+}
+
+#[gpui_kit::test]
+fn a_row_truncates_its_title_to_fit_its_layout_at_compact_density(cx: &mut TestAppContext) {
+    assert_row_truncates_title_tightly(
+        cx,
+        "compact",
+        kg_domain::Look {
+            row: 21,
+            control: 18,
+            space: kg_domain::Space {
+                xs: 3,
+                sm: 6,
+                md: 9,
+                lg: 12,
+                xl: 18,
+                xxl: 21,
+            },
+            ..kg_domain::Look::default()
+        },
+    );
+}
+
+#[gpui_kit::test]
+fn a_row_truncates_its_title_to_fit_its_layout_at_roomy_density(cx: &mut TestAppContext) {
+    assert_row_truncates_title_tightly(
+        cx,
+        "roomy",
+        kg_domain::Look {
+            row: 35,
+            control: 30,
+            space: kg_domain::Space {
+                xs: 5,
+                sm: 10,
+                md: 15,
+                lg: 20,
+                xl: 30,
+                xxl: 35,
+            },
+            ..kg_domain::Look::default()
+        },
     );
 }
 

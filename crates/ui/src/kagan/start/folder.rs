@@ -1,9 +1,9 @@
+use crate::design::{self, SpaceScale as _, fixed};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div, px,
@@ -11,9 +11,8 @@ use gpui_kit::{
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
 
 use super::{BranchPick, Branches, StartFolder, base_label};
-use crate::kagan::controls::{CONTROL_HEIGHT, control, dispatch, hint};
+use crate::kagan::controls::{dispatch, note};
 use crate::kagan::{Kagan, RetryBranches, UseProjectFolder, UseWorktreeFolder};
-use crate::ui_registry::Facts;
 use kg_domain::{BranchList, ProjectKind};
 use std::path::{Path, PathBuf};
 
@@ -81,41 +80,34 @@ impl Kagan {
                 .into_any_element()
         };
         match &self.start.branches {
-            Branches::Failed(message) => Some(
-                v_flex()
-                    .gap_2()
-                    .w_full()
-                    .items_center()
-                    .child(note(
-                        format!("Couldn’t read the git branches: {message}"),
-                        cx,
-                    ))
-                    .child(control(
-                        "folder-retry",
-                        Facts {
-                            disabled: self.start.starting,
-                            ..Facts::button("Retry")
-                        },
-                        Button::new("folder-retry-button")
-                            .small()
-                            .outline()
-                            .label("Retry")
-                            .disabled(self.start.starting)
-                            .on_click(dispatch(RetryBranches)),
-                    ))
-                    .into_any_element(),
-            ),
+            Branches::Failed(message) => {
+                let mut retry = design::Button::secondary("folder-retry", "Retry")
+                    .on_click(dispatch(RetryBranches));
+                if self.start.starting {
+                    retry = retry.disabled("Starting");
+                }
+                Some(
+                    v_flex()
+                        .gap_sm(cx)
+                        .w_full()
+                        .items_center()
+                        .child(note(
+                            format!("Couldn’t read the git branches: {message}"),
+                            cx,
+                        ))
+                        .child(retry)
+                        .into_any_element(),
+                )
+            }
             Branches::Loaded(branches) if branches.head.is_none() => Some(note(
                 "No git commit to start a worktree from, so the thread runs in the folder itself."
                     .to_owned(),
                 cx,
             )),
-            // The sentence already says the folder is being read.
             Branches::Loading | Branches::Loaded(_) => None,
         }
     }
 
-    // Where the thread runs, when the folder is a choice: Runs in, Branch from, and where they write.
     pub(super) fn folder_controls(
         &self,
         kind: ProjectKind,
@@ -134,7 +126,7 @@ impl Kagan {
         let where_hint = if chosen == Some(StartFolder::Worktree) {
             self.worktree_hint(branches, cx)
         } else {
-            hint(
+            note(
                 "project-hint",
                 "Changes land in the project folder.",
                 muted,
@@ -247,7 +239,7 @@ impl Kagan {
         };
         crate::design::Segmented::new("folder-segments", "Runs in")
             .full_width()
-            .height(CONTROL_HEIGHT)
+            .height(fixed::FORM_CONTROL_HEIGHT)
             .segment(project)
             .segment(
                 crate::design::Segment::new(

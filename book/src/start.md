@@ -1,6 +1,6 @@
 # Get started
 
-Install kagan, open a project, and start a thread. The thread runs one program, such as Claude Code, Codex, or a shell, in one terminal. You review the files it changes in the same window.
+Install kagan, open a project, and start a thread. The thread runs one program, such as Claude Code, Codex, Antigravity CLI, or a shell, in a terminal or as a chat. You review the files it changes in the same window.
 
 ## Install
 
@@ -26,10 +26,12 @@ On macOS 11 or later, Intel or Apple silicon:
 ### Homebrew
 
 ```bash
+brew tap kagan-sh/tap
+brew trust --tap kagan-sh/tap
 brew install --cask kagan-sh/tap/kagan
 ```
 
-That puts `kagan.app` in `/Applications` and `kg` on your `PATH`.
+Homebrew 7 loads a cask from a tap outside `homebrew/cask` only after you trust that tap, so the first two commands allow this one. The third puts `kagan.app` in `/Applications` and `kg` on your `PATH`.
 
 ### Windows
 
@@ -75,18 +77,22 @@ The app needs WebKitGTK 4.1 and `libxkbcommon-x11.so.0` (`libwebkit2gtk-4.1-0` a
 
 Run `kg` to open kagan later. On first start, kagan makes `~/.kagan`.
 
+## Before you start
+
+kagan runs external agent CLIs you already have installed. Make sure at least one agent (`claude`, `codex`, `agy`, `opencode`, etc.) is on your `PATH` (or at `~/.local/bin/agy`) and signed in before starting a thread. See [Agents & usage](agents.md) for setup and Chat vs. Terminal support.
+
 ## First thread
 
 1. Click **Add project** at the end of the list and select a folder.
 2. Type a name for the thread on the New thread screen, or leave it empty to keep the program's name.
-3. Click a program's seal, or press Tab to the row and use the arrow keys, then Enter to pick one.
+3. Click a program's seal, or press Tab to the row and use the arrow keys, then Enter to pick one. Choose **Run as: Chat** or **Terminal** when supported.
 4. Press **Start**.
-5. Type to the program as you do in any terminal.
-6. Open the panels with Cmd+Alt+B, or click the **Panels** door in the page header, and choose **Changes** to see the changed files.
+5. Type to the program in the terminal or chat prompt box.
+6. Open the panels with Cmd+Alt+B (`Ctrl+Shift+K, B` on Windows and Linux), or click **Panels** in the page header, and choose **Changes** to see the changed files.
 
 For a git repository, the thread gets its own git worktree by default. Your project folder does not change. [Threads](threads.md#folders) explains the other choices.
 
-[Review changes](review.md) shows how to send comments to the program. Press Cmd+Alt+B to show or hide the panels.
+[Review changes](review.md) shows how to send comments to the program. [Keyboard shortcuts](keys.md) lists all macOS, Windows, and Linux keys.
 
 When the built-in window is not enough, [install a plugin](plugins.md) or [build one](build-plugin.md).
 

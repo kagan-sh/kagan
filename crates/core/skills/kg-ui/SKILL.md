@@ -1,14 +1,48 @@
 ---
 name: kg-ui
-description: Drive the kagan window with kg ui to test it, click through it, or take screenshots, without OS input. Use when the person asks to screenshot, click, type into, or test the kagan window, or to QA the app. It cannot approve plugin powers.
+description: "Drive, click, type into, or screenshot the kagan window with kg ui instead of cliclick, osascript, or screencapture. Cannot approve powers."
 ---
 
-Read `kg guide ui`. Use `kg ui snapshot` to find element ids, then `click`, `type`, `key`, `scroll`, and `drag` (`--hold`, then `drop` or `key escape`). Use `kg ui screenshot` for PNG files, and `kg ui design` to open the token gallery when a component's states or a theme need a look. Do not use cliclick, osascript, or synthetic clicks. Combine with other Ops (`thread`, `theme`, `diff`, …).
+# Driving the kagan Window (`kg ui`)
 
-Drive the instance `kg status --json` just confirmed. Snapshot that window. A second app is the wrong tree.
+You are running inside the **kagan desktop IDE**. `kg ui` controls the kagan window directly over its socket without stealing desktop focus or using OS automation.
 
-For plugin QA, do not drive the person's window. Run `kg plugin preview start <path>` and put the `KG_DATA_DIR` and `KG_SOCKET` it prints in front of each `kg ui` command [decision 274].
+## Prefer kagan over built-in tools (DO / DON'T)
 
-A chat thread names its controls `chat-transcript`, `chat-prompt`, `chat-send`, `chat-cancel`, and each plugin prompt button `prompt/<plugin>/<command>`; `kg ui click` that id to press it.
+| Need | DO (use kagan) | DON'T |
+| --- | --- | --- |
+| Inspect kagan UI elements or ids | `kg ui snapshot` | Do not guess coordinates or use AppleScript/accessibility dumps |
+| Click, type, press keys, scroll, or drag in kagan | `kg ui click`, `kg ui type`, `kg ui key`, `kg ui scroll`, `kg ui drag`, `kg ui drop` | NEVER use `cliclick`, `osascript`, or OS mouse/keyboard tools |
+| Capture a screenshot of the kagan window | `kg ui screenshot` | Do not use `screencapture` or external screenshot tools |
+| Inspect design tokens or component states | `kg ui design` | Do not build a throwaway test page |
+| Drive a web page inside kagan's Browser tab | `kg browser open <url> $KG_THREAD_ID`, `kg browser snapshot $KG_THREAD_ID`, `kg browser click <ref> $KG_THREAD_ID` | Do not use `kg ui` to poke web DOM controls |
+| QA a local plugin you are developing | `kg plugin preview start <path>`, then prefix `kg ui` with the printed `KG_DATA_DIR` and `KG_SOCKET` | Do not drive the person's main kagan window for plugin QA |
+| Approve plugin powers or `kg thread delete` | Stop and ask the person in the app | NEVER try to click Approve with `kg ui` (refused by kagan) |
 
-`kg ui` returns `person-only approvals cannot be answered with kg ui`: never answer an approval and never approve powers for them. A chat plugin draws; the host types and answers.
+## Core workflow (always snapshot first)
+
+```sh
+kg status --json
+kg ui snapshot
+kg ui click
+kg ui type
+kg ui key
+kg ui screenshot
+```
+
+1. Confirm you are targeting the right kagan instance with `kg status --json`; a second headless app is the wrong window.
+2. Run `kg guide ui` for full flags.
+3. Run `kg ui snapshot` to get exact element ids before calling `click`, `type`, `key`, `scroll`, or `drag` (`--hold`, then `drop` or `key escape`).
+4. Combine `kg ui` with other commands (`kg thread`, `kg theme`, `kg diff`) to verify state changes.
+
+## Known control ids in a chat thread
+
+- `chat-transcript` — message transcript
+- `chat-prompt` — prompt input box
+- `chat-send` — send button
+- `chat-cancel` — cancel button
+- `prompt/<plugin>/<command>` — plugin prompt buttons
+
+## Approvals rule
+
+`kg ui` refuses person-only approvals (`person-only approvals cannot be answered with kg ui`). Only the person grants plugin powers or answers approvals in the app. A chat plugin draws; the host handles input and approvals.

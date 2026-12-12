@@ -1,6 +1,3 @@
-//! The one shape C37 draws: a diamond, filled for a run that ended fine, hatched for one that
-//! failed, hollow for the run that has not happened yet.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyElement, App, IntoElement, ParentElement as _, Styled as _, div, px, svg};
 

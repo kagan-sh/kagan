@@ -390,3 +390,34 @@ fn hide_from_git_keeps_a_bare_root_line_and_a_nested_path() {
         ".agents/skills/\n.agents/skills/a/b\n"
     );
 }
+
+#[test]
+fn allow_native_subagents_omits_subagent_blocks_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = super::AgentFiles {
+        hooks: true,
+        allow_native_subagents: false,
+        agent: dir.path(),
+        id: "thr_1",
+        folder: dir.path(),
+        cli: dir.path(),
+        socket: None,
+        note: "note",
+        rule: "rule",
+        skills_root: dir.path(),
+        kimi_home: None,
+    };
+    let blocked_claude = super::flags(super::Known::Claude, &files);
+    assert!(blocked_claude.iter().any(|arg| arg == "--disallowed-tools"));
+    let blocked_codex = super::flags(super::Known::Codex, &files);
+    assert!(blocked_codex.iter().any(|arg| arg == "multi_agent"));
+
+    let mut allowed = files;
+    allowed.allow_native_subagents = true;
+    let allowed_claude = super::flags(super::Known::Claude, &allowed);
+    assert!(!allowed_claude.iter().any(|arg| arg == "--disallowed-tools"));
+    assert!(allowed_claude.iter().any(|arg| arg == "--mcp-config"));
+    assert!(allowed_claude.iter().any(|arg| arg == "--settings"));
+    let allowed_codex = super::flags(super::Known::Codex, &allowed);
+    assert!(!allowed_codex.iter().any(|arg| arg == "multi_agent"));
+}

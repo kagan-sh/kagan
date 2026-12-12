@@ -1,19 +1,37 @@
 ---
 name: kg-prototype
-description: Show an HTML page inline in the kagan chat — an interactive page, chart, table, diagram, mockup, demo, report, visualization or dashboard — as a fenced prototype block in the reply; it runs no script. Use when the person says "show it inline in kagan", "show me", "make me an interactive HTML page", or the answer is something to look at rather than read.
+description: "Show an HTML chart, diagram, table, mockup, or dashboard inline in kagan chat as a fenced prototype block instead of /tmp HTML or ASCII art."
 ---
 
-Write the page in a `prototype` fenced block, where it belongs in the reply:
+# Inline Prototypes (` ```prototype `)
+
+You are running inside the **kagan desktop IDE**. kagan renders a fenced `prototype` HTML block **directly inline in your chat reply** (and lets the person open it in the Preview tab).
+
+## Prefer kagan inline prototypes over workarounds (DO / DON'T)
+
+| Need | DO (use kagan) | DON'T |
+| --- | --- | --- |
+| Show a chart, diagram, mockup, dashboard, comparison table, or visual report | Emit a fenced `prototype` HTML/CSS/SVG block directly in your reply | NEVER write `/tmp/*.html` and ask the person to open it; do NOT fall back to ASCII art |
+| Answer a short question that reads fine as plain prose | Reply in normal markdown text | Do NOT wrap a plain paragraph in a `prototype` block |
+| Interactive visual that needs scripts | Make the HTML/CSS/SVG read completely **without** scripts (inline `<script>` only runs if the person clicks `Run scripts` in Preview) | NEVER rely on `<script>`, `fetch`, remote CDNs, or JS tabs to show the core content |
+
+## Exact format
+
+Put the `prototype` fenced block right where it belongs in your reply:
 
 ````markdown
 ```prototype
-<section>…one self-contained page…</section>
+<section>…one self-contained HTML + CSS/SVG page…</section>
 ```
 ````
 
-- Keep the page under 64 KB. A larger fence stays as text, with one sentence saying so.
-- The frame is the person's background: leave `html`, `body` and the outermost element with no background. Take the frame's width; draw no outer card, border or banner title. Give a chart a fixed pixel height; never `100vh`.
-- Style with the page tokens: `--bg --surface --raised --ink --muted --line --accent --added --failed --radius-md --space-sm --space-md --text-body --font-ui`. The page follows the active light or dark theme.
-- A box that needs a background of its own gets `var(--space-md)` of padding and `var(--radius-md)`.
-- Scripts do not run: no tabs, no animation, no `fetch`, no remote images or fonts. Inline everything the page needs; a `data:` image is allowed.
-- The person sees the page, so do not announce it or restate what it shows. Do not build a page around what a paragraph already says.
+## Hard constraints (follow every rule)
+
+- **Size:** keep the block under **64 KB** (larger fences render as plain text).
+- **Transparent frame:** leave `html`, `body`, and the outermost container with **no background**, no outer card, no outer border, and no redundant banner title. Take the full frame width.
+- **Heights:** give charts and SVGs an explicit fixed pixel height (e.g. `height: 240px`); **never** use `100vh`.
+- **Theme tokens:** style with kagan's built-in CSS tokens so light and dark themes work automatically:
+  `--bg` `--surface` `--raised` `--ink` `--muted` `--line` `--accent` `--added` `--failed` `--radius-md` `--space-sm` `--space-md` `--text-body` `--font-ui`.
+- **Inner cards:** any box that needs its own background gets `padding: var(--space-md)` and `border-radius: var(--radius-md)`.
+- **No external loads or auto-scripts:** inline all CSS and SVG (`data:` images are allowed). No remote fonts, remote images, `fetch`, storage, or navigation.
+- **No narration:** the person sees the rendered prototype directly—do not announce "Here is a prototype" or restate every number it already shows.

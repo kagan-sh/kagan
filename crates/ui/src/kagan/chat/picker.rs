@@ -1,22 +1,16 @@
-//! The prompt's two lists: `/` over the commands the agent advertised, and `@` over the things a
-//! prompt can name — this project's threads, the projects, the folder's folders and its files.
-//! Each list is the token the person is typing, filtered as they type; picking one replaces that
-//! whole token, and the keyboard stays in the box.
-
 use std::collections::BTreeSet;
 use std::ops::Range;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, Context, Focusable as _, ScrollStrategy, UniformListScrollHandle, Window};
 
-use super::ChatView;
 use super::draft;
+use super::{ActivePopover, ChatView};
 use crate::kagan::search::Search;
 
 mod rows;
 pub(super) use rows::card;
 
-/// The folder's files, read once per chat.
 pub(super) enum Files {
     Idle,
     Loading { _task: gpui_kit::Task<()> },
@@ -60,7 +54,6 @@ impl Trigger {
     }
 }
 
-/// What a row names, which gives its group, mark and element id.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Command,
@@ -71,33 +64,13 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    fn group(self) -> &'static str {
+    fn spec(self) -> (&'static str, IconName, &'static str) {
         match self {
-            Self::Command => "Commands",
-            Self::Thread => "Threads",
-            Self::Project => "Projects",
-            Self::Folder => "Folders",
-            Self::File => "Files",
-        }
-    }
-
-    fn icon(self) -> IconName {
-        match self {
-            Self::Command => IconName::Command,
-            Self::Thread => IconName::MessagesSquare,
-            Self::Project => IconName::Boxes,
-            Self::Folder => IconName::Folder,
-            Self::File => IconName::FileText,
-        }
-    }
-
-    fn prefix(self) -> &'static str {
-        match self {
-            Self::Command => "command",
-            Self::Thread => "thread",
-            Self::Project => "project",
-            Self::Folder => "folder",
-            Self::File => "file",
+            Self::Command => ("Commands", IconName::Command, "command"),
+            Self::Thread => ("Threads", IconName::MessagesSquare, "thread"),
+            Self::Project => ("Projects", IconName::Boxes, "project"),
+            Self::Folder => ("Folders", IconName::Folder, "folder"),
+            Self::File => ("Files", IconName::FileText, "file"),
         }
     }
 }
@@ -105,17 +78,26 @@ impl Kind {
 #[derive(Clone)]
 pub(super) struct Choice {
     kind: Kind,
-    /// The row's own name or id, so the element id stays the same across filters.
     key: String,
     label: String,
-    /// The agent's description, or the project a thread or project row belongs to.
     detail: Option<String>,
-    /// The small word at the row's right end, such as `child thread`.
     badge: Option<&'static str>,
-    /// What replaces the token.
     insert: String,
-    /// The agent's hint for the input a command takes.
     hint: Option<String>,
+}
+
+impl Choice {
+    fn simple(kind: Kind, key: String, insert: String) -> Self {
+        Self {
+            kind,
+            label: key.clone(),
+            key,
+            detail: None,
+            badge: None,
+            insert,
+            hint: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -130,7 +112,6 @@ pub(super) struct Picker {
     pub(super) search: Search<Choice>,
     pub(super) lines: Vec<Line>,
     pub(super) scroll: UniformListScrollHandle,
-    /// What a file list says about its folder, under the groups.
     pub(super) note: Option<&'static str>,
 }
 
@@ -154,8 +135,6 @@ fn fuzzy(name: &str, needle: &str) -> bool {
     needle.chars().all(|want| letters.any(|have| have == want))
 }
 
-/// The token the caret is in, when it starts with `/` or `@` at a word boundary: its trigger, its
-/// whole range, and the query between the trigger and the caret.
 pub(super) fn token(text: &str, caret: usize) -> Option<(Trigger, Range<usize>, &str)> {
     let caret = caret.min(text.len());
     let start = text[..caret]
@@ -199,9 +178,10 @@ impl Picker {
         self.lines.clear();
         let mut group = None;
         for (index, choice) in self.search.matches.iter().enumerate() {
-            if group != Some(choice.kind.group()) {
-                group = Some(choice.kind.group());
-                self.lines.push(Line::Header(choice.kind.group()));
+            let group_name = choice.kind.spec().0;
+            if group != Some(group_name) {
+                group = Some(group_name);
+                self.lines.push(Line::Header(group_name));
             }
             self.lines.push(Line::Row(index));
         }
@@ -233,16 +213,20 @@ impl ChatView {
             (prompt.value().to_string(), prompt.cursor())
         };
         let Some((trigger, range, query)) = token(&text, caret) else {
-            self.picker = None;
+            if self.picker().is_some() {
+                self.popover = None;
+            }
             self.dismissed = None;
             return;
         };
         if self.dismissed.as_deref() == Some(&text[range]) {
-            self.picker = None;
+            if self.picker().is_some() {
+                self.popover = None;
+            }
             return;
         }
         self.dismissed = None;
-        match self.picker.as_mut() {
+        match self.picker_mut() {
             Some(picker) if picker.trigger == trigger => picker.query(query),
             _ => self.open_picker(trigger, query, cx),
         }
@@ -252,14 +236,13 @@ impl ChatView {
     // snapshot the agent has moved past.
     pub(super) fn refresh_commands(&mut self) {
         if self
-            .picker
-            .as_ref()
+            .picker()
             .is_none_or(|picker| picker.trigger != Trigger::Command)
         {
             return;
         }
         let choices = self.command_choices();
-        if let Some(picker) = self.picker.as_mut() {
+        if let Some(picker) = self.picker_mut() {
             picker.search.set_all(choices, keeps);
             picker.relist();
         }
@@ -279,7 +262,9 @@ impl ChatView {
             Trigger::File => self.mention_choices(cx),
         };
         let note = trigger.note(&self.files);
-        self.picker = Some(Picker::new(trigger, choices, query, note));
+        self.popover = Some(ActivePopover::Picker(Picker::new(
+            trigger, choices, query, note,
+        )));
         if trigger == Trigger::File && matches!(self.files, Files::Idle) {
             self.load_files(cx);
         }
@@ -290,14 +275,11 @@ impl ChatView {
         self.transcript
             .commands
             .iter()
-            .map(|command| Choice {
-                kind: Kind::Command,
-                key: command.name.clone(),
-                label: format!("/{}", command.name),
-                detail: (!command.description.is_empty()).then(|| command.description.clone()),
-                badge: None,
-                insert: format!("/{}", command.name),
-                hint: command.hint.clone(),
+            .map(|c| Choice {
+                detail: (!c.description.is_empty()).then(|| c.description.clone()),
+                hint: c.hint.clone(),
+                label: format!("/{}", c.name),
+                ..Choice::simple(Kind::Command, c.name.clone(), format!("/{}", c.name))
             })
             .collect()
     }
@@ -315,17 +297,15 @@ impl ChatView {
         let mut threads: Vec<&kg_domain::Thread> = sidebar
             .threads
             .iter()
-            .filter(|thread| {
-                Some(&thread.project_id) == project_id.as_ref() && thread.id != self.thread
-            })
+            .filter(|t| Some(&t.project_id) == project_id.as_ref() && t.id != self.thread)
             .collect();
-        threads.sort_by_key(|thread| thread.parent_thread_id.is_none());
+        threads.sort_by_key(|t| t.parent_thread_id.is_none());
         for thread in threads {
             let project = sidebar
                 .projects
                 .iter()
-                .find(|project| project.id == thread.project_id)
-                .map(|project| project.name.clone());
+                .find(|p| p.id == thread.project_id)
+                .map(|p| p.name.clone());
             choices.push(Choice {
                 kind: Kind::Thread,
                 key: thread.id.0.clone(),
@@ -336,17 +316,14 @@ impl ChatView {
                 hint: None,
             });
         }
-        for project in &sidebar.projects {
-            choices.push(Choice {
-                kind: Kind::Project,
-                key: project.id.0.clone(),
-                label: project.name.clone(),
-                detail: None,
-                badge: None,
-                insert: format!("@project:{}", project.id.0),
-                hint: None,
-            });
-        }
+        choices.extend(sidebar.projects.iter().map(|p| Choice {
+            label: p.name.clone(),
+            ..Choice::simple(
+                Kind::Project,
+                p.id.0.clone(),
+                format!("@project:{}", p.id.0),
+            )
+        }));
         let files = self.files.list();
         let mut folders = BTreeSet::new();
         for path in files {
@@ -356,28 +333,15 @@ impl ChatView {
                 rest = folder;
             }
         }
-        for folder in folders {
-            choices.push(Choice {
-                kind: Kind::Folder,
-                key: folder.clone(),
-                label: folder.clone(),
-                detail: None,
-                badge: None,
-                insert: mention(&folder),
-                hint: None,
-            });
-        }
-        for path in files {
-            choices.push(Choice {
-                kind: Kind::File,
-                key: path.clone(),
-                label: path.clone(),
-                detail: None,
-                badge: None,
-                insert: mention(path),
-                hint: None,
-            });
-        }
+        choices.extend(folders.into_iter().map(|f| {
+            let ins = mention(&f);
+            Choice::simple(Kind::Folder, f, ins)
+        }));
+        choices.extend(
+            files
+                .iter()
+                .map(|p| Choice::simple(Kind::File, p.clone(), mention(p))),
+        );
         choices
     }
 
@@ -405,8 +369,7 @@ impl ChatView {
                     let choices = this.mention_choices(cx);
                     let note = Trigger::File.note(&this.files);
                     if let Some(picker) = this
-                        .picker
-                        .as_mut()
+                        .picker_mut()
                         .filter(|picker| picker.trigger == Trigger::File)
                     {
                         picker.note = note;
@@ -420,9 +383,10 @@ impl ChatView {
     }
 
     pub(super) fn close_picker(&mut self, cx: &mut Context<Self>) {
-        if self.picker.take().is_none() {
+        if self.picker().is_none() {
             return;
         }
+        self.popover = None;
         let text = self.prompt.read(cx).value().to_string();
         let caret = self.prompt.read(cx).cursor();
         if let Some((_, range, _)) = token(&text, caret) {
@@ -441,8 +405,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> bool {
         let open = self
-            .picker
-            .as_ref()
+            .picker()
             .is_some_and(|_| self.prompt.read(cx).focus_handle(cx).is_focused(window));
         if !open {
             return false;
@@ -450,7 +413,7 @@ impl ChatView {
         match keystroke.key.as_str() {
             "up" | "down" => {
                 let step = if keystroke.key == "up" { -1 } else { 1 };
-                if let Some(picker) = self.picker.as_mut() {
+                if let Some(picker) = self.picker_mut() {
                     picker.search.move_by(step);
                     picker
                         .scroll
@@ -460,8 +423,7 @@ impl ChatView {
             }
             "enter" | "tab" => {
                 if self
-                    .picker
-                    .as_ref()
+                    .picker()
                     .is_some_and(|picker| picker.search.selected().is_none())
                 {
                     // Nothing to pick: Enter belongs to the box, which sends the words.
@@ -478,8 +440,7 @@ impl ChatView {
 
     pub(super) fn pick_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(choice) = self
-            .picker
-            .as_ref()
+            .picker()
             .and_then(|picker| picker.search.selected().cloned())
         else {
             return;
@@ -488,14 +449,16 @@ impl ChatView {
     }
 
     pub(super) fn pick_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(picker) = self.picker.as_mut() {
+        if let Some(picker) = self.picker_mut() {
             picker.search.cursor = index;
         }
         self.pick_picker(window, cx);
     }
 
     fn insert_choice(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker = None;
+        if self.picker().is_some() {
+            self.popover = None;
+        }
         let text = self.prompt.read(cx).value().to_string();
         let caret = self.prompt.read(cx).cursor();
         // The token is read again here, so a pick after the caret moved replaces the whole word it
@@ -529,7 +492,7 @@ impl ChatView {
 
     // The one row a list draws at `index`, and whether it is the pick.
     pub(super) fn picker_line(&self, index: usize) -> Option<(Line, Option<Choice>, bool)> {
-        let picker = self.picker.as_ref()?;
+        let picker = self.picker()?;
         match *picker.lines.get(index)? {
             Line::Header(group) => Some((Line::Header(group), None, false)),
             Line::Note(text) => Some((Line::Note(text), None, false)),

@@ -103,8 +103,8 @@ fn a_row_menu_wider_than_the_room_to_its_left_still_opens_under_the_button(
 fn a_row_menu_at_the_bottom_stays_off_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     // A list longer than the window has a row with no room under it for the menu.
-    let ids: Vec<_> = (0..14).map(|_| run_shell(cx)).collect();
-    cx.simulate_window_resize(window, size(px(1400.), px(600.)));
+    let ids: Vec<_> = (0..18).map(|_| run_shell(cx)).collect();
+    cx.simulate_window_resize(window, size(px(1400.), px(760.)));
     cx.run_until_parked();
     // The list orders threads by attention, so the lowest row is the one lowest on screen.
     let lowest = ids

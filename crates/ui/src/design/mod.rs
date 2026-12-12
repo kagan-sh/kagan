@@ -1,14 +1,15 @@
-//! The one door a view opens for design tokens: spacing, type, fixed sizes, and the colours a
-//! view paints. `theme` reads the theme file behind it and is not a second door.
-
 pub(crate) use crate::theme::{
-    FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, disabled_ink, fixed, palette_tokens, radius,
-    scrim, sky, space, terminal_ground, theme_summary, token_color,
+    FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, control_height, disabled_ink, fixed,
+    palette_tokens, radius, scrim, sky, space, terminal_ground, theme_summary, token_color,
 };
 
+pub(crate) mod alpha;
+pub(crate) use alpha::FAINT;
+mod button;
 pub(crate) mod choice;
 mod diamond;
 mod field;
+pub(crate) mod geometry;
 mod icon_button;
 pub(crate) mod keycap;
 pub(crate) mod note;
@@ -20,6 +21,7 @@ mod row;
 mod seal;
 mod segmented;
 
+pub(crate) use button::{Button, Height, quiet, quiet_as};
 pub(crate) use diamond::Diamond;
 pub(crate) use field::{
     FORM_LABEL, Field, FieldNote, flush_body, flush_input, inline_form, search_field,
@@ -41,7 +43,6 @@ pub(crate) use icon_button::IconButton;
 pub(crate) use keycap::{Keycap, Ring, keycaps};
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use port::scroll_port;
-pub(crate) use row::FAINT;
 pub(crate) use row::Row;
 pub(crate) use seal::{Glyph, Seal};
 pub(crate) use segmented::{Segment, Segmented};
@@ -219,7 +220,6 @@ pub(crate) mod almanac {
     pub(crate) const TIMELINE_DIAMOND: f32 = 8.;
     /// A program line typed in the sentence, and the options beside it.
     pub(crate) const PROGRAM: f32 = 180.;
-    pub(crate) const OPTIONS: f32 = 200.;
     /// A row's leading seal: its circle, and the agent's mark inside it.
     pub(crate) const SEAL: f32 = 16.;
     pub(crate) const SEAL_MARK: f32 = 12.;

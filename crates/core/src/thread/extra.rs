@@ -8,6 +8,8 @@ use crate::host::database::Result;
 use crate::workspace::{closed, missing};
 use crate::{Workspace, WorkspaceEvent};
 
+pub(crate) const MAX_EXTRA_TERMINALS: usize = 8;
+
 /// The shells a person opened beside one thread's program. `last` only grows, so a number is never reused.
 #[derive(Default)]
 pub(crate) struct Extras {
@@ -59,7 +61,7 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
             "restore the thread before opening a terminal".into(),
         ));
     }
-    let (folder, size) = this
+    let (folder, size, open_count) = this
         .update(cx, |workspace, cx| {
             let folder = record
                 .environment_id
@@ -68,9 +70,19 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
                 .map(|environment| environment.read(cx).record.clone())
                 .filter(|environment| environment.status == EnvironmentStatus::Ready)
                 .map(|environment| environment.path);
-            (folder, workspace.runs.get(&id).and_then(|run| run.size))
+            let run = workspace.runs.get(&id);
+            (
+                folder,
+                run.and_then(|run| run.size),
+                run.map_or(0, |run| run.extras.open.len()),
+            )
         })
         .map_err(closed)?;
+    if open_count >= MAX_EXTRA_TERMINALS {
+        return Err(OpError::Invalid(format!(
+            "this thread already has {MAX_EXTRA_TERMINALS} extra terminals open"
+        )));
+    }
     let folder = folder.ok_or_else(|| OpError::Invalid("its folder is not ready".into()))?;
     let shell = crate::host::program::login_shell(
         crate::host::program::program_environment_of(this, cx).as_ref(),
@@ -144,7 +156,6 @@ pub(super) fn find<'a>(
         .find_map(|(n, terminal)| (*n == number).then_some(terminal))
 }
 
-/// Every link the thread's terminals printed, the program's first, each once at its last place.
 pub(super) async fn links(
     this: &WeakEntity<Workspace>,
     id: ThreadId,
@@ -191,7 +202,6 @@ pub(super) async fn links(
     Ok(OpResult::Links(found))
 }
 
-/// Sends their screen changes and closes the ones whose shell exited. Returns whether any are open.
 pub(super) fn poll(workspace: &mut Workspace, cx: &mut Context<Workspace>) -> bool {
     let mut closed = false;
     for (id, run) in &mut workspace.runs {

@@ -1,17 +1,15 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity,
-    InteractiveElement as _, IntoElement as _, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{IndexOp, OpResult, PluginOp};
 use kg_plugins::PluginHost;
 
 use super::Kagan;
 use super::row::{Group, Row, group as row_group, row};
-use crate::kagan::controls::control;
+use crate::design::{self, SpaceScale as _, SpaceStep, geometry::forms, space};
 use crate::kagan::plugin_actions::{AddIndex, SearchIndexes};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
@@ -31,7 +29,7 @@ pub(super) fn group(kagan: &Kagan, cx: &mut Context<Kagan>) -> Group {
             let remove = button(
                 &format!("plugin-index-remove-{at}"),
                 "Remove",
-                false,
+                None,
                 cx.listener(move |this, _, _, cx| {
                     let op = PluginOp::Index {
                         op: IndexOp::Remove {
@@ -63,7 +61,7 @@ pub(super) fn group(kagan: &Kagan, cx: &mut Context<Kagan>) -> Group {
         let search = button(
             "plugin-search-run",
             "Search",
-            false,
+            None,
             cx.listener(|this, _, _, cx| this.search_indexes(cx)),
         );
         let search = field(
@@ -101,7 +99,7 @@ fn found_rows(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<Row> {
         let install = button(
             &format!("plugin-listing-install-{name}"),
             "Install",
-            installing,
+            installing.then_some("Installing another plugin"),
             cx.listener(move |this, _, _, cx| {
                 let op = PluginOp::Install {
                     source: name.clone(),
@@ -141,23 +139,14 @@ fn found_rows(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<Row> {
 fn button(
     id: &str,
     label: &'static str,
-    disabled: bool,
+    disabled: Option<&'static str>,
     click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    control(
-        id.to_owned(),
-        Facts {
-            disabled,
-            ..Facts::button(label)
-        },
-        Button::new(ElementId::Name(format!("button-{id}").into()))
-            .small()
-            .ghost()
-            .label(label)
-            .disabled(disabled)
-            .on_click(click),
-    )
-    .into_any_element()
+    let mut button = design::Button::quiet(id.to_owned(), label).on_click(click);
+    if let Some(reason) = disabled {
+        button = button.disabled(reason);
+    }
+    button.into_any_element()
 }
 
 fn field(
@@ -179,7 +168,7 @@ fn field(
         );
     div()
         .id(format!("{id}-form"))
-        .child(h_flex().gap_2().child(input).child(run))
+        .child(h_flex().gap_sm(cx).child(input).child(run))
 }
 
 impl Kagan {
@@ -238,7 +227,7 @@ fn add_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     let add = button(
         "plugin-index-add",
         "Add",
-        empty,
+        empty.then_some("Type an index address first"),
         cx.listener(|this, _, _, cx| this.add_index(cx)),
     );
     let add = field(
@@ -254,7 +243,7 @@ fn add_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     let error = kagan.plugins.index_error.clone();
     let slot = div()
         .id("plugin-index-error")
-        .h(px(20.))
+        .h(px(forms::INDEX_ERROR_HEIGHT))
         .type_caption(cx)
         .text_color(cx.theme().danger)
         .children(error.clone());
@@ -264,7 +253,7 @@ fn add_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     };
     let control = v_flex()
         .w_full()
-        .gap_1()
+        .gap(px(space(SpaceStep::Xs, cx)))
         .child(add.into_any_element())
         .child(slot)
         .into_any_element();

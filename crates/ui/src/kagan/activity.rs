@@ -21,11 +21,8 @@ pub(super) const CONTEXT: &str = "ActivityStrip";
 // What the log keeps and how many rows it shows before it scrolls.
 const KEEP: usize = 100;
 pub(super) const VISIBLE: usize = 8;
-const ROW: f32 = 28.;
-const PLUGIN_ITEM_MAX: f32 = 200.;
 const PLUGIN_ITEMS: usize = 4;
 
-/// What happened, as a value: a turn started has no variant, so the log cannot say one happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum What {
     Finished,
@@ -37,7 +34,6 @@ pub(super) enum What {
     Paused(String),
 }
 
-/// Whose row this is: a thread the person can open, or the host's own name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Subject {
     Thread { id: ThreadId, title: String },
@@ -413,7 +409,7 @@ impl Kagan {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Option<AnyElement> {
         let working = Workspace::global(cx).read(cx).busy_threads(cx);
         let summary: Option<SharedString> = match working {
             0 => None,
@@ -436,24 +432,26 @@ impl Kagan {
         let pending = window
             .pending_input_keystrokes()
             .map_or_default(<[gpui_kit::Keystroke]>::to_vec);
-        let foot = self.strip_foot(summary.as_ref(), plugins, &hidden, open, &pending, cx);
-        v_flex()
-            .id("activity-strip")
-            .ui_observe_as(Facts {
-                role: Role::Unknown,
-                name: "Activity strip".into(),
-                value: None,
-                disabled: false,
-                selected: None,
-                focus: None,
-                hint: None,
-            })
-            .flex_none()
-            .w_full()
-            .overflow_hidden()
-            .key_context(CONTEXT)
-            .child(foot)
-            .into_any_element()
+        let foot = self.strip_foot(summary.as_ref(), plugins, &hidden, open, &pending, cx)?;
+        Some(
+            v_flex()
+                .id("activity-strip")
+                .ui_observe_as(Facts {
+                    role: Role::Unknown,
+                    name: "Activity strip".into(),
+                    value: None,
+                    disabled: false,
+                    selected: None,
+                    focus: None,
+                    hint: None,
+                })
+                .flex_none()
+                .w_full()
+                .overflow_hidden()
+                .key_context(CONTEXT)
+                .child(foot)
+                .into_any_element(),
+        )
     }
 }
 

@@ -5,20 +5,12 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PreferenceOp};
 use serde::{Serialize, de::DeserializeOwned};
 
-use super::right;
-use crate::design::fixed::PAGE_INSET;
-
 const WINDOW: &str = "main";
 
-const LEFT_DEFAULT: f32 = 256.;
 pub(super) const LEFT_RANGE: (f32, f32) = kg_domain::prefs::LEFT_WIDTH_RANGE;
-
-pub(super) const CENTER_MIN: f32 = 480.;
-// The page's inset and the 1-point edge of its surface, on each side of the work column.
-const PAGE_EDGE: f32 = PAGE_INSET + 1.;
-// The centre panel holds the 480-point work column with the page's edges either side.
-pub(super) const CENTER_PANEL_MIN: f32 = CENTER_MIN + 2. * PAGE_EDGE;
-pub(super) const RAIL_WIDTH: f32 = 48.;
+pub(super) use crate::design::geometry::shell::{
+    CENTER_MIN, CENTER_PANEL_MIN, LEFT_DEFAULT, RAIL_WIDTH,
+};
 
 pub(super) const RIGHT_OVERLAY: &str = "RightOverlay";
 pub(super) const LEFT_OVERLAY: &str = "LeftOverlay";
@@ -46,7 +38,7 @@ impl Default for Layout {
         Self {
             left_open: true,
             left_width: px(LEFT_DEFAULT),
-            right_width: px(right::WIDTH),
+            right_width: px(crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH),
             review: ReviewLayout {
                 wrap: false,
                 split: false,

@@ -4,9 +4,9 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, point, px, rems,
+    AnyElement, App, Bounds, Context, ElementId, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, point, px,
 };
 use kg_core::Workspace;
 use kg_domain::PluginId;
@@ -330,30 +330,44 @@ impl Kagan {
 
     // Tab can land on a control below the fold, where the person sees no ring and no caret. The
     // control the keyboard reached is brought in with the same 8-point room a search result gets.
+    // A row's control can be shorter than the row and its note can hang below the line the id
+    // names, so the whole row is what comes into view, never the control alone.
     pub(super) fn reveal_focus(&self, window: &Window, cx: &mut Context<Self>) {
-        let Some(control) = crate::ui_registry::focused_bounds(window, cx) else {
+        let Some(focus) = window.focused(cx) else {
+            return;
+        };
+        let Some(control) =
+            row_bounds(window, &focus).or_else(|| crate::ui_registry::focused_bounds(window, cx))
+        else {
             return;
         };
         let scroll = &self.settings.scroll;
         let view = scroll.bounds();
         // The section list and the header sit beside or above the page, so they never scroll it.
-        if view.size.height <= px(0.)
-            || control.left() < view.left()
-            || control.right() > view.right()
-        {
+        if control.left() < view.left() || control.right() > view.right() {
             return;
         }
-        let room = px(space(SpaceStep::Sm, cx));
-        let current = scroll.offset();
-        let y = if control.bottom() + room > view.bottom() {
-            current.y - (control.bottom() + room - view.bottom())
-        } else if control.top() - room < view.top() {
-            current.y + (view.top() - (control.top() - room))
-        } else {
-            return;
-        };
-        self.scroll_to(y, cx);
+        if let Some(y) = crate::kagan::focus_ring::reveal_y(scroll, control, SpaceStep::Sm, cx) {
+            self.scroll_to(y, cx);
+        }
     }
+}
+
+// The settings row a control sits in, its note included. A key row's note is drawn under the
+// line the row's id names, so the note is measured beside the line rather than inside it.
+fn row_bounds(window: &Window, focus: &gpui_kit::FocusHandle) -> Option<Bounds<Pixels>> {
+    let element = crate::ui_registry::snapshots(window)
+        .into_iter()
+        .find(|element| element.focus.as_ref() == Some(focus))?;
+    let row = element.path.iter().rev().find_map(|id| match id {
+        ElementId::Name(name) if name.starts_with("setting-row-") => Some(name.clone()),
+        _ => None,
+    })?;
+    let mut bounds = crate::ui_registry::bounds(window, &row)?;
+    if let Some(note) = crate::ui_registry::bounds(window, &format!("{row}-note")) {
+        bounds = bounds.union(&note);
+    }
+    Some(bounds)
 }
 
 // How long a search result's row keeps its mark after the page jumps to it.
@@ -436,12 +450,12 @@ pub(super) fn sidebar(
             v_flex()
                 .id("settings-section-rows")
                 .size_full()
-                .gap_0p5()
+                .gap(px(crate::design::fixed::GAP_TIGHT))
                 .overflow_y_scrollbar()
                 .children(rows),
         );
     div()
-        .w(rems(14.))
+        .w(px(crate::design::geometry::forms::SETTINGS_SIDEBAR_WIDTH))
         .flex_shrink_0()
         .h_full()
         .pl(px(space(SpaceStep::Xl, cx)))

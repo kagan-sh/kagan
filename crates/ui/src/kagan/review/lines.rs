@@ -12,14 +12,16 @@ use kg_domain::DiffLineKind;
 
 use super::Kagan;
 use super::rows::ReviewRow;
-
-const LINE_FADE_WIDTH: gpui_kit::Pixels = gpui_kit::px(24.);
-const GUTTER_TINT: f32 = 0.09;
+use crate::design::{FOCUS_WIDTH, SpaceStep, alpha, fixed, geometry::review, space};
 
 // One line of code, shared by the inline row and the side-by-side halves.
-pub(super) const ROW_HEIGHT: gpui_kit::Rems = gpui_kit::rems(1.125);
+pub(super) fn row_height() -> gpui_kit::Rems {
+    gpui_kit::rems(review::ROW_HEIGHT_REMS)
+}
 
-pub(super) const GUTTER: gpui_kit::Pixels = gpui_kit::px(60.);
+pub(super) fn gutter() -> gpui_kit::Pixels {
+    px(review::GUTTER_WIDTH)
+}
 
 impl Kagan {
     pub(super) fn review_row(
@@ -60,14 +62,14 @@ impl Kagan {
             .id(ElementId::Name(format!("review-fold-{key}").into()))
             .ui_observe_as(Facts::button(format!("{} unmodified lines", lines.len())))
             .w_full()
-            .h_6()
+            .h(px(space(SpaceStep::Xl, cx)))
             .items_center()
-            .bg(cx.theme().secondary.opacity(0.5))
+            .bg(cx.theme().secondary.opacity(alpha::FOLD))
             .hover(|row| row.bg(cx.theme().secondary))
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .child(
-                h_flex().w(GUTTER).flex_none().justify_center().child(
+                h_flex().w(gutter()).flex_none().justify_center().child(
                     Icon::new(gpui_kit::assets::IconName::ChevronsUpDown)
                         .xsmall()
                         .text_color(cx.theme().muted_foreground),
@@ -75,7 +77,7 @@ impl Kagan {
             )
             .child(
                 div()
-                    .pl_1()
+                    .pl(px(space(SpaceStep::Xs, cx)))
                     .child(format!("{} unmodified lines", lines.len())),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -156,7 +158,7 @@ impl Kagan {
             DiffLineKind::Remove => Some(cx.theme().danger),
             DiffLineKind::Context => None,
         };
-        let background = color.map(|color| color.opacity(0.10));
+        let background = color.map(|color| color.opacity(alpha::TINT));
         let width = line_width(&line.text, cx);
         let wrap = self.layout.review.wrap;
         let commentable = owns_comment(line, side, number);
@@ -165,9 +167,9 @@ impl Kagan {
             .when(wrap, |row| row.w_full().min_w_0())
             .font_family(cx.theme().mono_font_family.clone())
             .group("review-line")
-            .when(!wrap, |row| row.h(ROW_HEIGHT))
+            .when(!wrap, |row| row.h(row_height()))
             .text_size(px(crate::theme::type_mono(cx)))
-            .line_height(ROW_HEIGHT)
+            .line_height(row_height())
             .id(ElementId::Name(
                 format!("review-line-{side:?}-{number}").into(),
             ))
@@ -237,11 +239,11 @@ impl Kagan {
         let mut gutter = h_flex()
             .id(ElementId::Name(format!("comment-{side:?}-{number}").into()))
             .relative()
-            .w(GUTTER)
-            .h(ROW_HEIGHT)
+            .w(gutter())
+            .h(row_height())
             .flex_shrink_0()
             .items_center()
-            .pr_2()
+            .pr(px(space(SpaceStep::Sm, cx)))
             .text_color(color.unwrap_or(cx.theme().muted_foreground))
             // The cursor's line is marked in the gutter alone: a 2-point ring on its right edge,
             // never a box over the whole row. It is a bar of its own because an added or removed
@@ -260,14 +262,14 @@ impl Kagan {
             .when_some(color, |gutter, color| {
                 gutter
                     // Over the row's 0.10 tint, this reads as 0.18.
-                    .bg(color.opacity(GUTTER_TINT))
-                    .border_l_2()
+                    .bg(color.opacity(alpha::GUTTER_TINT))
+                    .border_l(px(FOCUS_WIDTH))
                     .border_color(color)
             });
         if commentable {
             gutter = gutter.child(
                 h_flex()
-                    .size_4()
+                    .size(px(fixed::MARK_SLOT))
                     .flex_none()
                     .justify_center()
                     .rounded(cx.theme().radius / 2.)
@@ -345,7 +347,7 @@ fn painted_line(
 ) -> AnyElement {
     let theme = cx.theme().highlight_theme.clone();
     div()
-        .pl_1()
+        .pl(px(space(SpaceStep::Xs, cx)))
         .when(wrap, |line| line.flex_1().min_w_0().whitespace_normal())
         .when(!wrap, |line| line.flex_shrink_0().whitespace_nowrap())
         .child(super::syntax::line(
@@ -371,13 +373,14 @@ pub(super) fn line_fade(
     edge: gpui_kit::Pixels,
     cx: &Context<Kagan>,
 ) -> Option<AnyElement> {
-    (edge > LINE_FADE_WIDTH && width > edge).then(|| {
+    let fade = px(review::LINE_FADE_WIDTH);
+    (edge > fade && width > edge).then(|| {
         div()
             .absolute()
             .top_0()
-            .left(edge - LINE_FADE_WIDTH)
-            .w(LINE_FADE_WIDTH)
-            .h(ROW_HEIGHT)
+            .left(edge - fade)
+            .w(fade)
+            .h(row_height())
             .bg(gpui_kit::linear_gradient(
                 90.,
                 gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 0.),

@@ -1,19 +1,19 @@
-//! The provider usage button in the sidebar footer and its popover (decision 268, C38). The window
-//! only shows what the `Op` returns; the popover refreshes itself while it is open.
-
 use std::time::Duration;
 
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, Context, Entity, IntoElement, ScrollHandle, Task, Window, actions,
+    Anchor, AnyElement, App, Context, Entity, IntoElement, ParentElement as _, ScrollHandle,
+    SharedString, Styled as _, Task, Window, actions, div, px, relative,
 };
 use kg_core::Workspace;
 use kg_domain::{
-    Op, OpError, OpResult, ProjectId, Run, ThreadOp, UsageOp, UsageProvider, UsageView,
+    Op, OpError, OpResult, ProjectId, Run, ThreadOp, UsageOp, UsageProvider, UsageStatus, UsageView,
 };
 
-use super::controls::control;
+use super::controls::{control, tip};
+use crate::theme::{SpaceStep, Tone, TypeScale as _, fixed, radius, space};
 use crate::ui_registry::Facts;
 use view::panel;
 
@@ -73,6 +73,24 @@ impl Usage {
 
     pub(crate) fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    pub(super) fn max_percent(&self) -> Option<f32> {
+        let view = self.view.as_ref()?;
+        view.accounts
+            .iter()
+            .filter(|account| matches!(account.status, UsageStatus::Ok | UsageStatus::Stale))
+            .flat_map(|account| account.windows.iter())
+            .map(|window| {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "a percentage is exact in f32"
+                )]
+                let pct = window.percent as f32;
+                pct
+            })
+            .reduce(f32::max)
+            .map(|pct| pct.clamp(0., 100.))
     }
 
     pub(crate) fn toggle(&mut self, cx: &mut Context<Self>) {
@@ -142,6 +160,7 @@ impl Usage {
         let program = match provider {
             UsageProvider::Claude => "claude",
             UsageProvider::Codex => "codex login",
+            UsageProvider::Agy => "agy login",
         }
         .to_owned();
         let title = format!("Sign in to {}", provider.label());
@@ -176,22 +195,54 @@ impl Usage {
 }
 
 pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut App) -> AnyElement {
-    let open = usage.read(cx).card.open();
+    let state = usage.read(cx);
+    let open = state.card.open();
+    let max_pct = state.max_percent();
     let owner = usage.clone();
     let content = usage.clone();
     let focus = crate::kagan::tab_stop(window, cx, "usage-focus");
-    let trigger = gpui_kit::component::button::Button::new("usage-control")
-        .small()
-        .ghost()
-        .icon(gpui_kit::assets::IconName::ChartPie)
-        .accessibility_label("Provider usage")
-        .tooltip("Provider usage")
-        .track_focus(&focus);
+    let label = tip("Provider usage", &crate::kagan::OpenUsage, cx);
+    let muted = cx.theme().muted_foreground;
+    let track = cx.theme().border;
+    let fill = max_pct.map(|pct| {
+        if pct >= 80. {
+            Tone::Needs.color(cx)
+        } else {
+            Tone::Done.color(cx)
+        }
+    });
+    let trigger = crate::design::Button::quiet("usage-control", "Usage")
+        .tooltip(label.clone())
+        .focus(&focus)
+        .content(
+            h_flex()
+                .items_center()
+                .gap(px(fixed::GAP_ICON))
+                .child(
+                    Icon::new(gpui_kit::assets::IconName::ChartPie)
+                        .small()
+                        .text_color(muted),
+                )
+                .child(div().type_body(cx).child("Usage"))
+                .when_some(max_pct.zip(fill), |row, (pct, fill)| {
+                    row.child(
+                        div()
+                            .w(px(space(SpaceStep::Xl, cx)))
+                            .h(px(space(SpaceStep::Xs, cx)))
+                            .rounded_full()
+                            .bg(track)
+                            .overflow_hidden()
+                            .child(div().h_full().w(relative(pct / 100.)).bg(fill)),
+                    )
+                }),
+        );
     control(
         "usage",
         Facts {
             focus: Some(focus),
-            ..Facts::button("Provider usage")
+            selected: Some(open),
+            hint: Some(SharedString::from(label)),
+            ..Facts::button("Usage")
         },
         gpui_kit::component::popover::Popover::new("usage-popover")
             .anchor(Anchor::BottomLeft)
@@ -211,6 +262,7 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
                 )
             }),
     )
+    .rounded(px(radius(cx)))
     .into_any_element()
 }
 

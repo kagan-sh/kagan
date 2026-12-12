@@ -149,15 +149,15 @@ fn foot_heights(cx: &mut TestAppContext, count: usize) -> Vec<f32> {
         })
         .unwrap();
         cx.run_until_parked();
-        let height = height_of(cx, window, "sidebar-doors");
+        let height = height_of(cx, window, "sidebar-util-bar");
         assert!(
-            (height - 32.).abs() < 0.5,
-            "the doors line is {height} points at {width} with {count} plugins"
+            (height - 36.).abs() < 0.5,
+            "the utility bar is {height} points at {width} with {count} plugins"
         );
         assert_eq!(
-            bounds_of(cx, window, "kagan-door").origin.y,
-            bounds_of(cx, window, "plugins-door").origin.y,
-            "a door left the line at {width} with {count} plugins"
+            bounds_of(cx, window, "usage-control").origin.y,
+            bounds_of(cx, window, "settings-door-button").origin.y,
+            "a utility button left the bar at {width} with {count} plugins"
         );
         heights.push(height_of(cx, window, "sidebar-foot"));
     }
@@ -308,10 +308,8 @@ fn the_shelf_is_reachable_from_the_keyboard(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     tab_to(cx, window, "add-project");
-    tab_to(cx, window, "kagan-door");
-    press_key(cx, window, "enter");
-    wait_until(cx, |cx| shows(cx, window, "kagan-menu"));
-    press_key(cx, window, "escape");
+    tab_to(cx, window, "automations-door");
+    tab_to(cx, window, "skills-door");
     tab_to(cx, window, "plugins-door");
     press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
@@ -330,8 +328,8 @@ fn the_doors_ring_only_for_the_keyboard(cx: &mut TestAppContext) {
         "the list does not hold the keyboard at rest"
     );
     assert!(
-        !ringed_with(cx, window, "kagan-door", ring),
-        "the kagan door rings while the list has the keyboard"
+        !ringed_with(cx, window, "automations-door", ring),
+        "the automations door rings while the list has the keyboard"
     );
     assert!(
         !ringed_with(cx, window, "plugins-door", ring),

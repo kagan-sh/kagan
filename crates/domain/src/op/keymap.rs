@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use clap::{Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::PluginId;
 
@@ -234,51 +233,6 @@ impl Default for Keymap {
 }
 
 impl Keymap {
-    /// Reads this file, or the older settings value the file replaces.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when `value` is JSON this map cannot read.
-    pub fn from_setting(value: Option<Value>) -> Result<Self, serde_json::Error> {
-        let Some(value) = value else {
-            return Ok(Self::default());
-        };
-        if value.get("bindings").is_some() || value.get("version").is_some() {
-            return serde_json::from_value(value);
-        }
-        let scoped = value.as_object().is_some_and(|map| {
-            map.keys()
-                .any(|key| matches!(key.as_str(), "shared" | "mac" | "windows" | "linux"))
-        });
-        let shared = if scoped {
-            value
-                .get("shared")
-                .cloned()
-                .unwrap_or_else(|| Value::Object(serde_json::Map::new()))
-        } else {
-            value
-        };
-        Ok(Self::from_shared(serde_json::from_value(shared)?))
-    }
-
-    /// The old flat map, each action kept in its own context.
-    #[must_use]
-    pub fn from_shared(shared: BTreeMap<String, String>) -> Self {
-        let mut keymap = Self::default();
-        for (action, key) in shared {
-            let context = SHORTCUTS
-                .iter()
-                .find(|shortcut| shortcut.name == action)
-                .map_or(KeyContext::Window, |shortcut| shortcut.scope.context());
-            keymap
-                .bindings
-                .entry(context)
-                .or_default()
-                .insert(action, key);
-        }
-        keymap
-    }
-
     /// The saved chord for `action`, whichever context holds it. An empty string means the person
     /// took the key off.
     #[must_use]

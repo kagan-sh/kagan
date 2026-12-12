@@ -1,8 +1,9 @@
+use async_channel::Sender;
 use gpui_kit::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, PendingInteractionId, ThreadId, Timestamp};
 
 use crate::host::database::Result;
-use crate::workspace::{Waiting, closed, id, missing, time};
+use crate::workspace::{Reply, Waiting, WaitingKind, closed, id, missing, time};
 use crate::{Requester, Thread, Workspace};
 
 use super::thread;
@@ -24,6 +25,7 @@ pub(crate) struct Question {
     pub(crate) other: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct Raised {
     pub(crate) id: PendingInteractionId,
     thread_id: ThreadId,
@@ -35,7 +37,8 @@ pub(crate) async fn raise(
     this: &WeakEntity<Workspace>,
     thread: &Entity<Thread>,
     question: Question,
-    mut waiting: Waiting,
+    answer: Sender<Reply>,
+    for_a_person: bool,
     cx: &mut AsyncApp,
 ) -> Result<Raised> {
     let interaction = kg_domain::PendingInteraction {
@@ -72,13 +75,17 @@ pub(crate) async fn raise(
     };
     this.update(cx, |workspace, cx| {
         super::notify::asked(workspace, &thread_id, &asked_title, cx);
-        if waiting.for_a_person {
+        if for_a_person {
             cx.emit(crate::WorkspaceEvent::Notice(
                 thread_id.clone(),
                 kg_domain::NotifyReason::Asked,
             ));
         }
-        waiting.thread = Some(thread_id);
+        let waiting = Waiting {
+            kind: WaitingKind::Thread(thread_id),
+            answer,
+            for_a_person,
+        };
         workspace.pending.insert(interaction_id, waiting);
         thread.update(cx, |thread, cx| {
             thread.record.latest_attention_at = created_at;
@@ -181,7 +188,7 @@ pub(crate) async fn ask(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    if cx.update(|cx| Workspace::global(cx).read(cx).is_preview()) {
+    if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
         return Err(OpError::Invalid(crate::NO_ONE_HERE.into()));
     }
     let Prepared {
@@ -222,12 +229,6 @@ pub(crate) async fn ask(
         .as_ref()
         .inspect(|requester| requester.waiting_for(&title));
     let (answer, receiver) = async_channel::bounded(1);
-    let waiting = Waiting {
-        thread: None,
-        answer,
-        for_a_person: true,
-        approval: None,
-    };
     let question = Question {
         title,
         detail: None,
@@ -235,14 +236,12 @@ pub(crate) async fn ask(
         fields,
         other,
     };
-    let raised = raise(this, &thread, question, waiting, cx).await?;
-    let Some(reply) = Requester::unless_gone(requester.as_ref(), receiver.recv()).await else {
-        withdraw(this, raised, cx).await?;
-        return Err(Requester::stopped());
-    };
+    let raised = raise(this, &thread, question, answer, true, cx).await?;
+    let reply = crate::workspace::questions::await_reply(requester.as_ref(), receiver, || {
+        withdraw(this, raised.clone(), cx)
+    })
+    .await?;
     let Ok(reply) = reply else {
-        // The card's Cancel dropped the waiting sender; this is the one owner of the question's
-        // attention, so it puts back what the ask raised before the asker reads "cancel".
         withdraw(this, raised, cx).await?;
         return Ok(OpResult::Answered {
             option: kg_domain::InteractionOption::CANCEL.into(),
@@ -432,7 +431,7 @@ pub(crate) fn take_thread_replies(
     let ids: Vec<_> = workspace
         .pending
         .iter()
-        .filter(|(_, waiting)| waiting.thread.as_ref() == Some(thread_id))
+        .filter(|(_, waiting)| matches!(&waiting.kind, WaitingKind::Thread(thread) if thread == thread_id))
         .map(|(id, _)| id.clone())
         .collect();
     for id in &ids {
@@ -631,7 +630,7 @@ pub(crate) async fn cancel(
         let Some(waiting) = workspace.pending.remove(&interaction_id) else {
             return Err(missing("pending interaction", &interaction_id));
         };
-        if waiting.thread.as_ref() != Some(&id) {
+        if !matches!(&waiting.kind, WaitingKind::Thread(thread) if *thread == id) {
             workspace.pending.insert(interaction_id.clone(), waiting);
             return Err(OpError::Invalid(format!(
                 "pending interaction {interaction_id} is not on thread {id}"

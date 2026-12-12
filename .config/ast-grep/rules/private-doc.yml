@@ -1,0 +1,39 @@
+id: private-doc
+language: rust
+severity: error
+message: "a doc comment on a private item; keep a short // only where the code would surprise a reader"
+note: "pub and pub(crate) items keep their docs. Trait members follow their trait. clap and schemars derives take docs as runtime help text, so they are exempt."
+utils:
+  exported: { has: { kind: visibility_modifier, regex: '^pub(\(crate\))?$' } }
+  macro-exported: { follows: { kind: attribute_item, regex: 'macro_export', stopBy: neighbor } }
+  help-text:
+    inside:
+      stopBy: end
+      any: [ { kind: struct_item }, { kind: enum_item } ]
+      follows:
+        stopBy: { not: { any: [ { kind: line_comment }, { kind: attribute_item } ] } }
+        kind: attribute_item
+        regex: '\b(Parser|Subcommand|Args|ValueEnum|JsonSchema)\b'
+rule:
+  kind: line_comment
+  has: { kind: outer_doc_comment_marker }
+  not: { matches: help-text }
+  precedes:
+    stopBy: { not: { any: [ { kind: line_comment }, { kind: attribute_item } ] } }
+    any:
+      - all:
+          - any: [ {kind: function_item}, {kind: function_signature_item}, {kind: struct_item}, {kind: enum_item}, {kind: trait_item}, {kind: type_item}, {kind: const_item}, {kind: static_item}, {kind: mod_item}, {kind: union_item}, {kind: macro_definition} ]
+          - not: { inside: { kind: declaration_list, inside: { kind: impl_item, has: { field: trait, stopBy: neighbor, kind: type_identifier } } } }
+          - not: { inside: { kind: declaration_list, inside: { kind: trait_item, matches: exported } } }
+          - not: { any: [ { matches: exported }, { matches: macro-exported } ] }
+      - all:
+          - kind: field_declaration
+          - any:
+              - not: { matches: exported }
+              - inside: { kind: field_declaration_list, inside: { kind: struct_item, not: { matches: exported } } }
+      - all:
+          - kind: enum_variant
+          - inside: { stopBy: end, kind: enum_item, not: { matches: exported } }
+      - all:
+          - kind: function_item
+          - inside: { kind: declaration_list, inside: { kind: impl_item, has: { field: trait, kind: type_identifier } } }

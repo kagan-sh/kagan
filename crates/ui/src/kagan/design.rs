@@ -1,35 +1,38 @@
-//! The design gallery: every token, every control state, on one page for `kg ui design`.
-
 use gpui_kit::component::FocusableExt as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::{ActiveTheme as _, IconName, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Window, actions, div, px, relative,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, actions, div, px, relative,
 };
-use kg_domain::Color;
+use kg_domain::{Color, Palette};
 
 use super::Kagan;
+use super::activity::{Entry, Subject, What};
+use super::controls::control;
+use super::focus_ring;
 use super::screen::{Center, FocusReturn};
 use crate::design::choice::ChoiceExt as _;
 use crate::design::note::ComposerNote;
 use crate::design::{
-    self, FOCUS_WIDTH, Glyph as SealGlyph, SpaceScale as _, TypeScale as _, fixed, prose, radius,
-    space,
+    self, Diamond, FOCUS_WIDTH, Glyph as SealGlyph, SpaceScale as _, SpaceStep, TypeScale as _,
+    fixed, prose, radius, space,
 };
-use crate::kagan::controls::control;
+use crate::theme::Tone;
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::{self, Facts};
+use crate::ui_registry::Facts;
 
 actions!(design, [Close, NextControl, PreviousControl]);
 
 const CONTEXT: &str = "DesignPage";
 const CLOSE_ID: &str = "design-close";
+const DISABLED_REASON: &str = "Unavailable until a thread is chosen.";
+const FORM_STOP: usize = 5;
+const MENU_STOP: usize = 6;
+const ICON_STOP: usize = 7;
 
 pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -39,71 +42,277 @@ pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
-/// The kit's button variants kagan uses, in the order the gallery lists them.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Variant {
-    Default,
+enum Kind {
     Primary,
-    Outline,
-    Ghost,
-    Danger,
-    Success,
+    Secondary,
+    Quiet,
     Link,
-    Text,
 }
 
-impl Variant {
-    const ALL: [Self; 8] = [
-        Self::Default,
-        Self::Primary,
-        Self::Outline,
-        Self::Ghost,
-        Self::Danger,
-        Self::Success,
-        Self::Link,
-        Self::Text,
-    ];
+impl Kind {
+    const ALL: [Self; 4] = [Self::Primary, Self::Secondary, Self::Quiet, Self::Link];
 
     fn id(self) -> &'static str {
         match self {
-            Self::Default => "default",
             Self::Primary => "primary",
-            Self::Outline => "outline",
-            Self::Ghost => "ghost",
-            Self::Danger => "danger",
-            Self::Success => "success",
+            Self::Secondary => "secondary",
+            Self::Quiet => "quiet",
             Self::Link => "link",
-            Self::Text => "text",
         }
     }
 
-    // The registered id of the gallery's ready button for this variant, used by the Tab stop too.
+    fn build(self, id: &str, label: &str) -> design::Button {
+        match self {
+            Self::Primary => design::Button::primary(id, label),
+            Self::Secondary => design::Button::secondary(id, label),
+            Self::Quiet => design::Button::quiet(id, label),
+            Self::Link => design::Button::link(id, label),
+        }
+    }
+
     fn normal_id(self) -> String {
         format!("design-button-{}-normal", self.id())
     }
+}
 
-    fn apply(self, button: Button) -> Button {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IconKind {
+    Quiet,
+    Primary,
+    Secondary,
+}
+
+impl IconKind {
+    const ALL: [Self; 3] = [Self::Quiet, Self::Primary, Self::Secondary];
+
+    fn id(self) -> &'static str {
         match self {
-            Self::Default => button,
-            Self::Primary => button.primary(),
-            Self::Outline => button.outline(),
-            Self::Ghost => button.ghost(),
-            Self::Danger => button.danger(),
-            Self::Success => button.success(),
-            Self::Link => button.link(),
-            Self::Text => button.text(),
+            Self::Quiet => "quiet",
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
         }
+    }
+
+    fn build(self, id: &str) -> design::IconButton {
+        match self {
+            Self::Quiet => design::IconButton::new(id, IconName::Ellipsis, "Thread actions"),
+            Self::Primary => design::IconButton::primary(id, IconName::ArrowUp, "Send"),
+            Self::Secondary => {
+                design::IconButton::secondary(id, IconName::Ellipsis, "Thread actions")
+            }
+        }
+    }
+
+    fn normal_id(self) -> String {
+        format!("design-icon-button-{}", self.id())
     }
 }
 
+const TYPES: [(&str, &str, &str, FontWeight); 5] = [
+    ("caption", "Caption", "11 px", FontWeight::NORMAL),
+    ("body", "Body", "13 px", FontWeight::NORMAL),
+    ("title", "Title", "15 px", FontWeight::SEMIBOLD),
+    ("display", "Display", "28 px", FontWeight::NORMAL),
+    (
+        "semibold",
+        "Semibold",
+        "13 px semibold",
+        FontWeight::SEMIBOLD,
+    ),
+];
+
+const SPACES: [(&str, SpaceStep); 6] = [
+    ("xs", SpaceStep::Xs),
+    ("sm", SpaceStep::Sm),
+    ("md", SpaceStep::Md),
+    ("lg", SpaceStep::Lg),
+    ("xl", SpaceStep::Xl),
+    ("xxl", SpaceStep::Xxl),
+];
+
+const RADII: [(&str, &str); 3] = [
+    ("row", "design-radius-row"),
+    ("button", "design-radius-button"),
+    ("card", "design-radius-card"),
+];
+
+type PaletteSlot = (&'static str, fn(&Palette) -> Color);
+
+const PALETTE: [PaletteSlot; 16] = [
+    ("bg", |p| p.bg),
+    ("sky", Palette::sky),
+    ("surface", |p| p.surface),
+    ("raised", |p| p.raised),
+    ("hover", |p| p.hover.unwrap_or(p.raised)),
+    ("ink", |p| p.ink),
+    ("muted", |p| p.muted),
+    ("line", |p| p.line),
+    ("accent", |p| p.accent),
+    ("action", |p| p.action.unwrap_or(p.ink)),
+    ("primaryForeground", |p| p.primary_foreground),
+    ("working", |p| p.working),
+    ("needs", |p| p.needs),
+    ("failed", |p| p.failed),
+    ("idle", |p| p.idle),
+    ("added", Palette::added),
+];
+
+const ALPHAS: [(&str, f32); 12] = [
+    ("faint", design::alpha::FAINT),
+    ("shown", design::alpha::SHOWN),
+    ("dragged", design::alpha::DRAGGED),
+    ("fold", design::alpha::FOLD),
+    ("tint", design::alpha::TINT),
+    ("gutter-tint", design::alpha::GUTTER_TINT),
+    ("word-tint", design::alpha::WORD_TINT),
+    ("halo", design::alpha::HALO),
+    ("banner-fill", design::alpha::BANNER_FILL),
+    ("banner-edge", design::alpha::BANNER_EDGE),
+    ("cursor-rest", design::alpha::CURSOR_REST),
+    ("dim-text", design::alpha::DIM_TEXT),
+];
+
+const FIXED_TOKENS: [(&str, &str, &str, f32); 14] = [
+    (
+        "design-fixed-gap-tight",
+        "Fixed gap-tight",
+        "gap-tight",
+        fixed::GAP_TIGHT,
+    ),
+    (
+        "design-fixed-gap-icon",
+        "Fixed gap-icon",
+        "gap-icon",
+        fixed::GAP_ICON,
+    ),
+    (
+        "design-fixed-segment-item",
+        "Fixed segment-item",
+        "segment-item",
+        fixed::SEGMENT_ITEM,
+    ),
+    (
+        "design-fixed-child-indent",
+        "Fixed child-indent",
+        "child-indent",
+        fixed::CHILD_INDENT,
+    ),
+    (
+        "design-fixed-bar-height",
+        "Fixed bar-height",
+        "bar-height",
+        fixed::BAR_HEIGHT,
+    ),
+    (
+        "design-fixed-traffic-light-inset",
+        "Fixed traffic-light-inset",
+        "traffic-light-inset",
+        fixed::TRAFFIC_LIGHT_INSET,
+    ),
+    (
+        "design-fixed-form-control-height",
+        "Fixed form-control-height",
+        "form-control-height",
+        fixed::FORM_CONTROL_HEIGHT,
+    ),
+    (
+        "design-fixed-empty-mark",
+        "Fixed empty-mark",
+        "empty-mark",
+        fixed::EMPTY_MARK,
+    ),
+    (
+        "design-fixed-empty-line",
+        "Fixed empty-line",
+        "empty-line",
+        fixed::EMPTY_LINE,
+    ),
+    ("design-fixed-pill", "Fixed pill", "pill", fixed::PILL),
+    ("design-fixed-tool", "Fixed tool", "tool", fixed::TOOL),
+    (
+        "design-fixed-rule-height",
+        "Fixed rule-height",
+        "rule-height",
+        fixed::RULE_HEIGHT,
+    ),
+    (
+        "design-fixed-kind-column",
+        "Fixed kind-column",
+        "kind-column",
+        fixed::KIND_COLUMN,
+    ),
+    (
+        "design-focus-width",
+        "Focus width",
+        "focus-width",
+        FOCUS_WIDTH,
+    ),
+];
+
+const ROW_STATES: [(&str, &str, bool, bool, bool); 5] = [
+    ("rest", "A thread at rest", false, false, false),
+    ("hover", "A hovered thread", false, false, true),
+    ("selected", "The chosen thread", true, false, false),
+    ("focused", "A focused thread", false, true, false),
+    (
+        "long",
+        "A title long enough that the row has to end it with an ellipsis, not a jump",
+        false,
+        false,
+        false,
+    ),
+];
+
+const MARKS: [(&str, Tone, SealGlyph, &str); 5] = [
+    (
+        "idle",
+        Tone::Idle,
+        SealGlyph::Agent("agents/claude.svg"),
+        "Claude Code",
+    ),
+    (
+        "working",
+        Tone::Busy,
+        SealGlyph::Agent("agents/claude.svg"),
+        "Claude Code",
+    ),
+    (
+        "needs",
+        Tone::Needs,
+        SealGlyph::Agent("agents/codex.svg"),
+        "Codex",
+    ),
+    (
+        "failed",
+        Tone::Failed,
+        SealGlyph::Agent("agents/copilot.svg"),
+        "GitHub Copilot CLI",
+    ),
+    ("ended", Tone::Ended, SealGlyph::Terminal, "Terminal"),
+];
+
+const DIAMONDS: [(&str, Diamond); 3] = [
+    ("ran", Diamond::Ran),
+    ("failed", Diamond::Failed),
+    ("next", Diamond::Next),
+];
+
+const MERIDIAN_TICKS: [f32; 3] = [0.18, 0.46, 0.74];
+
+const MERIDIAN_LEDGER: [(&str, bool, &str, bool); 3] = [
+    ("09:41", true, "question 1", false),
+    ("09:42", false, "answer 1", true),
+    ("09:44", true, "question 2", false),
+];
+
 pub(in crate::kagan) struct Page {
-    // Close first, then each ready button in `Variant::ALL` order: exactly the page's Tab stops.
     stops: Vec<Stop>,
     scroll: ScrollHandle,
-    kagan: gpui_kit::WeakEntity<Kagan>,
-    field: gpui_kit::Entity<gpui_kit::component::input::InputState>,
-    error_field: gpui_kit::Entity<gpui_kit::component::input::InputState>,
-    search: gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    kagan: WeakEntity<Kagan>,
+    field: Entity<InputState>,
+    error_field: Entity<InputState>,
+    search: Entity<InputState>,
 }
 
 struct Stop {
@@ -114,7 +323,7 @@ struct Stop {
 
 impl Page {
     pub(in crate::kagan) fn new(
-        kagan: gpui_kit::WeakEntity<Kagan>,
+        kagan: WeakEntity<Kagan>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -122,26 +331,27 @@ impl Page {
             focus: cx.focus_handle().tab_stop(true),
             reveal: None,
         }];
-        stops.extend(Variant::ALL.into_iter().map(|variant| Stop {
+        stops.extend(Kind::ALL.into_iter().map(|kind| Stop {
             focus: cx.focus_handle().tab_stop(true),
-            reveal: Some(variant.normal_id()),
+            reveal: Some(kind.normal_id()),
         }));
-        let field = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Name this thread (optional)")
-        });
-        let error_field = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx).placeholder("claude")
-        });
-        let search = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx).placeholder("Search settings")
-        });
+        for id in ["design-button-form", "design-button-menu"] {
+            stops.push(Stop {
+                focus: cx.focus_handle().tab_stop(true),
+                reveal: Some(id.to_owned()),
+            });
+        }
+        stops.extend(IconKind::ALL.into_iter().map(|kind| Stop {
+            focus: cx.focus_handle().tab_stop(true),
+            reveal: Some(kind.normal_id()),
+        }));
         Self {
             scroll: ScrollHandle::new(),
             kagan,
-            field,
-            error_field,
-            search,
+            field: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Name this thread (optional)")),
+            error_field: cx.new(|cx| InputState::new(window, cx).placeholder("claude")),
+            search: cx.new(|cx| InputState::new(window, cx).placeholder("Search settings")),
             stops,
         }
     }
@@ -156,45 +366,13 @@ impl Page {
         }
     }
 
-    // Tab walks the page's own stops and wraps there, so the window behind it is never reached.
-    // Only a stop the scroll column holds is revealed; Close is in the header and moves nothing.
     fn step(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.stops.len();
-        let at = window
-            .focused(cx)
-            .and_then(|focused| self.stops.iter().position(|stop| stop.focus == focused));
-        let target = match (at, next) {
-            (Some(at), true) => (at + 1) % count,
-            (Some(at), false) => (at + count - 1) % count,
-            (None, true) => 0,
-            (None, false) => count - 1,
-        };
-        let stop = &self.stops[target];
-        window.focus(&stop.focus, cx);
-        if let Some(name) = &stop.reveal {
-            self.reveal(window, name, cx);
+        let handles: Vec<FocusHandle> = self.stops.iter().map(|stop| stop.focus.clone()).collect();
+        if let Some(target) = focus_ring::step(&handles, !next, window, cx)
+            && let Some(name) = &self.stops[target].reveal
+        {
+            focus_ring::reveal_id(&self.scroll, name, window, SpaceStep::Xl, cx);
         }
-    }
-
-    // The control's bounds came from the frame that drew it, so they are known before it is focused.
-    fn reveal(&self, window: &Window, name: &str, cx: &gpui_kit::App) {
-        let Some(field) = ui_registry::bounds(window, name) else {
-            return;
-        };
-        let viewport = self.scroll.bounds();
-        if viewport.size.height <= px(0.) {
-            return;
-        }
-        let margin = px(space(design::SpaceStep::Xl, cx));
-        let current = self.scroll.offset();
-        let y = if field.bottom() + margin > viewport.bottom() {
-            current.y - (field.bottom() + margin - viewport.bottom())
-        } else if field.top() - margin < viewport.top() {
-            current.y + (viewport.top() - (field.top() - margin))
-        } else {
-            return;
-        };
-        self.scroll.set_offset(gpui_kit::point(current.x, y));
     }
 
     fn header(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -209,11 +387,9 @@ impl Page {
             .into_any_element()
     }
 
-    // The log the list foot opens, with one row per kind of thing it says happened.
     fn activity_section(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        use super::activity::{Entry, Subject, What};
         let now = super::activity::now();
-        let rows: [(Subject, What, i64); 4] = [
+        let rows = [
             (
                 Subject::Named("Rename the Kanban columns".into()),
                 What::NeedsYou,
@@ -261,12 +437,8 @@ impl Page {
         )
     }
 
-    // The three form pieces: one field with its help line, one with an error, a search with its
-    // clear slot, and the inline form that lines fields under one label column.
     fn field_section(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let input = |state: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
-                     id: &'static str,
-                     cx: &App| {
+        let input = |state: &Entity<InputState>, id: &'static str| {
             Input::new(state)
                 .id(id)
                 .bordered(false)
@@ -280,18 +452,18 @@ impl Page {
                 "A name typed here is the thread's title.".into(),
             ))
             .facts(Facts::input("Thread title", &self.field, cx))
-            .render(input(&self.field, "design-field-input", cx), cx);
+            .render(input(&self.field, "design-field-input"), cx);
         let error = design::Field::new("design-field-error")
             .label("Program")
             .note(design::FieldNote::Error("Enter a program to start.".into()))
             .facts(Facts::input("Program", &self.error_field, cx))
-            .render(input(&self.error_field, "design-field-error-input", cx), cx);
+            .render(input(&self.error_field, "design-field-error-input"), cx);
         let search =
             design::search_field("design-search", "Search settings", &self.search, window, cx);
-        let row = |id: &'static str, label: &'static str, value: &'static str, cx: &App| {
+        let inline_row = |id: &'static str, label: &'static str, value: &'static str| {
             let body = div()
                 .h(px(fixed::FORM_CONTROL_HEIGHT))
-                .px(px(space(design::SpaceStep::Sm, cx)))
+                .px_sm(cx)
                 .flex()
                 .items_center()
                 .type_body(cx)
@@ -299,26 +471,17 @@ impl Page {
                 .child(value);
             (label, design::Field::new(id).render(body, cx))
         };
-        let actions = vec![
-            Button::new("design-inline-cancel")
-                .small()
-                .ghost()
-                .label("Cancel")
-                .into_any_element(),
-            Button::new("design-inline-save")
-                .small()
-                .primary()
-                .label("Save")
-                .into_any_element(),
-        ];
         let form = design::inline_form(
             "design-inline-form",
             vec![
-                row("design-inline-program", "Program", "claude", cx),
-                row("design-inline-arguments", "Arguments", "--model opus", cx),
-                row("design-inline-name", "Name", "Fast review", cx),
+                inline_row("design-inline-program", "Program", "claude"),
+                inline_row("design-inline-arguments", "Arguments", "--model opus"),
+                inline_row("design-inline-name", "Name", "Fast review"),
             ],
-            actions,
+            vec![
+                design::Button::quiet("design-inline-cancel", "Cancel").into_any_element(),
+                design::Button::primary("design-inline-save", "Save").into_any_element(),
+            ],
             cx,
         );
         section(
@@ -337,12 +500,7 @@ impl Page {
     fn components_section(cx: &mut Context<Self>) -> AnyElement {
         let header = design::PageHeader::new("design-sample-title", "Page title")
             .subtitle("A count or a subtitle in 12 muted")
-            .actions(
-                Button::new("design-sample-action")
-                    .small()
-                    .outline()
-                    .label("Action"),
-            )
+            .actions(design::Button::secondary("design-sample-action", "Action"))
             .close(design::PageClose::run(
                 "design-sample-close",
                 cx.focus_handle(),
@@ -354,55 +512,37 @@ impl Page {
             "One line says why, and what to do about it.",
             gpui_kit::assets::IconName::FileDiff,
         )
-        .action(Button::new("design-empty-action").small().label("Action"));
+        .action(design::Button::secondary("design-empty-action", "Action"));
+        let pad = |child: AnyElement| {
+            div()
+                .rounded(cx.theme().radius)
+                .p(px(space(SpaceStep::Md, cx)))
+                .child(child)
+        };
         section(
             "design-components",
             "Components",
             v_flex()
                 .gap_sm(cx)
-                .child(
-                    div()
-                        .rounded(cx.theme().radius)
-                        .p(px(space(design::SpaceStep::Md, cx)))
-                        .child(header),
-                )
-                .child(
-                    div()
-                        .rounded(cx.theme().radius)
-                        .p(px(space(design::SpaceStep::Md, cx)))
-                        .child(empty),
-                ),
+                .child(pad(header.into_any_element()))
+                .child(pad(empty.into_any_element())),
             cx,
         )
     }
 
-    fn type_section(cx: &mut Context<Self>) -> AnyElement {
-        let rows = [
-            ("caption", "Caption", "11 px", FontWeight::NORMAL),
-            ("body", "Body", "13 px", FontWeight::NORMAL),
-            ("title", "Title", "15 px", FontWeight::SEMIBOLD),
-            ("display", "Display", "28 px", FontWeight::NORMAL),
-            (
-                "semibold",
-                "Semibold",
-                "13 px semibold",
-                FontWeight::SEMIBOLD,
-            ),
-        ];
-        let mut children = Vec::new();
-        for (name, label, size, weight) in rows {
-            let sample: gpui_kit::Div = if name == "display" {
+    fn type_section(cx: &App) -> AnyElement {
+        let rows = TYPES.into_iter().map(|(name, label, size, weight)| {
+            let sample = if name == "display" {
                 design::display_serif(cx).child(label)
             } else {
-                let mut sample = div().font_weight(weight).child(label);
-                sample = match name {
+                let sample = div().font_weight(weight).child(label);
+                match name {
                     "caption" => sample.type_caption(cx),
                     "title" => sample.type_title(cx),
                     _ => sample.type_body(cx),
-                };
-                sample
+                }
             };
-            children.push(control(
+            (
                 format!("design-type-{name}"),
                 Facts::label(format!("Type {label}"), size),
                 h_flex()
@@ -415,168 +555,101 @@ impl Page {
                             .type_caption(cx)
                             .text_color(cx.theme().muted_foreground)
                             .child(size),
-                    ),
-            ));
-        }
-        section(
-            "design-type",
-            "Type",
-            v_flex().gap_sm(cx).children(children),
-            cx,
-        )
+                    )
+                    .into_any_element(),
+            )
+        });
+        specimen_rows("design-type", "Type", rows, cx)
     }
 
-    fn space_section(cx: &mut Context<Self>) -> AnyElement {
-        let steps = [
-            ("xs", design::SpaceStep::Xs),
-            ("sm", design::SpaceStep::Sm),
-            ("md", design::SpaceStep::Md),
-            ("lg", design::SpaceStep::Lg),
-            ("xl", design::SpaceStep::Xl),
-        ];
-        let mut children = Vec::new();
-        for (name, step) in steps {
+    fn space_section(cx: &App) -> AnyElement {
+        let rows = SPACES.into_iter().map(|(name, step)| {
             let value = space(step, cx);
-            children.push(control(
+            (
                 format!("design-space-{name}"),
                 Facts::label(format!("Space {name}"), format!("{value} px")),
-                h_flex()
-                    .min_h_row(cx)
-                    .items_center()
-                    .gap_sm(cx)
-                    .child(
-                        div()
-                            .type_caption(cx)
-                            .w(px(design::FORM_LABEL))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(name),
-                    )
-                    .child(div().w(px(value)).h_control(cx).bg(cx.theme().secondary))
-                    .child(div().type_caption(cx).child(format!("{value} px"))),
-            ));
-        }
-        section(
-            "design-space",
-            "Space",
-            v_flex().gap_sm(cx).children(children),
-            cx,
-        )
+                labeled_row(
+                    name,
+                    design::FORM_LABEL,
+                    div().w(px(value)).h_control(cx).bg(cx.theme().secondary),
+                    Some(format!("{value} px")),
+                    cx,
+                ),
+            )
+        });
+        specimen_rows("design-space", "Space", rows, cx)
     }
 
-    fn radius_section(cx: &mut Context<Self>) -> AnyElement {
+    fn radius_section(cx: &App) -> AnyElement {
         let value = radius(cx);
-        let samples = [
-            ("row", "design-radius-row"),
-            ("button", "design-radius-button"),
-            ("card", "design-radius-card"),
-        ];
-        let children: Vec<AnyElement> = samples
-            .into_iter()
-            .map(|(name, id)| {
-                control(
-                    id,
-                    Facts::label(format!("Radius {name}"), format!("{value} px")),
-                    h_flex()
-                        .min_h_row(cx)
-                        .items_center()
-                        .gap_sm(cx)
-                        .child(
-                            div()
-                                .type_caption(cx)
-                                .w(px(design::FORM_LABEL))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(name),
-                        )
-                        .child(
-                            div()
-                                .w(px(design::gallery::SWATCH))
-                                .h_control(cx)
-                                .rounded(px(value))
-                                .border_1()
-                                .border_color(cx.theme().border),
-                        )
-                        .child(div().type_caption(cx).child(format!("{value} px"))),
-                )
-                .into_any_element()
-            })
-            .collect();
-        section(
-            "design-radius",
-            "Radius",
-            v_flex().gap_sm(cx).children(children),
-            cx,
-        )
+        let rows = RADII.into_iter().map(|(name, id)| {
+            (
+                id.to_owned(),
+                Facts::label(format!("Radius {name}"), format!("{value} px")),
+                labeled_row(
+                    name,
+                    design::FORM_LABEL,
+                    div()
+                        .w(px(design::gallery::SWATCH))
+                        .h_control(cx)
+                        .rounded(px(value))
+                        .border_1()
+                        .border_color(cx.theme().border),
+                    Some(format!("{value} px")),
+                    cx,
+                ),
+            )
+        });
+        specimen_rows("design-radius", "Radius", rows, cx)
     }
 
-    // The chat's own prose, at the reading measure, so a heading's weight and the room around it
-    // are checked on the page rather than in one thread.
     fn prose_section(cx: &mut Context<Self>) -> AnyElement {
         let sample = "\n\n### A heading at 13 points\n\n#### A fourth-level heading\n\n\
                       The hero pins itself to the viewport, so at 600 points tall the copy and the \
                       land compete for the same space. A shorter minimum height lets the copy stay \
                       above the fold, and the land keeps its clearance on a tall window.\n\n\
                       ```sh\nkg plugin install ./examples/plugins/chat\n```\n";
-        section(
-            "design-prose",
-            "Prose",
-            v_flex().gap_sm(cx).child(control(
-                "design-prose-measure",
-                Facts::label(
-                    "Prose measure",
-                    format!("{} px, about 95 characters", prose::MEASURE),
-                ),
-                v_flex()
-                    .w_full()
-                    .max_w(px(prose::MEASURE))
-                    .gap_sm(cx)
-                    .type_body(cx)
-                    .line_height(gpui_kit::relative(prose::LINE_HEIGHT))
-                    .child(
-                        div()
-                            .type_caption(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!(
-                                "The measure: {} px, about 95 characters",
-                                prose::MEASURE
-                            )),
-                    )
-                    .child(prose::view(
-                        "design-prose-sample",
-                        format!("# A heading at 15 points{sample}"),
-                        0,
-                        prose::Blocks::Box,
-                        cx,
-                    )),
-            )),
-            cx,
-        )
+        let rows = std::iter::once((
+            "design-prose-measure".to_owned(),
+            Facts::label(
+                "Prose measure",
+                format!("{} px, about 95 characters", prose::MEASURE),
+            ),
+            v_flex()
+                .w_full()
+                .max_w(px(prose::MEASURE))
+                .gap_sm(cx)
+                .type_body(cx)
+                .line_height(relative(prose::LINE_HEIGHT))
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!(
+                            "The measure: {} px, about 95 characters",
+                            prose::MEASURE
+                        )),
+                )
+                .child(prose::view(
+                    "design-prose-sample",
+                    format!("# A heading at 15 points{sample}"),
+                    0,
+                    prose::Blocks::Box,
+                    cx,
+                ))
+                .into_any_element(),
+        ));
+        specimen_rows("design-prose", "Prose", rows, cx)
     }
 
-    fn palette_section(cx: &mut Context<Self>) -> AnyElement {
+    fn palette_section(cx: &App) -> AnyElement {
         let palette = design::palette_tokens(cx);
-        let tokens: [(&str, Color); 16] = [
-            ("bg", palette.bg),
-            ("sky", palette.sky()),
-            ("surface", palette.surface),
-            ("raised", palette.raised),
-            ("hover", palette.hover.unwrap_or(palette.raised)),
-            ("ink", palette.ink),
-            ("muted", palette.muted),
-            ("line", palette.line),
-            ("accent", palette.accent),
-            ("action", palette.action.unwrap_or(palette.ink)),
-            ("primaryForeground", palette.primary_foreground),
-            ("working", palette.working),
-            ("needs", palette.needs),
-            ("failed", palette.failed),
-            ("idle", palette.idle),
-            ("added", palette.added()),
-        ];
-        let swatches = tokens.into_iter().map(|(name, color)| {
+        let swatches = PALETTE.into_iter().map(|(name, get)| {
+            let color = get(&palette);
             let hex = color.hex();
             control(
                 format!("design-palette-{name}"),
-                Facts::label(format!("Palette {name}"), color.hex()),
+                Facts::label(format!("Palette {name}"), hex.clone()),
                 v_flex()
                     .w(px(design::gallery::SWATCH))
                     .gap(px(fixed::GAP_TIGHT))
@@ -597,70 +670,120 @@ impl Page {
                             .child(hex),
                     ),
             )
+            .into_any_element()
         });
-        section(
-            "design-palette",
-            "Palette",
-            h_flex().flex_wrap().gap_sm(cx).children(swatches),
-            cx,
-        )
+        swatch_grid("design-palette", "Palette", false, swatches, cx)
+    }
+
+    fn alpha_section(cx: &App) -> AnyElement {
+        let rows = ALPHAS.into_iter().map(|(name, value)| {
+            (
+                format!("design-alpha-{name}"),
+                Facts::label(format!("Alpha {name}"), format!("{value}")),
+                labeled_row(
+                    name,
+                    design::gallery::SWATCH,
+                    div()
+                        .w(px(design::gallery::SWATCH))
+                        .h(px(fixed::BAR_HEIGHT))
+                        .rounded(cx.theme().radius)
+                        .bg(cx.theme().foreground.opacity(value)),
+                    Some(format!("{value}")),
+                    cx,
+                ),
+            )
+        });
+        specimen_rows("design-alpha", "Alpha", rows, cx)
     }
 
     fn buttons_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut rows = Vec::new();
-        for (index, variant) in Variant::ALL.into_iter().enumerate() {
-            let normal = self.stops[index + 1].focus.clone();
-            let label = format!("Button {}", variant.id());
-            let ready = variant
-                .apply(
-                    Button::new(format!("{}-control", variant.normal_id()))
-                        .small()
-                        .label("Button"),
+        let mut rows: Vec<(String, Vec<AnyElement>)> = Kind::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(index, kind)| {
+                let id = kind.normal_id();
+                let off = format!("design-button-{}-disabled", kind.id());
+                let focus = &self.stops[index + 1].focus;
+                (
+                    kind.id().to_owned(),
+                    vec![
+                        kind.build(&id, "Button").focus(focus).into_any_element(),
+                        kind.build(&off, "Button")
+                            .disabled(DISABLED_REASON)
+                            .skip_tab()
+                            .into_any_element(),
+                    ],
                 )
-                .track_focus(&normal)
-                .tab_stop(true);
-            let off = variant.apply(
-                Button::new(format!("design-button-{}-disabled-control", variant.id()))
-                    .small()
-                    .label("Button")
-                    .disabled(true),
-            );
-            rows.push(
-                h_flex()
-                    .min_h_row(cx)
-                    .items_center()
-                    .gap_sm(cx)
-                    .child(
-                        div()
-                            .type_caption(cx)
-                            .w(px(design::FORM_LABEL))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(variant.id()),
-                    )
-                    .child(control(
-                        variant.normal_id(),
-                        Facts {
-                            focus: Some(normal),
-                            ..Facts::button(label.clone())
-                        },
-                        ready,
-                    ))
-                    .child(control(
-                        format!("design-button-{}-disabled", variant.id()),
-                        Facts {
-                            disabled: true,
-                            ..Facts::button(label)
-                        },
-                        off,
-                    )),
-            );
-        }
-        section(
-            "design-buttons",
-            "Buttons",
-            v_flex().gap_sm(cx).children(rows),
-            cx,
-        )
+            })
+            .collect();
+        let scroll = self.scroll.clone();
+        rows.extend([
+            (
+                "form".to_owned(),
+                vec![
+                    design::Button::primary("design-button-form", "Start")
+                        .height(design::Height::Form)
+                        .focus(&self.stops[FORM_STOP].focus)
+                        .into_any_element(),
+                    design::Button::secondary("design-button-form-disabled", "Cancel")
+                        .height(design::Height::Form)
+                        .disabled(DISABLED_REASON)
+                        .skip_tab()
+                        .into_any_element(),
+                ],
+            ),
+            (
+                "no handle".to_owned(),
+                vec![design::Button::quiet("design-button-fallback", "Button").into_any_element()],
+            ),
+            (
+                "icon + tooltip".to_owned(),
+                vec![
+                    design::Button::primary("design-button-icon", "Run")
+                        .icon(IconName::Play)
+                        .tooltip("Run the command")
+                        .into_any_element(),
+                ],
+            ),
+            (
+                "selected".to_owned(),
+                vec![
+                    design::Button::secondary("design-button-selected", "Files")
+                        .selected()
+                        .tooltip("The chosen filter")
+                        .into_any_element(),
+                ],
+            ),
+            (
+                "loading".to_owned(),
+                vec![
+                    design::Button::primary("design-button-loading", "Stopping")
+                        .loading()
+                        .into_any_element(),
+                ],
+            ),
+            (
+                "menu".to_owned(),
+                vec![
+                    design::Button::secondary("design-button-menu", "Sort")
+                        .tooltip("Sort the list")
+                        .focus(&self.stops[MENU_STOP].focus)
+                        .menu(|menu, _, _| menu.item(PopupMenuItem::label("Newest first")))
+                        .into_any_element(),
+                ],
+            ),
+            (
+                "action".to_owned(),
+                vec![
+                    design::Button::quiet("design-button-top", "Back to top")
+                        .tooltip("Scroll the gallery to the top")
+                        .skip_tab()
+                        .on_click(move |_, _, _| scroll.set_offset(gpui_kit::point(px(0.), px(0.))))
+                        .into_any_element(),
+                ],
+            ),
+        ]);
+        state_matrix("design-buttons", "Buttons", rows, cx)
     }
 
     fn overlays_section(cx: &mut Context<Self>) -> AnyElement {
@@ -673,7 +796,7 @@ impl Page {
                     .justify_between()
                     .items_center()
                     .px_sm(cx)
-                    .pt(px(space(design::SpaceStep::Sm, cx)))
+                    .pt(px(space(SpaceStep::Sm, cx)))
                     .child(div().type_title(cx).font_semibold().child("Overlay"))
                     .child(
                         div()
@@ -685,7 +808,7 @@ impl Page {
             .child(
                 div()
                     .px_sm(cx)
-                    .py(px(space(design::SpaceStep::Sm, cx)))
+                    .py(px(space(SpaceStep::Sm, cx)))
                     .type_body(cx)
                     .child("Thread search, commands, keys and saved prompts."),
             )
@@ -695,11 +818,6 @@ impl Page {
                 cx,
             ))
             .ui_container();
-        let one_line = h_flex()
-            .min_h(px(design::ROW_ONE_LINE))
-            .items_center()
-            .px_sm(cx)
-            .child("One line");
         let two_line = h_flex()
             .min_h(px(design::ROW_TWO_LINE))
             .items_center()
@@ -708,7 +826,7 @@ impl Page {
             .rounded(cx.theme().radius)
             .child(
                 v_flex()
-                    .gap(px(design::fixed::GAP_TIGHT))
+                    .gap(px(fixed::GAP_TIGHT))
                     .child(div().type_body(cx).child("Chosen"))
                     .child(
                         div()
@@ -722,14 +840,6 @@ impl Page {
                 cx,
             ))))
             .chosen(cx);
-        let switches = h_flex()
-            .items_center()
-            .gap_sm(cx)
-            .px_sm(cx)
-            .child(div().type_caption(cx).text_color(muted).child("Off"))
-            .child(design::popover::switch(design::popover::Switch::Off, cx))
-            .child(div().type_caption(cx).text_color(muted).child("On"))
-            .child(design::popover::switch(design::popover::Switch::On, cx));
         let menu = design::popover::card(
             "design-popover",
             design::popover::Width::At(design::popover::NARROW),
@@ -737,110 +847,108 @@ impl Page {
         )
         .flex()
         .flex_col()
-        .child(one_line)
-        .child(two_line)
-        .child(switches)
-        .ui_container();
-        section(
-            "design-overlays",
-            "Overlay and Popover",
-            v_flex()
-                .gap_sm(cx)
-                .child(control(
-                    "design-overlay-card",
-                    Facts::label("Overlay", "560 point layer"),
-                    overlay,
-                ))
-                .child(control(
-                    "design-popover-card",
-                    Facts::label("Popover", "320 point menu"),
-                    menu,
-                )),
-            cx,
+        .child(
+            h_flex()
+                .min_h(px(design::ROW_ONE_LINE))
+                .items_center()
+                .px_sm(cx)
+                .child("One line"),
         )
-    }
-
-    fn choice_section(window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let sample = |id: &'static str, label: &'static str, chosen: bool| {
-            let mut row = h_flex()
-                .min_h_row(cx)
+        .child(two_line)
+        .child(
+            h_flex()
                 .items_center()
                 .gap_sm(cx)
                 .px_sm(cx)
-                .rounded(cx.theme().radius)
+                .child(div().type_caption(cx).text_color(muted).child("Off"))
+                .child(design::popover::switch(design::popover::Switch::Off, cx))
+                .child(div().type_caption(cx).text_color(muted).child("On"))
+                .child(design::popover::switch(design::popover::Switch::On, cx)),
+        )
+        .ui_container();
+        let rows = [
+            (
+                "design-overlay-card".to_owned(),
+                Facts::label("Overlay", "560 point layer"),
+                overlay.into_any_element(),
+            ),
+            (
+                "design-popover-card".to_owned(),
+                Facts::label("Popover", "320 point menu"),
+                menu.into_any_element(),
+            ),
+        ];
+        specimen_rows("design-overlays", "Overlay and Popover", rows, cx)
+    }
+
+    fn choice_section(window: &mut Window, cx: &mut App) -> AnyElement {
+        let app: &App = cx;
+        let choice_row = |id: &'static str, label: &'static str, chosen: bool| {
+            let row = h_flex()
+                .min_h_row(app)
+                .items_center()
+                .gap_sm(app)
+                .px_sm(app)
+                .rounded(app.theme().radius)
                 .border_1()
-                .border_color(cx.theme().transparent)
-                .child(div().type_body(cx).child(label))
+                .border_color(app.theme().transparent)
+                .child(div().type_body(app).child(label))
                 .child(div().flex_1())
                 .child(design::choice::slot(
-                    chosen.then(|| design::choice::check(format!("{id}-check"), cx)),
-                ));
-            if chosen {
-                row = row.chosen(cx);
-            }
-            control(
-                id,
+                    chosen.then(|| design::choice::check(format!("{id}-check"), app)),
+                ))
+                .when(chosen, |row| row.chosen(app));
+            (
+                id.to_owned(),
                 Facts::label(label, if chosen { "chosen" } else { "at rest" }),
-                row,
+                row.into_any_element(),
             )
-            .into_any_element()
         };
-        let chosen_row = sample("design-choice-row", "Chosen row", true);
-        let rest_row = sample("design-choice-rest", "Row at rest", false);
-        let tile = {
-            let mut tile = v_flex()
-                .w(px(design::gallery::SWATCH))
-                .gap_sm(cx)
-                .p_xl(cx)
-                .rounded(cx.theme().radius)
-                .child(
-                    h_flex()
-                        .justify_between()
-                        .items_center()
-                        .child(div().type_body(cx).child("Tile"))
-                        .child(design::choice::slot(Some(design::choice::check(
-                            "design-choice-tile-check".to_owned(),
-                            cx,
-                        )))),
-                );
-            tile = tile.chosen(cx);
-            control(
-                "design-choice-tile",
+        let rows = [
+            choice_row("design-choice-row", "Chosen row", true),
+            choice_row("design-choice-rest", "Row at rest", false),
+            (
+                "design-choice-tile".to_owned(),
                 Facts::label("Chosen tile", "chosen"),
-                tile,
-            )
-            .into_any_element()
-        };
-        let segment = control(
-            "design-choice-segment",
-            Facts::label("Segmented choice", "Chosen"),
-            design::Segmented::new("design-segment", "Segmented choice")
-                .segment(design::Segment::new(
-                    "design-segment-chosen",
-                    "Chosen",
-                    true,
-                    |_, _, _| {},
-                ))
-                .segment(design::Segment::new(
-                    "design-segment-rest",
-                    "Rest",
-                    false,
-                    |_, _, _| {},
-                ))
-                .render(window, cx),
-        )
-        .into_any_element();
-        section(
-            "design-choice",
-            "Selection",
-            v_flex()
-                .gap_sm(cx)
-                .child(chosen_row)
-                .child(rest_row)
-                .child(tile)
-                .child(segment),
-            cx,
-        )
+                v_flex()
+                    .w(px(design::gallery::SWATCH))
+                    .gap_sm(app)
+                    .p_xl(app)
+                    .rounded(app.theme().radius)
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .items_center()
+                            .child(div().type_body(app).child("Tile"))
+                            .child(design::choice::slot(Some(design::choice::check(
+                                "design-choice-tile-check".to_owned(),
+                                app,
+                            )))),
+                    )
+                    .chosen(app)
+                    .into_any_element(),
+            ),
+            (
+                "design-choice-segment".to_owned(),
+                Facts::label("Segmented choice", "Chosen"),
+                design::Segmented::new("design-segment", "Segmented choice")
+                    .segment(design::Segment::new(
+                        "design-segment-chosen",
+                        "Chosen",
+                        true,
+                        |_, _, _| {},
+                    ))
+                    .segment(design::Segment::new(
+                        "design-segment-rest",
+                        "Rest",
+                        false,
+                        |_, _, _| {},
+                    ))
+                    .render(window, cx)
+                    .into_any_element(),
+            ),
+        ];
+        specimen_rows("design-choice", "Selection", rows, cx)
     }
 
     fn note_section(cx: &mut Context<Self>) -> AnyElement {
@@ -858,203 +966,170 @@ impl Page {
                 ComposerNote::failed("Could not attach notes.txt: it is a folder."),
             ),
         ];
-        let lines = notes.into_iter().map(|(id, note)| {
-            control(
-                id,
+        let rows = notes.into_iter().map(|(id, note)| {
+            (
+                id.to_owned(),
                 Facts::label(note.tone().word(), note.text()),
                 design::note::line(&format!("{id}-line"), &note, cx),
             )
-            .into_any_element()
         });
-        section("design-notes", "Notes", v_flex().children(lines), cx)
+        section(
+            "design-notes",
+            "Notes",
+            v_flex()
+                .children(rows.map(|(id, facts, el)| control(id, facts, el).into_any_element())),
+            cx,
+        )
     }
 
     fn tokens_section(cx: &mut Context<Self>) -> AnyElement {
-        let sizes = [
-            ("gap-tight", fixed::GAP_TIGHT),
-            ("gap-icon", fixed::GAP_ICON),
-            ("segment-item", fixed::SEGMENT_ITEM),
-            ("child-indent", fixed::CHILD_INDENT),
-            ("bar-height", fixed::BAR_HEIGHT),
-            ("traffic-light-inset", fixed::TRAFFIC_LIGHT_INSET),
-            ("form-control-height", fixed::FORM_CONTROL_HEIGHT),
-            ("empty-mark", fixed::EMPTY_MARK),
-            ("empty-line", fixed::EMPTY_LINE),
-        ];
-        let mut children: Vec<AnyElement> = sizes
+        let mut rows: Vec<(String, Facts, AnyElement)> = FIXED_TOKENS
             .into_iter()
-            .map(|(name, value)| {
-                control(
-                    format!("design-fixed-{name}"),
-                    Facts::label(format!("Fixed {name}"), format!("{value} px")),
+            .map(|(id, fact_label, name, value)| {
+                (
+                    id.to_owned(),
+                    Facts::label(fact_label, format!("{value} px")),
                     h_flex()
                         .min_h_row(cx)
                         .items_center()
                         .gap_sm(cx)
-                        .child(
-                            div()
-                                .type_caption(cx)
-                                .w(px(design::gallery::SWATCH))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(name),
-                        )
-                        .child(div().type_caption(cx).child(format!("{value} px"))),
+                        .child(sample_label_at(cx, name, design::gallery::SWATCH))
+                        .child(div().type_caption(cx).child(format!("{value} px")))
+                        .into_any_element(),
                 )
-                .into_any_element()
             })
             .collect();
-        children.push(
-            control(
-                "design-focus-width",
-                Facts::label("Focus width", format!("{FOCUS_WIDTH} px")),
-                h_flex()
-                    .min_h_row(cx)
-                    .items_center()
-                    .gap_sm(cx)
-                    .child(
-                        div()
-                            .type_caption(cx)
-                            .w(px(design::gallery::SWATCH))
-                            .text_color(cx.theme().muted_foreground)
-                            .child("focus-width"),
-                    )
-                    .child(div().type_caption(cx).child(format!("{FOCUS_WIDTH} px"))),
-            )
-            .into_any_element(),
-        );
-        children.push(
-            control(
-                "design-disabled-ink",
-                Facts::label("Disabled ink", "Text of a disabled control"),
-                div()
-                    .type_body(cx)
-                    .text_color(design::disabled_ink(cx))
-                    .child("Disabled ink"),
-            )
-            .into_any_element(),
-        );
-        children.push(
-            control(
-                "design-scrim",
-                Facts::label("Scrim", "Wash under a sheet"),
-                div()
-                    .w(px(design::FORM_LABEL + fixed::GAP_TIGHT * 2.))
-                    .p(px(fixed::GAP_TIGHT))
-                    .rounded(cx.theme().radius)
-                    .bg(cx.theme().secondary)
-                    .child(
-                        div()
-                            .w(px(design::FORM_LABEL))
-                            .h(px(fixed::BAR_HEIGHT))
-                            .rounded(cx.theme().radius)
-                            .bg(design::scrim(cx)),
-                    ),
-            )
-            .into_any_element(),
-        );
-        section(
-            "design-tokens",
-            "Fixed sizes and the new tokens",
-            v_flex().gap_sm(cx).children(children),
-            cx,
-        )
-    }
-
-    fn rows_section(cx: &mut Context<Self>) -> AnyElement {
-        let long = "A title long enough that the row has to end it with an ellipsis, not a jump";
-        let rows = [
-            ("rest", "A thread at rest", false, false, false),
-            ("hover", "A hovered thread", false, false, true),
-            ("selected", "The chosen thread", true, false, false),
-            ("focused", "A focused thread", false, true, false),
-            ("long", long, false, false, false),
-        ];
-        let children: Vec<AnyElement> = rows
-            .into_iter()
-            .map(|(name, title, selected, focused, hovered)| {
-                let row = sample_row(name, title, selected, focused, hovered, cx);
-                let row = if focused {
+        rows.push((
+            "design-disabled-ink".to_owned(),
+            Facts::label("Disabled ink", "Text of a disabled control"),
+            div()
+                .type_body(cx)
+                .text_color(design::disabled_ink(cx))
+                .child("Disabled ink")
+                .into_any_element(),
+        ));
+        rows.push((
+            "design-scrim".to_owned(),
+            Facts::label("Scrim", "Wash under a sheet"),
+            div()
+                .w(px(design::FORM_LABEL + fixed::GAP_TIGHT * 2.))
+                .p(px(fixed::GAP_TIGHT))
+                .rounded(cx.theme().radius)
+                .bg(cx.theme().secondary)
+                .child(
                     div()
-                        .relative()
-                        .child(row)
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .rounded(px(crate::theme::radius(cx)))
-                                .border_1()
-                                .border_color(cx.theme().ring),
-                        )
-                        .into_any_element()
-                } else {
-                    row
-                };
-                control(
-                    format!("design-row-{name}"),
-                    Facts::label(format!("Row {name}"), title),
-                    h_flex()
-                        .min_h_row(cx)
-                        .items_center()
-                        .gap_sm(cx)
-                        .child(
-                            div()
-                                .type_caption(cx)
-                                .w(px(design::FORM_LABEL))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(name),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .bg(crate::design::sky(cx))
-                                .child(row),
-                        ),
+                        .w(px(design::FORM_LABEL))
+                        .h(px(fixed::BAR_HEIGHT))
+                        .rounded(cx.theme().radius)
+                        .bg(design::scrim(cx)),
                 )
-                .into_any_element()
-            })
-            .collect();
-        section(
-            "design-rows",
-            "Rows",
-            v_flex().gap_sm(cx).children(children),
-            cx,
-        )
+                .into_any_element(),
+        ));
+        specimen_rows("design-tokens", "Fixed sizes and the new tokens", rows, cx)
     }
 
-    fn icon_buttons_section(cx: &mut Context<Self>) -> AnyElement {
-        let samples = [("normal", false), ("selected", true)];
-        let buttons = samples.into_iter().map(|(name, selected)| {
-            let id = format!("design-icon-button-{name}");
-            control(
-                id.clone(),
-                Facts::label(format!("IconButton {name}"), "Thread actions"),
+    fn rows_section(cx: &mut App) -> AnyElement {
+        let mut rows = Vec::with_capacity(ROW_STATES.len());
+        for (name, title, selected, focused, hovered) in ROW_STATES {
+            let row = sample_row(name, title, selected, focused, hovered, cx);
+            let row = if focused {
+                div()
+                    .relative()
+                    .child(row)
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(px(radius(cx)))
+                            .border_1()
+                            .border_color(cx.theme().ring),
+                    )
+                    .into_any_element()
+            } else {
+                row
+            };
+            rows.push((
+                format!("design-row-{name}"),
+                Facts::label(format!("Row {name}"), title),
                 h_flex()
                     .min_h_row(cx)
                     .items_center()
                     .gap_sm(cx)
-                    .child(
-                        design::IconButton::new(id.clone(), IconName::Ellipsis, "Thread actions")
-                            .tab_stop(false)
-                            .selected(selected),
-                    )
-                    .child(
-                        div()
-                            .type_caption(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(name),
-                    ),
-            )
-        });
-        section(
-            "design-icon-buttons",
-            "IconButton",
-            h_flex().flex_wrap().gap_xl(cx).children(buttons),
-            cx,
-        )
+                    .child(sample_label(cx, name))
+                    .child(div().flex_1().min_w_0().bg(design::sky(cx)).child(row))
+                    .into_any_element(),
+            ));
+        }
+        specimen_rows("design-rows", "Rows", rows, cx)
     }
 
-    fn keycaps_section(cx: &mut Context<Self>) -> AnyElement {
+    fn icon_buttons_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut rows: Vec<(String, Vec<AnyElement>)> = IconKind::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(index, kind)| {
+                let id = kind.normal_id();
+                let off = format!("{id}-disabled");
+                let name = match kind {
+                    IconKind::Primary => "Send",
+                    IconKind::Quiet | IconKind::Secondary => "Thread actions",
+                };
+                let focus = &self.stops[ICON_STOP + index].focus;
+                let facts = |disabled: bool| Facts {
+                    disabled,
+                    hint: disabled.then(|| DISABLED_REASON.into()),
+                    ..Facts::button(name)
+                };
+                let ready = match kind {
+                    IconKind::Secondary => kind.build(&format!("{id}-kit")).selected(),
+                    IconKind::Quiet | IconKind::Primary => kind.build(&format!("{id}-kit")),
+                };
+                (
+                    kind.id().to_owned(),
+                    vec![
+                        div()
+                            .id(id.clone())
+                            .ui_report_as(Facts {
+                                focus: Some(focus.clone()),
+                                ..facts(false)
+                            })
+                            .child(ready.focus(focus))
+                            .into_any_element(),
+                        div()
+                            .id(off.clone())
+                            .ui_report_as(facts(true))
+                            .child(
+                                kind.build(&format!("{off}-kit"))
+                                    .skip_tab()
+                                    .disabled(DISABLED_REASON),
+                            )
+                            .into_any_element(),
+                    ],
+                )
+            })
+            .collect();
+        rows.push((
+            "loading".to_owned(),
+            vec![
+                div()
+                    .id("design-icon-button-loading")
+                    .ui_report_as(Facts::button("Send"))
+                    .child(
+                        design::IconButton::primary(
+                            "design-icon-button-loading-button",
+                            IconName::ArrowUp,
+                            "Send",
+                        )
+                        .loading()
+                        .skip_tab(),
+                    )
+                    .into_any_element(),
+            ],
+        ));
+        state_matrix("design-icon-buttons", "IconButton", rows, cx)
+    }
+
+    fn keycaps_section(cx: &App) -> AnyElement {
         let samples = [
             (
                 "single",
@@ -1094,68 +1169,26 @@ impl Page {
             ),
         ];
         let rows = samples.into_iter().map(|(name, label, keys, ring)| {
-            control(
+            (
                 format!("design-keycap-{name}"),
                 Facts::label(label, format!("{} px high", design::keycap::HEIGHT)),
-                h_flex()
-                    .min_h_row(cx)
-                    .items_center()
-                    .gap_sm(cx)
-                    .child(
-                        div()
-                            .type_caption(cx)
-                            .w(px(design::FORM_LABEL))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(label),
-                    )
-                    .child(design::keycaps(keys, ring, cx)),
+                labeled_row(
+                    label,
+                    design::FORM_LABEL,
+                    design::keycaps(keys, ring, cx),
+                    None,
+                    cx,
+                ),
             )
-            .into_any_element()
         });
-        section(
-            "design-keycaps",
-            "Keycaps",
-            v_flex().gap_sm(cx).children(rows),
-            cx,
-        )
+        specimen_rows("design-keycaps", "Keycaps", rows, cx)
     }
 
-    fn marks_section(cx: &mut Context<Self>) -> AnyElement {
-        let marks = [
-            (
-                "idle",
-                crate::theme::Tone::Idle,
-                SealGlyph::Agent("agents/claude.svg"),
-                "Claude Code",
-            ),
-            (
-                "working",
-                crate::theme::Tone::Busy,
-                SealGlyph::Agent("agents/claude.svg"),
-                "Claude Code",
-            ),
-            (
-                "needs",
-                crate::theme::Tone::Needs,
-                SealGlyph::Agent("agents/codex.svg"),
-                "Codex",
-            ),
-            (
-                "failed",
-                crate::theme::Tone::Failed,
-                SealGlyph::Agent("agents/gemini.svg"),
-                "Gemini CLI",
-            ),
-            (
-                "ended",
-                crate::theme::Tone::Ended,
-                SealGlyph::Terminal,
-                "Terminal",
-            ),
-        ];
-        let samples: Vec<AnyElement> = marks
-            .into_iter()
-            .map(|(name, tone, glyph, who)| {
+    fn marks_section(cx: &mut App) -> AnyElement {
+        let mut samples = Vec::with_capacity(MARKS.len());
+        for (name, tone, glyph, who) in MARKS {
+            let seal = design::Seal::new(name, tone, glyph, who).build(cx);
+            samples.push(
                 control(
                     format!("design-mark-{name}"),
                     Facts::label(who, tone.word()),
@@ -1164,7 +1197,7 @@ impl Page {
                         .items_center()
                         .gap_sm(cx)
                         .text_color(cx.theme().foreground)
-                        .child(design::Seal::new(name, tone, glyph, who).build(cx))
+                        .child(seal)
                         .child(
                             div()
                                 .type_caption(cx)
@@ -1172,142 +1205,133 @@ impl Page {
                                 .child(name),
                         ),
                 )
-                .into_any_element()
-            })
-            .collect();
-        section(
-            "design-marks",
-            "Seal",
-            h_flex().flex_wrap().gap_xl(cx).children(samples),
-            cx,
-        )
+                .into_any_element(),
+            );
+        }
+        swatch_grid("design-marks", "Seal", true, samples, cx)
     }
 
-    // C37's one shape, at the two sizes the almanac draws it: a run that ran, one that failed,
-    // and the one still to come.
-    fn diamonds_section(cx: &mut Context<Self>) -> AnyElement {
-        let samples = [
-            ("ran", design::Diamond::Ran),
-            ("failed", design::Diamond::Failed),
-            ("next", design::Diamond::Next),
-        ];
-        let small = samples.into_iter().map(|(name, diamond)| {
-            control(
-                format!("design-diamond-{name}"),
-                Facts::label(format!("Diamond {name}"), name),
-                h_flex()
-                    .min_h_row(cx)
-                    .items_center()
-                    .gap_sm(cx)
-                    .child(diamond.mark(design::almanac::DIAMOND, cx))
-                    .child(
-                        div()
-                            .type_caption(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(name),
-                    ),
-            )
-        });
-        let large = samples.into_iter().map(|(name, diamond)| {
+    fn diamonds_section(cx: &App) -> AnyElement {
+        let item = |name: &'static str, size: f32, diamond: Diamond| {
             h_flex()
                 .min_h_row(cx)
                 .items_center()
                 .gap_sm(cx)
-                .child(diamond.mark(design::almanac::TIMELINE_DIAMOND, cx))
+                .child(diamond.mark(size, cx))
                 .child(
                     div()
                         .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
                         .child(name),
                 )
-        });
+        };
+        let mut items: Vec<AnyElement> = DIAMONDS
+            .into_iter()
+            .map(|(name, diamond)| {
+                control(
+                    format!("design-diamond-{name}"),
+                    Facts::label(format!("Diamond {name}"), name),
+                    item(name, design::almanac::DIAMOND, diamond),
+                )
+                .into_any_element()
+            })
+            .collect();
+        let large = DIAMONDS
+            .into_iter()
+            .map(|(name, diamond)| item(name, design::almanac::TIMELINE_DIAMOND, diamond));
+        items.push(h_flex().gap_xl(cx).children(large).into_any_element());
+        swatch_grid("design-diamonds", "Diamonds", true, items, cx)
+    }
+
+    fn meridian_section(cx: &mut Context<Self>) -> AnyElement {
+        let strip = meridian_strip(cx);
+        let ledger = meridian_ledger(cx);
         section(
-            "design-diamonds",
-            "Diamonds",
+            "design-meridian-section",
+            "Meridian and ledger",
             h_flex()
-                .flex_wrap()
-                .gap_xl(cx)
-                .children(small)
-                .child(h_flex().gap_xl(cx).children(large)),
+                .items_start()
+                .gap(px(space(SpaceStep::Xl, cx)))
+                .child(ledger)
+                .child(strip),
             cx,
         )
     }
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one gallery sample: the strip, its ticks and the ledger beside it"
-    )]
-    fn meridian_section(cx: &mut Context<Self>) -> AnyElement {
-        let line = cx.theme().border;
-        let ink = cx.theme().foreground;
-        let muted = cx.theme().muted_foreground;
-        let mono = cx.theme().mono_font_family.clone();
-        let ticks: Vec<AnyElement> = [0.18, 0.46, 0.74]
-            .into_iter()
-            .enumerate()
-            .map(|(index, at)| {
-                div()
-                    .id(format!("design-meridian-tick-{}", index + 1))
-                    .ui_observe_as(Facts::button(format!("Message {}", index + 1)))
-                    .absolute()
-                    .top(relative(at))
-                    .right(px(space(design::SpaceStep::Sm, cx)))
-                    .child(design::Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx))
-                    .into_any_element()
-            })
-            .collect();
-        let strip = div()
-            .id("design-meridian")
-            .ui_observe_as(Facts::label("Meridian", "3 messages"))
-            .relative()
-            .w(px(design::gallery::MERIDIAN))
-            .h(px(design::gallery::MERIDIAN))
-            .child(
-                div()
-                    .absolute()
-                    .top(px(space(design::SpaceStep::Sm, cx)))
-                    .bottom(px(space(design::SpaceStep::Sm, cx)))
-                    .right(px(space(design::SpaceStep::Sm, cx)))
-                    .w(px(fixed::HAIRLINE))
-                    .bg(line),
-            )
-            .children(ticks)
-            .child(
-                div()
-                    .id("design-meridian-bar")
-                    .ui_observe_as(Facts::label("Message in view", "in view"))
-                    .absolute()
-                    .top(relative(0.56))
-                    .right(px(space(design::SpaceStep::Sm, cx)
-                        - (fixed::MERIDIAN_BAR - fixed::HAIRLINE) / 2.))
-                    .w(px(fixed::MERIDIAN_BAR))
-                    .h(px(fixed::GAP_TIGHT))
-                    .rounded(px(fixed::GAP_TIGHT / 2.))
-                    .bg(ink),
-            );
-        let rows = [
-            ("09:41", true, "question 1", false),
-            ("09:42", false, "answer 1", true),
-            ("09:44", true, "question 2", false),
-        ]
+}
+
+fn meridian_strip(cx: &App) -> AnyElement {
+    let ticks = MERIDIAN_TICKS.into_iter().enumerate().map(|(index, at)| {
+        div()
+            .id(format!("design-meridian-tick-{}", index + 1))
+            .ui_observe_as(Facts::button(format!("Message {}", index + 1)))
+            .absolute()
+            .top(relative(at))
+            .right(px(space(SpaceStep::Sm, cx)))
+            .child(Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx))
+    });
+    div()
+        .id("design-meridian")
+        .ui_observe_as(Facts::label("Meridian", "3 messages"))
+        .relative()
+        .w(px(design::gallery::MERIDIAN))
+        .h(px(design::gallery::MERIDIAN))
+        .child(
+            div()
+                .absolute()
+                .top(px(space(SpaceStep::Sm, cx)))
+                .bottom(px(space(SpaceStep::Sm, cx)))
+                .right(px(space(SpaceStep::Sm, cx)))
+                .w(px(fixed::HAIRLINE))
+                .bg(cx.theme().border),
+        )
+        .children(ticks)
+        .child(
+            div()
+                .id("design-meridian-bar")
+                .ui_observe_as(Facts::label("Message in view", "in view"))
+                .absolute()
+                .top(relative(0.56))
+                .right(px(
+                    space(SpaceStep::Sm, cx) - (fixed::MERIDIAN_BAR - fixed::HAIRLINE) / 2.
+                ))
+                .w(px(fixed::MERIDIAN_BAR))
+                .h(px(fixed::GAP_TIGHT))
+                .rounded(px(fixed::GAP_TIGHT / 2.))
+                .bg(cx.theme().foreground),
+        )
+        .into_any_element()
+}
+
+fn meridian_ledger(cx: &App) -> AnyElement {
+    let ink = cx.theme().foreground;
+    let muted = cx.theme().muted_foreground;
+    let mono = cx.theme().mono_font_family.clone();
+    let rows = MERIDIAN_LEDGER
         .into_iter()
         .map(|(time, yours, text, view)| {
-            let mark = if yours {
-                div()
-                    .id("design-diamond-yours")
-                    .ui_observe_as(Facts::label("Filled diamond", "yours"))
-                    .child(design::Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx))
-                    .into_any_element()
+            let (id, label, detail, diamond) = if yours {
+                (
+                    "design-diamond-yours",
+                    "Filled diamond",
+                    "yours",
+                    Diamond::Ran,
+                )
             } else {
-                div()
-                    .id("design-diamond-agent")
-                    .ui_observe_as(Facts::label("Hollow diamond", "the agent's"))
-                    .child(design::Diamond::Next.mark(fixed::MERIDIAN_TICK, cx))
-                    .into_any_element()
+                (
+                    "design-diamond-agent",
+                    "Hollow diamond",
+                    "the agent's",
+                    Diamond::Next,
+                )
             };
+            let mark = div()
+                .id(id)
+                .ui_observe_as(Facts::label(label, detail))
+                .child(diamond.mark(fixed::MERIDIAN_TICK, cx));
             h_flex()
                 .h(px(design::ROW_ONE_LINE))
-                .gap(px(space(design::SpaceStep::Sm, cx)))
-                .px(px(space(design::SpaceStep::Sm, cx)))
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .px(px(space(SpaceStep::Sm, cx)))
                 .rounded(px(radius(cx)))
                 .when(view, |row| row.bg(cx.theme().sidebar_accent))
                 .child(
@@ -1317,7 +1341,7 @@ impl Page {
                         .font_family(mono.clone())
                         .type_caption(cx)
                         .text_color(muted)
-                        .child((*time).to_owned()),
+                        .child(time),
                 )
                 .child(mark)
                 .child(
@@ -1327,28 +1351,81 @@ impl Page {
                         .text_ellipsis()
                         .type_body(cx)
                         .text_color(if yours { ink } else { muted })
-                        .child((*text).to_owned()),
+                        .child(text),
                 )
-                .into_any_element()
         });
-        let ledger = design::popover::card(
-            "design-meridian-ledger",
-            design::popover::Width::At(design::gallery::LEDGER),
-            cx,
-        )
-        .ui_observe_as(Facts::label("Message ledger", "open"))
-        .child(v_flex().children(rows));
-        section(
-            "design-meridian-section",
-            "Meridian and ledger",
-            h_flex()
-                .items_start()
-                .gap(px(space(design::SpaceStep::Xl, cx)))
-                .child(ledger)
-                .child(strip),
-            cx,
-        )
-    }
+    design::popover::card(
+        "design-meridian-ledger",
+        design::popover::Width::At(design::gallery::LEDGER),
+        cx,
+    )
+    .ui_observe_as(Facts::label("Message ledger", "open"))
+    .child(v_flex().children(rows))
+    .into_any_element()
+}
+
+fn specimen_rows(
+    id: &'static str,
+    title: &'static str,
+    rows: impl IntoIterator<Item = (String, Facts, AnyElement)>,
+    cx: &App,
+) -> AnyElement {
+    let children = rows
+        .into_iter()
+        .map(|(row_id, facts, body)| control(row_id, facts, body).into_any_element());
+    section(id, title, v_flex().gap_sm(cx).children(children), cx)
+}
+
+fn swatch_grid(
+    id: &'static str,
+    title: &'static str,
+    wide_gap: bool,
+    items: impl IntoIterator<Item = AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let grid = h_flex().flex_wrap();
+    let grid = if wide_gap {
+        grid.gap_xl(cx)
+    } else {
+        grid.gap_sm(cx)
+    };
+    section(id, title, grid.children(items), cx)
+}
+
+fn state_matrix(
+    id: &'static str,
+    title: &'static str,
+    rows: impl IntoIterator<Item = (String, Vec<AnyElement>)>,
+    cx: &App,
+) -> AnyElement {
+    let children = rows.into_iter().map(|(label, controls)| {
+        h_flex()
+            .min_h_row(cx)
+            .items_center()
+            .gap_sm(cx)
+            .child(sample_label(cx, &label))
+            .children(controls)
+    });
+    section(id, title, v_flex().gap_sm(cx).children(children), cx)
+}
+
+fn labeled_row(
+    label: &str,
+    width: f32,
+    sample: impl IntoElement,
+    value: Option<String>,
+    cx: &App,
+) -> AnyElement {
+    h_flex()
+        .min_h_row(cx)
+        .items_center()
+        .gap_sm(cx)
+        .child(sample_label_at(cx, label, width))
+        .child(sample)
+        .when_some(value, |row, value| {
+            row.child(div().type_caption(cx).child(value))
+        })
+        .into_any_element()
 }
 
 fn sample_row(
@@ -1357,7 +1434,7 @@ fn sample_row(
     selected: bool,
     focused: bool,
     hovered: bool,
-    cx: &mut Context<Page>,
+    cx: &mut App,
 ) -> AnyElement {
     let id = format!("design-row-{name}");
     design::Row::new(
@@ -1367,7 +1444,7 @@ fn sample_row(
     .leading(
         design::Seal::new(
             name,
-            crate::theme::Tone::Idle,
+            Tone::Idle,
             SealGlyph::Agent("agents/claude.svg"),
             "Claude Code",
         )
@@ -1375,7 +1452,7 @@ fn sample_row(
     )
     .trailing(
         design::IconButton::new(format!("{id}-action"), IconName::Ellipsis, "Thread actions")
-            .tab_stop(false),
+            .skip_tab(),
     )
     .selected(selected)
     .focused(focused)
@@ -1384,12 +1461,20 @@ fn sample_row(
     .into_any_element()
 }
 
-fn section(
-    id: &'static str,
-    title: &'static str,
-    body: impl IntoElement,
-    cx: &mut Context<Page>,
-) -> AnyElement {
+fn sample_label(cx: &App, name: &str) -> AnyElement {
+    sample_label_at(cx, name, design::FORM_LABEL)
+}
+
+fn sample_label_at(cx: &App, name: &str, width: f32) -> AnyElement {
+    div()
+        .type_caption(cx)
+        .w(px(width))
+        .text_color(cx.theme().muted_foreground)
+        .child(name.to_owned())
+        .into_any_element()
+}
+
+fn section(id: &'static str, title: &'static str, body: impl IntoElement, cx: &App) -> AnyElement {
     v_flex()
         .id(id)
         .gap_sm(cx)
@@ -1412,10 +1497,11 @@ impl Render for Page {
             .child(Self::space_section(cx))
             .child(Self::radius_section(cx))
             .child(Self::palette_section(cx))
+            .child(Self::alpha_section(cx))
             .child(self.buttons_section(cx))
             .child(Self::rows_section(cx))
             .child(self.field_section(window, cx))
-            .child(Self::icon_buttons_section(cx))
+            .child(self.icon_buttons_section(cx))
             .child(Self::marks_section(cx))
             .child(Self::keycaps_section(cx))
             .child(Self::diamonds_section(cx))

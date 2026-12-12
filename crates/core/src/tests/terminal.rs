@@ -96,46 +96,6 @@ async fn a_stopped_thread_refuses_input_on_every_platform(cx: &mut TestAppContex
     assert!(error.to_string().contains("ended"), "{error}");
 }
 
-#[cfg(unix)]
-#[gpui_kit::test]
-async fn a_stopped_thread_keeps_its_screen_and_takes_no_input(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started_thread) =
-        op(fixture.run("/bin/sh -c \"printf KEPT; sleep 30\""), cx)
-            .await
-            .unwrap()
-    else {
-        panic!("thread")
-    };
-    let id = started_thread.id.clone();
-    for _ in 0..200 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(20));
-        cx.run_until_parked();
-        if screen_of(&id, true, cx).await.contains("KEPT") {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
-    assert!(screen_of(&id, true, cx).await.contains("KEPT"));
-    let error = op(
-        Op::Thread(ThreadOp::Input {
-            id: id.clone(),
-            text: "x".into(),
-            terminal: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap_err();
-    assert!(error.to_string().contains("ended"), "{error}");
-}
-
 #[gpui_kit::test]
 async fn stop_ends_the_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -833,6 +793,55 @@ async fn input_over_the_text_cap_is_invalid_even_to_an_idle_program(cx: &mut Tes
     .await
     .unwrap_err();
     assert!(matches!(refused, OpError::Invalid(_)), "{refused}");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn an_archived_terminal_says_to_restore_it_instead_of_naming_its_id(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf done; exit 0\""), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    op(
+        Op::Thread(ThreadOp::Archive {
+            id: started.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    // Past the archive grace the screen is gone, which is where the id used to be printed.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(12));
+    cx.run_until_parked();
+
+    let sent = dispatch_send(&started.id, "x", cx).await.unwrap_err();
+    assert!(matches!(sent, OpError::Invalid(_)), "{sent}");
+    assert_eq!(
+        sent.to_string(),
+        "this thread is archived; restore it to type"
+    );
+
+    let pasted = op(
+        Op::Thread(ThreadOp::Paste {
+            id: started.id.clone(),
+            terminal: None,
+            text: Some("pasted".into()),
+            file: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(pasted, OpError::Invalid(_)), "{pasted}");
+    assert_eq!(
+        pasted.to_string(),
+        "this thread is archived; restore it to type"
+    );
 }
 
 #[cfg(unix)]

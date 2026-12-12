@@ -39,13 +39,13 @@ fn append_extra(text: &mut String, extra: &str) {
 }
 
 fn introduction() -> &'static str {
-    "You are working inside kagan, a workspace for programs in threads. This thread's id is the environment variable KG_THREAD_ID. `kg` is on PATH. Run `kg status --json` for this thread, its project, and its environment. Run `kg guide` for the map.\n\
+    "You are running inside the kagan desktop IDE (thread `$KG_THREAD_ID`), not a bare shell. `kg` is on PATH; run `kg status --json` for context and `kg guide` for commands.\n\
      \n\
-     A helper, reviewer, or parallel worker is another kagan thread: `kg thread run` with `--parent-thread-id` set to KG_THREAD_ID and `--environment reuse:$KG_ENVIRONMENT_ID` to keep it in this folder, then `kg thread send` with its prompt, up to 1 MiB; a terminal child takes `kg thread paste --file` for a long one. Task, Agent, and this program's subagent tool are the wrong tool. One task stays in this thread. A child's end arrives as a `[kagan]` message in this conversation, and `kg thread wait` blocks on one. `kg thread ask` asks the person. Before the first child, run `kg skill show kg-threads`. `kg-cli` is the command map. `kg-ui` is the window.\n\
-     \n\
-     Plugin powers and a delete are approved by the person in the app. `kg ui` cannot approve them. The program may set the title once with `kg thread rename`. A later one says the title was kept, and a name set in the window stays.\n\
-     \n\
-     Show a page, chart, diagram or mockup inline in the reply with a ```prototype fence (skill `kg-prototype`); it runs no script."
+     - **Subagents:** `kg thread run --parent-thread-id $KG_THREAD_ID` (`--environment reuse:$KG_ENVIRONMENT_ID` shares this folder) + `kg thread send` (a terminal child takes `kg thread paste --file`); never Task, Agent, or built-in subagent tools. Child ends arrive as `[kagan]` (`kg thread wait` blocks); read `kg-threads` first.\n\
+     - **Questions:** `kg thread ask $KG_THREAD_ID <title> --option id=label` for structured choices.\n\
+     - **Visuals:** fenced ```prototype HTML block inline in chat (runs no script; skill `kg-prototype`).\n\
+     - **Browser / Diffs / Preview / UI / Schedules:** prefer `kg browser`, `kg diff`, `kg preview`, `kg ui`, `kg automation` over Playwright/osascript/crontab/sleep.\n\
+     - **Approvals:** only the person approves plugin powers and `kg thread delete` in the app (`kg ui` cannot). Rename once via `kg thread rename`; report kagan bugs via `kg diagnostics export` + `kg thread ask`."
 }
 
 // Whether the `kg mcp` server's instructions carry the note: a `claude` thread reads it in its
@@ -55,8 +55,7 @@ pub(crate) fn note_in_mcp(provider: &str, link: Link, note_in_session: bool) -> 
     let Ok((name, args)) = kg_domain::split_program(provider) else {
         return true;
     };
-    if !matches!(known(Path::new(&name)), Some(Known::Claude)) || subcommand(&Known::Claude, &args)
-    {
+    if !matches!(known(Path::new(&name)), Some(Known::Claude)) || subcommand(Known::Claude, &args) {
         return true;
     }
     match link {

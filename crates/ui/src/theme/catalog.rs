@@ -42,9 +42,8 @@ pub(crate) struct ThemeState {
     pub(crate) installed_fonts: Vec<String>,
     /// The text families whose letters all share one width.
     pub(crate) monospace_fonts: Vec<String>,
-    /// Every family the platform reports, including symbol faces, for the icons a shell prints.
     all_fonts: Vec<String>,
-    /// The fallbacks for those icons, built when the fonts or the preferences load, not per frame.
+    // Built when the fonts or the preferences load, not per frame.
     icon_fonts: Option<FontFallbacks>,
     font_prefs: FontPrefs,
     // The card's id and theme while a card previews; the saved theme is `applied`.
@@ -515,9 +514,6 @@ fn text_of(result: Result<OpResult, OpError>) -> String {
     }
 }
 
-/// The installed families that draw the shell's icons, in order: the family patched from `mono`,
-/// its Mono variant before the proportional one, then every other Mono patch, then the rest, each
-/// by name.
 fn icon_fonts(installed: &[String], mono: &str) -> Vec<String> {
     let mono = bare(mono);
     let mut fonts: Vec<String> = installed
@@ -534,7 +530,6 @@ fn icon_fonts(installed: &[String], mono: &str) -> Vec<String> {
     fonts
 }
 
-/// A family name as its letters and digits, so `JetBrains Mono` meets `JetBrainsMono`.
 fn bare(name: &str) -> String {
     name.chars()
         .filter(char::is_ascii_alphanumeric)
@@ -542,7 +537,6 @@ fn bare(name: &str) -> String {
         .collect()
 }
 
-/// A patched family without its Nerd Font suffix, so it meets the face it was cut from.
 fn strip_patch(name: &str) -> &str {
     ["nerdfontmono", "nerdfontpropo", "nerdfont"]
         .into_iter()

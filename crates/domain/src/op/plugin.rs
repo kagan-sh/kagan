@@ -166,6 +166,10 @@ pub enum PluginPreviewOp {
         #[arg(long, env = "KG_THREAD_ID")]
         #[serde(default)]
         thread_id: Option<ThreadId>,
+        /// Allow interactive approvals inside the preview window instead of failing with `NO_ONE_HERE`
+        #[arg(long)]
+        #[serde(default)]
+        interactive_approvals: bool,
     },
     /// Stop a preview and remove its folder
     Stop { id: PreviewId },
@@ -173,8 +177,7 @@ pub enum PluginPreviewOp {
     List,
 }
 
-// `sockaddr_un.sun_path` holds the path and a trailing NUL. Linux gives the path 108 bytes;
-// macOS gives it 104.
+// `sockaddr_un.sun_path` holds the path and NUL (108 bytes on Linux, 104 on macOS).
 #[cfg(unix)]
 pub const SOCKET_PATH_MAX: usize = if cfg!(target_os = "linux") { 107 } else { 103 };
 

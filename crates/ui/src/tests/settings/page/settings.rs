@@ -452,7 +452,7 @@ fn a_long_choice_keeps_its_title_wider_than_it_is_tall(cx: &mut TestAppContext) 
                             "codex-program",
                             "cursor-agent-program",
                             "opencode-program",
-                            "gemini-program",
+                            "agy-program",
                             "kimi-program",
                             "amp-program",
                             "copilot-agent-program"

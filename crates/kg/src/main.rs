@@ -63,6 +63,12 @@ fn suggestion(arguments: &[OsString]) -> Option<String> {
     }
 }
 
+fn env_id(key: &str) -> Option<String> {
+    std::env::var(key)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+}
+
 fn plugin_cli(arguments: Vec<OsString>) -> Result<Op, OpError> {
     let mut words = arguments.into_iter().map(|word| {
         word.into_string()
@@ -70,18 +76,21 @@ fn plugin_cli(arguments: Vec<OsString>) -> Result<Op, OpError> {
     });
     let name = words.next().transpose()?.unwrap_or_default();
     let command = words.next().transpose()?.ok_or_else(|| {
+        let hint = match suggestion(&[OsString::from(&name)]) {
+            Some(nearest) => format!("Did you mean `kg {nearest}`?"),
+            None => "Run kg --help.".to_owned(),
+        };
         OpError::Invalid(format!(
-            "kg {name} needs a command after it, or is not a kg command. Run kg --help."
+            "kg {name} needs a command after it, or is not a kg command. {hint}"
         ))
     })?;
-    let id = |key| std::env::var(key).ok().filter(|value| !value.is_empty());
     Ok(Op::Plugin(PluginOp::Cli {
         name,
         command,
         argv: words.collect::<Result<_, _>>()?,
         cwd: std::env::current_dir()?,
-        thread_id: id("KG_THREAD_ID").map(ThreadId),
-        project_id: id("KG_PROJECT_ID").map(ProjectId),
+        thread_id: env_id("KG_THREAD_ID").map(ThreadId),
+        project_id: env_id("KG_PROJECT_ID").map(ProjectId),
     }))
 }
 
@@ -130,11 +139,9 @@ fn id_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     let ContextValue::Strings(missing) = error.get(ContextKind::InvalidArg)? else {
         return None;
     };
-    let (path, command) = named_command(argv);
-    let own_thread = path.first().is_some_and(|word| word == "thread")
-        && path
-            .get(1)
-            .is_some_and(|word| OWN_THREAD.contains(&word.as_str()));
+    let (path, command, _) = walk_subcommands(argv);
+    let own_thread = path.first().is_some_and(|&word| word == "thread")
+        && path.get(1).is_some_and(|word| OWN_THREAD.contains(word));
     let thread_missing = command
         .get_arguments()
         .find(|arg| arg.get_id() == "id")
@@ -151,11 +158,20 @@ fn id_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
         let arg = command
             .get_arguments()
             .find(|arg| arg.to_string() == *shown)?;
-        let variable = arg.get_env()?.to_string_lossy().into_owned();
-        let word = arg
-            .get_long()
-            .map_or_else(|| "the id".to_owned(), |long| format!("--{long}"));
-        hints.push(format!("set {variable}, or pass {word}"));
+        if let Some(variable) = arg.get_env() {
+            let variable = variable.to_string_lossy().into_owned();
+            let word = arg
+                .get_long()
+                .map_or_else(|| "the id".to_owned(), |long| format!("--{long}"));
+            hints.push(format!("set {variable}, or pass {word}"));
+        } else if path.as_slice() == ["mcp"] && arg.get_id() == "thread" {
+            hints.push(match env_id("KG_THREAD_ID") {
+                Some(id) => format!("run `kg mcp --thread {id}`"),
+                None => "pass --thread <ID> (find it via `kg status --json`)".to_owned(),
+            });
+        } else {
+            return None;
+        }
     }
     let [hint] = hints.as_slice() else {
         return None;
@@ -163,21 +179,28 @@ fn id_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     Some(hint.clone())
 }
 
+fn positional_words(argv: &[String]) -> impl Iterator<Item = &str> {
+    argv.iter()
+        .skip(1)
+        .filter(|word| !word.starts_with('-'))
+        .map(String::as_str)
+}
+
 // Walks the subcommands from the front and skips flags, so `kg --json thread get` names `get`.
-fn named_command(argv: &[String]) -> (Vec<String>, clap::Command) {
+fn walk_subcommands(argv: &[String]) -> (Vec<&str>, clap::Command, Option<&str>) {
     let mut command = Cli::command();
     command.build();
     let mut path = Vec::new();
-    for word in argv.iter().skip(1).filter(|word| !word.starts_with('-')) {
+    for word in positional_words(argv) {
         match command.find_subcommand(word).cloned() {
             Some(next) => {
-                path.push(word.clone());
+                path.push(word);
                 command = next;
             }
-            None => break,
+            None => return (path, command, Some(word)),
         }
     }
-    (path, command)
+    (path, command, None)
 }
 
 // A guessed verb another group spells differently names the command that exists, so `kg thread
@@ -186,29 +209,29 @@ fn verb_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     if error.kind() != ErrorKind::InvalidSubcommand {
         return None;
     }
-    let mut command = Cli::command();
-    command.build();
-    let mut path = String::from("kg");
-    for word in argv.iter().skip(1).filter(|word| !word.starts_with('-')) {
-        let Some(next) = command.find_subcommand(word).cloned() else {
-            let has = |name: &str| {
-                command
-                    .get_subcommands()
-                    .any(|child| child.get_name() == name && !child.is_hide_set())
-            };
-            let wanted = match word.as_str() {
-                "show" | "info" | "status" | "view" | "describe" => "get",
-                "get" => "show",
-                "list" | "ls" | "all" if !has("list") => "get",
-                _ => return None,
-            };
-            return has(wanted).then(|| format!("did you mean `{path} {wanted}`?"));
-        };
-        path.push(' ');
-        path.push_str(word);
-        command = next;
+    let (path, command, Some(word)) = walk_subcommands(argv) else {
+        return None;
+    };
+    let has = |name: &str| {
+        command
+            .get_subcommands()
+            .any(|child| child.get_name() == name && !child.is_hide_set())
+    };
+    let wanted = match word {
+        "show" | "info" | "status" | "view" | "describe" => "get",
+        "get" => "show",
+        "list" | "ls" | "all" if !has("list") => "get",
+        _ => return None,
+    };
+    if !has(wanted) {
+        return None;
     }
-    None
+    let prefix = if path.is_empty() {
+        String::from("kg")
+    } else {
+        format!("kg {}", path.join(" "))
+    };
+    Some(format!("did you mean `{prefix} {wanted}`?"))
 }
 
 // `kg env set NAME` reads the value from stdin, so a value given after the name is explained.
@@ -216,21 +239,45 @@ fn value_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     if error.kind() != ErrorKind::UnknownArgument {
         return None;
     }
-    let words: Vec<&str> = argv
-        .iter()
-        .skip(1)
-        .filter(|word| !word.starts_with('-'))
-        .map(String::as_str)
-        .take(2)
-        .collect();
+    let words: Vec<&str> = positional_words(argv).take(2).collect();
     (words == ["env", "set"])
         .then(|| "the value is read from stdin: echo value | kg env set NAME".into())
+}
+
+fn suggestion_hint(error: &clap::Error, argv: &[String]) -> Option<String> {
+    match error.kind() {
+        ErrorKind::InvalidSubcommand => {
+            let ContextValue::Strings(names) = error.get(ContextKind::SuggestedSubcommand)? else {
+                return None;
+            };
+            let wanted = names.first()?;
+            let (path, _, _) = walk_subcommands(argv);
+            let prefix = if path.is_empty() {
+                String::from("kg")
+            } else {
+                format!("kg {}", path.join(" "))
+            };
+            Some(format!("did you mean `{prefix} {wanted}`?"))
+        }
+        ErrorKind::UnknownArgument => {
+            let wanted = match error.get(ContextKind::SuggestedArg)? {
+                ContextValue::String(name) => name.clone(),
+                ContextValue::StyledStr(name) => name.to_string(),
+                ContextValue::Strings(names) => names.first()?.clone(),
+                ContextValue::StyledStrs(names) => names.first()?.to_string(),
+                _ => return None,
+            };
+            Some(format!("did you mean `{wanted}`?"))
+        }
+        _ => None,
+    }
 }
 
 fn hint(error: &clap::Error, argv: &[String]) -> Option<String> {
     id_hint(error, argv)
         .or_else(|| value_hint(error, argv))
         .or_else(|| verb_hint(error, argv))
+        .or_else(|| suggestion_hint(error, argv))
 }
 
 // Lossy, so a word that is not UTF-8 cannot stop the error from being printed.
@@ -327,7 +374,7 @@ fn refuse(error: &clap::Error) -> ExitCode {
     } else {
         eprint!("{error}");
         if let Some(note) = hint(error, &argv) {
-            eprintln!("{note}");
+            eprintln!("hint: {note}");
         }
         if error.kind() == ErrorKind::MissingRequiredArgument
             && argv

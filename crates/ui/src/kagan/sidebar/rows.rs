@@ -1,10 +1,9 @@
 use crate::theme::TypeScale as _;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
+use gpui_kit::component::{Icon, IconName, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, Entity, FocusHandle,
@@ -98,14 +97,20 @@ pub(super) fn project_shell(
         .when(!selected, |line| {
             line.hover(|line| line.bg(cx.theme().list_hover))
         })
-        .when(dragged, |line| line.opacity(0.5))
+        .when(dragged, |line| line.opacity(crate::design::alpha::DRAGGED))
         .when(
             drop.is_some_and(|(target, place)| target == id && *place == Place::Before),
-            |line| line.border_t_2().border_color(cx.theme().border),
+            |line| {
+                line.border_t(px(crate::design::FOCUS_WIDTH))
+                    .border_color(cx.theme().border)
+            },
         )
         .when(
             drop.is_some_and(|(target, place)| target == id && *place == Place::After),
-            |line| line.border_b_2().border_color(cx.theme().border),
+            |line| {
+                line.border_b(px(crate::design::FOCUS_WIDTH))
+                    .border_color(cx.theme().border)
+            },
         )
 }
 
@@ -271,20 +276,15 @@ fn row_controls(controls: RowControls, focused: bool, cx: &mut Context<Sidebar>)
             controls.child(control(
                 ElementId::Name(format!("project-actions-{id}").into()),
                 Facts::button("Project actions"),
-                Button::new(SharedString::from(format!("project-actions-control-{id}")))
-                    .small()
-                    .ghost()
-                    .icon(IconName::Ellipsis)
-                    .accessibility_label("Project actions")
-                    .tooltip("Project actions")
-                    .tab_stop(false)
-                    .dropdown_menu(move |menu, _, _| {
-                        project_menu(menu, project.clone(), menu_view.clone())
-                    }),
+                IconButton::new(
+                    format!("project-actions-control-{id}"),
+                    IconName::Ellipsis,
+                    "Project actions",
+                )
+                .skip_tab()
+                .menu(move |menu, _, _| project_menu(menu, project.clone(), menu_view.clone())),
             ))
         });
-    // The chosen row keeps its controls in view, so they take their room from the name; every
-    // other row draws them over the name's tail only while it is hovered or focused.
     if selected {
         return div()
             .flex_shrink_0()
@@ -292,7 +292,9 @@ fn row_controls(controls: RowControls, focused: bool, cx: &mut Context<Sidebar>)
             .items_center()
             .pl(px(space(SpaceStep::Sm, cx)))
             .when(!focused, |controls| controls.opacity(crate::design::FAINT))
-            .group_hover("project-row", |controls| controls.opacity(1.))
+            .group_hover("project-row", |controls| {
+                controls.opacity(crate::design::alpha::SHOWN)
+            })
             .child(buttons)
             .into_any_element();
     }
@@ -331,14 +333,14 @@ pub(super) fn icon_button(
     IconButton::new(format!("{id}-control"), icon, name)
         .tooltip(tooltip)
         // A row is the one Tab stop; its hover controls are reached by hover, click or keys.
-        .tab_stop(false)
+        .skip_tab()
         .on_click(on_click)
 }
 
 pub(super) fn row_identity(kind: &Kind) -> String {
     match kind {
         Kind::Project { id, .. } => format!("{}{id}", super::PROJECT_ROW),
-        Kind::Thread { id, .. } => format!("{}{id}", super::THREAD_ROW),
+        Kind::Thread { id, .. } => super::thread_row(id),
     }
 }
 
@@ -408,7 +410,7 @@ pub(super) fn row_face(
             .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
             .when(row.selected, |line| line.bg(cx.theme().sidebar_accent))
             .when(mark.is_none() && inset, |line| {
-                line.child(div().w_4().flex_shrink_0())
+                line.child(div().w(px(fixed::MARK_SLOT)).flex_shrink_0())
             })
             .when_some(mark, gpui_kit::ParentElement::child)
             .child(row_text(name, detail, name_id, suffix_id, cx))
@@ -484,4 +486,95 @@ where
             .into_any_element();
     }
     face.into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use gpui_kit::{
+        AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
+        TestAppContext, Window, div,
+    };
+    use kg_domain::{ProjectId, ProjectKind};
+
+    use super::row_face;
+    use crate::kagan::sidebar::{Kind, Row, Sidebar};
+    use crate::tests::kagan::open;
+    use crate::theme::{Density, ThemeState};
+
+    struct FaceHarness {
+        sidebar: gpui_kit::Entity<Sidebar>,
+        focus: gpui_kit::FocusHandle,
+    }
+
+    impl Render for FaceHarness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let row = Row {
+                kind: Kind::Project {
+                    id: ProjectId("density-test".into()),
+                    name: "Alpha".into(),
+                    path: PathBuf::from("/tmp/alpha"),
+                    open: false,
+                    kind: ProjectKind::Standard,
+                },
+                label: "Alpha".into(),
+                detail: Some("detail".into()),
+                open: false,
+                selected: false,
+            };
+            let focus = self.focus.clone();
+            let face = self.sidebar.update(cx, |_, cx| {
+                row_face(
+                    &row,
+                    "density-test-row".into(),
+                    focus,
+                    false,
+                    true,
+                    None,
+                    cx,
+                )
+            });
+            div().size_full().child(face)
+        }
+    }
+
+    #[gpui_kit::test]
+    fn inset_project_row_keeps_fixed_mark_slot_across_densities(cx: &mut TestAppContext) {
+        let (kagan, _window, _data) = open(cx);
+        let sidebar = kagan.read_with(cx, |kagan, _| kagan.sidebar.clone());
+        let handle = cx.add_window(|_, cx| FaceHarness {
+            sidebar,
+            focus: cx.focus_handle(),
+        });
+        let window: gpui_kit::AnyWindowHandle = handle.into();
+        let slot_at = |density: Density, cx: &mut TestAppContext| -> f32 {
+            let inset_and_gap = cx.update(|cx| {
+                ThemeState::global(cx).update(cx, |state, cx| {
+                    state.density = density;
+                    cx.notify();
+                });
+                2. * crate::theme::space(crate::theme::SpaceStep::Sm, cx)
+            });
+            cx.run_until_parked();
+            let x = cx
+                .update_window(window, |_, window, _| {
+                    crate::ui_registry::bounds(window, "project-name-density-test")
+                        .expect("project name bounds")
+                        .origin
+                        .x
+                        .as_f32()
+                })
+                .unwrap();
+            x - inset_and_gap
+        };
+        for density in [Density::Compact, Density::Default, Density::Roomy] {
+            let slot = slot_at(density, cx);
+            assert!(
+                (slot - crate::theme::fixed::MARK_SLOT).abs() < 0.01,
+                "mark slot at {density:?} was {slot}, expected {}",
+                crate::theme::fixed::MARK_SLOT
+            );
+        }
+    }
 }

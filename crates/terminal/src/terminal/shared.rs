@@ -1,3 +1,4 @@
+use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 
@@ -15,28 +16,38 @@ pub(super) type PollGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiv
 // What the reader thread and the terminal share. Versions move and grids are built only with the
 // screen locked, so a grid's version is the screen's version when it was built.
 #[derive(Clone)]
-pub(super) struct Shared {
-    pub(super) screen: Arc<Mutex<Screen>>,
-    pub(super) frame: Arc<Mutex<Frame>>,
-    pub(super) title: Arc<Mutex<Option<String>>>,
-    pub(super) versions: Arc<AtomicU64>,
+pub(super) struct Shared(Arc<SharedInner>);
+
+impl Deref for Shared {
+    type Target = SharedInner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+pub(super) struct SharedInner {
+    pub(super) screen: Mutex<Screen>,
+    pub(super) frame: Mutex<Frame>,
+    pub(super) title: Mutex<Option<String>>,
+    pub(super) versions: AtomicU64,
     // A grid was asked for while the screen was busy: the reader builds one after its chunk.
-    pub(super) wanted: Arc<AtomicBool>,
-    pub(super) edits: Arc<Mutex<Vec<Edit>>>,
-    pub(super) changed: Arc<AtomicBool>,
-    pub(super) settled: Arc<AtomicBool>,
-    pub(super) snapshot_bound: Arc<AtomicUsize>,
+    pub(super) wanted: AtomicBool,
+    pub(super) edits: Mutex<Vec<Edit>>,
+    pub(super) changed: AtomicBool,
+    pub(super) settled: AtomicBool,
+    pub(super) snapshot_bound: AtomicUsize,
     #[cfg(test)]
-    pub(super) builds: Arc<AtomicUsize>,
+    pub(super) builds: AtomicUsize,
     // Test only: the reader waits on this before it reports end of file.
     #[cfg(test)]
-    pub(super) eof_gate: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
+    pub(super) eof_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     // Test only: the teardown waits on this before it publishes the final screen.
     #[cfg(test)]
-    pub(super) publish_gate: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
+    pub(super) publish_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     // Test only: the reader sends on the first channel when it reaches its poll, then waits on the second.
     #[cfg(test)]
-    pub(super) poll_gate: Arc<Mutex<Option<PollGate>>>,
+    pub(super) poll_gate: Mutex<Option<PollGate>>,
 }
 
 impl Shared {
@@ -53,28 +64,28 @@ impl Shared {
 
     fn parts(screen: Screen, title: Option<String>, settled: bool) -> Self {
         let grid = screen.grid();
-        Self {
-            screen: Arc::new(Mutex::new(screen)),
-            frame: Arc::new(Mutex::new(Frame {
+        Self(Arc::new(SharedInner {
+            screen: Mutex::new(screen),
+            frame: Mutex::new(Frame {
                 version: 1,
                 grid: Arc::new(grid),
-            })),
-            title: Arc::new(Mutex::new(title)),
-            versions: Arc::new(AtomicU64::new(1)),
-            wanted: Arc::new(AtomicBool::new(false)),
-            edits: Arc::new(Mutex::new(Vec::new())),
-            changed: Arc::new(AtomicBool::new(false)),
-            settled: Arc::new(AtomicBool::new(settled)),
-            snapshot_bound: Arc::new(AtomicUsize::new(SNAPSHOT_MAX)),
+            }),
+            title: Mutex::new(title),
+            versions: AtomicU64::new(1),
+            wanted: AtomicBool::new(false),
+            edits: Mutex::new(Vec::new()),
+            changed: AtomicBool::new(false),
+            settled: AtomicBool::new(settled),
+            snapshot_bound: AtomicUsize::new(SNAPSHOT_MAX),
             #[cfg(test)]
-            builds: Arc::default(),
+            builds: AtomicUsize::default(),
             #[cfg(test)]
-            eof_gate: Arc::default(),
+            eof_gate: Mutex::default(),
             #[cfg(test)]
-            publish_gate: Arc::default(),
+            publish_gate: Mutex::default(),
             #[cfg(test)]
-            poll_gate: Arc::default(),
-        }
+            poll_gate: Mutex::default(),
+        }))
     }
 
     pub(super) fn feed(&self, bytes: &[u8]) -> Vec<u8> {
@@ -87,7 +98,7 @@ impl Shared {
 
     // Built only when the screen changed since the last grid. It never waits for the reader: while
     // the reader holds the screen, this is the last grid built.
-    pub(super) fn grid(&self) -> Grid {
+    pub(super) fn grid_arc(&self) -> Arc<Grid> {
         if let Some(screen) = try_lock(&self.screen) {
             self.wanted.store(false, Ordering::Relaxed);
             self.build(&screen);
@@ -95,9 +106,7 @@ impl Shared {
             self.wanted.store(true, Ordering::Relaxed);
             self.changed.store(true, Ordering::Release);
         }
-        // The frame lock is held only to clone the Arc. The cells are copied without it.
-        let grid = Arc::clone(&lock(&self.frame).grid);
-        grid.as_ref().clone()
+        Arc::clone(&lock(&self.frame).grid)
     }
 
     pub(super) fn drained<T>(&self, read: impl FnOnce(&Screen) -> T) -> T {
@@ -106,7 +115,7 @@ impl Shared {
         read(&screen)
     }
 
-    /// Applies the queued changes in order and publishes the result. Call with the screen locked.
+    // Applies the queued changes in order and publishes the result. Call with the screen locked.
     pub(super) fn drain(&self, screen: &mut Screen) {
         let edits = std::mem::take(&mut *lock(&self.edits));
         if edits.is_empty() {
@@ -145,7 +154,7 @@ impl Shared {
     }
 }
 
-/// Replaces the frame unless it is newer. The old grid is dropped after the frame lock is released.
+// Replaces the frame unless it is newer. The old grid is dropped after the frame lock is released.
 pub(super) fn store_frame(frame: &Mutex<Frame>, version: u64, grid: Grid) {
     let previous = {
         let mut current = lock(frame);
@@ -167,7 +176,7 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Takes the lock only if nobody holds it now. A poisoned lock is still taken.
+// Takes the lock only if nobody holds it now. A poisoned lock is still taken.
 pub(super) fn try_lock<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
     match mutex.try_lock() {
         Ok(guard) => Some(guard),

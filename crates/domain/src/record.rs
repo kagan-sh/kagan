@@ -181,7 +181,6 @@ pub struct Thread {
     pub environment_id: Option<EnvironmentId>,
     pub title: String,
     /// A socket rename leaves a locked title unchanged and fails. Any other rename still replaces it.
-    #[serde(default)]
     pub title_locked: bool,
     pub provider: String,
     /// What runs the provider: a terminal, or its own ACP connection. Fixed when the thread starts.
@@ -200,7 +199,6 @@ pub struct Thread {
     pub pinned: bool,
     pub last_read_at: Option<Timestamp>,
     pub latest_attention_at: Timestamp,
-    #[serde(default)]
     pub mark: ThreadMark,
     pub archived_at: Option<Timestamp>,
     pub created_at: Timestamp,
@@ -393,7 +391,6 @@ pub enum AskField {
         choices: Vec<InteractionOption>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         default: Option<String>,
-        /// No None item; the answer must be one of the choices.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         required: bool,
     },

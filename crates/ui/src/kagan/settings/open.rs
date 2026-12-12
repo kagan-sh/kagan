@@ -112,7 +112,6 @@ impl Kagan {
         self.leave_settings(window, cx);
     }
 
-    /// Escape clears the search first, wherever the keyboard is, and closes on the second press.
     pub(in crate::kagan) fn escape_settings(
         &mut self,
         _: &super::EscapeSettings,

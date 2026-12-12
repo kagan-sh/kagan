@@ -1,0 +1,51 @@
+name: Rerun lost runners
+
+# GitHub sometimes cancels a job before a runner ever picks it up ("The job was not acquired by
+# Runner of type hosted"). The job must be rerun by hand, so a release waits on it. This workflow
+# reads the finished run's jobs and reruns the cancelled ones that never acquired a runner, three
+# times at most.
+
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Rerun the jobs whose runner was never acquired
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -eu
+          lost=0
+          # A cancelled job with no steps never started. Its check run carries GitHub's own note
+          # saying so, which is what tells a dropped runner from a job that was cancelled by hand.
+          gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and ((.steps // []) | length == 0)) | "\(.id) \(.check_run_url)"' \
+            > lost.txt
+          while read -r id url; do
+            [ -n "$id" ] || continue
+            check=${url##*/}
+            note=$(gh api "repos/$GH_REPO/check-runs/$check/annotations" --jq '.[].message' 2>/dev/null || true)
+            case "$note" in
+              *"not acquired by Runner"*)
+                echo "run $RUN_ID attempt $ATTEMPT: job $id was never acquired; rerunning"
+                gh api -X POST "repos/$GH_REPO/actions/jobs/$id/rerun" > /dev/null
+                lost=$((lost + 1))
+                ;;
+            esac
+          done < lost.txt
+          [ "$lost" -gt 0 ] || echo "run $RUN_ID attempt $ATTEMPT: no lost runner"

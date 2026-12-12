@@ -1,6 +1,3 @@
-//! The modes and options an agent offers a thread: its snapshot, the call that changes one, and
-//! the values a new start asks for again.
-
 use agent_client_protocol::Agent;
 use agent_client_protocol::v1::ActiveSession;
 use agent_client_protocol::v1::schema::{
@@ -8,7 +5,7 @@ use agent_client_protocol::v1::schema::{
     SetSessionModeRequest,
 };
 use gpui_kit::{AsyncApp, WeakEntity};
-use kg_domain::{MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption};
+use kg_domain::{EventKind, MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption};
 
 use super::client::AcpEvent;
 use super::map;
@@ -66,7 +63,6 @@ impl Options {
         self.list != before
     }
 
-    /// Whether the agent changed its mode or its options, so the snapshot needs writing.
     pub(super) fn changed(&mut self, update: &map::Update) -> bool {
         match update {
             map::Update::Mode(id) => self.mode(id),
@@ -116,15 +112,19 @@ pub(super) async fn choose(
     };
     match sent {
         Ok(()) if options.chosen(&option, &value) => {
-            let _ = events.send(AcpEvent::Options(options.list.clone())).await;
+            let _ = events
+                .send(AcpEvent::Log(EventKind::Options {
+                    options: options.list.clone(),
+                }))
+                .await;
         }
         Ok(()) => {}
         Err(error) => {
             let _ = events
-                .send(AcpEvent::Notice {
+                .send(AcpEvent::Log(EventKind::Notice {
                     severity: NoticeSeverity::Warning,
                     text: format!("the agent did not change {option}: {error}"),
-                })
+                }))
                 .await;
         }
     }
@@ -151,9 +151,18 @@ pub(crate) async fn last_options(
         .unwrap_or_default())
 }
 
-// What a fresh session takes from the agent's last one: the model and the effort. A mode is never
-// carried, because a mode lets an agent act without asking (decision 321).
+// What a fresh session takes from the agent's last one: the model, the effort, and any
+// non-risky mode (decision 321).
 const CARRIED: [&str; 2] = ["model", "thought_level"];
+
+fn mode_is_risky(options: &[ThreadOption], value: &str) -> bool {
+    let name = options
+        .iter()
+        .find(|option| option.is_mode())
+        .and_then(|option| option.values.iter().find(|offered| offered.value == value))
+        .map_or("", |offered| offered.name.as_str());
+    kg_domain::ModeRisk::of(value, name)
+}
 
 // What a start asks for again: the recorded value of each option the agent still offers, when the
 // agent came back with another.
@@ -168,16 +177,47 @@ pub(super) fn kept(remembered: &[ThreadOption], offered: &[ThreadOption]) -> Vec
         .collect()
 }
 
-// The model and the effort a fresh session starts with: the same rule as `kept`, for the options
-// the person's last thread with this agent recorded.
+// The model, effort, and non-risky mode a fresh session starts with: the same rule as `kept`, for
+// the options the parent thread or the person's last thread with this agent recorded.
 pub(super) fn carried(
     remembered: &[ThreadOption],
     offered: &[ThreadOption],
 ) -> Vec<(String, String)> {
     kept(remembered, offered)
         .into_iter()
-        .filter(|(id, _)| CARRIED.contains(&id.as_str()))
+        .filter(|(id, value)| {
+            let is_mode = offered
+                .iter()
+                .find(|option| &option.id == id)
+                .is_some_and(ThreadOption::is_mode);
+            if is_mode {
+                !mode_is_risky(offered, value) && !mode_is_risky(remembered, value)
+            } else {
+                CARRIED.contains(&id.as_str())
+            }
+        })
         .collect()
+}
+
+pub(super) fn default_mode(offered: &[ThreadOption], preferred: &str) -> Option<(String, String)> {
+    let preferred = preferred.trim();
+    if preferred.is_empty() {
+        return None;
+    }
+    let mode = offered.iter().find(|option| option.is_mode())?;
+    let chosen = mode
+        .values
+        .iter()
+        .find(|v| v.value == preferred)
+        .or_else(|| {
+            mode.values.iter().find(|v| {
+                v.value.eq_ignore_ascii_case(preferred) || v.name.eq_ignore_ascii_case(preferred)
+            })
+        })?;
+    if kg_domain::ModeRisk::of(&chosen.value, &chosen.name) || mode.value == chosen.value {
+        return None;
+    }
+    Some((mode.id.clone(), chosen.value.clone()))
 }
 
 // The last options event among the threads this agent runs.
@@ -191,4 +231,85 @@ pub(super) async fn agent_options(
         .call(move |store| store.latest_options(&provider))
         .await?
         .unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use kg_domain::{MODE_CATEGORY, ThreadOption, ThreadOptionValue};
+
+    use super::{carried, default_mode};
+
+    fn mode_option(current: &str) -> ThreadOption {
+        ThreadOption {
+            id: MODE_CATEGORY.into(),
+            name: "Mode".into(),
+            description: None,
+            category: Some(MODE_CATEGORY.into()),
+            value: current.into(),
+            values: vec![
+                ThreadOptionValue {
+                    value: "default".into(),
+                    name: "Default".into(),
+                    description: None,
+                },
+                ThreadOptionValue {
+                    value: "acceptEdits".into(),
+                    name: "Accept Edits".into(),
+                    description: None,
+                },
+                ThreadOptionValue {
+                    value: "plan".into(),
+                    name: "Plan".into(),
+                    description: None,
+                },
+                ThreadOptionValue {
+                    value: "bypassPermissions".into(),
+                    name: "Bypass Permissions".into(),
+                    description: None,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn carries_non_risky_mode_and_strips_risky_mode() {
+        let offered = vec![mode_option("default")];
+        let safe = vec![mode_option("acceptEdits")];
+        assert_eq!(
+            carried(&safe, &offered),
+            vec![(MODE_CATEGORY.into(), "acceptEdits".into())]
+        );
+
+        let risky = vec![mode_option("bypassPermissions")];
+        assert!(carried(&risky, &offered).is_empty());
+    }
+
+    #[test]
+    fn default_mode_clamps_risky_modes() {
+        let offered = vec![mode_option("default")];
+        assert_eq!(
+            default_mode(&offered, "acceptEdits"),
+            Some((MODE_CATEGORY.into(), "acceptEdits".into()))
+        );
+        assert_eq!(default_mode(&offered, "bypassPermissions"), None);
+        assert_eq!(default_mode(&offered, "full-access"), None);
+        assert_eq!(default_mode(&offered, "yolo"), None);
+    }
+
+    #[test]
+    fn config_option_mode_uses_category_and_returns_option_id() {
+        let mut offered = mode_option("default");
+        offered.id = "session_mode".into();
+        let mut safe = mode_option("acceptEdits");
+        safe.id = "session_mode".into();
+
+        assert_eq!(
+            carried(&[safe], std::slice::from_ref(&offered)),
+            vec![("session_mode".into(), "acceptEdits".into())]
+        );
+        assert_eq!(
+            default_mode(&[offered], "acceptEdits"),
+            Some(("session_mode".into(), "acceptEdits".into()))
+        );
+    }
 }

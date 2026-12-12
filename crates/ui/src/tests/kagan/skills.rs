@@ -3,9 +3,8 @@ use kg_core::Workspace;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    bounds_of, chord, click, focused_name, focused_of, grid_text, hint_of, label, open,
-    open_kagan_menu, present, press_key, scroll_form_to_end, shell, shows, value_of,
-    wait_for_screen, wait_until,
+    bounds_of, chord, click, focused_name, focused_of, grid_text, hint_of, label, open, present,
+    press_key, scroll_form_to_end, shell, shows, value_of, wait_for_screen, wait_until,
 };
 use kg_domain::{Op, OpResult, SkillOp};
 
@@ -99,21 +98,48 @@ fn a_skill_page_lands_on_its_back_link_and_reports_each_control(cx: &mut TestApp
     }
 }
 
-// The back link is a control as tall as the page's others, so its focus ring sits clear of its
-// word instead of hugging the glyphs.
+// The back link is a control as tall as the page's others and its ring keeps four points of air on
+// each side of the word, so it reads as a control rather than a line of glyphs.
 #[gpui_kit::test]
-fn the_skills_back_link_rings_at_the_pages_control_height(cx: &mut TestAppContext) {
+fn the_skills_back_link_rings_four_points_clear_of_its_word(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
     click(cx, window, "skill-row-kg-cli");
     wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
 
     let back = bounds_of(cx, window, "skills-back");
+    let word = bounds_of(cx, window, "skills-back-word");
     let control = cx.update(|cx| crate::theme::control_height(cx));
+    let air = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Xs, cx));
     assert!(
         back.size.height.as_f32() >= control,
         "the back link is {} points tall, under the {control}-point control its ring should match",
         back.size.height.as_f32()
+    );
+    let left = (word.origin.x - back.origin.x).as_f32();
+    let right = (back.origin.x + back.size.width - word.origin.x - word.size.width).as_f32();
+    assert!(
+        (left - air).abs() < 0.5 && (right - air).abs() < 0.5,
+        "the ring keeps {left} and {right} points around the word, not {air} each side"
+    );
+}
+
+// The back link's word starts on the page's spine, the line the title and every row share; only
+// its ring reaches back into the page's inset.
+#[gpui_kit::test]
+fn the_skills_back_word_starts_on_the_pages_spine(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skill-row-kg-cli");
+    wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
+
+    let word = bounds_of(cx, window, "skills-back-word");
+    let title = bounds_of(cx, window, "skills-detail-title");
+    assert!(
+        (word.origin.x - title.origin.x).abs() < gpui_kit::px(0.5),
+        "the back link starts at {} and the title at {}",
+        word.origin.x.as_f32(),
+        title.origin.x.as_f32()
     );
 }
 
@@ -153,13 +179,6 @@ fn a_long_page_subtitle_keeps_one_line(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
-fn the_skills_page_lists_the_built_in_skills(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    show_skills(cx, &kagan, window);
-    assert!(shows(cx, window, "skill-row-kg-cli"));
-}
-
 // A skill's description is cut to its one caption line, and the whole of it is the row's tooltip.
 #[gpui_kit::test]
 fn a_skill_rows_long_description_is_whole_in_its_tooltip(cx: &mut TestAppContext) {
@@ -181,8 +200,8 @@ fn a_skill_rows_long_description_is_whole_in_its_tooltip(cx: &mut TestAppContext
         "the row's tooltip is not its whole description"
     );
     assert!(
-        skill.description.contains("show me"),
-        "the description's trigger words are the part a cut would lose: {}",
+        skill.description.contains("ASCII art"),
+        "the description's tail words are the part a cut would lose: {}",
         skill.description
     );
 }
@@ -322,18 +341,6 @@ fn a_delete_that_fails_keeps_the_keyboard_on_delete(cx: &mut TestAppContext) {
         Some(true),
         "a failed delete left the keyboard on nothing"
     );
-}
-
-#[gpui_kit::test]
-fn a_user_skill_opens_an_editor(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    write_user_skill(data.path(), "mine");
-    show_skills(cx, &kagan, window);
-    click(cx, window, "skill-row-mine");
-    cx.run_until_parked();
-    click(cx, window, "skills-edit");
-    cx.run_until_parked();
-    assert!(shows(cx, window, "skills-save"));
 }
 
 #[gpui_kit::test]
@@ -602,15 +609,14 @@ fn yours_with_no_skills_says_so_and_points_at_new_skill(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn kagans_menu_marks_the_room_that_is_open(cx: &mut TestAppContext) {
+fn the_sidebar_marks_the_room_that_is_open(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
-    open_kagan_menu(cx, window);
     assert_eq!(
-        value_of(cx, window, "kagan-menu-skills").as_deref(),
+        value_of(cx, window, "skills-door").as_deref(),
         Some("shown")
     );
-    assert_eq!(value_of(cx, window, "kagan-menu-automations"), None);
+    assert_eq!(value_of(cx, window, "automations-door"), None);
 }
 
 #[gpui_kit::test]
@@ -864,4 +870,42 @@ fn the_filter_names_each_source_with_its_count(cx: &mut TestAppContext) {
     let built_in = label(cx, window, "skills-filter-1");
     assert!(built_in.starts_with("Built in ("), "{built_in}");
     assert_eq!(label(cx, window, "skills-filter-3"), "Yours (1)");
+}
+
+// Pages #4: Save closes the editor at once, so the frame before the reloaded skill arrives already
+// hands the keyboard to the back link rather than leaving the page with no owner.
+#[gpui_kit::test]
+fn saving_an_edit_lands_on_the_back_link_at_once(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    write_user_skill(data.path(), "mine");
+    show_skills(cx, &kagan, window);
+    click(cx, window, "skill-row-mine");
+    wait_until(cx, |cx| focused_of(cx, window, "skills-back") == Some(true));
+    click(cx, window, "skills-edit");
+    wait_until(cx, |cx| shows(cx, window, "skills-save"));
+    cx.update_window(window, |_, window, cx| {
+        let save = gpui_kit::ElementId::Name("skills-save".into());
+        crate::ui_dispatch::click(window, &save, cx).unwrap();
+    })
+    .unwrap();
+    // Run one task at a time and stop the moment the editor is gone, before the reload lands.
+    let executor = cx.executor();
+    for _ in 0..10_000 {
+        if !shows(cx, window, "skills-save") {
+            break;
+        }
+        if !executor.tick() {
+            executor.advance_clock(std::time::Duration::from_millis(50));
+        }
+    }
+    assert!(
+        !shows(cx, window, "skills-save"),
+        "Save never closed the editor"
+    );
+    assert_eq!(
+        focused_of(cx, window, "skills-back"),
+        Some(true),
+        "Save left the page with no keyboard owner"
+    );
+    wait_until(cx, |cx| shows(cx, window, "skills-field-description"));
 }

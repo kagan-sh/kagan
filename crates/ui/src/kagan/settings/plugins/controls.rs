@@ -1,14 +1,14 @@
+use crate::design::{self, SpaceScale as _, geometry::forms};
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::PluginId;
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::{Change, Secret, save_value};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{choice_item, choice_trigger, control};
+use crate::kagan::controls::{choice_item, choice_trigger};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui_kit::Role;
@@ -89,23 +89,15 @@ pub(super) fn secret_control(
     let clear = set.then(|| {
         let (weak, scope, plugin, key) =
             (weak.clone(), scope.to_owned(), id.clone(), key.to_owned());
-        control(
-            format!("setting-clear-{scope}"),
-            Facts::button("Clear"),
-            Button::new(ElementId::Name(
-                format!("button-setting-clear-{scope}").into(),
-            ))
-            .small()
-            .outline()
-            .label("Clear")
-            .on_click(move |_, _, cx| {
+        design::Button::secondary(format!("setting-clear-{scope}"), "Clear").on_click(
+            move |_, _, cx| {
                 let (scope, plugin, key) = (scope.clone(), plugin.clone(), key.clone());
                 save_value(&weak, scope, plugin, key, Change::Clear, cx);
-            }),
+            },
         )
     });
     h_flex()
-        .gap_2()
+        .gap_sm(cx)
         .items_center()
         .child(
             div()
@@ -116,25 +108,15 @@ pub(super) fn secret_control(
             div()
                 .id(ElementId::Name(format!("plugin-secret-{scope}").into()))
                 .ui_observe_as(Facts::input(title, input, cx))
-                .w(rems(13.75))
-                .h(rems(1.75))
+                .w(px(forms::PLUGIN_FIELD_WIDTH))
+                .h(px(forms::PLUGIN_FIELD_HEIGHT))
                 .child(
                     Input::new(input)
                         .text_size(gpui_kit::px(crate::theme::type_body(cx)))
                         .small(),
                 ),
         )
-        .child(control(
-            format!("setting-secret-{scope}"),
-            Facts::button(label),
-            Button::new(ElementId::Name(
-                format!("button-setting-secret-{scope}").into(),
-            ))
-            .small()
-            .outline()
-            .label(label)
-            .on_click(save),
-        ))
+        .child(design::Button::secondary(format!("setting-secret-{scope}"), label).on_click(save))
         .children(clear)
         .into_any_element()
 }
@@ -169,19 +151,12 @@ pub(super) fn project_control(
     let (plugin, setting_key, scope) = (id.clone(), key.to_owned(), scope.to_owned());
     let weak = weak.clone();
     let projects_for_menu = projects;
-    let mut button = Button::new(ElementId::Name(
-        format!("button-setting-project-{scope}").into(),
-    ))
-    .small()
-    .outline()
-    .label(label.clone());
+    let mut button = design::Button::secondary(format!("setting-project-{scope}"), label);
     if let Some(tip) = tip {
         button = button.tooltip(tip);
     }
-    let control = control(
-        format!("setting-project-{scope}"),
-        Facts::button(label),
-        button.dropdown_menu(move |menu, _, _| {
+    let control = button
+        .menu(move |menu, _, _| {
             project_menu(
                 menu,
                 &weak,
@@ -191,9 +166,8 @@ pub(super) fn project_control(
                 &current,
                 &projects_for_menu,
             )
-        }),
-    )
-    .into_any_element();
+        })
+        .into_any_element();
     (note, control)
 }
 
@@ -385,31 +359,21 @@ pub(super) fn folder_control(
     let weak = weak.clone();
     let focus = crate::kagan::tab_stop(window, cx, format!("choose-focus-{}/{key}", id.0));
     h_flex()
-        .gap_2()
+        .gap_sm(cx)
         .child(div().type_caption(cx).child(SharedString::from(shown)))
-        .child(control(
-            format!("choose-{}/{key}", id.0),
-            Facts {
-                focus: Some(focus.clone()),
-                ..Facts::button("Choose…")
-            },
-            Button::new(ElementId::Name(
-                format!("button-choose-{}/{key}", id.0).into(),
-            ))
-            .small()
-            .outline()
-            .label("Choose…")
-            .track_focus(&focus)
-            .on_click(move |_, _, cx| {
-                choose_folder(
-                    weak.clone(),
-                    scope.clone(),
-                    plugin.clone(),
-                    setting.clone(),
-                    cx,
-                );
-            }),
-        ))
+        .child(
+            design::Button::secondary(format!("choose-{}/{key}", id.0), "Choose…")
+                .focus(&focus)
+                .on_click(move |_, _, cx| {
+                    choose_folder(
+                        weak.clone(),
+                        scope.clone(),
+                        plugin.clone(),
+                        setting.clone(),
+                        cx,
+                    );
+                }),
+        )
         .into_any_element()
 }
 

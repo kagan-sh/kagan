@@ -44,7 +44,7 @@ impl From<Error> for OpError {
 pub(crate) struct Store {
     keychain: Option<Arc<CredentialStore>>,
     data_dir: PathBuf,
-    /// Held across every read and write of a keychain item or a file, never by the UI thread.
+    // Held across every read and write of a keychain item or a file, never by the UI thread.
     io: Arc<Mutex<()>>,
     known: Arc<Mutex<Known>>,
 }
@@ -52,7 +52,7 @@ pub(crate) struct Store {
 #[derive(Default)]
 struct Known {
     texts: BTreeMap<PluginId, BTreeMap<String, String>>,
-    /// The keychain was asked and is missing, so secrets go to the file.
+    // The keychain was asked and is missing, so secrets go to the file.
     no_keychain: bool,
 }
 

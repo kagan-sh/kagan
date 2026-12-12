@@ -4,9 +4,9 @@ use std::time::Duration;
 #[cfg(windows)]
 use super::shared::lock;
 
-/// Whether a process has finished, given whether its handle has signalled and the code it reads.
-/// A running Windows process reads `259` (`STILL_ACTIVE`), and a program can exit with that code too,
-/// so a code counts only once the handle has signalled.
+// Whether a process has finished, given whether its handle has signalled and the code it reads.
+// A running Windows process reads `259` (`STILL_ACTIVE`), and a program can exit with that code too,
+// so a code counts only once the handle has signalled.
 #[cfg(any(windows, test))]
 pub(super) fn finished_exit(signalled: bool, code: u32) -> Option<Exit> {
     signalled.then_some(Exit::Code(code))
@@ -19,8 +19,6 @@ pub enum Exit {
     Signal(i32),
 }
 
-/// How long output may keep arriving after the program exits. A background job that keeps the pty
-/// open after its tree is killed cannot hold the exit back past this.
 pub(super) const DRAIN: Duration = Duration::from_millis(500);
 
 impl super::Terminal {

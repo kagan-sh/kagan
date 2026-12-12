@@ -1,11 +1,8 @@
-//! The op a draft names: what its words become, and what it is still missing.
-
 use kg_domain::{AutomationOp, Clock, Cron, INTERVAL_MAX, Link, Op, OptionChoice, acp_command};
 
 use super::draft::Draft;
 use super::words::{Kind, Missing};
 
-/// The one time flag the draft names, as `AutomationOp` spreads it.
 #[derive(Default)]
 struct TimeFlags {
     every: Option<u16>,
@@ -16,7 +13,6 @@ struct TimeFlags {
 }
 
 impl Draft {
-    /// The op the sentence names, or the first word it is still missing.
     pub(super) fn op(&self, cx: &gpui_kit::App) -> Result<Op, Missing> {
         let name = self.name.read(cx).value().trim().to_owned();
         if name.is_empty() {
@@ -71,14 +67,12 @@ impl Draft {
         })
     }
 
-    /// The sentence's missing word, when it has one. The options field says its own word.
     pub(super) fn missing(&self, cx: &gpui_kit::App) -> Option<Missing> {
         self.op(cx)
             .err()
             .filter(|missing| *missing != Missing::Options)
     }
 
-    /// Whether Save would write: every word including the options field's.
     pub(super) fn saveable(&self, cx: &gpui_kit::App) -> bool {
         self.op(cx).is_ok()
     }

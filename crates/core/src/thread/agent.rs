@@ -11,177 +11,6 @@ use crate::{PluginRequest, Workspace, skill};
 
 use super::conversation;
 
-// https://code.claude.com/docs/en/cli-reference: the commands in its table, and the aliases plugins and kill.
-const CLAUDE_SUBCOMMANDS: &[&str] = &[
-    "agents",
-    "attach",
-    "auth",
-    "auto-mode",
-    "daemon",
-    "doctor",
-    "gateway",
-    "import",
-    "install",
-    "kill",
-    "logs",
-    "mcp",
-    "plugin",
-    "plugins",
-    "purge",
-    "remote-control",
-    "respawn",
-    "rm",
-    "self-hosted-runner",
-    "setup-token",
-    "stop",
-    "ultrareview",
-    "update",
-];
-
-const CLAUDE_PERMISSION_FLAGS: &[&str] = &[
-    "--dangerously-skip-permissions",
-    "--allow-dangerously-skip-permissions",
-];
-
-// OpenCode 1.4.x, from `opencode --help`.
-const OPENCODE_SUBCOMMANDS: &[&str] = &[
-    "upgrade",
-    "update",
-    "uninstall",
-    "acp",
-    "api",
-    "debug",
-    "auth",
-    "mcp",
-    "plugin",
-    "models",
-    "stats",
-    "mini",
-    "run",
-    "session",
-    "service",
-    "reload",
-    "pair",
-    "serve",
-    "help",
-];
-
-// Pi, from `pi --help`.
-const PI_SUBCOMMANDS: &[&str] = &[
-    "install",
-    "remove",
-    "uninstall",
-    "update",
-    "list",
-    "config",
-    "auth",
-    "mcp",
-    "help",
-];
-
-// Kimi Code 2.4, from `kimi --help`.
-const KIMI_SUBCOMMANDS: &[&str] = &[
-    "export",
-    "fork",
-    "provider",
-    "session",
-    "acp",
-    "web",
-    "server",
-    "rc",
-    "remote",
-    "login",
-    "doctor",
-    "vis",
-    "install-desktop",
-    "app",
-    "migrate",
-    "import-sessions",
-    "upgrade",
-    "update",
-    "help",
-];
-
-// Options that take the next argument, so a value that looks like a subcommand is not one.
-const OPENCODE_VALUE_FLAGS: &[&str] = &[
-    "--server",
-    "--session",
-    "-s",
-    "--prompt",
-    "--log-level",
-    "--completions",
-];
-
-const PI_VALUE_FLAGS: &[&str] = &[
-    "--provider",
-    "--model",
-    "--api-key",
-    "--system-prompt",
-    "--append-system-prompt",
-    "--mode",
-    "--session",
-    "--session-id",
-    "--fork",
-    "--session-dir",
-    "--name",
-    "-n",
-    "--models",
-    "--tools",
-    "-t",
-    "--exclude-tools",
-    "-xt",
-    "--thinking",
-    "--extension",
-    "-e",
-    "--skill",
-    "--prompt-template",
-    "--theme",
-    "--use-theme",
-    "--export",
-    "--tui-mode",
-];
-
-const KIMI_VALUE_FLAGS: &[&str] = &[
-    "-S",
-    "--session",
-    "-m",
-    "--model",
-    "-p",
-    "--prompt",
-    "--output-format",
-    "--skills-dir",
-    "--agent",
-    "--agent-file",
-    "--add-dir",
-];
-
-// Cursor Agent 2026.10.22-27dcf5f, from `agent --help`. `agent` is that program too.
-const CURSOR_SUBCOMMANDS: &[&str] = &[
-    "about",
-    "agent",
-    "bedrock",
-    "create-chat",
-    "generate-rule",
-    "help",
-    "install-shell-integration",
-    "login",
-    "logout",
-    "ls",
-    "mcp",
-    "models",
-    "persist",
-    "plugin",
-    "resume",
-    "rule",
-    "status",
-    "team",
-    "uninstall-shell-integration",
-    "update",
-    "whoami",
-    "worker",
-];
-
-// Options that take the next argument, so a subcommand after one is still seen.
 const CURSOR_VALUE_FLAGS: &[&str] = &[
     "--add-dir",
     "--api-key",
@@ -201,6 +30,11 @@ const CURSOR_VALUE_FLAGS: &[&str] = &[
     "-w",
 ];
 
+const CLAUDE_PERMISSION_FLAGS: &[&str] = &[
+    "--dangerously-skip-permissions",
+    "--allow-dangerously-skip-permissions",
+];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Start {
     First,
@@ -217,9 +51,10 @@ pub(crate) struct Integration {
     /// The plugin folder a chat's session offers its agent, where a terminal line names it with a
     /// `--plugin-dir` flag.
     pub(crate) plugin: Option<PathBuf>,
+    pub(crate) allow_native_subagents: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(super) enum Known {
     Claude,
     Codex,
@@ -229,7 +64,6 @@ pub(super) enum Known {
     Pi,
 }
 
-/// The `KG_*` variables and the PATH with `kg` on it, which every terminal of the thread gets.
 pub(super) async fn variables(
     this: &WeakEntity<Workspace>,
     record: &kg_domain::Thread,
@@ -276,15 +110,19 @@ pub(crate) async fn integrate(
             )
         })
         .map_err(closed)?;
-    let on = database
-        .call(|store| store.setting(kg_domain::prefs::AGENT_INTEGRATION))
-        .await?
-        != Some(Value::Bool(false));
+    let (on, allow_native_subagents) = database
+        .call(|store| {
+            Ok((
+                store.setting(kg_domain::prefs::AGENT_INTEGRATION)? != Some(Value::Bool(false)),
+                store.setting(kg_domain::prefs::ALLOW_NATIVE_SUBAGENTS)? == Some(Value::Bool(true)),
+            ))
+        })
+        .await?;
     // The agent is the one the thread's line names, not the program that ends up running: an ACP
     // thread may start its agent through an adapter, and the adapter's files are the CLI's files.
     let (name, args) = kg_domain::split_program(&record.provider)
         .map_err(|error| OpError::Invalid(error.to_string()))?;
-    let Some(known) = known(Path::new(&name)).filter(|known| on && !subcommand(known, &args))
+    let Some(known) = known(Path::new(&name)).filter(|&known| on && !subcommand(known, &args))
     else {
         // A closed workspace has no thread to clear.
         let _ = this.update(cx, |workspace, cx| {
@@ -298,6 +136,7 @@ pub(crate) async fn integrate(
             hooks: false,
             note: None,
             plugin: None,
+            allow_native_subagents,
         });
     };
     let setup = configure(
@@ -311,6 +150,7 @@ pub(crate) async fn integrate(
             cli: &cli,
             socket: socket.as_deref(),
             known: &known,
+            allow_native_subagents,
         },
         cx,
     );
@@ -334,7 +174,26 @@ pub(crate) async fn integrate(
             plugin: None,
         },
     };
-    let notice = notice.map(|text| (NoticeSeverity::Info, text.to_owned()));
+    record_integration_notices(this, record, &known, hooks, notice, warning, cx).await?;
+    Ok(Integration {
+        env,
+        args: flags,
+        hooks,
+        note,
+        plugin,
+        allow_native_subagents,
+    })
+}
+
+async fn record_integration_notices(
+    this: &WeakEntity<Workspace>,
+    record: &kg_domain::Thread,
+    known: &Known,
+    hooks: bool,
+    notice: Option<&'static str>,
+    warning: Option<String>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
     let mut notices = Vec::new();
     if matches!(known, Known::Claude) && record.link == Link::Terminal && !hooks {
         notices.push(EventKind::Notice {
@@ -343,8 +202,11 @@ pub(crate) async fn integrate(
                 .to_owned(),
         });
     }
-    if let Some((severity, text)) = notice {
-        notices.push(EventKind::Notice { severity, text });
+    if let Some(text) = notice {
+        notices.push(EventKind::Notice {
+            severity: NoticeSeverity::Info,
+            text: text.to_owned(),
+        });
     }
     if let Some(text) = warning {
         notices.push(EventKind::Notice {
@@ -355,13 +217,7 @@ pub(crate) async fn integrate(
     if !notices.is_empty() {
         Workspace::events(this, record.id.clone(), notices, cx).await?;
     }
-    Ok(Integration {
-        env,
-        args: flags,
-        hooks,
-        note,
-        plugin,
-    })
+    Ok(())
 }
 
 struct Configured {
@@ -383,6 +239,7 @@ struct Setup<'a> {
     cli: &'a Path,
     socket: Option<&'a OsStr>,
     known: &'a Known,
+    allow_native_subagents: bool,
 }
 
 async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
@@ -396,6 +253,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         cli,
         socket,
         known,
+        allow_native_subagents,
     } = input;
     let id = record.id.0.as_str();
     let extra = collect_instruct(this, record, cx).await;
@@ -408,9 +266,10 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         .map_err(closed)?;
     let (skills_root, skills, skill_errors) =
         skill::mirror(this, agent.clone(), record.project_id.clone(), cx).await?;
-    let hooks = record.link == Link::Terminal && sets_hooks(known, typed);
+    let hooks = record.link == Link::Terminal && sets_hooks(*known, typed);
     let files = files::AgentFiles {
         hooks,
+        allow_native_subagents,
         agent: &agent,
         id,
         folder,
@@ -423,18 +282,8 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
     };
     write_agent_files(known, files, cx).await?;
 
-    let roots: &[&str] = match known {
-        Known::Codex => &[".agents/skills"],
-        Known::OpenCode => &[".opencode/skills"],
-        Known::Claude | Known::Cursor | Known::Kimi | Known::Pi => &[],
-    };
+    let roots = known.spec().skill_roots;
     let mut warning = None;
-    if let Err(error) = files::retire_legacy(folder, &agent, cx).await {
-        warning = Some(format!(
-            "kagan could not remove its old skill links in {}: {error}",
-            folder.display()
-        ));
-    }
     if !skill_errors.is_empty() {
         let text = format!(
             "kagan could not use some skills: {}",
@@ -457,7 +306,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         );
         warning = Some(joined(warning, text));
     }
-    let mut args = flags(known, &files);
+    let mut args = flags(*known, &files);
     // A terminal thread picks its conversation in its own arguments. An ACP thread's conversation
     // is its session, which the agent names over the protocol.
     let mut notice = None;
@@ -467,6 +316,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         args.extend(conversation);
         notice = picked;
     }
+    let claude_chat = record.link == Link::Acp && matches!(known, Known::Claude);
     Ok(Configured {
         args,
         notice,
@@ -474,17 +324,16 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         hooks,
         // A chat appends the note and refuses its own subagent in the session; a codex chat has
         // no session option for its multi-agent tools, so it keeps the MCP server's note (303).
-        note: (record.link == Link::Acp && matches!(known, Known::Claude)).then_some(note),
+        note: claude_chat.then_some(note),
         // A chat's launch command is fixed, so the skills folder a terminal `claude` line names
         // with `--plugin-dir` rides in the session's options (decision 446).
-        plugin: (record.link == Link::Acp && matches!(known, Known::Claude))
-            .then(|| files::plugin_dir(&agent, &skills_root).to_path_buf()),
+        plugin: claude_chat.then(|| files::plugin_dir(&agent, &skills_root).to_path_buf()),
     })
 }
 
 // Claude reads `--settings` as an extra source, so a line that already sets one keeps its own and
 // kagan's turn hooks are left out.
-fn sets_hooks(known: &Known, args: &[String]) -> bool {
+fn sets_hooks(known: Known, args: &[String]) -> bool {
     matches!(known, Known::Claude) && !args.iter().any(|arg| arg.starts_with("--settings"))
 }
 
@@ -510,31 +359,25 @@ fn known(program: &Path) -> Option<Known> {
     AGENTS
         .iter()
         .find(|(name, _)| *name == stem)
-        .map(|(_, kind)| kind.clone())
+        .map(|(_, kind)| *kind)
 }
 
 // Claude takes no flag before a subcommand, so kagan adds nothing to a line that names one. Codex
 // takes its flags before a subcommand, so its overrides always apply. A Cursor subcommand is not
 // its conversation, so kagan adds nothing to that line either. The other programs take flags
 // before a subcommand, and a subcommand line is not a conversation.
-fn subcommand(known: &Known, args: &[String]) -> bool {
-    match known {
-        Known::Claude => args
+fn subcommand(known: Known, args: &[String]) -> bool {
+    let spec = known.spec();
+    if spec.subcommands.is_empty() {
+        return false;
+    }
+    if matches!(known, Known::Claude) {
+        return args
             .iter()
             .find(|arg| !CLAUDE_PERMISSION_FLAGS.iter().any(|flag| arg == flag))
-            .is_some_and(|arg| CLAUDE_SUBCOMMANDS.contains(&arg.as_str())),
-        Known::Cursor => first_word(args, CURSOR_VALUE_FLAGS)
-            .is_some_and(|arg| CURSOR_SUBCOMMANDS.contains(&arg)),
-        Known::Kimi => {
-            first_word(args, KIMI_VALUE_FLAGS).is_some_and(|arg| KIMI_SUBCOMMANDS.contains(&arg))
-        }
-        Known::OpenCode => first_word(args, OPENCODE_VALUE_FLAGS)
-            .is_some_and(|arg| OPENCODE_SUBCOMMANDS.contains(&arg)),
-        Known::Pi => {
-            first_word(args, PI_VALUE_FLAGS).is_some_and(|arg| PI_SUBCOMMANDS.contains(&arg))
-        }
-        Known::Codex => false,
+            .is_some_and(|arg| spec.subcommands.contains(&arg.as_str()));
     }
+    first_word(args, spec.value_flags).is_some_and(|arg| spec.subcommands.contains(&arg))
 }
 
 // The first argument that is not a flag, past the values of `value_flags`.
@@ -587,6 +430,7 @@ async fn collect_instruct(
 
 mod files;
 pub(crate) mod note;
+mod spec;
 
 pub(crate) use note::{cursor_rule, note_in_mcp, note_with};
 

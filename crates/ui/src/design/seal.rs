@@ -1,5 +1,3 @@
-//! A thread's seal: the agent's glyph inside a circle whose rim names the state.
-
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -15,9 +13,7 @@ use crate::brand::{SEAL_ENDED, SEAL_FAILED, SEAL_WORKING};
 use crate::theme::Tone;
 use crate::ui_observe::UiObserveExt as _;
 
-/// The one 16 px slot a seal takes at the head of a row.
 const SEAL: f32 = 16.;
-/// The agent's glyph inside the rim.
 const GLYPH: f32 = 10.;
 
 /// What a thread runs, as its seal draws it.
@@ -28,7 +24,6 @@ pub(crate) enum Glyph {
     Chat,
 }
 
-/// The state the rim tells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Idle,

@@ -60,7 +60,6 @@ impl Workspace {
             })
     }
 }
-/// Records each saved screen and returns the kept ones that nothing shows yet.
 pub(super) fn remember(workspace: &mut Workspace, screens: Vec<ScreenRow>) -> Vec<ScreenRow> {
     let mut unshown = Vec::new();
     for screen in screens {
@@ -75,8 +74,6 @@ pub(super) fn remember(workspace: &mut Workspace, screens: Vec<ScreenRow>) -> Ve
     unshown
 }
 
-/// Reads the replay of each unshown screen and restores it on the background executor. A run
-/// that began or got a screen in the meantime keeps what it has.
 pub(super) async fn restore_unshown(
     this: &WeakEntity<Workspace>,
     screens: Vec<ScreenRow>,

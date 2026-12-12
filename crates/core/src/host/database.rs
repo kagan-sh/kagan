@@ -36,7 +36,6 @@ impl Database {
                     kg_store::Error::Sqlite(error) => OpError::Failed(error.to_string()),
                     kg_store::Error::Conflict(message) => OpError::Invalid(message),
                     error @ (kg_store::Error::Future { .. }
-                    | kg_store::Error::PreRelease { .. }
                     | kg_store::Error::Foreign { .. }
                     | kg_store::Error::Io(_)) => OpError::Failed(error.to_string()),
                 });

@@ -44,8 +44,8 @@ fn a_hold_that_is_never_released_does_not_freeze_the_screen_or_its_queries() {
 fn a_grid_is_read_while_the_reader_holds_the_screen() {
     let terminal = Terminal::spawn(shell_launch(), 80, 24).unwrap();
     let reap = Reap(terminal.process_id());
-    let screen = Arc::clone(&terminal.view.shared.screen);
-    let held = lock(&screen);
+    let shared = terminal.view.shared.clone();
+    let held = lock(&shared.screen);
     let observed = within(Duration::from_secs(2), move || {
         (
             terminal.view().take_changed(),
@@ -65,8 +65,8 @@ fn a_grid_is_read_while_the_reader_holds_the_screen() {
 fn a_resize_under_a_busy_reader_returns_at_once_and_lands_later() {
     let terminal = Terminal::spawn(shell_launch(), 80, 24).unwrap();
     let reap = Reap(terminal.process_id());
-    let screen = Arc::clone(&terminal.view.shared.screen);
-    let held = lock(&screen);
+    let shared = terminal.view.shared.clone();
+    let held = lock(&shared.screen);
     let (returned_tx, returned) = mpsc::channel();
     let (go_tx, go) = mpsc::channel::<()>();
     let (landed_tx, landed) = mpsc::channel();
@@ -228,8 +228,8 @@ fn a_scroll_waits_for_a_held_screen_then_shows_and_typing_goes_back_to_the_botto
     let reap = Reap(terminal.process_id());
     wait_for(&terminal, "40");
     assert_eq!(row_text(&terminal, 0), "38");
-    let screen = Arc::clone(&terminal.view.shared.screen);
-    let held = lock(&screen);
+    let shared = terminal.view.shared.clone();
+    let held = lock(&shared.screen);
     let asked = Instant::now();
     terminal.view().scroll(10);
     assert!(

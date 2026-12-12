@@ -16,40 +16,6 @@ use super::agent::{Known, Start};
 
 mod written;
 
-// Flags with which the person already picks the conversation, so kagan adds none of its own.
-const CLAUDE_FLAGS: &[&str] = &[
-    "-c",
-    "--continue",
-    "-r",
-    "--resume",
-    "--session-id",
-    "--fork-session",
-    "--from-pr",
-    "--teleport",
-    "-p",
-    "--print",
-    "--no-session-persistence",
-];
-
-const CODEX_SUBCOMMANDS: &[&str] = &["resume", "fork"];
-
-const CURSOR_FLAGS: &[&str] = &["--continue", "--new-session-id", "--resume"];
-
-const OPENCODE_FLAGS: &[&str] = &["--session", "-s", "--continue", "-c"];
-
-const PI_FLAGS: &[&str] = &[
-    "--session",
-    "--session-id",
-    "--continue",
-    "-c",
-    "--resume",
-    "-r",
-    "--fork",
-    "--no-session",
-];
-
-const KIMI_FLAGS: &[&str] = &["--session", "-S", "--continue", "-c"];
-
 const KIMI_FRESH: &str =
     "kagan could not tell which Kimi conversation was this thread's, so Kimi starts a new one.";
 
@@ -87,8 +53,6 @@ struct CursorMeta {
     cwd: Option<PathBuf>,
 }
 
-/// The arguments that resume the thread's conversation or begin one kagan can find again, and a
-/// notice when Start again could not resume.
 pub(super) async fn args(
     this: &WeakEntity<Workspace>,
     known: &Known,
@@ -98,45 +62,116 @@ pub(super) async fn args(
     start: Start,
     cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
+    let flags = known.spec().resume_flags;
     match known {
-        Known::Claude if picks(args, CLAUDE_FLAGS) => Ok((Vec::new(), None)),
-        Known::Claude => claude(this, record, start, cx).await,
-        Known::Codex if picks_codex(args) || start == Start::First => {
-            if start == Start::First && !picks_codex(args) {
+        Known::Claude | Known::Cursor | Known::OpenCode | Known::Pi if picks(args, flags) => {
+            Ok((Vec::new(), None))
+        }
+        Known::Claude => {
+            let folder = folder.to_owned();
+            resume_checked(
+                this,
+                record,
+                "--session-id",
+                start,
+                |workspace| workspace.home("CLAUDE_CONFIG_DIR", ".claude"),
+                move |config, conversation| {
+                    let _ = &folder;
+                    claude_kept(config, conversation)
+                },
+                cx,
+            )
+            .await
+        }
+        Known::Codex if picks_codex(args, flags) || start == Start::First => {
+            if start == Start::First && !picks_codex(args, flags) {
                 written::note_when_written(this, record, folder, false, cx);
             }
             Ok((Vec::new(), None))
         }
         Known::Codex if !args.is_empty() => Ok((Vec::new(), Some(CODEX_FRESH))),
-        Known::Codex => codex(this, record, folder, cx).await,
-        Known::Cursor if picks(args, CURSOR_FLAGS) => Ok((Vec::new(), None)),
-        Known::Cursor => cursor(this, record, folder, start, cx).await,
-        Known::OpenCode if picks(args, OPENCODE_FLAGS) => Ok((Vec::new(), None)),
+        Known::Codex => {
+            resume_discovered(
+                this,
+                record,
+                folder,
+                Discover {
+                    flag: "resume",
+                    prefix: "",
+                    is_kimi: false,
+                    fresh_notice: |_| CODEX_FRESH,
+                    root_dir: |workspace| {
+                        workspace
+                            .home("CODEX_HOME", ".codex")
+                            .map(|p| p.join("sessions"))
+                    },
+                    kept: codex_kept,
+                    started: codex_started,
+                },
+                cx,
+            )
+            .await
+        }
+        Known::Cursor => {
+            let folder = folder.to_owned();
+            resume_checked(
+                this,
+                record,
+                "--new-session-id",
+                start,
+                Workspace::cursor_root,
+                move |root, conversation| cursor_kept(root, conversation, &folder),
+                cx,
+            )
+            .await
+        }
         Known::OpenCode => named(this, record, "--session", "ses_", start, cx).await,
-        Known::Pi if picks(args, PI_FLAGS) => Ok((Vec::new(), None)),
         Known::Pi => named(this, record, "--session-id", "", start, cx).await,
-        Known::Kimi if picks(args, KIMI_FLAGS) || start == Start::First => {
-            if start == Start::First && !picks(args, KIMI_FLAGS) {
+        Known::Kimi if picks(args, flags) || start == Start::First => {
+            if start == Start::First && !picks(args, flags) {
                 written::note_when_written(this, record, folder, true, cx);
             }
             Ok((Vec::new(), None))
         }
-        Known::Kimi => kimi(this, record, folder, cx).await,
+        Known::Kimi => {
+            resume_discovered(
+                this,
+                record,
+                folder,
+                Discover {
+                    flag: "--session",
+                    prefix: "session_",
+                    is_kimi: true,
+                    fresh_notice: |had_stored| {
+                        if had_stored {
+                            LOST_CONVERSATION
+                        } else {
+                            KIMI_FRESH
+                        }
+                    },
+                    root_dir: |workspace| workspace.home("KIMI_CODE_HOME", ".kimi-code"),
+                    kept: kimi_kept,
+                    started: kimi_started,
+                },
+                cx,
+            )
+            .await
+        }
     }
 }
 
-async fn claude(
+async fn resume_checked(
     this: &WeakEntity<Workspace>,
     record: &kg_domain::Thread,
+    flag: &str,
     start: Start,
+    config_dir: impl FnOnce(&Workspace) -> Option<PathBuf>,
+    kept: impl FnOnce(&Path, &Conversation) -> bool + Send + 'static,
     cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
     let (database, config) = this
         .update(cx, |workspace, _| {
-            (
-                workspace.database.clone(),
-                workspace.home("CLAUDE_CONFIG_DIR", ".claude"),
-            )
+            (workspace.database.clone(), config_dir(workspace))
         })
         .map_err(closed)?;
     let id = record.id.clone();
@@ -145,7 +180,7 @@ async fn claude(
         None => Last::None,
         Some(conversation) => {
             cx.background_spawn(async move {
-                if config.is_some_and(|config| claude_kept(&config, &conversation)) {
+                if config.is_some_and(|config| kept(&config, &conversation)) {
                     Last::Kept(conversation)
                 } else {
                     Last::Gone
@@ -154,21 +189,29 @@ async fn claude(
             .await
         }
     };
-    remember(&database, &record.id, last, "--session-id", start).await
+    remember(&database, &record.id, last, flag, start).await
 }
 
-async fn codex(
+struct Discover {
+    flag: &'static str,
+    prefix: &'static str,
+    is_kimi: bool,
+    fresh_notice: fn(bool) -> &'static str,
+    root_dir: fn(&Workspace) -> Option<PathBuf>,
+    kept: fn(&Path, &Conversation) -> bool,
+    started: fn(&Path, &Path, Timestamp) -> Option<Conversation>,
+}
+
+async fn resume_discovered(
     this: &WeakEntity<Workspace>,
     record: &kg_domain::Thread,
     folder: &Path,
+    spec: Discover,
     cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
-    let (database, codex_home) = this
+    let (database, root) = this
         .update(cx, |workspace, _| {
-            (
-                workspace.database.clone(),
-                workspace.home("CODEX_HOME", ".codex"),
-            )
+            (workspace.database.clone(), (spec.root_dir)(workspace))
         })
         .map_err(closed)?;
     let id = record.id.clone();
@@ -178,16 +221,18 @@ async fn codex(
     let folder = folder.to_owned();
     let scan = folder.clone();
     let kept = stored.clone();
+    let kept_fn = spec.kept;
+    let started_fn = spec.started;
     let found = cx
         .background_spawn(async move {
-            let sessions = codex_home?.join("sessions");
-            kept.filter(|conversation| codex_kept(&sessions, conversation))
-                .or_else(|| codex_started(&sessions, &scan, since?))
+            let root = root?;
+            kept.filter(|conversation| kept_fn(&root, conversation))
+                .or_else(|| started_fn(&root, &scan, since?))
         })
         .await;
     let Some(conversation) = found else {
-        written::note_when_written(this, record, &folder, false, cx);
-        return Ok((Vec::new(), Some(CODEX_FRESH)));
+        written::note_when_written(this, record, &folder, spec.is_kimi, cx);
+        return Ok((Vec::new(), Some((spec.fresh_notice)(stored.is_some()))));
     };
     if stored.as_ref() != Some(&conversation) {
         let id = record.id.clone();
@@ -196,38 +241,13 @@ async fn codex(
             .call(move |store| store.set_conversation(&id, &save))
             .await?;
     }
-    Ok((resume("resume", &conversation), None))
-}
-
-async fn cursor(
-    this: &WeakEntity<Workspace>,
-    record: &kg_domain::Thread,
-    folder: &Path,
-    start: Start,
-    cx: &mut AsyncApp,
-) -> Result<(Vec<OsString>, Option<&'static str>)> {
-    let (database, config) = this
-        .update(cx, |workspace, _| {
-            (workspace.database.clone(), workspace.cursor_root())
-        })
-        .map_err(closed)?;
-    let id = record.id.clone();
-    let stored = database.call(move |store| store.conversation(&id)).await?;
-    let folder = folder.to_owned();
-    let last = match stored {
-        None => Last::None,
-        Some(conversation) => {
-            cx.background_spawn(async move {
-                if config.is_some_and(|root| cursor_kept(&root, &conversation, &folder)) {
-                    Last::Kept(conversation)
-                } else {
-                    Last::Gone
-                }
-            })
-            .await
-        }
-    };
-    remember(&database, &record.id, last, "--new-session-id", start).await
+    Ok((
+        vec![
+            OsString::from(spec.flag),
+            session(spec.prefix, &conversation),
+        ],
+        None,
+    ))
 }
 
 async fn remember(
@@ -288,62 +308,8 @@ fn session(prefix: &str, conversation: &Conversation) -> OsString {
     }
 }
 
-async fn kimi(
-    this: &WeakEntity<Workspace>,
-    record: &kg_domain::Thread,
-    folder: &Path,
-    cx: &mut AsyncApp,
-) -> Result<(Vec<OsString>, Option<&'static str>)> {
-    let (database, root) = this
-        .update(cx, |workspace, _| {
-            (
-                workspace.database.clone(),
-                workspace.home("KIMI_CODE_HOME", ".kimi-code"),
-            )
-        })
-        .map_err(closed)?;
-    let id = record.id.clone();
-    let (stored, since) = database
-        .call(move |store| Ok((store.conversation(&id)?, store.last_started(&id)?)))
-        .await?;
-    let folder = folder.to_owned();
-    let scan = folder.clone();
-    let kept = stored.clone();
-    let found = cx
-        .background_spawn(async move {
-            let root = root?;
-            kept.filter(|conversation| kimi_kept(&root, conversation))
-                .or_else(|| kimi_started(&root, &scan, since?))
-        })
-        .await;
-    let Some(conversation) = found else {
-        let notice = if stored.is_some() {
-            LOST_CONVERSATION
-        } else {
-            KIMI_FRESH
-        };
-        written::note_when_written(this, record, &folder, true, cx);
-        return Ok((Vec::new(), Some(notice)));
-    };
-    if stored.as_ref() != Some(&conversation) {
-        let id = record.id.clone();
-        let save = conversation.clone();
-        database
-            .call(move |store| store.set_conversation(&id, &save))
-            .await?;
-    }
-    Ok((kimi_resume(&conversation), None))
-}
-
 fn resume(word: &str, conversation: &Conversation) -> Vec<OsString> {
     vec![OsString::from(word), conversation.to_string().into()]
-}
-
-fn kimi_resume(conversation: &Conversation) -> Vec<OsString> {
-    vec![
-        OsString::from("--session"),
-        format!("session_{conversation}").into(),
-    ]
 }
 
 fn picks(args: &[String], flags: &[&str]) -> bool {
@@ -355,9 +321,8 @@ fn picks(args: &[String], flags: &[&str]) -> bool {
     })
 }
 
-fn picks_codex(args: &[String]) -> bool {
-    args.iter()
-        .any(|arg| CODEX_SUBCOMMANDS.contains(&arg.as_str()))
+fn picks_codex(args: &[String], subcommands: &[&str]) -> bool {
+    args.iter().any(|arg| subcommands.contains(&arg.as_str()))
 }
 
 impl Workspace {
@@ -537,18 +502,20 @@ mod tests {
 
     #[test]
     fn a_flag_picks_a_conversation_only_as_a_whole_flag() {
-        assert!(picks(&args(&["--resume", "abc"]), CLAUDE_FLAGS));
-        assert!(picks(&args(&["--resume=abc"]), CLAUDE_FLAGS));
-        assert!(picks(&args(&["-c"]), CLAUDE_FLAGS));
-        assert!(!picks(&args(&["--resume-from", "abc"]), CLAUDE_FLAGS));
-        assert!(!picks(&args(&["--person-arg"]), CLAUDE_FLAGS));
+        let flags = Known::Claude.spec().resume_flags;
+        assert!(picks(&args(&["--resume", "abc"]), flags));
+        assert!(picks(&args(&["--resume=abc"]), flags));
+        assert!(picks(&args(&["-c"]), flags));
+        assert!(!picks(&args(&["--resume-from", "abc"]), flags));
+        assert!(!picks(&args(&["--person-arg"]), flags));
     }
 
     #[test]
     fn a_codex_subcommand_picks_a_conversation() {
-        assert!(picks_codex(&args(&["resume", "abc"])));
-        assert!(picks_codex(&args(&["fork"])));
-        assert!(!picks_codex(&args(&["--model", "x"])));
+        let subcommands = Known::Codex.spec().resume_flags;
+        assert!(picks_codex(&args(&["resume", "abc"]), subcommands));
+        assert!(picks_codex(&args(&["fork"]), subcommands));
+        assert!(!picks_codex(&args(&["--model", "x"]), subcommands));
     }
 
     #[test]
@@ -565,9 +532,10 @@ mod tests {
 
     #[test]
     fn a_cursor_resume_or_new_id_picks_a_conversation() {
-        assert!(picks(&args(&["--resume", "abc"]), CURSOR_FLAGS));
-        assert!(picks(&args(&["--continue"]), CURSOR_FLAGS));
-        assert!(picks(&args(&["--new-session-id=abc"]), CURSOR_FLAGS));
-        assert!(!picks(&args(&["--plugin-dir", "x"]), CURSOR_FLAGS));
+        let flags = Known::Cursor.spec().resume_flags;
+        assert!(picks(&args(&["--resume", "abc"]), flags));
+        assert!(picks(&args(&["--continue"]), flags));
+        assert!(picks(&args(&["--new-session-id=abc"]), flags));
+        assert!(!picks(&args(&["--plugin-dir", "x"]), flags));
     }
 }

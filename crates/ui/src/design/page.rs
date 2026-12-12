@@ -1,6 +1,3 @@
-//! The two pieces every page and every empty column share: one header row, and one way to say why
-//! a column is empty and what to do about it.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};

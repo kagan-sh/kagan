@@ -1,6 +1,3 @@
-//! Standard output for `kg`. A reader that closes early (`kg ... | head`) is not a failure: the
-//! operation already ran, so the rest of the text is dropped and the exit code stays as it was.
-
 use std::fmt::Display;
 use std::io::{self, ErrorKind, Write};
 

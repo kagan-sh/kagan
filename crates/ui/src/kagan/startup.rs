@@ -7,10 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
-use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement as _, ScrollHandle, Subscription,
-    Task, Window,
-};
+use gpui_kit::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
 use kg_core::{Updater, Workspace, WorkspaceEvent};
 use kg_domain::ProjectId;
 
@@ -20,16 +17,28 @@ impl Kagan {
         let picker = cx.new(|cx| picker::Picker::new(window, cx));
         let columns = cx.new(|_| ResizableState::default());
         let prefs = settings::state(cx);
-        let archive_query =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search archived threads"));
-        let subscriptions = listen(&workspace, &picker, &columns, window, cx);
+        let archived = cx.new(|cx| archived::Page::new(window, cx));
         let sidebar = cx.new(|cx| sidebar::Sidebar::new(workspace.read(cx).sidebar(cx), cx));
-        let sidebar_watch = watch_sidebar(&sidebar, window, cx);
         // A chord's first key draws in the activity strip, so a render is needed before and after.
         let pending_weak = cx.entity().downgrade();
-        let pending_watch = cx.intercept_keystrokes(move |_, _, cx| {
-            _ = pending_weak.update(cx, |_, cx| cx.notify());
-        });
+        let mut subscriptions = Vec::from(listen(&workspace, &picker, &columns, window, cx));
+        subscriptions.extend(settings::watch(&prefs, cx));
+        subscriptions.extend(watch_sidebar(&sidebar, window, cx));
+        subscriptions.extend([
+            cx.observe_in(&attention::global(cx), window, |this, _, window, cx| {
+                this.announce_questions(window, cx);
+                cx.notify();
+            }),
+            cx.observe(&archived, |_, _, cx| cx.notify()),
+            crate::theme::watch_system(window, cx),
+            Self::theme_paint(cx),
+            Self::theme_notice(cx),
+            activity::watch(cx),
+            cx.intercept_keystrokes(move |_, _, cx| {
+                _ = pending_weak.update(cx, |_, cx| cx.notify());
+            }),
+            cx.on_release(release_window),
+        ]);
         let mut this = Self {
             start: start::StartState::default(),
             screen: screen::Screen::new(),
@@ -39,14 +48,6 @@ impl Kagan {
             sidebar,
             picker,
             questions: attention::global(cx),
-            _questions_watch: cx.observe_in(
-                &attention::global(cx),
-                window,
-                |this, _, window, cx| {
-                    this.announce_questions(window, cx);
-                    cx.notify();
-                },
-            ),
             note: None,
             prompt_notice: None,
             chats: BTreeMap::new(),
@@ -55,8 +56,6 @@ impl Kagan {
             header_first: None,
             header_group: cx.focus_handle(),
             surface_close_focus: cx.focus_handle().tab_stop(true),
-            archive_close_focus: cx.focus_handle().tab_stop(true),
-            archive_delete_focus: cx.focus_handle().tab_stop(true),
             slots: surface::SlotState::default(),
             typing: false,
             quiet: Task::ready(()),
@@ -71,8 +70,7 @@ impl Kagan {
             right: right::Sidebar::new(cx),
             layout: Layout::default(),
             viewport: window.viewport_size().width,
-            prefs: prefs.clone(),
-            _settings_watch: settings::watch(&prefs, cx),
+            prefs,
             panes: layout::Panes {
                 left: true,
                 right: true,
@@ -85,26 +83,13 @@ impl Kagan {
             window: window.window_handle(),
             title: shown::TitleState::default(),
             open_thread: None,
-            retired_load: Task::ready(()),
-            _archive_watch: archived::watch(&archive_query, cx),
-            archive_query,
-            archive_rows: Vec::new(),
-            archive_scroll: ScrollHandle::default(),
-            archive_focus: false,
-            archive_was_empty: false,
+            archived,
             browser: browser::Browser::new(window, cx),
             _subscriptions: subscriptions,
-            _sidebar_watch: sidebar_watch,
-            _appearance: crate::theme::watch_system(window, cx),
-            _theme_paint: Self::theme_paint(cx),
-            _theme_notice: Self::theme_notice(cx),
             setup_replay: false,
             agent_scan: None,
             toasts: super::toast::Toasts::new(cx.focus_handle()),
             activity: activity::Strip::new(cx),
-            _update_watch: activity::watch(cx),
-            _pending_watch: pending_watch,
-            _release: cx.on_release(release_window),
             _poll: changes::poll_open_changes(cx),
             commands: None,
             focus_row_on_paint: None,
@@ -146,7 +131,7 @@ impl Kagan {
         let newest = self.listed(cx).next().map(|thread| thread.id.clone());
         match newest {
             Some(newest) => {
-                let row = format!("{}{newest}", sidebar::THREAD_ROW);
+                let row = sidebar::thread_row(&newest);
                 self.select(newest, window, cx);
                 // The keyboard starts on the row, a named control, not in a program: a reader has
                 // an anchor, and a stray keystroke cannot reach a shell. Enter opens the thread.
@@ -180,17 +165,14 @@ impl Kagan {
         let tool = surface::tool_region(self, window, cx);
         let threads = self.replaced_body(kg_domain::Slot::Threads, window, cx);
         let banner = self.needs_banner(cx);
-        let activity = self.activity_strip(window, cx).into_any_element();
+        let activity = self.activity_strip(window, cx);
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar::list(
                 sidebar,
                 &shows,
                 threads,
                 tool,
-                sidebar::Shell {
-                    banner,
-                    activity: Some(activity),
-                },
+                sidebar::Shell { banner, activity },
                 window,
                 cx,
             )

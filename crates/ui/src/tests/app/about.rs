@@ -180,10 +180,12 @@ fn copy_diagnostics_copies_the_build_and_says_copied_for_a_moment(cx: &mut TestA
         Some(format!("kagan {}", version(option_env!("KG_COMMIT"))).as_str())
     );
     assert_eq!(value_of(cx, about, "about-copy").as_deref(), Some("Copied"));
+    assert_eq!(label(cx, about, "about-copy"), "Copy diagnostics");
 
     cx.executor().advance_clock(Duration::from_secs(2));
     cx.run_until_parked();
     assert_eq!(value_of(cx, about, "about-copy"), None);
+    assert_eq!(label(cx, about, "about-copy"), "Copy diagnostics");
 }
 
 #[gpui_kit::test]

@@ -1,12 +1,5 @@
-//! The editable automation: the words of one sentence, the text under it, and the op they name.
-//!
-//! One draft serves viewing, editing and creating. The sentence is always editable, and the page
-//! shows Save once the draft differs from what is stored.
-
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::{
-    AppContext as _, Context, Entity, FocusHandle, Focusable as _, Subscription, Window,
-};
+use gpui_kit::{AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
 use kg_core::Workspace;
 use kg_domain::{
     Automation, AutomationId, AutomationTime, Clock, EnvironmentId, INTERVAL_MAX, Link,
@@ -16,7 +9,6 @@ use kg_domain::{
 use super::Page;
 use super::words::{Folder, Kind, Missing};
 
-/// The fields a draft opens with: a new automation, an edited one, or a thread's setup.
 pub(super) struct Opening<'a> {
     pub name: &'a str,
     pub text: &'a str,
@@ -28,9 +20,13 @@ pub(super) struct Opening<'a> {
     pub value: String,
     pub thread: Option<EnvironmentId>,
     pub editing: Option<AutomationId>,
-    /// The stored automation, so an edit that leaves a field alone keeps its value and "changed"
-    /// has something to be read against.
     pub origin: Option<&'a Automation>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Picked {
+    Hour(u8),
+    Minute(u8),
 }
 
 // The page's own modules open its fields: `op` reads them to build the op, and the sentence draws
@@ -44,35 +40,33 @@ pub(super) struct Draft {
     pub(super) program: Entity<InputState>,
     pub(super) options: Entity<InputState>,
     pub(super) kind: Kind,
-    /// The kind and the value the draft opened with, so an untouched time keeps its instant and
-    /// an edit put back the way it was reads as unchanged.
     pub(super) seeded: Option<(Kind, String)>,
-    /// What is stored, so "changed" is read from the fields rather than remembered beside them.
     pub(super) origin: Option<Automation>,
     pub(super) link: Link,
     pub(super) folder: Folder,
-    thread: Option<EnvironmentId>,
-    /// Whether the sentence shows the program line itself, for a line no installed program has.
-    custom: bool,
-    /// Whether the draft has named a program yet, so the first installed one is offered once.
-    program_seeded: bool,
-    kind_focus: FocusHandle,
-    program_focus: FocusHandle,
-    program_pick_focus: FocusHandle,
-    folder_focus: FocusHandle,
-    link_focus: FocusHandle,
-    project_focus: FocusHandle,
-    save_focus: FocusHandle,
-    cancel_focus: FocusHandle,
-    back_focus: FocusHandle,
-    runs_focus: FocusHandle,
-    switch_focus: FocusHandle,
-    menu_focus: FocusHandle,
+    pub(super) thread: Option<EnvironmentId>,
+    pub(super) custom: bool,
+    pub(super) program_seeded: bool,
+    half: Option<Picked>,
+    pub(super) kind_focus: FocusHandle,
+    pub(super) hour_focus: FocusHandle,
+    pub(super) minute_focus: FocusHandle,
+    pub(super) minutes_focus: FocusHandle,
+    pub(super) program_focus: FocusHandle,
+    pub(super) program_pick_focus: FocusHandle,
+    pub(super) folder_focus: FocusHandle,
+    pub(super) link_focus: FocusHandle,
+    pub(super) project_focus: FocusHandle,
+    pub(super) save_focus: FocusHandle,
+    pub(super) cancel_focus: FocusHandle,
+    pub(super) back_focus: FocusHandle,
+    pub(super) runs_focus: FocusHandle,
+    pub(super) switch_focus: FocusHandle,
+    pub(super) menu_focus: FocusHandle,
     watch: Vec<Subscription>,
 }
 
 impl Draft {
-    /// A new automation for `project`, its sentence waiting for a time.
     pub(super) fn new(
         project: &Project,
         programs: &[String],
@@ -105,7 +99,6 @@ impl Draft {
         )
     }
 
-    /// An automation being changed, from the sentence it stored.
     pub(super) fn from(
         project: &Project,
         automation: &Automation,
@@ -134,7 +127,6 @@ impl Draft {
         )
     }
 
-    /// A new automation from a thread's own setup, as its menu starts one.
     pub(super) fn seeded(
         project: &Project,
         program: String,
@@ -208,7 +200,11 @@ impl Draft {
             thread,
             custom: false,
             program_seeded,
+            half: None,
             kind_focus: cx.focus_handle(),
+            hour_focus: cx.focus_handle(),
+            minute_focus: cx.focus_handle(),
+            minutes_focus: cx.focus_handle(),
             program_focus: cx.focus_handle(),
             program_pick_focus: cx.focus_handle(),
             folder_focus: cx.focus_handle(),
@@ -241,8 +237,6 @@ impl Draft {
             .push(cx.subscribe_in(state, window, |_, _, _: &InputEvent, _, cx| cx.notify()));
     }
 
-    /// Whether the draft differs from what is stored: read from the fields, so putting an edit
-    /// back the way it was takes Save away again.
     pub(super) fn changed(&self, cx: &gpui_kit::App) -> bool {
         let Some(origin) = &self.origin else {
             return true;
@@ -264,7 +258,6 @@ impl Draft {
             || time
     }
 
-    /// A save keeps the sentence's fields where they are and marks them stored.
     pub(super) fn keep(&mut self, automation: &Automation, cx: &gpui_kit::App) {
         self.editing = Some(automation.id.clone());
         self.seeded = Some((self.kind, self.value_text(cx)));
@@ -284,120 +277,58 @@ impl Draft {
         }
     }
 
-    /// The automation this draft edits, if it edits one.
-    pub(super) fn editing(&self) -> Option<&AutomationId> {
-        self.editing.as_ref()
+    pub(super) fn held(&self, cx: &gpui_kit::App) -> (Option<u8>, Option<u8>) {
+        match (self.clock(cx), self.half) {
+            (Some(clock), _) => (Some(clock.hour), Some(clock.minute)),
+            (None, Some(Picked::Hour(hour))) => (Some(hour), None),
+            (None, Some(Picked::Minute(minute))) => (None, Some(minute)),
+            (None, None) => (None, None),
+        }
     }
 
-    pub(super) fn project(&self) -> &ProjectId {
-        &self.project
+    fn clock(&self, cx: &gpui_kit::App) -> Option<Clock> {
+        self.value_text(cx).parse().ok()
     }
 
-    pub(super) fn set_project(&mut self, project: ProjectId) {
-        self.project = project;
+    pub(super) fn minutes(&self, cx: &gpui_kit::App) -> Option<u16> {
+        self.value_text(cx).parse().ok()
     }
 
-    pub(super) fn name(&self) -> &Entity<InputState> {
-        &self.name
+    pub(super) fn pick_clock(
+        &mut self,
+        picked: Picked,
+        window: &mut Window,
+        cx: &mut Context<Page>,
+    ) {
+        let (hour, minute) = self.held(cx);
+        let (hour, minute) = match picked {
+            Picked::Hour(hour) => (Some(hour), minute),
+            Picked::Minute(minute) => (hour, Some(minute)),
+        };
+        let text = if let (Some(hour), Some(minute)) = (hour, minute) {
+            self.half = None;
+            Clock { hour, minute }.to_string()
+        } else {
+            self.half = Some(picked);
+            String::new()
+        };
+        self.value
+            .update(cx, |state, cx| state.set_value(text, window, cx));
     }
 
-    pub(super) fn text(&self) -> &Entity<TextareaState> {
-        &self.text
-    }
-
-    pub(super) fn value(&self) -> &Entity<InputState> {
-        &self.value
-    }
-
-    pub(super) fn program(&self) -> &Entity<InputState> {
-        &self.program
-    }
-
-    pub(super) fn options(&self) -> &Entity<InputState> {
-        &self.options
-    }
-
-    pub(super) fn kind(&self) -> Kind {
-        self.kind
-    }
-
-    pub(super) fn link(&self) -> Link {
-        self.link
-    }
-
-    pub(super) fn folder(&self) -> &Folder {
-        &self.folder
-    }
-
-    pub(super) fn thread(&self) -> Option<EnvironmentId> {
-        self.thread.clone()
-    }
-
-    /// The first bracket, where a new automation's sentence waits for its time.
-    pub(super) fn value_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
-        self.value.read(cx).focus_handle(cx)
-    }
-
-    /// The agent's options field's own words, when what is typed there is not `id=value`.
-    /// One bracket's own Tab stop, so the keyboard reaches it and the page knows it did.
-    pub(super) fn kind_focus(&self) -> FocusHandle {
-        self.kind_focus.clone()
-    }
-
-    pub(super) fn program_focus(&self) -> FocusHandle {
-        self.program_focus.clone()
-    }
-
-    pub(super) fn program_pick_focus(&self) -> FocusHandle {
-        self.program_pick_focus.clone()
-    }
-
-    pub(super) fn folder_focus(&self) -> FocusHandle {
-        self.folder_focus.clone()
-    }
-
-    pub(super) fn link_focus(&self) -> FocusHandle {
-        self.link_focus.clone()
-    }
-
-    pub(super) fn project_focus(&self) -> FocusHandle {
-        self.project_focus.clone()
-    }
-
-    pub(super) fn custom(&self) -> bool {
-        self.custom
+    pub(super) fn set_minutes(
+        &mut self,
+        minutes: u16,
+        window: &mut Window,
+        cx: &mut Context<Page>,
+    ) {
+        self.value.update(cx, |state, cx| {
+            state.set_value(minutes.to_string(), window, cx);
+        });
     }
 
     pub(super) fn program_seeded(&self, cx: &gpui_kit::App) -> bool {
         self.program_seeded || !self.program.read(cx).value().trim().is_empty()
-    }
-
-    pub(super) fn mark_program_seeded(&mut self) {
-        self.program_seeded = true;
-    }
-
-    pub(super) fn save_focus(&self) -> FocusHandle {
-        self.save_focus.clone()
-    }
-
-    pub(super) fn cancel_focus(&self) -> FocusHandle {
-        self.cancel_focus.clone()
-    }
-
-    pub(super) fn back_focus(&self) -> FocusHandle {
-        self.back_focus.clone()
-    }
-
-    pub(super) fn runs_focus(&self) -> FocusHandle {
-        self.runs_focus.clone()
-    }
-
-    pub(super) fn switch_focus(&self) -> FocusHandle {
-        self.switch_focus.clone()
-    }
-
-    pub(super) fn menu_focus(&self) -> FocusHandle {
-        self.menu_focus.clone()
     }
 
     pub(super) fn options_problem(&self, cx: &gpui_kit::App) -> Option<&'static str> {
@@ -406,43 +337,19 @@ impl Draft {
             .map(Missing::words)
     }
 
-    /// A program line of its own, typed in the sentence rather than picked from the installed list.
-    pub(super) fn set_custom(&mut self, custom: bool) {
-        self.custom = custom;
-    }
-
-    pub(super) fn program_line_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
-        self.program.read(cx).focus_handle(cx)
-    }
-
-    pub(super) fn name_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
-        self.name.read(cx).focus_handle(cx)
-    }
-
-    pub(super) fn options_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
-        self.options.read(cx).focus_handle(cx)
-    }
-
     pub(super) fn set_kind(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Page>) {
         if kind == self.kind {
             return;
         }
         self.kind = kind;
+        self.half = None;
         let value = match kind {
             Kind::Every | Kind::Once => "60",
-            Kind::Daily | Kind::Weekdays => "09:00",
+            Kind::Daily | Kind::Weekdays => "",
             Kind::Cron => "0 9 * * 1-5",
         };
         self.value
             .update(cx, |state, cx| state.set_value(value, window, cx));
-    }
-
-    pub(super) fn set_link(&mut self, link: Link) {
-        self.link = link;
-    }
-
-    pub(super) fn set_folder(&mut self, folder: Folder) {
-        self.folder = folder;
     }
 }
 
@@ -490,7 +397,6 @@ fn options_text(options: &[OptionChoice]) -> String {
         .join(", ")
 }
 
-/// The kind and value a stored time reads as, so the sentence opens where the automation is.
 pub(super) fn time_choice(time: &AutomationTime, now: Timestamp) -> (Kind, String) {
     match time {
         AutomationTime::Every { minutes } => (Kind::Every, minutes.to_string()),

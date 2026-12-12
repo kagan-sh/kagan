@@ -1,6 +1,5 @@
 use gpui_kit::component::Placement;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div, px,
@@ -9,7 +8,6 @@ use kg_domain::PluginId;
 use kg_plugins::{CommandContribution, CommandWhen, PluginHost, RunCommand};
 
 use super::controls::dispatch;
-use crate::ui_registry::Facts;
 
 const MOST_PROMPT: usize = 4;
 
@@ -36,8 +34,6 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .collect()
 }
 
-/// The ink a header control takes: `muted` at rest and the window's own ink while the keyboard is
-/// on it, so the header reads without the pointer and nothing appears when the pointer enters it.
 pub(super) fn ink(
     focus: &gpui_kit::FocusHandle,
     window: &mut Window,
@@ -55,16 +51,20 @@ pub(super) fn menu(cx: &App) -> Vec<CommandContribution> {
     placed(cx, |command| command.menu)
 }
 
+fn command_name(prefix: &str, plugin: &PluginId, id: &str) -> SharedString {
+    format!("{prefix}/{}", encoded(plugin, id)).into()
+}
+
 pub(crate) fn id_for(plugin: &PluginId, id: &str) -> ElementId {
-    ElementId::Name(format!("header/{}", encoded(plugin, id)).into())
+    ElementId::Name(command_name("header", plugin, id))
 }
 
 pub(crate) fn menu_id_for(plugin: &PluginId, id: &str) -> ElementId {
-    ElementId::Name(format!("thread-menu/{}", encoded(plugin, id)).into())
+    ElementId::Name(command_name("thread-menu", plugin, id))
 }
 
 pub(crate) fn prompt_id_for(plugin: &PluginId, id: &str) -> ElementId {
-    ElementId::Name(format!("prompt/{}", encoded(plugin, id)).into())
+    ElementId::Name(command_name("prompt", plugin, id))
 }
 
 fn row(
@@ -78,30 +78,21 @@ fn row(
     let tip = command.description.as_deref().unwrap_or(&command.title);
     let tooltip = super::controls::tip(tip, &run, cx);
     let focus = super::tab_stop(window, cx, id.clone());
-    let button = Button::new(id.clone())
-        .small()
-        .ghost()
-        .label(command.title.clone())
-        .tooltip(tooltip.clone())
-        .track_focus(&focus)
-        .max_w(px(120.));
-    let button = match placement {
-        Some(side) => button.tooltip_placement(side),
-        None => button,
+    let name = match id {
+        ElementId::Name(name) => name,
+        other => SharedString::from(format!("{other:?}")),
     };
-    // A squeezed bar takes the label's width and ellipsizes it, rather than pushing the one action
-    // past the box's edge, so the cap of buttons and the action always fit.
+    let button = crate::design::Button::quiet(name, command.title.clone())
+        .tooltip(tooltip)
+        .when_some(placement, crate::design::Button::tooltip_placement)
+        .focus(&focus)
+        .on_click(dispatch(run));
+    // A squeezed bar caps the button's width and ellipsizes it, so the cap of buttons and the
+    // action always fit.
     div()
         .min_w_0()
-        .child(super::controls::reported(
-            id,
-            Facts {
-                hint: Some(SharedString::from(tooltip)),
-                focus: Some(focus),
-                ..Facts::button(command.title.clone())
-            },
-            button.on_click(dispatch(run)),
-        ))
+        .max_w(px(crate::design::geometry::shell::HEADER_COMMAND_MAX_W))
+        .child(button)
         .into_any_element()
 }
 
@@ -113,7 +104,6 @@ fn encoded(plugin: &PluginId, id: &str) -> String {
             command.push(byte as char);
         } else {
             use std::fmt::Write as _;
-            // Writing to a String cannot fail.
             let _ = write!(command, "%{byte:02X}");
         }
     }

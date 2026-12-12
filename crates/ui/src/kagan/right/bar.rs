@@ -1,6 +1,5 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
@@ -13,7 +12,7 @@ use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, ToggleFill, plugin_body};
-use crate::kagan::controls::{control, menu_popup, text_width};
+use crate::kagan::controls::{menu_popup, text_width};
 use crate::kagan::screen;
 use crate::kagan::surface::{Slot, body_id, fills};
 use crate::kagan::{Kagan, tab_stop};
@@ -116,7 +115,6 @@ pub(super) fn tab_bar(
         hidden = tabs.len() - drawn.len();
     }
     let gate = hidden > 0 || door;
-    let changed = kagan.changed_files(cx);
     h_flex()
         .id("right-tab-bar")
         .ui_container()
@@ -124,12 +122,10 @@ pub(super) fn tab_bar(
         .w_full()
         .min_w_0()
         .items_center()
-        .h_9()
+        .h(px(fixed::BAR_HEIGHT))
         .gap(px(space(SpaceStep::Xs, cx)))
         .pl(px(space(SpaceStep::Sm, cx) + leading_inset(kagan)))
-        // 12, so the door ends 12 inside the column, the same 12 the list's toggle keeps from the
-        // list's right edge.
-        .pr(px(space(SpaceStep::Sm, cx) + space(SpaceStep::Xs, cx)))
+        .pr(px(space(SpaceStep::Sm, cx)))
         .border_b_1()
         .border_color(cx.theme().border)
         .child(
@@ -149,52 +145,31 @@ pub(super) fn tab_bar(
                 ),
         )
         .when(gate, |bar| bar.child(overflow_button(hidden, kagan, cx)))
-        // Full screen sits before the door, so the row ends with the one control that closes it.
         .when(kagan.panes.right, |bar| {
             bar.child(full_button(kagan, window, cx))
         })
-        // The drawer's door ends its own row on the row's line and 12 inside the column, the inset
-        // the list's Hide door keeps from the list's right edge, so the two read as one pair.
-        .child(kagan.drawer_door(changed, window, cx))
         .into_any_element()
 }
-
-// A small labelled button is 8 points either side of its label, and a close is a 20-point icon.
-const TAB_PAD: f32 = 16.;
-const TAB_CLOSE: f32 = 20.;
-// A few points of slack per tab, so a measured label never paints past its share.
-const TAB_SLACK: f32 = 4.;
-// The rail at the left edge is 48 points wide.
-const RAIL: f32 = 48.;
 
 fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let (icon, label) = match kagan.right.fill {
         Fill::Column => (IconName::Maximize, "Full screen"),
         Fill::Window => (IconName::Minimize, "Exit full screen"),
     };
-    // The Panels door's way: the button tracks the handle, so its own focus ring draws, and its
-    // icon takes the focused ink the header's shared helper gives.
     let focus = tab_stop(window, cx, "right-full-focus");
-    let ink = crate::kagan::header::ink(&focus, window, cx);
     div()
         .id("right-full")
         .key_context(super::FULL_CONTEXT)
-        .on_action(cx.listener(|this, _: &ToggleFill, _, cx| this.toggle_fill(cx)))
+        .on_action(cx.listener(|this, _: &ToggleFill, window, cx| this.toggle_fill(window, cx)))
         .ui_observe_as(Facts {
             selected: Some(kagan.right.fill == Fill::Window),
             focus: Some(focus.clone()),
             ..Facts::button(label)
         })
         .child(
-            Button::new("right-full-button")
-                .small()
-                .ghost()
-                .icon(icon)
-                .accessibility_label(label)
-                .tooltip(label)
-                .text_color(ink)
-                .track_focus(&focus)
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_fill(cx))),
+            crate::design::IconButton::new("right-full-button", icon, label)
+                .focus(&focus)
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_fill(window, cx))),
         )
         .into_any_element()
 }
@@ -215,7 +190,14 @@ fn tab_width(title: &str, tab: &Tab, count: Option<usize>, window: &mut Window, 
                 window,
             );
     }
-    width + TAB_PAD + if tab.closes() { TAB_CLOSE } else { 0. } + TAB_SLACK
+    width
+        + crate::design::geometry::shell::RIGHT_TAB_PAD
+        + if tab.closes() {
+            crate::design::geometry::shell::RIGHT_TAB_CLOSE
+        } else {
+            0.
+        }
+        + crate::design::geometry::shell::RIGHT_TAB_SLACK
 }
 
 // The points the tabs get: the panel's drawn width, less the bar's two side paddings and each
@@ -228,23 +210,23 @@ fn tab_room(pane: f32, buttons: &[f32], gap: f32, sides: f32) -> f32 {
 fn room(kagan: &Kagan, window: &mut Window, cx: &App, door: bool) -> f32 {
     let drawn = kagan.panes.right;
     let pane = if kagan.screen.drawn(screen::Side::Right) && !kagan.panes.right {
-        super::WIDTH
+        crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH
     } else if drawn && kagan.right.fill == Fill::Window {
-        f32::from(window.viewport_size().width) - RAIL
+        f32::from(window.viewport_size().width) - crate::design::geometry::shell::RAIL_WIDTH
     } else {
         kagan.drawer_width(cx)
     };
     let buttons: &[f32] = match (door, drawn) {
-        (true, true) => &[fixed::BAR_GATE, fixed::BAR_DOOR, fixed::BAR_DOOR],
-        (true, false) => &[fixed::BAR_GATE, fixed::BAR_DOOR],
-        (false, true) => &[fixed::BAR_DOOR, fixed::BAR_DOOR],
-        (false, false) => &[fixed::BAR_DOOR],
+        (true, true) => &[fixed::BAR_GATE, fixed::BAR_DOOR],
+        (true, false) => &[fixed::BAR_GATE],
+        (false, true) => &[fixed::BAR_DOOR],
+        (false, false) => &[],
     };
     tab_room(
         pane,
         buttons,
         space(SpaceStep::Xs, cx),
-        space(SpaceStep::Sm, cx) * 2. + space(SpaceStep::Xs, cx) + leading_inset(kagan),
+        space(SpaceStep::Sm, cx) * 2. + leading_inset(kagan),
     )
 }
 
@@ -396,31 +378,23 @@ fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> Any
         .on_action(cx.listener(|this, _: &ActivatePanelHeader, window, cx| {
             this.open_right_overflow(window, cx);
         }))
-        .child(control(
-            "right-tab-all",
-            Facts {
-                selected: Some(menu.is_some()),
-                focus: Some(focus.clone()),
-                value: Some(label.clone().into()),
-                ..Facts::button(name)
-            },
-            Button::new("right-tab-all-button")
-                .small()
-                .ghost()
-                .child(
+        .child(
+            crate::design::Button::quiet("right-tab-all", label.clone())
+                .accessible_name(name)
+                .value(label.clone())
+                .tooltip(name)
+                .skip_tab()
+                .when(menu.is_some(), crate::design::Button::selected)
+                .content(
                     div()
                         .type_caption(cx)
                         .font_family(cx.theme().mono_font_family.clone())
-                        .child(label.clone()),
+                        .child(label),
                 )
-                .selected(menu.is_some())
-                .accessibility_label(name)
-                .tooltip(name)
-                .tab_stop(false)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_right_overflow(window, cx);
                 })),
-        ))
+        )
         .when_some(menu, |wrap, menu| {
             wrap.child(menu_popup(
                 &menu,
@@ -446,7 +420,7 @@ fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> Any
 #[cfg(test)]
 mod tests {
     use super::{run, tab_room};
-    use crate::kagan::right::WIDTH;
+    use crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH;
     use crate::theme::fixed;
 
     // The bar pads 8 at the start and 12 before the door, and leaves a 4-point gap before the
@@ -487,7 +461,7 @@ mod tests {
     fn a_tab_past_the_280_point_drawers_room_is_gated(cx: &mut gpui_kit::TestAppContext) {
         let room = cx.update(|cx| {
             tab_room(
-                WIDTH,
+                RIGHT_DEFAULT_WIDTH,
                 &[fixed::BAR_GATE, fixed::BAR_DOOR, fixed::BAR_DOOR],
                 crate::theme::space(crate::theme::SpaceStep::Xs, cx),
                 crate::theme::space(crate::theme::SpaceStep::Sm, cx) * 2.

@@ -28,6 +28,8 @@ use super::{
     bounds_of, click, committed_repo, contrast, grid_text, input, open, repo_thread, run_shell,
     shows, value_of, wait_for_output, wait_for_screen,
 };
+#[cfg(unix)]
+use super::{notice_of, thread_record, wait_until};
 
 #[gpui_kit::test]
 fn the_header_names_the_folder_a_terminal_runs_in(cx: &mut TestAppContext) {
@@ -964,4 +966,39 @@ fn a_row_the_terminal_wrapped_reads_as_one_line() {
         ..Grid::default()
     };
     assert!(super::screen_text(&grid).contains("pasted-words"));
+}
+
+// A thread whose archive took its screen says where its terminal went, not the id of a thread that
+// is still there (K14). An archived thread is shown the way a restart shows the one that was on
+// screen when the window closed.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn typing_into_an_archived_thread_says_to_restore_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_for_screen(cx, &kagan, |cx| {
+        cx.update(|cx| screen_read::terminal_view(kagan.read(cx)).is_some())
+    });
+    cx.dispatch_action(window, ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    // Past the archive grace the screen is gone, which is when the notice used to name the id.
+    cx.executor().advance_clock(Duration::from_secs(12));
+    cx.run_until_parked();
+    // The Archived page shows a row's thread the way the window does at a restart.
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_for_screen(cx, &kagan, |cx| {
+        cx.update(|cx| screen_read::terminal_view(kagan.read(cx)).is_some())
+    });
+
+    cx.simulate_input(window, "x");
+    wait_until(cx, |cx| notice_of(cx, &kagan).is_some());
+    let notice = notice_of(cx, &kagan).unwrap_or_default();
+    assert!(notice.contains("archived"), "{notice}");
+    assert!(
+        !notice.contains(&id.0),
+        "the notice names the thread's id: {notice}"
+    );
 }

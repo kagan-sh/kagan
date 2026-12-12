@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
@@ -12,16 +11,16 @@ use gpui_kit::{
 };
 use kg_domain::{PreviewImageFormat, PreviewKind};
 
+use super::super::chat::prototype::Scripts;
+
 use super::super::Kagan;
 use super::{Content, Preview};
+use crate::design::{IconButton, SpaceScale as _, SpaceStep, fixed, geometry::review, space};
 use crate::kagan::browser::is_web;
 use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-// The fade over a line the pane cannot fit, the same width as the review's.
-const FADE: gpui_kit::Pixels = gpui_kit::px(24.);
 
 impl Preview {
     pub(in crate::kagan) fn render(
@@ -54,9 +53,9 @@ impl Preview {
                     .ui_container()
                     .flex_none()
                     .items_center()
-                    .gap_2()
-                    .h_9()
-                    .px_2()
+                    .gap_sm(cx)
+                    .h(px(fixed::HEADER_HEIGHT))
+                    .px_sm(cx)
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .child(
@@ -100,19 +99,37 @@ impl Preview {
                         header.child(control(
                             "preview-copy",
                             Facts::button("Copy path"),
-                            gpui_kit::component::button::Button::new("preview-copy-button")
-                                .xsmall()
-                                .ghost()
-                                .icon(IconName::Copy)
-                                .accessibility_label("Copy path")
-                                .tooltip("Copy path")
+                            IconButton::new("preview-copy-button", IconName::Copy, "Copy path")
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
                                 })),
                         ))
-                    }),
+                    })
+                    .when(
+                        matches!(&self.content, Some(Content::Prototype(_))),
+                        |header| header.child(self.scripts_control(cx)),
+                    ),
             )
             .child(self.body(window, cx))
+            .into_any_element()
+    }
+
+    // A reply's page runs no script; the person's press here is the one way to let its own
+    // inline script run, and the header then says so instead of offering the press again.
+    fn scripts_control(&self, cx: &mut Context<Kagan>) -> AnyElement {
+        if self.scripts == Scripts::Run {
+            return div()
+                .id("preview-runs-script")
+                .ui_observe_as(Facts::label("Runs script", "Runs script"))
+                .flex_none()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child("Runs script")
+                .into_any_element();
+        }
+        crate::design::Button::quiet("preview-run-scripts", "Run scripts")
+            .focus(&self.scripts_focus)
+            .on_click(cx.listener(|kagan, _, _, cx| kagan.run_preview_scripts(cx)))
             .into_any_element()
     }
 
@@ -130,7 +147,7 @@ impl Preview {
         };
         let file = match content {
             Content::Prototype(text) => {
-                return super::super::chat::prototype::panel(text, window, cx);
+                return super::super::chat::prototype::panel(text, self.scripts, window, cx);
             }
             Content::File(file) => file,
         };
@@ -140,8 +157,8 @@ impl Preview {
                 sentence("preview-notice", reason.clone().into(), cx)
             }
             PreviewKind::Text { text, .. } => plain_text(text, self, cx),
-            PreviewKind::Markdown { text, .. } => markdown(text),
-            PreviewKind::Csv { rows, .. } => csv(rows),
+            PreviewKind::Markdown { text, .. } => markdown(text, cx),
+            PreviewKind::Csv { rows, .. } => csv(rows, cx),
             PreviewKind::Image {
                 format,
                 width,
@@ -175,7 +192,7 @@ fn sentence(id: &'static str, text: SharedString, cx: &mut Context<Kagan>) -> An
         })
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
-        .p_3()
+        .p(px(space(SpaceStep::Md, cx)))
         .child(text)
         .into_any_element()
 }
@@ -183,21 +200,23 @@ fn sentence(id: &'static str, text: SharedString, cx: &mut Context<Kagan>) -> An
 fn plain_text(text: &str, preview: &Preview, cx: &mut Context<Kagan>) -> AnyElement {
     // The pane hard-cuts a line it cannot fit, so the right edge of each cut line fades like the
     // review's. Each line measures itself, so a line below the viewport never fades this one.
+    // The fade is the same width as the review's.
+    let fade_w = px(review::LINE_FADE_WIDTH);
     let edge = preview.scroll.bounds().size.width - preview.scroll.offset().x;
     let lines = text.lines().enumerate().map(|(index, line)| {
         let width = gpui_kit::px(crate::theme::mono_width(
             crate::theme::mono_columns(line),
             cx,
         ));
-        let fade = (edge > FADE && width > edge).then(|| {
+        let fade = (edge > fade_w && width > edge).then(|| {
             div()
                 .id(ElementId::Name(format!("preview-fade-{index}").into()))
                 .ui_container()
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .left(edge - FADE)
-                .w(FADE)
+                .left(edge - fade_w)
+                .w(fade_w)
                 .bg(gpui_kit::linear_gradient(
                     90.,
                     gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 0.),
@@ -226,14 +245,14 @@ fn plain_text(text: &str, preview: &Preview, cx: &mut Context<Kagan>) -> AnyElem
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_size(px(type_mono(cx)))
                         .whitespace_nowrap()
-                        .p_2()
+                        .p(px(space(SpaceStep::Sm, cx)))
                         .children(lines.collect::<Vec<_>>()),
                 ),
         )
         .into_any_element()
 }
 
-fn markdown(text: &str) -> AnyElement {
+fn markdown(text: &str, cx: &mut Context<Kagan>) -> AnyElement {
     v_flex()
         .id("preview-markdown")
         .flex_1()
@@ -244,7 +263,7 @@ fn markdown(text: &str) -> AnyElement {
                 .ui_container()
                 .size_full()
                 .overflow_y_scroll()
-                .p_3()
+                .p(px(space(SpaceStep::Md, cx)))
                 .child(
                     TextView::markdown("preview-markdown-text", text.to_owned())
                         .selectable(true)
@@ -268,7 +287,7 @@ fn web_link(url: &str) -> Option<&str> {
     is_web(url).then_some(url)
 }
 
-fn csv(rows: &[Vec<String>]) -> AnyElement {
+fn csv(rows: &[Vec<String>], cx: &mut Context<Kagan>) -> AnyElement {
     let mut table = Table::new().small().accessibility_label("CSV preview");
     if let Some(header) = rows.first() {
         table = table.child(
@@ -294,14 +313,14 @@ fn csv(rows: &[Vec<String>]) -> AnyElement {
         .id("preview-csv")
         .flex_1()
         .min_h_0()
-        .gap_2()
+        .gap_sm(cx)
         .child(
             div()
                 .id("preview-csv-table")
                 .ui_container()
                 .w_full()
                 .min_w_0()
-                .p_2()
+                .p(px(space(SpaceStep::Sm, cx)))
                 .overflow_x_scroll()
                 .child(table.child(body)),
         )
@@ -340,8 +359,8 @@ fn image_body(
         .id("preview-picture")
         .flex_1()
         .min_h_0()
-        .gap_2()
-        .p_2()
+        .gap_sm(cx)
+        .p(px(space(SpaceStep::Sm, cx)))
         .child(picture)
         .child(
             div()

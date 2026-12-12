@@ -1,5 +1,3 @@
-//! What a tool row reads from a diff, taken when the diff arrives.
-
 use kg_domain::ToolDiff;
 
 // A block shows this many lines, then says the diff holds more.

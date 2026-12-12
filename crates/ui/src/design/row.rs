@@ -1,5 +1,3 @@
-//! A 28 px sidebar row: a mark, a title that keeps its width, and one action after its end.
-
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -9,9 +7,6 @@ use gpui_kit::{
 
 use crate::theme::{SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
-
-// The opacity a row's controls keep at rest where they are drawn faint, such as a chosen project.
-pub(crate) const FAINT: f32 = 0.55;
 
 /// A row's title, a leading mark, and one trailing action shown only while the row is in use.
 pub(crate) struct Row {

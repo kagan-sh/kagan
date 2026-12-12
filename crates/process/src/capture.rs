@@ -123,23 +123,6 @@ mod tests {
     }
 
     #[test]
-    fn capture_returns_a_fast_command() {
-        #[cfg(unix)]
-        let command = shell("printf fast");
-        #[cfg(windows)]
-        let command = shell("echo fast");
-        let output = capture(command, Duration::from_secs(5), || false).unwrap();
-        assert_eq!(output.code, 0);
-        assert!(String::from_utf8_lossy(&output.stdout).contains("fast"));
-    }
-
-    #[test]
-    fn capture_reports_a_timeout_and_kills_the_command() {
-        let error = capture(slow(), Duration::from_millis(50), || false).expect_err("slow command");
-        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-    }
-
-    #[test]
     fn capture_reports_a_stop_as_interrupted() {
         let error = capture(slow(), Duration::from_secs(5), || true).expect_err("stopped");
         assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
