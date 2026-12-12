@@ -183,27 +183,26 @@ pub(super) fn composer(
         (false, true) => command.unwrap_or_else(|| format!("Ask {}…", view.who(cx))),
         (false, false) => format!("{} Start it again to send.", end_line(view, cx)),
     };
-    let stale = view.prompt.read(cx).presentation().placeholder().as_ref() != hint.as_str();
-    if stale {
-        view.prompt.update(cx, |prompt, cx| {
-            prompt.set_placeholder(hint.clone(), window, cx);
-        });
+    if view.prompt.read(cx).presentation().placeholder().as_ref() != hint.as_str() {
+        view.prompt
+            .update(cx, |p, cx| p.set_placeholder(hint.clone(), window, cx));
     }
     let cards = super::above::stack(view, window, cx);
     let queued = super::queue::rows(view, cx);
     let asked = view.asked(cx);
     let question = view.question(cx);
     let revealed = controls_revealed(view, window, cx);
-    // Popovers belong to their controls; drop them when those controls disappear, and return
-    // focus to the prompt unless an ask card took over.
-    if asked.is_some() || question.is_some() || !shown.chip() {
-        let model = view.option_menu.take().is_some();
-        let mode = view
-            .composer_menu
-            .take_if(|menu| matches!(menu, super::ComposerMenu::Mode(_)))
-            .is_some();
-        let attach = question.is_some() && view.composer_menu.take().is_some();
-        if (model || mode || attach) && question.is_none() {
+    let drop = match &view.popover {
+        Some(
+            super::ActivePopover::Option(_)
+            | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
+        ) => asked.is_some() || question.is_some() || !shown.chip(),
+        Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question.is_some(),
+        Some(super::ActivePopover::Picker(_)) | None => false,
+    };
+    if drop {
+        view.popover = None;
+        if question.is_none() {
             let focus = view.prompt.read(cx).focus_handle(cx);
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
@@ -211,12 +210,16 @@ pub(super) fn composer(
     let place = match (asked, question) {
         (Some((asked, total)), _) => {
             view.asking = true;
-            view.picker = None;
+            if view.picker().is_some() {
+                view.popover = None;
+            }
             asked_card(view, asked, total, window, cx)
         }
         (None, Some((asked, draft, collapsed))) => {
             view.asking = true;
-            view.picker = None;
+            if view.picker().is_some() {
+                view.popover = None;
+            }
             crate::kagan::ask_card::card(
                 &asked,
                 &draft,
@@ -436,7 +439,7 @@ fn toolbar(
 }
 
 fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> bool {
-    if view.picker.is_some() || view.composer_menu.is_some() || view.option_menu.is_some() {
+    if view.popover.is_some() {
         return true;
     }
     view.prompt.read(cx).focus_handle(cx).is_focused(window)

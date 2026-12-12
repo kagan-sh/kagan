@@ -2,13 +2,18 @@
 //! `/` and `@` lists.
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    div, px,
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
-use super::{SpaceStep, palette_tokens, space, token_color};
+use super::{SpaceStep, fixed, palette_tokens, space, token_color};
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 
 /// The two small menus, `+` and the mode list.
 pub(crate) const NARROW: f32 = 320.;
@@ -103,4 +108,98 @@ pub(crate) fn fade_on(edge: Edge, fill: gpui_kit::Hsla, cx: &App) -> gpui_kit::D
             gpui_kit::linear_color_stop(start, 0.),
             gpui_kit::linear_color_stop(end, 1.),
         ))
+}
+
+pub(crate) fn empty_row(id: &'static str, name: &str, text: String, cx: &App) -> AnyElement {
+    div()
+        .id(id)
+        .ui_observe_as(Facts::label(name.to_owned(), text.clone()))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .py(px(space(SpaceStep::Xs, cx)))
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+pub(crate) fn scrolled_list(
+    id: &'static str,
+    scroll: &ScrollHandle,
+    max_h: Pixels,
+    rows: Vec<AnyElement>,
+    fill: Hsla,
+    cx: &App,
+) -> gpui_kit::Div {
+    scrolled_list_with(
+        id,
+        scroll,
+        max_h,
+        px(0.),
+        px(0.),
+        rows,
+        fill,
+        None,
+        None,
+        cx,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared scrollable-list primitive with optional min-height, gutter, fade IDs, and facts"
+)]
+pub(crate) fn scrolled_list_with(
+    id: &'static str,
+    scroll: &ScrollHandle,
+    max_h: Pixels,
+    min_h: Pixels,
+    pad_right: Pixels,
+    rows: Vec<AnyElement>,
+    fill: Hsla,
+    fade_ids: Option<(&'static str, &'static str)>,
+    facts: Option<Facts>,
+    cx: &App,
+) -> gpui_kit::Div {
+    let offset = scroll.offset().y;
+    let above = offset < px(0.);
+    let below = offset > -scroll.max_offset().y + px(fixed::SCROLL_EDGE);
+    let list = v_flex()
+        .id(id)
+        .w_full()
+        .max_h(max_h)
+        .when(min_h > px(0.), |l| l.min_h(min_h))
+        .when(pad_right > px(0.), |l| l.pr(pad_right))
+        .track_scroll(scroll)
+        .overflow_y_scroll()
+        .children(rows)
+        .vertical_scrollbar(scroll);
+    let list = match facts {
+        Some(facts) => list.ui_report_as(facts).into_any_element(),
+        None => list.ui_container().into_any_element(),
+    };
+    let (top_id, bottom_id) = fade_ids.unzip();
+    let edge_fade = |edge: Edge, id: Option<&'static str>| {
+        let fade = fade_on(edge, fill, cx);
+        let pos = |d: gpui_kit::Div| {
+            let d = d.absolute().left_0().right_0();
+            if matches!(edge, Edge::Top) {
+                d.top_0()
+            } else {
+                d.bottom_0()
+            }
+        };
+        match id {
+            Some(id) => pos(div())
+                .id(id)
+                .ui_container()
+                .child(fade)
+                .into_any_element(),
+            None => pos(fade).into_any_element(),
+        }
+    };
+    div()
+        .relative()
+        .child(list)
+        .when(above, |w| w.child(edge_fade(Edge::Top, top_id)))
+        .when(below, |w| w.child(edge_fade(Edge::Bottom, bottom_id)))
 }

@@ -1,47 +1,31 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, point, px, size,
+    Anchor, AnyElement, App, Bounds, Context, ElementId, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, point, px, size,
 };
 use kg_domain::{ThreadOption, ThreadOptionValue};
 
-use super::ChatView;
 use super::composer::{PopoverTrigger, interactive_chip};
 use super::mode;
+use super::{ActivePopover, ChatView};
 use crate::design::{
     self, SpaceStep, choice::ChoiceExt as _, control_height, fixed, geometry::composer as geo,
     radius, space,
 };
 use crate::kagan::controls::reported;
-use crate::kagan::search::Search;
+use crate::kagan::search::{CardAction, SearchCard};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const SEARCH: &str = "Search models";
-
-#[derive(Clone, Copy)]
-pub(super) enum Step {
-    Up,
-    Down,
-}
-
-impl Step {
-    fn delta(self) -> isize {
-        match self {
-            Self::Up => -1,
-            Self::Down => 1,
-        }
-    }
-}
 
 fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
     value.name.to_lowercase().contains(needle)
@@ -66,12 +50,7 @@ fn place(window: &Window) -> Bounds<Pixels> {
 pub(super) struct Menu {
     // The model group the field filters, when the agent offers one.
     model: Option<ThreadOption>,
-    search: Search<ThreadOptionValue>,
-    input: Entity<InputState>,
-    scroll: ScrollHandle,
-    // Locked on first filter so changing matches never move the search field above.
-    list_h: Pixels,
-    _watch: Subscription,
+    card: SearchCard<ThreadOptionValue>,
 }
 
 impl Menu {
@@ -84,73 +63,36 @@ impl Menu {
             .iter()
             .find(|option| option.is(mode::MODEL))
             .cloned();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH));
-        let watch = cx.subscribe(&input, |this, input, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                let query = input.read(cx).value().to_string();
-                if let Some(menu) = this.option_menu.as_mut() {
-                    if menu.list_h <= px(0.) {
-                        menu.list_h = menu.scroll.bounds().size.height;
-                    }
-                    menu.search.search(&query, keeps);
-                    menu.scroll.scroll_to_item(menu.search.cursor);
-                    cx.notify();
-                }
+        let mut card = SearchCard::new(SEARCH, window, cx, |this, event, _, cx| {
+            if matches!(event, InputEvent::Change)
+                && let Some(ActivePopover::Option(menu)) = &mut this.popover
+            {
+                menu.card.apply_query(keeps, cx);
+                cx.notify();
             }
         });
-        let mut search = Search::default();
         if let Some(model) = &model {
-            search.set_all(model.values.clone(), keeps);
-            search.cursor = model
+            card.search.set_all(model.values.clone(), keeps);
+            card.search.cursor = model
                 .values
                 .iter()
                 .position(|value| value.value == model.value)
                 .unwrap_or(0);
         }
-        Self {
-            model,
-            search,
-            input,
-            scroll: ScrollHandle::new(),
-            list_h: px(0.),
-            _watch: watch,
-        }
-    }
-
-    pub(super) fn focus(&self, window: &mut Window, cx: &mut Context<ChatView>) {
-        self.input.update(cx, |input, cx| input.focus(window, cx));
-    }
-
-    // Scroll one row past the cursor so the edge fade never covers the cursor itself.
-    fn reveal(&self, step: Step) {
-        let target = match step {
-            Step::Down => self.search.cursor + 1,
-            Step::Up => self.search.cursor.saturating_sub(1),
-        };
-        self.scroll
-            .scroll_to_item(target.min(self.search.matches.len().saturating_sub(1)));
-    }
-
-    fn move_to(&mut self, step: Step, cx: &mut Context<ChatView>) {
-        self.search.move_by(step.delta());
-        self.reveal(step);
-        cx.notify();
-    }
-
-    fn selected(&self) -> Option<ThreadOptionValue> {
-        self.search.selected().cloned()
+        Self { model, card }
     }
 }
 
-struct Headline {
-    value: ThreadOptionValue,
-    effort: Option<ThreadOptionValue>,
-    name: String,
-    shown: String,
-    tip: String,
-}
-
-fn headline(primary: &ThreadOption, rest: &[&ThreadOption]) -> Headline {
+fn headline(
+    primary: &ThreadOption,
+    rest: &[&ThreadOption],
+) -> (
+    ThreadOptionValue,
+    Option<ThreadOptionValue>,
+    String,
+    String,
+    String,
+) {
     let value = mode::current(primary);
     let mut name = format!("{}: {}", primary.name, value.name);
     let mut shown = value.name.clone();
@@ -167,13 +109,7 @@ fn headline(primary: &ThreadOption, rest: &[&ThreadOption]) -> Headline {
             Some(picked)
         });
     tip = format!("{tip}. Opens every option the agent offers.");
-    Headline {
-        value,
-        effort,
-        name,
-        shown,
-        tip,
-    }
+    (value, effort, name, shown, tip)
 }
 
 fn chip_label(
@@ -224,13 +160,7 @@ pub(super) fn model_chip(
     else {
         return div().into_any_element();
     };
-    let Headline {
-        value,
-        effort,
-        name,
-        shown,
-        tip,
-    } = headline(primary, rest);
+    let (value, effort, name, shown, tip) = headline(primary, rest);
     let focus = crate::kagan::tab_stop(window, cx, "chat-model-chip-focus");
     let muted = cx.theme().muted_foreground;
     let button = interactive_chip("chat-model-chip-button", &focus, cx)
@@ -253,7 +183,7 @@ pub(super) fn model_chip(
     let weak = cx.weak_entity();
     let opened = weak.clone();
     let content = weak.clone();
-    let escape = weak.clone();
+    let escape = weak;
     let boundary = if menu.is_some() {
         place(window)
     } else {
@@ -292,10 +222,11 @@ pub(super) fn model_chip(
                 .trigger(PopoverTrigger(button))
                 .content(move |_, window, cx| {
                     content
-                        .update(cx, |this, cx| {
-                            this.option_menu.as_ref().map(|menu| {
-                                card(menu, &this.transcript.options, &content, window, cx)
-                            })
+                        .update(cx, |this, cx| match &this.popover {
+                            Some(ActivePopover::Option(m)) => {
+                                Some(card(m, &this.transcript.options, &content, window, cx))
+                            }
+                            _ => None,
                         })
                         .ok()
                         .flatten()
@@ -313,8 +244,11 @@ fn toggle_row(
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let value = mode::current(option);
-    let live = value.value == ends.on.value;
-    let target = if live { ends.off } else { ends.on };
+    let (target, live) = if value.value == ends.on.value {
+        (ends.off, true)
+    } else {
+        (ends.on, false)
+    };
     let (target_value, option_id) = (target.value.clone(), option.id.clone());
     let focus = crate::kagan::tab_stop(
         window,
@@ -382,24 +316,20 @@ fn section(
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let id = format!("chat-group-{}", option.id);
-    let title = title(option.name.clone(), &format!("{id}-title"), cx);
+    let title = title(&option.name, &format!("{id}-title"), cx);
     let pills = h_flex()
         .flex_wrap()
         .gap(px(space(SpaceStep::Xs, cx)))
         .px(px(space(SpaceStep::Sm, cx)))
         .children(option.values.iter().map(|value| {
-            let chosen = value.value == option.value;
-            let pill = format!("{id}-{}", value.value);
+            let (chosen, pill) = (value.value == option.value, format!("{id}-{}", value.value));
             let toggle_id = ElementId::Name(format!("{pill}-button").into());
             let focus = crate::kagan::tab_stop(window, cx, toggle_id.clone());
             let picked = weak.clone();
             let option_id = option.id.clone();
             let picked_value = value.value.clone();
             let name = value.name.clone();
-            let tip = value
-                .description
-                .clone()
-                .unwrap_or_else(|| value.name.clone());
+            let tip = value.description.clone().unwrap_or_else(|| name.clone());
             let pill_button = interactive_chip(toggle_id, &focus, cx)
                 .h(px(fixed::PILL))
                 .px(px(space(SpaceStep::Sm, cx)))
@@ -410,20 +340,17 @@ fn section(
                 } else {
                     cx.theme().muted_foreground
                 })
-                .when(chosen, |button| {
-                    button
-                        .border_color(cx.theme().border)
+                .when(chosen, |b| {
+                    b.border_color(cx.theme().border)
                         .bg(cx.theme().secondary)
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 })
-                .when(!chosen, |button| {
-                    button.hover(|button| button.bg(cx.theme().list_hover))
-                })
+                .when(!chosen, |b| b.hover(|b| b.bg(cx.theme().list_hover)))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .on_click(move |_, _, cx| mode::send(&picked, &option_id, &picked_value, cx))
                 .child(name);
             reported(
-                pill.clone(),
+                pill,
                 Facts {
                     role: Role::RadioButton,
                     selected: Some(chosen),
@@ -453,10 +380,15 @@ pub(super) fn card(
     if let Some(model) = &menu.model {
         content = content
             .child(search(menu, weak, cx))
-            .when(!menu.search.query.is_empty(), |body| {
-                body.child(count(menu, cx))
+            .when(!menu.card.search.query.is_empty(), |body| {
+                let text = format!(
+                    "{} of {}",
+                    menu.card.search.matches.len(),
+                    menu.card.search.all.len()
+                );
+                body.child(count_line("chat-option-count", "Matches", text, cx))
             })
-            .child(title(model.name.clone(), "chat-model-title", cx))
+            .child(title(&model.name, "chat-model-title", cx))
             .child(model_list(menu, model, weak, cx));
     }
     for option in options
@@ -487,100 +419,43 @@ fn model_list(
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    let rows: Vec<AnyElement> = if menu.search.matches.is_empty() {
-        vec![no_match(cx)]
+    let rows: Vec<AnyElement> = if menu.card.search.matches.is_empty() {
+        vec![design::popover::empty_row(
+            "chat-option-empty",
+            "No models match.",
+            "No models match.".to_owned(),
+            cx,
+        )]
     } else {
-        menu.search
+        menu.card
+            .search
             .matches
             .iter()
             .enumerate()
             .map(|(index, value)| row(menu, model, value, index, weak, cx))
             .collect()
     };
-    let above = menu.scroll.offset().y < px(0.);
-    let below = menu.scroll.offset().y > -menu.scroll.max_offset().y + px(fixed::HAIRLINE);
-    div()
-        .relative()
-        .child(
-            v_flex()
-                .id("chat-option-list")
-                .track_scroll(&menu.scroll)
-                .overflow_y_scroll()
-                .max_h(px(geo::OPTION_LIST_MAX))
-                .when(menu.list_h > px(0.), |list| list.min_h(menu.list_h))
-                // The scroll bar is an overlay on the list's right edge, so OPTION_GUTTER keeps a
-                // row's check clear of the bar.
-                .pr(px(geo::OPTION_GUTTER))
-                .children(rows)
-                .vertical_scrollbar(&menu.scroll)
-                .ui_container(),
-        )
-        .when(above, |list| list.child(fade(cx, true)))
-        .when(below, |list| list.child(fade(cx, false)))
-        .into_any_element()
+    // The scroll bar is an overlay on the list's right edge, so OPTION_GUTTER keeps a
+    // row's check clear of the bar.
+    design::popover::scrolled_list_with(
+        "chat-option-list",
+        &menu.card.scroll,
+        px(geo::OPTION_LIST_MAX),
+        menu.card.list_h,
+        px(geo::OPTION_GUTTER),
+        rows,
+        cx.theme().popover,
+        Some(("chat-option-fade-top", "chat-option-fade")),
+        None,
+        cx,
+    )
+    .into_any_element()
 }
 
-fn count(menu: &Menu, cx: &App) -> AnyElement {
-    let text = format!("{} of {}", menu.search.matches.len(), menu.search.all.len());
+fn title(text: &str, id: &str, cx: &App) -> AnyElement {
     div()
-        .id("chat-option-count")
-        .ui_observe_as(Facts::label("Matches", text.clone()))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .pb(px(space(SpaceStep::Xs, cx)))
-        .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
-        .into_any_element()
-}
-
-fn no_match(cx: &App) -> AnyElement {
-    let text = "No models match.".to_owned();
-    div()
-        .id("chat-option-empty")
-        .ui_observe_as(Facts::label(text.clone(), text.clone()))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .py(px(space(SpaceStep::Xs, cx)))
-        .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
-        .into_any_element()
-}
-
-fn fade(cx: &App, top: bool) -> AnyElement {
-    let id = if top {
-        "chat-option-fade-top"
-    } else {
-        "chat-option-fade"
-    };
-    div()
-        .id(id)
-        .ui_container()
-        .absolute()
-        .left_0()
-        .right_0()
-        .when(top, gpui_kit::Styled::top_0)
-        .when(!top, gpui_kit::Styled::bottom_0)
-        .child(design::popover::fade(
-            if top {
-                design::popover::Edge::Top
-            } else {
-                design::popover::Edge::Bottom
-            },
-            cx,
-        ))
-        .into_any_element()
-}
-
-fn title(text: String, id: &str, cx: &App) -> AnyElement {
-    div()
-        .id(id.to_owned())
-        .px(px(space(SpaceStep::Sm, cx)))
         .pt(px(space(SpaceStep::Sm, cx)))
-        .pb(px(space(SpaceStep::Xs, cx)))
-        .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .ui_observe_as(Facts::label(text.clone(), text.clone()))
-        .child(text)
+        .child(count_line(id.to_owned(), text, text.to_owned(), cx))
         .into_any_element()
 }
 
@@ -592,25 +467,23 @@ fn search(menu: &Menu, weak: &WeakEntity<ChatView>, cx: &Context<ChatView>) -> A
         .child(
             div()
                 .id("chat-option-search")
-                .ui_observe_as(Facts::input(SEARCH, &menu.input, cx))
+                .ui_observe_as(Facts::input(SEARCH, &menu.card.input, cx))
                 .child(
-                    Input::new(&menu.input)
+                    Input::new(&menu.card.input)
                         .focus_ring(false)
                         .text_size(px(crate::theme::type_body(cx)))
                         .small(),
                 ),
         )
         .capture_key_down(move |event: &KeyDownEvent, window, cx| {
-            let key = event.keystroke.key.as_str();
-            if !matches!(key, "up" | "down" | "enter" | "escape") {
+            let Some(action) = CardAction::from_key(event.keystroke.key.as_str()) else {
                 return;
-            }
+            };
             cx.stop_propagation();
-            _ = keys.update(cx, |this, cx| match key {
-                "up" => this.option_menu_step(Step::Up, cx),
-                "down" => this.option_menu_step(Step::Down, cx),
-                "enter" => this.option_menu_pick(window, cx),
-                _ => this.close_option_menu(window, cx),
+            _ = keys.update(cx, |this, cx| match action {
+                CardAction::Step(delta) => this.option_menu_step(delta, cx),
+                CardAction::Pick => this.option_menu_pick(window, cx),
+                CardAction::Close => this.close_option_menu(window, cx),
             });
         })
         .into_any_element()
@@ -625,24 +498,21 @@ fn row(
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let chosen = value.value == model.value;
-    let selected = menu.search.cursor == index;
+    let selected = menu.card.search.cursor == index;
     let id = format!("chat-option-row-{}-{}", model.id, value.value);
-    let text = format!("{id}-text");
-    let check = format!("{id}-check");
-    let mark = format!("{id}-risk");
     let observed = value.name.clone();
     // The name and the description are cut to the row's width, so the whole of both rides in the
     // row's tooltip and hint; the accessible name stays the value's own.
-    let tip = value.description.as_ref().map_or_else(
-        || observed.clone(),
-        |description| format!("{observed}. {description}"),
-    );
+    let tip = value
+        .description
+        .as_ref()
+        .map_or_else(|| observed.clone(), |d| format!("{observed}. {d}"));
     let hint = SharedString::from(tip.clone());
     let picked = weak.clone();
     let option = model.id.clone();
     let picked_value = value.value.clone();
-    let row = div()
-        .id(SharedString::from(id))
+    div()
+        .id(SharedString::from(id.clone()))
         .h(px(if value.description.is_some() {
             design::ROW_TWO_LINE
         } else {
@@ -666,61 +536,63 @@ fn row(
         })
         .child(
             div()
-                .id(gpui_kit::ElementId::Name(text.into()))
+                .id(gpui_kit::ElementId::Name(format!("{id}-text").into()))
                 .ui_container()
                 .flex_1()
                 .min_w_0()
-                .child(mode::value_line(value, false, &mark, cx)),
+                .child(mode::value_line(value, false, &format!("{id}-risk"), cx)),
         )
         .child(design::choice::slot(
-            chosen.then(|| design::choice::check(check, cx)),
+            chosen.then(|| design::choice::check(format!("{id}-check"), cx)),
         ))
         .ui_observe_as(Facts {
             role: gpui_kit::Role::MenuItem,
             selected: Some(chosen),
             hint: Some(hint),
             ..Facts::button(observed)
-        });
-    row.into_any_element()
+        })
+        .into_any_element()
 }
 
 impl ChatView {
     pub(super) fn open_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker = None;
-        self.composer_menu = None;
         let menu = Menu::new(&self.transcript.options, window, cx);
         if menu.model.is_some() {
-            menu.reveal(Step::Down);
-            menu.focus(window, cx);
+            menu.card.reveal(1);
+            menu.card.focus(window, cx);
         }
-        self.option_menu = Some(menu);
+        self.popover = Some(ActivePopover::Option(menu));
         cx.notify();
     }
 
     pub(super) fn close_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.option_menu = None;
+        if matches!(self.popover, Some(ActivePopover::Option(_))) {
+            self.popover = None;
+        }
         window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
 
-    pub(super) fn option_menu_step(&mut self, step: Step, cx: &mut Context<Self>) {
-        if let Some(menu) = self.option_menu.as_mut() {
-            menu.move_to(step, cx);
+    pub(super) fn option_menu_step(&mut self, step: isize, cx: &mut Context<Self>) {
+        if let Some(ActivePopover::Option(menu)) = &mut self.popover {
+            menu.card.step(step);
+            cx.notify();
         }
     }
 
     pub(super) fn option_menu_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(menu) = self.option_menu.as_ref() else {
+        let Some(ActivePopover::Option(menu)) = &self.popover else {
             return;
         };
         let Some(model) = menu.model.as_ref() else {
             return;
         };
-        let Some(value) = menu.selected() else {
+        let Some(value) = menu.card.search.selected() else {
             return;
         };
         let option = model.id.clone();
-        self.pick_option(&option, &value.value, window, cx);
+        let picked = value.value.clone();
+        self.pick_option(&option, &picked, window, cx);
     }
 
     pub(super) fn pick_option(
@@ -746,14 +618,14 @@ pub(super) fn overlay(id: &'static str, cx: &App, children: Vec<AnyElement>) -> 
 }
 
 pub(super) fn count_line(
-    id: &'static str,
-    name: &'static str,
+    id: impl Into<gpui_kit::ElementId>,
+    name: &str,
     text: String,
     cx: &App,
 ) -> AnyElement {
     div()
         .id(id)
-        .ui_observe_as(Facts::label(name, text.clone()))
+        .ui_observe_as(Facts::label(name.to_owned(), text.clone()))
         .px(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Xs, cx)))
         .type_caption(cx)

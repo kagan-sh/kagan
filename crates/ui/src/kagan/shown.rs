@@ -4,14 +4,13 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Edges, ElementId,
     Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Window, anchored, deferred, div, px,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    anchored, deferred, div, px,
 };
 use kg_core::{Color, Workspace};
 use kg_domain::{Op, Project, ProjectId, Thread, ThreadId, ThreadNotify, ThreadOp};
@@ -73,12 +72,9 @@ pub(super) struct MoveCard {
     current: ProjectId,
     projects: Vec<Project>,
     suffixes: std::collections::BTreeMap<ProjectId, String>,
-    search: crate::kagan::search::Search<Project>,
-    scroll: ScrollHandle,
-    input: Entity<InputState>,
+    card: crate::kagan::search::SearchCard<Project>,
     // The control the keyboard goes back to on close; `None` hands it to the terminal.
     back: Option<FocusHandle>,
-    _watch: Subscription,
 }
 
 #[derive(Clone)]
@@ -322,8 +318,17 @@ impl Kagan {
         let projects = self.sidebar.read(cx).listing.projects.clone();
         let suffixes = parent_suffixes(&projects);
         let current = thread.project_id.clone();
-        let mut search = crate::kagan::search::Search::default();
-        search.set_all(
+        let mut card = crate::kagan::search::SearchCard::new(
+            "Search projects",
+            window,
+            cx,
+            |this, event, window, cx| match event {
+                InputEvent::Change => this.move_card_search(cx),
+                InputEvent::PressEnter { .. } => this.move_card_pick(window, cx),
+                InputEvent::Focus | InputEvent::Blur => {}
+            },
+        );
+        card.search.set_all(
             projects
                 .iter()
                 .filter(|project| project.id != current)
@@ -331,24 +336,15 @@ impl Kagan {
                 .collect(),
             destination,
         );
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search projects"));
-        let watch = cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
-            InputEvent::Change => this.move_card_search(cx),
-            InputEvent::PressEnter { .. } => this.move_card_pick(window, cx),
-            InputEvent::Focus | InputEvent::Blur => {}
-        });
-        window.focus(&input.focus_handle(cx), cx);
+        card.focus(window, cx);
         self.title.move_card = Some(MoveCard {
             thread: thread.id.clone(),
             title: thread.title.clone(),
             current,
             projects,
             suffixes,
-            search,
-            scroll: ScrollHandle::new(),
-            input,
+            card,
             back,
-            _watch: watch,
         });
         cx.notify();
     }
@@ -373,9 +369,7 @@ impl Kagan {
         let Some(card) = self.title.move_card.as_mut() else {
             return;
         };
-        let query = card.input.read(cx).value().to_string();
-        card.search.search(&query, destination);
-        card.scroll.scroll_to_item(card.search.cursor);
+        card.card.apply_query(destination, cx);
         cx.notify();
     }
 
@@ -383,12 +377,7 @@ impl Kagan {
         let Some(card) = self.title.move_card.as_mut() else {
             return;
         };
-        card.search.move_by(step);
-        // The row one step past the cursor is brought into view, so the cursor row is never the one
-        // a fade cuts.
-        let last = card.search.matches.len().saturating_sub(1);
-        let ahead = card.search.cursor.saturating_add_signed(step).min(last);
-        card.scroll.scroll_to_item(ahead);
+        card.card.step(step);
         cx.notify();
     }
 
@@ -397,7 +386,12 @@ impl Kagan {
         let Some(card) = self.title.move_card.as_ref() else {
             return;
         };
-        let Some(project) = card.search.selected().map(|project| project.id.clone()) else {
+        let Some(project) = card
+            .card
+            .search
+            .selected()
+            .map(|project| project.id.clone())
+        else {
             return;
         };
         let id = card.thread.clone();
@@ -407,7 +401,7 @@ impl Kagan {
 
     fn move_card_click(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(card) = self.title.move_card.as_mut() {
-            card.search.cursor = index;
+            card.card.search.cursor = index;
         }
         self.move_card_pick(window, cx);
     }
@@ -428,103 +422,75 @@ impl Kagan {
     // The project rows of the card: the matches the query leaves, the cursor's row marked, and a
     // line when nothing matches.
     fn move_card_rows(card: &MoveCard, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let mut rows = v_flex()
-            .id("thread-move-rows")
-            .w_full()
-            .max_h(px(crate::design::ROW_ONE_LINE * 8.))
-            .track_scroll(&card.scroll)
-            .overflow_y_scroll();
-        for (index, project) in card.search.matches.iter().enumerate() {
-            let label = project_name(&card.projects, &card.suffixes, &project.id);
-            let title = div()
-                .id(ElementId::Name(
-                    format!("thread-move-{}-label", project.id.0).into(),
-                ))
-                .ui_container()
-                .max_w(px(crate::design::fixed::MOVE_NAME))
-                .min_w_0()
-                .text_ellipsis()
-                .child(label.clone());
-            let row = crate::design::Row::new(format!("thread-move-{}-row", project.id.0), title)
-                .selected(index == card.search.cursor)
-                .build(cx)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.move_card_click(index, window, cx);
-                }));
-            rows = rows.child(control(
-                ElementId::Name(format!("thread-move-{}", project.id.0).into()),
-                Facts {
-                    selected: Some(index == card.search.cursor),
-                    ..Facts::button(label)
-                },
-                row,
-            ));
-        }
-        if card.search.matches.is_empty() {
-            let text = empty_projects(&card.search.query);
-            rows = rows.child(
-                div()
-                    .id("thread-move-empty")
-                    .px(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-                    .py(px(crate::theme::space(crate::theme::SpaceStep::Xs, cx)))
-                    .type_caption(cx)
-                    .text_color(muted)
-                    .ui_observe_as(Facts::label("Projects", text.clone()))
-                    .child(text),
-            );
-        }
-        // A cut edge fades into the card, so a row that runs past the window reads as more rows.
-        let offset = card.scroll.offset().y;
-        let above = offset < px(0.);
-        let below = offset > -card.scroll.max_offset().y + px(crate::design::fixed::SCROLL_EDGE);
-        div()
-            .relative()
-            .child(rows.vertical_scrollbar(&card.scroll))
-            .when(above, |list| {
-                list.child(
-                    crate::design::popover::fade(crate::design::popover::Edge::Top, cx)
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0(),
+        let rows: Vec<AnyElement> = card
+            .card
+            .search
+            .matches
+            .iter()
+            .enumerate()
+            .map(|(index, project)| {
+                let label = project_name(&card.projects, &card.suffixes, &project.id);
+                let title = div()
+                    .id(ElementId::Name(
+                        format!("thread-move-{}-label", project.id.0).into(),
+                    ))
+                    .ui_container()
+                    .max_w(px(crate::design::fixed::MOVE_NAME))
+                    .min_w_0()
+                    .text_ellipsis()
+                    .child(label.clone());
+                let row =
+                    crate::design::Row::new(format!("thread-move-{}-row", project.id.0), title)
+                        .selected(index == card.card.search.cursor)
+                        .build(cx)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.move_card_click(index, window, cx);
+                        }));
+                control(
+                    ElementId::Name(format!("thread-move-{}", project.id.0).into()),
+                    Facts {
+                        selected: Some(index == card.card.search.cursor),
+                        ..Facts::button(label)
+                    },
+                    row,
                 )
+                .into_any_element()
             })
-            .when(below, |list| {
-                list.child(
-                    crate::design::popover::fade(crate::design::popover::Edge::Bottom, cx)
-                        .absolute()
-                        .bottom_0()
-                        .left_0()
-                        .right_0(),
-                )
-            })
-            .into_any_element()
+            .collect();
+        let rows = if rows.is_empty() {
+            vec![crate::design::popover::empty_row(
+                "thread-move-empty",
+                "Projects",
+                empty_projects(&card.card.search.query),
+                cx,
+            )]
+        } else {
+            rows
+        };
+        crate::design::popover::scrolled_list(
+            "thread-move-rows",
+            &card.card.scroll,
+            px(crate::design::ROW_ONE_LINE * 8.),
+            rows,
+            cx.theme().popover,
+            cx,
+        )
+        .into_any_element()
     }
 
-    // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the card is one unit: heading, search, the current row, the rows and the footer"
-    )]
-    fn move_card_element(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(card) = self.title.move_card.as_ref() else {
-            return div().into_any_element();
-        };
+    fn move_card_current(here: &str, cx: &App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        let rows = Self::move_card_rows(card, cx);
-        let heading = format!("Move “{}” to…", card.title);
-        let here = project_name(&card.projects, &card.suffixes, &card.current);
-        let current = control(
+        let pad = px(crate::theme::space(crate::theme::SpaceStep::Sm, cx));
+        control(
             ElementId::Name("thread-move-current".into()),
-            Facts::label("This thread is here", here.clone()),
+            Facts::label("This thread is here", here.to_owned()),
             h_flex()
                 .w_full()
                 .h(px(crate::design::ROW_ONE_LINE))
                 .flex_shrink_0()
                 .items_center()
-                .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-                .px(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+                .gap(pad)
+                .px(pad)
                 .ui_container()
                 .child(
                     div()
@@ -532,7 +498,7 @@ impl Kagan {
                         .text_ellipsis()
                         .type_body(cx)
                         .text_color(muted)
-                        .child(here.clone()),
+                        .child(here.to_owned()),
                 )
                 .child(
                     div()
@@ -545,7 +511,21 @@ impl Kagan {
                         .with_size(px(crate::theme::type_body(cx)))
                         .text_color(muted),
                 ),
-        );
+        )
+        .into_any_element()
+    }
+
+    // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
+    fn move_card_element(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(card) = self.title.move_card.as_ref() else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().muted_foreground;
+        let rows = Self::move_card_rows(card, cx);
+        let here = project_name(&card.projects, &card.suffixes, &card.current);
+        let current = Self::move_card_current(&here, cx);
+        let heading = format!("Move “{}” to…", card.title);
+        let tip = card.title.clone();
         let card = crate::design::popover::card(
             "thread-move-card",
             crate::design::popover::Width::At(crate::design::popover::NARROW),
@@ -555,10 +535,10 @@ impl Kagan {
         .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
         .capture_key_down(
             cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                match event.keystroke.key.as_str() {
-                    "down" => this.move_card_cursor(1, cx),
-                    "up" => this.move_card_cursor(-1, cx),
-                    "escape" => this.close_move_card(window, cx),
+                use crate::kagan::search::CardAction;
+                match CardAction::from_key(event.keystroke.key.as_str()) {
+                    Some(CardAction::Step(delta)) => this.move_card_cursor(delta, cx),
+                    Some(CardAction::Close) => this.close_move_card(window, cx),
                     _ => return,
                 }
                 cx.stop_propagation();
@@ -583,12 +563,9 @@ impl Kagan {
                         .id("thread-move-title")
                         .min_w_0()
                         .text_ellipsis()
-                        .tooltip({
-                            let title = card.title.clone();
-                            move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(title.clone())
-                                    .build(window, cx)
-                            }
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
                         })
                         .child(heading_title(&card.title)),
                 )
@@ -597,7 +574,7 @@ impl Kagan {
         .child(crate::design::search_field(
             "thread-move-search",
             "Search projects",
-            &card.input,
+            &card.card.input,
             window,
             cx,
         ))
