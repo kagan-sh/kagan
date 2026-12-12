@@ -73,6 +73,18 @@ pub(crate) enum CardAction {
     Close,
 }
 
+impl CardAction {
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "up" => Some(Self::Step(-1)),
+            "down" => Some(Self::Step(1)),
+            "enter" => Some(Self::Pick),
+            "escape" => Some(Self::Close),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) struct SearchCard<T> {
     pub(crate) search: Search<T>,
     pub(crate) input: Entity<InputState>,
@@ -123,15 +135,5 @@ impl<T: Clone> SearchCard<T> {
     pub(crate) fn step(&mut self, delta: isize) {
         self.search.move_by(delta);
         self.reveal(delta);
-    }
-
-    pub(crate) fn key_action(key: &str) -> Option<CardAction> {
-        match key {
-            "up" => Some(CardAction::Step(-1)),
-            "down" => Some(CardAction::Step(1)),
-            "enter" => Some(CardAction::Pick),
-            "escape" => Some(CardAction::Close),
-            _ => None,
-        }
     }
 }

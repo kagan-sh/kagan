@@ -74,13 +74,11 @@ impl RenderOnce for ProgramSeal {
             .map_or_else(|| label.clone(), |d| format!("{label} · {}", d.tip));
         let value = detail.map(|d| SharedString::from(d.value));
         let group = format!("program-seal-{key}");
-        let (hover, ink, selected, picker, index) = (
-            cx.theme().list_hover,
-            cx.theme().foreground,
-            self.selected,
-            self.picker.clone(),
-            self.index,
-        );
+        let hover = cx.theme().list_hover;
+        let ink = cx.theme().foreground;
+        let selected = self.selected;
+        let picker = self.picker.clone();
+        let index = self.index;
         let actions = saved::card_actions(&self.program, &self.picker, &group, self.selected);
         v_flex()
             .relative()
@@ -146,6 +144,8 @@ impl RenderOnce for ProgramSeal {
                                 cx,
                             )),
                     )
+                    // Its own frame just outside the circle, so the choice and the keyboard focus
+                    // never read alike.
                     .children(self.focused.then(|| seal_focus_ring(cx))),
             )
             .children(actions)

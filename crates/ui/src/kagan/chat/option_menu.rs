@@ -180,7 +180,10 @@ pub(super) fn model_chip(
                 .xsmall()
                 .text_color(muted),
         );
-    let (opened, content, escape) = (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
+    let weak = cx.weak_entity();
+    let opened = weak.clone();
+    let content = weak.clone();
+    let escape = weak;
     let boundary = if menu.is_some() {
         place(window)
     } else {
@@ -322,12 +325,10 @@ fn section(
             let (chosen, pill) = (value.value == option.value, format!("{id}-{}", value.value));
             let toggle_id = ElementId::Name(format!("{pill}-button").into());
             let focus = crate::kagan::tab_stop(window, cx, toggle_id.clone());
-            let (picked, option_id, picked_value, name) = (
-                weak.clone(),
-                option.id.clone(),
-                value.value.clone(),
-                value.name.clone(),
-            );
+            let picked = weak.clone();
+            let option_id = option.id.clone();
+            let picked_value = value.value.clone();
+            let name = value.name.clone();
             let tip = value.description.clone().unwrap_or_else(|| name.clone());
             let pill_button = interactive_chip(toggle_id, &focus, cx)
                 .h(px(fixed::PILL))
@@ -475,9 +476,7 @@ fn search(menu: &Menu, weak: &WeakEntity<ChatView>, cx: &Context<ChatView>) -> A
                 ),
         )
         .capture_key_down(move |event: &KeyDownEvent, window, cx| {
-            let Some(action) =
-                SearchCard::<ThreadOptionValue>::key_action(event.keystroke.key.as_str())
-            else {
+            let Some(action) = CardAction::from_key(event.keystroke.key.as_str()) else {
                 return;
             };
             cx.stop_propagation();
@@ -500,20 +499,18 @@ fn row(
 ) -> AnyElement {
     let chosen = value.value == model.value;
     let selected = menu.card.search.cursor == index;
-    let (id, observed, tip) = (
-        format!("chat-option-row-{}-{}", model.id, value.value),
-        value.name.clone(),
-        value
-            .description
-            .as_ref()
-            .map_or_else(|| value.name.clone(), |d| format!("{}. {d}", value.name)),
-    );
-    let (hint, picked, option, picked_value) = (
-        SharedString::from(tip.clone()),
-        weak.clone(),
-        model.id.clone(),
-        value.value.clone(),
-    );
+    let id = format!("chat-option-row-{}-{}", model.id, value.value);
+    let observed = value.name.clone();
+    // The name and the description are cut to the row's width, so the whole of both rides in the
+    // row's tooltip and hint; the accessible name stays the value's own.
+    let tip = value
+        .description
+        .as_ref()
+        .map_or_else(|| observed.clone(), |d| format!("{observed}. {d}"));
+    let hint = SharedString::from(tip.clone());
+    let picked = weak.clone();
+    let option = model.id.clone();
+    let picked_value = value.value.clone();
     div()
         .id(SharedString::from(id.clone()))
         .h(px(if value.description.is_some() {

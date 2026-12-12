@@ -535,8 +535,8 @@ impl Kagan {
         .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
         .capture_key_down(
             cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                use crate::kagan::search::{CardAction, SearchCard};
-                match SearchCard::<Project>::key_action(event.keystroke.key.as_str()) {
+                use crate::kagan::search::CardAction;
+                match CardAction::from_key(event.keystroke.key.as_str()) {
                     Some(CardAction::Step(delta)) => this.move_card_cursor(delta, cx),
                     Some(CardAction::Close) => this.close_move_card(window, cx),
                     _ => return,

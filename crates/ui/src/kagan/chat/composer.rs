@@ -183,25 +183,30 @@ pub(super) fn composer(
         (false, true) => command.unwrap_or_else(|| format!("Ask {}…", view.who(cx))),
         (false, false) => format!("{} Start it again to send.", end_line(view, cx)),
     };
-    let stale = view.prompt.read(cx).presentation().placeholder().as_ref() != hint.as_str();
-    if stale {
-        view.prompt.update(cx, |prompt, cx| {
-            prompt.set_placeholder(hint.clone(), window, cx);
-        });
+    if view.prompt.read(cx).presentation().placeholder().as_ref() != hint.as_str() {
+        view.prompt
+            .update(cx, |p, cx| p.set_placeholder(hint.clone(), window, cx));
     }
     let cards = super::above::stack(view, window, cx);
     let queued = super::queue::rows(view, cx);
     let asked = view.asked(cx);
     let question = view.question(cx);
     let revealed = controls_revealed(view, window, cx);
-    drop_hidden_popovers(
-        view,
-        asked.is_some(),
-        question.is_some(),
-        shown.chip(),
-        window,
-        cx,
-    );
+    let drop = match &view.popover {
+        Some(
+            super::ActivePopover::Option(_)
+            | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
+        ) => asked.is_some() || question.is_some() || !shown.chip(),
+        Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question.is_some(),
+        Some(super::ActivePopover::Picker(_)) | None => false,
+    };
+    if drop {
+        view.popover = None;
+        if question.is_none() {
+            let focus = view.prompt.read(cx).focus_handle(cx);
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
+    }
     let place = match (asked, question) {
         (Some((asked, total)), _) => {
             view.asking = true;
@@ -431,35 +436,6 @@ fn toolbar(
         .child(div().flex_1())
         .children(action)
         .into_any_element()
-}
-
-fn drop_hidden_popovers(
-    view: &mut ChatView,
-    asked: bool,
-    question: bool,
-    chip: bool,
-    window: &mut Window,
-    cx: &mut Context<ChatView>,
-) {
-    let drop = if asked || question || !chip {
-        match &view.popover {
-            Some(
-                super::ActivePopover::Option(_)
-                | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
-            ) => true,
-            Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question,
-            Some(super::ActivePopover::Picker(_)) | None => false,
-        }
-    } else {
-        false
-    };
-    if drop {
-        view.popover = None;
-        if !question {
-            let focus = view.prompt.read(cx).focus_handle(cx);
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        }
-    }
 }
 
 fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> bool {
