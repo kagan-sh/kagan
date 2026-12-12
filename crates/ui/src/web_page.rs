@@ -471,7 +471,7 @@ impl<K: Eq, M> WebViewPool<K, M> {
         mut classify: impl FnMut(&mut Held<K, M>) -> SyncAction,
         cx: &mut App,
     ) {
-        let mut actions = Vec::with_capacity(self.pages.len());
+        let mut evict = Vec::new();
         let mut updates = Vec::with_capacity(self.pages.len());
         for (index, page) in self.pages.iter_mut().enumerate() {
             let action = classify(page);
@@ -479,21 +479,31 @@ impl<K: Eq, M> WebViewPool<K, M> {
             if let Some(view) = page.view.clone() {
                 updates.push((view, want));
             }
-            actions.push((index, matches!(action, SyncAction::Evict)));
+            if matches!(action, SyncAction::Evict) {
+                evict.push(index);
+            }
         }
         for (view, want) in updates {
-            if want {
-                reveal_view(&view, cx);
-            } else {
-                conceal_view(&view, cx);
-            }
+            set_visible(&view, want, cx);
         }
-        for (index, evict) in actions.into_iter().rev() {
-            if evict {
-                self.pages.remove(index);
-            }
+        for index in evict.into_iter().rev() {
+            self.pages.remove(index);
         }
     }
+}
+
+fn set_visible(view: &Entity<gpui_webview::WebView>, want: bool, cx: &mut App) {
+    if view.read(cx).visible() != want {
+        view.update(cx, |view, _| if want { view.show() } else { view.hide() });
+    }
+}
+
+pub(crate) fn reveal_view(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
+    set_visible(view, true, cx);
+}
+
+pub(crate) fn conceal_view(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
+    set_visible(view, false, cx);
 }
 
 pub(crate) fn conceal_global_at<K: 'static, M: 'static>(cx: &mut App, index: usize) {
@@ -519,30 +529,7 @@ pub(crate) fn sync_global_visibility<K: Eq + 'static, M: 'static>(
     cx.default_global::<WebViewPool<K, M>>().pages = pool.pages;
 }
 
-pub(crate) fn reveal_view(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
-    if !view.read(cx).visible() {
-        view.update(cx, |view, _| view.show());
-    }
-}
-
-pub(crate) fn conceal_view(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
-    if view.read(cx).visible() {
-        view.update(cx, |view, _| view.hide());
-    }
-}
-
-pub(crate) fn note_banner(
-    id: ElementId,
-    note: &str,
-    fill: bool,
-    danger: bool,
-    cx: &App,
-) -> AnyElement {
-    let color = if danger {
-        cx.theme().danger
-    } else {
-        cx.theme().muted_foreground
-    };
+pub(crate) fn note_banner(id: ElementId, note: &str, fill: bool, cx: &App) -> AnyElement {
     div()
         .w_full()
         .when(fill, gpui_kit::Styled::flex_1)
@@ -557,7 +544,7 @@ pub(crate) fn note_banner(
                     ..Facts::button(note.to_owned())
                 })
                 .type_caption(cx)
-                .text_color(color)
+                .text_color(cx.theme().danger)
                 .child(SharedString::from(note.to_owned())),
         )
         .into_any_element()

@@ -50,10 +50,6 @@ pub(super) fn held(
     }
 }
 
-pub(super) fn save(cx: &mut App, index: Option<usize>, slot: Held) {
-    cx.default_global::<Pages>().save(index, slot);
-}
-
 pub(super) fn find(cx: &App, owner: gpui_kit::EntityId, id: &str) -> Option<usize> {
     cx.try_global::<Pages>()?
         .pages

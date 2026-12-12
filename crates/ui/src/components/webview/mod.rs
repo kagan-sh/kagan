@@ -168,7 +168,6 @@ fn frame(
             ElementId::Name(format!("webview-{id}-note").into()),
             note,
             fill,
-            true,
             cx,
         )
     });
@@ -394,13 +393,12 @@ fn open_owned(open: Open<'_>, window: &mut Window, cx: &mut App) -> Shown {
         Ok(page) => {
             let mut slot = held(owner, id, url, hosts, store, Some(page.clone()), None);
             slot.view = Some(page.read(cx).view().clone());
-            save(cx, index, slot);
+            cx.default_global::<Pages>().save(index, slot);
             page_shown(page)
         }
         Err(message) => {
             let note = Some(message.clone());
-            save(
-                cx,
+            cx.default_global::<Pages>().save(
                 index,
                 held(owner, id, url, hosts, store, None, note.clone()),
             );
@@ -454,5 +452,4 @@ mod pages;
 pub(crate) use pages::native_shown;
 pub(crate) use pages::{drop_stores, sync_pages};
 
-use pages::{find, write};
-use pages::{held, save, write_page};
+use pages::{find, held, write, write_page};

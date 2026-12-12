@@ -510,26 +510,36 @@ pub(super) fn find(cx: &App, slot: &str) -> Option<usize> {
 
 #[cfg(all(test, target_os = "macos"))]
 pub(super) fn save(cx: &mut App, slot: Held) {
+    let Held {
+        slot,
+        plugin,
+        panel,
+        file,
+        generation,
+        note,
+        view,
+        theme,
+        _drain: drain,
+        ipc,
+        life,
+        shown,
+    } = slot;
     cx.default_global::<Pages>().save(
         None,
         SlotHeld {
-            key: slot.slot,
-            view: slot.view,
-            note: slot.note,
+            key: slot,
+            view,
+            note,
             meta: SlotMeta {
-                plugin: slot.plugin,
-                panel: slot.panel,
-                file: slot.file,
-                generation: slot.generation,
-                theme: slot.theme,
-                #[expect(
-                    clippy::used_underscore_binding,
-                    reason = "forwards the test slot's drain task"
-                )]
-                _drain: slot._drain,
-                ipc: slot.ipc,
-                life: slot.life,
-                shown: slot.shown,
+                plugin,
+                panel,
+                file,
+                generation,
+                theme,
+                _drain: drain,
+                ipc,
+                life,
+                shown,
             },
         },
     );
