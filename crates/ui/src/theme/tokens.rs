@@ -137,11 +137,10 @@ pub(crate) mod fixed {
     /// The widest label in the kit's popup menu: its 31.25rem cap less the menu's insets, because
     /// an element row does not shrink to that cap.
     pub(crate) const MENU_LABEL: f32 = 476.;
-    /// The cap a question's body scrolls at, its radio mark and dot, and its answer key chip.
+    /// The cap a question's body scrolls at, its radio mark and dot.
     pub(crate) const QUESTION_BODY: f32 = 320.;
     pub(crate) const CHOICE_RADIO: f32 = 14.;
     pub(crate) const CHOICE_DOT: f32 = 6.;
-    pub(crate) const KEY_CHIP: f32 = 18.;
     /// About's own window: 360 wide and 368 tall for its first frame, before the painted rows set
     /// both sides; the app icon is 96, and 24 sits under the footer and on each side of the card.
     pub(crate) const ABOUT_WIDTH: f32 = 360.;

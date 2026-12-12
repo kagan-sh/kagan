@@ -45,3 +45,12 @@ fn webview_files_stay_inside_kagan_data() {
     );
     let _ = std::fs::remove_dir_all(path);
 }
+
+#[gpui_kit::test]
+fn evict_oldest_by_zero_limit_on_empty_pool_is_a_noop(cx: &mut gpui_kit::TestAppContext) {
+    cx.update(|cx| {
+        let mut pool: WebViewPool<String, ()> = WebViewPool::default();
+        pool.evict_oldest_by(0, |_| 0, cx);
+        assert!(pool.pages.is_empty());
+    });
+}

@@ -16,6 +16,8 @@ use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId};
 
 use super::Kagan;
 use super::ask_form::{self, Draft};
+use super::question::{CardStyle, card_chrome, number_key};
+use crate::design::Keycap;
 use crate::design::choice::ChoiceExt as _;
 use crate::theme::{SpaceStep, TypeScale as _, control_height, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -36,13 +38,12 @@ pub(super) const HEADER: &str = "AskHeader";
 actions!(kagan, [CollapseAsk, ToggleAsk]);
 
 pub(super) fn bindings() -> Vec<KeyBinding> {
-    let mut keys = Vec::new();
-    for context in [CONTEXT, HEADER] {
-        keys.push(KeyBinding::new("escape", CollapseAsk, Some(context)));
-    }
-    keys.push(KeyBinding::new("enter", ToggleAsk, Some(HEADER)));
-    keys.push(KeyBinding::new("space", ToggleAsk, Some(HEADER)));
-    keys
+    vec![
+        KeyBinding::new("escape", CollapseAsk, Some(CONTEXT)),
+        KeyBinding::new("escape", CollapseAsk, Some(HEADER)),
+        KeyBinding::new("enter", ToggleAsk, Some(HEADER)),
+        KeyBinding::new("space", ToggleAsk, Some(HEADER)),
+    ]
 }
 
 pub(super) fn body_id(id: &str) -> String {
@@ -128,129 +129,71 @@ pub(super) fn card(
             Rc::new(move |cx: &mut App| dismiss(&asked, &failed, cx))
         },
     };
-    let pieces = Pieces {
-        parts,
-        rows,
-        extra,
-        moves,
-    };
-    match place {
-        Place::Dock => dock(asked, draft, collapsed, pieces, window, cx),
-        Place::Drawer => drawer(asked, draft, pieces, cx),
-    }
-}
-
-struct Pieces {
-    parts: Parts,
-    rows: Vec<AnyElement>,
-    extra: Option<AnyElement>,
-    moves: Moves,
-}
-
-fn dock(
-    asked: &PendingInteraction,
-    draft: &Draft,
-    collapsed: bool,
-    pieces: Pieces,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let Pieces {
-        parts,
-        rows,
-        extra,
-        moves,
-    } = pieces;
     let ready = ready_to_send(draft, cx);
-    let reason = (!ready).then(|| hint(asked, draft, cx));
-    let flip: Flip = {
-        let parts = parts.clone();
-        Rc::new(move |window: &mut Window, cx: &mut App| {
-            if toggle(&parts.ask, cx) {
-                window.focus(&parts.body, cx);
-            }
-        })
+    let hint_text = hint(asked, draft, cx);
+    let style = match place {
+        Place::Dock => CardStyle::Dock {
+            focused: parts.body.is_focused(window),
+        },
+        Place::Drawer => CardStyle::Drawer,
     };
-    let keys = keyboard(asked, &parts, Place::Dock, None);
-    v_flex()
-        .id(ElementId::Name(format!("ask-card-{}", parts.id).into()))
-        .track_focus(&parts.body)
-        .tab_stop(true)
-        .key_context(CONTEXT)
-        .capture_key_down(keys)
-        .on_action({
-            let parts = parts.clone();
-            move |_: &CollapseAsk, window, cx| {
-                if collapse(&parts.ask, cx) {
-                    window.focus(&parts.header, cx);
+    let escape = (place == Place::Drawer).then(|| moves.cancel.clone());
+    let keys = keyboard(asked, &parts, place, escape);
+    let mut card = card_chrome(
+        ElementId::Name(format!("ask-card-{}", parts.id).into()),
+        style,
+        cx,
+    )
+    .track_focus(&parts.body)
+    .tab_stop(true)
+    .key_context(CONTEXT)
+    .capture_key_down(keys);
+    card = match place {
+        Place::Dock => {
+            let reason = (!ready).then_some(hint_text);
+            let flip: Flip = {
+                let parts = parts.clone();
+                Rc::new(move |window: &mut Window, cx: &mut App| {
+                    if toggle(&parts.ask, cx) {
+                        window.focus(&parts.body, cx);
+                    }
+                })
+            };
+            let (p1, p2) = (parts.clone(), parts.clone());
+            card.on_action(move |_: &CollapseAsk, window, cx| {
+                if collapse(&p1.ask, cx) {
+                    window.focus(&p1.header, cx);
                 }
-            }
-        })
-        .on_action({
-            let parts = parts.clone();
-            move |_: &ToggleAsk, window, cx| {
-                if toggle(&parts.ask, cx) {
-                    window.focus(&parts.body, cx);
+            })
+            .on_action(move |_: &ToggleAsk, window, cx| {
+                if toggle(&p2.ask, cx) {
+                    window.focus(&p2.body, cx);
                 }
-            }
-        })
-        .w_full()
-        .rounded(px(crate::theme::radius(cx)))
-        .border_1()
-        .border_color(if parts.body.is_focused(window) {
-            cx.theme().ring
-        } else {
-            cx.theme().border
-        })
-        .bg(cx.theme().muted)
-        .child(head(collapsed, &parts, &flip, cx))
-        .when(!collapsed, |card| {
-            card.child(body(asked, &parts, reason, rows, extra, moves, cx))
-        })
-        .ui_observe_as(Facts {
-            focus: Some(parts.body.clone()),
-            ..Facts::label("Question", asked.title.clone())
-        })
-        .into_any_element()
-}
-
-// The drawer draws the question straight on its sky: no frame, one caption, and the answer's
-// footer under the options.
-fn drawer(asked: &PendingInteraction, draft: &Draft, pieces: Pieces, cx: &mut App) -> AnyElement {
-    let Pieces {
-        parts,
-        rows,
-        extra,
-        moves,
-    } = pieces;
-    let ready = ready_to_send(draft, cx);
-    let hint = hint(asked, draft, cx);
-    let keys = keyboard(asked, &parts, Place::Drawer, Some(moves.cancel.clone()));
-    v_flex()
-        .id(ElementId::Name(format!("ask-card-{}", parts.id).into()))
-        .track_focus(&parts.body)
-        .tab_stop(true)
-        .key_context(CONTEXT)
-        .capture_key_down(keys)
-        .w_full()
-        .py(px(space(SpaceStep::Md, cx)))
-        .child(
-            v_flex()
-                .id(ElementId::Name(format!("ask-scroll-{}", parts.id).into()))
-                .max_h(px(fixed::QUESTION_BODY))
-                .overflow_y_scrollbar()
-                .gap(px(fixed::GAP_TIGHT))
-                .child(meta(asked, cx))
-                .child(question(asked, Place::Drawer, cx))
-                .children(rows)
-                .children(extra),
-        )
-        .child(answer_row(&parts, hint, ready, moves, cx))
-        .ui_observe_as(Facts {
-            focus: Some(parts.body.clone()),
-            ..Facts::label("Question", asked.title.clone())
-        })
-        .into_any_element()
+            })
+            .child(head(collapsed, &parts, &flip, cx))
+            .when(!collapsed, |card| {
+                card.child(body(asked, &parts, reason, rows, extra, moves, cx))
+            })
+        }
+        Place::Drawer => card
+            .child(
+                v_flex()
+                    .id(ElementId::Name(format!("ask-scroll-{}", parts.id).into()))
+                    .max_h(px(fixed::QUESTION_BODY))
+                    .overflow_y_scrollbar()
+                    .gap(px(fixed::GAP_TIGHT))
+                    .child(meta(asked, cx))
+                    .child(question(asked, Place::Drawer, cx))
+                    .children(rows)
+                    .children(extra),
+            )
+            .child(answer_row(&parts, hint_text, ready, moves, cx)),
+    };
+    card.ui_observe_as(Facts {
+        focus: Some(parts.body.clone()),
+        ..Facts::label("Question", asked.title.clone())
+    })
+    .into_any_element()
 }
 
 fn meta(asked: &PendingInteraction, cx: &App) -> AnyElement {
@@ -292,6 +235,33 @@ pub(super) fn caption(title: String, age: String) -> AnyElement {
     row.child(div().flex_none().child(age)).into_any_element()
 }
 
+fn footer_actions(
+    parts: &Parts,
+    submit_label: &str,
+    submit_kind: Kind,
+    reason: Option<&str>,
+    moves: Moves,
+) -> (AnyElement, AnyElement) {
+    (
+        action(
+            format!("ask-cancel-{}", parts.id),
+            "Cancel",
+            &parts.cancel,
+            Kind::Secondary,
+            None,
+            moves.cancel,
+        ),
+        action(
+            format!("ask-submit-{}", parts.id),
+            submit_label,
+            &parts.submit,
+            submit_kind,
+            reason,
+            moves.submit,
+        ),
+    )
+}
+
 fn answer_row(
     parts: &Parts,
     hint: &'static str,
@@ -299,7 +269,13 @@ fn answer_row(
     moves: Moves,
     cx: &App,
 ) -> AnyElement {
-    let reason = (!ready).then_some(hint);
+    let (cancel, submit) = footer_actions(
+        parts,
+        "Answer",
+        if ready { Kind::Primary } else { Kind::Quiet },
+        (!ready).then_some(hint),
+        moves,
+    );
     h_flex()
         .pt(px(space(SpaceStep::Sm, cx)))
         .px(px(space(SpaceStep::Sm, cx)))
@@ -316,22 +292,8 @@ fn answer_row(
                 .text_color(cx.theme().muted_foreground)
                 .child(hint),
         )
-        .child(action(
-            format!("ask-cancel-{}", parts.id),
-            "Cancel",
-            &parts.cancel,
-            Kind::Secondary,
-            None,
-            moves.cancel,
-        ))
-        .child(action(
-            format!("ask-submit-{}", parts.id),
-            "Answer",
-            &parts.submit,
-            if ready { Kind::Primary } else { Kind::Quiet },
-            reason,
-            moves.submit,
-        ))
+        .child(cancel)
+        .child(submit)
         .into_any_element()
 }
 
@@ -418,6 +380,7 @@ fn body(
     moves: Moves,
     cx: &App,
 ) -> AnyElement {
+    let (cancel, submit) = footer_actions(parts, "Submit answer", Kind::Primary, reason, moves);
     v_flex()
         .id(ElementId::Name(format!("ask-body-{}", parts.id).into()))
         .ui_container()
@@ -445,23 +408,9 @@ fn body(
                         .pt(px(space(SpaceStep::Sm, cx)))
                         .gap(px(space(SpaceStep::Sm, cx)))
                         .items_center()
-                        .child(action(
-                            format!("ask-cancel-{}", parts.id),
-                            "Cancel",
-                            &parts.cancel,
-                            Kind::Secondary,
-                            None,
-                            moves.cancel,
-                        ))
+                        .child(cancel)
                         .child(div().flex_1())
-                        .child(action(
-                            format!("ask-submit-{}", parts.id),
-                            "Submit answer",
-                            &parts.submit,
-                            Kind::Primary,
-                            reason,
-                            moves.submit,
-                        )),
+                        .child(submit),
                 ),
         )
         .into_any_element()
@@ -568,9 +517,84 @@ fn row(
         })
     };
     let label = option_label(line, spot.ask, cx);
+    let ink = cx.theme().foreground;
+    let muted = cx.theme().muted_foreground;
+    let circle = |color| {
+        div()
+            .size(px(fixed::CHOICE_RADIO))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border_1()
+            .border_color(color)
+    };
+    let mark = match place {
+        Place::Drawer => circle(if chosen { ink } else { muted })
+            .children(chosen.then(|| {
+                div()
+                    .size(px(fixed::CHOICE_DOT))
+                    .rounded_full()
+                    .bg(ink)
+                    .into_any_element()
+            }))
+            .into_any_element(),
+        Place::Dock => crate::design::choice::slot(Some(if chosen {
+            crate::design::choice::check(format!("ask-check-{}-{}", spot.ask, line.id), cx)
+        } else {
+            circle(muted).into_any_element()
+        }))
+        .into_any_element(),
+    };
+    let badge = match place {
+        Place::Drawer => (number <= 9).then(|| {
+            div()
+                .pt(px(fixed::GAP_TIGHT))
+                .child(Keycap::unset(
+                    format!("ask-key-{}-{number}", spot.ask),
+                    number.to_string(),
+                ))
+                .into_any_element()
+        }),
+        Place::Dock => Some(
+            div()
+                .pt(px(fixed::GAP_TIGHT))
+                .type_caption(cx)
+                .text_color(muted)
+                .child(number.to_string())
+                .into_any_element(),
+        ),
+    };
+    let row = row_base(spot, chosen, line, pick, cx)
+        .items_start()
+        .child(div().mt(px(fixed::GAP_TIGHT)).child(mark))
+        .child(label)
+        .children(badge);
     match place {
-        Place::Drawer => drawer_row(spot, chosen, line, number, pick, label, cx),
-        Place::Dock => dock_row(spot, chosen, line, number, pick, label, cx),
+        Place::Drawer => row
+            .min_h(px(if line.description.is_some() {
+                crate::design::ROW_TWO_LINE
+            } else {
+                crate::design::ROW_ONE_LINE
+            }))
+            .when(chosen, |row| row.bg(cx.theme().secondary))
+            .when(!chosen, |row| {
+                row.hover(|row| row.bg(cx.theme().list_hover))
+            })
+            .into_any_element(),
+        Place::Dock => {
+            let row = row
+                .py(px(space(SpaceStep::Xs, cx)))
+                .border_1()
+                .border_color(cx.theme().transparent);
+            if chosen {
+                row.chosen(cx).into_any_element()
+            } else {
+                row.hover(|row| row.bg(cx.theme().list_hover))
+                    .into_any_element()
+            }
+        }
     }
 }
 
@@ -622,124 +646,6 @@ fn row_base(
             selected: Some(chosen),
             ..Facts::button(line.label.to_owned())
         })
-}
-
-fn drawer_row(
-    spot: &Spot,
-    chosen: bool,
-    line: &Line,
-    number: usize,
-    pick: Pick,
-    label: AnyElement,
-    cx: &mut App,
-) -> AnyElement {
-    let ink = cx.theme().foreground;
-    let mark = div()
-        .size(px(fixed::CHOICE_RADIO))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .border_1()
-        .border_color(if chosen {
-            ink
-        } else {
-            cx.theme().muted_foreground
-        })
-        .children(chosen.then(|| {
-            div()
-                .size(px(fixed::CHOICE_DOT))
-                .rounded_full()
-                .bg(ink)
-                .into_any_element()
-        }));
-    row_base(spot, chosen, line, pick, cx)
-        // A long label or description wraps and the row grows with it, so no row covers the
-        // question above it or the answer below. The mark and the key sit on the first line.
-        .items_start()
-        .min_h(px(if line.description.is_some() {
-            crate::design::ROW_TWO_LINE
-        } else {
-            crate::design::ROW_ONE_LINE
-        }))
-        .when(chosen, |row| row.bg(cx.theme().secondary))
-        .when(!chosen, |row| {
-            row.hover(|row| row.bg(cx.theme().list_hover))
-        })
-        .child(div().mt(px(fixed::GAP_TIGHT)).child(mark))
-        .child(label)
-        .children((number <= 9).then(|| {
-            div()
-                .pt(px(fixed::GAP_TIGHT))
-                .child(key_chip(spot.ask, number, cx))
-        }))
-        .into_any_element()
-}
-
-fn dock_row(
-    spot: &Spot,
-    chosen: bool,
-    line: &Line,
-    number: usize,
-    pick: Pick,
-    label: AnyElement,
-    cx: &mut App,
-) -> AnyElement {
-    let ask = spot.ask;
-    let id = line.id;
-    let mark = crate::design::choice::slot(Some(if chosen {
-        crate::design::choice::check(format!("ask-check-{ask}-{id}"), cx)
-    } else {
-        div()
-            .size(px(fixed::CHOICE_RADIO))
-            .rounded_full()
-            .border_1()
-            .border_color(cx.theme().muted_foreground)
-            .into_any_element()
-    }));
-    let row = row_base(spot, chosen, line, pick, cx)
-        .items_start()
-        .py(px(space(SpaceStep::Xs, cx)))
-        // The border is drawn at rest, transparent, so choosing a row never changes its height.
-        .border_1()
-        .border_color(cx.theme().transparent)
-        .child(div().mt(px(fixed::GAP_TIGHT)).child(mark))
-        .child(label)
-        .child(
-            div()
-                .pt(px(fixed::GAP_TIGHT))
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(number.to_string()),
-        );
-    if chosen {
-        row.chosen(cx).into_any_element()
-    } else {
-        row.hover(|row| row.bg(cx.theme().list_hover))
-            .into_any_element()
-    }
-}
-
-fn key_chip(ask: &str, number: usize, cx: &App) -> AnyElement {
-    div()
-        .id(ElementId::Name(format!("ask-key-{ask}-{number}").into()))
-        .ui_container()
-        .h(px(fixed::KEY_CHIP))
-        .min_w(px(fixed::MARK_SLOT))
-        .px(px(space(SpaceStep::Xs, cx)))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::theme::radius(cx) / 2.))
-        .border_1()
-        .border_color(cx.theme().border)
-        .type_caption(cx)
-        .font_family(cx.theme().mono_font_family.clone())
-        .text_color(cx.theme().muted_foreground)
-        .child(number.to_string())
-        .into_any_element()
 }
 
 fn other_field(asked: &PendingInteraction, draft: &Draft, cx: &mut App) -> AnyElement {
@@ -875,10 +781,9 @@ fn keyboard(
                     choose(&asked.id, choice, &body, window, cx);
                 }
             }
-            digit => {
-                if let Ok(number) = digit.parse::<usize>()
-                    && (1..=choices.len()).contains(&number)
-                    && let Some(choice) = choices.get(number - 1)
+            _ => {
+                if let Some(index) = number_key(&event.keystroke, choices.len())
+                    && let Some(choice) = choices.get(index)
                 {
                     choose(&asked.id, choice, &body, window, cx);
                 }

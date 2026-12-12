@@ -307,25 +307,35 @@ pub(super) fn fields(
                 .gap(px(space(SpaceStep::Xs, cx)))
                 .child(control)
                 .children(draft.errors.get(field.id()).map(|message| {
-                    div()
-                        .id(ElementId::Name(
-                            format!("ask-field-error-{}-{}", asked.id.0, field.id()).into(),
-                        ))
-                        .ui_container()
-                        .type_caption(cx)
-                        .text_color(cx.theme().danger)
-                        .child(message.clone())
+                    error_caption(
+                        format!("ask-field-error-{}-{}", asked.id.0, field.id()),
+                        message,
+                        cx,
+                    )
                 }))
                 .into_any_element()
         }))
-        .children(error.map(|message| {
-            div()
-                .id(ElementId::Name(format!("ask-error-{}", asked.id.0).into()))
-                .ui_container()
-                .type_caption(cx)
-                .text_color(cx.theme().danger)
-                .child(message)
-        }))
+        .children(
+            error.map(|message| error_caption(format!("ask-error-{}", asked.id.0), &message, cx)),
+        )
+}
+
+fn error_caption(id: String, message: &str, cx: &App) -> AnyElement {
+    div()
+        .id(ElementId::Name(id.into()))
+        .ui_container()
+        .type_caption(cx)
+        .text_color(cx.theme().danger)
+        .child(message.to_owned())
+        .into_any_element()
+}
+
+fn field_label(label: &str, cx: &App) -> AnyElement {
+    div()
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(label.to_owned())
+        .into_any_element()
 }
 
 fn text_field(
@@ -339,12 +349,7 @@ fn text_field(
     let scope = format!("ask-field-{}-{}", asked.id.0, id);
     v_flex()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(
-            div()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(label.to_owned()),
-        )
+        .child(field_label(label, cx))
         .children(input.map(|input| {
             div()
                 .id(ElementId::Name(scope.clone().into()))
@@ -481,12 +486,7 @@ fn select_field(
     });
     v_flex()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(
-            div()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(label.to_owned()),
-        )
+        .child(field_label(label, cx))
         .child(div().w_full().min_w_0().child(control(
             format!("ask-select-{}-{}", asked.id.0, id),
             Facts {
