@@ -31,12 +31,28 @@ fn desktop(presentation: kg_ui::Presentation) -> gpui_kit::Application {
 }
 
 // WebKitGTK embeds only in an X11 window. When `DISPLAY` is set, including XWayland, the
-// window uses X11 so the browser can sit in it. With no X11 display the window stays on
-// Wayland or headless, and opening a page says that it needs X11.
+// window uses X11 so the browser can sit in it, unless `GDK_BACKEND` names Wayland first.
+// With no X11 display the window stays on Wayland or headless, and opening a page says that it needs X11.
+#[cfg(any(test, target_os = "linux"))]
+fn gdk_names_wayland(value: Option<&OsString>) -> bool {
+    value
+        .and_then(|value| value.to_str())
+        .and_then(|value| value.split(',').next())
+        .is_some_and(|first| first.trim().eq_ignore_ascii_case("wayland"))
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn force_x11(display: Option<&OsString>, gdk: Option<&OsString>) -> bool {
+    display.is_some_and(|value| !value.is_empty()) && !gdk_names_wayland(gdk)
+}
+
 #[cfg(target_os = "linux")]
 fn windowed() -> gpui_kit::Application {
-    let display = std::env::var_os("DISPLAY").is_some_and(|value| !value.is_empty());
-    let modes = if display {
+    let force = force_x11(
+        std::env::var_os("DISPLAY").as_ref(),
+        std::env::var_os("GDK_BACKEND").as_ref(),
+    );
+    let modes = if force {
         gpui_kit::WindowingModes::X11 | gpui_kit::WindowingModes::HEADLESS
     } else {
         gpui_kit::WindowingModes::all()
@@ -285,6 +301,66 @@ fn open_plugin_window(
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+
+    use super::{force_x11, gdk_names_wayland};
+
+    fn os(value: &str) -> OsString {
+        OsString::from(value)
+    }
+
+    #[test]
+    fn display_without_gdk_keeps_x11_for_the_page() {
+        assert!(force_x11(Some(os(":0")).as_ref(), None));
+        assert!(force_x11(Some(os(":0")).as_ref(), Some(os("x11")).as_ref()));
+        assert!(force_x11(Some(os(":0")).as_ref(), Some(os("")).as_ref()));
+    }
+
+    #[test]
+    fn gdk_wayland_first_keeps_the_wayland_window() {
+        assert!(!force_x11(
+            Some(os(":0")).as_ref(),
+            Some(os("wayland")).as_ref()
+        ));
+        assert!(!force_x11(
+            Some(os(":0")).as_ref(),
+            Some(os("WAYLAND")).as_ref()
+        ));
+        assert!(!force_x11(
+            Some(os(":0")).as_ref(),
+            Some(os(" wayland ")).as_ref()
+        ));
+        assert!(!force_x11(
+            Some(os(":0")).as_ref(),
+            Some(os("wayland,x11")).as_ref()
+        ));
+    }
+
+    #[test]
+    fn gdk_x11_first_keeps_x11_for_the_page() {
+        assert!(force_x11(
+            Some(os(":0")).as_ref(),
+            Some(os("x11,wayland")).as_ref()
+        ));
+    }
+
+    #[test]
+    fn no_display_never_forces_x11() {
+        assert!(!force_x11(None, None));
+        assert!(!force_x11(Some(os("")).as_ref(), None));
+        assert!(!force_x11(None, Some(os("x11")).as_ref()));
+        assert!(!force_x11(None, Some(os("wayland")).as_ref()));
+    }
+
+    #[test]
+    fn gdk_wayland_names_only_wayland_first() {
+        assert!(gdk_names_wayland(Some(os("wayland")).as_ref()));
+        assert!(!gdk_names_wayland(None));
+        assert!(!gdk_names_wayland(Some(os("")).as_ref()));
+        assert!(!gdk_names_wayland(Some(os("x11")).as_ref()));
+        assert!(!gdk_names_wayland(Some(os("x11,wayland")).as_ref()));
+    }
+
     #[test]
     fn catalog_includes_gpui_component_and_kagan() {
         let catalog = super::component_catalog().unwrap();
