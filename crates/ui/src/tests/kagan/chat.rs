@@ -9562,6 +9562,9 @@ fn a_fenced_block_copies_only_its_code_while_the_message_copies_all(cx: &mut Tes
         "Copied",
         "the block's Copy says what it did"
     );
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(label(cx, window, &block), "Copy code");
     cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("before".into())));
     click(cx, window, "chat-copy-1");
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some(text));

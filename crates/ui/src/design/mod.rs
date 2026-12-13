@@ -157,9 +157,9 @@ pub(crate) mod prose {
                 let state = window.use_keyed_state(
                     ElementId::Name(format!("{id}-copied").into()),
                     cx,
-                    |_, _| false,
+                    |_, _| None::<gpui_kit::Task<()>>,
                 );
-                let done = *state.read(cx);
+                let done = state.read(cx).is_some();
                 let (icon, name) = if done {
                     (IconName::Check, "Copied")
                 } else {
@@ -185,19 +185,16 @@ pub(crate) mod prose {
                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                     code_string.clone(),
                                 ));
-                                state.update(cx, |done, _| {
-                                    *done = true;
-                                });
-                                let state = state.clone();
-                                cx.spawn(async move |cx| {
-                                    cx.background_executor().timer(COPIED_FOR).await;
-                                    cx.update(|cx| {
-                                        state.update(cx, |done, _| {
-                                            *done = false;
+                                state.update(cx, |timer, cx| {
+                                    *timer = Some(cx.spawn(async move |this, cx| {
+                                        cx.background_executor().timer(COPIED_FOR).await;
+                                        _ = this.update(cx, |timer, cx| {
+                                            *timer = None;
+                                            cx.notify();
                                         });
-                                    });
-                                })
-                                .detach();
+                                    }));
+                                    cx.notify();
+                                });
                             },
                         )),
                 )
