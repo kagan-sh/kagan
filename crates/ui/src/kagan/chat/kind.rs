@@ -177,7 +177,7 @@ pub(super) fn leads_with_verb(title: &str, kind: &WorkKind) -> bool {
 
 // A row's title is one line. A command may carry a heredoc, and a newline in the title would draw
 // its lines over the rows around it.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
