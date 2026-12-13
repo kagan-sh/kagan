@@ -25,7 +25,7 @@ fn a_stop_waits_in_the_queue_and_a_run_does_not() {
         id: ThreadId("thr_a".into()),
     })));
     assert!(!crate::dispatch::serialized(&Op::Thread(ThreadOp::Run(
-        Run {
+        Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: ProjectId("project".into()),
             program: "sh".into(),
@@ -39,8 +39,10 @@ fn a_stop_waits_in_the_queue_and_a_run_does_not() {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        },
+        }),
     ))));
 }
 

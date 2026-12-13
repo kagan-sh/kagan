@@ -7,7 +7,8 @@ use gpui_kit::{AsyncApp, WeakEntity};
 use crate::Workspace;
 use kg_domain::{
     KNOWN_PROGRAMS, LISTED_WHEN_MISSING, OpError, OpResult, PROGRAM_INSTALL_FOLDERS, Program,
-    ProgramList, ProgramSource, ProjectId, SavedProgram, split_program,
+    ProgramList, ProgramSource, ProjectId, ProviderCatalog, SavedProgram, acp_command,
+    split_program,
 };
 use kg_process::{find_program, pathext, user_path};
 
@@ -65,6 +66,54 @@ pub(crate) async fn list(
         })
         .await;
     Ok(OpResult::Programs(programs))
+}
+
+pub(crate) async fn acp_catalog(
+    this: &WeakEntity<Workspace>,
+    database: &Database,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    let environment = program_environment_of(this, cx);
+    let home = program_home_of(this, cx);
+    let programs = cx
+        .background_executor()
+        .spawn(async move {
+            let (path, pathext, shell) = read_environment(environment);
+            discover(
+                path.as_deref(),
+                pathext.as_deref(),
+                shell.as_deref(),
+                home.as_deref(),
+                &[],
+                None,
+            )
+        })
+        .await;
+    let catalog: Vec<(String, String)> = programs
+        .programs
+        .iter()
+        .filter(|program| program.source == ProgramSource::Known && program.installed())
+        .filter(|program| acp_command(&program.command).is_some())
+        .map(|program| (program.command.clone(), program.label.clone()))
+        .collect();
+    let catalog = database
+        .call(move |store| {
+            let mut out = Vec::with_capacity(catalog.len());
+            for (command, label) in catalog {
+                let models = store
+                    .latest_options(&command)?
+                    .and_then(|options| options.into_iter().find(|option| option.is("model")))
+                    .map_or_default(|option| option.values);
+                out.push(ProviderCatalog {
+                    command,
+                    label,
+                    models,
+                });
+            }
+            Ok(out)
+        })
+        .await?;
+    Ok(OpResult::AcpCatalog(catalog))
 }
 
 /// The programs found with `path`, `pathext` and `home`, the `shell`, and the `saved` programs.

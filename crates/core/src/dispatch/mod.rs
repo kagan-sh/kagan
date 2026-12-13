@@ -79,6 +79,9 @@ pub(crate) async fn execute(
         Op::Program(ProgramOp::Discover { project_id }) => {
             crate::host::program::list(this, &database, false, project_id, cx).await
         }
+        Op::Program(ProgramOp::AcpCatalog) => {
+            crate::host::program::acp_catalog(this, &database, cx).await
+        }
         Op::Program(ProgramOp::Save { name, line }) => {
             crate::host::saved_program::save(database, name, line).await
         }
@@ -257,6 +260,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Option { .. }
         | ThreadOp::Delete { .. }
         | ThreadOp::DeleteArchived
+        | ThreadOp::DeleteArchivedMany { .. }
         | ThreadOp::Get { .. }
         | ThreadOp::List { .. }
         | ThreadOp::Metadata { .. }
@@ -298,7 +302,9 @@ pub(crate) fn serialized(op: &Op) -> bool {
         | Op::Window(_)
         | Op::Sidebar
         | Op::Project(ProjectOp::List | ProjectOp::Get { .. } | ProjectOp::Remove { .. })
-        | Op::Program(ProgramOp::List { .. } | ProgramOp::Discover { .. })
+        | Op::Program(
+            ProgramOp::List { .. } | ProgramOp::Discover { .. } | ProgramOp::AcpCatalog,
+        )
         | Op::Environment(
             EnvironmentOp::Get { .. }
             | EnvironmentOp::Branches { .. }

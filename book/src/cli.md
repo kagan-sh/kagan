@@ -365,51 +365,52 @@ Threads
 Usage: kg thread [OPTIONS] <COMMAND>
 
 Commands:
-  get              Show a thread
-  list             List threads
-  run              Start a thread that runs a program in its folder
-  stop             Stop the program (`--self` for the thread that runs it)
-  cancel           Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that runs it)
-  input            Type into the program's terminal, or send a prompt to a chat's agent
-  resize           Resize the program's terminal
-  screen           The program's screen as ANSI escape sequences; use `--scrollback` for plain text
-  scroll           Scroll the program's view back into its history, or forward with a negative count
-  select           Select text on the program's screen from a cell, counted from the top left
-  copy             The text selected on the program's screen
-  report           Send mouse-report bytes to the program, as decimal byte values such as `27 91 77 32 128 33`. Unlike `input`, it keeps a scrolled view where it is
-  paste            Paste text into the program, bracketed when the program asks for that
-  send             Type text into the program and press Enter
-  queue            Messages waiting for the agent's reply to end, in the order they send
-  unqueue          Remove a waiting message, so it is never sent
-  edit-queued      Change the text of a waiting message
-  steer            Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
-  terminal         Extra terminals: login shells in the thread's folder
-  details          The thread's folder, program, branch, base branch and last commits, read from git without fetching
-  links            http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
-  option           Choose one of the agent's modes or options, as the thread lists them
-  archive          Archive a thread (`--self` for the thread that runs it)
-  unarchive        Bring back an archived thread
-  delete           Delete a thread and its history for good (`--self` for the thread that runs it)
-  delete-archived  Delete each archived thread and its history for good
-  set-pinned       Pin or unpin a thread
-  notify           When this thread posts a system notification: default follows the global level, all, asks (only when it asks you), or muted
-  rename           Rename a thread
-  move             Move a thread to another project; its folder, history, and children stay as they are
-  parent           Attach a thread under another thread, or detach it with `--clear`
-  mark-read        Mark a thread read
-  metadata         A plugin's metadata on a thread
-  set-metadata     Set a plugin's metadata on a thread
-  events           A thread's events
-  wait-event       Wait for an event
-  wait             Wait until a reply ends, the program ends, or the time is up
-  ask              Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
-  start-again      Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
-  tools            Agent tools offered to the thread, with plugin instructions
-  files            The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
-  call-tool        Call an agent tool as the thread
-  interactions     Pending interactions waiting for an answer
-  search           Threads whose title or kept terminal lines hold the text, ignoring case. Hidden threads are left out
-  help             Print this message or the help of the given subcommand(s)
+  get                   Show a thread
+  list                  List threads
+  run                   Start a thread that runs a program in its folder
+  stop                  Stop the program (`--self` for the thread that runs it)
+  cancel                Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that runs it)
+  input                 Type into the program's terminal, or send a prompt to a chat's agent
+  resize                Resize the program's terminal
+  screen                The program's screen as ANSI escape sequences; use `--scrollback` for plain text
+  scroll                Scroll the program's view back into its history, or forward with a negative count
+  select                Select text on the program's screen from a cell, counted from the top left
+  copy                  The text selected on the program's screen
+  report                Send mouse-report bytes to the program, as decimal byte values such as `27 91 77 32 128 33`. Unlike `input`, it keeps a scrolled view where it is
+  paste                 Paste text into the program, bracketed when the program asks for that
+  send                  Type text into the program and press Enter
+  queue                 Messages waiting for the agent's reply to end, in the order they send
+  unqueue               Remove a waiting message, so it is never sent
+  edit-queued           Change the text of a waiting message
+  steer                 Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
+  terminal              Extra terminals: login shells in the thread's folder. To paste, type, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, or `thread screen`
+  details               The thread's folder, program, branch, base branch and last commits, read from git without fetching
+  links                 http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
+  option                Choose one of the agent's modes or options, as the thread lists them
+  archive               Archive a thread (`--self` for the thread that runs it)
+  unarchive             Bring back an archived thread
+  delete                Delete a thread and its history for good (`--self` for the thread that runs it)
+  delete-archived       Delete each archived thread and its history for good
+  delete-archived-many  Delete the archived threads it names, and their history for good
+  set-pinned            Pin or unpin a thread
+  notify                When this thread posts a system notification: default follows the global level, all, asks (only when it asks you), or muted
+  rename                Rename a thread
+  move                  Move a thread to another project; its history and children stay, and a thread out of Personal takes that project's folder
+  parent                Attach a thread under another thread, or detach it with `--clear`
+  mark-read             Mark a thread read
+  metadata              A plugin's metadata on a thread
+  set-metadata          Set a plugin's metadata on a thread
+  events                A thread's events
+  wait-event            Wait for an event
+  wait                  Wait until a reply ends, the program ends, or the time is up
+  ask                   Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
+  start-again           Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
+  tools                 Agent tools offered to the thread, with plugin instructions
+  files                 The thread folder's files, as paths relative to it: tracked, and untracked unless ignored
+  call-tool             Call an agent tool as the thread
+  interactions          Pending interactions waiting for an answer
+  search                Threads whose title or kept terminal lines hold the text, ignoring case. Hidden threads are left out
+  help                  Print this message or the help of the given subcommand(s)
 
 Options:
       --json
@@ -504,6 +505,12 @@ Options:
 
       --option <ID=VALUE>
           One of the agent's own options to set before its first message, as id=value such as `model=...` or `effort=...`; repeat for each. A value the agent does not offer fails the run
+
+      --prompt <PROMPT>
+          The first prompt for a chat thread, sent after its options; a terminal thread refuses it
+
+      --prompt-file <PATH>
+          Read the first prompt from this path, or `-` for stdin
 
       --plugin-id <PLUGIN_ID>
           The plugin whose metadata this is
@@ -753,16 +760,19 @@ Options:
 ```text
 Type text into the program and press Enter
 
-Usage: kg thread send <ID> <TEXT>
+Usage: kg thread send [OPTIONS] <ID> [TEXT]
 
 Arguments:
   <ID>
           [env: KG_THREAD_ID=]
 
-  <TEXT>
-          
+  [TEXT]
+          The text. Omit it when `--file` is set
 
 Options:
+      --file <PATH>
+          Read the text from this path, or `-` for stdin
+
   -h, --help
           Print help
 ```
@@ -849,7 +859,7 @@ Options:
 ## `kg thread terminal`
 
 ```text
-Extra terminals: login shells in the thread's folder
+Extra terminals: login shells in the thread's folder. To paste, type, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, or `thread screen`
 
 Usage: kg thread terminal <COMMAND>
 
@@ -1093,6 +1103,21 @@ Options:
           Print help
 ```
 
+## `kg thread delete-archived-many`
+
+```text
+Delete the archived threads it names, and their history for good
+
+Usage: kg thread delete-archived-many [OPTIONS]
+
+Options:
+      --ids <THREAD_ID>
+          The archived threads to delete, with the archived dependents of each
+
+  -h, --help
+          Print help
+```
+
 ## `kg thread set-pinned`
 
 ```text
@@ -1153,7 +1178,7 @@ Options:
 ## `kg thread move`
 
 ```text
-Move a thread to another project; its folder, history, and children stay as they are
+Move a thread to another project; its history and children stay, and a thread out of Personal takes that project's folder
 
 Usage: kg thread move [OPTIONS] --project-id <PROJECT_ID> <ID>
 
@@ -1362,7 +1387,7 @@ Options:
 ```text
 Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running.
 
-A claude, cursor-agent, or agent thread, and a plain codex thread, resume their conversation; when kagan cannot find it, the agent starts a new one and the thread says so.
+A claude thread, and a plain codex thread, resume their conversation; when kagan cannot find it, the agent starts a new one and the thread says so.
 
 Usage: kg thread start-again <ID>
 
@@ -1394,7 +1419,7 @@ Options:
 ## `kg thread files`
 
 ```text
-The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
+The thread folder's files, as paths relative to it: tracked, and untracked unless ignored
 
 Usage: kg thread files <ID>
 

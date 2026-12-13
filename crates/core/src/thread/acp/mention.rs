@@ -70,7 +70,34 @@ pub(super) fn find(folder: &Path, text: &str) -> Vec<Target> {
             found.push(target);
         }
     }
+    for id in kg_domain::bare_ids(text) {
+        let id = ThreadId(id);
+        if !id.plain() {
+            continue;
+        }
+        let target = Target::Thread(id.0.clone());
+        if !found.contains(&target) {
+            found.push(target);
+        }
+    }
     found
+}
+
+pub(super) fn prompt_note(mentions: &[Mention]) -> Option<String> {
+    let mut lines = Vec::new();
+    for mention in mentions {
+        if mention.of != Some(kg_domain::MentionOf::Thread) {
+            continue;
+        }
+        let Some(id) = mention.uri.strip_prefix("kg://thread/") else {
+            continue;
+        };
+        lines.push(format!(
+            "- \"{}\" ({id}) — read with `kg thread events {id} --json`",
+            mention.name
+        ));
+    }
+    (!lines.is_empty()).then(|| format!("Referenced threads:\n{}", lines.join("\n")))
 }
 
 fn token(text: &str) -> Option<(&str, &str)> {

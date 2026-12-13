@@ -71,8 +71,12 @@ pub(super) fn row_element(
             ending,
             ..
         } => {
-            let Ok((who, thread)) = weak.read_with(cx, |this, cx| {
-                (ChatView::who(this, cx), this.thread.clone())
+            let Ok((who, thread, kagan)) = weak.read_with(cx, |this, cx| {
+                (
+                    ChatView::who(this, cx),
+                    this.thread.clone(),
+                    this.kagan.clone(),
+                )
             }) else {
                 return div().into_any_element();
             };
@@ -86,6 +90,7 @@ pub(super) fn row_element(
                     who: if *role == Role::User { "You" } else { &who },
                     thread: &thread,
                     ending: *ending,
+                    kagan: &kagan,
                 },
                 weak.read_with(cx, |this, _| this.row_width).ok().flatten(),
                 window,

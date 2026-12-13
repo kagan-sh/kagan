@@ -349,7 +349,7 @@ impl Kagan {
             return;
         };
         let link = self.start.link(&program);
-        let run = ThreadOp::Run(Run {
+        let run = ThreadOp::Run(Box::new(Run {
             link,
             project_id,
             program,
@@ -364,8 +364,10 @@ impl Kagan {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        });
+        }));
         self.start.setup_failure = None;
         self.start.starting = true;
         let task = Workspace::dispatch(Op::Thread(run), cx);

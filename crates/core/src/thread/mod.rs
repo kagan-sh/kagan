@@ -6,6 +6,7 @@ mod details;
 pub(crate) mod extra;
 mod files;
 pub(crate) mod finish;
+mod gitdir;
 mod halt;
 mod interaction;
 pub(crate) mod notify;
@@ -23,6 +24,7 @@ pub(crate) use archive::sweep_archived;
 
 pub(crate) use extra::Extras;
 pub(crate) use finish::StopReason;
+pub(crate) use gitdir::linked_git_common_dir;
 pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::Raised;
 pub(crate) use interaction::{Ask, Question, answer, cancel, clear_pending, raise, withdraw};
@@ -40,14 +42,17 @@ pub(crate) use terminal::remember;
 pub(crate) use terminal::start_again;
 pub(crate) use terminal::{Run, Shown};
 
-use gpui_kit::{App, AsyncApp, Entity, Task, WeakEntity};
-use kg_domain::{OpError, OpResult, PluginId, ProjectId, Run as RunOp, ThreadId, ThreadOp};
+use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
+use kg_domain::{
+    EnvironmentProvider, OpError, OpResult, PluginId, ProjectId, ProjectKind, Run as RunOp,
+    ThreadId, ThreadOp,
+};
 
 use crate::host::database::{Database, Result};
 use crate::workspace::{closed, missing, time};
 use crate::{Requester, Thread, Workspace};
 
-use archive::{archive, delete, delete_archived, unarchive};
+use archive::{archive, delete, delete_archived, delete_archived_many, unarchive};
 
 // The thread reads that wait for something to happen: an event, or a turn's end.
 pub(crate) fn blocking(
@@ -67,24 +72,28 @@ pub(crate) fn blocking(
     }
 }
 
-// Starts a run, and sets the agent options it names before returning, so the caller's first
-// message cannot race them.
+// Starts a run, sets the agent options it names and sends its first prompt before returning, so
+// the caller's first message cannot race them.
 pub(crate) fn run_with_options(
     workspace: &Entity<Workspace>,
-    run: RunOp,
+    run: Box<RunOp>,
     cx: &mut App,
 ) -> Task<Result<OpResult>> {
     let options = run.options.clone();
-    match workspace.update(cx, |workspace, cx| workspace.start_run(run, cx)) {
+    let prompt = run.prompt.clone();
+    match workspace.update(cx, |workspace, cx| workspace.start_run(*run, cx)) {
         Ok(started) => {
             let this = workspace.downgrade();
             cx.spawn(async move |cx| {
                 let (thread, result) = started.await;
                 let result = result?;
-                if let Some(id) = thread
-                    && !options.is_empty()
-                {
-                    choose_options(&this, &id, &options, cx).await?;
+                if let Some(id) = &thread {
+                    if !options.is_empty() {
+                        choose_options(&this, id, &options, cx).await?;
+                    }
+                    if let Some(text) = &prompt {
+                        acp::prompt(&this, id, text, Vec::new(), cx).await?;
+                    }
                 }
                 Ok(result)
             })
@@ -195,7 +204,15 @@ pub(crate) async fn dispatch_thread(
         | ThreadOp::Copy { .. }
         | ThreadOp::Paste { .. }
         | ThreadOp::Report { .. }) => terminal_op(this, op, cx).await,
-        ThreadOp::Send { id, text } => type_text(this, &id, &text, cx).await,
+        ThreadOp::Send { id, text, file } => {
+            if file.is_some() {
+                return Err(OpError::Invalid("send the text, not a path".into()));
+            }
+            let Some(text) = text else {
+                return Err(OpError::Invalid("pass the text or --file".into()));
+            };
+            type_text(this, &id, &text, cx).await
+        }
         ThreadOp::Steer {
             id,
             text,
@@ -222,6 +239,9 @@ pub(crate) async fn dispatch_thread(
             approval_thread_id,
         } => delete(this, database, id, approval_thread_id, requester, cx).await,
         ThreadOp::DeleteArchived => delete_archived(this, database, requester, cx).await,
+        ThreadOp::DeleteArchivedMany { ids } => {
+            delete_archived_many(this, database, ids, requester, cx).await
+        }
         ThreadOp::Notify { id, level } => set_notify(this, database, id, level, cx).await,
         ThreadOp::SetPinned { id, pinned } => set_pinned(this, database, id, pinned, cx).await,
         ThreadOp::Rename { id, title } => rename(this, database, id, title, true, cx).await,
@@ -363,8 +383,23 @@ async fn move_thread(
     let at = time(this, cx)?;
     let lookup_id = id.clone();
     let lookup_project = project_id.clone();
-    let (record, target) = database
-        .call(move |store| Ok((store.thread(&lookup_id)?, store.project(&lookup_project)?)))
+    let (record, source, target, folder) = database
+        .call(move |store| {
+            let record = store.thread(&lookup_id)?;
+            let target = store.project(&lookup_project)?;
+            let source = match &record {
+                Some(record) => store.project(&record.project_id)?,
+                None => None,
+            };
+            let folder = match &record {
+                Some(record) => match &record.environment_id {
+                    Some(environment) => store.environment(environment)?,
+                    None => None,
+                },
+                None => None,
+            };
+            Ok((record, source, target, folder))
+        })
         .await?;
     let record = record.ok_or_else(|| missing("thread", &id))?;
     if record.project_id == project_id {
@@ -372,8 +407,48 @@ async fn move_thread(
             "the thread is already in that project".into(),
         ));
     }
-    if target.is_none() {
-        return Err(missing("project", &project_id));
+    let target = target.ok_or_else(|| missing("project", &project_id))?;
+    let from_personal = source.is_some_and(|project| project.kind == ProjectKind::Personal)
+        && target.kind == ProjectKind::Standard;
+    let transfer = match (&folder, from_personal) {
+        (Some(folder), true) if folder.provider == EnvironmentProvider::Personal => {
+            let path = folder.path.clone();
+            !cx.background_spawn(async move { crate::host::git::is_repository(&path) })
+                .await
+        }
+        _ => false,
+    };
+    if transfer {
+        let path = target.path.clone();
+        let path = cx
+            .background_spawn(async move { dunce::canonicalize(path) })
+            .await?;
+        let moved = thread(this, &id, cx)?;
+        if moved.read_with(cx, |thread, _| thread.running()) {
+            stop(this, &moved, cx).await?;
+        }
+        let (folder, _) = crate::environment::commit(
+            &database,
+            &target,
+            crate::environment::Prepared::Checkout(path),
+        )
+        .await?;
+        let stored_id = id.clone();
+        let stored_project = project_id;
+        database
+            .call(move |store| {
+                store.set_thread_project_and_environment(
+                    &stored_id,
+                    &stored_project,
+                    &folder.id,
+                    at,
+                )
+            })
+            .await?;
+        Workspace::refresh(this, cx).await?;
+        return Ok(OpResult::Thread(
+            thread(this, &id, cx)?.read_with(cx, |thread, _| thread.record.clone()),
+        ));
     }
     let stored_id = id.clone();
     let stored_project = project_id;

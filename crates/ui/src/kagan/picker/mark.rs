@@ -81,10 +81,7 @@ mod tests {
     #[test]
     fn a_known_command_maps_to_its_mark_with_or_without_arguments_or_a_path() {
         assert_eq!(agent_path("claude --resume"), Some("agents/claude.svg"));
-        assert_eq!(
-            agent_path("/usr/local/bin/cursor-agent"),
-            Some("agents/cursor.svg")
-        );
+        assert_eq!(agent_path("/usr/local/bin/grok"), Some("agents/grok.svg"));
         assert_eq!(agent_path("aider"), None);
     }
 

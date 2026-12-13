@@ -284,6 +284,21 @@ impl super::Store {
         self.thread(id)?.ok_or_else(|| not_found("thread", id))
     }
 
+    pub fn set_thread_project_and_environment(
+        &self,
+        id: &ThreadId,
+        project_id: &ProjectId,
+        environment_id: &EnvironmentId,
+        at: Timestamp,
+    ) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE threads SET project_id = ?2, environment_id = ?3, conversation = NULL, \
+                updated_at = ?4 WHERE id = ?1",
+            params![Text(id), Text(project_id), Text(environment_id), at.0],
+        )?;
+        found(changed, "thread", id)
+    }
+
     pub fn set_title_once(&self, id: &ThreadId, title: &str) -> Result<bool> {
         let locked = self
             .conn

@@ -15,6 +15,7 @@ mod record;
 mod tests;
 mod text;
 mod theme;
+mod thread_refs;
 mod update;
 mod usage;
 
@@ -60,8 +61,8 @@ pub use op::{
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
     ACP_COMMANDS, AGENT_MARKS, KNOWN_PROGRAMS, LISTED_WHEN_MISSING, PROGRAM_INSTALL_FOLDERS,
-    Program, ProgramList, ProgramSource, SAVED_NAME_MAX, SavedProgram, SplitProgramError,
-    acp_command, agent_mark, program_label, saved_name, split_program,
+    Program, ProgramList, ProgramSource, ProviderCatalog, SAVED_NAME_MAX, SavedProgram,
+    SplitProgramError, acp_command, agent_mark, program_label, saved_name, split_program,
 };
 pub use queue::QueuedMessage;
 pub use record::{
@@ -76,6 +77,7 @@ pub use theme::{
     Color, Highlight, Look, MAX_THEME_BYTES, Palette, Radius, Space, TerminalColors, ThemeFile,
     ThemeFileError, TypeSizes,
 };
+pub use thread_refs::bare_ids;
 pub use update::{InstallKind, UpdateOp, UpdateState, UpdateStatus};
 pub use usage::{
     UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageView, UsageWindow, resets_in, unix_now,

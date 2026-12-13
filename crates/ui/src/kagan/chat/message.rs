@@ -6,8 +6,8 @@ use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px, relative,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, div, px, relative,
 };
 use kg_domain::{Attachment, MentionOf, Role, ThreadId, Timestamp};
 
@@ -32,6 +32,7 @@ pub(super) struct Said<'a> {
     pub(super) who: &'a str,
     pub(super) thread: &'a ThreadId,
     pub(super) ending: prose::Ending,
+    pub(super) kagan: &'a WeakEntity<crate::kagan::Kagan>,
 }
 
 pub(super) fn message_view(
@@ -56,7 +57,7 @@ pub(super) fn message_view(
     let focused = focus.is_focused(window);
     let copied = text.to_owned();
     let wording = words(said, available, focused, cx);
-    let files = file_chips(id, attachments, cx);
+    let files = file_chips(id, text, attachments, said.kagan, window, cx);
     let cards = super::attach::sent(
         &attachments
             .iter()
@@ -95,6 +96,11 @@ pub(super) fn message_view(
             .when_some(wording, gpui_kit::ParentElement::child)
             .children(files)
             .child(hover)
+            .when(ending == prose::Ending::Block, |column| {
+                column.pb(px(
+                    crate::theme::control_height(cx) + space(SpaceStep::Xs, cx)
+                ))
+            })
             .into_any_element()
     };
     div()
@@ -361,10 +367,45 @@ fn fade(id: u64, surface: gpui_kit::Hsla, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The files and things a message carries, each a chip with its own name and mark: the person can
-// see what went with the words without opening the agent's view of them.
-fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElement> {
-    let files: Vec<AnyElement> = attachments
+// The files and things a message carries: files as chips, thread references as live pills that
+// jump to the thread.
+fn file_chips(
+    id: u64,
+    text: &str,
+    attachments: &[Attachment],
+    kagan: &WeakEntity<crate::kagan::Kagan>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let mut seen: Vec<ThreadId> = Vec::new();
+    let mut refs: Vec<(ThreadId, String)> = Vec::new();
+    for attachment in attachments {
+        if let Attachment::Mention {
+            of: MentionOf::Thread,
+            name,
+            uri,
+        } = attachment
+            && let Some(thread) = uri.strip_prefix("kg://thread/")
+        {
+            let tid = ThreadId(thread.to_owned());
+            if !seen.contains(&tid) {
+                seen.push(tid.clone());
+                refs.push((tid, name.clone()));
+            }
+        }
+    }
+    for raw in kg_domain::bare_ids(text) {
+        let tid = ThreadId(raw);
+        if tid.0.len() > 4
+            && tid.plain()
+            && super::refs::resolve(&tid, cx).is_some()
+            && !seen.contains(&tid)
+        {
+            seen.push(tid.clone());
+            refs.push((tid, String::new()));
+        }
+    }
+    let mut files: Vec<AnyElement> = attachments
         .iter()
         .enumerate()
         .filter_map(|(index, attachment)| match attachment {
@@ -372,6 +413,9 @@ fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElemen
                 Some(chip(index, id, name, "File", IconName::FileText, cx))
             }
             Attachment::Mention { of, name, .. } => {
+                if *of == MentionOf::Thread {
+                    return None;
+                }
                 let (kind, icon) = match of {
                     MentionOf::Folder => ("Folder", IconName::Folder),
                     MentionOf::Thread => ("Thread", IconName::MessagesSquare),
@@ -382,6 +426,9 @@ fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElemen
             Attachment::Image { .. } | Attachment::File { .. } => None,
         })
         .collect();
+    for (offset, (tid, fallback)) in refs.iter().enumerate() {
+        files.push(thread_pill(id, offset, tid, fallback, kagan, window, cx));
+    }
     (!files.is_empty()).then(|| {
         h_flex()
             .gap(px(space(SpaceStep::Xs, cx)))
@@ -390,6 +437,116 @@ fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElemen
             .children(files)
             .into_any_element()
     })
+}
+
+fn thread_pill(
+    msg: u64,
+    index: usize,
+    tid: &ThreadId,
+    fallback: &str,
+    kagan: &WeakEntity<crate::kagan::Kagan>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let record = super::refs::resolve(tid, cx);
+    let Some((title, archived)) = record else {
+        let name = if fallback.is_empty() {
+            tid.0.clone()
+        } else {
+            fallback.to_owned()
+        };
+        return div()
+            .id(ElementId::Name(
+                format!("chat-thread-ref-{msg}-{index}").into(),
+            ))
+            .tooltip(move |window, cx| Tooltip::new("Thread deleted".to_owned()).build(window, cx))
+            .ui_observe_as(Facts::label("Deleted thread".to_owned(), name.clone()))
+            .flex()
+            .items_center()
+            .gap(px(space(SpaceStep::Xs, cx)))
+            .min_w_0()
+            .max_w(px(FILE_CHIP_MAX))
+            .px(px(space(SpaceStep::Sm, cx)))
+            .h(px(crate::theme::control_height(cx)))
+            .rounded(px(crate::theme::radius(cx)))
+            .bg(cx.theme().background)
+            .text_color(cx.theme().muted_foreground)
+            .child(
+                Icon::new(IconName::MessagesSquare)
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .type_caption(cx)
+                    .child(name),
+            )
+            .into_any_element();
+    };
+    let tip = if archived {
+        format!("{title} (archived) · Open thread")
+    } else {
+        format!("{title} · Open thread")
+    };
+    let focus = crate::kagan::tab_stop(window, cx, format!("chat-thread-ref-{msg}-{index}-focus"));
+    let target = tid.clone();
+    let go = kagan.clone();
+    let open = move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+        let target = target.clone();
+        _ = go.update(cx, |kagan, cx| kagan.select(target, window, cx));
+    };
+    let key_target = tid.clone();
+    let key_go = kagan.clone();
+    let key_open = move |event: &gpui_kit::KeyDownEvent, window: &mut Window, cx: &mut App| {
+        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+            let target = key_target.clone();
+            _ = key_go.update(cx, |kagan, cx| kagan.select(target, window, cx));
+            cx.stop_propagation();
+        }
+    };
+    let label = format!("Thread {title}");
+    let chip = composer::interactive_chip(
+        ElementId::Name(format!("chat-thread-ref-{msg}-{index}-chip").into()),
+        &focus,
+        cx,
+    )
+    .h(px(crate::theme::control_height(cx)))
+    .px(px(space(SpaceStep::Sm, cx)))
+    .gap(px(space(SpaceStep::Xs, cx)))
+    .rounded(px(crate::theme::radius(cx)))
+    .bg(cx.theme().background)
+    .hover(|row| row.bg(cx.theme().list_hover))
+    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+    .on_click(open)
+    .on_key_down(key_open)
+    .child(
+        Icon::new(IconName::MessagesSquare)
+            .xsmall()
+            .text_color(cx.theme().muted_foreground),
+    )
+    .child(
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .type_caption(cx)
+            .child(title.clone()),
+    );
+    crate::kagan::controls::control(
+        ElementId::Name(format!("chat-thread-ref-{msg}-{index}").into()),
+        Facts {
+            focus: Some(focus),
+            hint: Some("Open thread".into()),
+            ..Facts::button(label.clone())
+        },
+        chip,
+    )
+    .into_any_element()
 }
 
 fn chip(index: usize, id: u64, name: &str, kind: &str, icon: IconName, cx: &App) -> AnyElement {

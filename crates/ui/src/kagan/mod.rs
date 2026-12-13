@@ -33,6 +33,7 @@ pub(crate) mod picker;
 mod place;
 mod plugin_actions;
 mod preview;
+mod project_picker;
 mod question;
 pub(crate) mod quit;
 mod replace;

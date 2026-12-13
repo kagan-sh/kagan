@@ -16,11 +16,11 @@ use crate::tests::settings::page::saved;
 use crate::tests::sidebar::layout::{hover_row, named_thread};
 
 use super::{
-    add_project, bounds_of, click, contrast, disabled, filled_with, focused_name, focused_of,
-    highlighted_at, hover_to, label, open, open_with_plugins, point_at, press_key, quad_at_row,
-    repo_thread, ringed_inside, role_of, row_top, run_child, run_hidden_child, run_program,
-    run_shell, selected_of, set_preference, shell, show_panels, shows, thread_record, value_of,
-    wait_until,
+    add_project, bounds_of, click, committed_repo, contrast, disabled, filled_with, focused_name,
+    focused_of, highlighted_at, hover_to, label, open, open_with_plugins, point_at, press_key,
+    quad_at_row, repo_thread, ringed_inside, role_of, row_top, run_child, run_hidden_child,
+    run_program, run_shell, selected_of, set_preference, shell, show_panels, shows, thread_record,
+    value_of, wait_until,
 };
 use crate::kagan::parent::eligible_parents;
 
@@ -144,9 +144,11 @@ pub(in crate::tests) fn run_owned(cx: &mut TestAppContext, owner: &ThreadId) -> 
         quiet: false,
         lifecycle_owner_thread_id: Some(owner.clone()),
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
         panic!("thread");
     };
@@ -413,8 +415,8 @@ fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppCon
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
     assert!(shows(cx, window, "thread-move-personal"));
-    assert!(!shows(cx, window, "thread-move-prj_kagan"));
-    cx.simulate_keystrokes(window, "enter");
+    assert!(shows(cx, window, "thread-move-prj_kagan"));
+    click(cx, window, "thread-move-personal");
     wait_until(cx, |cx| {
         thread_record(cx, &id).project_id == ProjectId::personal()
     });
@@ -424,6 +426,35 @@ fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppCon
         value_of(cx, window, "toast-message").as_deref(),
         Some("Folder and branch stay in Kagan project.")
     );
+}
+
+// A Personal thread moved to a git project takes that project's folder: Changes leaves the
+// not-a-git empty state for the repo's own changes, and the toast names the new project.
+#[gpui_kit::test]
+fn moving_a_personal_thread_to_a_git_project_moves_its_changes(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let (repo, project) = committed_repo(cx, data.path());
+    std::fs::write(repo.join("notes.txt"), "one\ntwo\n").unwrap();
+    show_panels(cx, window);
+    click(cx, window, "changes-header");
+    wait_until(cx, |cx| shows(cx, window, "changes-not-git"));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, &format!("thread-move-{}", project.id.0)));
+    cx.simulate_input(window, "repo");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("thread-move-{}", project.id.0))
+    });
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| thread_record(cx, &id).project_id == project.id);
+    wait_until(cx, |cx| {
+        value_of(cx, window, "toast-message")
+            .is_some_and(|message| message.starts_with("Moved to "))
+    });
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    assert!(!shows(cx, window, "changes-not-git"));
 }
 
 // The card opens with its heading and the project the thread is in now, so a move shows what changes.
@@ -582,6 +613,61 @@ fn the_move_card_from_a_row_names_the_row_thread(cx: &mut TestAppContext) {
         label(cx, window, "thread-move-heading"),
         "Move “Focused row” to…"
     );
+}
+
+// The move card always offers `+ Add project`, and a click takes it.
+#[gpui_kit::test]
+fn the_move_card_footer_adds_a_project(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "thread-move-add"),
+        "the footer lists with the rows"
+    );
+    click(cx, window, "thread-move-add");
+    wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
+}
+
+// The move card's footer takes the keyboard: Down past the last row lands on it.
+#[gpui_kit::test]
+fn the_move_card_footer_takes_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "down");
+    cx.run_until_parked();
+    assert_eq!(
+        selected_of(cx, window, "thread-move-add"),
+        Some(true),
+        "Down past the last row lands on the footer"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
+}
+
+// An empty move-card search still offers `+ Add project`, and Enter takes it.
+#[gpui_kit::test]
+fn the_move_card_footer_survives_an_empty_search(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    cx.simulate_input(window, "zzz");
+    wait_until(cx, |cx| value_of(cx, window, "thread-move-empty").is_some());
+    assert!(
+        shows(cx, window, "thread-move-add"),
+        "an empty search still offers a way out"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
 }
 
 // Move and Notifications are rows of the one menu, so a reader hears every entry.
@@ -1866,9 +1952,11 @@ fn run_titled(cx: &mut TestAppContext, title: &str) -> ThreadId {
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
         panic!("thread");
     };

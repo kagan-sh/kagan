@@ -5,7 +5,7 @@ use super::{Fixture, op};
 #[cfg(unix)]
 use gpui_kit::TestAppContext;
 #[cfg(unix)]
-use kg_domain::{Op, OpError, OpResult, ProgramOp, ProjectId, ProjectOp};
+use kg_domain::{EventKind, Op, OpError, OpResult, ProgramOp, ProjectId, ProjectOp};
 
 #[test]
 fn a_program_splits_on_spaces_outside_quotes() {
@@ -223,6 +223,97 @@ fn a_version_is_probed_once_per_app_run() {
 
 #[cfg(unix)]
 #[gpui_kit::test]
+async fn acp_catalog_lists_installed_providers_with_their_cached_models(cx: &mut TestAppContext) {
+    use kg_domain::{ThreadId, ThreadOption, ThreadOptionValue, Timestamp};
+
+    fn model_option(value: &str, values: &[&str]) -> EventKind {
+        EventKind::Options {
+            options: vec![ThreadOption {
+                id: "model".into(),
+                name: "Model".into(),
+                category: Some("model".into()),
+                description: None,
+                value: value.into(),
+                values: values
+                    .iter()
+                    .map(|value| ThreadOptionValue {
+                        value: (*value).into(),
+                        name: (*value).into(),
+                        description: None,
+                    })
+                    .collect(),
+            }],
+        }
+    }
+
+    let fixture = Fixture::new(cx).await;
+    let bin = fixture.dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    for agent in ["claude", "codex", "opencode", "aider"] {
+        fake_program(&bin, agent, "true");
+    }
+    let project = fixture.project.clone();
+    let fixture = fixture
+        .restart(cx, move |store| {
+            for (id, provider, options) in [
+                (
+                    "thr_claude",
+                    "claude",
+                    Some(model_option("opus", &["opus", "sonnet"])),
+                ),
+                ("thr_codex", "codex", Some(model_option("gpt", &["gpt"]))),
+                ("thr_shell", "aider", Some(model_option("x", &["x"]))),
+            ] {
+                let mut record = super::idle_thread(id, project.clone());
+                record.provider = provider.into();
+                store.put_thread(&record).unwrap();
+                if let Some(options) = options {
+                    store
+                        .append_events(&ThreadId(id.into()), Timestamp(1), [options])
+                        .unwrap();
+                }
+            }
+        })
+        .await;
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.use_program_environment(&bin, std::path::Path::new("/bin/sh"));
+    });
+    let OpResult::AcpCatalog(catalog) = op(Op::Program(ProgramOp::AcpCatalog), cx).await.unwrap()
+    else {
+        panic!("catalog");
+    };
+    let commands: Vec<&str> = catalog
+        .iter()
+        .map(|provider| provider.command.as_str())
+        .collect();
+    assert_eq!(commands, ["claude", "codex", "opencode"]);
+    let models = |command: &str| {
+        catalog
+            .iter()
+            .find(|provider| provider.command == command)
+            .map(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .map(|model| model.value.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+    };
+    assert_eq!(models("claude"), ["opus", "sonnet"]);
+    assert_eq!(models("codex"), ["gpt"]);
+    assert!(models("opencode").is_empty());
+    assert_eq!(
+        catalog
+            .iter()
+            .find(|provider| provider.command == "claude")
+            .map(|provider| provider.label.clone()),
+        Some("Claude Code".into()),
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 async fn a_projects_installed_program_is_its_new_thread_default(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let bin = fixture.dir.path().join("bin");
@@ -390,13 +481,13 @@ async fn a_program_in_the_home_install_folder_is_listed_from_the_workspace_home(
 
 #[cfg(unix)]
 #[test]
-fn more_documented_folders_find_cursor_goose_amp_and_agy_without_the_login_path() {
+fn more_documented_folders_find_grok_goose_amp_and_agy_without_the_login_path() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let empty = dir.path().join("empty");
     std::fs::create_dir(&empty).unwrap();
     let folders = [
-        ("cursor-agent", ".local/bin"),
+        ("grok", ".local/bin"),
         ("goose", ".local/bin"),
         ("amp", ".amp/bin"),
         ("agy", ".local/bin"),
@@ -447,7 +538,7 @@ async fn a_thread_without_a_title_is_named_by_its_program_not_its_path(cx: &mut 
     fake_program(fixture.dir.path(), "codex", "true");
     let line = format!("{} --fast", path.display());
     let OpResult::Thread(started) = op(
-        Op::Thread(kg_domain::ThreadOp::Run(kg_domain::Run {
+        Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: line,
@@ -458,8 +549,10 @@ async fn a_thread_without_a_title_is_named_by_its_program_not_its_path(cx: &mut 
             quiet: true,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -541,7 +634,7 @@ async fn a_thread_from_a_saved_program_takes_its_saved_name_and_stays_renamable(
     .await
     .unwrap();
     let OpResult::Thread(started) = op(
-        Op::Thread(kg_domain::ThreadOp::Run(kg_domain::Run {
+        Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: line,
@@ -552,8 +645,10 @@ async fn a_thread_from_a_saved_program_takes_its_saved_name_and_stays_renamable(
             quiet: true,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -574,7 +669,7 @@ async fn a_thread_started_with_flags_adds_no_card(cx: &mut TestAppContext) {
     fake_program(fixture.dir.path(), "claude", "true");
     let line = format!("{} --model x", fixture.dir.path().join("claude").display());
     op(
-        Op::Thread(kg_domain::ThreadOp::Run(kg_domain::Run {
+        Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: line.clone(),
@@ -585,8 +680,10 @@ async fn a_thread_started_with_flags_adds_no_card(cx: &mut TestAppContext) {
             quiet: true,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await

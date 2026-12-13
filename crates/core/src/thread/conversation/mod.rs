@@ -48,11 +48,6 @@ struct CodexMeta {
     timestamp: String,
 }
 
-#[derive(Deserialize)]
-struct CursorMeta {
-    cwd: Option<PathBuf>,
-}
-
 pub(super) async fn args(
     this: &WeakEntity<Workspace>,
     known: &Known,
@@ -64,9 +59,7 @@ pub(super) async fn args(
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
     let flags = known.spec().resume_flags;
     match known {
-        Known::Claude | Known::Cursor | Known::OpenCode | Known::Pi if picks(args, flags) => {
-            Ok((Vec::new(), None))
-        }
+        Known::Claude | Known::OpenCode | Known::Pi if picks(args, flags) => Ok((Vec::new(), None)),
         Known::Claude => {
             let folder = folder.to_owned();
             resume_checked(
@@ -108,19 +101,6 @@ pub(super) async fn args(
                     kept: codex_kept,
                     started: codex_started,
                 },
-                cx,
-            )
-            .await
-        }
-        Known::Cursor => {
-            let folder = folder.to_owned();
-            resume_checked(
-                this,
-                record,
-                "--new-session-id",
-                start,
-                Workspace::cursor_root,
-                move |root, conversation| cursor_kept(root, conversation, &folder),
                 cx,
             )
             .await
@@ -325,16 +305,6 @@ fn picks_codex(args: &[String], subcommands: &[&str]) -> bool {
     args.iter().any(|arg| subcommands.contains(&arg.as_str()))
 }
 
-impl Workspace {
-    fn cursor_root(&self) -> Option<PathBuf> {
-        self.home_set("CURSOR_CONFIG_DIR")
-            .or_else(|| {
-                crate::host::program::home_set("XDG_CONFIG_HOME").map(|dir| dir.join("cursor"))
-            })
-            .or_else(|| crate::host::program::user_home().map(|home| home.join(".cursor")))
-    }
-}
-
 // Kimi Code writes `sessions/<workspace>/session_<uuid>/state.json`. `--session` resumes that id
 // and does not create one, so the id has to be read from the file. The layout is what Kimi Code
 // 2.4 writes, and what herdr resumes with `kimi --session <id>`.
@@ -459,31 +429,6 @@ fn date(day: &Path) -> Option<Date> {
     Date::new(year, i8::try_from(month).ok()?, i8::try_from(day).ok()?).ok()
 }
 
-// Cursor Agent 2026.10.22 writes `chats/<hash>/<id>/` under `CURSOR_CONFIG_DIR`,
-// `$XDG_CONFIG_HOME/cursor`, or `~/.cursor`. `meta.json` records `cwd`. The first
-// start passes `--new-session-id`, which reserves that directory. Start again
-// passes `--resume` only while it is still there and the recorded folder is this
-// thread's. A different folder belongs to another thread.
-fn cursor_kept(config: &Path, conversation: &Conversation, folder: &Path) -> bool {
-    let name = conversation.to_string();
-    let folder = dunce::canonicalize(folder).ok();
-    entries(&config.join("chats")).any(|bucket| {
-        let dir = bucket.join(&name);
-        dir.is_dir()
-            && match cursor_cwd(&dir) {
-                None => true,
-                Some(cwd) => folder.as_ref().is_some_and(|folder| {
-                    dunce::canonicalize(&cwd).is_ok_and(|cwd| cwd == *folder)
-                }),
-            }
-    })
-}
-
-fn cursor_cwd(dir: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(dir.join("meta.json")).ok()?;
-    serde_json::from_str::<CursorMeta>(&text).ok()?.cwd
-}
-
 fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
     std::fs::read_dir(folder)
         .into_iter()
@@ -528,14 +473,5 @@ mod tests {
         assert_eq!(session("", &plain), OsString::from(plain.as_str()));
         let named: Conversation = "ses_8b9d".parse().unwrap();
         assert_eq!(session("ses_", &named), OsString::from("ses_8b9d"));
-    }
-
-    #[test]
-    fn a_cursor_resume_or_new_id_picks_a_conversation() {
-        let flags = Known::Cursor.spec().resume_flags;
-        assert!(picks(&args(&["--resume", "abc"]), flags));
-        assert!(picks(&args(&["--continue"]), flags));
-        assert!(picks(&args(&["--new-session-id=abc"]), flags));
-        assert!(!picks(&args(&["--plugin-dir", "x"]), flags));
     }
 }
