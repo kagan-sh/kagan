@@ -412,8 +412,8 @@ jobs:
           echo "signed $archive"
       - name: Size budget
         env:
-          # 256 MiB for the universal kg, both CPUs: about 220 MB with fat LTO and the review's grammars (decision 376).
-          BUDGET: 268435456
+          # 288 MiB for the universal kg, both CPUs: ~265 MiB with thin LTO, grammars, and reqwest (decision 376).
+          BUDGET: 301989888
         run: |
           set -eu
           size=$(wc -c < target/universal-apple-darwin/release/kg | tr -d ' ')
