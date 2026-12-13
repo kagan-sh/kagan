@@ -141,7 +141,7 @@ impl ChatView {
             })
             .into_iter()
             .collect::<Vec<_>>();
-        let run = Op::Thread(ThreadOp::Run(Run {
+        let run = Op::Thread(ThreadOp::Run(Box::new(Run {
             project_id,
             program: handoff.provider.clone(),
             link: Link::Acp,
@@ -153,7 +153,9 @@ impl ChatView {
             lifecycle_owner_thread_id: None,
             options,
             metadata: None,
-        }));
+            prompt: None,
+            prompt_file: None,
+        })));
         let sent = Workspace::dispatch(run, cx);
         let kagan = self.kagan.clone();
         let source = self.thread.clone();
