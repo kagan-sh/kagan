@@ -1509,6 +1509,45 @@ async fn acp_thought_and_tool_updates_fill_the_log(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn acp_thoughts_flush_before_the_message_that_follows(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_thought_first"],
+        &[transcript(
+            &json!([
+                {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "one "}},
+                {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "two "}},
+                {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "answer"}},
+            ]),
+            "end_turn",
+        )],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let logged = events(&id, cx).await;
+    let thought_at = |text: &str| {
+        logged.iter().find_map(|event| match &event.kind {
+            EventKind::Thought { text: got, .. } if got == text => Some(event.seq),
+            _ => None,
+        })
+    };
+    let message_at = logged.iter().find_map(|event| match &event.kind {
+        EventKind::Message { text, .. } if text == "answer" => Some(event.seq),
+        _ => None,
+    });
+    let (Some(one), Some(two), Some(answer)) = (thought_at("one "), thought_at("two "), message_at)
+    else {
+        panic!("thoughts and the message are all logged: {logged:?}");
+    };
+    assert!(
+        one < answer && two < answer,
+        "both thoughts stay below the message: {logged:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn acp_mcp_and_skill_calls_are_plain_tool_events(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -3067,6 +3106,44 @@ async fn choosing_a_mode_sends_it_and_refuses_what_the_agent_never_offered(
     assert!(
         matches!(refused, Err(OpError::Invalid(ref message)) if message.contains("model")),
         "{refused:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn choosing_the_value_the_session_already_holds_sends_no_set_call(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_settled"], &[]);
+    agent.answering(
+        "new",
+        &modes("default", &[("default", "Manual"), ("plan", "Plan")]),
+    );
+    let id = started(&fixture, &agent, cx).await;
+    wait_for(&id, |kinds| !options_of(kinds).is_empty(), cx).await;
+
+    op(choice(&id, "mode", "plan"), cx).await.unwrap();
+    wait_for(
+        &id,
+        |kinds| {
+            options_of(kinds)
+                .first()
+                .is_some_and(|mode| mode.value == "plan")
+        },
+        cx,
+    )
+    .await;
+    assert!(agent.path("set-mode").exists(), "the first change goes out");
+    std::fs::remove_file(agent.path("set-mode")).unwrap();
+
+    op(choice(&id, "mode", "plan"), cx).await.unwrap();
+    // The prompt round-trips behind anything the choice sent, so its completion proves no set
+    // call went out.
+    send(&id, "hi", cx).await;
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert!(agent_said(&kinds).is_empty(), "{kinds:?}");
+    assert!(
+        !agent.path("set-mode").exists(),
+        "the session already holds plan, so no set call goes out"
     );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }

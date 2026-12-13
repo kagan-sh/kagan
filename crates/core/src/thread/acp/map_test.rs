@@ -121,8 +121,9 @@ fn a_long_output_is_cut_at_a_character() {
 #[test]
 fn a_diff_too_long_is_cut_at_a_character_on_both_sides() {
     let long = "é".repeat(TOOL_TEXT_MAX);
+    let changed = format!("{long}x");
     let content = vec![ToolCallContent::Diff(
-        Diff::new("a.ts", long.clone()).old_text(long),
+        Diff::new("a.ts", changed).old_text(long),
     )];
     let diff = diffs(&content).remove(0);
     let old = diff.old.expect("an old side");
@@ -134,6 +135,53 @@ fn a_diff_too_long_is_cut_at_a_character_on_both_sides() {
         "{}",
         &diff.new[diff.new.len() - 40..]
     );
+}
+
+#[test]
+fn a_one_line_edit_keeps_only_its_context() {
+    let lines: Vec<String> = (0..8000).map(|n| format!("line {n}")).collect();
+    let mut changed = lines.clone();
+    changed[4000] = "line 4000 edited".into();
+    let old = lines.join("\n");
+    let new = changed.join("\n");
+    assert!(old.len() > 70 * 1024, "{}", old.len());
+    let (old, new) = trim(Some(old.as_str()), &new);
+    let old = old.expect("an old side");
+    assert!(
+        old.len() + new.len() < 2 * 1024,
+        "{}/{}",
+        old.len(),
+        new.len()
+    );
+    assert!(old.contains("line 4000"), "{old}");
+    assert!(new.contains("line 4000 edited"), "{new}");
+    assert!(
+        new.contains("line 3997") && new.contains("line 4003"),
+        "{new}"
+    );
+    assert!(!new.contains("line 0\nline 1\n"), "{new}");
+    assert!(!new.contains("line 7999"), "{new}");
+}
+
+#[test]
+fn a_small_diff_and_a_new_file_pass_through() {
+    let (old, new) = trim(Some("a\nb"), "a\nc");
+    assert_eq!(old.as_deref(), Some("a\nb"));
+    assert_eq!(new, "a\nc");
+    let (old, new) = trim(None, "whole");
+    assert!(old.is_none());
+    assert_eq!(new, "whole");
+    let (old, new) = trim(Some("same"), "same");
+    assert_eq!(old.as_deref(), Some("same"));
+    assert_eq!(new, "same");
+}
+
+#[test]
+fn an_identical_large_diff_collapses_instead_of_persisting_twice() {
+    let big = "line\n".repeat(20_000);
+    let (old, new) = trim(Some(big.as_str()), &big);
+    assert_eq!(old.as_deref(), Some(""));
+    assert_eq!(new, "");
 }
 
 fn permission_call(input: Option<serde_json::Value>, title: Option<&str>) -> ToolCall {
