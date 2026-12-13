@@ -679,9 +679,11 @@ fn sidebar_nests_and_collapses_child_threads(cx: &mut TestAppContext) {
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(child) = cx.foreground_executor().block_test(task).unwrap() else {
         panic!("thread");
     };

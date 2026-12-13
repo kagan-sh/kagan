@@ -315,9 +315,11 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
         panic!("thread");
     };
@@ -403,9 +405,11 @@ fn open_review_after_a_scope_switch_opens_a_listed_file(cx: &mut TestAppContext)
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
         panic!("thread");
     };

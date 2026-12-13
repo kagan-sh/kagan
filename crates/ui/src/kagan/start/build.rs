@@ -186,7 +186,7 @@ impl Kagan {
             };
             let task = cx.update(|cx| {
                 Workspace::dispatch(
-                    Op::Thread(ThreadOp::Run(Run {
+                    Op::Thread(ThreadOp::Run(Box::new(Run {
                         link: kg_domain::Link::Terminal,
                         project_id: ProjectId::personal(),
                         program,
@@ -197,8 +197,10 @@ impl Kagan {
                         quiet: false,
                         lifecycle_owner_thread_id: None,
                         options: Vec::new(),
+                        prompt: None,
+                        prompt_file: None,
                         metadata: None,
-                    })),
+                    }))),
                     cx,
                 )
             });

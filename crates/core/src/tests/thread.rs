@@ -90,7 +90,7 @@ async fn run_starts_a_thread_in_a_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
     let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: program().into(),
@@ -104,8 +104,10 @@ async fn run_starts_a_thread_in_a_worktree(cx: &mut TestAppContext) {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -136,7 +138,7 @@ async fn a_socket_rename_locks_once_and_the_window_can_rename_again(cx: &mut Tes
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
     let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: program().into(),
@@ -150,8 +152,10 @@ async fn a_socket_rename_locks_once_and_the_window_can_rename_again(cx: &mut Tes
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -231,7 +235,7 @@ async fn a_title_set_at_run_rejects_a_socket_rename(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
     let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: program().into(),
@@ -245,8 +249,10 @@ async fn a_title_set_at_run_rejects_a_socket_rename(cx: &mut TestAppContext) {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -600,24 +606,11 @@ async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
     let OpResult::Thread(caller) = op(fixture.run(program()), cx).await.unwrap() else {
         panic!()
     };
-    let OpResult::Thread(victim) = op(
-        Op::Thread(ThreadOp::Run(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: program().into(),
-            title: Some("victim".into()),
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            metadata: None,
-        })),
-        cx,
-    )
-    .await
-    .unwrap() else {
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run(program()) else {
+        panic!()
+    };
+    run.title = Some("victim".into());
+    let OpResult::Thread(victim) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
         panic!()
     };
     let copies = fixture.dir.path().join("attachments").join(&victim.id.0);
@@ -789,7 +782,7 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
         panic!()
     };
     let OpResult::Thread(child) = op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: program().into(),
@@ -800,8 +793,10 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -906,7 +901,7 @@ async fn an_archived_parent_cannot_own_a_new_thread(cx: &mut TestAppContext) {
     .await
     .unwrap();
     let error = op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: program().into(),
@@ -917,8 +912,10 @@ async fn an_archived_parent_cannot_own_a_new_thread(cx: &mut TestAppContext) {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -931,7 +928,7 @@ async fn sweep_stops_a_running_thread_after_archive_grace(cx: &mut TestAppContex
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
     let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: program().into(),
@@ -945,8 +942,10 @@ async fn sweep_stops_a_running_thread_after_archive_grace(cx: &mut TestAppContex
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -1367,7 +1366,7 @@ async fn a_program_that_vanishes_before_start_refuses_the_thread(cx: &mut TestAp
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
     });
-    let run = Op::Thread(ThreadOp::Run(Run {
+    let run = Op::Thread(ThreadOp::Run(Box::new(Run {
         link: kg_domain::Link::Terminal,
         project_id: fixture.project.clone(),
         program,
@@ -1381,8 +1380,10 @@ async fn a_program_that_vanishes_before_start_refuses_the_thread(cx: &mut TestAp
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
-    }));
+    })));
     let error = op(run, cx).await.unwrap_err();
     assert!(matches!(error, OpError::Invalid(_)), "{error}");
     let OpResult::Threads(threads) = op(
@@ -1462,7 +1463,7 @@ async fn unarchive_waits_for_an_archived_lifecycle_owner(cx: &mut TestAppContext
         panic!()
     };
     let OpResult::Thread(dependent) = op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: program().into(),
@@ -1472,9 +1473,11 @@ async fn unarchive_waits_for_an_archived_lifecycle_owner(cx: &mut TestAppContext
             parent_thread_id: None,
             lifecycle_owner_thread_id: Some(owner.id.clone()),
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
             quiet: false,
-        })),
+        }))),
         cx,
     )
     .await
@@ -1519,7 +1522,7 @@ async fn a_rename_for_a_requester_locks_the_title_after_one(cx: &mut TestAppCont
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
     let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: program().into(),
@@ -1533,8 +1536,10 @@ async fn a_rename_for_a_requester_locks_the_title_after_one(cx: &mut TestAppCont
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -1573,7 +1578,8 @@ async fn sending_to_an_unknown_thread_names_the_thread(cx: &mut TestAppContext) 
     let error = op(
         Op::Thread(ThreadOp::Send {
             id: ThreadId("thr_nope".into()),
-            text: "hi".into(),
+            text: Some("hi".into()),
+            file: None,
         }),
         cx,
     )
