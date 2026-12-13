@@ -7,7 +7,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let root = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("../..");
     let icon = root.join("assets/brand/kagan.ico");
-    // The kit builds GPUI Fast with `windows-manifest-provided-by-host`, and the window's
+    // `kg` enables GPUI Fast's `windows-manifest-provided-by-host`, and the window's
     // dialogs import Common Controls v6, so the app embeds the manifest itself (decision 377).
     let manifest = root.join("assets/windows/kagan.manifest.xml");
     println!("cargo:rerun-if-changed={}", icon.display());

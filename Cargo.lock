@@ -5972,6 +5972,7 @@ dependencies = [
  "clap",
  "embed-resource",
  "futures",
+ "gpui-fast",
  "gpui-kit",
  "gpui-shell",
  "hex",
