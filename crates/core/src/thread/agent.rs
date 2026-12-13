@@ -11,25 +11,6 @@ use crate::{PluginRequest, Workspace, skill};
 
 use super::conversation;
 
-const CURSOR_VALUE_FLAGS: &[&str] = &[
-    "--add-dir",
-    "--api-key",
-    "--endpoint",
-    "--header",
-    "--mode",
-    "--model",
-    "--new-session-id",
-    "--output-format",
-    "--plugin-dir",
-    "--sandbox",
-    "--worktree",
-    "--worktree-base",
-    "--workspace",
-    "-H",
-    "-e",
-    "-w",
-];
-
 const CLAUDE_PERMISSION_FLAGS: &[&str] = &[
     "--dangerously-skip-permissions",
     "--allow-dangerously-skip-permissions",
@@ -58,7 +39,6 @@ pub(crate) struct Integration {
 pub(super) enum Known {
     Claude,
     Codex,
-    Cursor,
     Kimi,
     OpenCode,
     Pi,
@@ -259,7 +239,6 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
     let extra = collect_instruct(this, record, cx).await;
     let instructions = crate::instructions::for_thread(this, &record.project_id, cx).await?;
     let note = note_with(id, &instructions, &extra);
-    let rule = cursor_rule(&instructions, &extra);
     let agent = data_dir.join("agent");
     let kimi_home = this
         .update(cx, |workspace, _| workspace.home_set("KIMI_CODE_HOME"))
@@ -276,7 +255,6 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         cli,
         socket,
         note: &note,
-        rule: &rule,
         skills_root: &skills_root,
         kimi_home: kimi_home.as_deref(),
     };
@@ -347,8 +325,6 @@ fn joined(warning: Option<String>, text: String) -> String {
 const AGENTS: &[(&str, Known)] = &[
     ("claude", Known::Claude),
     ("codex", Known::Codex),
-    ("cursor-agent", Known::Cursor),
-    ("agent", Known::Cursor),
     ("kimi", Known::Kimi),
     ("opencode", Known::OpenCode),
     ("pi", Known::Pi),
@@ -363,8 +339,7 @@ fn known(program: &Path) -> Option<Known> {
 }
 
 // Claude takes no flag before a subcommand, so kagan adds nothing to a line that names one. Codex
-// takes its flags before a subcommand, so its overrides always apply. A Cursor subcommand is not
-// its conversation, so kagan adds nothing to that line either. The other programs take flags
+// takes its flags before a subcommand, so its overrides always apply. The other programs take flags
 // before a subcommand, and a subcommand line is not a conversation.
 fn subcommand(known: Known, args: &[String]) -> bool {
     let spec = known.spec();
@@ -432,7 +407,7 @@ mod files;
 pub(crate) mod note;
 mod spec;
 
-pub(crate) use note::{cursor_rule, note_in_mcp, note_with};
+pub(crate) use note::{note_in_mcp, note_with};
 
 use files::{environment, flags, write_agent_files};
 

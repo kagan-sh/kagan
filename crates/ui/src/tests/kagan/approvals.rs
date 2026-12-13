@@ -233,6 +233,7 @@ fn an_approval_card_shows_its_parts_and_cancels(cx: &mut TestAppContext) {
         path: Some("/private/tmp/kagan-demo/demo".into()),
         powers: vec!["writes to your clipboard".into()],
         caution: Some("No index you added lives at github.com/acme.".into()),
+        command: None,
     };
     let asked = cx.update(|cx| {
         Workspace::ask_for_person_detail(
@@ -303,6 +304,7 @@ fn an_approval_lists_five_powers_then_counts_the_rest(cx: &mut TestAppContext) {
         path: None,
         powers: powers.clone(),
         caution: None,
+        command: None,
     };
     let _asked = cx.update(|cx| {
         Workspace::ask_for_person_detail(
@@ -357,6 +359,7 @@ fn an_approval_with_no_powers_says_what_the_plugin_cannot_do(cx: &mut TestAppCon
         path: None,
         powers: Vec::new(),
         caution: None,
+        command: None,
     };
     let asked = cx.update(|cx| {
         Workspace::ask_for_person_detail(

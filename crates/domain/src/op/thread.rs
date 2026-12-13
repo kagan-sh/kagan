@@ -70,8 +70,7 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that
-    /// runs it)
+    /// Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that runs it)
     Cancel {
         /// The thread. Required unless `--self` is given
         #[arg(env = "KG_THREAD_ID")]
@@ -157,8 +156,7 @@ pub enum ThreadOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terminal: Option<u32>,
     },
-    /// Send mouse-report bytes to the program, as decimal byte values such as `27 91 77 32 128 33`.
-    /// Unlike `input`, it keeps a scrolled view where it is.
+    /// Send mouse-report bytes to the program, as decimal byte values such as `27 91 77 32 128 33`. Unlike `input`, it keeps a scrolled view where it is.
     Report {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -220,7 +218,7 @@ pub enum ThreadOp {
         /// The text it sends instead
         text: String,
     },
-    /// Send text now: cancel the agent's reply and send it as the next message, else a send waits its turn
+    /// Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
     Steer {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -237,7 +235,7 @@ pub enum ThreadOp {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
     },
-    /// Extra terminals: login shells in the thread's folder
+    /// Extra terminals: login shells in the thread's folder. To paste, type, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, or `thread screen`
     #[command(subcommand)]
     Terminal(TerminalOp),
     /// Record that an agent turn started or ended; an agent's own hook calls this
@@ -286,6 +284,12 @@ pub enum ThreadOp {
     },
     /// Delete each archived thread and its history for good
     DeleteArchived,
+    /// Delete the archived threads it names, and their history for good
+    DeleteArchivedMany {
+        /// The archived threads to delete, with the archived dependents of each
+        #[arg(long, value_name = "THREAD_ID")]
+        ids: Vec<ThreadId>,
+    },
     /// Pin or unpin a thread
     SetPinned {
         #[arg(env = "KG_THREAD_ID")]
@@ -398,7 +402,7 @@ pub enum ThreadOp {
     },
     /// Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running.
     ///
-    /// A claude, cursor-agent, or agent thread, and a plain codex thread, resume their conversation;
+    /// A claude thread, and a plain codex thread, resume their conversation;
     /// when kagan cannot find it, the agent starts a new one and the thread says so.
     StartAgain {
         #[arg(env = "KG_THREAD_ID")]

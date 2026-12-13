@@ -173,7 +173,6 @@ impl Kagan {
             cx,
             |this, result, window, cx| {
                 this.archived.update(cx, |page, _| page.deleting = false);
-                this.screen.take_page_question();
                 if let Ok(OpResult::Text(ref said)) = result {
                     this.show_toast(Toast::said(said.clone()), cx);
                 }
@@ -193,7 +192,6 @@ impl Kagan {
             }),
             cx,
             |this, result, window, cx| {
-                this.screen.take_page_question();
                 this.finish(result, "delete the thread", window, cx);
                 this.load_retired(cx);
             },

@@ -958,13 +958,7 @@ fn a_broken_argument_is_said_under_arguments(cx: &mut TestAppContext) {
 /// Seven known agents, plus the shell: a search can leave one row, or overflow the list.
 #[cfg(unix)]
 const ROW_NAMES: [&str; 7] = [
-    "claude",
-    "codex",
-    "agy",
-    "opencode",
-    "cursor-agent",
-    "amp",
-    "copilot",
+    "claude", "codex", "agy", "opencode", "grok", "amp", "copilot",
 ];
 
 #[cfg(unix)]

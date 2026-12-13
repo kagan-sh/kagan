@@ -390,13 +390,13 @@ async fn a_program_in_the_home_install_folder_is_listed_from_the_workspace_home(
 
 #[cfg(unix)]
 #[test]
-fn more_documented_folders_find_cursor_goose_amp_and_agy_without_the_login_path() {
+fn more_documented_folders_find_grok_goose_amp_and_agy_without_the_login_path() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let empty = dir.path().join("empty");
     std::fs::create_dir(&empty).unwrap();
     let folders = [
-        ("cursor-agent", ".local/bin"),
+        ("grok", ".local/bin"),
         ("goose", ".local/bin"),
         ("amp", ".amp/bin"),
         ("agy", ".local/bin"),

@@ -6,6 +6,7 @@ mod details;
 pub(crate) mod extra;
 mod files;
 pub(crate) mod finish;
+mod gitdir;
 mod halt;
 mod interaction;
 pub(crate) mod notify;
@@ -22,6 +23,7 @@ pub(crate) use archive::sweep_archived;
 
 pub(crate) use extra::Extras;
 pub(crate) use finish::StopReason;
+pub(crate) use gitdir::linked_git_common_dir;
 pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::Raised;
 pub(crate) use interaction::{Ask, Question, answer, cancel, clear_pending, raise, withdraw};
@@ -46,7 +48,7 @@ use crate::host::database::{Database, Result};
 use crate::workspace::{closed, missing, time};
 use crate::{Requester, Thread, Workspace};
 
-use archive::{archive, delete, delete_archived, unarchive};
+use archive::{archive, delete, delete_archived, delete_archived_many, unarchive};
 
 // The thread reads that wait for something to happen: an event, or a turn's end.
 pub(crate) fn blocking(
@@ -233,6 +235,9 @@ pub(crate) async fn dispatch_thread(
             approval_thread_id,
         } => delete(this, database, id, approval_thread_id, requester, cx).await,
         ThreadOp::DeleteArchived => delete_archived(this, database, requester, cx).await,
+        ThreadOp::DeleteArchivedMany { ids } => {
+            delete_archived_many(this, database, ids, requester, cx).await
+        }
         ThreadOp::Notify { id, level } => set_notify(this, database, id, level, cx).await,
         ThreadOp::SetPinned { id, pinned } => set_pinned(this, database, id, pinned, cx).await,
         ThreadOp::Rename { id, title } => rename(this, database, id, title, true, cx).await,

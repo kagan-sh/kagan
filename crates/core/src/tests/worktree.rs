@@ -12,30 +12,12 @@ use super::{
     program, repo_dir, started_personal,
 };
 #[cfg(unix)]
-use super::{GitTrack, events, tracks_upstream, wait_for_status, worktree_count, worktree_run};
+use super::{
+    GitTrack, approve_setup, consent, events, refused_worktree, tracks_upstream, wait_for_status,
+    worktree_count, worktree_run,
+};
 #[cfg(unix)]
 use super::{error_rows, stop_archive_and_settle};
-
-// The window's answer for the committed script; a test that means to run it says so first.
-#[cfg(unix)]
-async fn consent(fixture: &Fixture, run: bool, cx: &mut TestAppContext) -> String {
-    let read = EnvironmentOp::Setup {
-        project_id: fixture.project.clone(),
-        rev: "HEAD".into(),
-    };
-    let OpResult::Setup(Some(setup)) = op(Op::Environment(read), cx).await.unwrap() else {
-        panic!("the setup script")
-    };
-    let hash = setup.hash.expect("a script hash");
-    let approve = cx.update(|cx| Workspace::approve_setup(fixture.project.clone(), &hash, run, cx));
-    approve.await.unwrap();
-    hash
-}
-
-#[cfg(unix)]
-async fn approve_setup(fixture: &Fixture, cx: &mut TestAppContext) {
-    consent(fixture, true, cx).await;
-}
 
 #[cfg(unix)]
 #[gpui_kit::test]
@@ -737,25 +719,6 @@ async fn a_forgotten_folder_with_a_git_directory_is_kept(cx: &mut TestAppContext
     assert!(folder.join(".git/HEAD").exists(), "{}", folder.display());
 }
 
-#[cfg(unix)]
-async fn refused_worktree(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, EnvironmentId) {
-    let repo = repo_dir(fixture);
-    empty_repo(&repo);
-    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
-    approve_setup(fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
-    let environment_id = started.environment_id.clone().unwrap();
-    let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
-    assert!(folder.error.is_some(), "{folder:?}");
-    (started.id, environment_id)
-}
-
-// The op read from its wire shape, because this module names no new API.
 #[cfg(unix)]
 fn delete_archived() -> Op {
     serde_json::from_value(serde_json::json!({"thread": "delete-archived"})).expect("the op")

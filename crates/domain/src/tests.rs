@@ -1,8 +1,8 @@
 use crate::{
-    AgentTool, Attachment, ConfigOp, DiffNote, DiffScope, DiffSide, EnvironmentSpec, Event,
-    EventKind, InstructionsOp, InteractionOption, Op, OpError, OpResult, PendingInteraction,
-    PendingInteractionId, PluginId, PluginOp, ProjectBranch, Thread, ThreadId, ThreadOp,
-    ThreadStatus, Timestamp, ToolCall, TurnOutcome, UpdateState, Visibility, WaitOutcome,
+    AgentTool, ApprovalDetail, Attachment, ConfigOp, DiffNote, DiffScope, DiffSide,
+    EnvironmentSpec, Event, EventKind, InstructionsOp, InteractionOption, Op, OpError, OpResult,
+    PendingInteraction, PendingInteractionId, PluginId, PluginOp, ProjectBranch, Thread, ThreadId,
+    ThreadOp, ThreadStatus, Timestamp, ToolCall, TurnOutcome, UpdateState, Visibility, WaitOutcome,
     branch_slug, format_notes, invalid_json,
 };
 use serde_json::{Value, json};
@@ -422,6 +422,25 @@ fn answers_are_not_operations() {
         "id": "thr_1", "interactionId": "int_1", "optionId": "allow",
     }}});
     assert!(serde_json::from_value::<Op>(value).is_err());
+}
+
+#[test]
+fn an_approval_detail_from_before_the_command_still_reads() {
+    round_trip(
+        &ApprovalDetail {
+            source: Some("From a folder on this computer.".into()),
+            path: Some("/private/tmp/kagan-demo/demo".into()),
+            powers: vec!["writes to your clipboard".into()],
+            caution: Some("No index you added lives at github.com/acme.".into()),
+            command: None,
+        },
+        &json!({
+            "source": "From a folder on this computer.",
+            "path": "/private/tmp/kagan-demo/demo",
+            "powers": ["writes to your clipboard"],
+            "caution": "No index you added lives at github.com/acme.",
+        }),
+    );
 }
 
 #[test]

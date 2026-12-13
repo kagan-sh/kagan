@@ -11,9 +11,9 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    Attachment, Event, EventKind, InteractionOption, Link, Op, OptionRole, PendingInteraction,
-    PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOp, ThreadOption,
-    ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
+    ApprovalDetail, Attachment, Event, EventKind, InteractionOption, Link, Op, OptionRole,
+    PendingInteraction, PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOp,
+    ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
 };
 
 use super::{
@@ -138,6 +138,25 @@ fn reveal(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) {
     wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
     click(cx, window, &format!("thread-{}", id.0));
     wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
+}
+
+// The meridian only fits beside the centered column on a wide pane, so its tests open there.
+fn show_meridian_chat_with(
+    cx: &mut TestAppContext,
+    events: Vec<EventKind>,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let shown = show_chat_with(cx, events);
+    cx.simulate_window_resize(
+        shown.1,
+        gpui_kit::size(gpui_kit::px(1400.), gpui_kit::px(900.)),
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, shown.1, "chat-meridian"));
+    shown
 }
 
 #[gpui_kit::test]
@@ -1027,6 +1046,16 @@ fn show_approval(
     options: Vec<InteractionOption>,
     environment: Option<kg_domain::EnvironmentId>,
 ) -> (AnyWindowHandle, tempfile::TempDir) {
+    show_approval_with_detail(cx, kind, options, environment, None)
+}
+
+fn show_approval_with_detail(
+    cx: &mut TestAppContext,
+    kind: ToolKind,
+    options: Vec<InteractionOption>,
+    environment: Option<kg_domain::EnvironmentId>,
+    detail: Option<ApprovalDetail>,
+) -> (AnyWindowHandle, tempfile::TempDir) {
     let (_kagan, window, data) = open(cx);
     let asked = PendingInteraction {
         id: PendingInteractionId("pn_1".into()),
@@ -1034,7 +1063,7 @@ fn show_approval(
         title: "opencode wants to run a command".into(),
         options,
         fields: None,
-        detail: None,
+        detail,
         other: false,
         created_at: Timestamp(1),
     };
@@ -2388,6 +2417,36 @@ fn a_command_in_a_worktree_says_where_it_runs(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_chat_permission_card_with_detail_draws_the_command_once(cx: &mut TestAppContext) {
+    let detail = ApprovalDetail {
+        source: None,
+        path: Some("/work/kagan".into()),
+        powers: Vec::new(),
+        caution: None,
+        command: Some("cargo t".into()),
+    };
+    let (window, _data) = show_approval_with_detail(
+        cx,
+        ToolKind::Execute,
+        permission_options(),
+        None,
+        Some(detail),
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-approval-value-pn_1"));
+    assert_eq!(label(cx, window, "chat-approval-value-pn_1"), "cargo t");
+    for part in [
+        "approval-command-chat-pn_1",
+        "approval-path-chat-pn_1",
+        "approval-powers-chat-pn_1",
+    ] {
+        assert!(
+            !shows(cx, window, part),
+            "the chat card draws its own block, never the drawer's: {part}"
+        );
+    }
+}
+
+#[gpui_kit::test]
 fn the_transcript_follows_the_tail_and_offers_jump_to_latest(cx: &mut TestAppContext) {
     let events: Vec<EventKind> = (0..60)
         .map(|index| message(&format!("m{index}"), &format!("answer {index}")))
@@ -2437,7 +2496,7 @@ fn a_thread_with_fewer_than_three_prompts_draws_no_meridian(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn a_thread_with_three_prompts_draws_the_meridian(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(3));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(3));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     assert!(shows(cx, window, "chat-meridian-tick-1"));
     assert!(shows(cx, window, "chat-meridian-tick-3"));
@@ -2447,9 +2506,108 @@ fn a_thread_with_three_prompts_draws_the_meridian(cx: &mut TestAppContext) {
     );
 }
 
+// The rail keeps its own lane: a wide pane centers every message in the composer's column, a
+// medium pane draws the rail beside the messages, and a narrow pane hides it rather than
+// painting it over them. Resizing back restores the rail in the same centered column.
+#[gpui_kit::test]
+fn the_meridian_never_paints_over_chat_messages(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(5));
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1400.), gpui_kit::px(900.)),
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    // Wide windows keep one centered column: every message sits inside the composer's column,
+    // so no row shifts against the box below it.
+    let (column_x, column_w) = span(cx, window, "chat-column").expect("the column");
+    assert!(
+        (column_w - 760.).abs() <= 1.,
+        "the wide column is the shared one: {column_w}"
+    );
+    let mut drawn = 0;
+    for seq in 1..=10_u64 {
+        let name = format!("chat-message-{seq}");
+        if !shows(cx, window, &name) {
+            continue;
+        }
+        drawn += 1;
+        let message = bounds_of(cx, window, &name);
+        assert!(
+            message.left() >= gpui_kit::px(column_x) - gpui_kit::px(1.),
+            "{name} sits left of the shared column: {message:?} against {column_x}"
+        );
+        assert!(
+            message.right() <= gpui_kit::px(column_x + column_w) + gpui_kit::px(1.),
+            "{name} sits right of the shared column: {message:?} against {}",
+            column_x + column_w,
+        );
+    }
+    assert!(drawn >= 3, "the thread draws no messages to align");
+    // The column no longer fills the pane, so the rail's lane is the messages' right edge.
+    let wide = bounds_of(cx, window, "chat-meridian");
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-meridian")
+            && bounds_of(cx, window, "chat-meridian").right() < wide.right() - gpui_kit::px(1.)
+    });
+    let band = bounds_of(cx, window, "chat-meridian");
+    let mut drawn = 0;
+    for seq in 1..=10_u64 {
+        let name = format!("chat-message-{seq}");
+        if !shows(cx, window, &name) {
+            continue;
+        }
+        drawn += 1;
+        let message = bounds_of(cx, window, &name);
+        assert!(
+            message.right() <= band.left() + gpui_kit::px(1.),
+            "the rail paints over {name}: {message:?} over {band:?}"
+        );
+    }
+    assert!(drawn >= 3, "the thread draws no messages to clear");
+    // No room for the column and the lane: the rail hides instead of covering the messages.
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(720.)),
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-meridian"));
+    // Room again: the rail comes back beside the same centered column.
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1400.), gpui_kit::px(900.)),
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
+    let (column_x, _) = span(cx, window, "chat-column").expect("the column");
+    let band = bounds_of(cx, window, "chat-meridian");
+    let mut drawn = 0;
+    for seq in 1..=10_u64 {
+        let name = format!("chat-message-{seq}");
+        if !shows(cx, window, &name) {
+            continue;
+        }
+        drawn += 1;
+        let message = bounds_of(cx, window, &name);
+        assert!(
+            message.left() >= gpui_kit::px(column_x) - gpui_kit::px(1.),
+            "{name} sits left of the shared column after the resize back: {message:?}"
+        );
+        assert!(
+            message.right() <= band.left() + gpui_kit::px(1.),
+            "the rail paints over {name} after the resize back: {message:?} over {band:?}"
+        );
+    }
+    assert!(drawn >= 3, "the resize back draws no messages to clear");
+}
+
 #[gpui_kit::test]
 fn a_frame_maps_the_cached_marks_without_rebuilding_them(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-49"));
     let chat = cx
         .update(|cx| kagan.read(cx).chat_view())
@@ -2496,7 +2654,7 @@ fn a_frame_maps_the_cached_marks_without_rebuilding_them(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn every_prompt_draws_a_tick_and_an_answer_draws_none(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(5));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(5));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     for seq in [1_u64, 3, 5, 7, 9] {
         assert!(
@@ -2513,7 +2671,7 @@ fn every_prompt_draws_a_tick_and_an_answer_draws_none(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_tick_sits_at_its_prompt_share_of_the_line(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(30));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(30));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-1"));
     let line = bounds_of(cx, window, "chat-meridian-line");
     let top = line.origin.y.as_f32();
@@ -2537,7 +2695,7 @@ fn a_tick_sits_at_its_prompt_share_of_the_line(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn crowded_marks_merge_and_say_how_many_messages(cx: &mut TestAppContext) {
     let pairs = kg_domain::EVENTS_PAGE as usize / 2;
-    let (_kagan, window, _data) = show_chat_with(cx, turns(pairs));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(pairs));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-1"));
     let drawn: Vec<String> = (0..pairs as u64)
         .map(|turn| format!("chat-meridian-tick-{}", 2 * turn + 1))
@@ -2580,7 +2738,7 @@ fn crowded_marks_merge_and_say_how_many_messages(cx: &mut TestAppContext) {
     reason = "a transcript's line holds far fewer marks than usize counts"
 )]
 fn a_three_hundred_message_thread_never_becomes_a_ladder(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = show_chat_with(cx, turns(300));
+    let (kagan, window, _data) = show_meridian_chat_with(cx, turns(300));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     scroll_back_to(cx, &kagan, window, 600);
     wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
@@ -2613,7 +2771,7 @@ fn a_three_hundred_message_thread_never_becomes_a_ladder(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn the_bar_marks_the_message_in_view_and_follows_the_scroll(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-in-view"));
     let at_tail = row_top(cx, window, "chat-meridian-in-view");
     scroll_transcript(cx, window, 1200.);
@@ -2629,7 +2787,7 @@ fn the_bar_marks_the_message_in_view_and_follows_the_scroll(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn a_hover_opens_the_ledger_after_a_moment(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     hover_meridian(cx, window);
     assert!(
@@ -2661,7 +2819,7 @@ fn a_hover_opens_the_ledger_after_a_moment(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn typing_filters_the_ledger(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     hover_meridian(cx, window);
     cx.executor().advance_clock(Duration::from_millis(200));
@@ -2697,7 +2855,7 @@ fn typing_filters_the_ledger(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_ledger_row_reads_its_message_and_returns_the_keyboard_to_it(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
@@ -2723,7 +2881,7 @@ fn a_ledger_row_reads_its_message_and_returns_the_keyboard_to_it(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn a_click_on_a_ledger_row_reads_and_closes_like_enter(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
@@ -2734,7 +2892,7 @@ fn a_click_on_a_ledger_row_reads_and_closes_like_enter(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 fn escape_closes_the_ledger_back_to_the_meridian(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     assert_eq!(
@@ -2768,7 +2926,7 @@ fn escape_closes_the_ledger_back_to_the_meridian(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn tab_to_the_meridian_draws_its_ledger(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     // A window that is not active dispatches no focus path, so the test activates it first.
     cx.update_window(window, |_, window, _| window.activate_window())
@@ -2785,7 +2943,7 @@ fn tab_to_the_meridian_draws_its_ledger(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_click_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
@@ -2799,7 +2957,7 @@ fn a_click_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn tab_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
@@ -2815,7 +2973,7 @@ fn tab_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
 // for a few frames does not take the card away under the hand.
 #[gpui_kit::test]
 fn a_hover_opened_ledger_closes_after_the_linger(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     hover_meridian(cx, window);
     cx.executor().advance_clock(Duration::from_millis(200));
@@ -2835,7 +2993,7 @@ fn a_hover_opened_ledger_closes_after_the_linger(cx: &mut TestAppContext) {
 // The pointer leaves a low tick for the far corner of the card: the card must survive the walk.
 #[gpui_kit::test]
 fn the_pointer_reaches_a_hover_opened_ledger_from_a_low_tick(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     let transcript = bounds_of(cx, window, "chat-transcript");
     let from = gpui_kit::point(
@@ -2871,7 +3029,7 @@ fn the_pointer_reaches_a_hover_opened_ledger_from_a_low_tick(cx: &mut TestAppCon
 // The card stands on the point the person aimed at, and never leaves the transcript.
 #[gpui_kit::test]
 fn the_ledger_opens_at_the_point_that_was_hovered(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     let transcript = bounds_of(cx, window, "chat-transcript");
     let inset = gpui_kit::px(8.);
@@ -2911,7 +3069,7 @@ fn the_ledger_opens_at_the_point_that_was_hovered(cx: &mut TestAppContext) {
 // Keyboard opening places the card at the message in view's own place on the line.
 #[gpui_kit::test]
 fn tab_to_the_meridian_opens_the_ledger_at_the_message_in_view(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-in-view"));
     let at_tail = row_top(cx, window, "chat-meridian-in-view");
     scroll_transcript(cx, window, 1200.);
@@ -2945,7 +3103,7 @@ fn tab_to_the_meridian_opens_the_ledger_at_the_message_in_view(cx: &mut TestAppC
 // Crossing from the rail into the card through the reserved gap moves no pixel of the card.
 #[gpui_kit::test]
 fn crossing_from_the_rail_to_the_card_moves_nothing(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     let transcript = bounds_of(cx, window, "chat-transcript");
     let from = gpui_kit::point(
@@ -2997,7 +3155,7 @@ fn crossing_from_the_rail_to_the_card_moves_nothing(cx: &mut TestAppContext) {
 // A click on the rail opens the card at that place and pins it past the pointer leaving.
 #[gpui_kit::test]
 fn a_click_on_the_rail_pins_the_ledger_open(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-41"));
     // 6 points into the tick's own 8-point band, the way a person aims at the mark.
     let band = bounds_of(cx, window, "chat-meridian-tick-band-41");
@@ -3032,7 +3190,7 @@ fn a_click_on_the_rail_pins_the_ledger_open(cx: &mut TestAppContext) {
 // the person's hand never moves.
 #[gpui_kit::test]
 fn typing_never_moves_the_ledger_field_or_its_card(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
@@ -3064,7 +3222,7 @@ fn typing_never_moves_the_ledger_field_or_its_card(cx: &mut TestAppContext) {
 // A press pins the card at that point, and a later move along the rail leaves it there.
 #[gpui_kit::test]
 fn a_pinned_ledger_stays_where_it_was_pinned(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-band-3"));
     let pressed = bounds_of(cx, window, "chat-meridian-tick-band-3");
     cx.update_window(window, |_, window, cx| {
@@ -3092,7 +3250,7 @@ fn a_pinned_ledger_stays_where_it_was_pinned(cx: &mut TestAppContext) {
 // rail's own x, where a band test without the line's y range would keep it open.
 #[gpui_kit::test]
 fn a_press_in_the_composer_closes_a_pinned_ledger(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-band-41"));
     let band = bounds_of(cx, window, "chat-meridian-tick-band-41");
     cx.update_window(window, |_, window, cx| {
@@ -3115,7 +3273,7 @@ fn a_press_in_the_composer_closes_a_pinned_ledger(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn opt_arrows_step_between_prompts_without_the_ledger(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     // Escape first, so the meridian holds the keyboard with its ledger closed.
     click(cx, window, "chat-meridian");
@@ -3346,7 +3504,7 @@ fn a_chat_shown_again_keeps_its_fold(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_ledger_row_brings_its_message_into_view_and_is_the_turn_in_view(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-43"));
     assert!(
         !shows(cx, window, "chat-message-1"),
@@ -3370,7 +3528,7 @@ fn a_ledger_row_brings_its_message_into_view_and_is_the_turn_in_view(cx: &mut Te
 
 #[gpui_kit::test]
 fn a_tick_and_its_target_leave_the_thumb_alone(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-1"));
     let transcript = bounds_of(cx, window, "chat-transcript");
     let tick = bounds_of(cx, window, "chat-meridian-tick-1");
@@ -3408,7 +3566,7 @@ fn a_tick_and_its_target_leave_the_thumb_alone(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_press_on_the_thumb_still_drags_it(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = show_chat_with(cx, turns(25));
+    let (kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-message-49"));
     let scroller = |cx: &mut TestAppContext| {
         cx.update(|cx| {
@@ -6325,6 +6483,38 @@ fn a_send_while_the_agent_answers_waits_over_the_box_and_deletes(cx: &mut TestAp
     assert!(
         waiting(&id, cx).is_empty(),
         "a deleted message is never sent"
+    );
+}
+
+#[gpui_kit::test]
+fn a_multiline_queued_message_stays_on_one_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data, _id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| {
+            chat.set_draft("one\ntwo\nthree".into(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    let text = value_of(cx, window, "chat-queue-1").expect("the queued row's text");
+    assert!(
+        !text.contains('\n'),
+        "the row reads on one line, or its lines draw over the label and the box: {text:?}"
+    );
+    let one = cx.update(|cx| crate::theme::row_height(cx));
+    assert_eq!(
+        height_of(cx, window, "chat-queue-1"),
+        one,
+        "a queued message with newlines is still one row tall"
+    );
+    assert!(
+        row_top(cx, window, "chat-queue-1") < row_top(cx, window, "chat-box"),
+        "the queue sits over the box"
     );
 }
 
