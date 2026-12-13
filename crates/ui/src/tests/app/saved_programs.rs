@@ -19,6 +19,8 @@ fn save(cx: &mut TestAppContext, name: &str, line: &str) {
             Op::Program(ProgramOp::Save {
                 name: name.into(),
                 line: line.into(),
+                acp: false,
+                icon: None,
             }),
             cx,
         )
@@ -474,6 +476,58 @@ fn a_saved_program_has_a_letter_mark_like_a_built_in_one(cx: &mut TestAppContext
         shows(cx, window, "program-mark-saved-Alpha"),
         "the saved row has its letter mark"
     );
+}
+
+#[gpui_kit::test]
+fn a_saved_acp_program_defaults_to_chat_and_shows_its_icon(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let icons = data.path().join("icons");
+    std::fs::create_dir_all(&icons).unwrap();
+    std::fs::write(icons.join("agent.svg"), "<svg></svg>").unwrap();
+    let icon = dunce::canonicalize(icons.join("agent.svg")).unwrap();
+    let task = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Program(ProgramOp::Save {
+                name: "Agent".into(),
+                line: "tool --acp".into(),
+                acp: true,
+                icon: Some(icon.clone()),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor()
+        .block_test(task)
+        .expect("the acp program is saved");
+    let acp = cx.read(|cx| crate::kagan::picker::mark::is_acp_program("tool --acp", cx));
+    assert!(acp, "a saved acp program answers ACP");
+    let plain = cx.read(|cx| crate::kagan::picker::mark::is_acp_program("tool --plain", cx));
+    assert!(!plain);
+    start_in_plain_folder(cx, window, data.path());
+    search(cx, window, "Agent");
+    assert!(
+        shows(cx, window, "program-icon-saved-Agent"),
+        "the saved row draws its icon"
+    );
+    std::fs::remove_file(icon).unwrap();
+    let pin = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Program(ProgramOp::Pin {
+                name: "Agent".into(),
+                pinned: true,
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(pin).unwrap();
+    cx.run_until_parked();
+    let missing = cx.read(|cx| {
+        kg_core::Workspace::global(cx)
+            .read(cx)
+            .saved_icon_for_line("tool --acp")
+            .is_none()
+    });
+    assert!(missing, "a deleted icon falls back to the letter mark");
 }
 
 // Whether an element lies inside the picker list, top and bottom.

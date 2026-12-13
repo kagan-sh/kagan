@@ -256,6 +256,16 @@ CREATE TABLE queued_messages (
         table: "pending_interactions",
         column: "other",
     },
+    Migration::Guarded {
+        sql: "ALTER TABLE saved_programs ADD COLUMN acp INTEGER NOT NULL DEFAULT 0;",
+        table: "saved_programs",
+        column: "acp",
+    },
+    Migration::Guarded {
+        sql: "ALTER TABLE saved_programs ADD COLUMN icon TEXT;",
+        table: "saved_programs",
+        column: "icon",
+    },
     Migration::Step(rebuild_automations),
     // The reads that ask for one kind of event (`endings`, `latest_start`, `last_options`,
     // `latest_options`) index that kind alone, so a log of thoughts and tool output costs them

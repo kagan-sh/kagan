@@ -348,7 +348,7 @@ impl Kagan {
         let Some(environment) = self.start_environment(kind) else {
             return;
         };
-        let link = self.start.link(&program);
+        let link = self.start.link(&program, cx);
         let run = ThreadOp::Run(Box::new(Run {
             link,
             project_id,

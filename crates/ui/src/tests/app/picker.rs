@@ -1487,6 +1487,8 @@ fn a_row_past_its_seals_offers_the_rest(cx: &mut TestAppContext) {
                 Op::Program(ProgramOp::Save {
                     name: format!("Prog{n:02}"),
                     line: format!("codex --p{n:02}"),
+                    acp: false,
+                    icon: None,
                 }),
                 cx,
             )

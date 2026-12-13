@@ -76,7 +76,7 @@ impl Kagan {
     // starts from read in ink.
     fn start_sentence(&self, kind: Option<ProjectKind>, cx: &App) -> (String, Option<String>) {
         let mode = match self.picker.read(cx).command(cx) {
-            Ok(program) if self.start.link(&program) == kg_domain::Link::Acp => "Chat",
+            Ok(program) if self.start.link(&program, cx) == kg_domain::Link::Acp => "Chat",
             _ => "Terminal",
         };
         let (place, strong) = self.start_place(kind);
@@ -134,9 +134,7 @@ impl Kagan {
     // The chosen command when it answers ACP, which is what `Run as` exists for.
     fn acp_program(&self, cx: &App) -> Option<String> {
         let program = self.picker.read(cx).command(cx).ok()?;
-        kg_domain::acp_command(&program)
-            .is_some()
-            .then_some(program)
+        crate::kagan::picker::mark::is_acp_program(&program, cx).then_some(program)
     }
 
     fn folder_choosable(&self, kind: Option<ProjectKind>) -> bool {
@@ -181,7 +179,7 @@ impl Kagan {
     // Run as: Terminal or Chat, for an agent that answers ACP. Anything else only has a terminal.
     fn run_as(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let program = self.acp_program(cx)?;
-        let chat = self.start.link(&program) == kg_domain::Link::Acp;
+        let chat = self.start.link(&program, cx) == kg_domain::Link::Acp;
         let starting = self.start.starting;
         let group = crate::design::Segmented::new("run-as-segments", "Run as")
             .full_width()

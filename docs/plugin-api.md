@@ -200,6 +200,14 @@ Granted when `powers.read` is not empty. Reads stay inside the plugin's read roo
 
 The window's Browser tab, on macOS, Windows and Linux. Granted by `powers.areas` including `browser`. The install card says "opens and drives the Browser tab for a thread it names". Every call names the thread. The verbs match `kg browser` (decisions 143, 147, and 161): `open(threadId, url)`, `status(threadId)`, `snapshot(threadId)`, `goto(threadId, url)`, `back(threadId)`, `forward(threadId)`, `reload(threadId)`, `click(threadId, ref)`, `fill(threadId, ref, text)`, `type(threadId, text)`, `press(threadId, key)`, `select(threadId, ref, option)`, `scroll(threadId, dy)`, `close(threadId)`. `open` and `status` return `{ threadId, thread, url, title, shown }`. `snapshot` returns `{ url, title, controls, text, truncated }`. A control's `ref` is a whole number from the latest snapshot. `fill` takes the text in the call and has no file argument. There is no `evaluate`, no CDP, and no arbitrary selector. One page per window, owned by one thread, under the same rules as `kg browser`. A plugin does not declare a panel to stand in for this tab. On Linux, opening a page in a window with no X11 display fails with "The browser needs an X11 window. On Wayland, start kagan where DISPLAY is set (XWayland) without GDK_BACKEND=wayland (e.g. GDK_BACKEND=x11)." (decisions 164 and 476).
 
+### `kagan/programs`
+
+Granted by `powers.areas` including `programs`. The install card says "lists your programs, saves new program lines, and asks to remove saved programs".
+
+- `list()` → `ProgramEntry[]`, where `ProgramEntry` is `{ command, label, source: "known" | "shell" | "saved", installed, pinned, acp }`. `installed` is whether the program is on the login `PATH` (or a known install folder); raw host filesystem paths are never returned, so a plugin learns names, not locations.
+- `save({ name, line, acp?, icon? })` → saves the program line under `name` (a taken name keeps its pin and takes the new line, ACP flag, and icon). `acp: true` marks the line as a direct ACP stdio command, so `kg thread run --link acp` and New thread's `Run as: Chat` run it verbatim. `icon` is a relative path to a cached `.svg` file inside `process.dataDir` (at most 64 KiB): only `Component::Normal` parts (no `..`, `.`, absolute paths, drive prefixes, or `\`), canonicalized strictly inside `dataDir` (symlink escapes refused), then re-validated in core as UTF-8 `<svg>...</svg>` without `<script`, `<foreignObject`, `javascript:`, `data:text/html`, or inline `on*= ` handlers. No per-call approval: saving never executes the program.
+- `remove(name)` → deletes the saved program, always after the person approves it in kagan (consistent with `threads.remove`).
+
 ## UI
 
 Plugins get what gpui-kit offers, in the Workbench look ([look.md](look.md)), plus a few things only kagan knows.

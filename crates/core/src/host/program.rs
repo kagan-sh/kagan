@@ -92,6 +92,8 @@ pub(crate) fn discover(
             path: found,
             version: None,
             pinned: false,
+            acp: kg_domain::acp_command(command).is_some(),
+            icon: None,
         });
     }
     if let Some(shell) = shell.filter(|shell| !shell.is_empty()) {
@@ -109,6 +111,8 @@ pub(crate) fn discover(
             path: shell.is_file().then_some(shell),
             version: None,
             pinned: false,
+            acp: false,
+            icon: None,
         });
     }
     for saved in saved {
@@ -119,9 +123,11 @@ pub(crate) fn discover(
             command: saved.line.clone(),
             label: saved.name.clone(),
             source: ProgramSource::Saved,
-            path: find_program(Path::new(&name), path, pathext),
+            path: locate(Path::new(&name), path, pathext, home),
             version: None,
             pinned: saved.pinned,
+            acp: saved.acp || kg_domain::acp_command(&saved.line).is_some(),
+            icon: saved.icon.clone(),
         });
     }
     let default = project

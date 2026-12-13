@@ -5,9 +5,7 @@ use gpui_kit::{
     AnyElement, App, Context, ElementId, Focusable as _, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
-use kg_domain::{
-    Automation, AutomationTime, Clock, Link, Project, ProjectKind, acp_command, program_label,
-};
+use kg_domain::{Automation, AutomationTime, Clock, Link, Project, ProjectKind, program_label};
 
 use super::Page;
 use super::doors::{bracket, word};
@@ -31,7 +29,8 @@ pub(super) fn fields(
 ) -> AnyElement {
     let kind_of = project.map_or(ProjectKind::Standard, |project| project.kind);
     let name = project.map_or("the project folder", |project| project.name.as_str());
-    let agent = acp_command(edit.program.read(cx).value().trim()).is_some();
+    let agent =
+        crate::kagan::picker::mark::is_acp_program(edit.program.read(cx).value().trim(), cx);
     let pad = px(space(SpaceStep::Sm, cx));
     let when = Field::new("automation-when-field").label("When").render(
         h_flex()
@@ -173,7 +172,7 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
                         state.update(cx, |state, cx| {
                             state.set_value(chosen.clone(), window, cx);
                         });
-                        let run_as = if acp_command(&chosen).is_some() {
+                        let run_as = if crate::kagan::picker::mark::is_acp_program(&chosen, cx) {
                             open.edit.link
                         } else {
                             kg_domain::Link::Terminal
@@ -262,11 +261,12 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
                                 state.update(cx, |state, cx| {
                                     state.set_value(chosen.clone(), window, cx);
                                 });
-                                let run_as = if acp_command(&chosen).is_some() {
-                                    open.edit.link
-                                } else {
-                                    kg_domain::Link::Terminal
-                                };
+                                let run_as =
+                                    if crate::kagan::picker::mark::is_acp_program(&chosen, cx) {
+                                        open.edit.link
+                                    } else {
+                                        kg_domain::Link::Terminal
+                                    };
                                 open.edit.link = run_as;
                                 open.edit.custom = false;
                             }

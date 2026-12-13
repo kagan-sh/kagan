@@ -8,6 +8,8 @@ fn program(name: &str, line: &str, pinned: bool) -> SavedProgram {
         name: name.into(),
         line: line.into(),
         pinned,
+        acp: false,
+        icon: None,
     }
 }
 
@@ -72,4 +74,69 @@ fn rename_pin_and_delete_refuse_a_name_that_is_not_saved() {
         store.delete_saved_program("Beta"),
         Err(Error::NotFound { .. })
     ));
+}
+
+#[test]
+fn an_upsert_takes_the_acp_flag_and_icon_and_keeps_the_pin() {
+    let store = store();
+    store
+        .upsert_saved_program(&program("Careful", "claude", true))
+        .unwrap();
+    store.set_saved_program_pinned("Careful", true).unwrap();
+    store
+        .upsert_saved_program(&SavedProgram {
+            name: "careful".into(),
+            line: "npx -y agent --acp".into(),
+            pinned: false,
+            acp: true,
+            icon: Some(std::path::PathBuf::from("/icons/agent.svg")),
+        })
+        .unwrap();
+    let saved = store.saved_program("CAREFUL").unwrap().unwrap();
+    assert_eq!(saved.line, "npx -y agent --acp");
+    assert!(saved.acp);
+    assert_eq!(
+        saved.icon,
+        Some(std::path::PathBuf::from("/icons/agent.svg"))
+    );
+    assert!(saved.pinned);
+}
+
+#[test]
+fn saved_programs_round_trip_acp_and_icon() {
+    let store = store();
+    store
+        .upsert_saved_program(&SavedProgram {
+            name: "Plain".into(),
+            line: "codex".into(),
+            pinned: false,
+            acp: false,
+            icon: None,
+        })
+        .unwrap();
+    store
+        .upsert_saved_program(&SavedProgram {
+            name: "Agent".into(),
+            line: "npx -y agent --acp".into(),
+            pinned: false,
+            acp: true,
+            icon: Some(std::path::PathBuf::from("/icons/agent.svg")),
+        })
+        .unwrap();
+    let saved = store.saved_programs().unwrap();
+    let agent = saved
+        .iter()
+        .find(|program| program.name == "Agent")
+        .unwrap();
+    assert!(agent.acp);
+    assert_eq!(
+        agent.icon,
+        Some(std::path::PathBuf::from("/icons/agent.svg"))
+    );
+    let plain = saved
+        .iter()
+        .find(|program| program.name == "Plain")
+        .unwrap();
+    assert!(!plain.acp);
+    assert_eq!(plain.icon, None);
 }

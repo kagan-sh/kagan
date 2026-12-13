@@ -71,6 +71,8 @@ fn cli_program_keeps_a_line_with_its_flags_as_one_name_and_one_line() {
         Op::Program(ProgramOp::Save {
             name: "Claude, careful".into(),
             line: line.into(),
+            acp: false,
+            icon: None,
         })
     );
     assert_eq!(

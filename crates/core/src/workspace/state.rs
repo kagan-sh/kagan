@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, WeakEntity};
-use kg_domain::{EnvironmentId, ProjectId, ThreadId};
+use kg_domain::{EnvironmentId, ProjectId, SavedProgram, ThreadId};
 
 use crate::host::database::Result;
 use crate::workspace::clock::{closed, time};
@@ -51,6 +52,31 @@ impl Workspace {
         self.freeing_space
     }
     #[must_use]
+    pub fn saved_programs(&self) -> &[SavedProgram] {
+        &self.saved_programs
+    }
+    #[must_use]
+    pub fn is_saved_acp(&self, line: &str) -> bool {
+        let line = line.trim();
+        self.saved_programs
+            .iter()
+            .any(|saved| saved.acp && saved.line.trim() == line)
+    }
+    #[must_use]
+    pub fn saved_icon_for_line(&self, line: &str) -> Option<&[u8]> {
+        let line = line.trim();
+        self.saved_programs
+            .iter()
+            .filter(|saved| saved.line.trim() == line)
+            .filter_map(|saved| saved.icon.as_ref())
+            .find_map(|path| self.saved_icon(path))
+    }
+    #[must_use]
+    pub fn saved_icon(&self, path: &Path) -> Option<&[u8]> {
+        let canonical = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        self.saved_icons.get(&canonical).map(AsRef::as_ref)
+    }
+    #[must_use]
     pub fn environment(&self, id: &EnvironmentId) -> Option<&Entity<Environment>> {
         self.environments.get(id)
     }
@@ -81,9 +107,30 @@ impl Workspace {
                 ))
             })
             .await?;
+        let saved = database.call(|store| store.saved_programs()).await?;
+        let icon_paths: Vec<PathBuf> = saved
+            .iter()
+            .filter_map(|program| program.icon.clone())
+            .collect();
+        let icons: BTreeMap<PathBuf, Arc<[u8]>> = cx
+            .background_executor()
+            .spawn(async move {
+                let mut map = BTreeMap::new();
+                for path in icon_paths {
+                    if let Ok((canonical, bytes)) =
+                        crate::host::saved_program::read_validated_icon(&path)
+                    {
+                        map.insert(canonical, Arc::from(bytes.into_boxed_slice()));
+                    }
+                }
+                map
+            })
+            .await;
         let unshown = this
             .update(cx, |workspace, cx| {
                 workspace.sections = sections;
+                workspace.saved_programs = saved;
+                workspace.saved_icons = icons;
                 sync_entities(
                     &mut workspace.projects,
                     projects,

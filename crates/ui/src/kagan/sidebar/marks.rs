@@ -328,10 +328,20 @@ pub(super) fn row_marks(
             muted,
             agent,
             link,
+            provider,
+            custom_icon,
             ..
         } => (
             Some(tone.word().into()),
-            Some(seal(&id.0, *tone, *agent, *link, cx)),
+            Some(seal(
+                &id.0,
+                *tone,
+                *agent,
+                *link,
+                provider,
+                custom_icon.clone(),
+                cx,
+            )),
             (*pinned || *muted).then(|| {
                 h_flex()
                     .flex_shrink_0()
@@ -365,9 +375,17 @@ fn seal(
     tone: Tone,
     agent: Option<(&'static str, &'static str)>,
     link: kg_domain::Link,
+    provider: &str,
+    custom_icon: Option<std::sync::Arc<[u8]>>,
     cx: &mut App,
 ) -> AnyElement {
-    let seal = Seal::new(id, tone, seal_glyph(agent, link), seal_name(agent, link)).build(cx);
+    let seal = Seal::new(
+        id,
+        tone,
+        seal_glyph(agent, link, custom_icon),
+        seal_name(agent, link, provider, cx),
+    )
+    .build(cx);
     if tone != Tone::Done {
         return seal;
     }
@@ -391,19 +409,51 @@ fn seal(
         .into_any_element()
 }
 
-fn seal_glyph(agent: Option<(&'static str, &'static str)>, link: kg_domain::Link) -> SealGlyph {
+fn seal_glyph(
+    agent: Option<(&'static str, &'static str)>,
+    link: kg_domain::Link,
+    custom_icon: Option<std::sync::Arc<[u8]>>,
+) -> SealGlyph {
     match agent {
         Some((_, path)) => SealGlyph::Agent(path),
-        None if link == kg_domain::Link::Acp => SealGlyph::Chat,
-        None => SealGlyph::Terminal,
+        None => match custom_icon {
+            Some(bytes) => SealGlyph::Custom(bytes),
+            None if link == kg_domain::Link::Acp => SealGlyph::Chat,
+            None => SealGlyph::Terminal,
+        },
     }
 }
 
-fn seal_name(agent: Option<(&'static str, &'static str)>, link: kg_domain::Link) -> String {
-    match agent {
-        Some((command, _)) => kg_domain::program_label(command),
-        None if link == kg_domain::Link::Acp => "Chat".to_owned(),
-        None => "Terminal".to_owned(),
+fn seal_name(
+    agent: Option<(&'static str, &'static str)>,
+    link: kg_domain::Link,
+    provider: &str,
+    cx: &App,
+) -> String {
+    if let Some((command, _)) = agent {
+        kg_domain::program_label(command)
+    } else {
+        if let Some(name) = saved_program_name(provider, cx) {
+            return name;
+        }
+        if link == kg_domain::Link::Acp {
+            "Chat".to_owned()
+        } else {
+            "Terminal".to_owned()
+        }
+    }
+}
+
+fn saved_program_name(provider: &str, cx: &App) -> Option<String> {
+    let workspace = kg_core::Workspace::try_global(cx)?;
+    let saved = workspace.read(cx).saved_programs().to_vec();
+    let mut names = saved
+        .into_iter()
+        .filter(|program| program.line.trim() == provider.trim())
+        .map(|program| program.name);
+    match (names.next(), names.next()) {
+        (Some(name), None) => Some(name),
+        _ => None,
     }
 }
 
@@ -515,5 +565,36 @@ pub(in crate::kagan) fn project_name(
     match suffixes.get(id) {
         Some(suffix) => format!("{} · {suffix}", project.name),
         None => project.name.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::seal_glyph;
+    use crate::design::Glyph as SealGlyph;
+
+    #[test]
+    fn a_thread_seal_prefers_the_saved_icon_over_chat_and_terminal() {
+        let icon: std::sync::Arc<[u8]> = std::sync::Arc::from("<svg></svg>".as_bytes());
+        assert!(matches!(
+            seal_glyph(None, kg_domain::Link::Acp, Some(icon.clone())),
+            SealGlyph::Custom(_)
+        ));
+        assert!(matches!(
+            seal_glyph(None, kg_domain::Link::Acp, None),
+            SealGlyph::Chat
+        ));
+        assert!(matches!(
+            seal_glyph(None, kg_domain::Link::Terminal, None),
+            SealGlyph::Terminal
+        ));
+        assert!(matches!(
+            seal_glyph(
+                Some(("claude", "agents/claude.svg")),
+                kg_domain::Link::Acp,
+                Some(icon)
+            ),
+            SealGlyph::Agent(_)
+        ));
     }
 }

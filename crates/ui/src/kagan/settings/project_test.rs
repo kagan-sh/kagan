@@ -10,6 +10,8 @@ fn program(label: &str, command: &str, source: ProgramSource) -> Program {
         path: None,
         version: None,
         pinned: false,
+        acp: false,
+        icon: None,
     }
 }
 

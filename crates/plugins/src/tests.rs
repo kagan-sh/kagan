@@ -11,6 +11,7 @@ mod jobs;
 mod manifest;
 mod page;
 mod preview;
+mod programs;
 mod rail;
 mod runtime;
 mod schedule;

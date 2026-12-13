@@ -96,7 +96,7 @@ crates/domain/src/op/mod.rs 41
 crates/domain/src/op/notify.rs 1
 crates/domain/src/op/plugin.rs 44
 crates/domain/src/op/preference.rs 2
-crates/domain/src/op/program.rs 6
+crates/domain/src/op/program.rs 8
 crates/domain/src/op/project.rs 9
 crates/domain/src/op/saved_prompt.rs 8
 crates/domain/src/op/section.rs 4
@@ -111,7 +111,7 @@ crates/domain/src/op/ui.rs 16
 crates/domain/src/op/window.rs 26
 crates/domain/src/prefs.rs 10
 crates/domain/src/preview.rs 7
-crates/domain/src/program.rs 36
+crates/domain/src/program.rs 37
 crates/domain/src/queue.rs 6
 crates/domain/src/record.rs 49
 crates/domain/src/text.rs 3
@@ -292,7 +292,7 @@ crates/ui/src/kagan/needs.rs 26
 crates/ui/src/kagan/overlays.rs 4
 crates/ui/src/kagan/picker.rs 23
 crates/ui/src/kagan/picker/list.rs 4
-crates/ui/src/kagan/picker/mark.rs 6
+crates/ui/src/kagan/picker/mark.rs 7
 crates/ui/src/kagan/picker/render.rs 24
 crates/ui/src/kagan/picker/row.rs 3
 crates/ui/src/kagan/picker/saved.rs 13

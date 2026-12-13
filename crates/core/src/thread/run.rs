@@ -72,9 +72,19 @@ pub(crate) fn resolve_program(
 
 pub(crate) fn resolve_acp(
     line: &str,
+    direct_acp: bool,
     environment: Option<&crate::host::program::ProgramEnvironment>,
     home: Option<&Path>,
 ) -> std::result::Result<ResolvedProgram, ResolveError> {
+    if direct_acp {
+        let found = resolve_program(line, environment, home)?;
+        return Ok(ResolvedProgram {
+            path: found.path,
+            args: found.args,
+            forwarded: AcpForwardedOptions::default(),
+            unmapped: Vec::new(),
+        });
+    }
     let (name, person_args) = kg_domain::split_program(line).map_err(ResolveError::Line)?;
     let (program, args) =
         kg_domain::acp_command(line).ok_or_else(|| ResolveError::NoCommand(name.clone()))?;
@@ -251,15 +261,29 @@ pub(crate) async fn prepare(
 ) -> Result<PreparedRun> {
     let environment = crate::host::program::program_environment_of(this, cx);
     let home = crate::host::program::program_home_of(this, cx);
+    let database = crate::workspace::database(this, cx)?;
+    let line = run.program.trim().to_owned();
+    let direct_acp = database
+        .call(move |store| {
+            Ok(store
+                .saved_programs()?
+                .into_iter()
+                .any(|saved| saved.acp && saved.line.trim() == line))
+        })
+        .await?;
     resolve_program(&run.program, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     if run.link == Link::Acp {
-        resolve_acp(&run.program, environment.as_ref(), home.as_deref())
-            .map_err(|error| OpError::Invalid(error.to_string()))?;
+        resolve_acp(
+            &run.program,
+            direct_acp,
+            environment.as_ref(),
+            home.as_deref(),
+        )
+        .map_err(|error| OpError::Invalid(error.to_string()))?;
     }
     let program = run.program.clone();
     let project_id = run.project_id.clone();
-    let database = crate::workspace::database(this, cx)?;
     let project = database
         .call(move |store| store.project(&project_id))
         .await?

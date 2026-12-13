@@ -12,6 +12,8 @@ fn save(name: &str, line: &str) -> Op {
     Op::Program(ProgramOp::Save {
         name: name.into(),
         line: line.into(),
+        acp: false,
+        icon: None,
     })
 }
 
@@ -259,4 +261,144 @@ async fn a_rename_onto_a_taken_name_says_so(cx: &mut TestAppContext) {
         error.to_string(),
         "a saved program named beta already exists"
     );
+}
+
+#[test]
+fn an_icon_is_valid_only_as_a_small_safe_svg_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let valid = dir.path().join("agent.svg");
+    std::fs::write(&valid, "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>").unwrap();
+    assert!(crate::host::saved_program::validate_icon(&valid).is_ok());
+    let (canonical, bytes) = crate::host::saved_program::read_validated_icon(&valid).unwrap();
+    assert_eq!(canonical, dunce::canonicalize(&valid).unwrap());
+    assert!(!bytes.is_empty());
+
+    let prologue = dir.path().join("prologue.svg");
+    std::fs::write(
+        &prologue,
+        "<?xml version=\"1.0\"?><!-- icon --><SVG><rect/></SVG>",
+    )
+    .unwrap();
+    assert!(crate::host::saved_program::validate_icon(&prologue).is_ok());
+
+    for (name, contents) in [
+        ("script.svg", "<svg><script>alert(1)</script></svg>"),
+        ("foreign.svg", "<svg><foreignObject>x</foreignObject></svg>"),
+        ("handler.svg", "<svg onload=\"alert(1)\"></svg>"),
+        ("handler-space.svg", "<svg onload =\"x\"></svg>"),
+        ("js.svg", "<svg><a href=\"javascript:alert(1)\">x</a></svg>"),
+        ("data.svg", "<svg><image href=\"data:text/html,x\"/></svg>"),
+        ("nosvg.svg", "<div></div>"),
+        ("empty.svg", ""),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, contents).unwrap();
+        assert!(
+            crate::host::saved_program::validate_icon(&path).is_err(),
+            "{name} is refused"
+        );
+    }
+    let big = dir.path().join("big.svg");
+    let mut svg = vec![b'<', b's', b'v', b'g', b'>'];
+    svg.resize(kg_domain::SAVED_ICON_MAX_BYTES + 2, b'x');
+    svg.extend_from_slice(b"</svg>");
+    std::fs::write(&big, svg).unwrap();
+    assert!(crate::host::saved_program::validate_icon(&big).is_err());
+
+    let binary = dir.path().join("binary.svg");
+    std::fs::write(&binary, [0xff, 0xfe, 0x00]).unwrap();
+    assert!(crate::host::saved_program::validate_icon(&binary).is_err());
+
+    let text = dir.path().join("icon.txt");
+    std::fs::write(&text, "<svg></svg>").unwrap();
+    assert!(crate::host::saved_program::validate_icon(&text).is_err());
+
+    let missing = dir.path().join("missing.svg");
+    assert!(crate::host::saved_program::validate_icon(&missing).is_err());
+
+    let folder = dir.path().join("folder.svg");
+    std::fs::create_dir(&folder).unwrap();
+    assert!(crate::host::saved_program::validate_icon(&folder).is_err());
+
+    assert!(
+        crate::host::saved_program::validate_icon(std::path::Path::new("relative.svg")).is_err()
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_saved_acp_program_runs_over_acp_and_a_plain_unknown_line_does_not(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = super::acp::Agent::new(&["ses_saved"], &[]);
+    let line = agent.program();
+    let icon = fixture.dir.path().join("agent.svg");
+    std::fs::write(&icon, "<svg></svg>").unwrap();
+    op(
+        Op::Program(ProgramOp::Save {
+            name: "Agent".into(),
+            line: line.clone(),
+            acp: true,
+            icon: Some(icon),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let saved = saved_list(cx).await;
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].acp);
+    assert!(saved[0].icon.is_some());
+
+    let acp = Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
+        link: kg_domain::Link::Acp,
+        project_id: fixture.project.clone(),
+        program: line,
+        title: None,
+        environment: kg_domain::EnvironmentSpec::ProjectDefault,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: true,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
+        metadata: None,
+    })));
+    let started = op(acp, cx).await.unwrap();
+    assert!(matches!(started, OpResult::Thread(_)));
+
+    op(
+        Op::Program(ProgramOp::Save {
+            name: "Plain".into(),
+            line: "kg-no-such-program-xyz".into(),
+            acp: false,
+            icon: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let refused = op(
+        Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
+            link: kg_domain::Link::Acp,
+            project_id: fixture.project.clone(),
+            program: "kg-no-such-program-xyz".into(),
+            title: None,
+            environment: kg_domain::EnvironmentSpec::ProjectDefault,
+            visibility: None,
+            parent_thread_id: None,
+            quiet: true,
+            lifecycle_owner_thread_id: None,
+            options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
+            metadata: None,
+        }))),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(refused, OpError::Invalid(_)), "{refused}");
 }
