@@ -12,7 +12,7 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, actions, div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId};
+use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId};
 
 use super::Kagan;
 use super::ask_form::{self, Draft};
@@ -182,7 +182,7 @@ pub(super) fn card(
                     .max_h(px(fixed::QUESTION_BODY))
                     .overflow_y_scrollbar()
                     .gap(px(fixed::GAP_TIGHT))
-                    .child(meta(asked, cx))
+                    .child(meta(asked, kagan, cx))
                     .child(question(asked, Place::Drawer, cx))
                     .children(rows)
                     .children(extra),
@@ -196,12 +196,35 @@ pub(super) fn card(
     .into_any_element()
 }
 
-fn meta(asked: &PendingInteraction, cx: &App) -> AnyElement {
+fn meta(asked: &PendingInteraction, kagan: &WeakEntity<Kagan>, cx: &App) -> AnyElement {
     let (title, age) = caption_parts(asked, cx);
     let said = if title.is_empty() {
         age.clone()
     } else {
         format!("{title} · {age}")
+    };
+    let caption = if title.is_empty() {
+        div().flex_none().child(age).into_any_element()
+    } else {
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(thread_link(
+                        format!("ask-thread-{}", asked.id.0),
+                        &asked.thread_id,
+                        title,
+                        kagan,
+                    )),
+            )
+            .child(div().flex_none().child(" · "))
+            .child(div().flex_none().child(age))
+            .into_any_element()
     };
     div()
         .id(ElementId::Name(format!("ask-meta-{}", asked.id.0).into()))
@@ -212,7 +235,7 @@ fn meta(asked: &PendingInteraction, cx: &App) -> AnyElement {
         .type_caption(cx)
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(cx.theme().muted_foreground)
-        .child(caption(title, age))
+        .child(caption)
         .into_any_element()
 }
 
@@ -225,14 +248,24 @@ fn caption_parts(asked: &PendingInteraction, cx: &App) -> (String, String) {
     (title, asked_when(asked.created_at, super::activity::now()))
 }
 
-pub(super) fn caption(title: String, age: String) -> AnyElement {
-    let mut row = h_flex().w_full().min_w_0().items_center();
-    if !title.is_empty() {
-        row = row
-            .child(div().flex_1().min_w_0().text_ellipsis().child(title))
-            .child(div().flex_none().child(" · "));
-    }
-    row.child(div().flex_none().child(age)).into_any_element()
+pub(super) fn thread_link(
+    id: String,
+    thread_id: &ThreadId,
+    title: String,
+    kagan: &WeakEntity<Kagan>,
+) -> AnyElement {
+    let tip = title.clone();
+    let jump = thread_id.clone();
+    let kagan = kagan.clone();
+    crate::design::Button::link(id, title)
+        .tooltip(tip)
+        .height(crate::design::Height::Row)
+        .on_click(move |_, window, cx| {
+            _ = kagan.update(cx, |kagan, cx| {
+                kagan.select(jump.clone(), window, cx);
+            });
+        })
+        .into_any_element()
 }
 
 fn footer_actions(
