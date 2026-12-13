@@ -218,15 +218,7 @@ pub(super) async fn delete_archived(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let outcome = delete_archived_in(this, &database, None, requester, cx).await?;
-    Ok(match outcome {
-        None => OpResult::Text("No archived threads.".into()),
-        Some((count, history, skipped, space)) => OpResult::Text(format!(
-            "{}{}",
-            line(count, history, space),
-            skipped_sentence(skipped)
-        )),
-    })
+    delete_archived_in(this, &database, None, requester, cx).await
 }
 
 pub(super) async fn delete_archived_many(
@@ -240,15 +232,7 @@ pub(super) async fn delete_archived_many(
     if want.is_empty() {
         return Ok(OpResult::Text("No archived threads.".into()));
     }
-    let outcome = delete_archived_in(this, &database, Some(want), requester, cx).await?;
-    Ok(match outcome {
-        None => OpResult::Text("No archived threads.".into()),
-        Some((count, history, skipped, space)) => OpResult::Text(format!(
-            "{}{}",
-            line(count, history, space),
-            skipped_sentence(skipped)
-        )),
-    })
+    delete_archived_in(this, &database, Some(want), requester, cx).await
 }
 
 async fn delete_archived_in(
@@ -257,12 +241,11 @@ async fn delete_archived_in(
     want: Option<BTreeSet<ThreadId>>,
     requester: Option<Requester>,
     cx: &mut AsyncApp,
-) -> Result<Option<(usize, u64, usize, Space)>> {
-    crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
+) -> Result<OpResult> {
     loop {
         let set = selected(database, want.as_ref()).await?;
         if set.count == 0 && set.skipped == 0 {
-            return Ok(None);
+            return Ok(OpResult::Text("No archived threads.".into()));
         }
         if set.count == 0 {
             return Err(OpError::Invalid(
@@ -272,17 +255,22 @@ async fn delete_archived_in(
         let question = question(&set, cx).await;
         let answer =
             crate::workspace::ask_archived_delete(question.clone(), requester.clone(), cx).await;
-        // A restore, or an archive, changed the set: ask again with the words the set now has, so
-        // the person deletes what the question names.
+        // A restore, an archive, or a folder change leaves the set behind: ask again with the
+        // words the set now has. The commit passes the asked set's folders, so `delete_threads`
+        // refuses a folder that changed after the question.
         let fresh = selected(database, want.as_ref()).await?;
-        if fresh.ids != set.ids || fresh.skipped != set.skipped {
+        if fresh.ids != set.ids || fresh.skipped != set.skipped || fresh.expected != set.expected {
             continue;
         }
         match answer? {
             DeleteAnswer::Chosen(option) if option == InteractionOption::APPROVE => {
                 let (count, history, skipped, space) =
-                    commit_archived(this, database, fresh, cx).await?;
-                return Ok(Some((count, history, skipped, space)));
+                    commit_archived(this, database, set, cx).await?;
+                return Ok(OpResult::Text(format!(
+                    "{}{}",
+                    line(count, history, space),
+                    skipped_sentence(skipped)
+                )));
             }
             DeleteAnswer::Chosen(_) => {
                 return Err(OpError::Invalid(format!("declined: {question}")));
@@ -298,6 +286,7 @@ async fn commit_archived(
     archived: Archived,
     cx: &mut AsyncApp,
 ) -> Result<(usize, u64, usize, Space)> {
+    crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
     this.update(cx, |workspace, cx| {
         workspace.freeing_space = true;
         cx.emit(WorkspaceEvent::Changed);
@@ -361,6 +350,9 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
                     archived.iter().map(|thread| thread.id.clone()).collect();
                 let mut grown = BTreeSet::new();
                 for id in &want {
+                    if !ids.contains(id) {
+                        continue;
+                    }
                     for owned in store.owned_threads(id)? {
                         if ids.contains(&owned) {
                             grown.insert(owned);
@@ -383,7 +375,7 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
                 .map(|thread| thread.id.clone())
                 .collect();
             // A root whose worktree removal was refused stays archived with its tree; the rest go.
-            let mut deletable = Vec::new();
+            let mut deletable_roots = Vec::new();
             let mut kept = BTreeSet::new();
             for root in roots {
                 if refused(store, &root)? {
@@ -394,13 +386,13 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
                             .filter(|id| ids.contains(id)),
                     );
                 } else {
-                    deletable.push(root);
+                    deletable_roots.push(root);
                 }
             }
             archived.retain(|thread| !kept.contains(&thread.id));
             let mut expected = BTreeSet::new();
             let mut folders: Vec<environment::Retirement> = Vec::new();
-            for (_, found) in store.personal_folders_of(&deletable)? {
+            for (_, found) in store.personal_folders_of(&deletable_roots)? {
                 for folder in found {
                     if !expected.insert(folder.id.clone()) {
                         continue;
@@ -414,14 +406,14 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
                     });
                 }
             }
-            let deletable: Vec<ThreadId> =
+            let deletable_ids: BTreeSet<ThreadId> =
                 archived.iter().map(|thread| thread.id.clone()).collect();
             Ok(Archived {
                 titles: archived.iter().map(|thread| thread.title.clone()).collect(),
-                ids: deletable.iter().cloned().collect(),
                 count: archived.len(),
-                history: store.archived_history_bytes_in(&deletable.iter().cloned().collect())?,
-                roots: deletable,
+                history: store.archived_history_bytes_in(&deletable_ids)?,
+                ids: deletable_ids,
+                roots: deletable_roots,
                 folders,
                 expected: expected.into_iter().collect(),
                 skipped: kept.len(),

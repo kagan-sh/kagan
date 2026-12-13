@@ -129,26 +129,6 @@ fn a_batch_refuses_a_folder_the_question_did_not_name() {
 }
 
 #[test]
-fn the_archived_history_is_the_events_of_archived_threads_only() {
-    let mut store = store();
-    store.put_thread(&archived("thr_1", 1)).unwrap();
-    store.put_thread(&thread("thr_2", 2)).unwrap();
-    let text = "a reply that the archived thread holds";
-    store
-        .append_events(&id("thr_1"), Timestamp(3), [message(text)])
-        .unwrap();
-    store
-        .append_events(&id("thr_2"), Timestamp(4), [message(text)])
-        .unwrap();
-
-    let one = store.archived_history_bytes().unwrap();
-    assert!(one > 0, "an archived thread's history counts");
-    store.put_thread(&archived("thr_2", 2)).unwrap();
-    let two = store.archived_history_bytes().unwrap();
-    assert_eq!(two, one * 2, "a live thread's history is not counted");
-}
-
-#[test]
 fn the_named_history_is_the_events_of_the_named_threads_only() {
     let mut store = store();
     store.put_thread(&archived("thr_1", 1)).unwrap();

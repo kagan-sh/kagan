@@ -2000,7 +2000,6 @@ fn worktree_count(data: &Path) -> usize {
 }
 
 #[cfg(unix)]
-#[cfg(unix)]
 async fn consent(fixture: &Fixture, run: bool, cx: &mut TestAppContext) -> String {
     let read = EnvironmentOp::Setup {
         project_id: fixture.project.clone(),
@@ -2038,6 +2037,7 @@ async fn refused_worktree(fixture: &Fixture, cx: &mut TestAppContext) -> (Thread
     (started.id, environment_id)
 }
 
+#[cfg(unix)]
 async fn stop_archive_and_settle(
     thread: &ThreadId,
     environment_id: &EnvironmentId,
