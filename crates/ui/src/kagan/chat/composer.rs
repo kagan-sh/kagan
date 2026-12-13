@@ -243,10 +243,10 @@ fn drop_popover(
     let asked = view.asked(cx).is_some();
     let question = view.question(cx).is_some();
     let drop = match &view.popover {
-        Some(
-            super::ActivePopover::Option(_)
-            | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
-        ) => asked || question || !shown.chip(),
+        Some(super::ActivePopover::Option(_)) => asked || question || shown.archived,
+        Some(super::ActivePopover::Composer(super::ComposerMenu::Mode(_))) => {
+            asked || question || !shown.chip()
+        }
         Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question,
         Some(super::ActivePopover::Project(_)) => asked || question,
         Some(super::ActivePopover::Picker(_)) | None => false,
@@ -355,6 +355,7 @@ fn boxed(
                 .map(ComposerNote::hint)
         });
     let refs = super::refs::row(&view.thread_refs, window, cx);
+    let handoff = super::handoff::bar(view, window, cx);
     v_flex()
         .id("chat-box")
         .group("chat-box")
@@ -379,8 +380,14 @@ fn boxed(
                 this.take_drop(paths, window, cx);
             }),
         )
+        .children(handoff)
         .children(refs)
-        .child(area(view, !shown.turn.running(), hint, cx))
+        .child(area(
+            view,
+            shown.archived || (!shown.turn.running() && view.handoff.is_none()),
+            hint,
+            cx,
+        ))
         .children(super::attach::row(view, window, cx))
         .children(note.map(|note| {
             let facts = crate::ui_registry::Facts::label(note.tone().word(), note.text());
@@ -535,6 +542,9 @@ fn action(
 ) -> Option<AnyElement> {
     if shown.archived {
         return None;
+    }
+    if view.handoff.is_some() {
+        return Some(super::handoff::submit_button(view, window, cx));
     }
     if matches!(view.thread_state(cx), Some((ThreadStatus::Stopping, _))) {
         let focus = crate::kagan::tab_stop(window, cx, "chat-stopping-focus");

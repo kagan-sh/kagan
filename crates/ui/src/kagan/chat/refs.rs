@@ -123,7 +123,9 @@ fn pill(
             )
             .tooltip(remove_tip)
             .focus(&remove_focus)
-            .on_click(cx.listener(move |this, _, _, cx| this.remove_thread_ref(index, cx))),
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.remove_thread_ref(index, window, cx);
+            })),
         ));
     reported(
         format!("chat-thread-ref-{index}"),
@@ -156,10 +158,16 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn remove_thread_ref(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn remove_thread_ref(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if index < self.thread_refs.len() {
             self.thread_refs.remove(index);
             self.keep_refs(cx);
+            self.after_ref_removed(window, cx);
             cx.notify();
         }
     }
@@ -171,6 +179,7 @@ impl ChatView {
             text,
             self.attachments(),
             self.thread_refs.clone(),
+            self.handoff.clone(),
             cx,
         );
     }
@@ -188,6 +197,7 @@ impl ChatView {
         }
         self.thread_refs.pop();
         self.keep_refs(cx);
+        self.after_ref_removed(window, cx);
         cx.notify();
         true
     }

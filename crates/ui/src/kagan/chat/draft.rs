@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use gpui_kit::{App, Global};
 use kg_domain::{Attachment, ThreadId};
 
+use super::handoff::Handoff;
+
 // Each thread's prompt while the app runs: the center drops a chat's box when it shows another
 // thread, so the draft waits here between visits (decisions 285 and 294).
 #[derive(Default)]
@@ -15,11 +17,15 @@ pub(super) struct Draft {
     pub(super) text: String,
     pub(super) attachments: Vec<Attachment>,
     pub(super) thread_refs: Vec<ThreadId>,
+    pub(super) handoff: Option<Handoff>,
 }
 
 impl Draft {
     fn empty(&self) -> bool {
-        self.text.is_empty() && self.attachments.is_empty() && self.thread_refs.is_empty()
+        self.text.is_empty()
+            && self.attachments.is_empty()
+            && self.thread_refs.is_empty()
+            && self.handoff.is_none()
     }
 }
 
@@ -29,14 +35,18 @@ pub(super) fn of(thread: &ThreadId, cx: &App) -> Option<Draft> {
 
 // A sent or cleared box holds nothing, so its thread leaves the map.
 pub(super) fn keep(thread: &ThreadId, text: String, attachments: Vec<Attachment>, cx: &mut App) {
-    let refs = cx
+    let kept = cx
         .try_global::<Drafts>()
-        .and_then(|drafts: &Drafts| drafts.0.get(thread).map(|draft| draft.thread_refs.clone()))
-        .unwrap_or_default();
+        .and_then(|drafts: &Drafts| drafts.0.get(thread).cloned());
+    let (thread_refs, handoff) = kept.map_or_else(
+        || (Vec::new(), None),
+        |draft| (draft.thread_refs, draft.handoff),
+    );
     let draft = Draft {
         text,
         attachments,
-        thread_refs: refs,
+        thread_refs,
+        handoff,
     };
     let drafts = cx.default_global::<Drafts>();
     if draft.empty() {
@@ -51,12 +61,14 @@ pub(super) fn keep_all(
     text: String,
     attachments: Vec<Attachment>,
     thread_refs: Vec<ThreadId>,
+    handoff: Option<Handoff>,
     cx: &mut App,
 ) {
     let draft = Draft {
         text,
         attachments,
         thread_refs,
+        handoff,
     };
     let drafts = cx.default_global::<Drafts>();
     if draft.empty() {
@@ -78,6 +90,7 @@ pub(super) fn text(thread: &ThreadId, text: String, cx: &mut App) {
                     text,
                     attachments: Vec::new(),
                     thread_refs: Vec::new(),
+                    handoff: None,
                 },
             );
         }
