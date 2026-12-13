@@ -1368,3 +1368,47 @@ fn the_panels_toggle_stays_on_the_right_without_a_thread_title(cx: &mut TestAppC
         "left {left_x}+{left_w} right {right_x}+{right_w}"
     );
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_command_list_lists_the_fork_commands_with_their_keys(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    dispatch(cx, Op::Window(WindowOp::CommandList));
+    query(cx, window, &kagan, "edit and rerun");
+    assert!(shows(cx, window, "command-EditMessage"));
+    assert_eq!(
+        value_of(cx, window, "command-EditMessage"),
+        Some(keys(&chord("EditMessage")))
+    );
+    assert_eq!(
+        disabled_of(cx, window, "command-EditMessage"),
+        Some(true),
+        "Edit and rerun is a chat command"
+    );
+    query(cx, window, &kagan, "continue in a new thread");
+    assert!(shows(cx, window, "command-ContinueInNewThread"));
+    assert_eq!(
+        value_of(cx, window, "command-ContinueInNewThread"),
+        Some(keys(&chord("ContinueInNewThread")))
+    );
+    assert_eq!(
+        disabled_of(cx, window, "command-ContinueInNewThread"),
+        Some(true),
+        "Continue is a chat command"
+    );
+    press_key(cx, window, "escape");
+    cx.simulate_keystrokes(window, &chord("ShortcutSheet"));
+    cx.run_until_parked();
+    query(cx, window, &kagan, "edit and rerun");
+    assert_eq!(
+        value_of(cx, window, "sheet-EditMessage"),
+        Some(keys(&chord("EditMessage")))
+    );
+    query(cx, window, &kagan, "continue in a new thread");
+    assert_eq!(
+        value_of(cx, window, "sheet-ContinueInNewThread"),
+        Some(keys(&chord("ContinueInNewThread")))
+    );
+}

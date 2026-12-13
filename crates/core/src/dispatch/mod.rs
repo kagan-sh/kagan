@@ -256,6 +256,8 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Paste { .. }
         | ThreadOp::Send { .. }
         | ThreadOp::Queue { .. }
+        | ThreadOp::EditSent { .. }
+        | ThreadOp::Continue { .. }
         | ThreadOp::Report { .. }
         | ThreadOp::Option { .. }
         | ThreadOp::Delete { .. }

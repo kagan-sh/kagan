@@ -183,6 +183,8 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("NextMatch", "review::NextMatch", "primary-g", "Next match", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("PrevMatch", "review::PrevMatch", "secondary-shift-g", "Previous match", (ShortcutScope::Review, ShortcutWhen::Review, CommandGroup::Review, ShortcutGroup::Review)),
     bind("StartAgain", "kagan::StartAgain", "secondary-shift-s", "Start again", (ShortcutScope::Window, ShortcutWhen::Thread, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind_mac("EditMessage", "kagan::EditMessage", "ctrl-shift-k m", "secondary-alt-m", "Edit and rerun message…", (ShortcutScope::Chat, ShortcutWhen::Chat, CommandGroup::Threads, ShortcutGroup::Thread)),
+    bind_mac("ContinueInNewThread", "kagan::ContinueInNewThread", "ctrl-shift-k t", "secondary-alt-t", "Continue in a new thread", (ShortcutScope::Chat, ShortcutWhen::Chat, CommandGroup::Threads, ShortcutGroup::Thread)),
     bind("FocusSidebar", "kagan::FocusSidebar", "secondary-shift-l", "Focus or cycle sections", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("FocusNextSection", "kagan::FocusNextSection", "f6", "Focus next section", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind("FocusPreviousSection", "kagan::FocusPreviousSection", "shift-f6", "Focus previous section", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),

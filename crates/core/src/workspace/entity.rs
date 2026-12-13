@@ -29,6 +29,7 @@ pub struct Thread {
     /// written, so a spinner that is still up does not open a second turn.
     pub(crate) turn: TurnState,
     pub(crate) instruct: Option<String>,
+    pub(crate) forks: kg_domain::Forks,
 }
 
 impl Thread {
@@ -48,7 +49,13 @@ impl Thread {
             busy: false,
             turn: TurnState::new(Source::Undecided),
             instruct: None,
+            forks: kg_domain::Forks::None,
         }
+    }
+
+    #[must_use]
+    pub fn forks(&self) -> &kg_domain::Forks {
+        &self.forks
     }
 
     #[must_use]

@@ -13,7 +13,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub use store::{OpenTurn, ScreenRow, SeqRange, Store};
+pub use store::{OpenTurn, ScreenRow, Seed, SeqRange, Store};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

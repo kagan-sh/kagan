@@ -383,6 +383,8 @@ Commands:
   unqueue               Remove a waiting message, so it is never sent
   edit-queued           Change the text of a waiting message
   steer                 Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
+  edit-sent             Edit one of your sent chat messages and run it again from there. The replies after it leave the thread and the folder keeps every change they made. Offered only where the agent can fork before that message
+  continue              Continue the conversation in a new thread in the same folder: the agent's own fork of it, up to the end of the reply at `--after`, or all of it
   terminal              Extra terminals: login shells in the thread's folder. To paste, type, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, or `thread screen`
   details               The thread's folder, program, branch, base branch and last commits, read from git without fetching
   links                 http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
@@ -851,6 +853,50 @@ Arguments:
 Options:
       --message <ID>
           The waiting message to send now, by its number in `thread queue`
+
+  -h, --help
+          Print help
+```
+
+## `kg thread edit-sent`
+
+```text
+Edit one of your sent chat messages and run it again from there. The replies after it leave the thread and the folder keeps every change they made. Offered only where the agent can fork before that message
+
+Usage: kg thread edit-sent <ID> <SEQ> <TEXT>
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+  <SEQ>
+          The message's seq, as `thread events` lists it
+
+  <TEXT>
+          The text it sends instead; its files go again unchanged
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg thread continue`
+
+```text
+Continue the conversation in a new thread in the same folder: the agent's own fork of it, up to the end of the reply at `--after`, or all of it
+
+Usage: kg thread continue [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --after <AFTER>
+          Any seq of the reply to continue after; the whole conversation when left out
+
+      --title <TITLE>
+          The new thread's title
 
   -h, --help
           Print help
