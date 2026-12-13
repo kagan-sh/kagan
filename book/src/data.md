@@ -32,7 +32,7 @@ kagan uses the network only to fetch a git plugin or a plugin index you add or u
 
 Programs in threads can use the network. A plugin can use the network only after you approve that power.
 
-kagan runs each known agent on your `PATH` with `--version`, to show its version. The known agents are `claude`, `codex`, `agy`, `opencode`, `cursor-agent`, `pi`, `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, `kimi`, `cline`, and `droid`. kagan does not run other programs this way.
+kagan runs each known agent on your `PATH` with `--version`, to show its version. The known agents are `claude`, `codex`, `agy`, `opencode`, `pi`, `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, `kimi`, `cline`, and `droid`. kagan does not run other programs this way.
 
 ## Programs in threads
 
@@ -40,7 +40,7 @@ A program runs with your user access and your environment variables. Those varia
 
 The program also gets `kg`. With `kg` it can control threads and the window. It cannot answer an approval. Only you can approve a plugin install or more plugin powers. Only you can approve a request to delete a thread.
 
-For Claude Code, Codex, Cursor Agent, and Pi, kagan adds a short note about kagan. Claude Code and Codex also get the `kg` tools. Claude Code starts with `--disallowed-tools Task,Agent`. Codex starts with `--disable multi_agent` and `--disable multi_agent_v2`. Cursor Agent also gets the note as `.cursor/rules/kagan.mdc` in the thread folder. Pi gets the note on its system prompt. A file at `<data folder>/instructions.md` is added to that note, and a project's `.kagan/instructions.md` after it. Each file holds at most 16 KiB. Set them in Settings → General → Agent rules, or with `kg instructions`. Claude Code, Codex, Kimi, OpenCode, Pi, and Cursor Agent get the composed skill folders in [Skills](skills.md). Turn this off in Settings → General.
+For Claude Code, Codex, and Pi, kagan adds a short note about kagan. Claude Code and Codex also get the `kg` tools. Claude Code starts with `--disallowed-tools Task,Agent`. Codex starts with `--disable multi_agent` and `--disable multi_agent_v2`. Pi gets the note on its system prompt. A file at `<data folder>/instructions.md` is added to that note, and a project's `.kagan/instructions.md` after it. Each file holds at most 16 KiB. Set them in Settings → General → Agent rules, or with `kg instructions`. Claude Code, Codex, Kimi, OpenCode, and Pi get the composed skill folders in [Skills](skills.md). Turn this off in Settings → General.
 
 ## Plugins
 

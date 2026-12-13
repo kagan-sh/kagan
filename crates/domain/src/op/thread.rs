@@ -392,7 +392,7 @@ pub enum ThreadOp {
     },
     /// Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running.
     ///
-    /// A claude, cursor-agent, or agent thread, and a plain codex thread, resume their conversation;
+    /// A claude thread, and a plain codex thread, resume their conversation;
     /// when kagan cannot find it, the agent starts a new one and the thread says so.
     StartAgain {
         #[arg(env = "KG_THREAD_ID")]
