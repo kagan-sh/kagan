@@ -183,7 +183,6 @@ pub(crate) struct ChatView {
     // the height of the scroll track, which a tick's place in the transcript is mapped onto.
     row_width: Option<f32>,
     track_height: Option<f32>,
-    meridian_gutter: bool,
     meridian: meridian::Meridian,
     ticker: Ticker,
     // The composer's column width at the last paint, so a card open over a column that moved asks
@@ -384,7 +383,6 @@ impl ChatView {
             working: false,
             row_width: None,
             track_height: None,
-            meridian_gutter: false,
             meridian: meridian::new(window, cx),
             ticker: Ticker::default(),
             column: None,
@@ -1005,9 +1003,6 @@ impl ChatView {
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
         let meridian = meridian::render(self, &weak, window, cx);
-        let gutter = meridian.is_some();
-        self.meridian_gutter = gutter;
-        let lane = fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND;
         // The row the top cuts, so its edge dissolves like the bottom's, and whether the reader is
         // away from the live end, which is the one time the way back is drawn.
         let top = scroller.read(cx).logical_scroll_top();
@@ -1017,14 +1012,12 @@ impl ChatView {
         // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
         // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
         // words stay in the one column the box uses.
-        let gutter_lane = if gutter { lane } else { 0. };
         let list = MessageScroller::new("chat-rows", scroller.clone(), move |index, window, cx| {
             row_at(&weak, index, window, cx)
         })
         .with_row_style(
             StyleRefinement::default()
-                .pl(px(TRANSCRIPT_ROW_INSET))
-                .pr(px(TRANSCRIPT_ROW_INSET + gutter_lane))
+                .px(px(TRANSCRIPT_ROW_INSET))
                 .pb(px(0.)),
         )
         .with_list_style(
@@ -1092,9 +1085,7 @@ impl ChatView {
                                 .on_children_prepainted(
                                     move |bounds: Vec<Bounds<Pixels>>, _, cx| {
                                         let width = bounds.first().map(|b| {
-                                            b.size.width.as_f32()
-                                                - 2. * TRANSCRIPT_ROW_INSET
-                                                - gutter_lane
+                                            b.size.width.as_f32() - 2. * TRANSCRIPT_ROW_INSET
                                         });
                                         let height = bounds.first().map(|b| b.size.height.as_f32());
                                         _ = measured.update(cx, |this, cx| {

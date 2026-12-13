@@ -532,9 +532,12 @@ pub(super) fn render(
         return None;
     }
     let lane = fixed::MERIDIAN_AIM + fixed::MERIDIAN_BAND;
-    let gutter = if chat.meridian_gutter { lane } else { 0. };
-    if chat.row_width.unwrap_or(f32::INFINITY) + 2. * TRANSCRIPT_ROW_INSET + gutter
-        < composer::COLUMN + lane
+    let fits = composer::COLUMN + 2. * lane;
+    if chat
+        .row_width
+        .map(|w| w + 2. * TRANSCRIPT_ROW_INSET)
+        .unwrap_or(f32::INFINITY)
+        < fits
     {
         return None;
     }
