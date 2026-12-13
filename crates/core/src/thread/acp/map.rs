@@ -6,12 +6,13 @@ use agent_client_protocol::v1::schema::{
     ToolCallUpdateFields, ToolKind as AcpToolKind,
 };
 use kg_domain::{
-    InteractionOption, MODE_CATEGORY, OptionRole, PlanEntry, PlanStatus, ThreadCommand,
-    ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolStatus,
-    TurnOutcome,
+    ApprovalDetail, InteractionOption, MODE_CATEGORY, OptionRole, PlanEntry, PlanStatus,
+    ThreadCommand, ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation,
+    ToolStatus, TurnOutcome,
 };
 
 const TOOL_TEXT_MAX: usize = 64 * 1024;
+const DETAIL_TEXT_MAX: usize = 2000;
 // A write tool's input is the whole file, and the log, `kg thread events` and every chat read it.
 const TOOL_INPUT_MAX: usize = 8 * 1024;
 const CUT: &str = "\n… (truncated)";
@@ -357,6 +358,58 @@ pub(super) fn options(options: &[PermissionOption]) -> Vec<InteractionOption> {
             },
         })
         .collect()
+}
+
+pub(super) fn detail(call: &ToolCall) -> Option<ApprovalDetail> {
+    let target = [
+        "CommandLine",
+        "command",
+        "cmd",
+        "file_path",
+        "path",
+        "pattern",
+        "query",
+        "glob",
+        "url",
+    ]
+    .into_iter()
+    .find_map(|key| {
+        call.input
+            .as_ref()
+            .and_then(|input| input.get(key)?.as_str())
+    })
+    .filter(|text| !text.trim().is_empty())
+    .or_else(|| call.diff.first().map(|diff| diff.path.as_str()))
+    .filter(|text| !text.trim().is_empty())
+    .map(str::to_owned)
+    .or_else(|| {
+        call.title
+            .as_deref()
+            .filter(|title| !title.trim().is_empty())
+            .map(str::to_owned)
+    })
+    .map(|target| {
+        if target.len() > DETAIL_TEXT_MAX {
+            cut(&target, DETAIL_TEXT_MAX)
+        } else {
+            target
+        }
+    });
+    let path = call
+        .locations
+        .first()
+        .map(|location| location.path.clone())
+        .filter(|path| !path.trim().is_empty());
+    match (&target, &path) {
+        (None, None) => None,
+        _ => Some(ApprovalDetail {
+            source: None,
+            path,
+            powers: Vec::new(),
+            caution: None,
+            command: target,
+        }),
+    }
 }
 
 pub(super) fn phrase(kind: Option<ToolKind>) -> &'static str {

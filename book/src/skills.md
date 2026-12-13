@@ -68,7 +68,6 @@ Each start resolves those. A change gets a new hash, so a running thread keeps t
 ### Where each program looks
 
 - **Claude** receives the set as a plugin: `--plugin-dir` in a terminal thread, and the session's plugin list in a chat, so both kinds of thread see it.
-- **Cursor** receives it through its per-thread plugin folder.
 - **Codex** looks in `.agents/skills`.
 - **OpenCode** looks in `.opencode/skills`.
 - **Kimi** receives `--skills-dir`. That flag replaces Kimi's own discovery, so kagan also passes Kimi's usual user and project roots.
@@ -86,6 +85,6 @@ On Windows, if the account cannot create a symlink, Codex or OpenCode starts wit
 
 ### Folders other programs also read
 
-Codex uses `.agents/skills`. Cursor, Kimi, and OpenCode in that repository also read that folder.
+Codex uses `.agents/skills`. Kimi and OpenCode in that repository also read that folder.
 
-A Codex or OpenCode program opened in the same repository outside kagan also sees the links in `.agents/skills` or `.opencode/skills`. kagan has no per-run skills path for those programs that keeps their own skills separate. Two Codex or OpenCode threads in one folder share the links, so a later start repoints them. OpenCode may list a skill twice when a Codex thread linked it under `.agents/skills` and an OpenCode thread linked it under `.opencode/skills`. Kimi, Pi, Claude, and Cursor do not add a repository folder.
+A Codex or OpenCode program opened in the same repository outside kagan also sees the links in `.agents/skills` or `.opencode/skills`. kagan has no per-run skills path for those programs that keeps their own skills separate. Two Codex or OpenCode threads in one folder share the links, so a later start repoints them. OpenCode may list a skill twice when a Codex thread linked it under `.agents/skills` and an OpenCode thread linked it under `.opencode/skills`. Kimi, Pi, and Claude do not add a repository folder.

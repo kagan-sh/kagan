@@ -190,7 +190,11 @@ fn body(
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     let failed = Rc::clone(failed);
-    let parts = parts(&question, cx);
+    let parts = if detail.is_none() {
+        parts(&question, cx)
+    } else {
+        Vec::new()
+    };
     let answers = answers(&question.options, question.asks_permission());
     let handles = number_focuses(
         &format!("{}{}", question.region, question.id.0),
@@ -344,6 +348,30 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                 .into_any_element(),
         );
     }
+    if let Some(command) = &detail.command {
+        let shown = command.clone();
+        let full = command.clone();
+        let tip = command.clone();
+        parts.push(
+            div()
+                .id(id("approval-command"))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .ui_observe_as(Facts {
+                    hint: Some(full.clone().into()),
+                    ..Facts::label("Command", shown.clone())
+                })
+                .px(px(space(SpaceStep::Sm, cx)))
+                .py(px(space(SpaceStep::Xs, cx)))
+                .rounded(px(crate::theme::radius(cx)))
+                .bg(cx.theme().input)
+                .font_family(cx.theme().mono_font_family.clone())
+                .type_caption(cx)
+                .text_color(cx.theme().foreground)
+                .line_clamp(6)
+                .child(shown)
+                .into_any_element(),
+        );
+    }
     parts.extend(power_lines(question, detail, cx));
     if let Some(caution) = &detail.caution {
         parts.push(
@@ -368,7 +396,7 @@ fn power_lines(
     let id = |part: &str| format!("{part}-{}{}", question.region, question.id.0);
     let muted = cx.theme().muted_foreground;
     let mut parts = Vec::new();
-    if detail.powers.is_empty() {
+    if detail.powers.is_empty() && question.thread.is_none() {
         parts.push(
         div()
             .id(id("approval-powers"))

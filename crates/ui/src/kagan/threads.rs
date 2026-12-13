@@ -248,10 +248,23 @@ impl Kagan {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = cx.update_window(window, |_, window, cx| {
-                _ = this.update(cx, |this, cx| then(this, result, window, cx));
+                _ = this.update(cx, |this, cx| {
+                    this.screen.take_page_question();
+                    then(this, result, window, cx);
+                });
             });
         })
         .detach();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn expect_page_question_for_test(&mut self) {
+        self.screen.expect_page_question();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn page_question_pending_for_test(&self) -> bool {
+        self.screen.page_asks_for_test()
     }
 
     pub(super) fn finish(
@@ -379,11 +392,17 @@ impl Kagan {
     }
 
     pub(super) fn move_thread(&self, id: &ThreadId, project: ProjectId, cx: &mut Context<Self>) {
-        let from = {
+        let (from, to, was) = {
             let projects = &self.sidebar.read(cx).listing.projects;
             let suffixes = super::sidebar::parent_suffixes(projects);
-            self.record(id, cx)
-                .map(|thread| super::sidebar::project_name(projects, &suffixes, &thread.project_id))
+            let record = self.record(id, cx);
+            (
+                record.map(|thread| {
+                    super::sidebar::project_name(projects, &suffixes, &thread.project_id)
+                }),
+                super::sidebar::project_name(projects, &suffixes, &project),
+                record.and_then(|thread| thread.environment_id.clone()),
+            )
         };
         let op = ThreadOp::Move {
             id: id.clone(),
@@ -394,17 +413,23 @@ impl Kagan {
             Op::Thread(op),
             cx,
             move |this, result, window, cx| match result {
-                Ok(_) => {
+                Ok(OpResult::Thread(moved)) => {
                     this.note = None;
                     this.refresh(window, cx);
-                    // The move re-files the thread; its folder and its branch stay where it was made.
-                    // The toast is 320 points wide, so it says the one fact the screen cannot.
-                    if let Some(from) = from {
+                    // The move re-files the thread; the toast says the one fact the screen cannot: a
+                    // thread out of Personal runs in its new project's folder.
+                    if moved.environment_id != was {
+                        this.show_toast(Toast::said(format!("Moved to {to}.")), cx);
+                    } else if let Some(from) = from {
                         this.show_toast(
                             Toast::said(format!("Folder and branch stay in {from}.")),
                             cx,
                         );
                     }
+                }
+                Ok(_) => {
+                    this.note = None;
+                    this.refresh(window, cx);
                 }
                 Err(error) => this.finish(Err(error), "move the thread", window, cx),
             },

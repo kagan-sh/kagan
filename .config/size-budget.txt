@@ -49,8 +49,8 @@ target 35000
 # Cost: v0.23.0 wave 1 combined (prototype and resize, design foundation, list and focus, Automations calm column, the Archived page and its layers, start/picker/settings and the Move card, core fixes) takes product Rust from the release base's 127186 to 128947 (+1761), tests not counted; each lane's own Cost line above says what its share buys.
 # Cost: product Rust went from main's 128936 to 129218 (+282), tests not counted: Antigravity (`agy`) usage provider in `kg-domain`, `agy usage --json` locate/capture/parse in `kg-core`, and the Usage popover seal and `agy login` door in `kg-ui`. The v23-agy-usage decision text records it.
 # Cost: product Rust went from main's 127186 to 128654 (+1468), tests not counted: Wave 4 combines the 5 radical refactors (-1,200+ LOC), Antigravity icon + Option A sidebar toggles + symmetric rounded right pane + Variant B 2-tier sidebar footer + Automations modal delete and field padding, safe ACP sandbox/permission relaxations and 3 security tightenings, bulleted agent preamble + skill_load enum + kg-browser skill, and thread_ask MCP tool + CLI missing-ID hints.
-# Cost: the audit storage and cold-start lane adds 385 product lines on top of main's 128654 (129039), tests not counted: the deduplicated commands snapshot, the context-trimmed tool diffs, the classified turn-failure tag with bounded retry parsing, the skipped redundant option call, and the thought batcher that writes the first chunk at once and holds the rest 1.5 s or 4 KB per immutable row, flushing before the message that follows so the log stays append-only (`crates/core/src/thread/acp/` at `client.rs` 652, `mod.rs` 961). The audit decision records it.
-ceiling 129039
+ceiling 129381
+# Cost: product Rust went from main's 128654 to 128664 (+10), tests not counted: the GDK_BACKEND Wayland choice in crates/kg/src/app.rs with its empty-token skip, and the X11 notice naming DISPLAY with GDK_BACKEND. Decision 476 records it.
 # Cost: product Rust went from main's 127186 to 127717 (+531), tests not counted: design::Button and the IconButton kinds with one keyed focus handle, the opacity names, the geometry files, the two new fixed sizes, the gallery's button, icon-button and alpha sections, and the label and focus tests. `crates/ui/src/kagan/design.rs` is listed at 1679 for them. D-design records it.
 # Cost: product Rust went from main's 127186 to 127268 (+82): the list's Show door with its own tab stop and the focus hand-off when the list hides, the top strip every page draws with the list hidden, the one-row needs-you banner, the list's top row on the header line, and the Skills save landing; `thread_row` in `sidebar.rs` is the one place a thread row id is built. Decision L2 records it.
 # Cost: product Rust went from the release's 127186 to 127411 (+225), tests not counted: Move to project is one row that opens a searchable card (`crates/ui/src/kagan/shown.rs` at 1036, with its rows, heading and matcher; `threads.rs` at 684 for the one arm that opens it), the program card opens above the form's foot when the foot is close (`crates/ui/src/kagan/picker/render.rs` at 613), and the Keymap note and Notifications rows. Two `#[expect]` markers are added: `too_many_lines` on the card (one unit with the rows split out) and `needless_pass_by_value` on `thread_pick`, so `allow_expect` is 18. Decision text in the lane report records it.
@@ -115,13 +115,14 @@ crates/ui/src/kagan/sidebar/list.rs 601
 crates/ui/src/theme/catalog.rs 772
 crates/ui/src/kagan/chat.rs 1417
 crates/domain/src/event.rs 629
-crates/domain/src/op/thread.rs 669
+crates/domain/src/op/thread.rs 686
 crates/ui/src/kagan/chat/part.rs 924
 crates/ui/src/kagan/chat/body.rs 757
 crates/ui/src/kagan/chat/attach.rs 877
 crates/ui/src/kagan/chat/mode.rs 713
 crates/ui/src/kagan/chat/prototype.rs 659
-crates/ui/src/kagan/threads.rs 684
+crates/ui/src/kagan/threads.rs 707
+crates/core/src/thread/mod.rs 607
 crates/ui/src/kagan/picker/render.rs 619
 crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
@@ -156,7 +157,7 @@ crates/core/src/thread/acp/client.rs 652
 crates/core/src/thread/agent.rs 622
 crates/core/src/thread/interaction.rs 705
 crates/core/src/thread/acp/mod.rs 961
-crates/core/src/thread/archive.rs 643
+crates/core/src/thread/archive.rs 729
 crates/core/src/thread/run.rs 609
 # Cost: the pickers lane adds 1443 product lines on top of the merged 96014 (97457), with its own command events, the thread's file list, the two prompt lists and their keys, the mention reader, the message's file chip, the rows' groups and marks, the scroll, the whole-token pick, the thread, project and folder targets of a mention, and the tests that hold them. Decision 316 records it.
 # Cost: the scroll-map lane adds 161 product lines on top of the merged 97457 (97618), with the marks on the bar's track, their merged bands, the track height kept from the rows' prepaint, the quiet rest that reveals after a scroll, the measured 12-point band, and the tests that hold them. Decision 317 records it.
@@ -231,3 +232,4 @@ crates/core/src/thread/run.rs 609
 # Cost: product Rust went from main's 123264 to 123327 (+63): the meridian's card placed on the hovered or pressed point, its 250 ms linger, the press that pins and the close that cancels a pending open, in `crates/ui/src/kagan/chat/meridian.rs`. 434 records it.
 # Cost: fix round 2 keeps the ledger's room while it is open: 31 product lines on the branch's 123327 (123358), tests not counted, with the card's one box moved to `crates/ui/src/kagan/chat/meridian/card.rs`. 434 records it.
 crates/core/src/workspace/mod.rs 623
+# Cost: product Rust went from main's 128686 to 128810 (+124), tests not counted: the Archived delete's named-threads op with its expanded dependents and shared history bytes, the partitioned refused-worktree delete that keeps refused trees archived and names them, the per-row delete question's refusal sentence, and the page question cleared on every op end. Decision 482 records it.

@@ -294,6 +294,83 @@ fn cli_run_parses_a_program() {
 }
 
 #[test]
+fn cli_run_takes_a_prompt_or_a_prompt_file() {
+    let Op::Thread(ThreadOp::Run(run)) = parse(&[
+        "thread",
+        "run",
+        "--project-id",
+        "prj_1",
+        "--program",
+        "opencode",
+        "--prompt",
+        "hi",
+    ]) else {
+        panic!("not a run");
+    };
+    assert_eq!(run.prompt.as_deref(), Some("hi"));
+    assert_eq!(run.prompt_file, None);
+    let Op::Thread(ThreadOp::Run(run)) = parse(&[
+        "thread",
+        "run",
+        "--project-id",
+        "prj_1",
+        "--program",
+        "opencode",
+        "--prompt-file",
+        "notes.md",
+    ]) else {
+        panic!("not a run");
+    };
+    assert_eq!(run.prompt, None);
+    assert_eq!(run.prompt_file, Some(PathBuf::from("notes.md")));
+    assert!(
+        Cli::try_parse_from([
+            "kg",
+            "thread",
+            "run",
+            "--project-id",
+            "p",
+            "--program",
+            "opencode",
+            "--prompt",
+            "hi",
+            "--prompt-file",
+            "notes.md",
+        ])
+        .is_err()
+    );
+}
+
+#[test]
+fn cli_send_takes_text_or_a_file() {
+    let Op::Thread(ThreadOp::Send { text, file, .. }) = parse(&["thread", "send", "thr_1", "hi"])
+    else {
+        panic!("not a send");
+    };
+    assert_eq!(text.as_deref(), Some("hi"));
+    assert_eq!(file, None);
+    let Op::Thread(ThreadOp::Send { text, file, .. }) =
+        parse(&["thread", "send", "thr_1", "--file", "notes.md"])
+    else {
+        panic!("not a send");
+    };
+    assert_eq!(text, None);
+    assert_eq!(file, Some(PathBuf::from("notes.md")));
+    assert!(Cli::try_parse_from(["kg", "thread", "send", "thr_1"]).is_err());
+    assert!(Cli::try_parse_from(["kg", "thread", "send", "thr_1", "hi", "--file", "a"]).is_err());
+}
+
+#[test]
+fn cli_thread_list_takes_project_as_an_alias() {
+    let Op::Thread(ThreadOp::List { project_id, .. }) =
+        parse(&["thread", "list", "--project", "prj_1"])
+    else {
+        panic!("not a list");
+    };
+    assert_eq!(project_id, Some(ProjectId("prj_1".into())));
+}
+
+#[test]
 fn cli_config_set_takes_negative_numbers_without_a_separator() {
     for text in ["-0", "-2.5", "-1e2"] {
         let Op::Plugin(PluginOp::Config {

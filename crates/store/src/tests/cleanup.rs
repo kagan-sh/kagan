@@ -1,9 +1,9 @@
-use std::path::PathBuf;
-
 use kg_domain::{
     Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, EventKind, ProjectId, Role,
     Timestamp,
 };
+use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use super::{id, owned, store, thread};
 use crate::Store;
@@ -129,7 +129,7 @@ fn a_batch_refuses_a_folder_the_question_did_not_name() {
 }
 
 #[test]
-fn the_archived_history_is_the_events_of_archived_threads_only() {
+fn the_named_history_is_the_events_of_the_named_threads_only() {
     let mut store = store();
     store.put_thread(&archived("thr_1", 1)).unwrap();
     store.put_thread(&thread("thr_2", 2)).unwrap();
@@ -141,11 +141,19 @@ fn the_archived_history_is_the_events_of_archived_threads_only() {
         .append_events(&id("thr_2"), Timestamp(4), [message(text)])
         .unwrap();
 
-    let one = store.archived_history_bytes().unwrap();
-    assert!(one > 0, "an archived thread's history counts");
-    store.put_thread(&archived("thr_2", 2)).unwrap();
-    let two = store.archived_history_bytes().unwrap();
-    assert_eq!(two, one * 2, "a live thread's history is not counted");
+    let one = store
+        .archived_history_bytes_in(&BTreeSet::from([id("thr_1")]))
+        .unwrap();
+    assert!(one > 0, "a named thread's history counts");
+    let both = store
+        .archived_history_bytes_in(&BTreeSet::from([id("thr_1"), id("thr_2")]))
+        .unwrap();
+    assert_eq!(both, one * 2, "naming counts the live thread too");
+    assert_eq!(
+        store.archived_history_bytes_in(&BTreeSet::new()).unwrap(),
+        0,
+        "naming nothing counts nothing"
+    );
 }
 
 #[test]

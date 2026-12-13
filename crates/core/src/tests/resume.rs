@@ -1,30 +1,36 @@
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
 use gpui_kit::TestAppContext;
 use kg_domain::*;
+#[cfg(unix)]
 use serde_json::json;
 
-use super::{Fixture, events, op, open_at, started, wait_for_status};
+use super::Fixture;
 #[cfg(unix)]
-use super::{claude_line, fake_agent, ran};
+use super::{claude_line, events, fake_agent, op, open_at, ran, started, wait_for_status};
 use crate::workspace::recovery::{remember_resume, resume_threads, set_resume_threads};
 
+#[cfg(unix)]
 fn claude_config(fixture: &Fixture, cx: &mut TestAppContext) -> PathBuf {
     cx.read(|cx| fixture.workspace.read(cx).homes["CLAUDE_CONFIG_DIR"].clone())
 }
 
 /// What Claude Code leaves once something was said in the conversation.
+#[cfg(unix)]
 fn said(config: &Path, conversation: &str) {
     let folder = config.join("projects").join("-some-folder");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join(format!("{conversation}.jsonl")), "{}\n").unwrap();
 }
 
+#[cfg(unix)]
 fn after(args: &[String], flag: &str) -> Option<String> {
     let at = args.iter().position(|arg| arg == flag)?;
     args.get(at + 1).cloned()
 }
 
+#[cfg(unix)]
 async fn stop(id: &ThreadId, cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
         .await
@@ -41,6 +47,7 @@ async fn start_again(id: &ThreadId, run: &Path, cx: &mut TestAppContext) -> Vec<
     ran(run).0
 }
 
+#[cfg(unix)]
 async fn notices(id: &ThreadId, cx: &mut TestAppContext) -> Vec<String> {
     events(id, cx)
         .await
@@ -55,6 +62,7 @@ async fn notices(id: &ThreadId, cx: &mut TestAppContext) -> Vec<String> {
         .collect()
 }
 
+#[cfg(unix)]
 async fn integration(on: bool, cx: &mut TestAppContext) {
     op(
         Op::Preference(PreferenceOp::Set {
@@ -222,29 +230,6 @@ async fn a_restart_resumes_the_codex_conversation_without_start_again(cx: &mut T
 
 #[cfg(unix)]
 #[gpui_kit::test]
-async fn a_restart_resumes_the_cursor_conversation_without_start_again(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let run = fixture.dir.path().join("cursor-run");
-    let program = fake_agent(&run, "cursor-agent");
-    let (id, _reap) = started(&fixture, &program.display().to_string(), cx).await;
-    let conversation = after(&ran(&run).0, "--new-session-id").expect("a conversation id");
-    let config = fixture.dir.path().join("cursor");
-    wrote(
-        &config,
-        &dunce::canonicalize(fixture.dir.path()).unwrap(),
-        &conversation,
-    );
-    std::fs::remove_file(run.join("out").join("env")).unwrap();
-    let fixture = fixture.restart(cx, |_| {}).await;
-    cx.run_until_parked();
-    assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
-    assert!(super::pid_of(&id, cx).is_some());
-    assert_eq!(after(&ran(&run).0, "--resume"), Some(conversation));
-    drop(fixture);
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
 async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (first, _first_reap) = started(&fixture, super::program(), cx).await;
@@ -292,7 +277,6 @@ async fn a_line_that_picks_its_conversation_gets_none_from_kagan(cx: &mut TestAp
     let fixture = Fixture::new(cx).await;
     claude_config(&fixture, cx);
     codex_home(&fixture, cx);
-    cursor_config(&fixture, cx);
     let lines = [
         ("claude", "--resume=abc"),
         ("claude", "-c"),
@@ -300,10 +284,6 @@ async fn a_line_that_picks_its_conversation_gets_none_from_kagan(cx: &mut TestAp
         ("claude", "-p hi"),
         ("codex", "resume --last"),
         ("codex", "fork --last"),
-        ("cursor-agent", "--resume abc"),
-        ("cursor-agent", "--continue"),
-        ("agent", "--new-session-id abc"),
-        ("agent", "login"),
         ("opencode", "--session abc"),
         ("pi", "--continue"),
         ("kimi", "--session abc"),
@@ -327,65 +307,23 @@ async fn a_line_that_picks_its_conversation_gets_none_from_kagan(cx: &mut TestAp
             if agent == "opencode" {
                 assert_eq!(args, &person(rest), "{rest}: {args:?}");
             }
-            if agent == "cursor-agent" || agent == "agent" {
-                if rest == "login" {
-                    assert_eq!(args, &person(rest), "{rest}: {args:?}");
-                } else {
-                    let mut expected = vec![
-                        "--plugin-dir".to_owned(),
-                        cursor_plugin(&fixture, &id).display().to_string(),
-                    ];
-                    expected.extend(person(rest));
-                    assert_eq!(args, &expected, "{rest}: {args:?}");
-                }
-            }
         }
         assert!(notices(&id, cx).await.is_empty(), "{rest}");
     }
 }
 
-fn cursor_plugin(fixture: &Fixture, id: &ThreadId) -> PathBuf {
-    dunce::canonicalize(fixture.dir.path())
-        .unwrap()
-        .join("agent")
-        .join("threads")
-        .join(&id.0)
-        .join("cursor")
-}
-
-fn leaves_out(args: &[String], ids: &[&str]) {
-    assert!(
-        args.iter().all(|arg| !ids.contains(&arg.as_str())),
-        "{args:?}"
-    );
-}
-
+#[cfg(unix)]
 fn person(rest: &str) -> Vec<String> {
     rest.split(' ').map(str::to_owned).collect()
 }
 
-fn cursor_config(fixture: &Fixture, cx: &mut TestAppContext) -> PathBuf {
-    cx.read(|cx| fixture.workspace.read(cx).homes["CURSOR_CONFIG_DIR"].clone())
-}
-
-/// What Cursor Agent leaves for one conversation: `chats/<hash>/<id>/meta.json`, whose `cwd` is the folder.
-fn wrote(config: &Path, folder: &Path, conversation: &str) {
-    let dir = config.join("chats").join("bucket").join(conversation);
-    std::fs::create_dir_all(&dir).unwrap();
-    let meta = json!({
-        "schemaVersion": 1,
-        "createdAtMs": 1,
-        "hasConversation": true,
-        "cwd": folder,
-    });
-    std::fs::write(dir.join("meta.json"), format!("{meta}\n")).unwrap();
-}
-
+#[cfg(unix)]
 fn codex_home(fixture: &Fixture, cx: &mut TestAppContext) -> PathBuf {
     cx.read(|cx| fixture.workspace.read(cx).homes["CODEX_HOME"].clone())
 }
 
 /// What Codex writes when a conversation begins: its first line names the folder and the UTC start.
+#[cfg(unix)]
 fn began(home: &Path, folder: &Path, at: jiff::Timestamp) -> String {
     let conversation = Conversation::fresh().to_string();
     let day = home
@@ -411,10 +349,12 @@ fn began(home: &Path, folder: &Path, at: jiff::Timestamp) -> String {
     conversation
 }
 
+#[cfg(unix)]
 fn later() -> jiff::Timestamp {
     jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1)
 }
 
+#[cfg(unix)]
 async fn codex_thread(
     fixture: &Fixture,
     cx: &mut TestAppContext,
@@ -464,128 +404,6 @@ async fn start_again_resumes_the_one_codex_conversation_begun_in_its_folder(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
-async fn start_again_resumes_the_cursor_conversation_the_first_start_named(
-    cx: &mut TestAppContext,
-) {
-    let fixture = Fixture::new(cx).await;
-    let config = cursor_config(&fixture, cx);
-    let folder = dunce::canonicalize(fixture.dir.path()).unwrap();
-    let elsewhere = folder.join("elsewhere");
-    std::fs::create_dir_all(&elsewhere).unwrap();
-    let run = fixture.dir.path().join("cursor-run");
-    let program = fake_agent(&run, "cursor-agent");
-    let (id, _reap) = started(&fixture, &format!("{} --person-arg", program.display()), cx).await;
-    let plugin = cursor_plugin(&fixture, &id);
-    let (first, _) = ran(&run);
-    let conversation = after(&first, "--new-session-id").expect("a conversation id");
-    assert_eq!(
-        first,
-        [
-            "--plugin-dir".to_owned(),
-            plugin.display().to_string(),
-            "--new-session-id".to_owned(),
-            conversation.clone(),
-            "--person-arg".to_owned()
-        ]
-    );
-
-    let stranger = Conversation::fresh().to_string();
-    let other = Conversation::fresh().to_string();
-    wrote(&config, &folder, &stranger);
-    wrote(&config, &elsewhere, &other);
-    wrote(&config, &folder, &conversation);
-    stop(&id, cx).await;
-    let again = start_again(&id, &run, cx).await;
-    assert_eq!(
-        again,
-        [
-            "--plugin-dir".to_owned(),
-            plugin.display().to_string(),
-            "--resume".to_owned(),
-            conversation.clone(),
-            "--person-arg".to_owned()
-        ]
-    );
-    assert!(after(&again, "--new-session-id").is_none(), "{again:?}");
-    leaves_out(&again, &[&stranger, &other]);
-    assert!(notices(&id, cx).await.is_empty());
-
-    std::fs::remove_dir_all(config.join("chats").join("bucket").join(&conversation)).unwrap();
-    stop(&id, cx).await;
-    let missing = start_again(&id, &run, cx).await;
-    assert!(after(&missing, "--resume").is_none(), "{missing:?}");
-    let fresh = after(&missing, "--new-session-id").expect("a new conversation");
-    assert_ne!(fresh, conversation);
-    leaves_out(&missing, &[&stranger, &other]);
-    assert!(
-        notices(&id, cx)
-            .await
-            .iter()
-            .any(|text| text.contains("could not find the agent's last conversation")),
-    );
-
-    wrote(&config, &elsewhere, &fresh);
-    stop(&id, cx).await;
-    let wrong_folder = start_again(&id, &run, cx).await;
-    assert!(
-        after(&wrong_folder, "--resume").is_none(),
-        "{wrong_folder:?}"
-    );
-    assert_ne!(
-        after(&wrong_folder, "--new-session-id").as_deref(),
-        Some(fresh.as_str())
-    );
-    leaves_out(&wrong_folder, &[&stranger, &other, &fresh]);
-
-    let run = fixture.dir.path().join("agent-run");
-    let program = fake_agent(&run, "agent");
-    let (id, _reap) = started(&fixture, &program.display().to_string(), cx).await;
-    let conversation = after(&ran(&run).0, "--new-session-id").unwrap();
-    wrote(&config, &folder, &conversation);
-    stop(&id, cx).await;
-    assert_eq!(
-        start_again(&id, &run, cx).await,
-        [
-            "--plugin-dir".to_owned(),
-            cursor_plugin(&fixture, &id).display().to_string(),
-            "--resume".to_owned(),
-            conversation,
-        ]
-    );
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-async fn a_worktree_name_is_not_a_cursor_subcommand(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    cursor_config(&fixture, cx);
-    let lines = [("-w", "agent"), ("--worktree", "login")];
-    for (number, (flag, name)) in lines.into_iter().enumerate() {
-        let run = fixture.dir.path().join(format!("worktree-{number}"));
-        let program = fake_agent(&run, "cursor-agent");
-        let (id, _reap) = started(
-            &fixture,
-            &format!("{} {flag} {name}", program.display()),
-            cx,
-        )
-        .await;
-        let (named, _) = ran(&run);
-        let stored = after(&named, "--new-session-id").expect("a conversation id");
-        assert_eq!(
-            named,
-            [
-                "--plugin-dir".to_owned(),
-                cursor_plugin(&fixture, &id).display().to_string(),
-                "--new-session-id".to_owned(),
-                stored,
-                flag.to_owned(),
-                name.to_owned(),
-            ]
-        );
-    }
-}
-
 fn forget(home: &Path, conversation: &str) {
     let end = format!("-{conversation}.jsonl");
     let mut folders = vec![home.join("sessions")];
@@ -628,10 +446,12 @@ async fn start_again_on_codex_starts_a_new_conversation_when_none_or_two_match(
     assert_eq!(notices.len(), 2);
 }
 
+#[cfg(unix)]
 fn kimi_home(fixture: &Fixture, cx: &mut TestAppContext) -> PathBuf {
     cx.read(|cx| fixture.workspace.read(cx).homes["KIMI_CODE_HOME"].clone())
 }
 
+#[cfg(unix)]
 fn kimi_session(home: &Path, folder: &Path) -> String {
     let conversation = Conversation::fresh().to_string();
     let dir = home
@@ -818,12 +638,14 @@ async fn a_codex_conversation_is_kept_once_its_file_appears(cx: &mut TestAppCont
     assert!(!again.iter().any(|arg| arg == &other));
 }
 
+#[cfg(unix)]
 fn tick(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
 }
 
+#[cfg(unix)]
 fn remembered(fixture: &Fixture, id: &ThreadId) -> Option<String> {
     kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3"))
         .unwrap()

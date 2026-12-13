@@ -353,7 +353,7 @@ fn created_and_deleted_events_carry_the_project(cx: &mut TestAppContext) {
 
     let OpResult::Thread(forked) = run(
         cx,
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: ProjectId("prj_test".into()),
             program: if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.into(),
@@ -364,8 +364,10 @@ fn created_and_deleted_events_carry_the_project(cx: &mut TestAppContext) {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
     )
     .unwrap() else {
         panic!("run")

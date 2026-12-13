@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use kg_domain::{
     Event, EventKind, Order, ProjectId, ThreadId, ThreadOption, Timestamp, ToolStatus,
 };
@@ -101,14 +103,25 @@ impl super::Store {
         }
     }
 
-    /// The bytes the event log holds for the threads that are archived now.
-    pub fn archived_history_bytes(&self) -> Result<u64> {
-        Ok(self.conn.query_row(
-            "SELECT COALESCE(SUM(LENGTH(CAST(kind AS BLOB))), 0) FROM events
-             WHERE thread_id IN (SELECT id FROM threads WHERE archived_at IS NOT NULL)",
-            [],
-            |row| row.get(0),
-        )?)
+    /// The bytes the event log holds for the threads it names.
+    pub fn archived_history_bytes_in(&self, ids: &BTreeSet<ThreadId>) -> Result<u64> {
+        let mut total: u64 = 0;
+        let ordered: Vec<&ThreadId> = ids.iter().collect();
+        for chunk in ordered.chunks(500) {
+            if chunk.is_empty() {
+                continue;
+            }
+            let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            let sql = format!(
+                "SELECT COALESCE(SUM(LENGTH(CAST(kind AS BLOB))), 0) FROM events WHERE thread_id IN ({placeholders})"
+            );
+            let mut statement = self.conn.prepare(&sql)?;
+            total += statement.query_row(
+                rusqlite::params_from_iter(chunk.iter().map(|id| id.0.as_str())),
+                |row| row.get::<_, u64>(0),
+            )?;
+        }
+        Ok(total)
     }
 
     /// Appends in order after the thread's last event, numbering from 1.
