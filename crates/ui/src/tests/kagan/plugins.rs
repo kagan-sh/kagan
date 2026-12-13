@@ -503,9 +503,11 @@ pub(in crate::tests) fn repo_thread(
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
         panic!("thread");
     };
@@ -528,9 +530,11 @@ pub(in crate::tests) fn run_hidden_shell(cx: &mut TestAppContext) -> ThreadId {
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
         panic!("thread");
     };

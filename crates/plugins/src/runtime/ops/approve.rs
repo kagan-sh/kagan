@@ -26,6 +26,7 @@ pub(in crate::runtime::ops) async fn approve(
         path,
         powers: lines,
         caution,
+        command: None,
     };
     cx.update(|cx| {
         Workspace::confirm(

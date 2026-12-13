@@ -757,9 +757,11 @@ fn an_archived_program_is_not_the_default(cx: &mut TestAppContext) {
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
         panic!("thread");
     };

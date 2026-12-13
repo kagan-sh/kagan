@@ -140,7 +140,7 @@ fn stop_a_failed_start_and_a_plain_title_do_not_notify(cx: &mut TestAppContext) 
     stop(cx, &id);
     let missing = cx.update(|cx| {
         Workspace::dispatch(
-            Op::Thread(ThreadOp::Run(Run {
+            Op::Thread(ThreadOp::Run(Box::new(Run {
                 link: kg_domain::Link::Terminal,
                 project_id: ProjectId("prj_kagan".into()),
                 program: "definitely-missing-kg-bin".into(),
@@ -151,8 +151,10 @@ fn stop_a_failed_start_and_a_plain_title_do_not_notify(cx: &mut TestAppContext) 
                 quiet: false,
                 lifecycle_owner_thread_id: None,
                 options: Vec::new(),
+                prompt: None,
+                prompt_file: None,
                 metadata: None,
-            })),
+            }))),
             cx,
         )
     });
@@ -335,7 +337,7 @@ fn script(dir: &Path, name: &str, body: &str) -> String {
 fn start(cx: &mut TestAppContext, program: &str) -> ThreadId {
     let task = cx.update(|cx| {
         Workspace::dispatch(
-            Op::Thread(ThreadOp::Run(Run {
+            Op::Thread(ThreadOp::Run(Box::new(Run {
                 link: kg_domain::Link::Terminal,
                 project_id: ProjectId("prj_kagan".into()),
                 program: program.into(),
@@ -346,8 +348,10 @@ fn start(cx: &mut TestAppContext, program: &str) -> ThreadId {
                 quiet: false,
                 lifecycle_owner_thread_id: None,
                 options: Vec::new(),
+                prompt: None,
+                prompt_file: None,
                 metadata: None,
-            })),
+            }))),
             cx,
         )
     });

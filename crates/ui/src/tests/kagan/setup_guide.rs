@@ -136,10 +136,12 @@ fn starting_a_thread_marks_step_three_done(cx: &mut TestAppContext) {
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let started =
-        cx.update(|cx| Workspace::dispatch(Op::Thread(kg_domain::ThreadOp::Run(run)), cx));
+    let started = cx
+        .update(|cx| Workspace::dispatch(Op::Thread(kg_domain::ThreadOp::Run(Box::new(run))), cx));
     cx.foreground_executor().block_test(started).unwrap();
     wait_until(cx, |cx| shows(cx, window, "setup-guide-done-3"));
 }

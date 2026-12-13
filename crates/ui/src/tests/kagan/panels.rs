@@ -1,7 +1,7 @@
 use super::chord;
 use gpui_kit::{AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{InteractionOption, Op, PluginId, PluginOp, ProjectId};
+use kg_domain::{ApprovalDetail, InteractionOption, Op, PluginId, PluginOp, ProjectId};
 
 use kg_plugins::HostUi;
 
@@ -9,9 +9,9 @@ use crate::kagan::changes::POLL;
 use kg_core::TYPING_QUIET;
 
 use super::{
-    PAGE, bounds_of, click, focused_of, open, open_lines, open_surface, open_with_plugins, pending,
-    repo_thread, run_hidden_shell, run_shell, selected_of, set_preference, setup, show_panels,
-    shows, value_of, wait_until,
+    PAGE, bounds_of, click, focused_of, label, open, open_lines, open_surface, open_with_plugins,
+    pending, press_key, repo_thread, run_hidden_shell, run_shell, selected_of, set_preference,
+    setup, show_panels, shows, thread_record, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -141,6 +141,109 @@ fn a_permission_from_another_thread_says_how_long_ago_it_was_asked(cx: &mut Test
     assert!(
         said.ends_with(" · asked just now"),
         "the caption names the thread and then how long ago the question came: {said}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_drawer_permission_names_the_command_it_asks_for(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let option = InteractionOption {
+        id: "yes".into(),
+        label: "Yes".into(),
+        description: None,
+        role: None,
+    };
+    let detail = ApprovalDetail {
+        source: None,
+        path: None,
+        powers: Vec::new(),
+        caution: None,
+        command: Some("cargo t -p kg-core".into()),
+    };
+    let _asked = cx.update(|cx| {
+        Workspace::ask_for_person_detail(
+            Some(&id),
+            None,
+            "Run the tests?".into(),
+            Some(detail),
+            vec![option],
+            cx,
+        )
+    });
+    show_panels(cx, window);
+    let asked = pending(cx, &id).remove(0).id.0;
+    let command = format!("approval-command-{asked}");
+    wait_until(cx, |cx| shows(cx, window, &command));
+    assert_eq!(
+        value_of(cx, window, &command).as_deref(),
+        Some("cargo t -p kg-core"),
+        "the drawer card names the command, not only the kind"
+    );
+    assert!(
+        !shows(cx, window, &format!("approval-powers-{asked}")),
+        "a tool permission never reads the plugin's cannot-do line"
+    );
+}
+
+#[gpui_kit::test]
+fn a_drawer_permission_jumps_to_the_thread_it_came_from(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    let second = run_shell(cx);
+    let option = InteractionOption {
+        id: "yes".into(),
+        label: "Yes".into(),
+        description: None,
+        role: None,
+    };
+    let _asked = cx.update(|cx| {
+        Workspace::ask_for_person(
+            Some(&second),
+            None,
+            "Run the tests?".into(),
+            vec![option],
+            cx,
+        )
+    });
+    show_panels(cx, window);
+    let asked = pending(cx, &second).remove(0).id.0;
+    let jump = format!("needs-thread-{asked}");
+    wait_until(cx, |cx| shows(cx, window, &jump));
+    let title = thread_record(cx, &second).title.clone();
+    assert_eq!(
+        label(cx, window, &jump),
+        title,
+        "the caption names the thread that asks"
+    );
+    for _ in 0..80 {
+        if focused_of(cx, window, &jump) == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_of(cx, window, &jump),
+        Some(true),
+        "the jump takes the keyboard on the Tab path"
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        selected_of(cx, window, &format!("thread-{}", second.0)) == Some(true)
+    });
+    click(cx, window, &format!("thread-{}", first.0));
+    wait_until(cx, |cx| {
+        selected_of(cx, window, &format!("thread-{}", first.0)) == Some(true)
+    });
+    click(cx, window, &jump);
+    wait_until(cx, |cx| {
+        selected_of(cx, window, &format!("thread-{}", second.0)) == Some(true)
+    });
+    assert_ne!(
+        selected_of(cx, window, &format!("thread-{}", first.0)),
+        Some(true),
+        "the jump leaves the other thread"
     );
 }
 

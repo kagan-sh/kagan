@@ -43,7 +43,8 @@ const CALLS: [(&str, Build); 23] = [
     ("send", |a, _| {
         Ok(thread(ThreadOp::Send {
             id: id(a)?,
-            text: a.string(1)?.to_owned(),
+            text: Some(a.string(1)?.to_owned()),
+            file: None,
         }))
     }),
     ("archive", |a, _| {
@@ -224,7 +225,7 @@ struct PluginSpawn {
 
 fn spawn_thread(args: &HostArguments, plugin: &PluginId) -> Result<Op, HostError> {
     let spawn: PluginSpawn = argument(args, 0)?;
-    Ok(Op::Thread(ThreadOp::Run(Run {
+    Ok(Op::Thread(ThreadOp::Run(Box::new(Run {
         link: kg_domain::Link::Terminal,
         project_id: spawn.project_id,
         program: spawn.program,
@@ -235,11 +236,13 @@ fn spawn_thread(args: &HostArguments, plugin: &PluginId) -> Result<Op, HostError
         quiet: spawn.quiet,
         lifecycle_owner_thread_id: spawn.lifecycle_owner_thread_id,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: spawn.metadata.map(|value| Metadata {
             plugin_id: plugin.clone(),
             value,
         }),
-    })))
+    }))))
 }
 
 // A plugin reads the changes of a thread kagan lists, never of a hidden or archived one.
