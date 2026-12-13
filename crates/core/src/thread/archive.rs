@@ -133,11 +133,13 @@ pub(super) async fn delete(
     .await?;
     if !auto_cleanup {
         let question = if folders.is_empty() {
-            format!("Delete “{title}”?")
+            format!(
+                "Delete “{title}”? Uncommitted work refuses the delete until the worktree is removed again."
+            )
         } else {
             let described = environment::describe(&folders, cx).await;
             format!(
-                "Delete “{title}” and permanently delete {described}? Its files cannot be recovered."
+                "Delete “{title}” and permanently delete {described}? Its files cannot be recovered. Uncommitted work refuses the delete until the worktree is removed again."
             )
         };
         crate::workspace::approve(approval_thread_id, requester, question, "Delete", cx).await?;
@@ -216,12 +218,53 @@ pub(super) async fn delete_archived(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
+    let outcome = delete_archived_in(this, &database, None, requester, cx).await?;
+    Ok(match outcome {
+        None => OpResult::Text("No archived threads.".into()),
+        Some((count, history, skipped, space)) => OpResult::Text(format!(
+            "{}{}",
+            line(count, history, space),
+            skipped_sentence(skipped)
+        )),
+    })
+}
+
+pub(super) async fn delete_archived_many(
+    this: &WeakEntity<Workspace>,
+    database: Database,
+    ids: Vec<ThreadId>,
+    requester: Option<Requester>,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    let want: BTreeSet<ThreadId> = ids.into_iter().collect();
+    if want.is_empty() {
+        return Ok(OpResult::Text("No archived threads.".into()));
+    }
+    let outcome = delete_archived_in(this, &database, Some(want), requester, cx).await?;
+    Ok(match outcome {
+        None => OpResult::Text("No archived threads.".into()),
+        Some((count, history, skipped, space)) => OpResult::Text(format!(
+            "{}{}",
+            line(count, history, space),
+            skipped_sentence(skipped)
+        )),
+    })
+}
+
+async fn delete_archived_in(
+    this: &WeakEntity<Workspace>,
+    database: &Database,
+    want: Option<BTreeSet<ThreadId>>,
+    requester: Option<Requester>,
+    cx: &mut AsyncApp,
+) -> Result<Option<(usize, u64, usize, Space)>> {
+    crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
     loop {
-        let set = archived(&database).await?;
-        if set.count == 0 {
-            return Ok(OpResult::Text("No archived threads.".into()));
+        let set = selected(database, want.as_ref()).await?;
+        if set.count == 0 && set.skipped == 0 {
+            return Ok(None);
         }
-        if set.blocked {
+        if set.count == 0 {
             return Err(OpError::Invalid(
                 "remove the worktree again before deleting the archived threads".into(),
             ));
@@ -231,32 +274,65 @@ pub(super) async fn delete_archived(
             crate::workspace::ask_archived_delete(question.clone(), requester.clone(), cx).await;
         // A restore, or an archive, changed the set: ask again with the words the set now has, so
         // the person deletes what the question names.
-        if archived(&database).await?.ids != set.ids {
+        let fresh = selected(database, want.as_ref()).await?;
+        if fresh.ids != set.ids || fresh.skipped != set.skipped {
             continue;
         }
         match answer? {
-            DeleteAnswer::Chosen(option) if option == InteractionOption::APPROVE => break,
+            DeleteAnswer::Chosen(option) if option == InteractionOption::APPROVE => {
+                let (count, history, skipped, space) =
+                    commit_archived(this, database, fresh, cx).await?;
+                return Ok(Some((count, history, skipped, space)));
+            }
             DeleteAnswer::Chosen(_) => {
                 return Err(OpError::Invalid(format!("declined: {question}")));
             }
             DeleteAnswer::Withdrawn => {}
         }
     }
-    crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
+}
+
+async fn commit_archived(
+    this: &WeakEntity<Workspace>,
+    database: &Database,
+    archived: Archived,
+    cx: &mut AsyncApp,
+) -> Result<(usize, u64, usize, Space)> {
     this.update(cx, |workspace, cx| {
         workspace.freeing_space = true;
         cx.emit(WorkspaceEvent::Changed);
         cx.notify();
     })
     .map_err(closed)?;
-    let result = delete_all(this, database, cx).await;
+    let Archived {
+        count,
+        history,
+        skipped,
+        roots,
+        expected,
+        folders,
+        ..
+    } = archived;
+    let at = time(this, cx)?;
+    let deleted = database
+        .call(move |store| store.delete_threads(&roots, at, &expected))
+        .await;
+    let outcome = async {
+        let deleted = deleted?;
+        let ids = forget(this, deleted, cx)?;
+        Workspace::remove(this, folders, cx)?;
+        Workspace::refresh(this, cx).await?;
+        super::agent::forget(this, ids, cx).await;
+        shrink(this, database, cx).await
+    }
+    .await;
     this.update(cx, |workspace, cx| {
         workspace.freeing_space = false;
         cx.emit(WorkspaceEvent::Changed);
         cx.notify();
     })
     .map_err(closed)?;
-    result
+    outcome.map(|space| (count, history, skipped, space))
 }
 
 struct Archived {
@@ -268,18 +344,33 @@ struct Archived {
     history: u64,
     folders: Vec<environment::Retirement>,
     expected: Vec<EnvironmentId>,
-    blocked: bool,
+    skipped: usize,
 }
 
-async fn archived(database: &Database) -> Result<Archived> {
+async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Result<Archived> {
+    let want = want.cloned();
     database
-        .call(|store| {
+        .call(move |store| {
             let threads = store.all_threads()?;
-            let archived: Vec<&Thread> = threads
+            let mut archived: Vec<&Thread> = threads
                 .iter()
                 .filter(|thread| thread.archived_at.is_some())
                 .collect();
-            let ids: Vec<ThreadId> = archived.iter().map(|thread| thread.id.clone()).collect();
+            if let Some(want) = want {
+                let mut ids: BTreeSet<ThreadId> =
+                    archived.iter().map(|thread| thread.id.clone()).collect();
+                let mut grown = BTreeSet::new();
+                for id in &want {
+                    for owned in store.owned_threads(id)? {
+                        if ids.contains(&owned) {
+                            grown.insert(owned);
+                        }
+                    }
+                }
+                ids = grown;
+                archived.retain(|thread| ids.contains(&thread.id));
+            }
+            let ids: BTreeSet<ThreadId> = archived.iter().map(|thread| thread.id.clone()).collect();
             // A thread its lifecycle owner deletes with it is not a root of its own.
             let roots: Vec<ThreadId> = archived
                 .iter()
@@ -291,9 +382,25 @@ async fn archived(database: &Database) -> Result<Archived> {
                 })
                 .map(|thread| thread.id.clone())
                 .collect();
+            // A root whose worktree removal was refused stays archived with its tree; the rest go.
+            let mut deletable = Vec::new();
+            let mut kept = BTreeSet::new();
+            for root in roots {
+                if refused(store, &root)? {
+                    kept.extend(
+                        store
+                            .owned_threads(&root)?
+                            .into_iter()
+                            .filter(|id| ids.contains(id)),
+                    );
+                } else {
+                    deletable.push(root);
+                }
+            }
+            archived.retain(|thread| !kept.contains(&thread.id));
             let mut expected = BTreeSet::new();
             let mut folders: Vec<environment::Retirement> = Vec::new();
-            for (_, found) in store.personal_folders_of(&roots)? {
+            for (_, found) in store.personal_folders_of(&deletable)? {
                 for folder in found {
                     if !expected.insert(folder.id.clone()) {
                         continue;
@@ -307,19 +414,17 @@ async fn archived(database: &Database) -> Result<Archived> {
                     });
                 }
             }
-            let mut blocked = false;
-            for root in &roots {
-                blocked |= refused(store, root)?;
-            }
+            let deletable: Vec<ThreadId> =
+                archived.iter().map(|thread| thread.id.clone()).collect();
             Ok(Archived {
                 titles: archived.iter().map(|thread| thread.title.clone()).collect(),
-                ids: ids.iter().cloned().collect(),
+                ids: deletable.iter().cloned().collect(),
                 count: archived.len(),
-                history: store.archived_history_bytes()?,
-                roots,
+                history: store.archived_history_bytes_in(&deletable.iter().cloned().collect())?,
+                roots: deletable,
                 folders,
                 expected: expected.into_iter().collect(),
-                blocked,
+                skipped: kept.len(),
             })
         })
         .await
@@ -333,18 +438,34 @@ async fn question(archived: &Archived, cx: &mut AsyncApp) -> String {
         threads(archived.count),
         size(archived.history),
     );
-    if !archived.folders.is_empty() {
-        let described = environment::describe(&archived.folders, cx).await;
-        let files = if archived.folders.len() == 1 {
-            "its"
-        } else {
-            "their"
-        };
-        text = format!(
-            "{text} It also permanently deletes {described}; {files} files cannot be recovered."
-        );
+    append_folders(&mut text, archived, cx).await;
+    format!("{text}{}", skipped_sentence(archived.skipped))
+}
+
+fn skipped_sentence(skipped: usize) -> String {
+    if skipped == 0 {
+        return String::new();
     }
-    text
+    if skipped == 1 {
+        " 1 thread with a kept worktree stays archived.".into()
+    } else {
+        format!(" {skipped} threads with kept worktrees stay archived.")
+    }
+}
+
+async fn append_folders(text: &mut String, archived: &Archived, cx: &mut AsyncApp) {
+    if archived.folders.is_empty() {
+        return;
+    }
+    let described = environment::describe(&archived.folders, cx).await;
+    let files = if archived.folders.len() == 1 {
+        "its"
+    } else {
+        "their"
+    };
+    *text = format!(
+        "{text} It also permanently deletes {described}; {files} files cannot be recovered."
+    );
 }
 
 // Whether deleting the tree at `root` would leave a worktree whose removal was refused: decision 28
@@ -360,37 +481,6 @@ fn refused(store: &kg_store::Store, root: &ThreadId) -> kg_store::Result<bool> {
         }
     }
     Ok(false)
-}
-
-async fn delete_all(
-    this: &WeakEntity<Workspace>,
-    database: Database,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    // Read again: a thread restored while the question waited is out of the set, so the delete
-    // removes what is still archived rather than the ids the question named.
-    let archived = archived(&database).await?;
-    if archived.count == 0 {
-        return Ok(OpResult::Text("No archived threads.".into()));
-    }
-    let Archived {
-        count,
-        history,
-        folders,
-        expected,
-        roots,
-        ..
-    } = archived;
-    let at = time(this, cx)?;
-    let deleted = database
-        .call(move |store| store.delete_threads(&roots, at, &expected))
-        .await?;
-    let ids = forget(this, deleted, cx)?;
-    Workspace::remove(this, folders, cx)?;
-    Workspace::refresh(this, cx).await?;
-    super::agent::forget(this, ids, cx).await;
-    let space = shrink(this, &database, cx).await?;
-    Ok(OpResult::Text(line(count, history, space)))
 }
 
 /// Deletes what the age limit covers: archived threads older than the saved number of days, never
@@ -546,10 +636,14 @@ fn line(count: usize, history: u64, space: Space) -> String {
         threads(count),
         size(history)
     );
+    format!("{text}{}", space_line(space))
+}
+
+fn space_line(space: Space) -> String {
     match space {
-        Space::Shrunk(bytes) => format!("{text} The file is now {}.", size(bytes)),
+        Space::Shrunk(bytes) => format!(" The file is now {}.", size(bytes)),
         Space::Kept { needs } => format!(
-            "{text} Not enough free disk to shrink it: that needs about {}.",
+            " Not enough free disk to shrink it: that needs about {}.",
             size(needs)
         ),
     }

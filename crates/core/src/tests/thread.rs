@@ -4,8 +4,8 @@ use kg_domain::*;
 use crate::Workspace;
 
 use super::{
-    Fixture, empty_repo, environment_branch, events, kinds_of, op, pid_of, plant_old_turn, program,
-    socket_rename, started, thread, wait_for_status,
+    Fixture, dispatch_delete, empty_repo, environment_branch, events, kinds_of, op, pending_delete,
+    pid_of, plant_old_turn, program, socket_rename, started, thread, wait_for_status,
 };
 #[cfg(unix)]
 use super::{environment_of, worktree_run};
@@ -694,6 +694,32 @@ async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
     assert!(
         !copies.exists(),
         "a deleted thread's attachment copies go with it"
+    );
+}
+
+#[gpui_kit::test]
+async fn a_delete_without_a_folder_still_names_the_refusal(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Thread(victim) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    let deleting = dispatch_delete(&victim.id, cx);
+    cx.run_until_parked();
+    let (approval, question) = pending_delete(cx);
+    assert!(!question.contains("permanently delete"), "{question}");
+    assert!(
+        question.contains("until the worktree is removed again"),
+        "{question}"
+    );
+    cx.update(|cx| Workspace::answer_standalone(approval, "decline".into(), cx))
+        .await
+        .unwrap();
+    assert!(deleting.await.is_err());
+    assert!(
+        op(Op::Thread(ThreadOp::Get { id: victim.id }), cx)
+            .await
+            .is_ok(),
+        "a declined delete keeps the thread"
     );
 }
 

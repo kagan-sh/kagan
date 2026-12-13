@@ -70,8 +70,7 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that
-    /// runs it)
+    /// Cancel the agent's reply; an ACP thread's agent keeps running (`--self` for the thread that runs it)
     Cancel {
         /// The thread. Required unless `--self` is given
         #[arg(env = "KG_THREAD_ID")]
@@ -213,8 +212,7 @@ pub enum ThreadOp {
         /// The text it sends instead
         text: String,
     },
-    /// Send text now: cancel the agent's reply and send it as the next message. Without it, a send
-    /// while the reply runs waits its turn
+    /// Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
     Steer {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -280,6 +278,12 @@ pub enum ThreadOp {
     },
     /// Delete each archived thread and its history for good
     DeleteArchived,
+    /// Delete the archived threads it names, and their history for good
+    DeleteArchivedMany {
+        /// The archived threads to delete, with the archived dependents of each
+        #[arg(long, value_name = "THREAD_ID")]
+        ids: Vec<ThreadId>,
+    },
     /// Pin or unpin a thread
     SetPinned {
         #[arg(env = "KG_THREAD_ID")]
