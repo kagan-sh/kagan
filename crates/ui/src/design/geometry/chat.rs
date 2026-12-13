@@ -3,6 +3,7 @@ pub(crate) const FILE_CHIP_MAX: f32 = 280.;
 pub(crate) const EMBED_INSET: f32 = 16.;
 pub(crate) const LIVE_PREVIEW_INDENT: f32 = 28.;
 pub(crate) const TRANSCRIPT_ROW_INSET: f32 = 16.;
+pub(crate) const CODE_BLOCK_TOP: f32 = 36.;
 
 // The row's 16-point leading slot.
 pub(crate) const ROW_LEAD: f32 = 16.;
