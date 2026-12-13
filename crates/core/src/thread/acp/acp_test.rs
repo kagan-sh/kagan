@@ -69,7 +69,7 @@ fn a_burst_of_one_message_becomes_one_write() {
         })
         .unwrap();
     let mut pending = None;
-    let text = joined(false, "one ".into(), Some("msg_1"), &received, &mut pending);
+    let text = joined("one ".into(), Some("msg_1"), &received, &mut pending);
     assert_eq!(text, "one two three", "the burst is one row, in order");
     assert!(
         matches!(&pending, Some(AcpEvent::Chunk { text, .. }) if text == "later"),
@@ -121,7 +121,14 @@ fn a_thought_streams_its_first_chunk_then_batches_until_a_boundary() {
     );
     // Another kind of event ends the stream: the held-back chunks write before it.
     assert!(thoughts.push(id("th_2"), "last ".into(), start).is_empty());
-    assert_eq!(thoughts.end(), vec![(id("th_2"), "last ".into())]);
+    assert_eq!(
+        thoughts.waits(start + Duration::from_millis(1600)),
+        Some(Duration::ZERO),
+        "the timer already ran out"
+    );
+    assert_eq!(thoughts.take_buffered(), vec![(id("th_2"), "last ".into())]);
+    assert!(thoughts.waits(start).is_none(), "the hold stays open");
+    assert_eq!(thoughts.end(), Vec::new(), "take_buffered kept it open");
     assert!(thoughts.waits(start).is_none(), "no stream is open");
 }
 

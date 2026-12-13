@@ -276,25 +276,26 @@ pub(super) fn append_events(
     at: Timestamp,
     kinds: impl IntoIterator<Item = EventKind>,
 ) -> Result<Vec<Event>> {
-    let mut last: u64 = conn.query_row(
+    let last: u64 = conn.query_row(
         "SELECT COALESCE(MAX(seq), 0) FROM events WHERE thread_id = ?1",
         [Text(thread_id)],
         |row| row.get(0),
     )?;
-    let mut events = Vec::new();
-    for kind in kinds {
-        last += 1;
-        conn.execute(
-            "INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)",
-            params![Text(thread_id), last, at.0, Json(&kind)],
-        )?;
-        events.push(Event {
-            thread_id: thread_id.clone(),
-            seq: last,
-            at,
-            kind,
-        });
-    }
+    let mut insert =
+        conn.prepare("INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)")?;
+    let events = (last + 1..)
+        .zip(kinds)
+        .map(|(seq, kind)| {
+            insert.execute(params![Text(thread_id), seq, at.0, Json(&kind)])?;
+            Ok(Event {
+                thread_id: thread_id.clone(),
+                seq,
+                at,
+                kind,
+            })
+        })
+        .collect::<Result<_>>()?;
+    drop(insert);
     // A thread's own clock is its log's, so a watcher reading `updatedAt` can see a log that
     // went quiet without a status change.
     conn.execute(

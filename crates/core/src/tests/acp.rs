@@ -1508,6 +1508,45 @@ async fn acp_thought_and_tool_updates_fill_the_log(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn acp_thoughts_flush_before_the_message_that_follows(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_thought_first"],
+        &[transcript(
+            &json!([
+                {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "one "}},
+                {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "two "}},
+                {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "answer"}},
+            ]),
+            "end_turn",
+        )],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let logged = events(&id, cx).await;
+    let thought_at = |text: &str| {
+        logged.iter().find_map(|event| match &event.kind {
+            EventKind::Thought { text: got, .. } if got == text => Some(event.seq),
+            _ => None,
+        })
+    };
+    let message_at = logged.iter().find_map(|event| match &event.kind {
+        EventKind::Message { text, .. } if text == "answer" => Some(event.seq),
+        _ => None,
+    });
+    let (Some(one), Some(two), Some(answer)) = (thought_at("one "), thought_at("two "), message_at)
+    else {
+        panic!("thoughts and the message are all logged: {logged:?}");
+    };
+    assert!(
+        one < answer && two < answer,
+        "both thoughts stay below the message: {logged:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn acp_mcp_and_skill_calls_are_plain_tool_events(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(

@@ -227,11 +227,14 @@ async fn consume(
                 thought: false,
                 text,
                 message_id,
-            } => AcpEvent::Chunk {
-                thought: false,
-                text: joined(false, text, message_id.as_deref(), &events, &mut pending),
-                message_id,
-            },
+            } => {
+                flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+                AcpEvent::Chunk {
+                    thought: false,
+                    text: joined(text, message_id.as_deref(), &events, &mut pending),
+                    message_id,
+                }
+            }
             other => {
                 flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
                 other
@@ -431,7 +434,6 @@ async fn session_opened(
 
 // A burst for one message is one write and one event row; anything else stays queued.
 fn joined(
-    thought: bool,
     mut text: String,
     message_id: Option<&str>,
     events: &async_channel::Receiver<AcpEvent>,
@@ -444,7 +446,7 @@ fn joined(
                 text: more,
                 message_id: same,
             }) => {
-                if same_kind != thought || same.as_deref() != message_id {
+                if same_kind || same.as_deref() != message_id {
                     *pending = Some(AcpEvent::Chunk {
                         thought: same_kind,
                         text: more,

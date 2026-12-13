@@ -339,7 +339,7 @@ fn a_five_thousand_event_log_reads_in_under_a_budget() {
     store.put_thread(&thread("thr_1", 1)).unwrap();
     let kinds = (0..5_000).map(|chunk| EventKind::Thought {
         text: format!("step {chunk} of the reasoning "),
-        message_id: Some(format!("th{chunk}")),
+        message_id: Some(format!("th{}", chunk / 100)),
     });
     store
         .append_events(&id("thr_1"), Timestamp(1), kinds)
