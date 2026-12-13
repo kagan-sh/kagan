@@ -10654,3 +10654,201 @@ fn handoff_submit_failure_keeps_state_and_shows_a_note(cx: &mut TestAppContext) 
         "a failed launch keeps the prompt"
     );
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn stopped_thread_keeps_chip_and_hands_off_through_submit(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let bin = handoff_bin(data.path(), &["claude", "opencode"]);
+    use_handoff_bin(cx, &bin);
+    let id = seed_provider_thread(
+        data.path(),
+        "thr_chat",
+        "claude",
+        vec![model(
+            "opus",
+            &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")],
+        )],
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    wait_until(cx, |cx| disabled(cx, window, "chat-prompt") == Some(true));
+    assert!(
+        shows(cx, window, "chat-model-chip"),
+        "a stopped thread still opens the picker"
+    );
+    open_handoff_menu(cx, window);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-opencode-default")
+    });
+    click(cx, window, "chat-option-row-opencode-default");
+    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    assert_eq!(
+        disabled(cx, window, "chat-prompt"),
+        Some(false),
+        "the handoff prompt is editable on a stopped thread"
+    );
+    click(cx, window, "chat-handoff-dismiss");
+    wait_until(cx, |cx| !shows(cx, window, "chat-handoff-bar"));
+    assert_eq!(
+        disabled(cx, window, "chat-prompt"),
+        Some(true),
+        "dismissing returns the stopped box to read-only"
+    );
+    open_handoff_menu(cx, window);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-opencode-default")
+    });
+    click(cx, window, "chat-option-row-opencode-default");
+    wait_until(cx, |cx| shows(cx, window, "chat-handoff-submit"));
+    click(cx, window, "chat-handoff-submit");
+    wait_until(cx, |cx| {
+        cx.read(|cx| {
+            Workspace::global(cx)
+                .read(cx)
+                .thread_records(cx)
+                .iter()
+                .any(|thread| thread.provider == "opencode" && thread.id != id)
+        })
+    });
+    assert!(
+        !shows(cx, window, "chat-handoff-bar"),
+        "submitting from a stopped thread starts clean"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn switching_handoff_target_keeps_typed_text(cx: &mut TestAppContext) {
+    let (kagan, window, _data, _id) =
+        show_handoff_chat(cx, &["claude", "codex", "opencode"], Vec::new());
+    open_handoff_menu(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
+    click(cx, window, "chat-option-row-codex-default");
+    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| {
+            chat.set_draft("Continue from fix the parser".into(), window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    open_handoff_menu(cx, window);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-opencode-default")
+    });
+    click(cx, window, "chat-option-row-opencode-default");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-model-chip").as_deref() == Some("OpenCode · Default")
+    });
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("Continue from fix the parser"),
+        "switching targets keeps what was typed"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn reopening_picker_in_handoff_checks_only_the_target(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, _id) = show_handoff_chat(cx, &["claude", "codex"], Vec::new());
+    open_handoff_menu(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
+    click(cx, window, "chat-option-row-codex-default");
+    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    open_handoff_menu(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
+    assert_eq!(
+        selected_of(cx, window, "chat-option-row-codex-default"),
+        Some(true),
+        "the handoff target stays checked"
+    );
+    assert_eq!(
+        selected_of(cx, window, "chat-option-row-model-opus"),
+        Some(false),
+        "the current provider is unchecked in handoff"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn handoff_submit_with_cached_non_default_model_forwards_option(cx: &mut TestAppContext) {
+    let (_kagan, window, data, id) = show_handoff_chat(cx, &["claude", "opencode"], Vec::new());
+    let bin = handoff_bin(data.path(), &["claude", "opencode"]);
+    use_handoff_bin(cx, &bin);
+    let seeded = seed_provider_thread(
+        data.path(),
+        "thr_opencode",
+        "opencode",
+        vec![model("coder", &[("coder", "Coder")])],
+    );
+    open_handoff_menu(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-opencode-coder"));
+    click(cx, window, "chat-option-row-opencode-coder");
+    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    assert_eq!(
+        value_of(cx, window, "chat-model-chip").as_deref(),
+        Some("OpenCode · Coder"),
+        "the cached non-default model names the chip"
+    );
+    click(cx, window, "chat-handoff-submit");
+    wait_until(cx, |cx| {
+        cx.read(|cx| {
+            Workspace::global(cx)
+                .read(cx)
+                .thread_records(cx)
+                .iter()
+                .any(|thread| {
+                    thread.provider == "opencode" && thread.id != id && thread.id != seeded
+                })
+        })
+    });
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn handoff_secondary_enter_matches_submit(cx: &mut TestAppContext) {
+    let (kagan, window, _data, id) = show_handoff_chat(cx, &["claude", "opencode"], Vec::new());
+    open_handoff_menu(cx, window);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-opencode-default")
+    });
+    click(cx, window, "chat-option-row-opencode-default");
+    wait_until(cx, |cx| shows(cx, window, "chat-handoff-submit"));
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    let steer = if cfg!(target_os = "macos") {
+        "cmd-enter"
+    } else {
+        "ctrl-enter"
+    };
+    cx.simulate_keystrokes(window, steer);
+    wait_until(cx, |cx| {
+        cx.read(|cx| {
+            Workspace::global(cx)
+                .read(cx)
+                .thread_records(cx)
+                .iter()
+                .any(|thread| thread.provider == "opencode" && thread.id != id)
+        })
+    });
+    let next = cx.read(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .thread_records(cx)
+            .into_iter()
+            .find(|thread| thread.provider == "opencode" && thread.id != id)
+            .expect("the handoff thread")
+            .id
+    });
+    wait_until(cx, |cx| {
+        cx.read(|cx| kagan.read(cx).shown_thread(cx)) == Some(next.clone())
+    });
+    assert!(
+        !shows(cx, window, "chat-handoff-bar"),
+        "the secondary enter submits like the button"
+    );
+}

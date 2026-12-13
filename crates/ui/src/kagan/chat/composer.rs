@@ -242,12 +242,11 @@ fn drop_popover(
 ) {
     let asked = view.asked(cx).is_some();
     let question = view.question(cx).is_some();
-    let handoff = view.handoff.is_some();
     let drop = match &view.popover {
-        Some(
-            super::ActivePopover::Option(_)
-            | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
-        ) => asked || question || (!shown.chip() && !handoff),
+        Some(super::ActivePopover::Option(_)) => asked || question || shown.archived,
+        Some(super::ActivePopover::Composer(super::ComposerMenu::Mode(_))) => {
+            asked || question || !shown.chip()
+        }
         Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question,
         Some(super::ActivePopover::Project(_)) => asked || question,
         Some(super::ActivePopover::Picker(_)) | None => false,
@@ -383,7 +382,12 @@ fn boxed(
         )
         .children(handoff)
         .children(refs)
-        .child(area(view, !shown.turn.running(), hint, cx))
+        .child(area(
+            view,
+            shown.archived || (!shown.turn.running() && view.handoff.is_none()),
+            hint,
+            cx,
+        ))
         .children(super::attach::row(view, window, cx))
         .children(note.map(|note| {
             let facts = crate::ui_registry::Facts::label(note.tone().word(), note.text());

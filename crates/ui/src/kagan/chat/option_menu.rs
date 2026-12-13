@@ -40,6 +40,7 @@ pub(super) struct ModelEntry {
 fn keeps(entry: &ModelEntry, needle: &str) -> bool {
     entry.provider_label.to_lowercase().contains(needle)
         || entry.provider.to_lowercase().contains(needle)
+        || entry.value.is_none() && "default model".contains(needle)
         || entry.value.as_ref().is_some_and(|value| {
             value.name.to_lowercase().contains(needle)
                 || value
@@ -115,6 +116,7 @@ impl Menu {
         stem: String,
         label: String,
         catalog: Option<&[ProviderCatalog]>,
+        handoff: Option<&Handoff>,
         window: &mut Window,
         cx: &mut Context<ChatView>,
     ) -> Self {
@@ -132,7 +134,19 @@ impl Menu {
         });
         card.search
             .set_all(build_entries(&stem, &label, model.as_ref(), catalog), keeps);
-        if let Some(model) = &model {
+        if let Some(handoff) = handoff {
+            card.search.cursor = card
+                .search
+                .matches
+                .iter()
+                .position(|entry| {
+                    !entry.current_provider
+                        && entry.provider == handoff.provider
+                        && entry.value.as_ref().map(|value| value.value.clone())
+                            == handoff.model.as_ref().map(|model| model.value.clone())
+                })
+                .unwrap_or(0);
+        } else if let Some(model) = &model {
             card.search.cursor = card
                 .search
                 .matches
@@ -262,6 +276,49 @@ fn handoff_label(handoff: &Handoff, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+fn no_model_headline(
+    who: &str,
+) -> (
+    ThreadOptionValue,
+    Option<ThreadOptionValue>,
+    String,
+    String,
+    String,
+) {
+    (
+        ThreadOptionValue {
+            value: "default".into(),
+            name: "Default".into(),
+            description: None,
+        },
+        None,
+        format!("Model: {who}"),
+        who.to_owned(),
+        format!("Opens every option the agent offers. {who}."),
+    )
+}
+
+fn no_model_label(shown: &str, cx: &App) -> AnyElement {
+    h_flex()
+        .min_w_0()
+        .items_center()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .child(
+            Icon::new(gpui_kit::assets::IconName::Cpu)
+                .xsmall()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(shown.to_owned()),
+        )
+        .into_any_element()
+}
+
 pub(super) fn model_chip(
     view: &ChatView,
     rest: &[&ThreadOption],
@@ -269,23 +326,22 @@ pub(super) fn model_chip(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    let Some(primary) = rest
+    let primary = rest
         .iter()
         .copied()
         .find(|option| option.is(mode::MODEL))
-        .or_else(|| rest.first().copied())
-    else {
-        return div().into_any_element();
-    };
-    let (value, effort, name, shown, tip) = match view.handoff.as_ref() {
-        Some(handoff) => handoff_headline(handoff),
-        None => headline(primary, rest),
+        .or_else(|| rest.first().copied());
+    let (value, effort, name, shown, tip) = match (view.handoff.as_ref(), primary) {
+        (Some(handoff), _) => handoff_headline(handoff),
+        (None, Some(primary)) => headline(primary, rest),
+        (None, None) => no_model_headline(&view.who(cx)),
     };
     let focus = crate::kagan::tab_stop(window, cx, "chat-model-chip-focus");
     let muted = cx.theme().muted_foreground;
-    let label: AnyElement = match view.handoff.as_ref() {
-        Some(handoff) => handoff_label(handoff, cx),
-        None => chip_label(primary, &value, effort.as_ref(), cx),
+    let label: AnyElement = match (view.handoff.as_ref(), primary) {
+        (Some(handoff), _) => handoff_label(handoff, cx),
+        (None, Some(primary)) => chip_label(primary, &value, effort.as_ref(), cx),
+        (None, None) => no_model_label(&shown, cx),
     };
     let button = interactive_chip("chat-model-chip-button", &focus, cx)
         .h(px(control_height(cx)))
@@ -507,7 +563,11 @@ pub(super) fn card(
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let mut content = v_flex().id("chat-option-body").overflow_y_scrollbar();
-    if let Some(model) = &menu.model {
+    if menu.model.is_some() || !menu.card.search.all.is_empty() {
+        let name = menu
+            .model
+            .as_ref()
+            .map_or("Model", |model| model.name.as_str());
         content = content
             .child(search(menu, weak, cx))
             .when(!menu.card.search.query.is_empty(), |body| {
@@ -518,8 +578,8 @@ pub(super) fn card(
                 );
                 body.child(count_line("chat-option-count", "Matches", text, cx))
             })
-            .child(title(&model.name, "chat-model-title", cx))
-            .child(model_list(menu, model, handoff, weak, cx));
+            .child(title(name, "chat-model-title", cx))
+            .child(model_list(menu, menu.model.as_ref(), handoff, weak, cx));
     }
     if handoff.is_none() {
         for option in options.iter().filter(|option| {
@@ -546,7 +606,7 @@ pub(super) fn card(
 
 fn model_list(
     menu: &Menu,
-    model: &ThreadOption,
+    model: Option<&ThreadOption>,
     handoff: Option<&Handoff>,
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
@@ -645,24 +705,22 @@ fn group_title(entry: &ModelEntry, cx: &App) -> AnyElement {
                 .text_color(cx.theme().foreground)
                 .child(entry.provider_label.clone()),
         )
-        .when(!entry.current_provider, |header| {
-            header.child(
-                div()
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Handoff"),
-            )
-        })
+        .child(
+            div()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child("Handoff"),
+        )
         .into_any_element()
 }
 
 fn entry_parts(
     entry: &ModelEntry,
-    model: &ThreadOption,
+    model: Option<&ThreadOption>,
     handoff: Option<&Handoff>,
 ) -> (String, bool, String, String) {
     if entry.current_provider {
-        let Some(value) = entry.value.as_ref() else {
+        let (Some(model), Some(value)) = (model, entry.value.as_ref()) else {
             return (String::new(), false, String::new(), String::new());
         };
         let tip = value
@@ -670,8 +728,8 @@ fn entry_parts(
             .as_ref()
             .map_or_else(|| value.name.clone(), |d| format!("{}. {d}", value.name));
         return (
-            format!("chat-option-row-model-{}", value.value),
-            value.value == model.value,
+            format!("chat-option-row-{}-{}", model.id, value.value),
+            handoff.is_none() && value.value == model.value,
             value.name.clone(),
             tip,
         );
@@ -708,7 +766,7 @@ fn entry_parts(
 
 fn row(
     menu: &Menu,
-    model: &ThreadOption,
+    model: Option<&ThreadOption>,
     entry: &ModelEntry,
     handoff: Option<&Handoff>,
     index: usize,
@@ -796,15 +854,16 @@ impl ChatView {
             stem,
             label,
             self.acp_catalog.as_deref(),
+            self.handoff.as_ref(),
             window,
             cx,
         );
-        if menu.model.is_some() {
+        if menu.model.is_some() || !menu.card.search.all.is_empty() {
             menu.card.reveal(1);
             menu.card.focus(window, cx);
         }
         self.popover = Some(ActivePopover::Option(menu));
-        if self.acp_catalog.is_none() && self.catalog_task.is_none() {
+        if self.catalog_task.is_none() {
             let sent = Workspace::dispatch(Op::Program(ProgramOp::AcpCatalog), cx);
             self.catalog_task = Some(cx.spawn_in(window, async move |this, cx| {
                 let result = sent.await;
@@ -898,11 +957,12 @@ impl ChatView {
                 .find(|known| Some(&known.id) == option.as_ref())
                 .is_none_or(|known| known.value != value.value);
             let (option, value) = (option.unwrap_or_else(|| mode::MODEL.into()), value.value);
+            let live = self.running(cx);
             self.close_option_menu(window, cx);
             if self.handoff.is_some() {
                 self.exit_handoff(window, cx);
             }
-            if changed {
+            if changed && live {
                 self.choose(option, value, cx);
             }
             return;

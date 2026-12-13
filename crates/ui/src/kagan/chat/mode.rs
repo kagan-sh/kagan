@@ -35,7 +35,7 @@ pub(super) fn controls(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> Vec<AnyElement> {
-    if !shown.chip() && (view.handoff.is_none() || shown.archived) {
+    if shown.archived {
         return Vec::new();
     }
     let offered: Vec<&ThreadOption> = view
@@ -64,7 +64,7 @@ pub(super) fn controls(
         .copied()
         .filter(|option| !option.is_mode())
         .collect();
-    if !rest.is_empty() {
+    if !rest.is_empty() || view.handoff.is_some() || (!shown.chip() && offered.is_empty()) {
         let menu = match &view.popover {
             Some(super::ActivePopover::Option(m)) => Some(m),
             _ => None,
