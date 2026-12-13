@@ -86,7 +86,7 @@ pub(super) async fn choose(
     let Some(known) = options.list.iter().find(|known| known.id == option) else {
         return;
     };
-    if !known.offers(&value) {
+    if known.value == value || !known.offers(&value) {
         return;
     }
     let mode = known.is_mode() && !options.config.contains(&known.id);
@@ -164,6 +164,13 @@ fn mode_is_risky(options: &[ThreadOption], value: &str) -> bool {
     kg_domain::ModeRisk::of(value, name)
 }
 
+pub(super) fn settled(offered: &[ThreadOption], option: &str, value: &str) -> bool {
+    offered
+        .iter()
+        .find(|known| known.id == option)
+        .is_none_or(|known| known.value == value)
+}
+
 // What a start asks for again: the recorded value of each option the agent still offers, when the
 // agent came back with another.
 pub(super) fn kept(remembered: &[ThreadOption], offered: &[ThreadOption]) -> Vec<(String, String)> {
@@ -237,7 +244,7 @@ pub(super) async fn agent_options(
 mod tests {
     use kg_domain::{MODE_CATEGORY, ThreadOption, ThreadOptionValue};
 
-    use super::{carried, default_mode};
+    use super::{carried, default_mode, settled};
 
     fn mode_option(current: &str) -> ThreadOption {
         ThreadOption {
@@ -282,6 +289,17 @@ mod tests {
 
         let risky = vec![mode_option("bypassPermissions")];
         assert!(carried(&risky, &offered).is_empty());
+    }
+
+    #[test]
+    fn a_value_the_session_already_holds_sends_no_set_call() {
+        let offered = vec![mode_option("default")];
+        assert!(settled(&offered, MODE_CATEGORY, "default"));
+        assert!(!settled(&offered, MODE_CATEGORY, "acceptEdits"));
+        assert!(
+            settled(&offered, "unknown", "default"),
+            "an option the agent no longer offers is left alone"
+        );
     }
 
     #[test]
