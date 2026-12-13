@@ -38,7 +38,7 @@ pub(crate) fn failure(error: &str) -> String {
     if error.contains(&hresult("80070002")) || error.contains(&hresult("80040154")) {
         RUNTIME.to_owned()
     } else if error.contains("requires an X11 window") {
-        "The browser needs an X11 window. On Wayland, start kagan where DISPLAY is set (XWayland)."
+        "The browser needs an X11 window. On Wayland, start kagan where DISPLAY is set (XWayland) without GDK_BACKEND=wayland (e.g. GDK_BACKEND=x11)."
             .to_owned()
     } else {
         format!("The page could not open: {error}")
