@@ -10,8 +10,8 @@ use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, ClipboardEntry, Context, ElementId, ExternalPaths,
-    FocusHandle, Image, ImageFormat, ImageSource, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, PathPromptOptions, Role, SharedString,
+    FocusHandle, Focusable as _, Image, ImageFormat, ImageSource, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, WeakEntity, Window, div, img,
     px, relative,
 };
@@ -664,21 +664,30 @@ impl ChatView {
         }
     }
 
-    // Run before textarea paste so files/images become attachments while text stays in draft.
+    // Run before textarea paste so files, images and thread ids land where they belong.
     pub(super) fn paste_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(clipboard) = cx.read_from_clipboard() else {
             return;
         };
         let mut paths = Vec::new();
         let mut images = Vec::new();
+        let mut strings = Vec::new();
         for entry in clipboard.entries {
             match entry {
                 ClipboardEntry::ExternalPaths(files) => paths.extend(files.paths().iter().cloned()),
                 ClipboardEntry::Image(image) => images.push(image),
-                ClipboardEntry::String(_) => {}
+                ClipboardEntry::String(text) => strings.push(text),
             }
         }
         if paths.is_empty() && images.is_empty() {
+            if let [only] = strings.as_slice()
+                && let Some(id) = super::refs::parse_thread_ref(&only.text)
+                && super::refs::exists(&id, cx)
+            {
+                self.push_thread_ref(id, cx);
+                window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
+                cx.stop_propagation();
+            }
             return;
         }
         for image in &images {

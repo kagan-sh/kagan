@@ -49,8 +49,9 @@ target 35000
 # Cost: v0.23.0 wave 1 combined (prototype and resize, design foundation, list and focus, Automations calm column, the Archived page and its layers, start/picker/settings and the Move card, core fixes) takes product Rust from the release base's 127186 to 128947 (+1761), tests not counted; each lane's own Cost line above says what its share buys.
 # Cost: product Rust went from main's 128936 to 129218 (+282), tests not counted: Antigravity (`agy`) usage provider in `kg-domain`, `agy usage --json` locate/capture/parse in `kg-core`, and the Usage popover seal and `agy login` door in `kg-ui`. The v23-agy-usage decision text records it.
 # Cost: product Rust went from main's 127186 to 128654 (+1468), tests not counted: Wave 4 combines the 5 radical refactors (-1,200+ LOC), Antigravity icon + Option A sidebar toggles + symmetric rounded right pane + Variant B 2-tier sidebar footer + Automations modal delete and field padding, safe ACP sandbox/permission relaxations and 3 security tightenings, bulleted agent preamble + skill_load enum + kg-browser skill, and thread_ask MCP tool + CLI missing-ID hints.
-ceiling 129448
 # Cost: product Rust went from main's 128654 to 128664 (+10), tests not counted: the GDK_BACKEND Wayland choice in crates/kg/src/app.rs with its empty-token skip, and the X11 notice naming DISPLAY with GDK_BACKEND. Decision 476 records it.
+# Cost: product Rust went from main's 129448 to 130717 (+1269), tests not counted: the shared ProjectPicker with its current check and Add project row, the composer project chip in the context row, structured thread reference pills in the composer with @ pick and paste entry, the wire Referenced threads note with its ResourceLink pair, clickable live-resolved thread pills in chat messages, and the bare thr_... scan. Decision 487 records it.
+ceiling 130717
 # Cost: product Rust went from main's 127186 to 127717 (+531), tests not counted: design::Button and the IconButton kinds with one keyed focus handle, the opacity names, the geometry files, the two new fixed sizes, the gallery's button, icon-button and alpha sections, and the label and focus tests. `crates/ui/src/kagan/design.rs` is listed at 1679 for them. D-design records it.
 # Cost: product Rust went from main's 127186 to 127268 (+82): the list's Show door with its own tab stop and the focus hand-off when the list hides, the top strip every page draws with the list hidden, the one-row needs-you banner, the list's top row on the header line, and the Skills save landing; `thread_row` in `sidebar.rs` is the one place a thread row id is built. Decision L2 records it.
 # Cost: product Rust went from the release's 127186 to 127411 (+225), tests not counted: Move to project is one row that opens a searchable card (`crates/ui/src/kagan/shown.rs` at 1036, with its rows, heading and matcher; `threads.rs` at 684 for the one arm that opens it), the program card opens above the form's foot when the foot is close (`crates/ui/src/kagan/picker/render.rs` at 613), and the Keymap note and Notifications rows. Two `#[expect]` markers are added: `too_many_lines` on the card (one unit with the rows split out) and `needless_pass_by_value` on `thread_pick`, so `allow_expect` is 18. Decision text in the lane report records it.
@@ -113,7 +114,7 @@ allow_expect 19
 crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/kagan/sidebar/list.rs 601
 crates/ui/src/theme/catalog.rs 772
-crates/ui/src/kagan/chat.rs 1417
+crates/ui/src/kagan/chat.rs 1455
 crates/domain/src/event.rs 629
 crates/domain/src/op/thread.rs 686
 crates/ui/src/kagan/chat/part.rs 924
@@ -130,9 +131,9 @@ crates/core/src/environment/mod.rs 607
 crates/ui/src/kagan/archived.rs 790
 crates/ui/src/kagan/ask_card.rs 1018
 
-crates/ui/src/kagan/shown.rs 1168
+crates/ui/src/kagan/shown.rs 1196
 crates/ui/src/kagan/commands.rs 1064
-crates/ui/src/kagan/shown.rs 1168
+crates/ui/src/kagan/shown.rs 1196
 crates/ui/src/kagan/commands.rs 1064
 crates/ui/src/kagan/chat/option_menu.rs 827
 crates/ui/src/kagan/commands/saved.rs 966
@@ -142,6 +143,7 @@ crates/ui/src/kagan/tabs.rs 601
 crates/ui/src/kagan/sidebar.rs 606
 crates/ui/src/terminal.rs 662
 crates/ui/src/kagan/chat/composer.rs 770
+crates/ui/src/kagan/chat/message.rs 636
 crates/ui/src/kagan/controls.rs 692
 crates/ui/src/kagan/settings/installed.rs 601
 # Cost: product Rust went from the merged 114538 to 115229 (+691): the chat prose measure and its heading style in `crates/ui/src/design`, the time and Copy chip in the prose's margin or on a pill, work rows that drop a label their title already says, folder-relative edit paths with the whole one in the tooltip, a file header per diff in chat, a content-sized Open in review, and the ended bar's full exit line with Save diagnostics behind `...`. `crates/ui/src/kagan/design.rs` is listed at 1001 and `crates/ui/src/kagan/shown.rs` at 665. Decision 397 records it.
@@ -156,7 +158,7 @@ crates/ui/src/kagan/automations/draft.rs 610
 crates/core/src/thread/acp/client.rs 652
 crates/core/src/thread/agent.rs 622
 crates/core/src/thread/interaction.rs 705
-crates/core/src/thread/acp/mod.rs 961
+crates/core/src/thread/acp/mod.rs 1002
 crates/core/src/thread/archive.rs 729
 crates/core/src/thread/run.rs 609
 # Cost: the pickers lane adds 1443 product lines on top of the merged 96014 (97457), with its own command events, the thread's file list, the two prompt lists and their keys, the mention reader, the message's file chip, the rows' groups and marks, the scroll, the whole-token pick, the thread, project and folder targets of a mention, and the tests that hold them. Decision 316 records it.

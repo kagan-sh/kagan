@@ -414,8 +414,8 @@ fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppCon
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
     assert!(shows(cx, window, "thread-move-personal"));
-    assert!(!shows(cx, window, "thread-move-prj_kagan"));
-    cx.simulate_keystrokes(window, "enter");
+    assert!(shows(cx, window, "thread-move-prj_kagan"));
+    click(cx, window, "thread-move-personal");
     wait_until(cx, |cx| {
         thread_record(cx, &id).project_id == ProjectId::personal()
     });
@@ -612,6 +612,61 @@ fn the_move_card_from_a_row_names_the_row_thread(cx: &mut TestAppContext) {
         label(cx, window, "thread-move-heading"),
         "Move “Focused row” to…"
     );
+}
+
+// The move card always offers `+ Add project`, and a click takes it.
+#[gpui_kit::test]
+fn the_move_card_footer_adds_a_project(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "thread-move-add"),
+        "the footer lists with the rows"
+    );
+    click(cx, window, "thread-move-add");
+    wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
+}
+
+// The move card's footer takes the keyboard: Down past the last row lands on it.
+#[gpui_kit::test]
+fn the_move_card_footer_takes_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "down");
+    cx.run_until_parked();
+    assert_eq!(
+        selected_of(cx, window, "thread-move-add"),
+        Some(true),
+        "Down past the last row lands on the footer"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
+}
+
+// An empty move-card search still offers `+ Add project`, and Enter takes it.
+#[gpui_kit::test]
+fn the_move_card_footer_survives_an_empty_search(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    cx.simulate_input(window, "zzz");
+    wait_until(cx, |cx| value_of(cx, window, "thread-move-empty").is_some());
+    assert!(
+        shows(cx, window, "thread-move-add"),
+        "an empty search still offers a way out"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
 }
 
 // Move and Notifications are rows of the one menu, so a reader hears every entry.

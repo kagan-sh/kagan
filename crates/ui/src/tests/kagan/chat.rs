@@ -3956,15 +3956,17 @@ fn a_stopped_chat_takes_no_typing_in_its_prompt(cx: &mut TestAppContext) {
     );
 }
 
+// The context row always names the project, even before the agent's first reading arrives.
 #[gpui_kit::test]
-fn a_personal_thread_draws_no_row_under_the_box(cx: &mut TestAppContext) {
+fn a_thread_without_a_reading_draws_only_its_project_chip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
-    assert!(!shows(cx, window, "chat-context"), "no empty bar");
-    assert!(!shows(cx, window, "chat-state"), "no state word");
-    assert!(
-        !shows(cx, window, "chat-context-project"),
-        "the header names it"
+    assert!(shows(cx, window, "chat-context"));
+    assert_eq!(
+        label(cx, window, "chat-project"),
+        "Kagan project",
+        "the chip names the project the header already names"
     );
+    assert!(!shows(cx, window, "chat-state"), "no state word");
     // The gauge arrives with the agent's own reading, and the row comes with it.
     emit(
         cx,
@@ -7986,10 +7988,15 @@ fn an_at_lists_the_threads_and_the_projects_before_the_files(cx: &mut TestAppCon
             window: 0,
         },
     );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
-        Some("@thread:thr_child "),
-        "the child thread is the first pick, and its id is what the agent reads"
+        Some(""),
+        "the child thread becomes a structured pill, not raw @thread text"
+    );
+    assert!(
+        shows(cx, window, "chat-thread-ref-0"),
+        "the picked thread draws its pill above the box"
     );
 }
 
@@ -8391,10 +8398,11 @@ fn a_sent_files_mention_reads_as_a_chip_in_the_transcript(cx: &mut TestAppContex
     );
     wait_until(cx, |cx| shows(cx, window, "chat-file-1-0"));
     assert_eq!(label(cx, window, "chat-file-1-0"), "File notes.md");
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-ref-1-0"));
     assert_eq!(
-        label(cx, window, "chat-file-1-1"),
-        "Thread Fix the picker",
-        "a thread the prompt names reads as its own kind of chip"
+        label(cx, window, "chat-thread-ref-1-0"),
+        "Deleted thread",
+        "a thread the prompt names reads as a live pill, with a muted fallback when deleted"
     );
 }
 
@@ -9192,7 +9200,15 @@ fn a_click_under_the_sheet_closes_it_without_opening_the_card(cx: &mut TestAppCo
     cx.simulate_keystrokes(window, &chord("ShortcutSheet"));
     cx.run_until_parked();
     assert!(shows(cx, window, "shortcut-sheet"));
-    click(cx, window, "chat-model-chip");
+    // The composer's context row sits under the box, so in this window the model chip ends up
+    // under the sheet's card: the scrim is reached beside the card instead of through the chip.
+    let sheet = bounds_of(cx, window, "shortcut-sheet");
+    let beside = point(sheet.right() + px(50.), sheet.center().y);
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(window, beside, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
     assert!(
         !shows(cx, window, "shortcut-sheet"),
         "the click left the sheet open"
@@ -9946,4 +9962,613 @@ fn enter_on_a_focused_message_copies_it(cx: &mut TestAppContext) {
         Some("say hi".to_owned()),
         "Enter on the focused message copies its words"
     );
+}
+
+// Lane A: the composer's project chip opens a searchable card with the current project checked.
+#[gpui_kit::test]
+fn the_composer_project_picker_moves_the_thread(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let folder = data.path().join("second");
+    std::fs::create_dir_all(&folder).unwrap();
+    let target = super::add_project(cx, &folder).id;
+    wait_until(cx, |cx| shows(cx, window, "chat-project"));
+    click(cx, window, "chat-project");
+    wait_until(cx, |cx| shows(cx, window, "chat-project-popover"));
+    assert!(
+        shows(cx, window, "chat-project-prj_kagan"),
+        "every project lists, current included"
+    );
+    click(cx, window, &format!("chat-project-{}", target.0));
+    wait_until(cx, |cx| {
+        thread_record(cx, &ThreadId("thr_chat".into())).project_id == target
+    });
+}
+
+// Lane A: picking the current project is a no-op that closes the card.
+#[gpui_kit::test]
+fn picking_the_current_project_closes_the_picker(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
+    wait_until(cx, |cx| shows(cx, window, "chat-project"));
+    click(cx, window, "chat-project");
+    wait_until(cx, |cx| shows(cx, window, "chat-project-popover"));
+    click(cx, window, "chat-project-prj_kagan");
+    wait_until(cx, |cx| !shows(cx, window, "chat-project-popover"));
+    assert_eq!(
+        thread_record(cx, &ThreadId("thr_chat".into())).project_id.0,
+        "prj_kagan"
+    );
+}
+
+// Lane A: an @ thread pick becomes a structured pill, never raw @thread text.
+#[gpui_kit::test]
+fn an_at_thread_pick_becomes_a_pill(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    seed_child(
+        data.path(),
+        &parent,
+        "thr_child",
+        "Fix the picker",
+        ThreadStatus::Idle,
+    );
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some(""),
+        "the @token leaves the box with the pill above it"
+    );
+    assert!(
+        shows(cx, window, "chat-thread-ref-0"),
+        "the picked thread draws its pill"
+    );
+}
+
+// Lane A: Backspace at caret 0 pops the last pill.
+#[gpui_kit::test]
+fn backspace_at_caret_zero_pops_the_last_pill(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    seed_child(
+        data.path(),
+        &parent,
+        "thr_child",
+        "Fix the picker",
+        ThreadStatus::Idle,
+    );
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "backspace".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-thread-refs"));
+}
+
+// Lane A: the pill's remove button clears it.
+#[gpui_kit::test]
+fn the_thread_pill_remove_button_clears_it(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    seed_child(
+        data.path(),
+        &parent,
+        "thr_child",
+        "Fix the picker",
+        ThreadStatus::Idle,
+    );
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-thread-ref-0-remove-button")
+    });
+    click(cx, window, "chat-thread-ref-0-remove-button");
+    wait_until(cx, |cx| !shows(cx, window, "chat-thread-refs"));
+}
+
+// Lane A: pasting a thread id becomes a pill, while normal text pastes as text.
+#[gpui_kit::test]
+fn a_pasted_thread_id_becomes_a_pill(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    seed_sibling(data.path(), "thr_pasted");
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("thr_pasted".into())));
+    press_key(cx, window, "secondary-v");
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some(""),
+        "the pasted id never lands in the text"
+    );
+}
+
+// Lane A: a bare thread id in a message renders a live pill that jumps to the thread.
+#[gpui_kit::test]
+fn a_bare_thread_id_in_a_message_jumps_to_the_thread(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let parent = seed_thread(
+        data.path(),
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "see thr_sibling".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    let sibling = seed_sibling(data.path(), "thr_sibling");
+    cx.update(|cx| {
+        crate::kagan::chat::seed(&sibling, "sibling words".into(), cx);
+    });
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-ref-1-0"));
+    assert_eq!(
+        label(cx, window, "chat-thread-ref-1-0"),
+        "Thread Chat",
+        "the pill live-resolves the sibling title"
+    );
+    click(cx, window, "chat-thread-ref-1-0");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("sibling words")
+    });
+    let _ = kagan;
+}
+
+// Lane A r2: the composer project card always offers `+ Add project`, and a click takes it.
+#[gpui_kit::test]
+fn the_composer_project_footer_adds_a_project(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-project"));
+    click(cx, window, "chat-project");
+    wait_until(cx, |cx| shows(cx, window, "chat-project-popover"));
+    assert!(
+        shows(cx, window, "chat-project-add"),
+        "the footer lists with the rows"
+    );
+    click(cx, window, "chat-project-add");
+    wait_until(cx, |cx| !shows(cx, window, "chat-project-popover"));
+}
+
+// Lane A r2: the composer project footer takes the keyboard: Down walks past the last row onto
+// it, and Enter takes it.
+#[gpui_kit::test]
+fn the_composer_project_footer_takes_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-project"));
+    click(cx, window, "chat-project");
+    wait_until(cx, |cx| shows(cx, window, "chat-project-popover"));
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    assert_eq!(
+        selected_of(cx, window, "chat-project-prj_kagan"),
+        Some(false),
+        "Tab leaves the first row"
+    );
+    cx.simulate_keystrokes(window, "down");
+    cx.run_until_parked();
+    assert_eq!(
+        selected_of(cx, window, "chat-project-add"),
+        Some(true),
+        "Down past the last row lands on the footer"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, "chat-project-popover"));
+}
+
+// Lane A r2: a search with no matches still offers `+ Add project`, and Enter takes it.
+#[gpui_kit::test]
+fn the_composer_project_footer_survives_an_empty_search(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-project"));
+    click(cx, window, "chat-project");
+    wait_until(cx, |cx| shows(cx, window, "chat-project-popover"));
+    cx.simulate_input(window, "zzz");
+    wait_until(cx, |cx| shows(cx, window, "chat-project-empty"));
+    assert!(
+        shows(cx, window, "chat-project-add"),
+        "an empty search still offers a way out"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, "chat-project-popover"));
+}
+
+// Lane A r2: the project search reads the disambiguating parent suffix, not just the name.
+#[gpui_kit::test]
+fn the_composer_project_search_finds_a_parent_suffix(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    for leaf in ["a/same", "b/same"] {
+        let folder = data.path().join(leaf);
+        std::fs::create_dir_all(&folder).unwrap();
+        super::add_project(cx, &folder);
+    }
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-project"));
+    click(cx, window, "chat-project");
+    wait_until(cx, |cx| shows(cx, window, "chat-project-popover"));
+    cx.simulate_input(window, "b");
+    cx.run_until_parked();
+    let ids: Vec<String> = cx.read(|cx| {
+        kg_core::Workspace::global(cx)
+            .read(cx)
+            .sidebar(cx)
+            .projects
+            .iter()
+            .map(|project| project.id.0.clone())
+            .collect()
+    });
+    let listed: Vec<String> = ids
+        .into_iter()
+        .filter(|id| shows(cx, window, &format!("chat-project-{id}")))
+        .collect();
+    assert_eq!(
+        listed.len(),
+        1,
+        "only the b/same project matches: {listed:?}"
+    );
+    assert_eq!(
+        label(cx, window, &format!("chat-project-{}", listed[0])),
+        "same · b",
+        "the row names the project with its suffix"
+    );
+}
+
+// Lane A r2: an archived thread's project chip is disabled and opens nothing.
+#[gpui_kit::test]
+fn the_archived_project_chip_is_disabled(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-project"));
+    let task = cx.update(|cx| {
+        kg_core::Workspace::dispatch(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
+    });
+    cx.foreground_executor().block_test(task).unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-project") == Some(true));
+    click(cx, window, "chat-project");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "chat-project-popover"),
+        "a disabled chip opens no card"
+    );
+}
+
+// Lane A r2: Escape closes the project card and hands the keyboard back to the chip.
+#[gpui_kit::test]
+fn escape_from_the_project_card_returns_to_the_chip(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-project"));
+    click(cx, window, "chat-project");
+    wait_until(cx, |cx| shows(cx, window, "chat-project-popover"));
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "chat-project-popover"));
+    assert_eq!(
+        focused_of(cx, window, "chat-project"),
+        Some(true),
+        "the keyboard is back on the chip"
+    );
+}
+
+// Lane A r2: a picked thread pill joins the draft across a thread switch.
+#[gpui_kit::test]
+fn a_thread_pill_joins_the_draft_across_a_switch(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let first = seed_running_thread(data.path(), Vec::new());
+    let second = seed_sibling(data.path(), "thr_elsewhere");
+    seed_child(
+        data.path(),
+        &first,
+        "thr_child",
+        "Fix the picker",
+        ThreadStatus::Idle,
+    );
+    reveal(cx, window, &first);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
+    cx.simulate_input(window, "see this");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("see this")
+    });
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", second.0)));
+    click(cx, window, &format!("thread-{}", second.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(second.clone())
+    });
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some(""),
+        "another thread brings no draft with it"
+    );
+    click(cx, window, &format!("thread-{}", first.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(first.clone())
+    });
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("see this"),
+        "the words came back to their thread"
+    );
+    assert!(
+        shows(cx, window, "chat-thread-refs"),
+        "the pill came back with them"
+    );
+}
+
+// Lane A r2: a mention-only prompt enables Send.
+#[gpui_kit::test]
+fn a_mention_only_prompt_enables_send(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_running_thread(data.path(), Vec::new());
+    seed_child(
+        data.path(),
+        &parent,
+        "thr_child",
+        "Fix the picker",
+        ThreadStatus::Idle,
+    );
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(true));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+}
+
+// Lane A r2: ten files and a thread pill queue together behind a running turn.
+#[gpui_kit::test]
+fn ten_files_and_a_thread_pill_queue_together(cx: &mut TestAppContext) {
+    let (kagan, window, data, id) = answering_chat(cx);
+    let mut paths = Vec::new();
+    for index in 0..10 {
+        let file = data.path().join(format!("note-{index}.txt"));
+        std::fs::write(&file, "hello\n").unwrap();
+        paths.push(file);
+    }
+    let chat = cx
+        .update(|cx| kagan.read(cx).shown_chat())
+        .expect("the chat on screen");
+    for chunk in paths.chunks(5) {
+        let chunk = chunk.to_vec();
+        cx.update_window(window, |_, window, cx| {
+            chat.update(cx, |chat, cx| chat.attach_paths(chunk, window, cx));
+        })
+        .unwrap();
+    }
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-9"));
+    seed_sibling(data.path(), "thr_other");
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_other"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    let queued = cx.read(|cx| kg_core::Workspace::global(cx).read(cx).queued(&id).to_vec());
+    assert_eq!(queued.len(), 1, "the send waited its turn");
+    assert_eq!(
+        queued[0].attachments.len(),
+        11,
+        "ten files and one thread pill ride together"
+    );
+    let _ = kagan;
+}
+
+// Lane A r2: Enter on a message thread pill jumps to the thread instead of copying the message.
+#[gpui_kit::test]
+fn enter_on_a_message_thread_pill_jumps_instead_of_copying(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let parent = seed_thread(
+        data.path(),
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "see thr_sibling".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        }],
+    );
+    let sibling = seed_sibling(data.path(), "thr_sibling");
+    cx.update(|cx| {
+        crate::kagan::chat::seed(&sibling, "sibling words".into(), cx);
+    });
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-ref-1-0"));
+    cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+    focus_message(cx, window, 1);
+    for _ in 0..10 {
+        if focused_of(cx, window, "chat-thread-ref-1-0") == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_of(cx, window, "chat-thread-ref-1-0"),
+        Some(true),
+        "Tab from the message reaches its pill"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("sibling words")
+    });
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some("before".into()),
+        "Enter jumped instead of copying the message"
+    );
+    let _ = kagan;
+}
+
+// Lane A r2: Enter on the composer pill's remove button clears it.
+#[gpui_kit::test]
+fn enter_on_the_composer_remove_button_clears_the_pill(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_running_thread(data.path(), Vec::new());
+    seed_child(
+        data.path(),
+        &parent,
+        "thr_child",
+        "Fix the picker",
+        ThreadStatus::Idle,
+    );
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "@".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-thread-ref-0-remove-button")
+    });
+    click(cx, window, "chat-prompt");
+    for _ in 0..10 {
+        if focused_of(cx, window, "chat-thread-ref-0-remove-button") == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "shift-tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_of(cx, window, "chat-thread-ref-0-remove-button"),
+        Some(true),
+        "Shift+Tab from the box reaches the remove button"
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| !shows(cx, window, "chat-thread-refs"));
 }

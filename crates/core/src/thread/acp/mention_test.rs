@@ -1,4 +1,4 @@
-use super::{Target, find};
+use super::{Mention, Target, find, prompt_note};
 
 fn folder() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -93,4 +93,70 @@ fn a_thing_named_twice_is_one_mention() {
         )),
         ["file:notes.md", "thread:thr_a"]
     );
+}
+
+#[test]
+fn a_bare_thread_id_is_a_thread() {
+    let dir = folder();
+    assert_eq!(
+        named(&find(dir.path(), "continue thr_abc here")),
+        ["thread:thr_abc"]
+    );
+    assert_eq!(
+        named(&find(dir.path(), "see (thr_a1), then thr_b2.")),
+        ["thread:thr_a1", "thread:thr_b2"]
+    );
+}
+
+#[test]
+fn a_bare_thread_id_needs_a_boundary() {
+    let dir = folder();
+    assert!(find(dir.path(), "notathr_abc").is_empty());
+    assert!(find(dir.path(), "thr_").is_empty());
+}
+
+#[test]
+fn a_backtick_quoted_thread_id_is_a_thread() {
+    let dir = folder();
+    assert_eq!(
+        named(&find(dir.path(), "see `thr_abc` next")),
+        ["thread:thr_abc"]
+    );
+}
+
+#[test]
+fn a_bare_and_a_named_thread_are_one_mention() {
+    let dir = folder();
+    assert_eq!(
+        named(&find(dir.path(), "@thread:thr_abc and thr_abc")),
+        ["thread:thr_abc"]
+    );
+}
+
+#[test]
+fn a_thread_note_names_the_id_and_the_read_command() {
+    let mention = Mention {
+        name: "Fix login".into(),
+        title: "thread thr_abc".into(),
+        uri: "kg://thread/thr_abc".into(),
+        description: None,
+        of: Some(kg_domain::MentionOf::Thread),
+    };
+    let note = prompt_note(&[mention]).unwrap();
+    assert!(note.contains("Referenced threads:"));
+    assert!(note.contains("Fix login"));
+    assert!(note.contains("thr_abc"));
+    assert!(note.contains("kg thread events thr_abc --json"));
+}
+
+#[test]
+fn a_note_skips_non_threads() {
+    let mention = Mention {
+        name: "notes.md".into(),
+        title: "notes.md".into(),
+        uri: "file:///notes.md".into(),
+        description: None,
+        of: None,
+    };
+    assert!(prompt_note(&[mention]).is_none());
 }
