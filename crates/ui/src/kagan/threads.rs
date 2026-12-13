@@ -387,7 +387,7 @@ impl Kagan {
                 record.map(|thread| {
                     super::sidebar::project_name(projects, &suffixes, &thread.project_id)
                 }),
-                Some(super::sidebar::project_name(projects, &suffixes, &project)),
+                super::sidebar::project_name(projects, &suffixes, &project),
                 record.and_then(|thread| thread.environment_id.clone()),
             )
         };
@@ -406,9 +406,7 @@ impl Kagan {
                     // The move re-files the thread; the toast says the one fact the screen cannot: a
                     // thread out of Personal runs in its new project's folder.
                     if moved.environment_id != was {
-                        if let Some(to) = to {
-                            this.show_toast(Toast::said(format!("Moved to {to}.")), cx);
-                        }
+                        this.show_toast(Toast::said(format!("Moved to {to}.")), cx);
                     } else if let Some(from) = from {
                         this.show_toast(
                             Toast::said(format!("Folder and branch stay in {from}.")),

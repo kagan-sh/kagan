@@ -520,6 +520,130 @@ async fn move_from_personal_stops_a_running_thread(cx: &mut TestAppContext) {
     assert_ne!(moved.environment_id, started.environment_id);
 }
 
+#[gpui_kit::test]
+async fn move_from_personal_keeps_a_git_backed_folder(cx: &mut TestAppContext) {
+    let fixture = Fixture::personal(cx).await;
+    let OpResult::Thread(started) = op(
+        personal_run(&fixture, "notes", EnvironmentSpec::Personal),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("thread")
+    };
+    let personal = environment_of(&started.environment_id.clone().unwrap(), cx).await;
+    empty_repo(&personal.path);
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    empty_repo(&folder);
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("project")
+    };
+    let OpResult::Thread(moved) = op(
+        Op::Thread(ThreadOp::Move {
+            id: started.id.clone(),
+            project_id: target.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("move")
+    };
+    assert_eq!(moved.project_id, target.id);
+    assert_eq!(moved.environment_id, started.environment_id);
+    assert_eq!(
+        thread(&moved.id, cx).await.status,
+        ThreadStatus::Active,
+        "a folder git already answers to keeps the running thread"
+    );
+    op(
+        Op::Thread(ThreadOp::Stop {
+            id: started.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn move_from_personal_clears_the_conversation_for_a_fresh_start(cx: &mut TestAppContext) {
+    let fixture = Fixture::personal(cx).await;
+    let agent = super::acp::Agent::new(&["ses_first", "ses_second"], &[]);
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.title = Some("notes".into());
+    run.environment = EnvironmentSpec::Personal;
+    let OpResult::Thread(first) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    wait_for_status(&first.id, ThreadStatus::Active, cx).await;
+    let id = first.id;
+    let old = thread(&id, cx).await.environment_id.expect("a folder");
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    assert_eq!(
+        store.conversation(&id).unwrap().unwrap().to_string(),
+        "ses_first"
+    );
+    drop(store);
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    let path = fixture.dir.path().join("Target");
+    std::fs::create_dir(&path).unwrap();
+    empty_repo(&path);
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path }), cx).await.unwrap()
+    else {
+        panic!("project")
+    };
+    let before = events(&id, cx).await.len();
+    let OpResult::Thread(moved) = op(
+        Op::Thread(ThreadOp::Move {
+            id: id.clone(),
+            project_id: target.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("move")
+    };
+    assert_eq!(moved.project_id, target.id);
+    assert_ne!(moved.environment_id, Some(old));
+    wait_for_status(&moved.id, ThreadStatus::Idle, cx).await;
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    assert!(
+        store.conversation(&id).unwrap().is_none(),
+        "the folder transfer clears the stored conversation"
+    );
+    drop(store);
+    assert_eq!(events(&id, cx).await.len(), before);
+    op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    assert!(
+        !agent.path("load").exists(),
+        "the fresh start never loads the old folder's conversation"
+    );
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    assert_eq!(
+        store.conversation(&id).unwrap().unwrap().to_string(),
+        "ses_second"
+    );
+    drop(store);
+    let folder = environment_of(&moved.environment_id.clone().unwrap(), cx).await;
+    assert_eq!(folder.provider, EnvironmentProvider::Project);
+    assert_eq!(folder.project_id, target.id);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 async fn move_between_standard_projects_keeps_the_worktree(cx: &mut TestAppContext) {

@@ -13,7 +13,10 @@ use gpui_kit::{
     anchored, deferred, div, px,
 };
 use kg_core::{Color, Workspace};
-use kg_domain::{Op, Project, ProjectId, ProjectKind, Thread, ThreadId, ThreadNotify, ThreadOp};
+use kg_domain::{
+    EnvironmentProvider, Op, Project, ProjectId, ProjectKind, Thread, ThreadId, ThreadNotify,
+    ThreadOp,
+};
 use kg_plugins::RunCommand;
 
 use super::controls::{
@@ -341,7 +344,16 @@ impl Kagan {
         let from_personal = projects
             .iter()
             .find(|project| project.id == current)
-            .is_some_and(|project| project.kind == ProjectKind::Personal);
+            .is_some_and(|project| project.kind == ProjectKind::Personal)
+            && thread.environment_id.as_ref().is_some_and(|id| {
+                let workspace = Workspace::global(cx).read(cx);
+                match workspace.environment(id) {
+                    Some(environment) => {
+                        environment.read(cx).record().provider == EnvironmentProvider::Personal
+                    }
+                    None => true,
+                }
+            });
         self.title.move_card = Some(MoveCard {
             thread: thread.id.clone(),
             title: thread.title.clone(),

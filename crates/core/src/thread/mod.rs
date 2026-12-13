@@ -41,7 +41,8 @@ pub(crate) use terminal::{Run, Shown};
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
-    OpError, OpResult, PluginId, ProjectId, ProjectKind, Run as RunOp, ThreadId, ThreadOp,
+    EnvironmentProvider, OpError, OpResult, PluginId, ProjectId, ProjectKind, Run as RunOp,
+    ThreadId, ThreadOp,
 };
 
 use crate::host::database::{Database, Result};
@@ -388,7 +389,7 @@ async fn move_thread(
     let from_personal = source.is_some_and(|project| project.kind == ProjectKind::Personal)
         && target.kind == ProjectKind::Standard;
     let transfer = match (&folder, from_personal) {
-        (Some(folder), true) => {
+        (Some(folder), true) if folder.provider == EnvironmentProvider::Personal => {
             let path = folder.path.clone();
             !cx.background_spawn(async move { crate::host::git::is_repository(&path) })
                 .await
@@ -396,14 +397,14 @@ async fn move_thread(
         _ => false,
     };
     if transfer {
-        let moved = thread(this, &id, cx)?;
-        if moved.read_with(cx, |thread, _| thread.running()) {
-            stop(this, &moved, cx).await?;
-        }
         let path = target.path.clone();
         let path = cx
             .background_spawn(async move { dunce::canonicalize(path) })
             .await?;
+        let moved = thread(this, &id, cx)?;
+        if moved.read_with(cx, |thread, _| thread.running()) {
+            stop(this, &moved, cx).await?;
+        }
         let (folder, _) = crate::environment::commit(
             &database,
             &target,
