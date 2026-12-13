@@ -37,8 +37,6 @@ objc2-app-kit = { workspace = true, features = [
 objc2-foundation = { workspace = true, features = ["NSData"] }
 
 [target.'cfg(windows)'.dependencies]
-# kagan embeds its own manifest in build.rs (decision 377); tell GPUI Fast to skip its copy.
-gpui-fast = { version = "=0.1.22", default-features = false, features = ["windows-manifest-provided-by-host"] }
 widestring.workspace = true
 windows-sys.workspace = true
 
