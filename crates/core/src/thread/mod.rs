@@ -6,6 +6,7 @@ mod details;
 pub(crate) mod extra;
 mod files;
 pub(crate) mod finish;
+mod fork;
 mod halt;
 mod interaction;
 pub(crate) mod notify;
@@ -48,10 +49,11 @@ use crate::{Requester, Thread, Workspace};
 
 use archive::{archive, delete, delete_archived, unarchive};
 
-// The thread reads that wait for something to happen: an event, or a turn's end.
+// The thread reads that wait for something to happen: an event, a turn's end, an edit, or a continue.
 pub(crate) fn blocking(
     workspace: &Entity<Workspace>,
     op: ThreadOp,
+    requester: Option<Requester>,
     cx: &mut App,
 ) -> Task<Result<OpResult>> {
     match op {
@@ -62,6 +64,14 @@ pub(crate) fn blocking(
             timeout_ms,
         } => wait_event(workspace, id, &kind, after_seq, timeout_ms, cx),
         ThreadOp::Wait { id, timeout_ms } => wait(workspace, id, timeout_ms, cx),
+        ThreadOp::EditSent { id, seq, text } => {
+            let this = workspace.downgrade();
+            cx.spawn(async move |cx| fork::edit_sent(&this, id, seq, text, requester, cx).await)
+        }
+        ThreadOp::Continue { id, after, title } => {
+            let this = workspace.downgrade();
+            cx.spawn(async move |cx| fork::continue_in_new(&this, id, after, title, cx).await)
+        }
         _ => Task::ready(Err(OpError::Invalid("this operation does not wait".into()))),
     }
 }
@@ -178,6 +188,8 @@ pub(crate) async fn dispatch_thread(
         ThreadOp::Run(_)
         | ThreadOp::Wait { .. }
         | ThreadOp::WaitEvent { .. }
+        | ThreadOp::EditSent { .. }
+        | ThreadOp::Continue { .. }
         | ThreadOp::Search { .. } => Err(OpError::Invalid(
             "this operation must use Workspace::dispatch".into(),
         )),
@@ -202,9 +214,6 @@ pub(crate) async fn dispatch_thread(
             attachments,
         } => queue::steer(this, &id, text, attachments, message, cx).await,
         ThreadOp::Queue { id } => queue::list(this, &id, cx),
-        ThreadOp::EditSent { .. } | ThreadOp::Continue { .. } => {
-            Err(OpError::Invalid("not yet".into()))
-        }
         ThreadOp::EditQueued { id, message, text } => {
             queue::edit(this, &id, message, text, cx).await
         }
@@ -456,7 +465,7 @@ pub(crate) async fn start_program(
 ) -> Result<()> {
     let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
     if link(this, &id, cx)? == kg_domain::Link::Acp {
-        return acp::start(this, thread, start, cx).await;
+        return acp::start(this, thread, start, acp::Open::Stored, cx).await;
     }
     terminal::start(this, thread, start, cx).await
 }

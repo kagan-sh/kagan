@@ -500,8 +500,11 @@ impl Workspace {
                 shown_preview(&this, preview, requester, cx)
             }
             Op::Thread(
-                op @ (kg_domain::ThreadOp::WaitEvent { .. } | kg_domain::ThreadOp::Wait { .. }),
-            ) => crate::thread::blocking(&workspace, op, cx),
+                op @ (kg_domain::ThreadOp::WaitEvent { .. }
+                | kg_domain::ThreadOp::Wait { .. }
+                | kg_domain::ThreadOp::EditSent { .. }
+                | kg_domain::ThreadOp::Continue { .. }),
+            ) => crate::thread::blocking(&workspace, op, requester, cx),
             Op::Thread(kg_domain::ThreadOp::Search {
                 text,
                 limit,

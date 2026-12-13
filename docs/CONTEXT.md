@@ -65,6 +65,17 @@ _Avoid_: Step
 The chat row a turn's run of work folds into: `Working · 6 steps` while the run goes on, with the step in hand beside it and the steps hidden until the person opens it, and the same row as `Worked for 12 s · 6 steps` once it ends. A message the agent sends stays outside it, ends that group, and the work after the message opens a new group below it, so a turn draws its groups in time order and the newest work is the last row.
 _Avoid_: Fold, cluster
 
+**Fork**:
+A new agent session the agent makes from a chat's conversation, whole or up to a fork point; the source session does not change.
+_Avoid_: Branch (git's word), copy
+
+**Fork point**:
+A place before one of the person's messages where the agent says a fork can start; the agent names it with an opaque cursor.
+
+**Rewind**:
+An edit's mark that takes the transcript back to before a message; the rows stay in the log.
+_Avoid_: Undo, revert
+
 **Step**:
 One thing a turn did, as one row inside its group: a tool call, a bundle, or a thought. The group's label counts them.
 _Avoid_: Entry, element

@@ -78,6 +78,8 @@ kg thread queue <id>
 kg thread unqueue <id> <n>
 kg thread edit-queued
 kg thread steer <id> <text>
+kg thread edit-sent <id> <seq> <text>
+kg thread continue <id> [--after <seq>] [--title <title>]
 kg thread cancel <id>
 kg thread stop <id>
 kg thread move <id> --project-id <project>
@@ -88,6 +90,8 @@ kg thread list --archived true --json
 ```
 
 - `steer` (or `--message <n>`) cancels the running reply and sends this next.
+- `edit-sent` reruns one of your sent chat messages from there (the replies after it leave the thread; offer it only where the agent can fork before that message).
+- `continue` opens the same conversation in a new thread in the same folder (the agent's own fork; name it with `--title` or it keeps `<source> (continued)`).
 - `cancel` interrupts the reply and keeps the agent; `stop` ends the agent. Neither archives the thread.
 - `get` keeps `status: idle` on archived threads—check `archivedAt` before treating a thread as live.
 - `archive` retires a finished thread (keeping history; `unarchive` restores it). `start-again` resumes a stopped program in the same folder.

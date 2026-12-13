@@ -1,0 +1,308 @@
+use gpui_kit::{AsyncApp, WeakEntity};
+use kg_domain::{
+    EnvironmentSpec, EventKind, ForkSource, Link, NoticeSeverity, OpError, OpResult, Role,
+    ThreadId, ThreadStatus,
+};
+
+use crate::host::database::Result;
+use crate::workspace::closed;
+use crate::{Requester, Workspace};
+
+use super::acp::{Edit, Open};
+use super::queue;
+
+pub(crate) async fn edit_sent(
+    this: &WeakEntity<Workspace>,
+    id: ThreadId,
+    seq: u64,
+    text: String,
+    requester: Option<Requester>,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    let thread = super::thread(this, &id, cx)?;
+    let record = thread.read_with(cx, |thread, _| thread.record.clone());
+    if record.link != Link::Acp {
+        return Err(OpError::Invalid(
+            "only a chat message can be edited and rerun".into(),
+        ));
+    }
+    if record.archived_at.is_some() {
+        return Err(OpError::Invalid(
+            "restore the thread before editing it".into(),
+        ));
+    }
+    let (conversation, cursor, seq, attachments) = edit_target(this, &id, seq, &text, cx).await?;
+    let busy = this
+        .update(cx, |workspace, _| {
+            workspace
+                .runs
+                .get(&id)
+                .and_then(|run| run.acp.as_ref())
+                .is_some_and(super::acp::Acp::editing)
+        })
+        .map_err(closed)?;
+    if busy {
+        return Err(OpError::Invalid("an edit is already starting".into()));
+    }
+    if requester.is_some() {
+        crate::workspace::approve(
+            Some(id.clone()),
+            requester,
+            "Edit and rerun this message?".into(),
+            "Edit and rerun",
+            cx,
+        )
+        .await?;
+    }
+    super::queue::hold_for_edit(this, &id, cx)?;
+    let was_running = thread.read_with(cx, |thread, _| thread.running());
+    if was_running {
+        super::halt::stop(this, &thread, cx).await?;
+    }
+    super::halt::status(this, &thread, ThreadStatus::Starting, cx).await?;
+    let (opened, waited) = async_channel::bounded(1);
+    let edit = Edit {
+        source: conversation,
+        cursor,
+        seq,
+        text,
+        attachments,
+        opened,
+    };
+    if super::acp::start(
+        this,
+        &thread,
+        super::agent::Start::Again,
+        Open::Edit(edit),
+        cx,
+    )
+    .await
+    .is_err()
+    {
+        return abandon_edit(this, &id, was_running, None, cx).await;
+    }
+    match waited.recv().await {
+        Ok(Ok(())) => Ok(OpResult::Done),
+        Ok(Err(reason)) => abandon_edit(this, &id, was_running, Some(reason), cx).await,
+        Err(_) => abandon_edit(this, &id, was_running, None, cx).await,
+    }
+}
+
+async fn edit_target(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    seq: u64,
+    text: &str,
+    cx: &mut AsyncApp,
+) -> Result<(
+    kg_domain::Conversation,
+    kg_domain::Cursor,
+    u64,
+    Vec<kg_domain::Attachment>,
+)> {
+    let database = crate::workspace::database(this, cx)?;
+    let lookup = id.clone();
+    let events = database
+        .call(move |store| {
+            store.events(
+                &lookup,
+                kg_store::SeqRange::ALL,
+                None,
+                kg_domain::Order::Asc,
+                None,
+            )
+        })
+        .await?;
+    let original = events
+        .iter()
+        .find(|event| event.seq == seq)
+        .ok_or_else(|| OpError::NotFound(format!("event {seq} not found")))?;
+    let attachments = match &original.kind {
+        EventKind::Message {
+            role: Role::User,
+            attachments,
+            ..
+        } => attachments.clone(),
+        _ => {
+            return Err(OpError::NotFound(format!(
+                "event {seq} is not one of your messages"
+            )));
+        }
+    };
+    let lookup = id.clone();
+    let conversation = database
+        .call(move |store| store.conversation(&lookup))
+        .await?
+        .ok_or_else(|| OpError::Invalid("the thread has no conversation yet".into()))?;
+    let lookup = id.clone();
+    let cursor = database
+        .call(move |store| store.fork_cursor(&lookup, seq))
+        .await?
+        .ok_or_else(|| OpError::Invalid("this agent cannot fork before that message".into()))?;
+    if text.trim().is_empty() && attachments.is_empty() {
+        return Err(OpError::Invalid(
+            "the edited message needs text or a file".into(),
+        ));
+    }
+    Ok((conversation, cursor, seq, attachments))
+}
+
+async fn abandon_edit(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    was_running: bool,
+    reason: Option<String>,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    super::queue::release(this, id, cx);
+    if was_running {
+        let _ = super::terminal::start_again(this, id.clone(), cx).await;
+    }
+    Err(match reason {
+        Some(reason) => OpError::Failed(format!(
+            "the agent could not edit the conversation: {reason}; nothing changed"
+        )),
+        None => {
+            OpError::Failed("the agent could not edit the conversation; nothing changed".into())
+        }
+    })
+}
+
+async fn fork_start(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    after: Option<u64>,
+    cx: &mut AsyncApp,
+) -> Result<(
+    kg_domain::Conversation,
+    Option<u64>,
+    Option<kg_domain::Cursor>,
+)> {
+    let database = crate::workspace::database(this, cx)?;
+    let lookup = id.clone();
+    let conversation = database
+        .call(move |store| store.conversation(&lookup))
+        .await?
+        .ok_or_else(|| OpError::Invalid("the thread has no conversation yet".into()))?;
+    let lookup = id.clone();
+    let events = database
+        .call(move |store| {
+            store.events(
+                &lookup,
+                kg_store::SeqRange::ALL,
+                None,
+                kg_domain::Order::Asc,
+                None,
+            )
+        })
+        .await?;
+    if let Some(after) = after
+        && !events.iter().any(|event| event.seq == after)
+    {
+        return Err(OpError::NotFound(format!("event {after} not found")));
+    }
+    let next = after.and_then(|after| {
+        events
+            .iter()
+            .filter(|event| event.seq > after)
+            .find_map(|event| match &event.kind {
+                EventKind::Message {
+                    role: Role::User, ..
+                } => Some(event.seq),
+                _ => None,
+            })
+    });
+    let cursor = match next {
+        Some(next) => {
+            let lookup = id.clone();
+            let cursor = database
+                .call(move |store| store.fork_cursor(&lookup, next))
+                .await?;
+            Some(cursor.ok_or_else(|| {
+                OpError::Invalid("this agent cannot fork before that message".into())
+            })?)
+        }
+        None => None,
+    };
+    Ok((conversation, next, cursor))
+}
+
+pub(crate) async fn continue_in_new(
+    this: &WeakEntity<Workspace>,
+    id: ThreadId,
+    after: Option<u64>,
+    title: Option<String>,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    let thread = super::thread(this, &id, cx)?;
+    let record = thread.read_with(cx, |thread, _| thread.record.clone());
+    if record.link != Link::Acp {
+        return Err(OpError::Invalid(
+            "only a chat can continue in a new thread".into(),
+        ));
+    }
+    if record.archived_at.is_some() {
+        return Err(OpError::Invalid(
+            "restore the thread before continuing it".into(),
+        ));
+    }
+    if !matches!(
+        thread.read_with(cx, |thread, _| thread.forks().clone()),
+        kg_domain::Forks::Session { .. }
+    ) {
+        return Err(OpError::Invalid(
+            "this agent cannot fork this conversation".into(),
+        ));
+    }
+    let (conversation, next, cursor) = fork_start(this, &id, after, cx).await?;
+    if next.is_none() {
+        let open = thread.read_with(cx, |thread, _| thread.turn.open());
+        if open || queue::draining(this, &id, cx) {
+            return Err(OpError::Invalid("wait for the reply to end".into()));
+        }
+    }
+    let name = if let Some(title) = title {
+        (super::clean_title(&title)?, true)
+    } else {
+        let continued = format!("{} (continued)", record.title);
+        let cut: String = continued.chars().take(kg_domain::TITLE_MAX).collect();
+        (super::clean_title(&cut)?, false)
+    };
+    let environment = record.environment_id.clone().ok_or_else(|| {
+        OpError::Invalid("its folder is not ready; restore it with kg environment restore".into())
+    })?;
+    let run = kg_domain::Run {
+        project_id: record.project_id.clone(),
+        program: record.provider.clone(),
+        link: Link::Acp,
+        title: Some(name.0),
+        environment: EnvironmentSpec::Reuse {
+            environment_id: environment,
+        },
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        metadata: None,
+    };
+    let mut prepared = super::run::prepare(this, run, cx).await?;
+    prepared.title_locked = name.1;
+    prepared.seed = Some(kg_store::Seed {
+        from: id.clone(),
+        before: next,
+        fork: ForkSource {
+            thread: id.clone(),
+            conversation,
+            cursor,
+        },
+    });
+    prepared.seed_notice = Some(EventKind::Notice {
+        severity: NoticeSeverity::Info,
+        text: format!(
+            "Continued from \u{201c}{}\u{201d}. Both threads work in the same folder.",
+            record.title
+        ),
+    });
+    super::run::commit(this, prepared, cx).await
+}

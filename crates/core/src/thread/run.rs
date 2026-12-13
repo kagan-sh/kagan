@@ -213,7 +213,7 @@ pub(crate) struct PreparedRun {
     project: kg_domain::Project,
     environment: crate::environment::Prepared,
     title: String,
-    title_locked: bool,
+    pub(crate) title_locked: bool,
     program: String,
     link: kg_domain::Link,
     visibility: kg_domain::Visibility,
@@ -221,6 +221,8 @@ pub(crate) struct PreparedRun {
     quiet: bool,
     lifecycle_owner_thread_id: Option<ThreadId>,
     metadata: Option<kg_domain::Metadata>,
+    pub(crate) seed: Option<kg_store::Seed>,
+    pub(crate) seed_notice: Option<EventKind>,
 }
 
 impl PreparedRun {
@@ -296,6 +298,8 @@ pub(crate) async fn prepare(
         quiet: run.quiet,
         lifecycle_owner_thread_id: run.lifecycle_owner_thread_id,
         metadata: run.metadata,
+        seed: None,
+        seed_notice: None,
     })
 }
 
@@ -341,6 +345,8 @@ pub(crate) async fn commit(
         quiet,
         lifecycle_owner_thread_id,
         metadata,
+        seed,
+        seed_notice,
     } = prepared;
     let database = crate::workspace::database(this, cx)?;
     for id in [&parent_thread_id, &lifecycle_owner_thread_id]
@@ -397,10 +403,9 @@ pub(crate) async fn commit(
         updated_at: at,
     };
     let saved = record.clone();
+    let kinds = created_with(notices).into_iter().chain(seed_notice);
     let events = database
-        .call(move |store| {
-            store.create_thread(&saved, metadata.as_ref(), created_with(notices), None)
-        })
+        .call(move |store| store.create_thread(&saved, metadata.as_ref(), kinds, seed.as_ref()))
         .await?;
     this.update(cx, |_, cx| {
         for event in events {

@@ -27,6 +27,7 @@ enum DrainState {
     Idle,
     Draining,
     Sending,
+    Held,
 }
 
 enum Next {
@@ -121,7 +122,7 @@ impl Queue {
     }
 
     fn take_front(&mut self) -> Next {
-        if self.state == DrainState::Sending {
+        if self.state == DrainState::Sending || self.state == DrainState::Held {
             return Next::Busy;
         }
         if self.rows.is_empty() {
@@ -442,12 +443,30 @@ fn restore(
     });
 }
 
-fn release(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
+pub(crate) fn release(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
     let _ = this.update(cx, |workspace, _| {
         if let Some(run) = workspace.runs.get_mut(id) {
             run.queue.release();
         }
     });
+}
+
+pub(crate) fn hold_for_edit(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    this.update(cx, |workspace, _| {
+        let run = workspace.run_mut(id);
+        if run.queue.state == DrainState::Sending {
+            return Err(OpError::Invalid(
+                "a waiting message is being sent; try again".into(),
+            ));
+        }
+        run.queue.state = DrainState::Held;
+        Ok(())
+    })
+    .map_err(closed)?
 }
 
 async fn save(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<()> {
@@ -525,5 +544,20 @@ mod tests {
             panic!("the second row goes once the first is out")
         };
         assert_eq!(second.text, "two");
+    }
+
+    #[test]
+    fn a_held_queue_gives_no_row_and_routes_sends_to_it() {
+        let mut queue = Queue::default();
+        queue.hold("one".into(), Vec::new(), At::End).unwrap();
+        queue.state = super::DrainState::Held;
+        assert!(queue.draining());
+        assert!(matches!(queue.take_front(), Next::Busy));
+        assert_eq!(queue.rows().len(), 1, "the row still waits");
+        queue.release();
+        let Next::Row(first) = queue.take_front() else {
+            panic!("the row goes once the hold lifts")
+        };
+        assert_eq!(first.text, "one");
     }
 }

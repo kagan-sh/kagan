@@ -50,6 +50,15 @@ impl Workspace {
     pub fn freeing_space(&self) -> bool {
         self.freeing_space
     }
+    #[cfg(any(test, feature = "test"))]
+    pub fn pretend_forks(&mut self, id: &ThreadId, forks: kg_domain::Forks, cx: &mut App) {
+        if let Some(thread) = self.threads.get(id) {
+            thread.update(cx, |thread, cx| {
+                thread.forks = forks;
+                cx.notify();
+            });
+        }
+    }
     #[must_use]
     pub fn environment(&self, id: &EnvironmentId) -> Option<&Entity<Environment>> {
         self.environments.get(id)
@@ -69,7 +78,7 @@ impl Workspace {
     }
     pub(crate) async fn refresh(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
         let database = crate::workspace::database(this, cx)?;
-        let (projects, environments, threads, sections, endings, screens) = database
+        let (projects, environments, threads, sections, endings, screens, forks) = database
             .call(|store| {
                 Ok((
                     store.projects()?,
@@ -78,6 +87,7 @@ impl Workspace {
                     store.sections()?,
                     store.endings()?,
                     store.screens()?,
+                    store.forks_all()?,
                 ))
             })
             .await?;
@@ -108,6 +118,14 @@ impl Workspace {
                     Thread::new,
                     cx,
                 );
+                for (id, fork) in &forks {
+                    if let Some(thread) = workspace.threads.get(id) {
+                        thread.update(cx, |thread, cx| {
+                            thread.forks = fork.clone();
+                            cx.notify();
+                        });
+                    }
+                }
                 for run in workspace.runs.values_mut() {
                     run.end = None;
                     run.loss = None;

@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ContentBlock, InitializeRequest, LoadSessionRequest, McpServer,
-    NewSessionRequest, RequestPermissionRequest, SessionNotification,
+    CancelNotification, ClientCapabilities, ClientSessionCapabilities, ContentBlock,
+    ForkSessionRequest, InitializeRequest, LoadSessionRequest, McpServer, NewSessionRequest,
+    RequestPermissionRequest, SessionCursorsCapabilities, SessionNotification,
 };
 use agent_client_protocol::v1::{ActiveSession, SessionMessage, SessionSetup};
 use agent_client_protocol::{Agent, Channel, Client, Dispatch};
@@ -42,6 +43,10 @@ pub(super) enum AcpError {
     Handshake(Duration),
     #[error(transparent)]
     Protocol(#[from] agent_client_protocol::Error),
+    #[error("this agent cannot fork a conversation")]
+    CannotFork,
+    #[error("the agent could not fork the conversation: {0}")]
+    Fork(#[source] agent_client_protocol::Error),
     #[error("the thread ended")]
     Ended,
 }
@@ -63,6 +68,7 @@ pub(super) enum AcpEvent {
         restored: Restored,
         options: Vec<ThreadOption>,
         support: SessionSupport,
+        replay: Replay,
     },
     Log(EventKind),
     Chunk {
@@ -79,6 +85,7 @@ pub(super) enum AcpEvent {
         outcome: TurnOutcome,
         error: Option<String>,
     },
+    Cursor(map::Cursor),
     Ended {
         exit: Option<Exit>,
         error: Option<String>,
@@ -91,12 +98,13 @@ pub(super) struct FileSupport {
     pub(super) embedded: bool,
 }
 
-// What a session's handshake settled: the files the agent takes, and whether its request carried
-// the note, so the `kg mcp` instructions leave the note out.
+// What a session's handshake settled: the files the agent takes, whether its request carried
+// the note, so the `kg mcp` instructions leave the note out, and whether it can fork.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct SessionSupport {
     pub(super) files: FileSupport,
     pub(super) note: bool,
+    pub(super) forks: bool,
 }
 
 #[derive(Debug)]
@@ -111,11 +119,28 @@ pub(super) enum Restored {
     Loaded,
     New,
     Refused(String),
+    Forked,
+}
+
+#[derive(Debug)]
+pub(super) enum Opening {
+    New,
+    Load(kg_domain::Conversation),
+    Fork {
+        source: kg_domain::Conversation,
+        cursor: Option<kg_domain::Cursor>,
+    },
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Replay {
+    pub(super) messages: Vec<(Option<String>, String)>,
+    pub(super) cursors: Vec<map::Cursor>,
 }
 
 #[derive(Debug)]
 pub(super) struct Session {
-    pub(super) resume: Option<kg_domain::Conversation>,
+    pub(super) opening: Opening,
     pub(super) servers: Vec<McpServer>,
     pub(super) note: Option<String>,
     pub(super) plugin: Option<PathBuf>,
@@ -238,11 +263,12 @@ async fn open_session(
         Restored,
         Options,
         SessionSupport,
+        Replay,
     ),
     AcpError,
 > {
     let Session {
-        resume,
+        opening,
         servers,
         note,
         plugin,
@@ -250,10 +276,21 @@ async fn open_session(
         forwarded,
     } = session;
     let initialized = cx
-        .send_request(InitializeRequest::new(ProtocolVersion::V1))
+        .send_request(
+            InitializeRequest::new(ProtocolVersion::V1).client_capabilities(
+                ClientCapabilities::new().session(
+                    ClientSessionCapabilities::new().cursors(SessionCursorsCapabilities::new()),
+                ),
+            ),
+        )
         .block_task()
         .await?;
-    let resume = resume.filter(|_| initialized.agent_capabilities.load_session);
+    let forks = initialized
+        .agent_capabilities
+        .session_capabilities
+        .fork
+        .is_some()
+        && initialized.agent_capabilities.load_session;
     let advertised = initialized
         .agent_capabilities
         .session_capabilities
@@ -271,56 +308,158 @@ async fn open_session(
         allow_native_subagents,
         &forwarded,
     );
-    let new = async {
-        let request = NewSessionRequest::new(&folder)
-            .mcp_servers(servers.clone())
-            .system_prompt(prompt.clone())
-            .meta(meta.clone());
-        let SessionSetup {
-            session, response, ..
-        } = cx
-            .build_session_from(request)
-            .block_task()
-            .start_session()
-            .await?;
-        let options = Options::new(response.modes.as_ref(), response.config_options.as_deref());
-        Ok::<_, AcpError>((session, options))
-    };
-    let (session, restored, options): (_, Restored, _) = if let Some(conversation) = resume {
-        let request = LoadSessionRequest::new(conversation.to_string(), &folder)
-            .mcp_servers(servers.clone())
-            .system_prompt(prompt.clone())
-            .meta(meta.clone());
-        match cx
-            .load_session_from(request)
-            .block_task()
-            .start_session()
-            .await
-        {
-            Ok(SessionSetup {
-                mut session,
-                response,
-                ..
-            }) => {
-                let options =
-                    Options::new(response.modes.as_ref(), response.config_options.as_deref());
-                forget(&mut session);
-                (session, Restored::Loaded, options)
-            }
-            Err(error) => {
-                let (session, options) = new.await?;
-                (session, Restored::Refused(error.to_string()), options)
+    let (session, restored, options, replay): (_, Restored, _, Replay) = match opening {
+        Opening::Load(conversation) if initialized.agent_capabilities.load_session => {
+            let request = LoadSessionRequest::new(conversation.to_string(), &folder)
+                .mcp_servers(servers.clone())
+                .system_prompt(prompt.clone())
+                .meta(meta.clone());
+            match attach(cx, request).await {
+                Ok((session, options, replay)) => (session, Restored::Loaded, options, replay),
+                Err(error) => {
+                    let (session, options) =
+                        new_session(cx, &folder, &servers, prompt.as_ref(), meta.as_ref()).await?;
+                    (
+                        session,
+                        Restored::Refused(error.to_string()),
+                        options,
+                        Replay::default(),
+                    )
+                }
             }
         }
-    } else {
-        let (session, options) = new.await?;
-        (session, Restored::New, options)
+        Opening::New | Opening::Load(_) => {
+            let (session, options) =
+                new_session(cx, &folder, &servers, prompt.as_ref(), meta.as_ref()).await?;
+            (session, Restored::New, options, Replay::default())
+        }
+        Opening::Fork { source, cursor } => {
+            if !forks {
+                return Err(AcpError::CannotFork);
+            }
+            fork_session(
+                cx,
+                &folder,
+                &servers,
+                prompt.as_ref(),
+                meta.as_ref(),
+                source,
+                cursor,
+            )
+            .await?
+        }
     };
     let support = SessionSupport {
         files,
         note: prompt.is_some(),
+        forks,
     };
-    Ok((session, restored, options, support))
+    Ok((session, restored, options, support, replay))
+}
+
+// A fork never falls back to a new session: when the agent refuses, the thread keeps its
+// transcript and the op fails.
+async fn fork_session(
+    cx: &agent_client_protocol::v1::ConnectionTo<Agent>,
+    folder: &PathBuf,
+    servers: &[McpServer],
+    prompt: Option<&agent_client_protocol::v1::schema::SystemPrompt>,
+    meta: Option<&agent_client_protocol::v1::schema::Meta>,
+    source: kg_domain::Conversation,
+    cursor: Option<kg_domain::Cursor>,
+) -> Result<
+    (
+        agent_client_protocol::v1::ActiveSession<'static, Agent>,
+        Restored,
+        Options,
+        Replay,
+    ),
+    AcpError,
+> {
+    let request = ForkSessionRequest::new(source.to_string(), folder)
+        .cursor_id(
+            cursor.map(|cursor| agent_client_protocol::v1::schema::CursorId::from(cursor.as_str())),
+        )
+        .mcp_servers(servers.to_vec())
+        .system_prompt(prompt.cloned())
+        .meta(meta.cloned());
+    let forked = cx
+        .send_request(request)
+        .block_task()
+        .await
+        .map_err(AcpError::Fork)?;
+    let options = Options::new(forked.modes.as_ref(), forked.config_options.as_deref());
+    let request = LoadSessionRequest::new(forked.session_id, folder)
+        .mcp_servers(servers.to_vec())
+        .system_prompt(prompt.cloned())
+        .meta(meta.cloned());
+    match cx
+        .load_session_from(request)
+        .block_task()
+        .start_session()
+        .await
+    {
+        Ok(SessionSetup { mut session, .. }) => {
+            let replay = harvest(&mut session);
+            Ok((session, Restored::Forked, options, replay))
+        }
+        Err(error) => Err(AcpError::Fork(error)),
+    }
+}
+
+// A fresh session for a thread with no conversation to load or fork.
+async fn new_session(
+    cx: &agent_client_protocol::v1::ConnectionTo<Agent>,
+    folder: &PathBuf,
+    servers: &[McpServer],
+    prompt: Option<&agent_client_protocol::v1::schema::SystemPrompt>,
+    meta: Option<&agent_client_protocol::v1::schema::Meta>,
+) -> Result<
+    (
+        agent_client_protocol::v1::ActiveSession<'static, Agent>,
+        Options,
+    ),
+    AcpError,
+> {
+    let request = NewSessionRequest::new(folder)
+        .mcp_servers(servers.to_vec())
+        .system_prompt(prompt.cloned())
+        .meta(meta.cloned());
+    let SessionSetup {
+        session, response, ..
+    } = cx
+        .build_session_from(request)
+        .block_task()
+        .start_session()
+        .await?;
+    let options = Options::new(response.modes.as_ref(), response.config_options.as_deref());
+    Ok((session, options))
+}
+
+// Loads a stored or forked session and harvests its replay for cursor alignment.
+async fn attach(
+    cx: &agent_client_protocol::v1::ConnectionTo<Agent>,
+    request: LoadSessionRequest,
+) -> Result<
+    (
+        agent_client_protocol::v1::ActiveSession<'static, Agent>,
+        Options,
+        Replay,
+    ),
+    AcpError,
+> {
+    let SessionSetup {
+        mut session,
+        response,
+        ..
+    } = cx
+        .load_session_from(request)
+        .block_task()
+        .start_session()
+        .await?;
+    let options = Options::new(response.modes.as_ref(), response.config_options.as_deref());
+    let replay = harvest(&mut session);
+    Ok((session, options, replay))
 }
 
 async fn talk(
@@ -338,7 +477,7 @@ async fn talk(
             futures::future::Either::Left((result, _)) => result?,
             futures::future::Either::Right(_) => return Err(AcpError::Handshake(STARTUP)),
         };
-    let (mut session, restored, options, support) = setup;
+    let (mut session, restored, options, support, replay) = setup;
     let id = session.session_id().to_string();
     if events
         .send(AcpEvent::Session {
@@ -346,6 +485,7 @@ async fn talk(
             restored,
             options: options.list.clone(),
             support,
+            replay,
         })
         .await
         .is_err()
@@ -355,11 +495,34 @@ async fn talk(
     serve(&mut session, &commands, events, options).await
 }
 
-// The replay is the conversation kagan already stores; writing it would double the transcript.
-fn forget(session: &mut ActiveSession<'_, Agent>) {
+// The replay is the conversation kagan already stores; only its person's messages and cursors
+// are kept, to align the replay with the thread's log. Everything else is dropped, as today.
+fn harvest(session: &mut ActiveSession<'_, Agent>) -> Replay {
     use futures::FutureExt as _;
     // The SDK queues every replay update before it resolves the load response, so this sees them all.
-    while matches!(session.read_update().now_or_never(), Some(Ok(_))) {}
+    let mut replay = Replay::default();
+    while let Some(Ok(message)) = session.read_update().now_or_never() {
+        let SessionMessage::Message(dispatch) = message else {
+            continue;
+        };
+        let Ok(Ok(notification)) = dispatch
+            .into_raw()
+            .into_notification::<SessionNotification>()
+        else {
+            continue;
+        };
+        if let Some(chunk) = map::user_message(&notification.update) {
+            match replay.messages.last_mut() {
+                Some((last_id, text)) if *last_id == chunk.message_id => {
+                    text.push_str(&chunk.text);
+                }
+                _ => replay.messages.push((chunk.message_id, chunk.text)),
+            }
+        } else if let Some(map::Update::Cursor(cursor)) = map::read(&notification.update) {
+            replay.cursors.push(cursor);
+        }
+    }
+    replay
 }
 
 #[derive(Default)]
@@ -561,6 +724,9 @@ async fn answer(
                 }
                 Some(map::Update::Commands(commands)) => {
                     send(events, AcpEvent::Log(EventKind::Commands { commands })).await;
+                }
+                Some(map::Update::Cursor(cursor)) => {
+                    send(events, AcpEvent::Cursor(cursor)).await;
                 }
                 None => {
                     let name = map::name(&notification.update);

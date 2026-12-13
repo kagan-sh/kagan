@@ -185,7 +185,7 @@ crates/store/src/store/interaction.rs 1
 crates/store/src/store/queue.rs 2
 crates/store/src/store/saved_program.rs 1
 crates/store/src/store/screen.rs 8
-crates/store/src/store/thread.rs 16
+crates/store/src/store/thread.rs 14
 crates/terminal/src/grid.rs 16
 crates/terminal/src/lib.rs 1
 crates/terminal/src/link.rs 4

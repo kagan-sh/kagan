@@ -3,7 +3,7 @@ use std::path::Path;
 
 use agent_client_protocol::v1::schema::{EnvVariable, McpServer, McpServerStdio};
 use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
-use kg_domain::{Conversation, OpError, ThreadId};
+use kg_domain::{OpError, ThreadId};
 
 use crate::Workspace;
 use crate::host::database::Result;
@@ -12,14 +12,14 @@ use crate::thread::resolve_acp;
 use crate::thread::terminal::utf8_locale;
 use crate::workspace::closed;
 
-use super::client::{Launch, Session};
+use super::client::{Launch, Opening, Session};
 
 pub(super) async fn launch(
     this: &WeakEntity<Workspace>,
     record: &kg_domain::Thread,
     folder: &Path,
     start: Start,
-    resume: Option<Conversation>,
+    opening: Opening,
     cx: &mut AsyncApp,
 ) -> Result<Launch> {
     let environment = crate::host::program::program_environment_of(this, cx);
@@ -58,7 +58,7 @@ pub(super) async fn launch(
         cwd: folder.to_owned(),
         env,
         session: Session {
-            resume,
+            opening,
             servers: mcp_servers(&record.id, &cli, socket.as_deref()),
             note: integration.note,
             plugin: integration.plugin,

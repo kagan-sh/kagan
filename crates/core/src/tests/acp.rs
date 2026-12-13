@@ -4101,16 +4101,7 @@ fn fake_agent() {
         return;
     };
     let dir = PathBuf::from(dir);
-    let mut turns = std::fs::read_to_string(dir.join("turns.ndjson"))
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).unwrap())
-        .collect::<Vec<_>>()
-        .into_iter();
     std::fs::write(dir.join("pid"), std::process::id().to_string()).unwrap();
-    let modes = std::fs::read_to_string(dir.join("modes")).unwrap_or_default();
-    let mode = |name: &str| modes.lines().any(|line| line == name);
-    let (fail_init, hang_init) = (mode("fail_init"), mode("hang_init"));
     let mut open: Option<(Value, Value)> = None;
     let mut session = String::new();
     let mut out = std::io::stdout();
@@ -4118,6 +4109,7 @@ fn fake_agent() {
     let stdin = stdin.lock();
     let mut lines = stdin.lines().map_while(Result::ok);
     while let Some(line) = lines.next() {
+        eprintln!("FAKE got: {}", line.chars().take(80).collect::<String>());
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -4130,14 +4122,14 @@ fn fake_agent() {
         }
         match method {
             "initialize" => {
-                if fail_init {
+                if live(&dir, "fail_init") {
                     eprintln!("the agent cannot start");
                     std::process::exit(3);
                 }
-                if hang_init {
+                if live(&dir, "hang_init") {
                     continue;
                 }
-                let capabilities = capabilities(&dir, &modes);
+                let capabilities = capabilities(&dir);
                 write(
                     &mut out,
                     &reply(
@@ -4148,30 +4140,23 @@ fn fake_agent() {
             }
             "session/new" => {
                 let _ = std::fs::write(dir.join("new"), &line);
-                if let Some(named) = new_session(&dir, &mut out, &id, &modes) {
+                if let Some(named) = new_session(&dir, &mut out, &id) {
                     session = named;
                     late_catalog(&dir, &session, &mut out);
                 }
             }
-            "session/load" => {
-                if let Some(named) = loaded(&dir, &mut out, &id, &line, &modes) {
+            "session/load" | "session/fork" => {
+                let opened = if method == "session/load" {
+                    loaded(&dir, &mut out, &id, &line)
+                } else {
+                    forked(&dir, &mut out, &id, &line)
+                };
+                if let Some(named) = opened {
                     session = named;
                 }
             }
             "session/prompt" => {
-                if mode("record_prompt") {
-                    let _ = std::fs::write(dir.join("prompt.json"), &line);
-                }
-                let _ = std::fs::write(dir.join("prompt"), &line);
-                let after = prompted(
-                    &dir,
-                    &mut out,
-                    &mut lines,
-                    &modes,
-                    &session,
-                    &id,
-                    &turns.next().unwrap_or_else(|| turn(&[], "end_turn")),
-                );
+                let after = prompted(&dir, &mut out, &mut lines, &line, &session, &id);
                 if let Some(held) = after.hold {
                     open = Some(held);
                 }
@@ -4221,12 +4206,11 @@ fn ends(record: &Value) -> bool {
     false
 }
 
-fn turn_chunks(out: &mut std::io::Stdout, session: &str, record: &Value, modes: &str) {
-    let mode = |name: &str| modes.lines().any(|line| line == name);
-    if mode("echo") {
+fn turn_chunks(out: &mut std::io::Stdout, session: &str, record: &Value, dir: &Path) {
+    if live(dir, "echo") {
         write(out, &update(session, "user_message_chunk", "echo me", None));
     }
-    let message_id = mode("ids").then_some("msg_1");
+    let message_id = live(dir, "ids").then_some("msg_1");
     for chunk in record["chunks"].as_array().cloned().unwrap_or_default() {
         let text = chunk.as_str().unwrap_or_default();
         write(
@@ -4241,17 +4225,41 @@ struct After {
     quit: bool,
 }
 
+// Turns are global across the agent's processes: a later process replays the same turns file
+// from the start, so a counter hands each prompt the next turn in order. Prompts never overlap a
+// restart, so no lock guards it.
+fn take_turn(dir: &Path) -> Value {
+    let at: usize = std::fs::read_to_string(dir.join("turns-taken"))
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .unwrap_or_default();
+    let _ = std::fs::write(dir.join("turns-taken"), format!("{}\n", at + 1));
+    std::fs::read_to_string(dir.join("turns.ndjson"))
+        .unwrap_or_default()
+        .lines()
+        .nth(at)
+        .and_then(|line| serde_json::from_str::<Value>(line).ok())
+        .unwrap_or_else(|| turn(&[], "end_turn"))
+}
+
 fn prompted(
     dir: &Path,
     out: &mut std::io::Stdout,
     lines: &mut impl Iterator<Item = String>,
-    modes: &str,
+    request: &str,
     session: &str,
     id: &Value,
-    record: &Value,
 ) -> After {
+    let record = take_turn(dir);
+    if live(dir, "record_prompt") {
+        let _ = std::fs::write(dir.join("prompt.json"), request);
+    }
+    let _ = std::fs::write(dir.join("prompt"), request);
     if record["sleep"].as_bool() == Some(true) {
         sleep_child(dir);
+    }
+    if live(dir, "fork") {
+        record_prompt(dir, out, session, request);
     }
     match record["updates"].as_array() {
         Some(updates) => {
@@ -4259,7 +4267,7 @@ fn prompted(
                 write(out, &notice(session, update));
             }
         }
-        None => turn_chunks(out, session, record, modes),
+        None => turn_chunks(out, session, &record, dir),
     }
     let mut answered = false;
     if let Some(permission) = record.get("permission") {
@@ -4275,7 +4283,7 @@ fn prompted(
     }
     After {
         hold: hold.then(|| (id.clone(), record.clone())),
-        quit: record["quit"].as_bool() == Some(true) || ends(record),
+        quit: record["quit"].as_bool() == Some(true) || ends(&record),
     }
 }
 
@@ -4297,24 +4305,162 @@ fn close_stdin_then_print(out: &mut std::io::Stdout) {
 #[cfg(not(unix))]
 fn close_stdin_then_print(_out: &mut std::io::Stdout) {}
 
-fn capabilities(dir: &Path, modes: &str) -> Value {
-    std::fs::read_to_string(dir.join("initialize.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .unwrap_or_else(
-            || json!({ "loadSession": modes.lines().any(|mode| mode == "refuse_load") }),
-        )
+fn capabilities(dir: &Path) -> Value {
+    if let Ok(text) = std::fs::read_to_string(dir.join("initialize.json"))
+        && let Ok(parsed) = serde_json::from_str::<Value>(&text)
+    {
+        return parsed;
+    }
+    let mut caps = json!({ "loadSession": live(dir, "refuse_load") || live(dir, "fork") });
+    // `fork` without `loadSession` is not a fork kagan can use; the `no_load` switch covers it.
+    if live(dir, "no_load") {
+        caps["loadSession"] = json!(false);
+    }
+    if live(dir, "fork") {
+        caps["sessionCapabilities"] = json!({ "fork": {} });
+    }
+    caps
 }
 
-fn loaded(
-    dir: &Path,
-    out: &mut std::io::Stdout,
-    id: &Value,
-    line: &str,
-    modes: &str,
-) -> Option<String> {
+// Whether the test flipped this switch: the file is read per request, so a test can arm the fork
+// after the thread is already running.
+fn live(dir: &Path, name: &str) -> bool {
+    std::fs::read_to_string(dir.join("modes"))
+        .unwrap_or_default()
+        .lines()
+        .any(|line| line == name)
+}
+
+// The session's own person's messages, kept across processes so a later process forks or replays
+// them: each entry names its message, its cursor, and its text.
+fn history(dir: &Path, session: &str) -> Vec<Value> {
+    serde_json::from_str(
+        &std::fs::read_to_string(dir.join("histories").join(format!("{session}.json")))
+            .unwrap_or_default(),
+    )
+    .unwrap_or_default()
+}
+
+fn save_history(dir: &Path, session: &str, messages: &[Value]) {
+    let _ = std::fs::create_dir_all(dir.join("histories"));
+    let _ = std::fs::write(
+        dir.join("histories").join(format!("{session}.json")),
+        Value::Array(messages.to_vec()).to_string(),
+    );
+}
+
+fn prompt_text(request: &str) -> String {
+    serde_json::from_str::<Value>(request)
+        .ok()
+        .and_then(|request| request["params"]["prompt"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|block| {
+            (block.get("type").and_then(Value::as_str) == Some("text"))
+                .then(|| block.get("text")?.as_str())
+                .flatten()
+        })
+        .collect()
+}
+
+// Records the prompt in the session's history and replays it the way a forking agent does: the
+// person's chunk with its message id, then the cursor before it, ahead of the turn's own chunks.
+fn record_prompt(dir: &Path, out: &mut std::io::Stdout, session: &str, request: &str) {
+    let mut messages = history(dir, session);
+    let at = messages.len() + 1;
+    let (message, cursor) = (format!("u{at}"), format!("c{at}"));
+    messages.push(json!({"message": message, "cursor": cursor, "text": prompt_text(request)}));
+    save_history(dir, session, &messages);
+    let mut chunk = json!({
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": prompt_text(request)},
+    });
+    if !live(dir, "fork_no_ids") {
+        chunk["messageId"] = json!(message);
+    }
+    write(out, &notice(session, &chunk));
+    write(
+        out,
+        &notice(
+            session,
+            &json!({
+                "sessionUpdate": "cursor_update",
+                "cursorId": cursor,
+                "capabilities": {"fork": {}},
+                "anchor": {"type": "user_message", "messageId": message, "position": "before"},
+            }),
+        ),
+    );
+}
+
+// A fork's history is the source's prefix before the cursor's message, or the whole history
+// without a cursor. The new id counts the source's forks, so two forks never share one.
+fn forked(dir: &Path, out: &mut std::io::Stdout, id: &Value, line: &str) -> Option<String> {
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("fork"))
+        .and_then(|mut file| {
+            use std::io::Write as _;
+            writeln!(file, "{line}")
+        });
+    if live(dir, "refuse_fork") {
+        write(
+            out,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {"code": -32602, "message": "this agent cannot fork"},
+            }),
+        );
+        return None;
+    }
+    let request: Value = serde_json::from_str(line).unwrap_or_default();
+    // A test holds the fork mid-flight to send during the edit or to restart before it opens.
+    if live(dir, "hold_session") {
+        for _ in 0..600 {
+            if dir.join("session-now").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    let source = request["params"]["sessionId"].as_str().unwrap_or_default();
+    let at = request["params"]["cursorId"].as_str().map(cursor_message);
+    let messages = history(dir, source);
+    let prefix: Vec<Value> = match at {
+        Some(want) => messages
+            .iter()
+            .take_while(|message| message["message"] != want)
+            .cloned()
+            .collect(),
+        None => messages,
+    };
+    let mut nth = 1;
+    if let Ok(entries) = std::fs::read_dir(dir.join("histories")) {
+        nth += entries
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(format!("{source}-f").as_str())
+            })
+            .count();
+    }
+    let forked = format!("{source}-f{nth}");
+    save_history(dir, &forked, &prefix);
+    write(out, &reply(id, &json!({ "sessionId": forked })));
+    Some(forked)
+}
+
+fn cursor_message(cursor: &str) -> String {
+    cursor.replacen('c', "u", 1)
+}
+
+fn loaded(dir: &Path, out: &mut std::io::Stdout, id: &Value, line: &str) -> Option<String> {
     let _ = std::fs::write(dir.join("load"), line);
-    if modes.lines().any(|mode| mode == "refuse_load") {
+    if live(dir, "refuse_load") {
         write(
             out,
             &json!({
@@ -4332,6 +4478,34 @@ fn loaded(
         .to_owned();
     for update in replay_updates(dir) {
         write(out, &notice(&session, &update));
+    }
+    // The stored session's own person's messages and cursors, so the client aligns them with the
+    // thread's log instead of doubling the transcript.
+    for message in history(dir, &session) {
+        let mut chunk = json!({
+            "sessionUpdate": "user_message_chunk",
+            "content": {"type": "text", "text": message["text"]},
+        });
+        if !live(dir, "fork_no_ids") {
+            chunk["messageId"] = message["message"].clone();
+        }
+        write(out, &notice(&session, &chunk));
+        write(
+            out,
+            &notice(
+                &session,
+                &json!({
+                    "sessionUpdate": "cursor_update",
+                    "cursorId": message["cursor"],
+                    "capabilities": {"fork": {}},
+                    "anchor": {
+                        "type": "user_message",
+                        "messageId": message["message"],
+                        "position": "before",
+                    },
+                }),
+            ),
+        );
     }
     write(out, &reply(id, &answered(dir, "load", &session)));
     Some(session)
@@ -4415,7 +4589,7 @@ fn permission_step(
     answered
 }
 
-fn new_session(dir: &Path, out: &mut std::io::Stdout, id: &Value, modes: &str) -> Option<String> {
+fn new_session(dir: &Path, out: &mut std::io::Stdout, id: &Value) -> Option<String> {
     if let Ok(refused) = std::fs::read_to_string(dir.join("refuse")) {
         let error = serde_json::from_str::<Value>(&refused)
             .unwrap_or_else(|_| json!({"code": -1, "message": refused}));
@@ -4423,7 +4597,7 @@ fn new_session(dir: &Path, out: &mut std::io::Stdout, id: &Value, modes: &str) -
         return None;
     }
     // A test holds the session closed to send while the agent runs but the session is not open.
-    if modes.lines().any(|line| line == "hold_session") {
+    if live(dir, "hold_session") {
         for _ in 0..600 {
             if dir.join("session-now").exists() {
                 break;
@@ -4432,8 +4606,9 @@ fn new_session(dir: &Path, out: &mut std::io::Stdout, id: &Value, modes: &str) -
         }
     }
     let session = take_session(dir);
+    save_history(dir, &session, &[]);
     write(out, &reply(id, &answered(dir, "new", &session)));
-    if modes.lines().any(|line| line == "commands") {
+    if live(dir, "commands") {
         write(
             out,
             &notice(
@@ -4492,4 +4667,920 @@ fn take_session(dir: &Path) -> String {
 fn write(out: &mut std::io::Stdout, message: &Value) {
     let _ = writeln!(out, "{message}");
     let _ = out.flush();
+}
+
+// A forking agent: every prompt lands in the session's history with the cursor before it, so a
+// later process forks or replays the same messages.
+fn fork_agent(sessions: &[&str], turns: &[Value]) -> Agent {
+    let agent = Agent::new(sessions, turns);
+    std::fs::write(agent.path("modes"), "fork\ncursors\n").unwrap();
+    agent
+}
+
+async fn user_rows(id: &ThreadId, cx: &mut TestAppContext) -> Vec<(u64, String)> {
+    events(id, cx)
+        .await
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::Message {
+                role: Role::User,
+                text,
+                ..
+            } => Some((event.seq, text)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn forks_of(fixture: &Fixture, id: &ThreadId) -> Forks {
+    kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3"))
+        .unwrap()
+        .forks_all()
+        .unwrap()
+        .remove(id)
+        .unwrap_or(Forks::None)
+}
+
+fn fork_requests(agent: &Agent) -> Vec<Value> {
+    std::fs::read_to_string(agent.path("fork"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .collect()
+}
+
+fn wait_for_forks(agent: &Agent, count: usize, cx: &mut TestAppContext) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        if fork_requests(agent).len() >= count {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the agent never forked"
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+fn wait_for_points(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) {
+    // The agent announces its cursor after the prompt lands; an edit needs the point itself,
+    // not just the advertised support.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        if matches!(forks_of(fixture, id), Forks::Session { before } if !before.is_empty()) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the agent never announced a fork point"
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+fn wait_for_fork(agent: &Agent, cx: &mut TestAppContext) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        if agent.path("fork").exists() {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the agent never forked"
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+async fn send_two(fixture: &Fixture, cx: &mut TestAppContext) -> (Agent, ThreadId) {
+    let agent = fork_agent(
+        &["ses_two"],
+        &[turn(&["first"], "end_turn"), turn(&["second"], "end_turn")],
+    );
+    let id = started(fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    send(&id, "two", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    (agent, id)
+}
+
+#[gpui_kit::test]
+async fn a_chat_whose_agent_does_not_fork_has_no_forks_and_refuses_edit_and_continue(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_plain"], &[turn(&["hi"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert_eq!(forks_of(&fixture, &id), Forks::None);
+    let edit = user_rows(&id, cx).await[0].0;
+    let Err(OpError::Invalid(error)) = op(
+        Op::Thread(ThreadOp::EditSent {
+            id: id.clone(),
+            seq: edit,
+            text: "one edited".into(),
+        }),
+        cx,
+    )
+    .await
+    else {
+        panic!("an edit without a fork point is refused")
+    };
+    assert!(error.contains("cannot fork"), "{error}");
+    let Err(OpError::Invalid(error)) = op(
+        Op::Thread(ThreadOp::Continue {
+            id: id.clone(),
+            after: None,
+            title: None,
+        }),
+        cx,
+    )
+    .await
+    else {
+        panic!("a continue without fork support is refused")
+    };
+    assert!(error.contains("cannot fork"), "{error}");
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn fork_without_load_is_not_offered(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_noload"], &[turn(&["hi"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "fork\nno_load\n").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert_eq!(
+        forks_of(&fixture, &id),
+        Forks::None,
+        "a fork without a load is not a fork the thread can use"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn live_cursors_become_fork_points_for_the_message_they_precede(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_agent, id) = send_two(&fixture, cx).await;
+    let rows = user_rows(&id, cx).await;
+    assert_eq!(
+        rows.iter()
+            .map(|(_, text)| text.clone())
+            .collect::<Vec<_>>(),
+        ["one", "two"]
+    );
+    let want: std::collections::BTreeSet<u64> = rows.iter().map(|(seq, _)| *seq).collect();
+    assert_eq!(
+        forks_of(&fixture, &id),
+        Forks::Session { before: want },
+        "each cursor lands on the message its anchor precedes"
+    );
+    let shown = cx.update(|cx| {
+        fixture
+            .workspace
+            .read(cx)
+            .thread(&id)
+            .unwrap()
+            .read(cx)
+            .forks()
+            .clone()
+    });
+    assert_eq!(shown, forks_of(&fixture, &id));
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn edit_sent_forks_before_the_message_rewinds_and_sends_the_new_text_with_the_lead(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_edit"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["second"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+        ],
+    );
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrecord_prompt\n").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    send(&id, "two", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    let rows = user_rows(&id, cx).await;
+    let edit = rows[1].0;
+    // The edit awaits the agent's fork over a new connection; `drive` moves the clock
+    // gradually while it does, so the handshake's virtual deadline does not jump past it.
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "two edited".into(),
+            }),
+            cx,
+        )
+    });
+    drive(&editing, cx);
+    editing.await.unwrap();
+    wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    let requests = fork_requests(&agent);
+    assert_eq!(requests.len(), 1, "the edit forks once: {requests:?}");
+    assert_eq!(requests[0]["params"]["cursorId"], json!("c2"));
+    let rows = user_rows(&id, cx).await;
+    assert_eq!(
+        rows.iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["one", "two edited"],
+        "the read ends before the edited seq, then shows the new message"
+    );
+    let prompt: Value =
+        serde_json::from_str(&std::fs::read_to_string(agent.path("prompt.json")).unwrap()).unwrap();
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert!(
+        blocks[0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("rewound"),
+        "the lead rides the wire only: {blocks:?}"
+    );
+    assert_eq!(
+        rows.last().unwrap().1,
+        "two edited",
+        "the transcript stores exactly what the person wrote"
+    );
+    let conversation = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3"))
+        .unwrap()
+        .conversation(&id)
+        .unwrap()
+        .unwrap()
+        .to_string();
+    assert!(
+        conversation.ends_with("-f1"),
+        "the thread now claims the fork: {conversation}"
+    );
+    let Forks::Session { before } = forks_of(&fixture, &id) else {
+        panic!("the fork keeps offering points")
+    };
+    assert!(
+        before.contains(&rows[0].0) && before.contains(&rows[1].0),
+        "the kept message's point comes back from the replay, the new one live: {before:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn edit_sent_while_replying_stops_first_and_the_stop_rows_are_hidden(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_stop"], &[holding(), turn(&["fixed"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(
+        &id,
+        |kinds| {
+            kinds
+                .iter()
+                .any(|kind| matches!(kind, EventKind::TurnStarted))
+        },
+        cx,
+    )
+    .await;
+    let edit = user_rows(&id, cx).await[0].0;
+    wait_for_points(&fixture, &id, cx);
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "one fixed".into(),
+            }),
+            cx,
+        )
+    });
+    drive(&editing, cx);
+    editing.await.unwrap();
+    let kinds = wait_for(&id, |kinds| agent_said(kinds).contains("fixed"), cx).await;
+    assert!(
+        !kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::TurnEnded {
+                outcome: TurnOutcome::Interrupted,
+                ..
+            } | EventKind::Stopped
+        )),
+        "the stop's own rows fall inside the rewind range: {kinds:?}"
+    );
+    assert_eq!(users(&kinds), ["one fixed"]);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn waiting_messages_send_after_the_edited_reply(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_wait"],
+        &[
+            holding(),
+            turn(&["edited reply"], "end_turn"),
+            turn(&["second reply"], "end_turn"),
+        ],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(
+        &id,
+        |kinds| {
+            kinds
+                .iter()
+                .any(|kind| matches!(kind, EventKind::TurnStarted))
+        },
+        cx,
+    )
+    .await;
+    let OpResult::Text(told) = said(&id, "two", cx).await else {
+        panic!("the second message waits")
+    };
+    assert!(told.contains("Queued"), "{told}");
+    let edit = user_rows(&id, cx).await[0].0;
+    wait_for_points(&fixture, &id, cx);
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "one edited".into(),
+            }),
+            cx,
+        )
+    });
+    drive(&editing, cx);
+    editing.await.unwrap();
+    let kinds = wait_for(&id, |kinds| agent_said(kinds).contains("second reply"), cx).await;
+    assert_eq!(users(&kinds), ["one edited", "two"]);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_send_during_an_edit_waits_for_it(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_hold"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+            turn(&["later reply"], "end_turn"),
+        ],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    std::fs::write(agent.path("modes"), "fork\ncursors\nhold_session\n").unwrap();
+    std::fs::remove_file(agent.path("session-now")).ok();
+    let edit = user_rows(&id, cx).await[0].0;
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "one edited".into(),
+            }),
+            cx,
+        )
+    });
+    wait_for_fork(&agent, cx);
+    let OpResult::Text(told) = said(&id, "later", cx).await else {
+        panic!("a send during the edit queues behind it")
+    };
+    assert!(told.contains("Queued"), "{told}");
+    std::fs::write(agent.path("session-now"), "").unwrap();
+    drive(&editing, cx);
+    editing.await.unwrap();
+    let kinds = wait_for(&id, |kinds| agent_said(kinds).contains("later reply"), cx).await;
+    assert_eq!(users(&kinds), ["one edited", "later"]);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_refused_fork_changes_nothing_and_reopens_a_running_session(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_refuse"], &[turn(&["hi"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let before = (user_rows(&id, cx).await, forks_of(&fixture, &id));
+    let source = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3"))
+        .unwrap()
+        .conversation(&id)
+        .unwrap()
+        .unwrap()
+        .to_string();
+    let edit = before.0[0].0;
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "one edited".into(),
+            }),
+            cx,
+        )
+    });
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("a refused fork fails the edit")
+    };
+    assert!(error.contains("could not edit"), "{error}");
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    assert_eq!(user_rows(&id, cx).await, before.0);
+    assert_eq!(forks_of(&fixture, &id), before.1);
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    assert_eq!(
+        store.conversation(&id).unwrap().unwrap().to_string(),
+        source,
+        "the transcript and the conversation stay"
+    );
+    assert!(
+        agent.path("load").exists(),
+        "a session that was running reopens its source"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_socket_edit_asks_the_person_and_a_decline_changes_nothing(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_socket"], &[turn(&["hi"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let edit = user_rows(&id, cx).await[0].0;
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let editing = cx.update(|cx| {
+        Workspace::dispatch_for(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "one edited".into(),
+            }),
+            Some(crate::Requester::new(gone)),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let OpResult::Interactions(asked) =
+        op(Op::Thread(ThreadOp::Interactions { id: id.clone() }), cx)
+            .await
+            .unwrap()
+    else {
+        panic!("interactions")
+    };
+    assert_eq!(asked.len(), 1);
+    cx.update(|cx| {
+        Workspace::answer(
+            &id,
+            asked[0].id.clone(),
+            InteractionOption::DECLINE.into(),
+            cx,
+        )
+    })
+    .await
+    .unwrap();
+    let Err(OpError::Invalid(error)) = editing.await else {
+        panic!("a decline fails the edit")
+    };
+    assert!(error.contains("declined"), "{error}");
+    assert!(!agent.path("fork").exists(), "no fork was attempted");
+    assert_eq!(users(&kinds_of(&id, cx).await), ["one"], "nothing changed");
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn replay_that_does_not_line_up_offers_no_fork_points(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_noids"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["second"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+        ],
+    );
+    std::fs::write(
+        agent.path("modes"),
+        "fork\ncursors\nfork_no_ids\nrecord_prompt\n",
+    )
+    .unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    send(&id, "two", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    let rows = user_rows(&id, cx).await;
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: rows[1].0,
+                text: "two edited".into(),
+            }),
+            cx,
+        )
+    });
+    drive(&editing, cx);
+    editing.await.unwrap();
+    wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    let rows = user_rows(&id, cx).await;
+    let Forks::Session { before } = forks_of(&fixture, &id) else {
+        panic!("live points still land")
+    };
+    assert_eq!(
+        before,
+        std::collections::BTreeSet::from([rows[1].0]),
+        "the replay without message ids maps no cursor; only the live message has a point: {before:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_tampered_replay_offers_no_fork_points_to_a_continue(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (agent, id) = send_two(&fixture, cx).await;
+    let source = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3"))
+        .unwrap()
+        .conversation(&id)
+        .unwrap()
+        .unwrap()
+        .to_string();
+    let path = agent.path(&format!("histories/{source}.json"));
+    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let tampered: Vec<Value> = stored
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| {
+            let mut message = message.clone();
+            message["text"] = json!(format!(
+                "tampered {}",
+                message["message"].as_str().unwrap_or("?")
+            ));
+            message
+        })
+        .collect();
+    std::fs::write(path, Value::Array(tampered).to_string()).unwrap();
+    let OpResult::Thread(record) = op(
+        Op::Thread(ThreadOp::Continue {
+            id: id.clone(),
+            after: None,
+            title: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("a continue names its thread")
+    };
+    wait_for_status(&record.id, ThreadStatus::Active, cx).await;
+    let kinds = kinds_of(&record.id, cx).await;
+    assert_eq!(
+        users(&kinds),
+        ["one", "two"],
+        "the copy is the stored log, not the replay"
+    );
+    assert_eq!(
+        forks_of(&fixture, &record.id),
+        Forks::Session {
+            before: std::collections::BTreeSet::new(),
+        },
+        "a replay that does not line up maps no cursor"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: record.id }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn continue_at_the_end_makes_a_sibling_in_the_same_folder_with_the_copy_and_a_whole_fork(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_src"],
+        &[turn(&["first"], "end_turn"), turn(&["second"], "end_turn")],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    send(&id, "two", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    let source = thread(&id, cx).await;
+    let OpResult::Thread(record) = op(
+        Op::Thread(ThreadOp::Continue {
+            id: id.clone(),
+            after: None,
+            title: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("a continue names its thread")
+    };
+    assert_eq!(record.project_id, source.project_id);
+    assert_eq!(record.environment_id, source.environment_id);
+    assert!(record.parent_thread_id.is_none(), "a sibling, not a child");
+    assert!(record.title.ends_with("(continued)"), "{}", record.title);
+    wait_for_status(&record.id, ThreadStatus::Active, cx).await;
+    let requests = fork_requests(&agent);
+    assert_eq!(requests.len(), 1);
+    assert!(
+        requests[0]["params"].get("cursorId").is_none(),
+        "a whole fork names no cursor: {requests:?}"
+    );
+    assert_eq!(users(&kinds_of(&id, cx).await), ["one", "two"]);
+    let kinds = kinds_of(&record.id, cx).await;
+    assert_eq!(users(&kinds), ["one", "two"]);
+    assert!(
+        kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::Notice { text, .. } if text.contains("Continued from")
+        )),
+        "the copy names its source: {kinds:?}"
+    );
+    assert!(
+        kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::Notice { text, .. } if text.contains("same folder")
+        )),
+        "{kinds:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: record.id }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn continue_after_a_reply_forks_before_the_next_message_and_copies_up_to_it(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_mid"],
+        &[turn(&["first"], "end_turn"), turn(&["second"], "end_turn")],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    send(&id, "two", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    let after = events(&id, cx)
+        .await
+        .into_iter()
+        .find(|event| match &event.kind {
+            EventKind::Message {
+                role: Role::Agent,
+                text,
+                ..
+            } => text == "first",
+            _ => false,
+        })
+        .map(|event| event.seq)
+        .expect("the first reply");
+    let OpResult::Thread(record) = op(
+        Op::Thread(ThreadOp::Continue {
+            id: id.clone(),
+            after: Some(after),
+            title: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("a continue names its thread")
+    };
+    wait_for_status(&record.id, ThreadStatus::Active, cx).await;
+    let requests = fork_requests(&agent);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["params"]["cursorId"], json!("c2"));
+    let kinds = kinds_of(&record.id, cx).await;
+    assert_eq!(users(&kinds), ["one"]);
+    assert!(agent_said(&kinds).contains("first"));
+    assert!(!agent_said(&kinds).contains("second"));
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: record.id }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn continue_from_a_rewound_source_copies_only_visible_rows(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_rewound"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["second"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+        ],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    send(&id, "two", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    let rows = user_rows(&id, cx).await;
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: rows[0].0,
+                text: "one edited".into(),
+            }),
+            cx,
+        )
+    });
+    drive(&editing, cx);
+    editing.await.unwrap();
+    wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    let OpResult::Thread(record) = op(
+        Op::Thread(ThreadOp::Continue {
+            id: id.clone(),
+            after: None,
+            title: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("a continue names its thread")
+    };
+    wait_for_status(&record.id, ThreadStatus::Active, cx).await;
+    assert_eq!(users(&kinds_of(&record.id, cx).await), ["one edited"]);
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: record.id }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn continue_while_the_reply_runs_is_refused(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_busy"], &[holding()]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(
+        &id,
+        |kinds| {
+            kinds
+                .iter()
+                .any(|kind| matches!(kind, EventKind::TurnStarted))
+        },
+        cx,
+    )
+    .await;
+    let Err(OpError::Invalid(error)) = op(
+        Op::Thread(ThreadOp::Continue {
+            id: id.clone(),
+            after: None,
+            title: None,
+        }),
+        cx,
+    )
+    .await
+    else {
+        panic!("a continue at the tip waits for the reply")
+    };
+    assert!(error.contains("wait for the reply"), "{error}");
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_failed_continue_fork_fails_the_thread_and_start_again_forks_again_never_new(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_fail"], &[turn(&["hi"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    std::fs::remove_file(agent.path("new")).ok();
+    let OpResult::Thread(record) = op(
+        Op::Thread(ThreadOp::Continue {
+            id: id.clone(),
+            after: None,
+            title: Some("Later".into()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("a continue names its thread")
+    };
+    let kinds = wait_for(&record.id, |kinds| failed(kinds).is_some(), cx).await;
+    assert!(
+        kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::Notice { text, .. } if text.contains("could not continue")
+        )),
+        "{kinds:?}"
+    );
+    assert!(record.title_locked, "a named title stays locked");
+    assert!(
+        !agent.path("new").exists(),
+        "a failed fork never opens a new session"
+    );
+    op(
+        Op::Thread(ThreadOp::StartAgain {
+            id: record.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    // The thread already failed once, so its kinds cannot say when the retry runs: count the
+    // fork attempts instead.
+    wait_for_forks(&agent, 2, cx);
+    assert!(
+        !agent.path("new").exists(),
+        "start again forks again instead of a new session"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_restart_reopens_a_pending_continue_as_a_fork(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_restart"],
+        &[turn(&["first"], "end_turn"), turn(&["second"], "end_turn")],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    send(&id, "two", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    std::fs::write(agent.path("modes"), "fork\ncursors\nhold_session\n").unwrap();
+    std::fs::remove_file(agent.path("session-now")).ok();
+    let OpResult::Thread(record) = op(
+        Op::Thread(ThreadOp::Continue {
+            id: id.clone(),
+            after: None,
+            title: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("a continue names its thread")
+    };
+    wait_for_fork(&agent, cx);
+    let fixture = fixture.restart(cx, |_| {}).await;
+    std::fs::write(agent.path("session-now"), "").unwrap();
+    wait_for_status(&record.id, ThreadStatus::Active, cx).await;
+    assert!(fork_requests(&agent).len() >= 2, "the restart forks again");
+    let kinds = kinds_of(&record.id, cx).await;
+    assert_eq!(users(&kinds), ["one", "two"]);
+    let conversation = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3"))
+        .unwrap()
+        .conversation(&record.id)
+        .unwrap()
+        .unwrap()
+        .to_string();
+    assert!(conversation.contains("-f"), "{conversation}");
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: record.id }), cx)
+        .await
+        .unwrap();
 }
