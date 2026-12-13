@@ -447,7 +447,7 @@ async fn a_thread_without_a_title_is_named_by_its_program_not_its_path(cx: &mut 
     fake_program(fixture.dir.path(), "codex", "true");
     let line = format!("{} --fast", path.display());
     let OpResult::Thread(started) = op(
-        Op::Thread(kg_domain::ThreadOp::Run(kg_domain::Run {
+        Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: line,
@@ -458,8 +458,10 @@ async fn a_thread_without_a_title_is_named_by_its_program_not_its_path(cx: &mut 
             quiet: true,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -541,7 +543,7 @@ async fn a_thread_from_a_saved_program_takes_its_saved_name_and_stays_renamable(
     .await
     .unwrap();
     let OpResult::Thread(started) = op(
-        Op::Thread(kg_domain::ThreadOp::Run(kg_domain::Run {
+        Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: line,
@@ -552,8 +554,10 @@ async fn a_thread_from_a_saved_program_takes_its_saved_name_and_stays_renamable(
             quiet: true,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -574,7 +578,7 @@ async fn a_thread_started_with_flags_adds_no_card(cx: &mut TestAppContext) {
     fake_program(fixture.dir.path(), "claude", "true");
     let line = format!("{} --model x", fixture.dir.path().join("claude").display());
     op(
-        Op::Thread(kg_domain::ThreadOp::Run(kg_domain::Run {
+        Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
             link: kg_domain::Link::Terminal,
             project_id: fixture.project.clone(),
             program: line.clone(),
@@ -585,8 +589,10 @@ async fn a_thread_started_with_flags_adds_no_card(cx: &mut TestAppContext) {
             quiet: true,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await

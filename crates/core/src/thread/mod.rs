@@ -66,24 +66,28 @@ pub(crate) fn blocking(
     }
 }
 
-// Starts a run, and sets the agent options it names before returning, so the caller's first
-// message cannot race them.
+// Starts a run, sets the agent options it names and sends its first prompt before returning, so
+// the caller's first message cannot race them.
 pub(crate) fn run_with_options(
     workspace: &Entity<Workspace>,
-    run: RunOp,
+    run: Box<RunOp>,
     cx: &mut App,
 ) -> Task<Result<OpResult>> {
     let options = run.options.clone();
-    match workspace.update(cx, |workspace, cx| workspace.start_run(run, cx)) {
+    let prompt = run.prompt.clone();
+    match workspace.update(cx, |workspace, cx| workspace.start_run(*run, cx)) {
         Ok(started) => {
             let this = workspace.downgrade();
             cx.spawn(async move |cx| {
                 let (thread, result) = started.await;
                 let result = result?;
-                if let Some(id) = thread
-                    && !options.is_empty()
-                {
-                    choose_options(&this, &id, &options, cx).await?;
+                if let Some(id) = &thread {
+                    if !options.is_empty() {
+                        choose_options(&this, id, &options, cx).await?;
+                    }
+                    if let Some(text) = &prompt {
+                        acp::prompt(&this, id, text, Vec::new(), cx).await?;
+                    }
                 }
                 Ok(result)
             })
@@ -194,7 +198,15 @@ pub(crate) async fn dispatch_thread(
         | ThreadOp::Copy { .. }
         | ThreadOp::Paste { .. }
         | ThreadOp::Report { .. }) => terminal_op(this, op, cx).await,
-        ThreadOp::Send { id, text } => type_text(this, &id, &text, cx).await,
+        ThreadOp::Send { id, text, file } => {
+            if file.is_some() {
+                return Err(OpError::Invalid("send the text, not a path".into()));
+            }
+            let Some(text) = text else {
+                return Err(OpError::Invalid("pass the text or --file".into()));
+            };
+            type_text(this, &id, &text, cx).await
+        }
         ThreadOp::Steer {
             id,
             text,

@@ -353,7 +353,8 @@ async fn acp_send_reaches_the_agent_like_input(cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "hi".into(),
+            text: Some("hi".into()),
+            file: None,
         }),
         cx,
     )
@@ -3321,6 +3322,21 @@ async fn a_recorded_session_refusal_fails_the_thread(cx: &mut TestAppContext) {
     wait_for_status(&started.id, ThreadStatus::Error, cx).await;
 }
 
+#[gpui_kit::test]
+async fn a_run_prompt_reaches_the_chat_threads_agent_first(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_prompt"], &[turn(&["ok"], "end_turn")]);
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.prompt = Some("hello agent".into());
+    let OpResult::Thread(started) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    wait_for_users(&started.id, &["hello agent"], cx).await;
+    drop(fixture);
+}
+
 async fn send(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Input {
@@ -3340,7 +3356,8 @@ async fn said(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: text.into(),
+            text: Some(text.into()),
+            file: None,
         }),
         cx,
     )
@@ -3579,7 +3596,8 @@ async fn a_full_queue_refuses_the_next_message(cx: &mut TestAppContext) {
     let refused = op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "over".into(),
+            text: Some("over".into()),
+            file: None,
         }),
         cx,
     )

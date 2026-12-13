@@ -143,9 +143,11 @@ pub(in crate::tests) fn run_owned(cx: &mut TestAppContext, owner: &ThreadId) -> 
         quiet: false,
         lifecycle_owner_thread_id: Some(owner.clone()),
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
         panic!("thread");
     };
@@ -1864,9 +1866,11 @@ fn run_titled(cx: &mut TestAppContext, title: &str) -> ThreadId {
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
         panic!("thread");
     };

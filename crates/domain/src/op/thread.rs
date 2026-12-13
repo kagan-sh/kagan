@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::{
     Args, Subcommand, ValueEnum,
     builder::{StringValueParser, TypedValueParser},
@@ -17,12 +19,10 @@ use super::environment::environment_spec;
 use super::json;
 use super::terminal::{SelectMode, TerminalOp};
 
-/// The thread commands that act on a thread's run or record: stop, cancel, archive, delete and
-/// move. Each can name the running thread only with `--self`.
+/// The thread commands that act on a thread's run or record, each naming it only with `--self`.
 pub const OWN_THREAD: [&str; 5] = ["archive", "stop", "delete", "cancel", "move"];
 
-/// Adds `--self` to those commands. `kg` adds it to its command line; the op never carries
-/// the flag, because the op `kg` sends always names a thread.
+/// Adds `--self` to those commands. The op `kg` sends always names a thread instead.
 #[must_use]
 pub fn with_self(root: clap::Command) -> clap::Command {
     root.mut_subcommands(|command| {
@@ -53,7 +53,7 @@ pub enum ThreadOp {
     },
     /// List threads
     List {
-        #[arg(long, env = "KG_PROJECT_ID")]
+        #[arg(long, alias = "project", env = "KG_PROJECT_ID")]
         project_id: Option<ProjectId>,
         #[arg(long)]
         archived: Option<bool>,
@@ -63,7 +63,7 @@ pub enum ThreadOp {
         before: Option<Timestamp>,
     },
     /// Start a thread that runs a program in its folder
-    Run(Run),
+    Run(Box<Run>),
     /// Stop the program (`--self` for the thread that runs it)
     Stop {
         /// The thread. Required unless `--self` is given
@@ -190,7 +190,14 @@ pub enum ThreadOp {
     Send {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
-        text: String,
+        /// The text. Omit it when `--file` is set
+        #[arg(required_unless_present = "file", conflicts_with = "file")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        /// Read the text from this path, or `-` for stdin
+        #[arg(long, value_name = "PATH")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<PathBuf>,
     },
     /// Messages waiting for the agent's reply to end, in the order they send
     Queue {
@@ -213,8 +220,7 @@ pub enum ThreadOp {
         /// The text it sends instead
         text: String,
     },
-    /// Send text now: cancel the agent's reply and send it as the next message. Without it, a send
-    /// while the reply runs waits its turn
+    /// Send text now: cancel the agent's reply and send it as the next message, else a send waits its turn
     Steer {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -403,8 +409,7 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// The thread folder's files, as paths relative to it: what git tracks, and what it does not
-    /// ignore
+    /// The thread folder's files, as paths relative to it: tracked, and untracked unless ignored
     Files {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -470,6 +475,14 @@ pub struct Run {
     #[arg(long = "option", value_name = "ID=VALUE", value_parser = parse_choice)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<OptionChoice>,
+    /// The first prompt for a chat thread, sent after its options; a terminal thread refuses it
+    #[arg(long, conflicts_with = "prompt_file")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// Read the first prompt from this path, or `-` for stdin
+    #[arg(long, value_name = "PATH")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_file: Option<PathBuf>,
     #[command(flatten)]
     #[serde(default)]
     pub metadata: Option<Metadata>,

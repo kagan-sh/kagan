@@ -43,7 +43,7 @@ const TYPES: [&str; 22] = [
 
 #[test]
 fn run_op() {
-    let op = Op::Thread(ThreadOp::Run(crate::Run {
+    let op = Op::Thread(ThreadOp::Run(Box::new(crate::Run {
         link: crate::Link::Terminal,
         project_id: crate::ProjectId("proj".into()),
         program: "claude".into(),
@@ -57,8 +57,10 @@ fn run_op() {
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
-    }));
+    })));
     let wire = serde_json::to_value(&op).unwrap();
     assert_eq!(wire["thread"]["run"]["program"], "claude");
     assert_eq!(serde_json::from_value::<Op>(wire).unwrap(), op);
@@ -1381,7 +1383,7 @@ fn a_stop_rejects_a_thread_id_with_a_space_and_a_run_has_none() {
         crate::check(&stop),
         Err("thread id must be a plain identifier".into())
     );
-    let run = Op::Thread(ThreadOp::Run(crate::Run {
+    let run = Op::Thread(ThreadOp::Run(Box::new(crate::Run {
         link: crate::Link::Terminal,
         project_id: crate::ProjectId("project".into()),
         program: "sh".into(),
@@ -1395,15 +1397,74 @@ fn a_stop_rejects_a_thread_id_with_a_space_and_a_run_has_none() {
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
-    }));
+    })));
     assert_eq!(crate::check(&run), Ok(()));
+}
+
+#[test]
+fn a_run_prompt_reaches_only_a_chat_thread() {
+    let run = |link: crate::Link, prompt: Option<&str>, file: Option<&str>| {
+        Op::Thread(ThreadOp::Run(Box::new(crate::Run {
+            link,
+            project_id: crate::ProjectId("project".into()),
+            program: if link == crate::Link::Acp {
+                "opencode".into()
+            } else {
+                "sh".into()
+            },
+            title: None,
+            environment: EnvironmentSpec::Worktree {
+                base_branch: None,
+                branch: None,
+            },
+            visibility: None,
+            parent_thread_id: None,
+            quiet: false,
+            lifecycle_owner_thread_id: None,
+            options: Vec::new(),
+            prompt: prompt.map(Into::into),
+            prompt_file: file.map(Into::into),
+            metadata: None,
+        })))
+    };
+    assert_eq!(crate::check(&run(crate::Link::Acp, None, None)), Ok(()));
+    assert_eq!(
+        crate::check(&run(crate::Link::Acp, Some("hi"), None)),
+        Ok(())
+    );
+    assert_eq!(
+        crate::check(&run(crate::Link::Terminal, Some("hi"), None)),
+        Err("a prompt needs a chat thread; run with --link acp".into())
+    );
+    assert_eq!(
+        crate::check(&run(crate::Link::Acp, Some("hi"), Some("notes.txt"))),
+        Err("pass the prompt or --prompt-file, not both".into())
+    );
+    assert_eq!(
+        crate::check(&run(crate::Link::Acp, None, Some("notes.txt"))),
+        Err("send the text, not a path".into())
+    );
+    assert_eq!(
+        crate::check(&run(crate::Link::Acp, Some("  "), None)),
+        Err("a prompt needs text".into())
+    );
+    assert_eq!(
+        crate::check(&run(
+            crate::Link::Acp,
+            Some(&"x".repeat(crate::TEXT_MAX + 1)),
+            None
+        )),
+        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20))
+    );
 }
 
 #[test]
 fn a_run_names_each_of_its_own_options_once_and_only_on_a_chat_thread() {
     let run = |link: crate::Link, options: Vec<crate::OptionChoice>| {
-        Op::Thread(ThreadOp::Run(crate::Run {
+        Op::Thread(ThreadOp::Run(Box::new(crate::Run {
             link,
             project_id: crate::ProjectId("project".into()),
             program: if link == crate::Link::Acp {
@@ -1421,8 +1482,10 @@ fn a_run_names_each_of_its_own_options_once_and_only_on_a_chat_thread() {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options,
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        }))
+        })))
     };
     let choice = |id: &str, value: &str| crate::OptionChoice {
         id: id.into(),
@@ -1458,7 +1521,7 @@ fn a_run_names_each_of_its_own_options_once_and_only_on_a_chat_thread() {
 #[test]
 fn an_acp_run_needs_an_agent_kagan_knows() {
     let acp = |program: &str| {
-        Op::Thread(ThreadOp::Run(crate::Run {
+        Op::Thread(ThreadOp::Run(Box::new(crate::Run {
             link: crate::Link::Acp,
             project_id: crate::ProjectId("project".into()),
             program: program.into(),
@@ -1472,8 +1535,10 @@ fn an_acp_run_needs_an_agent_kagan_knows() {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        }))
+        })))
     };
     assert_eq!(crate::check(&acp("opencode")), Ok(()));
     assert_eq!(crate::check(&acp("/opt/bin/opencode --model fast")), Ok(()));
@@ -1548,6 +1613,8 @@ fn a_thread_and_a_run_carry_their_link_on_the_wire() {
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
     round_trip(
@@ -1973,6 +2040,30 @@ fn a_paste_carries_text_or_a_file_not_both() {
     assert_eq!(
         crate::check(&paste(Some("hi"), Some("notes.txt"))),
         Err("pass the text or --file, not both".into())
+    );
+}
+
+#[test]
+fn a_send_carries_text_or_a_file_not_both() {
+    let send = |text: Option<&str>, file: Option<&str>| {
+        Op::Thread(ThreadOp::Send {
+            id: ThreadId("thr_1".into()),
+            text: text.map(Into::into),
+            file: file.map(Into::into),
+        })
+    };
+    assert_eq!(crate::check(&send(Some("hi"), None)), Ok(()));
+    assert_eq!(
+        crate::check(&send(Some("hi"), Some("notes.txt"))),
+        Err("pass the text or --file, not both".into())
+    );
+    assert_eq!(
+        crate::check(&send(None, None)),
+        Err("pass the text or --file".into())
+    );
+    assert_eq!(
+        crate::check(&send(None, Some("notes.txt"))),
+        Err("send the text, not a path".into())
     );
 }
 

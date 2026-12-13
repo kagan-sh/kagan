@@ -484,12 +484,14 @@ async fn fire(
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: automation.options.clone(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
     let Some(workspace) = this.upgrade() else {
         return;
     };
-    let started = cx.update(|app| crate::thread::run_with_options(&workspace, run, app));
+    let started = cx.update(|app| crate::thread::run_with_options(&workspace, Box::new(run), app));
     let result = started.await;
     let named = match &result {
         Ok(OpResult::Thread(record)) => Some(record.id.clone()),
@@ -514,7 +516,8 @@ async fn fire(
     if matches!(&result, Ok(OpResult::Thread(record)) if record.status.live()) {
         let op = ThreadOp::Send {
             id: thread.clone(),
-            text: automation.body.clone(),
+            text: Some(automation.body.clone()),
+            file: None,
         };
         report(dispatch_thread(this, database.clone(), op, None, cx).await);
     }
