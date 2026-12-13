@@ -197,23 +197,30 @@ impl ChatView {
         let workspace = Workspace::global(cx);
         workspace.read(cx).thread(&self.thread).map(|thread| {
             let record = thread.read(cx).record().clone();
-            let environment = record.environment_id.clone().map_or_else(
-                || {
-                    let personal =
-                        workspace
-                            .read(cx)
-                            .project(&record.project_id)
-                            .is_some_and(|project| {
-                                project.read(cx).record().kind == ProjectKind::Personal
-                            });
-                    if personal {
-                        EnvironmentSpec::Personal
-                    } else {
-                        EnvironmentSpec::ProjectDefault
-                    }
-                },
-                |environment_id| EnvironmentSpec::Reuse { environment_id },
-            );
+            let reuse = record.environment_id.as_ref().and_then(|environment_id| {
+                workspace
+                    .read(cx)
+                    .environment(environment_id)
+                    .filter(|env| {
+                        let env = env.read(cx).record();
+                        env.project_id == record.project_id
+                            && env.status == kg_domain::EnvironmentStatus::Ready
+                    })
+                    .map(|_| EnvironmentSpec::Reuse {
+                        environment_id: environment_id.clone(),
+                    })
+            });
+            let environment = reuse.unwrap_or_else(|| {
+                let personal = workspace
+                    .read(cx)
+                    .project(&record.project_id)
+                    .is_some_and(|project| project.read(cx).record().kind == ProjectKind::Personal);
+                if personal {
+                    EnvironmentSpec::Personal
+                } else {
+                    EnvironmentSpec::ProjectDefault
+                }
+            });
             (record.project_id, environment)
         })
     }

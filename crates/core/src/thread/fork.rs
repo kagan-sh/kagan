@@ -318,7 +318,7 @@ pub(crate) async fn continue_in_new(
         link: Link::Acp,
         title: Some(name.0),
         environment: EnvironmentSpec::Reuse {
-            environment_id: environment,
+            environment_id: environment.clone(),
         },
         visibility: None,
         parent_thread_id: None,
@@ -330,6 +330,7 @@ pub(crate) async fn continue_in_new(
         metadata: None,
     };
     let mut prepared = super::run::prepare(this, run, cx).await?;
+    prepared.environment = crate::environment::Prepared::Inherit(environment);
     prepared.title_locked = name.1;
     prepared.seed = Some(kg_store::Seed {
         from: id.clone(),

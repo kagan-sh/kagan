@@ -11436,3 +11436,64 @@ fn handoff_secondary_enter_matches_submit(cx: &mut TestAppContext) {
         "the secondary enter submits like the button"
     );
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn handoff_submit_succeeds_on_a_moved_thread(cx: &mut TestAppContext) {
+    let (kagan, window, data, id) = show_handoff_chat(cx, &["claude", "opencode"], Vec::new());
+    let other_dir = data.path().join("other-project");
+    std::fs::create_dir_all(&other_dir).unwrap();
+    let added = cx
+        .foreground_executor()
+        .block_test(cx.update(|cx| {
+            Workspace::dispatch(
+                Op::Project(kg_domain::ProjectOp::Add { path: other_dir }),
+                cx,
+            )
+        }))
+        .unwrap();
+    let kg_domain::OpResult::Project(other_project) = added else {
+        panic!("project");
+    };
+    cx.foreground_executor()
+        .block_test(cx.update(|cx| {
+            Workspace::dispatch(
+                Op::Thread(ThreadOp::Move {
+                    id: id.clone(),
+                    project_id: other_project.id.clone(),
+                }),
+                cx,
+            )
+        }))
+        .unwrap();
+    cx.run_until_parked();
+
+    open_handoff_menu(cx, window);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-opencode-default")
+    });
+    click(cx, window, "chat-option-row-opencode-default");
+    wait_until(cx, |cx| shows(cx, window, "chat-handoff-submit"));
+    click(cx, window, "chat-handoff-submit");
+    wait_until(cx, |cx| {
+        cx.read(|cx| {
+            Workspace::global(cx)
+                .read(cx)
+                .thread_records(cx)
+                .iter()
+                .any(|thread| thread.provider == "opencode" && thread.id != id)
+        })
+    });
+    let next = cx.read(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .thread_records(cx)
+            .into_iter()
+            .find(|thread| thread.provider == "opencode" && thread.id != id)
+            .expect("the handoff thread")
+    });
+    assert_eq!(next.project_id, other_project.id);
+    wait_until(cx, |cx| {
+        cx.read(|cx| kagan.read(cx).shown_thread(cx)) == Some(next.id.clone())
+    });
+}
