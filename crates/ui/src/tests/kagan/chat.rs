@@ -11,17 +11,20 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    ApprovalDetail, Attachment, Event, EventKind, InteractionOption, Link, Op, OptionRole,
-    PendingInteraction, PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOp,
-    ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
+    ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, Link, Op,
+    OptionRole, PendingInteraction, PendingInteractionId, Role, Thread, ThreadCommand, ThreadId,
+    ThreadOp, ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind,
+    ToolStatus, UiOp,
 };
 
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
     focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending, point_at, press,
-    press_key, release, ringed_box, ringed_with, row_top, run_shell, selected_of, set_preference,
-    show_panels, shown, shows, shows_within, thread_record, value_of, visible_of, wait_until,
+    press_key, release, right_click, ringed_box, ringed_with, row_top, run_shell, selected_of,
+    set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, visible_of,
+    wait_until,
 };
+use crate::kagan::{ContinueInNewThread, EditMessage};
 use crate::tests::sidebar::layout::span;
 
 fn seed_thread(data: &std::path::Path, events: Vec<EventKind>) -> ThreadId {
@@ -9964,6 +9967,262 @@ fn enter_on_a_focused_message_copies_it(cx: &mut TestAppContext) {
     );
 }
 
+fn pretend_forks(cx: &mut TestAppContext, id: &ThreadId, before: &[u64]) {
+    let forks = Forks::Session {
+        before: before.iter().copied().collect(),
+    };
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| {
+            workspace.pretend_forks(id, forks, cx);
+        });
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn message_menu_offers_edit_only_where_a_fork_point_exists(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::User,
+                text: "first".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::Message {
+                role: Role::Agent,
+                text: "reply".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::Message {
+                role: Role::User,
+                text: "second".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+        ],
+    );
+    let id = ThreadId("thr_chat".into());
+    pretend_forks(cx, &id, &[1]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-3"));
+    right_click(cx, window, "chat-message-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1-edit"));
+    assert!(shows(cx, window, "chat-message-1-copy"));
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    right_click(cx, window, "chat-message-3");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-3-copy"));
+    assert!(
+        !shows(cx, window, "chat-message-3-edit"),
+        "the person's message without a fork point has no edit item"
+    );
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    right_click(cx, window, "chat-message-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2-copy"));
+    assert!(
+        !shows(cx, window, "chat-message-2-edit"),
+        "the agent's reply has no edit item"
+    );
+}
+
+#[gpui_kit::test]
+fn message_menu_offers_continue_on_a_reply_and_not_while_busy(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    pretend_forks(cx, &id, &[1]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    right_click(cx, window, "chat-message-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2-continue"));
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+    answering(&id, cx);
+    right_click(cx, window, "chat-message-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2-copy"));
+    assert!(
+        !shows(cx, window, "chat-message-2-continue"),
+        "a reply that is still running offers no continue"
+    );
+}
+
+#[gpui_kit::test]
+fn shift_f10_edit_enter_opens_the_editor_focused_and_escape_returns_to_the_message(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, _data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    pretend_forks(cx, &id, &[1]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    focus_message(cx, window, 1);
+    press_key(cx, window, "shift-f10");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1-edit"));
+    click(cx, window, "chat-message-1-edit");
+    wait_until(cx, |cx| shows(cx, window, "chat-edit"));
+    assert_eq!(
+        focused_of(cx, window, "chat-edit-text"),
+        Some(true),
+        "the editor takes the keyboard with its text"
+    );
+    assert!(
+        value_of(cx, window, "chat-edit-text").is_some_and(|text| text.contains("say hi")),
+        "the editor opens on the message's own words"
+    );
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "chat-edit"));
+    assert_eq!(
+        focused_of(cx, window, "chat-message-1"),
+        Some(true),
+        "escape hands the keyboard back to the message"
+    );
+}
+
+#[gpui_kit::test]
+fn enter_in_the_editor_opens_a_confirm_with_cancel_focused_and_the_counts(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    pretend_forks(cx, &id, &[1]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    cx.dispatch_action(window, EditMessage);
+    wait_until(cx, |cx| shows(cx, window, "chat-edit"));
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "edit-rerun-confirm"));
+    assert_eq!(
+        focused_of(cx, window, "edit-rerun-cancel"),
+        Some(true),
+        "the safe answer holds the keyboard"
+    );
+    assert_eq!(
+        value_of(cx, window, "edit-rerun-replies").as_deref(),
+        Some("1 reply after it leaves this thread.")
+    );
+    assert!(shows(cx, window, "edit-rerun-files"));
+    assert!(
+        !shows(cx, window, "edit-rerun-waiting"),
+        "no waiting message, no waiting line"
+    );
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "edit-rerun-confirm"));
+    assert_eq!(
+        focused_of(cx, window, "chat-edit-text"),
+        Some(true),
+        "escape returns to the editor"
+    );
+}
+
+#[gpui_kit::test]
+fn a_failed_edit_keeps_the_editor_and_its_note(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    pretend_forks(cx, &id, &[1]);
+    let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    let conversation: Conversation = "conv_1".parse().unwrap();
+    store.set_conversation(&id, &conversation).unwrap();
+    drop(store);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    cx.dispatch_action(window, EditMessage);
+    wait_until(cx, |cx| shows(cx, window, "chat-edit"));
+    cx.simulate_keystrokes(window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "edit-rerun-confirm"));
+    click(cx, window, "edit-rerun-confirm");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-note").is_some_and(|note| note.contains("cannot fork"))
+    });
+    assert_eq!(
+        label(cx, window, "chat-note"),
+        "Failed",
+        "the failed edit reads as a failure"
+    );
+    assert!(
+        shows(cx, window, "chat-edit"),
+        "the editor stays with its text"
+    );
+    assert!(
+        value_of(cx, window, "chat-edit-text").is_some_and(|text| text.contains("say hi")),
+        "the kept editor keeps the words"
+    );
+}
+
+#[gpui_kit::test]
+fn a_rewound_event_reloads_the_transcript(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    let mut store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    store
+        .append_events(
+            &id,
+            Timestamp(3),
+            vec![EventKind::Rewound { before_seq: 2 }],
+        )
+        .unwrap();
+    drop(store);
+    emit(
+        cx,
+        Event {
+            thread_id: id.clone(),
+            seq: 3,
+            at: Timestamp(3),
+            kind: EventKind::Rewound { before_seq: 2 },
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-message-2"));
+    assert!(
+        shows(cx, window, "chat-message-1"),
+        "the kept message stays while the rewound reply goes"
+    );
+}
+
+#[gpui_kit::test]
+fn a_live_event_arriving_with_a_rewound_reload_is_kept(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    let mut store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    store
+        .append_events(
+            &id,
+            Timestamp(3),
+            vec![EventKind::Rewound { before_seq: 2 }],
+        )
+        .unwrap();
+    drop(store);
+    emit(
+        cx,
+        Event {
+            thread_id: id.clone(),
+            seq: 3,
+            at: Timestamp(3),
+            kind: EventKind::Rewound { before_seq: 2 },
+        },
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: id.clone(),
+            seq: 4,
+            at: Timestamp(4),
+            kind: EventKind::Message {
+                role: Role::User,
+                text: "after rewind".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+        },
+    );
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-message-4").is_some_and(|text| text.contains("after rewind"))
+    });
+    assert!(
+        shows(cx, window, "chat-message-1"),
+        "the kept message stays while the live one joins"
+    );
+}
 // Lane A: the composer's project chip opens a searchable card with the current project checked.
 #[gpui_kit::test]
 fn the_composer_project_picker_moves_the_thread(cx: &mut TestAppContext) {
@@ -10713,6 +10972,69 @@ fn handoff_picker_groups_providers_and_searches_them(cx: &mut TestAppContext) {
     );
 }
 
+#[cfg(unix)]
+#[gpui_kit::test]
+fn continue_opens_the_new_thread_with_its_prompt_focused(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (kagan, window, data) = open(cx);
+    let environment = kg_domain::EnvironmentId("env_1".into());
+    let id = seed_thread_in(data.path(), Some(environment), chat_messages());
+    let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    let conversation: Conversation = "conv_1".parse().unwrap();
+    store.set_conversation(&id, &conversation).unwrap();
+    drop(store);
+    let state = data.path().join("standin");
+    std::fs::create_dir_all(state.join("sessions")).unwrap();
+    std::fs::write(
+        state.join("sessions").join("conv_1.json"),
+        r#"[{"id": "u1", "text": "say hi"}]"#,
+    )
+    .unwrap();
+    let bin = data.path().join("no-home").join(".opencode").join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let standin =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/acp-standin.py");
+    std::fs::write(
+        bin.join("opencode"),
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo stand-in; exit 0; fi\nexec python3 {} --fork --state {} \"$@\"\n",
+            standin.display(),
+            state.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(bin.join("opencode"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    pretend_forks(cx, &id, &[1]);
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    cx.dispatch_action(window, ContinueInNewThread);
+    wait_until(cx, |cx| shown(cx, &kagan).is_some_and(|shown| shown != id));
+    assert_eq!(
+        focused_of(cx, window, "chat-prompt"),
+        Some(true),
+        "the new thread lands with its prompt box focused"
+    );
+}
+
+#[gpui_kit::test]
+fn the_fork_chords_hint_when_nothing_qualifies(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    cx.dispatch_action(window, EditMessage);
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-note")
+            .is_some_and(|note| note.contains("cannot fork this conversation"))
+    });
+    cx.dispatch_action(window, ContinueInNewThread);
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-note").is_some_and(|note| note.contains("Nothing to continue"))
+    });
+}
 #[cfg(unix)]
 #[gpui_kit::test]
 fn picking_an_external_model_enters_handoff_with_a_seeded_prefix(cx: &mut TestAppContext) {

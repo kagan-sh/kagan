@@ -22,6 +22,7 @@ mod thread;
 
 pub use event::{OpenTurn, SeqRange};
 pub use screen::ScreenRow;
+pub use thread::Seed;
 
 use crate::{Error, Result};
 
@@ -278,6 +279,29 @@ DROP VIEW IF EXISTS current_events;
 DROP INDEX IF EXISTS events_rewinds;
 ",
     ),
+    Migration::Guarded {
+        sql: "ALTER TABLE threads ADD COLUMN forks INTEGER NOT NULL DEFAULT 0;",
+        table: "threads",
+        column: "forks",
+    },
+    Migration::Guarded {
+        sql: "ALTER TABLE threads ADD COLUMN fork_from TEXT;",
+        table: "threads",
+        column: "fork_from",
+    },
+    Migration::Sql(
+        r"
+CREATE TABLE IF NOT EXISTS fork_points (
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    conversation TEXT NOT NULL,
+    cursor TEXT NOT NULL,
+    PRIMARY KEY (thread_id, seq)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS events_rewinds ON events(thread_id, seq)
+    WHERE json_extract(kind, '$.type') = 'rewound';
+",
+    ),
 ];
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once
@@ -511,7 +535,20 @@ fn latest_start(thread: &str) -> String {
     format!(
         "(SELECT MAX(start.seq) FROM events AS start INDEXED BY events_started \
          WHERE start.thread_id = {thread} \
-         AND json_extract(start.kind, '$.type') = 'started')"
+         AND json_extract(start.kind, '$.type') = 'started' AND {})",
+        not_rewound("start")
+    )
+}
+
+// The rows a rewind took back: its range opens at `beforeSeq` and closes at its own seq.
+// `INDEXED BY` makes a dropped index fail here instead of quietly scanning the log.
+fn not_rewound(row: &str) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM events AS rewind INDEXED BY events_rewinds \
+         WHERE rewind.thread_id = {row}.thread_id \
+         AND json_extract(rewind.kind, '$.type') = 'rewound' \
+         AND {row}.seq >= json_extract(rewind.kind, '$.data.beforeSeq') \
+         AND {row}.seq < rewind.seq)"
     )
 }
 

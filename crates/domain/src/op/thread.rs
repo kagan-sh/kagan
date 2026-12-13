@@ -255,6 +255,33 @@ pub enum ThreadOp {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
     },
+    #[command(
+        about = "Edit one of your sent chat messages and run it again from there. The replies after it leave the thread and the folder keeps every change they made. Offered only where the agent can fork before that message"
+    )]
+    EditSent {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        #[arg(help = "The message's seq, as `thread events` lists it")]
+        seq: u64,
+        #[arg(help = "The text it sends instead; its files go again unchanged")]
+        text: String,
+    },
+    #[command(
+        about = "Continue the conversation in a new thread in the same folder: the agent's own fork of it, up to the end of the reply at `--after`, or all of it"
+    )]
+    Continue {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        #[arg(
+            long,
+            help = "Any seq of the reply to continue after; the whole conversation when left out"
+        )]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
+        #[arg(long, help = "The new thread's title")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
     /// Extra terminals: login shells in the thread's folder. To paste, type, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, or `thread screen`
     #[command(subcommand)]
     Terminal(TerminalOp),
@@ -266,8 +293,7 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// http and https links printed in the thread's terminals: the program's, then each extra one.
-    /// A link printed again moves to the end
+    /// http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
     Links {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -410,8 +436,7 @@ pub enum ThreadOp {
         #[arg(long)]
         timeout_ms: u64,
     },
-    /// Ask the person a question and wait for their answer. The answer is the chosen option's
-    /// text, or the text typed under Other; a cancelled question answers `cancel`
+    /// Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
     Ask {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,

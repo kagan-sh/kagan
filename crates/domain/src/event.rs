@@ -101,6 +101,11 @@ pub enum EventKind {
         severity: NoticeSeverity,
         text: String,
     },
+    /// Events from `before_seq` up to this one left the transcript: an edit replaced them. Reads
+    /// skip them; the rows stay.
+    Rewound {
+        before_seq: u64,
+    },
     /// The person answered a pending interaction. `option` is the choice; `title` is the request.
     /// `fields` holds values from an ask form when the question declared them (decision 144), and
     /// `text` the words shown for the choice: the option's label, or the text typed under Other.
@@ -185,7 +190,7 @@ pub enum NoticeSeverity {
 impl EventKind {
     /// The kinds kagan writes now, and the only names a wait or a subscription accepts. Other
     /// kinds still load from an old log.
-    pub const LIVE_TYPES: [&'static str; 22] = [
+    pub const LIVE_TYPES: [&'static str; 23] = [
         "created",
         "started",
         "exited",
@@ -208,6 +213,7 @@ impl EventKind {
         "tool",
         "tool.started",
         "tool.ended",
+        "rewound",
     ];
 
     #[must_use]
@@ -235,6 +241,7 @@ impl EventKind {
             Self::ToolStarted { .. } => "tool.started",
             Self::ToolEnded { .. } => "tool.ended",
             Self::Notice { .. } => "notice",
+            Self::Rewound { .. } => "rewound",
             Self::Answered { .. } => "answered",
         }
     }

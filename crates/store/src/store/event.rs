@@ -70,9 +70,13 @@ impl super::Store {
         let kind: Option<Json<EventKind>> = self
             .conn
             .query_row(
-                "SELECT kind FROM events INDEXED BY events_options
-                 WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'options'
-                 ORDER BY seq DESC LIMIT 1",
+                &format!(
+                    "SELECT kind FROM events INDEXED BY events_options
+                     WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'options'
+                       AND {}
+                     ORDER BY seq DESC LIMIT 1",
+                    super::not_rewound("events")
+                ),
                 [Text(id)],
                 |row| row.get("kind"),
             )
@@ -89,10 +93,14 @@ impl super::Store {
         let kind: Option<Json<EventKind>> = self
             .conn
             .query_row(
-                "SELECT kind FROM events INDEXED BY events_options
-                 WHERE json_extract(kind, '$.type') = 'options'
-                   AND thread_id IN (SELECT id FROM threads WHERE provider = ?1)
-                 ORDER BY at DESC, seq DESC LIMIT 1",
+                &format!(
+                    "SELECT kind FROM events INDEXED BY events_options
+                     WHERE json_extract(kind, '$.type') = 'options'
+                       AND thread_id IN (SELECT id FROM threads WHERE provider = ?1)
+                       AND {}
+                     ORDER BY at DESC, seq DESC LIMIT 1",
+                    super::not_rewound("events")
+                ),
                 [provider],
                 |row| row.get("kind"),
             )
@@ -150,13 +158,24 @@ impl super::Store {
             Order::Asc => "ASC",
             Order::Desc => "DESC",
         };
+        // The current log is the table less what a rewind took back. The rewinds are gathered
+        // once here instead of per row, so one read of a busy log does not scan every later
+        // event for every event.
         let events = self
             .conn
             .prepare(&format!(
-                "SELECT thread_id, seq, at, kind FROM events
+                "WITH rewinds AS MATERIALIZED (
+                     SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until
+                     FROM events
+                     WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound'
+                 )
+                 SELECT thread_id, seq, at, kind FROM events
                  WHERE thread_id = ?1 AND seq > ?2
                    AND (?5 IS NULL OR seq < ?5)
                    AND (?4 IS NULL OR json_extract(kind, '$.type') = ?4)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until
+                   )
                  ORDER BY seq {direction} LIMIT ?3"
             ))?
             .query_map(
@@ -226,10 +245,10 @@ impl super::Store {
         // Every thread's latest start is gathered once. Asked per ending row, as a correlated
         // `MAX`, it walks that thread's log for every ending and no index answers it; the
         // `MATERIALIZED` CTE is what makes the planner reach `events_started`.
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare(&format!(
             "WITH starts AS MATERIALIZED ( \
                  SELECT thread_id, MAX(seq) AS seq FROM events INDEXED BY events_started \
-                 WHERE json_extract(kind, '$.type') = 'started' \
+                 WHERE json_extract(kind, '$.type') = 'started' AND {} \
                  GROUP BY thread_id \
              ) \
              SELECT thread_id, kind FROM ( \
@@ -239,8 +258,11 @@ impl super::Store {
                  LEFT JOIN starts s ON s.thread_id = e.thread_id \
                  WHERE json_extract(e.kind, '$.type') IN ('stopped', 'exited', 'failed') \
                      AND e.seq > COALESCE(s.seq, 0) \
+                     AND {} \
               ) WHERE n <= 4 ORDER BY thread_id, n",
-        )?;
+            super::not_rewound("events"),
+            super::not_rewound("e")
+        ))?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, Text<_>>(0)?.0,
@@ -260,6 +282,30 @@ impl super::Store {
         }
         Ok(grouped)
     }
+}
+
+pub(super) fn copy_conversation(
+    tx: &Transaction<'_>,
+    to: &ThreadId,
+    from: &ThreadId,
+    before: Option<u64>,
+) -> Result<u64> {
+    let copied = tx.execute(
+        &format!(
+            "INSERT INTO events (thread_id, seq, at, kind)
+             SELECT ?1, (SELECT COALESCE(MAX(seq), 0) FROM events WHERE thread_id = ?1)
+                 + ROW_NUMBER() OVER (ORDER BY seq), at, kind
+             FROM events
+             WHERE thread_id = ?2 AND (?3 IS NULL OR seq < ?3)
+               AND json_extract(kind, '$.type') IN ('message', 'thought', 'tool',
+                 'tool.started', 'tool.ended', 'plan', 'notice', 'answered',
+                 'turn.started', 'turn.ended')
+               AND {}",
+            super::not_rewound("events")
+        ),
+        params![Text(to), Text(from), before],
+    )?;
+    Ok(copied as u64)
 }
 
 pub(super) fn append_deleted(

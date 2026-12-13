@@ -17,6 +17,10 @@ pub(crate) fn connect(cx: &mut Context<Workspace>) -> Acp {
             embedded: true,
         }),
         note: false,
+        edit: None,
+        placed: std::collections::HashMap::new(),
+        prompted: None,
+        unplaced: None,
         _connection: connection,
     }
 }

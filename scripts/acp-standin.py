@@ -7,6 +7,13 @@ prompt picks the script it replays. A script is a list of steps sent as
 `--script <file>` replays one JSON list of the same steps for every prompt.
 A script that ends without `hold` ends the turn; `hold` leaves it open, as an
 agent still working would.
+
+`--fork` advertises the agent's own session/fork: it keeps each session's
+person's messages in `--state <dir>` (a folder of its own, so a second process
+forks or resumes the same history), sends each prompt's chunk with its message
+id and the cursor before it, and answers session/fork with a new session id
+holding the history before that cursor (or all of it without one) and
+session/load by replaying the stored chunks and cursors.
 """
 
 from __future__ import annotations
@@ -16,6 +23,8 @@ import json
 import os
 import sys
 import time
+import uuid
+from pathlib import Path
 
 SESSION = f"sess_{os.getpid()}"
 
@@ -197,14 +206,76 @@ def text_of(blocks: list[dict]) -> str:
     return "".join(block.get("text", "") for block in blocks if block.get("type") == "text")
 
 
+def histories(state: Path | None) -> Path | None:
+    if state is None:
+        return None
+    histories = state / "sessions"
+    histories.mkdir(parents=True, exist_ok=True)
+    return histories
+
+
+def read_history(histories: Path | None, session: str) -> list[dict]:
+    if histories is None:
+        return []
+    try:
+        return json.loads((histories / f"{session}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def write_history(histories: Path | None, session: str, messages: list[dict]) -> None:
+    if histories is None:
+        return
+    (histories / f"{session}.json").write_text(json.dumps(messages), encoding="utf-8")
+
+
+def user_chunk(session: str, message: dict) -> dict:
+    chunk: dict = {
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": message["text"]},
+        "messageId": message["id"],
+    }
+    return {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {"sessionId": session, "update": chunk},
+    }
+
+
+def cursor_update(session: str, message: dict) -> dict:
+    number = message["id"].removeprefix("u")
+    return {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+            "sessionId": session,
+            "update": {
+                "sessionUpdate": "cursor_update",
+                "cursorId": f"c{number}",
+                "capabilities": {"fork": {}},
+                "anchor": {
+                    "type": "user_message",
+                    "messageId": message["id"],
+                    "position": "before",
+                },
+            },
+        },
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--script", help="a JSON list of steps, replayed for every prompt")
+    parser.add_argument("--fork", action="store_true", help="advertise session/fork and keep session histories")
+    parser.add_argument("--state", help="where fork histories live (default: $TMPDIR/acp-standin)")
     args, _ = parser.parse_known_args()
     replay = None
     if args.script:
         with open(args.script, encoding="utf-8") as file:
             replay = json.load(file)
+    state = Path(args.state) if args.state else Path(os.getenv("TMPDIR", "/tmp")) / "acp-standin"
+    histories_dir = histories(state) if args.fork else None
+    session = SESSION if not args.fork else f"sess_{uuid.uuid4().hex[:8]}"
 
     lines = iter(sys.stdin)
     for line in lines:
@@ -215,39 +286,90 @@ def main() -> int:
         method = message.get("method")
         rid = message.get("id")
         if method == "initialize":
+            capabilities: dict = {
+                "loadSession": True,
+                "promptCapabilities": {"image": False, "embeddedContext": False},
+            }
+            if args.fork:
+                capabilities["sessionCapabilities"] = {"fork": {}}
             send(
                 {
                     "jsonrpc": "2.0",
                     "id": rid,
                     "result": {
                         "protocolVersion": message["params"]["protocolVersion"],
-                        "agentCapabilities": {
-                            "loadSession": True,
-                            "promptCapabilities": {"image": False, "embeddedContext": False},
-                        },
+                        "agentCapabilities": capabilities,
                         "authMethods": [],
                         "agentInfo": {"name": "stand-in", "version": "0.0.1"},
                     },
                 }
             )
         elif method == "session/new":
-            send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": SESSION}})
+            write_history(histories_dir, session, [])
+            send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": session}})
+        elif method == "session/fork" and histories_dir is not None:
+            source = message["params"]["sessionId"]
+            if not (histories_dir / f"{source}.json").exists():
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rid,
+                        "error": {"code": -32000, "message": "this conversation is gone"},
+                    }
+                )
+                continue
+            cursor = message["params"].get("cursorId")
+            past = read_history(histories_dir, source)
+            if cursor is not None:
+                want = "u" + cursor.removeprefix("c")
+                prefix = []
+                for entry in past:
+                    if entry["id"] == want:
+                        break
+                    prefix.append(entry)
+            else:
+                prefix = past
+            forked = f"{source}-f{len(list(histories_dir.glob(f'{source}-f*'))) + 1}"
+            write_history(histories_dir, forked, prefix)
+            send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": forked}})
+            session = forked
         elif method == "session/load":
             # The thread's stored id comes back, so a restart resumes the same conversation.
+            loaded = message["params"]["sessionId"]
+            if histories_dir is not None and not (histories_dir / f"{loaded}.json").exists():
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rid,
+                        "error": {"code": -32000, "message": "this conversation is gone"},
+                    }
+                )
+                continue
+            for entry in read_history(histories_dir, loaded):
+                send(user_chunk(loaded, entry))
+                send(cursor_update(loaded, entry))
             send(
                 {
                     "jsonrpc": "2.0",
                     "id": rid,
-                    "result": {"sessionId": message["params"]["sessionId"]},
+                    "result": {"sessionId": loaded},
                 }
             )
+            session = loaded
         elif method == "session/prompt":
             prompt = text_of(message["params"].get("prompt", []))
+            if histories_dir is not None:
+                past = read_history(histories_dir, session)
+                entry = {"id": f"u{len(past) + 1}", "text": prompt}
+                past.append(entry)
+                write_history(histories_dir, session, past)
+                send(user_chunk(session, entry))
+                send(cursor_update(session, entry))
             script = replay
             if script is None:
                 word = prompt.strip().split(" ")[0].lower() if prompt.strip() else "copy"
                 script = SCRIPTS.get(word, COPY)
-            held = play(SESSION, script, lines)
+            held = play(session, script, lines)
             if not held:
                 send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
         elif method in ("session/set_mode", "session/set_config_option"):

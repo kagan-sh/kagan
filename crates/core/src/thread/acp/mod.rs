@@ -2,7 +2,8 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
-    Conversation, EventKind, Link, NoticeSeverity, OpError, OpResult, Role, ThreadId, ThreadStatus,
+    Attachment, Conversation, Cursor, EventKind, ForkSource, Link, NoticeSeverity, OpError,
+    OpResult, Role, ThreadId, ThreadStatus,
 };
 
 use crate::Thread;
@@ -33,7 +34,7 @@ mod transport;
 mod tests;
 
 use attach::Prepared;
-use client::{AcpCommand, AcpEvent, FileSupport, Restored, SessionSupport};
+use client::{AcpCommand, AcpEvent, FileSupport, Opening, Restored, SessionSupport};
 use end::{turn_done, withdraw_questions};
 pub(crate) use option::last_options;
 use option::{agent_options, carried, kept, mode_name, settled};
@@ -43,6 +44,27 @@ const NOT_A_TERMINAL: &str =
     "this is an ACP thread, not a terminal; read the transcript with kg thread events";
 const NOT_RESTORED: &str =
     "This is a new chat with the agent; the earlier conversation is not restored.";
+const REWOUND: &str = "This conversation was rewound to before this message; files the removed replies changed are still in the folder.";
+
+pub(crate) enum Open {
+    Stored,
+    Edit(Edit),
+}
+
+pub(crate) enum EditOutcome {
+    Opened,
+    FailedBeforeRewind(String),
+    FailedAfterRewind(String),
+}
+
+pub(crate) struct Edit {
+    pub(crate) source: Conversation,
+    pub(crate) cursor: Cursor,
+    pub(crate) seq: u64,
+    pub(crate) text: String,
+    pub(crate) attachments: Vec<Attachment>,
+    pub(crate) opened: async_channel::Sender<EditOutcome>,
+}
 
 pub(crate) struct Acp {
     commands: async_channel::Sender<AcpCommand>,
@@ -52,12 +74,20 @@ pub(crate) struct Acp {
     files: Option<FileSupport>,
     // The session's request carried the note; before it opens, the `kg mcp` server keeps it.
     pub(crate) note: bool,
+    edit: Option<Edit>,
+    placed: std::collections::HashMap<String, u64>,
+    prompted: Option<u64>,
+    unplaced: Option<map::Cursor>,
     _connection: Task<()>,
 }
 
 impl Acp {
     fn send(&self, command: AcpCommand) -> bool {
         self.commands.try_send(command).is_ok()
+    }
+
+    pub(super) fn editing(&self) -> bool {
+        self.edit.is_some()
     }
 
     #[cfg(test)]
@@ -70,6 +100,7 @@ pub(super) async fn start(
     this: &WeakEntity<Workspace>,
     thread: &Entity<Thread>,
     start: Start,
+    open: Open,
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
@@ -77,11 +108,39 @@ pub(super) async fn start(
     crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = crate::workspace::time(this, cx)?;
-    let conversation = stored(this, &record.id, cx).await?;
-    let launch = match launch::launch(this, &record, &folder, start, conversation.clone(), cx).await
-    {
+    let (conversation, fork_from) = stored(this, &record.id, cx).await?;
+    let (opening, edit) = match open {
+        Open::Stored => (
+            match (conversation, fork_from) {
+                (Some(conversation), _) => Opening::Load(conversation),
+                (None, Some(from)) => Opening::Fork {
+                    source: from.conversation,
+                    cursor: from.cursor,
+                },
+                (None, None) => Opening::New,
+            },
+            None,
+        ),
+        Open::Edit(edit) => (
+            Opening::Fork {
+                source: edit.source.clone(),
+                cursor: Some(edit.cursor.clone()),
+            },
+            Some(edit),
+        ),
+    };
+    let launch = match launch::launch(this, &record, &folder, start, opening, cx).await {
         Ok(launch) => launch,
-        Err(error) => return crate::thread::record_start_failure(this, thread, error, cx).await,
+        Err(error) => {
+            if let Some(edit) = edit {
+                let _ = edit
+                    .opened
+                    .send(EditOutcome::FailedBeforeRewind(error.to_string()))
+                    .await;
+                return Ok(());
+            }
+            return crate::thread::record_start_failure(this, thread, error, cx).await;
+        }
     };
     let (events, received) = async_channel::unbounded();
     let (commands, sent) = async_channel::unbounded();
@@ -103,6 +162,10 @@ pub(super) async fn start(
             raised: Vec::new(),
             files: None,
             note: false,
+            edit,
+            placed: std::collections::HashMap::new(),
+            prompted: None,
+            unplaced: None,
             _connection: connection,
         });
         run.acp_task = Some(consumer);
@@ -115,10 +178,12 @@ async fn stored(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     cx: &mut AsyncApp,
-) -> Result<Option<Conversation>> {
+) -> Result<(Option<Conversation>, Option<ForkSource>)> {
     let database = crate::workspace::database(this, cx)?;
     let id = id.clone();
-    database.call(move |store| store.conversation(&id)).await
+    database
+        .call(move |store| Ok((store.conversation(&id)?, store.fork_from(&id)?)))
+        .await
 }
 
 pub(super) async fn option(
@@ -358,11 +423,13 @@ async fn record(
             restored,
             options,
             support,
+            replay,
         } => {
             let opened = Opened {
                 session,
                 restored,
                 options,
+                replay,
             };
             session_opened(this, id, at, again, opened, support, cx).await
         }
@@ -395,18 +462,228 @@ async fn record(
             answer,
         } => permission(this, id, tool, options, answer, cx).await,
         AcpEvent::TurnDone { outcome, error } => turn_done(this, id, outcome, error, cx).await,
+        AcpEvent::Cursor(cursor) => cursor_event(this, id, cursor, cx).await,
         AcpEvent::Ended { exit, error } => {
+            let edit = this
+                .update(cx, |workspace, _| {
+                    workspace
+                        .runs
+                        .get_mut(id)
+                        .and_then(|run| run.acp.as_mut())
+                        .and_then(|acp| acp.edit.take())
+                })
+                .map_err(|error| OpError::Invalid(error.to_string()))?;
             // The agent is gone: the next prompt starts it again rather than writing to a
             // connection that has ended.
             let cleared = this
                 .update(cx, |workspace, _| workspace.run_mut(id).acp = None)
                 .map_err(|error| OpError::Invalid(error.to_string()));
-            let recorded = finish::ended(this, id.clone(), exit_end(exit, error), cx)
+            if let Some(edit) = edit {
+                let reason = error
+                    .clone()
+                    .unwrap_or_else(|| "the agent ended".to_owned());
+                let _ = edit
+                    .opened
+                    .send(EditOutcome::FailedBeforeRewind(reason))
+                    .await;
+                return cleared;
+            }
+            let forked = {
+                let database = crate::workspace::database(this, cx)?;
+                let lookup = id.clone();
+                database.call(move |store| store.fork_from(&lookup)).await?
+            };
+            let mut kinds = Vec::new();
+            if let Some(_from) = forked {
+                kinds.push(EventKind::Notice {
+                    severity: NoticeSeverity::Info,
+                    text: format!(
+                        "The agent could not continue the conversation: {}.",
+                        error.as_deref().unwrap_or("the agent ended")
+                    ),
+                });
+            }
+            let recorded = if kinds.is_empty() {
+                Ok(())
+            } else {
+                Workspace::events(this, id.clone(), kinds, cx).await
+            };
+            let ended = finish::ended(this, id.clone(), exit_end(exit, error), cx)
                 .await
                 .map(|_| ());
-            cleared.and(recorded)
+            cleared.and(recorded).and(ended)
         }
     }
+}
+
+async fn align(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    replay: &client::Replay,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    if replay.cursors.is_empty() {
+        return Ok(());
+    }
+    let database = crate::workspace::database(this, cx)?;
+    let lookup = id.clone();
+    let rows: Vec<(u64, String)> = database
+        .call(move |store| {
+            let events = store.events(
+                &lookup,
+                kg_store::SeqRange::ALL,
+                None,
+                kg_domain::Order::Asc,
+                Some("message"),
+            )?;
+            Ok(events
+                .into_iter()
+                .filter_map(|event| match event.kind {
+                    EventKind::Message {
+                        role: Role::User,
+                        text,
+                        ..
+                    } => Some((event.seq, text)),
+                    _ => None,
+                })
+                .collect())
+        })
+        .await?;
+    if replay.messages.len() > rows.len() {
+        return Ok(());
+    }
+    let offset = rows.len() - replay.messages.len();
+    let aligned =
+        replay
+            .messages
+            .iter()
+            .zip(rows.iter().skip(offset))
+            .all(|((_, replayed), (_, stored))| {
+                stored.trim().is_empty() || replayed.trim().contains(stored.trim())
+            });
+    if !aligned {
+        return Ok(());
+    }
+    let mut by_seq: std::collections::BTreeMap<u64, Cursor> = std::collections::BTreeMap::new();
+    let mut placed: Vec<(String, u64)> = Vec::new();
+    for cursor in &replay.cursors {
+        let Some(at) = replay
+            .messages
+            .iter()
+            .position(|(id, _)| id.as_deref() == Some(cursor.message.as_str()))
+        else {
+            return Ok(());
+        };
+        let seq = rows[offset + at].0;
+        placed.push((cursor.message.clone(), seq));
+        if cursor.fork {
+            by_seq.insert(seq, cursor.point.clone());
+        } else {
+            by_seq.remove(&seq);
+        }
+    }
+    let points: Vec<(u64, Cursor)> = by_seq.into_iter().collect();
+    let lookup = id.clone();
+    let conversation = database
+        .call(move |store| store.conversation(&lookup))
+        .await?;
+    let Some(conversation) = conversation else {
+        return Ok(());
+    };
+    let lookup = id.clone();
+    database
+        .call(move |store| store.replace_fork_points(&lookup, &conversation, &points))
+        .await?;
+    this.update(cx, |workspace, _| {
+        if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+            for (message, seq) in placed {
+                acp.placed.insert(message, seq);
+            }
+        }
+    })
+    .map_err(closed)?;
+    Workspace::refresh(this, cx).await
+}
+
+async fn cursor_event(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    cursor: map::Cursor,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let placed = this
+        .update(cx, |workspace, _| {
+            workspace
+                .runs
+                .get(id)
+                .and_then(|run| run.acp.as_ref())
+                .and_then(|acp| acp.placed.get(&cursor.message).copied())
+        })
+        .map_err(closed)?;
+    if let Some(seq) = placed {
+        return place_cursor(this, id, seq, &cursor, cx).await;
+    }
+    let thread = crate::thread::thread(this, id, cx)?;
+    if !thread.read_with(cx, |thread, _| thread.turn.open()) {
+        return Ok(());
+    }
+    let prompted = this
+        .update(cx, |workspace, _| {
+            workspace
+                .runs
+                .get_mut(id)
+                .and_then(|run| run.acp.as_mut())
+                .and_then(|acp| acp.prompted.take())
+        })
+        .map_err(closed)?;
+    match prompted {
+        Some(seq) => {
+            this.update(cx, |workspace, _| {
+                if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+                    acp.placed.insert(cursor.message.clone(), seq);
+                }
+            })
+            .map_err(closed)?;
+            place_cursor(this, id, seq, &cursor, cx).await
+        }
+        None => this
+            .update(cx, |workspace, _| {
+                if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+                    acp.unplaced = Some(cursor);
+                }
+            })
+            .map_err(closed),
+    }
+}
+
+async fn place_cursor(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    seq: u64,
+    cursor: &map::Cursor,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let database = crate::workspace::database(this, cx)?;
+    let lookup = id.clone();
+    let conversation = database
+        .call(move |store| store.conversation(&lookup))
+        .await?;
+    let Some(conversation) = conversation else {
+        return Ok(());
+    };
+    let lookup = id.clone();
+    let point = cursor.point.clone();
+    let fork = cursor.fork;
+    database
+        .call(move |store| {
+            if fork {
+                store.put_fork_point(&lookup, seq, &conversation, &point)
+            } else {
+                store.drop_fork_point(&lookup, seq)
+            }
+        })
+        .await?;
+    Workspace::refresh(this, cx).await
 }
 
 // A session's open is also where a message held while the agent was away goes.
@@ -419,17 +696,95 @@ async fn session_opened(
     support: SessionSupport,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let _ = this.update(cx, |workspace, _| {
-        if let Some(acp) = workspace.run_mut(id).acp.as_mut() {
-            acp.files = Some(support.files);
-            acp.note = support.note;
-        }
-    });
-    let opened = named(this, id, opened, again, at, cx).await;
-    if opened.is_ok() {
-        super::queue::drain(this, id, cx).await;
+    let edit = this
+        .update(cx, |workspace, _| {
+            workspace
+                .runs
+                .get_mut(id)
+                .and_then(|run| run.acp.as_mut())
+                .and_then(|acp| {
+                    acp.files = Some(support.files);
+                    acp.note = support.note;
+                    acp.edit.take()
+                })
+        })
+        .map_err(closed)?;
+    if matches!(opened.restored, Restored::Forked)
+        && let Some(edit) = &edit
+    {
+        Workspace::events(
+            this,
+            id.clone(),
+            vec![EventKind::Rewound {
+                before_seq: edit.seq,
+            }],
+            cx,
+        )
+        .await?;
     }
-    opened
+    let Opened {
+        session,
+        restored,
+        options,
+        replay,
+    } = opened;
+    let named = named(
+        this,
+        id,
+        at,
+        again,
+        Named {
+            session,
+            restored: &restored,
+            options: &options,
+        },
+        cx,
+    )
+    .await;
+    if let Err(error) = named {
+        if let Some(edit) = edit {
+            let _ = edit
+                .opened
+                .send(EditOutcome::FailedBeforeRewind(error.to_string()))
+                .await;
+        }
+        return Err(error);
+    }
+    let database = crate::workspace::database(this, cx)?;
+    let lookup = id.clone();
+    database
+        .call(move |store| store.set_forks(&lookup, support.forks))
+        .await?;
+    Workspace::refresh(this, cx).await?;
+    align(this, id, &replay, cx).await?;
+    let Some(edit) = edit else {
+        super::queue::drain(this, id, cx).await;
+        return Ok(());
+    };
+    let result = send_turn(
+        this,
+        id,
+        &edit.text,
+        edit.attachments,
+        Some(REWOUND),
+        true,
+        cx,
+    )
+    .await;
+    super::queue::release(this, id, cx);
+    match result {
+        Ok(_) => {
+            let _ = edit.opened.send(EditOutcome::Opened).await;
+            Ok(())
+        }
+        Err(error) => {
+            let _ = edit
+                .opened
+                .send(EditOutcome::FailedAfterRewind(error.to_string()))
+                .await;
+            Err(error)
+        }
+    }
 }
 
 // A burst for one message is one write and one event row; anything else stays queued.
@@ -591,6 +946,15 @@ async fn initial_options(
             thread.record().parent_thread_id.clone(),
         )
     });
+    let mut parent_id = parent_id;
+    if parent_id.is_none() {
+        let database = crate::workspace::database(this, cx)?;
+        let lookup = id.clone();
+        parent_id = database
+            .call(move |store| store.fork_from(&lookup))
+            .await?
+            .map(|from| from.thread);
+    }
     let parent_options = match parent_id {
         Some(parent_id) => last_options(this, &parent_id, cx).await?,
         None => Vec::new(),
@@ -624,17 +988,24 @@ struct Opened {
     session: String,
     restored: Restored,
     options: Vec<kg_domain::ThreadOption>,
+    replay: client::Replay,
+}
+
+struct Named<'a> {
+    session: String,
+    restored: &'a Restored,
+    options: &'a [kg_domain::ThreadOption],
 }
 
 async fn named(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
-    opened: Opened,
-    again: bool,
     at: kg_domain::Timestamp,
+    again: bool,
+    opened: Named<'_>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let Opened {
+    let Named {
         session,
         restored,
         options,
@@ -644,10 +1015,10 @@ async fn named(
     status(this, &thread, ThreadStatus::Active, cx).await?;
     // A fresh session starts on the model, effort, and non-risky mode the parent or agent last
     // used. Start again asks for what this thread recorded, which includes the mode.
-    let asked = initial_options(this, id, &thread, &options, again, cx).await?;
+    let asked = initial_options(this, id, &thread, options, again, cx).await?;
     if !options.is_empty() {
         let kinds = vec![EventKind::Options {
-            options: options.clone(),
+            options: options.to_vec(),
         }];
         Workspace::events(this, id.clone(), kinds, cx).await?;
     }
@@ -655,10 +1026,10 @@ async fn named(
     // mode, so Start again asks for what the thread already recorded, and names the mode it brings
     // back.
     for (option, value) in asked {
-        if settled(&options, &option, &value) {
+        if settled(options, &option, &value) {
             continue;
         }
-        let named = mode_name(&options, &option, &value);
+        let named = mode_name(options, &option, &value);
         let _ = send(this, id, AcpCommand::SetOption { option, value }, cx);
         if let Some(name) = named {
             notice(this, id, &format!("Mode restored: {name}"), cx).await?;
@@ -697,7 +1068,7 @@ async fn named(
         Workspace::events(this, id.clone(), kinds, cx).await?;
     }
     match restored {
-        Restored::Loaded => Ok(()),
+        Restored::Loaded | Restored::Forked => Ok(()),
         Restored::New if !again => Ok(()),
         Restored::New => notice(this, id, NOT_RESTORED, cx).await,
         Restored::Refused(error) => {
@@ -753,6 +1124,33 @@ pub(super) async fn prompt(
         // One prompt runs at a time: a message sent while it does waits its turn (decision 300).
         return super::queue::send(this, id, text.to_owned(), attachments, cx).await;
     }
+    send_turn(this, id, text, attachments, None, false, cx).await
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one send path for a fresh prompt and an edit rerun; the lead line and the held bypass are modes of that send"
+)]
+async fn send_turn(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    text: &str,
+    attachments: Vec<kg_domain::Attachment>,
+    lead: Option<&str>,
+    held: bool,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    let thread = crate::thread::thread(this, id, cx)?;
+    let support = files(this, id, cx)?;
+    let needs_files = attachments
+        .iter()
+        .any(|attachment| !matches!(attachment, kg_domain::Attachment::Mention { .. }));
+    if needs_files {
+        let support = support.ok_or_else(|| {
+            OpError::Invalid("the agent is still starting; try again in a moment".into())
+        })?;
+        attach::check(&attachments, support).map_err(OpError::Invalid)?;
+    }
     let attached: Vec<String> = attachments
         .iter()
         .filter_map(|attachment| match attachment {
@@ -774,7 +1172,9 @@ pub(super) async fn prompt(
         _ => attach::text_only(text.to_owned()),
     };
     // A turn that opened while the files were read takes this one as a waiting message too.
-    if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
+    if !held
+        && (thread.read_with(cx, |thread, _| thread.turn.open())
+            || super::queue::draining(this, id, cx))
     {
         let mut queued = prepared.stored;
         queued.extend(carried);
@@ -796,6 +1196,14 @@ pub(super) async fn prompt(
         mut blocks,
         mut stored,
     } = prepared;
+    if let Some(lead) = lead {
+        blocks.insert(
+            0,
+            agent_client_protocol::v1::schema::ContentBlock::Text(
+                agent_client_protocol::v1::schema::TextContent::new(lead.to_owned()),
+            ),
+        );
+    }
     blocks.extend(mentions.iter().map(mention::Mention::block));
     stored.extend(mentions.iter().map(mention::Mention::attachment));
     if let Some(note) = mention::prompt_note(&mentions) {
@@ -815,14 +1223,18 @@ pub(super) async fn prompt(
         }
     }
     send(this, id, AcpCommand::Prompt(blocks), cx)?;
-    // The turn is open the moment the command goes: a second send now waits rather than putting a
-    // second prompt in flight for the same turn.
     let now = cx.background_executor().now();
     thread.update(cx, |thread, cx| {
         thread.turn.apply(Signal::Prompt, now);
         thread.busy = thread.turn.open();
         cx.notify();
     });
+    this.update(cx, |workspace, _| {
+        if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+            acp.prompted = None;
+        }
+    })
+    .map_err(closed)?;
     let kinds = vec![
         EventKind::Message {
             role: Role::User,
@@ -833,6 +1245,40 @@ pub(super) async fn prompt(
         EventKind::TurnStarted,
     ];
     Workspace::events(this, id.clone(), kinds, cx).await?;
+    let lookup = id.clone();
+    let database = crate::workspace::database(this, cx)?;
+    let seq = database
+        .call(move |store| {
+            let events = store.events(
+                &lookup,
+                kg_store::SeqRange::ALL,
+                Some(1),
+                kg_domain::Order::Desc,
+                Some("message"),
+            )?;
+            Ok(events.into_iter().find_map(|event| match event.kind {
+                EventKind::Message {
+                    role: Role::User, ..
+                } => Some(event.seq),
+                _ => None,
+            }))
+        })
+        .await?
+        .ok_or_else(|| OpError::Failed("the message was not written".into()))?;
+    let mut pending = None;
+    this.update(cx, |workspace, _| {
+        if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+            acp.prompted = Some(seq);
+            if let Some(cursor) = acp.unplaced.take() {
+                acp.placed.insert(cursor.message.clone(), seq);
+                pending = Some(cursor);
+            }
+        }
+    })
+    .map_err(closed)?;
+    if let Some(cursor) = pending {
+        place_cursor(this, id, seq, &cursor, cx).await?;
+    }
     Ok(OpResult::Done)
 }
 

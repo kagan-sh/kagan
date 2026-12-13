@@ -77,6 +77,8 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Cmd+Shift+D | Ctrl+Shift+D | Pin or unpin thread | The window |
 | Cmd+Shift+M | Ctrl+Shift+M | Thread actions | The window |
 | Cmd+Shift+S | Ctrl+Shift+S | Start again | The window |
+| Cmd+Alt+M | Ctrl+Shift+K, M | Edit and rerun message… | A chat |
+| Cmd+Alt+T | Ctrl+Shift+K, T | Continue in a new thread | A chat |
 | Cmd+Shift+R | Ctrl+Shift+R | Restore thread | The window |
 | F2 | F2 | Rename thread… | The window |
 | Cmd+Shift+E | Ctrl+Shift+E | Move thread to project… | The window |

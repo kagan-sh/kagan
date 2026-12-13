@@ -3,6 +3,7 @@
 mod cron;
 mod diff;
 mod event;
+mod fork;
 mod id;
 mod notify;
 mod op;
@@ -30,6 +31,7 @@ pub use event::{
     ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolOutcome, ToolStatus,
     TurnOutcome, WorkKind,
 };
+pub use fork::{CURSOR_MAX, Cursor, CursorError, ForkSource, Forks};
 pub use id::{
     AutomationId, CONVERSATION_MAX, Conversation, ConversationError, EnvironmentId,
     PendingInteractionId, PluginId, PreviewId, ProjectId, SavedPromptId, SectionId, ThreadId,

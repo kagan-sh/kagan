@@ -1,6 +1,8 @@
+use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v1::schema::{
-    AvailableCommand, Content, ContentBlock, ContentChunk, PermissionOption, PermissionOptionKind,
-    PlanEntry as AcpPlanEntry, SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
+    AvailableCommand, Content, ContentBlock, ContentChunk, CursorAnchor, CursorAnchorPosition,
+    CursorUpdate as AcpCursor, PermissionOption, PermissionOptionKind, PlanEntry as AcpPlanEntry,
+    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
     SessionConfigSelectOptions, SessionModeState, SessionUpdate, StopReason, TextContent,
     ToolCall as AcpToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus,
     ToolCallUpdateFields, ToolKind as AcpToolKind,
@@ -34,6 +36,14 @@ pub(super) enum Update {
     Mode(String),
     Config(Vec<ThreadOption>),
     Commands(Vec<ThreadCommand>),
+    Cursor(Cursor),
+}
+
+#[derive(Debug)]
+pub(super) struct Cursor {
+    pub(super) message: String,
+    pub(super) point: kg_domain::Cursor,
+    pub(super) fork: bool,
 }
 
 pub(super) fn read(update: &SessionUpdate) -> Option<Update> {
@@ -59,8 +69,35 @@ pub(super) fn read(update: &SessionUpdate) -> Option<Update> {
         SessionUpdate::AvailableCommandsUpdate(update) => Some(Update::Commands(
             update.available_commands.iter().map(command).collect(),
         )),
+        SessionUpdate::CursorUpdate(update) => cursor(update).map(Update::Cursor),
         _ => None,
     }
+}
+
+fn cursor(update: &AcpCursor) -> Option<Cursor> {
+    let CursorAnchor::UserMessage(anchor) = update.anchor.as_ref()? else {
+        return None;
+    };
+    if anchor.position != CursorAnchorPosition::Before {
+        return None;
+    }
+    let fork = matches!(
+        update.capabilities,
+        MaybeUndefined::Value(ref capabilities) if capabilities.fork.is_some()
+    );
+    let point = update.cursor_id.to_string().parse().ok()?;
+    Some(Cursor {
+        message: anchor.message_id.to_string(),
+        point,
+        fork,
+    })
+}
+
+pub(super) fn user_message(update: &SessionUpdate) -> Option<Chunk> {
+    let SessionUpdate::UserMessageChunk(content) = update else {
+        return None;
+    };
+    chunk(content)
 }
 
 fn command(command: &AvailableCommand) -> ThreadCommand {

@@ -122,6 +122,8 @@ actions!(
         StopThread,
         CancelTurn,
         SendChat,
+        EditMessage,
+        ContinueInNewThread,
         ArchiveThread,
         TogglePinned,
         StartAgain,

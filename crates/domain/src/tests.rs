@@ -1,9 +1,9 @@
 use crate::{
-    AgentTool, ApprovalDetail, Attachment, ConfigOp, DiffNote, DiffScope, DiffSide,
-    EnvironmentSpec, Event, EventKind, InstructionsOp, InteractionOption, Op, OpError, OpResult,
-    PendingInteraction, PendingInteractionId, PluginId, PluginOp, ProjectBranch, Thread, ThreadId,
-    ThreadOp, ThreadStatus, Timestamp, ToolCall, TurnOutcome, UpdateState, Visibility, WaitOutcome,
-    branch_slug, format_notes, invalid_json,
+    AgentTool, ApprovalDetail, Attachment, ConfigOp, Cursor, DiffNote, DiffScope, DiffSide,
+    EnvironmentSpec, Event, EventKind, ForkSource, Forks, InstructionsOp, InteractionOption, Op,
+    OpError, OpResult, PendingInteraction, PendingInteractionId, PluginId, PluginOp, ProjectBranch,
+    Thread, ThreadId, ThreadOp, ThreadStatus, Timestamp, ToolCall, TurnOutcome, UpdateState,
+    Visibility, WaitOutcome, branch_slug, format_notes, invalid_json,
 };
 use serde_json::{Value, json};
 
@@ -16,7 +16,7 @@ where
 }
 
 // Every `type` tag an old log may hold.
-const TYPES: [&str; 22] = [
+const TYPES: [&str; 23] = [
     "created",
     "started",
     "exited",
@@ -39,6 +39,7 @@ const TYPES: [&str; 22] = [
     "tool.ended",
     "notice",
     "answered",
+    "rewound",
 ];
 
 #[test]
@@ -907,6 +908,7 @@ fn event_type_names_match_the_wire_tag() {
             fields: std::collections::BTreeMap::new(),
             text: String::new(),
         },
+        EventKind::Rewound { before_seq: 1 },
     ];
     for (kind, name) in kinds.iter().zip(TYPES) {
         assert_eq!(kind.type_name(), name);
@@ -2135,6 +2137,8 @@ fn event_kind_fields_are_camel_case_on_the_wire() {
     assert_eq!(wire["data"]["messageId"], "turn-1");
     assert!(wire["data"].get("message_id").is_none());
     assert_eq!(serde_json::from_value::<EventKind>(wire).unwrap(), kind);
+    let rewound = serde_json::to_value(EventKind::Rewound { before_seq: 7 }).unwrap();
+    assert_eq!(rewound["data"]["beforeSeq"], 7);
 }
 
 #[test]
@@ -2468,4 +2472,168 @@ fn a_mode_that_asks_nothing_is_risky() {
     ] {
         assert!(!crate::ModeRisk::of(id, name), "{id} / {name}");
     }
+}
+
+#[test]
+fn cursor_ids_are_short_plain_text() {
+    assert_eq!(
+        "c_1".parse::<Cursor>().unwrap().as_str(),
+        "c_1",
+        "an agent's opaque position reads back"
+    );
+    assert_eq!("c_1".parse::<Cursor>().unwrap().to_string(), "c_1");
+    assert_eq!("".parse::<Cursor>(), Err(crate::CursorError::Empty));
+    assert_eq!(
+        "x".repeat(crate::CURSOR_MAX)
+            .parse::<Cursor>()
+            .unwrap()
+            .as_str()
+            .len(),
+        crate::CURSOR_MAX,
+        "a cursor of exactly CURSOR_MAX bytes is accepted"
+    );
+    assert_eq!(
+        "x".repeat(crate::CURSOR_MAX + 1).parse::<Cursor>(),
+        Err(crate::CursorError::TooLong)
+    );
+    assert_eq!("a\nb".parse::<Cursor>(), Err(crate::CursorError::Control));
+    assert!(
+        serde_json::from_value::<Cursor>(json!("")).is_err(),
+        "a stored empty id is refused"
+    );
+    round_trip(&"c_1".parse::<Cursor>().unwrap(), &json!("c_1"));
+}
+
+#[test]
+fn forks_default_to_none() {
+    assert_eq!(Forks::default(), Forks::None);
+    let mut before = std::collections::BTreeSet::new();
+    before.insert(3u64);
+    assert_eq!(
+        Forks::Session { before },
+        Forks::Session {
+            before: [3u64].into_iter().collect()
+        }
+    );
+}
+
+#[test]
+fn a_fork_source_names_the_session_and_its_cursor() {
+    round_trip(
+        &ForkSource {
+            thread: ThreadId("thr_1".into()),
+            conversation: "conv_1".parse().unwrap(),
+            cursor: Some("c_1".parse().unwrap()),
+        },
+        &json!({ "thread": "thr_1", "conversation": "conv_1", "cursor": "c_1" }),
+    );
+    round_trip(
+        &ForkSource {
+            thread: ThreadId("thr_1".into()),
+            conversation: "conv_1".parse().unwrap(),
+            cursor: None,
+        },
+        &json!({ "thread": "thr_1", "conversation": "conv_1", "cursor": null }),
+    );
+}
+
+#[test]
+fn edit_sent_and_continue_round_trip() {
+    use clap::Parser;
+    #[derive(Parser)]
+    struct Cli {
+        #[command(subcommand)]
+        op: Op,
+    }
+    round_trip(
+        &Op::Thread(ThreadOp::EditSent {
+            id: ThreadId("thr_1".into()),
+            seq: 3,
+            text: "again".into(),
+        }),
+        &json!({ "thread": { "edit-sent": { "id": "thr_1", "seq": 3, "text": "again" } } }),
+    );
+    round_trip(
+        &Op::Thread(ThreadOp::Continue {
+            id: ThreadId("thr_1".into()),
+            after: Some(5),
+            title: Some("Onward".into()),
+        }),
+        &json!({ "thread": { "continue": { "id": "thr_1", "after": 5, "title": "Onward" } } }),
+    );
+    round_trip(
+        &Op::Thread(ThreadOp::Continue {
+            id: ThreadId("thr_1".into()),
+            after: None,
+            title: None,
+        }),
+        &json!({ "thread": { "continue": { "id": "thr_1" } } }),
+    );
+    assert_eq!(
+        Cli::try_parse_from(["kg", "thread", "edit-sent", "thr_1", "3", "again"])
+            .unwrap()
+            .op,
+        Op::Thread(ThreadOp::EditSent {
+            id: ThreadId("thr_1".into()),
+            seq: 3,
+            text: "again".into(),
+        })
+    );
+    assert_eq!(
+        Cli::try_parse_from([
+            "kg", "thread", "continue", "thr_1", "--after", "5", "--title", "Onward"
+        ])
+        .unwrap()
+        .op,
+        Op::Thread(ThreadOp::Continue {
+            id: ThreadId("thr_1".into()),
+            after: Some(5),
+            title: Some("Onward".into()),
+        })
+    );
+    assert_eq!(
+        Cli::try_parse_from(["kg", "thread", "continue", "thr_1"])
+            .unwrap()
+            .op,
+        Op::Thread(ThreadOp::Continue {
+            id: ThreadId("thr_1".into()),
+            after: None,
+            title: None,
+        })
+    );
+}
+
+#[test]
+fn a_continue_title_is_plain_text_and_an_edit_is_bounded() {
+    let titled = |title: Option<&str>| {
+        crate::check(&Op::Thread(ThreadOp::Continue {
+            id: ThreadId("thr_1".into()),
+            after: None,
+            title: title.map(str::to_owned),
+        }))
+    };
+    assert_eq!(titled(None), Ok(()));
+    assert_eq!(titled(Some("Onward")), Ok(()));
+    assert_eq!(titled(Some("   ")), Err("a thread needs a title".into()));
+    assert_eq!(
+        titled(Some(&"x".repeat(crate::TITLE_MAX + 1))),
+        Err(format!(
+            "a thread title is longer than {} characters",
+            crate::TITLE_MAX
+        ))
+    );
+    let edited = |text: &str| {
+        crate::check(&Op::Thread(ThreadOp::EditSent {
+            id: ThreadId("thr_1".into()),
+            seq: 3,
+            text: text.into(),
+        }))
+    };
+    assert_eq!(
+        edited(""),
+        Ok(()),
+        "an empty edit may carry the message's files"
+    );
+    assert_eq!(edited("again"), Ok(()));
+    assert!(edited(&"x".repeat(crate::TEXT_MAX + 1)).is_err());
 }
