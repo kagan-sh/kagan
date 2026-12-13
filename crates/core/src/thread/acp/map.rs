@@ -6,15 +6,17 @@ use agent_client_protocol::v1::schema::{
     ToolCallUpdateFields, ToolKind as AcpToolKind,
 };
 use kg_domain::{
-    InteractionOption, MODE_CATEGORY, OptionRole, PlanEntry, PlanStatus, ThreadCommand,
-    ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolStatus,
-    TurnOutcome,
+    ApprovalDetail, InteractionOption, MODE_CATEGORY, OptionRole, PlanEntry, PlanStatus,
+    ThreadCommand, ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation,
+    ToolStatus, TurnOutcome,
 };
 
 const TOOL_TEXT_MAX: usize = 64 * 1024;
+const DETAIL_TEXT_MAX: usize = 2000;
 // A write tool's input is the whole file, and the log, `kg thread events` and every chat read it.
 const TOOL_INPUT_MAX: usize = 8 * 1024;
 const CUT: &str = "\n… (truncated)";
+const DIFF_CONTEXT: usize = 3;
 
 #[derive(Debug)]
 pub(super) struct Chunk {
@@ -249,14 +251,52 @@ fn diffs(content: &[ToolCallContent]) -> Vec<ToolDiff> {
     content
         .iter()
         .filter_map(|content| match content {
-            ToolCallContent::Diff(diff) => Some(ToolDiff {
-                path: diff.path.display().to_string(),
-                old: diff.old_text.as_ref().map(|old| cap(old.clone())),
-                new: cap(diff.new_text.clone()),
-            }),
+            ToolCallContent::Diff(diff) => {
+                let (old, new) = trim(diff.old_text.as_deref(), &diff.new_text);
+                Some(ToolDiff {
+                    path: diff.path.display().to_string(),
+                    old: old.map(cap),
+                    new: cap(new),
+                })
+            }
             _ => None,
         })
         .collect()
+}
+
+fn trim(old: Option<&str>, new: &str) -> (Option<String>, String) {
+    let Some(old) = old else {
+        return (None, new.to_owned());
+    };
+    if old == new {
+        if old.len() > 1_024 {
+            return (Some(String::new()), String::new());
+        }
+        return (Some(old.to_owned()), new.to_owned());
+    }
+    let before: Vec<&str> = old.split('\n').collect();
+    let after: Vec<&str> = new.split('\n').collect();
+    let mut same = 0;
+    while same < before.len() && same < after.len() && before[same] == after[same] {
+        same += 1;
+    }
+    let mut tail = 0;
+    while tail < before.len() - same
+        && tail < after.len() - same
+        && before[before.len() - 1 - tail] == after[after.len() - 1 - tail]
+    {
+        tail += 1;
+    }
+    if same == 0 && tail == 0 {
+        return (Some(old.to_owned()), new.to_owned());
+    }
+    let start = same.saturating_sub(DIFF_CONTEXT);
+    let old_end = (before.len() - tail + DIFF_CONTEXT).min(before.len());
+    let new_end = (after.len() - tail + DIFF_CONTEXT).min(after.len());
+    (
+        Some(before[start..old_end].join("\n")),
+        after[start..new_end].join("\n"),
+    )
 }
 
 fn location(location: &ToolCallLocation) -> ToolLocation {
@@ -318,6 +358,58 @@ pub(super) fn options(options: &[PermissionOption]) -> Vec<InteractionOption> {
             },
         })
         .collect()
+}
+
+pub(super) fn detail(call: &ToolCall) -> Option<ApprovalDetail> {
+    let target = [
+        "CommandLine",
+        "command",
+        "cmd",
+        "file_path",
+        "path",
+        "pattern",
+        "query",
+        "glob",
+        "url",
+    ]
+    .into_iter()
+    .find_map(|key| {
+        call.input
+            .as_ref()
+            .and_then(|input| input.get(key)?.as_str())
+    })
+    .filter(|text| !text.trim().is_empty())
+    .or_else(|| call.diff.first().map(|diff| diff.path.as_str()))
+    .filter(|text| !text.trim().is_empty())
+    .map(str::to_owned)
+    .or_else(|| {
+        call.title
+            .as_deref()
+            .filter(|title| !title.trim().is_empty())
+            .map(str::to_owned)
+    })
+    .map(|target| {
+        if target.len() > DETAIL_TEXT_MAX {
+            cut(&target, DETAIL_TEXT_MAX)
+        } else {
+            target
+        }
+    });
+    let path = call
+        .locations
+        .first()
+        .map(|location| location.path.clone())
+        .filter(|path| !path.trim().is_empty());
+    match (&target, &path) {
+        (None, None) => None,
+        _ => Some(ApprovalDetail {
+            source: None,
+            path,
+            powers: Vec::new(),
+            caution: None,
+            command: target,
+        }),
+    }
 }
 
 pub(super) fn phrase(kind: Option<ToolKind>) -> &'static str {

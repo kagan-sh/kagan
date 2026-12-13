@@ -1,7 +1,26 @@
 //! What the connection keeps behind its events: the output a tool call repeats, and an exit code.
 
-use super::{Repeats, exit_code};
+use super::{Repeats, emit_commands, exit_code};
 use kg_terminal::Exit;
+
+fn command(name: &str) -> kg_domain::ThreadCommand {
+    kg_domain::ThreadCommand {
+        name: name.into(),
+        description: "does a thing".into(),
+        hint: None,
+    }
+}
+
+#[test]
+fn unchanged_commands_emit_nothing() {
+    let first = vec![command("review"), command("ship")];
+    assert!(emit_commands(None, &first), "the first list is written");
+    assert!(!emit_commands(Some(&first), &first), "a repeat is skipped");
+    assert!(
+        emit_commands(Some(&first), &[command("review")]),
+        "a changed list is written"
+    );
+}
 
 #[test]
 fn a_status_above_i32_max_keeps_its_number() {

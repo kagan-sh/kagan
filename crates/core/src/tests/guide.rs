@@ -26,10 +26,7 @@ async fn the_customize_chapter_says_which_agents_get_instructions_and_how_to_res
     .unwrap() else {
         panic!("guide")
     };
-    assert!(
-        text.contains("`claude`, `codex`, `cursor-agent` and `pi`"),
-        "{text}"
-    );
+    assert!(text.contains("`claude`, `codex` and `pi`"), "{text}");
     assert!(
         text.contains("`kimi` and `opencode` do not get them"),
         "{text}"

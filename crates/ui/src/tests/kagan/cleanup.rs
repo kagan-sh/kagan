@@ -139,6 +139,28 @@ fn a_question_from_archived_delete_opens_on_cancel(cx: &mut TestAppContext) {
     wait_until(cx, |cx| focused_of(cx, window, &cancel) == Some(true));
 }
 
+// An op that asks nothing still ends with the page question cleared, so the next question opens
+// quietly instead of taking the keyboard. The flag is set the way a page delete sets it, then a
+// restore ends with no question asked.
+#[gpui_kit::test]
+fn an_op_that_asks_nothing_clears_the_page_question(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    archive(cx, &first);
+    click(cx, window, "archived");
+    let restore = format!("restore-{}", first.0);
+    wait_until(cx, |cx| shows(cx, window, &restore));
+    kagan.update(cx, |kagan, _| kagan.expect_page_question_for_test());
+    click(cx, window, &restore);
+    wait_until(cx, |cx| shows(cx, window, "archived-empty"));
+    kagan.update(cx, |kagan, _| {
+        assert!(
+            !kagan.page_question_pending_for_test(),
+            "the restore ended with the page question still set"
+        );
+    });
+}
+
 // Escape with the keyboard on the page's Close closes the question drawn for the page, and the
 // page stays. The question keeps waiting; a second Escape closes the page.
 #[gpui_kit::test]
@@ -609,9 +631,11 @@ fn a_narrow_row_keeps_its_title_and_restore_under_a_long_project(cx: &mut TestAp
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let kg_domain::OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap()
     else {
         panic!("thread");
@@ -799,9 +823,11 @@ fn the_other_row_of_a_failed_environment_shows_its_line(cx: &mut TestAppContext)
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
     let OpResult::Thread(second) = cx.foreground_executor().block_test(task).unwrap() else {
         panic!("thread");
     };

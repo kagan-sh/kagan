@@ -86,6 +86,11 @@ impl Screen {
         std::mem::take(&mut self.page_asks)
     }
 
+    #[cfg(test)]
+    pub(super) fn page_asks_for_test(&self) -> bool {
+        self.page_asks
+    }
+
     pub(super) fn drawn(&self, side: Side) -> bool {
         self.draw
             .as_ref()

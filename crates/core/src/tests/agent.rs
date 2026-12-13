@@ -150,7 +150,7 @@ async fn started_on(
     cx: &mut TestAppContext,
 ) -> (ThreadId, super::Reap) {
     let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: project.clone(),
             program: program.into(),
@@ -161,8 +161,10 @@ async fn started_on(
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
@@ -563,105 +565,6 @@ async fn a_codex_thread_gets_the_server_and_note_as_overrides(cx: &mut TestAppCo
     let exclude = std::fs::read_to_string(root.join(".git/info/exclude")).unwrap();
     assert!(exclude.contains(".agents/skills/kg-threads"), "{exclude}");
     assert_eq!(env["KG_THREAD_ID"], id.0);
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-async fn a_cursor_agent_thread_receives_the_threads_skill(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let (project, checkout) = other_project(&fixture, cx).await;
-    assert!(
-        std::process::Command::new("git")
-            .args(["init"])
-            .current_dir(&checkout)
-            .status()
-            .unwrap()
-            .success()
-    );
-    std::fs::write(
-        fixture.dir.path().join("instructions.md"),
-        "Cursor standing line.\n",
-    )
-    .unwrap();
-    std::fs::write(checkout.join("instructions.md"), "FROM_FOLDER\n").unwrap();
-    let run = fixture.dir.path().join("cursor");
-    let program = fake_agent(&run, "cursor-agent");
-    let (id, _reap) =
-        started_on(&project, &format!("{} --person-arg", program.display()), cx).await;
-    let (args, env) = ran(&run);
-    let agent = dunce::canonicalize(fixture.dir.path())
-        .unwrap()
-        .join("agent");
-    let cursor = agent.join("threads").join(&id.0).join("cursor");
-    assert_eq!(args[0], "--plugin-dir");
-    assert_eq!(args[1], cursor.display().to_string());
-    assert_eq!(args.last().map(String::as_str), Some("--person-arg"));
-    let skills = std::fs::read_link(cursor.join("skills")).unwrap();
-    assert!(skills.join("kg-threads/SKILL.md").exists());
-    assert!(skills.join("kg-cli/SKILL.md").exists());
-    let rule = std::fs::read_to_string(cursor.join("rules/kagan.mdc")).unwrap();
-    assert!(rule.contains("alwaysApply: true"), "{rule}");
-    assert!(rule.contains("kg-threads"), "{rule}");
-    assert!(rule.contains("Task, Agent"), "{rule}");
-    assert!(rule.contains("Cursor standing line."), "{rule}");
-    assert!(!rule.contains("FROM_FOLDER"), "{rule}");
-    assert!(!rule.contains(&id.0), "{rule}");
-    assert!(!fixture.dir.path().join(".cursor/rules/kagan.mdc").exists());
-    let record = thread(&id, cx).await;
-    let OpResult::Environment(environment) = op(
-        Op::Environment(EnvironmentOp::Get {
-            id: record.environment_id.clone().unwrap(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("environment")
-    };
-    let workspace =
-        std::fs::read_to_string(environment.path.join(".cursor/rules/kagan.mdc")).unwrap();
-    assert_eq!(workspace, rule);
-    let exclude = std::fs::read_to_string(environment.path.join(".git/info/exclude")).unwrap();
-    assert!(exclude.contains(".cursor/rules/kagan.mdc"), "{exclude}");
-    assert!(cursor.join(".cursor-plugin/plugin.json").exists());
-    assert!(!agent.join("rules/kagan.mdc").exists());
-    assert_eq!(env["KG_THREAD_ID"], id.0);
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-async fn each_cursor_thread_keeps_its_own_rule_file(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let first_run = fixture.dir.path().join("cursor-a");
-    let second_run = fixture.dir.path().join("cursor-b");
-    let first = fake_agent(&first_run, "cursor-agent");
-    let second = fake_agent(&second_run, "cursor-agent");
-    let (first_id, _reap_a) = started(&fixture, first.to_str().unwrap(), cx).await;
-    ran(&first_run);
-    let agent = dunce::canonicalize(fixture.dir.path())
-        .unwrap()
-        .join("agent");
-    let first_rule = agent
-        .join("threads")
-        .join(&first_id.0)
-        .join("cursor/rules/kagan.mdc");
-    std::fs::write(&first_rule, "keep-first\n").unwrap();
-    let (second_id, _reap_b) = started(&fixture, second.to_str().unwrap(), cx).await;
-    ran(&second_run);
-    let second_rule = agent
-        .join("threads")
-        .join(&second_id.0)
-        .join("cursor/rules/kagan.mdc");
-    assert_ne!(first_rule, second_rule);
-    assert_eq!(
-        std::fs::read_to_string(&first_rule).unwrap(),
-        "keep-first\n"
-    );
-    assert!(
-        std::fs::read_to_string(&second_rule)
-            .unwrap()
-            .contains("alwaysApply: true")
-    );
 }
 
 #[cfg(unix)]
@@ -1091,7 +994,7 @@ async fn a_second_project_keeps_the_first_catalog_and_its_links(cx: &mut TestApp
     let second_run = second_dir.join("codex-second");
     let second_program = fake_agent(&second_run, "codex");
     let OpResult::Thread(second_thread) = op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: second.id.clone(),
             program: second_program.display().to_string(),
@@ -1102,8 +1005,10 @@ async fn a_second_project_keeps_the_first_catalog_and_its_links(cx: &mut TestApp
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await
