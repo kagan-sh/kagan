@@ -99,14 +99,14 @@ pub(crate) async fn acp_catalog(
     let catalog = database
         .call(move |store| {
             let mut out = Vec::with_capacity(catalog.len());
-            for (command, label) in &catalog {
+            for (command, label) in catalog {
                 let models = store
-                    .latest_options(command)?
+                    .latest_options(&command)?
                     .and_then(|options| options.into_iter().find(|option| option.is("model")))
                     .map_or_default(|option| option.values);
                 out.push(ProviderCatalog {
-                    command: command.clone(),
-                    label: label.clone(),
+                    command,
+                    label,
                     models,
                 });
             }

@@ -46,7 +46,12 @@ impl ChatView {
             current.provider = provider;
             current.provider_label = provider_label;
             current.model = model;
-            current.auto_seeded_prefix
+            if self.prompt.read(cx).value().trim().is_empty() {
+                current.auto_seeded_prefix = true;
+                true
+            } else {
+                false
+            }
         } else {
             let empty = self.prompt.read(cx).value().trim().is_empty();
             self.handoff = Some(Handoff {
@@ -110,6 +115,9 @@ impl ChatView {
     }
 
     pub(super) fn submit_handoff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sending.is_some() {
+            return;
+        }
         let Some(handoff) = self.handoff.clone() else {
             return;
         };
@@ -220,6 +228,7 @@ impl ChatView {
         self.sending = None;
         match result {
             Ok(_) => {
+                self.notice = None;
                 self.handoff = None;
                 self.thread_refs.clear();
                 self.clear_attachments(cx);
@@ -281,7 +290,7 @@ pub(super) fn bar(
             }),
     ));
     Some(
-        div()
+        h_flex()
             .id("chat-handoff-bar")
             .ui_container()
             .w_full()
@@ -294,12 +303,17 @@ pub(super) fn bar(
             .child(mark(&handoff.provider, cx))
             .child(
                 div()
+                    .flex_shrink_0()
                     .type_caption(cx)
                     .text_color(cx.theme().foreground)
                     .child("Handoff to new thread"),
             )
             .child(
                 div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
                     .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
                     .child(caption),
@@ -345,7 +359,7 @@ pub(super) fn submit_button(
     reported(
         "chat-handoff-submit-wrap",
         Facts {
-            disabled: !ready,
+            disabled: !ready || view.sending.is_some(),
             focus: Some(focus),
             hint: Some(tip.into()),
             ..Facts::button("New thread")
