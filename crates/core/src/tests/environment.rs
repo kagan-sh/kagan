@@ -92,6 +92,11 @@ async fn deleting_a_personal_thread_names_its_folder_and_removes_it_on_approval(
         "{question}"
     );
     assert!(question.contains("valuable-note.txt"), "{question}");
+    assert!(question.contains("cannot be recovered"), "{question}");
+    assert!(
+        question.contains("until the worktree is removed again"),
+        "{question}"
+    );
     let refused = cx
         .update(|cx| Workspace::answer_standalone(approval.clone(), "maybe".into(), cx))
         .await;

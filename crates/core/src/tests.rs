@@ -1999,6 +1999,44 @@ fn worktree_count(data: &Path) -> usize {
 }
 
 #[cfg(unix)]
+async fn consent(fixture: &Fixture, run: bool, cx: &mut TestAppContext) -> String {
+    let read = EnvironmentOp::Setup {
+        project_id: fixture.project.clone(),
+        rev: "HEAD".into(),
+    };
+    let OpResult::Setup(Some(setup)) = op(Op::Environment(read), cx).await.unwrap() else {
+        panic!("the setup script")
+    };
+    let hash = setup.hash.expect("a script hash");
+    let approve = cx.update(|cx| Workspace::approve_setup(fixture.project.clone(), &hash, run, cx));
+    approve.await.unwrap();
+    hash
+}
+
+#[cfg(unix)]
+async fn approve_setup(fixture: &Fixture, cx: &mut TestAppContext) {
+    consent(fixture, true, cx).await;
+}
+
+#[cfg(unix)]
+async fn refused_worktree(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, EnvironmentId) {
+    let repo = repo_dir(fixture);
+    empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
+    approve_setup(fixture, cx).await;
+    let OpResult::Thread(started) = op(worktree_run(fixture, Some("notes"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let environment_id = started.environment_id.clone().unwrap();
+    let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
+    assert!(folder.error.is_some(), "{folder:?}");
+    (started.id, environment_id)
+}
+
+#[cfg(unix)]
 async fn stop_archive_and_settle(
     thread: &ThreadId,
     environment_id: &EnvironmentId,
