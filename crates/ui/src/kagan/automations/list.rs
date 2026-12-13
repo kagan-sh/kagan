@@ -155,26 +155,20 @@ fn row(
 // rim that tells the state.
 fn seal(program: &str, id: &kg_domain::AutomationId, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let saved_icon: Option<AnyElement> = kg_core::Workspace::try_global(cx).and_then(|workspace| {
-        workspace
-            .read(cx)
-            .saved_icon_for_line(program)
-            .map(|bytes| {
-                Icon::default()
-                    .data(bytes)
-                    .with_size(px(almanac::SEAL_MARK))
-                    .text_color(muted)
-                    .into_any_element()
-            })
-    });
     let mark: AnyElement = if let Some((_, path)) = agent_mark(program) {
         svg()
             .path(path)
             .size(px(almanac::SEAL_MARK))
             .text_color(muted)
             .into_any_element()
-    } else if let Some(icon) = saved_icon {
-        icon
+    } else if let Some(bytes) = kg_core::Workspace::try_global(cx)
+        .and_then(|workspace| workspace.read(cx).saved_icon_for_line(program))
+    {
+        Icon::default()
+            .data(bytes.as_ref())
+            .with_size(px(almanac::SEAL_MARK))
+            .text_color(muted)
+            .into_any_element()
     } else if crate::kagan::picker::mark::is_acp_program(program, cx) {
         Icon::new(IconName::MessagesSquare)
             .with_size(px(almanac::SEAL_MARK))

@@ -115,23 +115,7 @@ pub(crate) async fn pin(database: Database, name: String, pinned: bool) -> Resul
 }
 
 pub(crate) fn validate_icon(path: &Path) -> Result<PathBuf> {
-    if path.as_os_str().is_empty() || !path.is_absolute() {
-        return Err(OpError::Invalid("icon path must be absolute".into()));
-    }
-    let canonical =
-        dunce::canonicalize(path).map_err(|_| OpError::Invalid("icon file is missing".into()))?;
-    if !canonical.is_file() {
-        return Err(OpError::Invalid("icon file is missing".into()));
-    }
-    let svg = canonical
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
-    if !svg {
-        return Err(OpError::Invalid("icon must be an .svg file".into()));
-    }
-    let bytes = read_icon_bytes(&canonical)?;
-    let _ = bytes;
-    Ok(canonical)
+    read_validated_icon(path).map(|(canonical, _)| canonical)
 }
 
 pub(crate) fn read_validated_icon(path: &Path) -> Result<(PathBuf, Vec<u8>)> {
@@ -159,7 +143,10 @@ fn read_icon_bytes(canonical: &Path) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     take.read_to_end(&mut bytes)
         .map_err(|_| OpError::Invalid("icon file is missing".into()))?;
-    if bytes.is_empty() || bytes.len() > SAVED_ICON_MAX_BYTES {
+    if bytes.is_empty() {
+        return Err(OpError::Invalid("icon file is empty".into()));
+    }
+    if bytes.len() > SAVED_ICON_MAX_BYTES {
         return Err(OpError::Invalid("icon is larger than 64 KiB".into()));
     }
     let text = std::str::from_utf8(&bytes)

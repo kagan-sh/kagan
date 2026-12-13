@@ -63,7 +63,7 @@ impl Workspace {
             .any(|saved| saved.acp && saved.line.trim() == line)
     }
     #[must_use]
-    pub fn saved_icon_for_line(&self, line: &str) -> Option<&[u8]> {
+    pub fn saved_icon_for_line(&self, line: &str) -> Option<Arc<[u8]>> {
         let line = line.trim();
         self.saved_programs
             .iter()
@@ -72,9 +72,8 @@ impl Workspace {
             .find_map(|path| self.saved_icon(path))
     }
     #[must_use]
-    pub fn saved_icon(&self, path: &Path) -> Option<&[u8]> {
-        let canonical = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        self.saved_icons.get(&canonical).map(AsRef::as_ref)
+    pub fn saved_icon(&self, path: &Path) -> Option<Arc<[u8]>> {
+        self.saved_icons.get(path).cloned()
     }
     #[must_use]
     pub fn environment(&self, id: &EnvironmentId) -> Option<&Entity<Environment>> {
@@ -120,7 +119,9 @@ impl Workspace {
                     if let Ok((canonical, bytes)) =
                         crate::host::saved_program::read_validated_icon(&path)
                     {
-                        map.insert(canonical, Arc::from(bytes.into_boxed_slice()));
+                        let bytes: Arc<[u8]> = Arc::from(bytes.into_boxed_slice());
+                        map.insert(canonical.clone(), bytes.clone());
+                        map.insert(path, bytes);
                     }
                 }
                 map

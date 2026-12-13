@@ -77,13 +77,7 @@ pub(crate) fn resolve_acp(
     home: Option<&Path>,
 ) -> std::result::Result<ResolvedProgram, ResolveError> {
     if direct_acp {
-        let found = resolve_program(line, environment, home)?;
-        return Ok(ResolvedProgram {
-            path: found.path,
-            args: found.args,
-            forwarded: AcpForwardedOptions::default(),
-            unmapped: Vec::new(),
-        });
+        return resolve_program(line, environment, home);
     }
     let (name, person_args) = kg_domain::split_program(line).map_err(ResolveError::Line)?;
     let (program, args) =
@@ -262,18 +256,18 @@ pub(crate) async fn prepare(
     let environment = crate::host::program::program_environment_of(this, cx);
     let home = crate::host::program::program_home_of(this, cx);
     let database = crate::workspace::database(this, cx)?;
-    let line = run.program.trim().to_owned();
-    let direct_acp = database
-        .call(move |store| {
-            Ok(store
-                .saved_programs()?
-                .into_iter()
-                .any(|saved| saved.acp && saved.line.trim() == line))
-        })
-        .await?;
     resolve_program(&run.program, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     if run.link == Link::Acp {
+        let line = run.program.trim().to_owned();
+        let direct_acp = database
+            .call(move |store| {
+                Ok(store
+                    .saved_programs()?
+                    .into_iter()
+                    .any(|saved| saved.acp && saved.line.trim() == line))
+            })
+            .await?;
         resolve_acp(
             &run.program,
             direct_acp,

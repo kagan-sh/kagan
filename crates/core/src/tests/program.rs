@@ -326,10 +326,10 @@ fn a_gemini_thread_has_no_acp_command_any_more() {
 fn a_direct_acp_command_runs_verbatim_without_an_adapter_lookup() {
     use crate::host::program::ProgramEnvironment;
     let dir = tempfile::tempdir().unwrap();
-    let tool = dir.path().join("tool");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
+        let tool = dir.path().join("tool");
         std::fs::write(&tool, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     }

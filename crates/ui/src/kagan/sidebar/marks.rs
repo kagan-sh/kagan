@@ -446,13 +446,13 @@ fn seal_name(
 
 fn saved_program_name(provider: &str, cx: &App) -> Option<String> {
     let workspace = kg_core::Workspace::try_global(cx)?;
-    let saved = workspace.read(cx).saved_programs().to_vec();
-    let mut names = saved
-        .into_iter()
+    let programs = &workspace.read(cx).saved_programs();
+    let mut names = programs
+        .iter()
         .filter(|program| program.line.trim() == provider.trim())
-        .map(|program| program.name);
+        .map(|program| &program.name);
     match (names.next(), names.next()) {
-        (Some(name), None) => Some(name),
+        (Some(name), None) => Some(name.clone()),
         _ => None,
     }
 }

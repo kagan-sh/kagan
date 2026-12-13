@@ -10,7 +10,8 @@ use crate::tests::kagan::shown;
 #[cfg(unix)]
 use crate::tests::kagan::thread_record;
 use crate::tests::kagan::{
-    choice_focused, chord, click, label, open, press_key, shows, value_of, wait_until,
+    choice_focused, chord, click, label, open, open_change, press_key, selected_of, shows,
+    value_of, wait_until,
 };
 
 fn save(cx: &mut TestAppContext, name: &str, line: &str) {
@@ -503,12 +504,24 @@ fn a_saved_acp_program_defaults_to_chat_and_shows_its_icon(cx: &mut TestAppConte
     assert!(acp, "a saved acp program answers ACP");
     let plain = cx.read(|cx| crate::kagan::picker::mark::is_acp_program("tool --plain", cx));
     assert!(!plain);
+    #[cfg(unix)]
+    fixture_programs(cx, data.path(), &["tool"]);
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "Agent");
     assert!(
         shows(cx, window, "program-icon-saved-Agent"),
         "the saved row draws its icon"
     );
+    #[cfg(unix)]
+    {
+        click(cx, window, "program-saved-Agent");
+        cx.run_until_parked();
+        open_change(cx, window);
+        wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
+        assert_eq!(label(cx, window, "run-as-caption"), "Run as");
+        assert_eq!(selected_of(cx, window, "run-as-chat"), Some(true));
+        assert_eq!(selected_of(cx, window, "run-as-terminal"), Some(false));
+    }
     std::fs::remove_file(icon).unwrap();
     let pin = cx.update(|cx| {
         Workspace::dispatch(
@@ -528,6 +541,11 @@ fn a_saved_acp_program_defaults_to_chat_and_shows_its_icon(cx: &mut TestAppConte
             .is_none()
     });
     assert!(missing, "a deleted icon falls back to the letter mark");
+    wait_until(cx, |cx| shows(cx, window, "program-mark-saved-Agent"));
+    assert!(
+        !shows(cx, window, "program-icon-saved-Agent"),
+        "a deleted icon renders the letter fallback"
+    );
 }
 
 // Whether an element lies inside the picker list, top and bottom.

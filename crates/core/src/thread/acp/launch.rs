@@ -32,8 +32,7 @@ pub(super) async fn launch(
                 .into_iter()
                 .any(|saved| saved.acp && saved.line.trim() == provider))
         })
-        .await
-        .unwrap_or(false);
+        .await?;
     let mut program = resolve_acp(
         &record.provider,
         direct_acp,

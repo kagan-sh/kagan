@@ -23,12 +23,13 @@ pub enum ProgramOp {
     Save {
         name: String,
         line: String,
-        /// Treat this saved program line as a direct ACP stdio command
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Treat this saved program line as a direct ACP stdio command"
+        )]
         #[serde(default)]
         acp: bool,
-        /// Local SVG icon file (at most 64 KiB)
-        #[arg(long)]
+        #[arg(long, help = "Local SVG icon file (at most 64 KiB)")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         icon: Option<PathBuf>,
     },

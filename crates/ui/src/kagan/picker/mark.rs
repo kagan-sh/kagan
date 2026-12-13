@@ -55,7 +55,7 @@ pub(crate) fn program_mark(
             .ui_container()
             .child(
                 Icon::default()
-                    .data(bytes)
+                    .data(bytes.as_ref())
                     .with_size(px(size))
                     .text_color(color),
             )
@@ -81,7 +81,6 @@ fn agent_path(command: &str) -> Option<&'static str> {
     agent_mark(command).map(|(_, path)| path)
 }
 
-/// Whether `program` runs over ACP: a built-in ACP command, or a saved `acp: true` program.
 pub(crate) fn is_acp_program(program: &str, cx: &App) -> bool {
     kg_domain::acp_command(program).is_some()
         || kg_core::Workspace::try_global(cx)

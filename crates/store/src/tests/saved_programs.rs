@@ -102,6 +102,50 @@ fn an_upsert_takes_the_acp_flag_and_icon_and_keeps_the_pin() {
     assert!(saved.pinned);
 }
 
+// A database from before the icon columns keeps its programs and gains them on open.
+#[test]
+fn a_database_without_acp_columns_gains_them_on_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.sqlite3");
+    let before = crate::store::MIGRATIONS.len() - 2;
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    crate::migrate(
+        &mut conn,
+        crate::store::MIGRATIONS[..before].iter().copied(),
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO saved_programs (name, line, pinned) VALUES ('Plain', 'codex', 0)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let store = crate::Store::open(&path).unwrap();
+    assert_eq!(
+        store.schema_version().unwrap(),
+        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
+    );
+    let plain = store.saved_program("Plain").unwrap().unwrap();
+    assert!(!plain.acp);
+    assert_eq!(plain.icon, None);
+    store
+        .upsert_saved_program(&SavedProgram {
+            name: "Plain".into(),
+            line: "npx -y agent --acp".into(),
+            pinned: false,
+            acp: true,
+            icon: Some(std::path::PathBuf::from("/icons/agent.svg")),
+        })
+        .unwrap();
+    let migrated = store.saved_program("Plain").unwrap().unwrap();
+    assert!(migrated.acp);
+    assert_eq!(
+        migrated.icon,
+        Some(std::path::PathBuf::from("/icons/agent.svg"))
+    );
+}
+
 #[test]
 fn saved_programs_round_trip_acp_and_icon() {
     let store = store();

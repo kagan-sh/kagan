@@ -484,7 +484,6 @@ fn append_thread(
             workspace
                 .read(scope.cx)
                 .saved_icon_for_line(&thread.provider)
-                .map(|bytes| std::sync::Arc::from(bytes.to_vec().into_boxed_slice()))
         });
     rows.push(Row {
         kind: Kind::Thread {

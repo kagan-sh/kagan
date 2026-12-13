@@ -135,7 +135,6 @@ pub struct SavedProgram {
     pub icon: Option<PathBuf>,
 }
 
-/// The largest icon a saved program can keep, in bytes.
 pub const SAVED_ICON_MAX_BYTES: usize = 64 * 1024;
 
 /// The name a saved program is kept under: trimmed, not empty, at most [`SAVED_NAME_MAX`]
