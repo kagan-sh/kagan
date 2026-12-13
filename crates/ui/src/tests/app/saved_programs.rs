@@ -5,14 +5,11 @@ use kg_domain::{Op, OpResult, Program, ProgramOp, ProgramSource};
 #[cfg(unix)]
 use super::picker::fixture_programs;
 use super::picker::{open_programs, start_in_plain_folder};
-#[cfg(unix)]
-use crate::tests::kagan::shown;
-#[cfg(unix)]
-use crate::tests::kagan::thread_record;
 use crate::tests::kagan::{
-    choice_focused, chord, click, label, open, open_change, press_key, selected_of, shows,
-    value_of, wait_until,
+    choice_focused, chord, click, label, open, press_key, shows, value_of, wait_until,
 };
+#[cfg(unix)]
+use crate::tests::kagan::{shown, thread_record};
 
 fn save(cx: &mut TestAppContext, name: &str, line: &str) {
     let task = cx.update(|cx| {
@@ -514,6 +511,7 @@ fn a_saved_acp_program_defaults_to_chat_and_shows_its_icon(cx: &mut TestAppConte
     );
     #[cfg(unix)]
     {
+        use crate::tests::kagan::{open_change, selected_of};
         click(cx, window, "program-saved-Agent");
         cx.run_until_parked();
         open_change(cx, window);
