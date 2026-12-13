@@ -6447,6 +6447,38 @@ fn a_send_while_the_agent_answers_waits_over_the_box_and_deletes(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn a_multiline_queued_message_stays_on_one_row(cx: &mut TestAppContext) {
+    let (kagan, window, _data, _id) = answering_chat(cx);
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| {
+            chat.set_draft("one\ntwo\nthree".into(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
+    let text = value_of(cx, window, "chat-queue-1").expect("the queued row's text");
+    assert!(
+        !text.contains('\n'),
+        "the row reads on one line, or its lines draw over the label and the box: {text:?}"
+    );
+    let one = cx.update(|cx| crate::theme::row_height(cx));
+    assert_eq!(
+        height_of(cx, window, "chat-queue-1"),
+        one,
+        "a queued message with newlines is still one row tall"
+    );
+    assert!(
+        row_top(cx, window, "chat-queue-1") < row_top(cx, window, "chat-box"),
+        "the queue sits over the box"
+    );
+}
+
+#[gpui_kit::test]
 fn a_short_output_block_is_only_as_tall_as_its_lines(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(
         cx,

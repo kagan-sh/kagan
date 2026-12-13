@@ -6,6 +6,7 @@ mod details;
 pub(crate) mod extra;
 mod files;
 pub(crate) mod finish;
+mod gitdir;
 mod halt;
 mod interaction;
 pub(crate) mod notify;
@@ -22,6 +23,7 @@ pub(crate) use archive::sweep_archived;
 
 pub(crate) use extra::Extras;
 pub(crate) use finish::StopReason;
+pub(crate) use gitdir::linked_git_common_dir;
 pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::Raised;
 pub(crate) use interaction::{Ask, Question, answer, cancel, clear_pending, raise, withdraw};

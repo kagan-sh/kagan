@@ -1,4 +1,4 @@
-use super::{CURSOR_VALUE_FLAGS, Known};
+use super::Known;
 
 pub(in crate::thread) struct AgentSpec {
     pub(in crate::thread) subcommands: &'static [&'static str],
@@ -141,31 +141,6 @@ const KIMI_VALUE_FLAGS: &[&str] = &[
     "--add-dir",
 ];
 
-const CURSOR_SUBCOMMANDS: &[&str] = &[
-    "about",
-    "agent",
-    "bedrock",
-    "create-chat",
-    "generate-rule",
-    "help",
-    "install-shell-integration",
-    "login",
-    "logout",
-    "ls",
-    "mcp",
-    "models",
-    "persist",
-    "plugin",
-    "resume",
-    "rule",
-    "status",
-    "team",
-    "uninstall-shell-integration",
-    "update",
-    "whoami",
-    "worker",
-];
-
 const CLAUDE_RESUME_FLAGS: &[&str] = &[
     "-c",
     "--continue",
@@ -180,7 +155,6 @@ const CLAUDE_RESUME_FLAGS: &[&str] = &[
     "--no-session-persistence",
 ];
 const CODEX_RESUME_FLAGS: &[&str] = &["resume", "fork"];
-const CURSOR_RESUME_FLAGS: &[&str] = &["--continue", "--new-session-id", "--resume"];
 const KIMI_RESUME_FLAGS: &[&str] = &["--session", "-S", "--continue", "-c"];
 const OPENCODE_RESUME_FLAGS: &[&str] = &["--session", "-s", "--continue", "-c"];
 const PI_RESUME_FLAGS: &[&str] = &[
@@ -208,12 +182,6 @@ impl Known {
                 value_flags: &[],
                 skill_roots: &[".agents/skills"],
                 resume_flags: CODEX_RESUME_FLAGS,
-            },
-            Self::Cursor => AgentSpec {
-                subcommands: CURSOR_SUBCOMMANDS,
-                value_flags: CURSOR_VALUE_FLAGS,
-                skill_roots: &[],
-                resume_flags: CURSOR_RESUME_FLAGS,
             },
             Self::Kimi => AgentSpec {
                 subcommands: KIMI_SUBCOMMANDS,

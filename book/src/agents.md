@@ -10,12 +10,12 @@ kagan discovers known agents on your `PATH`:
 - `codex` (Codex)
 - `agy` (Antigravity CLI)
 - `opencode` (OpenCode)
-- `cursor-agent` (Cursor Agent)
+- `grok` (Grok)
 - `pi` (Pi)
 - `kimi` (Kimi Code)
-- `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, `cline`, `droid`
+- `amp`, `aider`, `goose`, `qwen`, `copilot`, `cline`, `droid`
 
-Claude Code and Codex always appear on the New thread screen even before you install them; other recognized agents appear once found on `PATH`. For `agy`, kagan also checks `~/.local/bin/agy` when it is not on your login `PATH`.
+Claude Code and Codex always appear on the New thread screen even before you install them; other recognized agents appear once found on `PATH`. For `agy` and `grok`, kagan also checks `~/.local/bin` when it is not on your login `PATH`.
 
 ## Chat (ACP) vs. Terminal
 
@@ -55,4 +55,4 @@ kg preference set usage-limits false
 
 ## Agent rules (`instructions.md`)
 
-Add global rules in `<dataDir>/instructions.md` and per-project rules in `<project>/.kagan/instructions.md` (up to 16 KiB each). Edit them in **Settings → General → Agent rules** or via `kg instructions set`. When **Agent integration** is on, kagan passes those rules to `claude`, `codex`, `cursor-agent`, and `pi` at thread start.
+Add global rules in `<dataDir>/instructions.md` and per-project rules in `<project>/.kagan/instructions.md` (up to 16 KiB each). Edit them in **Settings → General → Agent rules** or via `kg instructions set`. When **Agent integration** is on, kagan passes those rules to `claude`, `codex`, and `pi` at thread start.

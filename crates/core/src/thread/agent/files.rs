@@ -8,8 +8,6 @@ use crate::host::database::Result;
 
 use super::Known;
 
-const CURSOR_RULE: &str = ".cursor/rules/kagan.mdc";
-
 #[derive(Clone, Copy)]
 pub(super) struct AgentFiles<'a> {
     pub(super) hooks: bool,
@@ -20,7 +18,6 @@ pub(super) struct AgentFiles<'a> {
     pub(super) cli: &'a Path,
     pub(super) socket: Option<&'a OsStr>,
     pub(super) note: &'a str,
-    pub(super) rule: &'a str,
     pub(super) skills_root: &'a Path,
     pub(super) kimi_home: Option<&'a Path>,
 }
@@ -34,31 +31,16 @@ pub(super) async fn write_agent_files(
         hooks,
         agent,
         id,
-        folder,
+        folder: _,
         cli,
         socket,
         note,
-        rule,
-        skills_root,
+        skills_root: _,
         kimi_home: _,
         allow_native_subagents: _,
     } = files;
     match known {
         Known::Claude => write_files(claude_files(agent, id, cli, socket, note, hooks), cx).await,
-        Known::Cursor => {
-            let dir = cursor_dir(agent, id);
-            write_files(cursor_files(&dir, rule), cx).await?;
-            let skills = skills_root.to_owned();
-            let folder = folder.to_owned();
-            let rule = rule.to_owned();
-            cx.background_spawn(async move {
-                write_workspace_rule(&folder, &rule)?;
-                exclude_cursor_rule(&folder)?;
-                link_cursor_skills(&dir, &skills)
-            })
-            .await?;
-            Ok(())
-        }
         Known::Pi => write_files(pi_files(agent, id, note), cx).await,
         Known::Codex | Known::Kimi | Known::OpenCode => Ok(()),
     }
@@ -66,10 +48,6 @@ pub(super) async fn write_agent_files(
 
 pub(super) fn thread_dir(agent: &Path, id: &str) -> PathBuf {
     agent.join("threads").join(id)
-}
-
-fn cursor_dir(agent: &Path, id: &str) -> PathBuf {
-    thread_dir(agent, id).join("cursor")
 }
 
 pub(super) fn plugin_dir<'a>(agent: &'a Path, skills_root: &'a Path) -> &'a Path {
@@ -86,7 +64,6 @@ pub(super) fn flags(known: Known, files: &AgentFiles) -> Vec<OsString> {
         cli,
         socket,
         note: _,
-        rule: _,
         skills_root,
         kimi_home,
     } = *files;
@@ -112,10 +89,6 @@ pub(super) fn flags(known: Known, files: &AgentFiles) -> Vec<OsString> {
             }
             flags
         }
-        Known::Cursor => vec![
-            OsString::from("--plugin-dir"),
-            cursor_dir(agent, id).into_os_string(),
-        ],
         Known::Codex => {
             let mut flags = Vec::new();
             if !allow_native_subagents {
@@ -193,61 +166,8 @@ pub(super) fn environment(
     }
     env
 }
-fn cursor_files(dir: &Path, rule: &str) -> Vec<(PathBuf, String)> {
-    vec![
-        (
-            dir.join(".cursor-plugin").join("plugin.json"),
-            "{\"name\": \"kagan\"}\n".into(),
-        ),
-        (dir.join("rules").join("kagan.mdc"), rule.to_owned()),
-    ]
-}
-
-fn write_workspace_rule(folder: &Path, rule: &str) -> std::io::Result<()> {
-    let path = folder.join(CURSOR_RULE);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, rule)
-}
-
-fn exclude_cursor_rule(folder: &Path) -> std::io::Result<()> {
-    let _turn = links_turn();
-    edit_exclude(folder, |text| {
-        if text.lines().any(|line| line.trim() == CURSOR_RULE) {
-            return None;
-        }
-        let mut next = text.to_owned();
-        if !next.is_empty() && !next.ends_with('\n') {
-            next.push('\n');
-        }
-        next.push_str(CURSOR_RULE);
-        next.push('\n');
-        Some(next)
-    })
-}
-
 fn note_path(agent: &Path, id: &str) -> PathBuf {
     thread_dir(agent, id).join("note.txt")
-}
-
-fn link_cursor_skills(dir: &Path, skills: &Path) -> std::io::Result<()> {
-    let skills = match dunce::canonicalize(skills) {
-        Ok(skills) => skills,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    let link = dir.join("skills");
-    match std::fs::symlink_metadata(&link) {
-        Ok(meta) if meta.file_type().is_symlink() => match std::fs::read_link(&link) {
-            Ok(current) if current == skills => return Ok(()),
-            Ok(_) | Err(_) => std::fs::remove_file(&link)?,
-        },
-        Ok(_) => std::fs::remove_dir_all(&link)?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
-    }
-    symlink_dir(&skills, &link)
 }
 
 // Codex and OpenCode read skills from the working folder and have no per-run skills
@@ -420,35 +340,7 @@ fn git_exclude(folder: &Path) -> Option<PathBuf> {
     if git.is_dir() {
         return Some(git.join("info").join("exclude"));
     }
-    if !git.is_file() {
-        return None;
-    }
-    let text = std::fs::read_to_string(&git).ok()?;
-    let dir = text
-        .lines()
-        .find_map(|line| line.strip_prefix("gitdir: "))?;
-    let dir = Path::new(dir.trim());
-    let dir = if dir.is_absolute() {
-        dir.to_path_buf()
-    } else {
-        folder.join(dir)
-    };
-    let common = std::fs::read_to_string(dir.join("commondir"))
-        .ok()
-        .map(|text| text.trim().to_owned())
-        .filter(|text| !text.is_empty())
-        .map(|text| {
-            let path = Path::new(&text);
-            if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                dir.join(path)
-            }
-        })
-        .map_or_else(
-            || dir.clone(),
-            |path| dunce::canonicalize(&path).unwrap_or(path),
-        );
+    let common = crate::thread::linked_git_common_dir(folder)?;
     Some(common.join("info").join("exclude"))
 }
 

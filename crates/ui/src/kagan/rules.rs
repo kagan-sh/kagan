@@ -19,8 +19,7 @@ const CHANGED: &str =
 const REFUSED: &str =
     "Not saved: the rules changed elsewhere. Press Save again to replace them with your text.";
 const SHOWN: &str = "The rules changed elsewhere, so this shows them.";
-const PROGRAMS: &str =
-    "Claude Code, Codex, Cursor Agent and Pi read these rules. Kimi and opencode do not.";
+const PROGRAMS: &str = "Claude Code, Codex and Pi read these rules. Kimi and opencode do not.";
 
 // What the box holds against the file. Save writes only in `Ready`, so a failed or slow read
 // can never turn into a Clear of a file the person did not see.
