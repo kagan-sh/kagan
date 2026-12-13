@@ -23,7 +23,7 @@ url.workspace = true
 percent-encoding = "=2.3.2"
 dunce.workspace = true
 tree-sitter = "=0.26.13"
-jiff = "=1.1.0"
+jiff = "=1.1.1"
 similar = "=3.2.1"
 markdown = "=1.0.0"
 

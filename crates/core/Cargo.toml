@@ -12,15 +12,15 @@ kg-store.workspace = true
 kg-terminal.workspace = true
 gpui-kit.workspace = true
 async-channel.workspace = true
-agent-client-protocol = { version = "=5.6.1", default-features = false, features = ["unstable_session_fork", "unstable_session_cursors"] }
+agent-client-protocol = { version = "=5.7.0", default-features = false, features = ["unstable_session_fork", "unstable_session_cursors"] }
 base64 = "=0.23.1"
 url.workspace = true
-jiff = "=1.1.0"
+jiff = "=1.1.1"
 dunce.workspace = true
 futures.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
 hex.workspace = true
-minisign-verify = "=0.3.0"
+minisign-verify = "=0.3.1"
 reqwest = { package = "gpui-pre-reqwest", version = "=0.12.15", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
 semver.workspace = true
 serde.workspace = true
@@ -50,6 +50,6 @@ workspace = true
 [dev-dependencies]
 clap.workspace = true
 proptest.workspace = true
-minisign = "=0.10.0"
+minisign = "=0.10.1"
 gpui-kit = { workspace = true, features = ["test-support"] }
 rusqlite.workspace = true
