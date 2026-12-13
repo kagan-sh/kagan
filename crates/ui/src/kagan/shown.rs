@@ -1,7 +1,5 @@
 use crate::theme::TypeScale as _;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::Disableable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -822,16 +820,14 @@ impl Kagan {
                     focus: Some(focus.clone()),
                     ..Facts::button("Thread actions")
                 },
-                // Header ink follows focus, so this stays on the kit button.
-                Button::new("thread-actions-control")
-                    .small()
-                    .ghost()
-                    .icon(gpui_kit::assets::IconName::Ellipsis)
-                    .accessibility_label("Thread actions")
-                    .tooltip(tip("Thread actions", &ThreadActions, cx))
-                    .text_color(super::header::ink(&focus, window, cx))
-                    .track_focus(&focus)
-                    .on_click(dispatch(ThreadActions)),
+                IconButton::new(
+                    "thread-actions-control",
+                    gpui_kit::assets::IconName::Ellipsis,
+                    "Thread actions",
+                )
+                .tooltip(tip("Thread actions", &ThreadActions, cx))
+                .focus(&focus)
+                .on_click(dispatch(ThreadActions)),
             ))
             .when_some(self.title.menu.as_ref(), |wrap, (menu, _)| {
                 wrap.child(menu_popup(
@@ -941,8 +937,6 @@ impl Kagan {
             .when(live, |header| {
                 let tip = super::controls::tip(stop, &StopThread, cx);
                 let focus = super::tab_stop(window, cx, "stop-focus");
-                let ink = (!off).then(|| super::header::ink(&focus, window, cx));
-                // Header ink follows focus, so this stays on the kit button.
                 header.child(reported(
                     "stop",
                     Facts {
@@ -950,14 +944,10 @@ impl Kagan {
                         focus: Some(focus.clone()),
                         ..Facts::button(stop)
                     },
-                    Button::new("stop-button")
-                        .small()
-                        .ghost()
-                        .label(stop)
-                        .disabled(off)
-                        .tooltip(tip)
-                        .when_some(ink, gpui_kit::Styled::text_color)
-                        .track_focus(&focus)
+                    crate::design::Button::quiet("stop-button", stop)
+                        .tooltip(tip.clone())
+                        .focus(&focus)
+                        .when(off, |button| button.disabled(tip.clone()))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.stop(&StopThread, window, cx)),
                         ),

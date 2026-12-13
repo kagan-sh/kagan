@@ -4,6 +4,3 @@
 #   sh scripts/view-colors.sh --baseline
 
 crates/ui/src/components/button.rs button: 1
-crates/ui/src/components/chat.rs button: 1
-crates/ui/src/kagan/activity/summary.rs button: 1
-crates/ui/src/kagan/shown.rs button: 2
