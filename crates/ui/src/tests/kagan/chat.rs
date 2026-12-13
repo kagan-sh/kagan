@@ -11,9 +11,9 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    Attachment, Event, EventKind, InteractionOption, Link, Op, OptionRole, PendingInteraction,
-    PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOp, ThreadOption,
-    ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
+    ApprovalDetail, Attachment, Event, EventKind, InteractionOption, Link, Op, OptionRole,
+    PendingInteraction, PendingInteractionId, Role, Thread, ThreadCommand, ThreadId, ThreadOp,
+    ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
 };
 
 use super::{
@@ -1046,6 +1046,16 @@ fn show_approval(
     options: Vec<InteractionOption>,
     environment: Option<kg_domain::EnvironmentId>,
 ) -> (AnyWindowHandle, tempfile::TempDir) {
+    show_approval_with_detail(cx, kind, options, environment, None)
+}
+
+fn show_approval_with_detail(
+    cx: &mut TestAppContext,
+    kind: ToolKind,
+    options: Vec<InteractionOption>,
+    environment: Option<kg_domain::EnvironmentId>,
+    detail: Option<ApprovalDetail>,
+) -> (AnyWindowHandle, tempfile::TempDir) {
     let (_kagan, window, data) = open(cx);
     let asked = PendingInteraction {
         id: PendingInteractionId("pn_1".into()),
@@ -1053,7 +1063,7 @@ fn show_approval(
         title: "opencode wants to run a command".into(),
         options,
         fields: None,
-        detail: None,
+        detail,
         other: false,
         created_at: Timestamp(1),
     };
@@ -2404,6 +2414,36 @@ fn a_command_in_a_worktree_says_where_it_runs(cx: &mut TestAppContext) {
     );
     wait_until(cx, |cx| shows(cx, window, "chat-approval-runs-pn_1"));
     assert!(shows(cx, window, "chat-approval-value-pn_1"));
+}
+
+#[gpui_kit::test]
+fn a_chat_permission_card_with_detail_draws_the_command_once(cx: &mut TestAppContext) {
+    let detail = ApprovalDetail {
+        source: None,
+        path: Some("/work/kagan".into()),
+        powers: Vec::new(),
+        caution: None,
+        command: Some("cargo t".into()),
+    };
+    let (window, _data) = show_approval_with_detail(
+        cx,
+        ToolKind::Execute,
+        permission_options(),
+        None,
+        Some(detail),
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-approval-value-pn_1"));
+    assert_eq!(label(cx, window, "chat-approval-value-pn_1"), "cargo t");
+    for part in [
+        "approval-command-chat-pn_1",
+        "approval-path-chat-pn_1",
+        "approval-powers-chat-pn_1",
+    ] {
+        assert!(
+            !shows(cx, window, part),
+            "the chat card draws its own block, never the drawer's: {part}"
+        );
+    }
 }
 
 #[gpui_kit::test]

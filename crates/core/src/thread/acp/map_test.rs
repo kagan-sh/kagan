@@ -135,3 +135,138 @@ fn a_diff_too_long_is_cut_at_a_character_on_both_sides() {
         &diff.new[diff.new.len() - 40..]
     );
 }
+
+fn permission_call(input: Option<serde_json::Value>, title: Option<&str>) -> ToolCall {
+    ToolCall {
+        id: "call_1".into(),
+        name: Some("bash".into()),
+        kind: Some(ToolKind::Execute),
+        title: title.map(str::to_owned),
+        status: Some(ToolStatus::Pending),
+        input,
+        output: None,
+        diff: Vec::new(),
+        locations: vec![ToolLocation {
+            path: "/work/kagan".into(),
+            line: None,
+        }],
+        approval: None,
+    }
+}
+
+#[test]
+fn a_permission_names_the_command_line_it_asks_for() {
+    let call = permission_call(
+        Some(serde_json::json!({"CommandLine": "cargo t -p kg-core"})),
+        Some("Run the tests"),
+    );
+    let detail = detail(&call).expect("a command");
+    assert_eq!(
+        detail.command.as_deref(),
+        Some("cargo t -p kg-core"),
+        "{detail:?}"
+    );
+    assert_eq!(detail.path.as_deref(), Some("/work/kagan"), "{detail:?}");
+}
+
+#[test]
+fn a_permission_without_a_command_line_falls_back_to_its_title() {
+    let call = permission_call(None, Some("Run the tests"));
+    let shown = detail(&call).expect("a title");
+    assert_eq!(shown.command.as_deref(), Some("Run the tests"), "{shown:?}");
+    let bare = ToolCall {
+        input: None,
+        title: None,
+        locations: Vec::new(),
+        ..permission_call(None, None)
+    };
+    assert!(detail(&bare).is_none(), "nothing to show is no detail");
+}
+
+#[test]
+fn a_permission_cuts_a_command_that_runs_on() {
+    let long = "x".repeat(DETAIL_TEXT_MAX + 1);
+    let call = permission_call(Some(serde_json::json!({"command": long})), None);
+    let command = detail(&call).expect("a command").command.expect("cut");
+    assert!(
+        command.len() < DETAIL_TEXT_MAX + CUT.len() + 4,
+        "{}",
+        command.len()
+    );
+    assert!(command.ends_with(CUT), "{}", &command[command.len() - 40..]);
+}
+
+#[test]
+fn a_permission_names_the_file_search_or_page_it_asks_for() {
+    for (input, want) in [
+        (serde_json::json!({"file_path": "src/lib.rs"}), "src/lib.rs"),
+        (serde_json::json!({"path": "src/lib.rs"}), "src/lib.rs"),
+        (serde_json::json!({"pattern": "TODO"}), "TODO"),
+        (serde_json::json!({"query": "TODO"}), "TODO"),
+        (serde_json::json!({"glob": "*.rs"}), "*.rs"),
+        (
+            serde_json::json!({"url": "https://example.com"}),
+            "https://example.com",
+        ),
+    ] {
+        let call = permission_call(Some(input), None);
+        assert_eq!(
+            detail(&call).expect("a target").command.as_deref(),
+            Some(want),
+            "the card names the tool target"
+        );
+    }
+}
+
+#[test]
+fn a_permission_without_a_named_target_falls_back_to_its_diff_path() {
+    let call = ToolCall {
+        kind: Some(ToolKind::Edit),
+        input: None,
+        diff: vec![ToolDiff {
+            path: "src/lib.rs".into(),
+            old: None,
+            new: "+ one".into(),
+        }],
+        ..permission_call(None, None)
+    };
+    assert_eq!(
+        detail(&call).expect("a target").command.as_deref(),
+        Some("src/lib.rs")
+    );
+}
+
+#[test]
+fn a_whitespace_command_falls_back_to_the_title_and_a_long_title_is_cut() {
+    let call = permission_call(
+        Some(serde_json::json!({"command": "   "})),
+        Some("Run the tests"),
+    );
+    assert_eq!(
+        detail(&call).expect("a title").command.as_deref(),
+        Some("Run the tests")
+    );
+    let long = "x".repeat(DETAIL_TEXT_MAX + 1);
+    let call = permission_call(None, Some(&long));
+    let command = detail(&call).expect("a title").command.expect("cut");
+    assert!(
+        command.len() < DETAIL_TEXT_MAX + CUT.len() + 4,
+        "{}",
+        command.len()
+    );
+    assert!(command.ends_with(CUT), "{}", &command[command.len() - 40..]);
+}
+
+#[test]
+fn an_empty_location_path_never_draws_an_empty_row() {
+    let call = ToolCall {
+        locations: vec![ToolLocation {
+            path: "   ".into(),
+            line: None,
+        }],
+        ..permission_call(Some(serde_json::json!({"command": "cargo t"})), None)
+    };
+    let shown = detail(&call).expect("a command");
+    assert_eq!(shown.command.as_deref(), Some("cargo t"), "{shown:?}");
+    assert!(shown.path.is_none(), "no path row: {shown:?}");
+}
