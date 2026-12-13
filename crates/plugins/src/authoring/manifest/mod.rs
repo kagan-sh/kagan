@@ -14,7 +14,10 @@ pub(crate) use settings::schema_failure;
 
 #[cfg(test)]
 pub(crate) use fetch::Method;
-pub(crate) use fetch::{Area, Env, Fetch, FetchError, FetchKind, LOCAL_FETCH_CAP, Powers, Program};
+pub(crate) use fetch::{
+    Area, Env, Fetch, FetchError, FetchKind, LOCAL_FETCH_CAP, Powers, Program, ProgramSource,
+    is_forbidden_child_env, parse_fetch_host,
+};
 pub(crate) use grant::Grant;
 pub(crate) use roots::{ReadRootError, inside, read_root};
 pub(crate) use settings::Settings;
@@ -196,8 +199,9 @@ impl Manifest {
         self.check_schedules()?;
         self.check_tools(root)?;
         self.check_options()?;
-        self.check_native()?;
+        self.check_native(&kg_core::plugin_data_dir(data_dir, &self.id))?;
         self.check_fetch()?;
+        self.check_downloads()?;
         self.check_exports()?;
         self.check_calls()?;
         self.check_read(data_dir)?;
@@ -413,17 +417,41 @@ impl Manifest {
         Ok(())
     }
 
-    fn check_native(&self) -> Result<(), Error> {
+    fn check_native(&self, data_dir: &Path) -> Result<(), Error> {
         for program in &self.powers.run {
-            if program.program.is_empty() || Path::new(&program.program).components().count() != 1 {
-                return Err(Error::Invalid("run program must be a name on PATH".into()));
+            fetch::check_program(program, data_dir)?;
+        }
+        Ok(())
+    }
+
+    fn check_downloads(&self) -> Result<(), Error> {
+        let mut seen = BTreeSet::new();
+        for download in &self.powers.downloads {
+            if fetch::is_ip_literal(&download.host) {
+                return Err(Error::Invalid(format!(
+                    "downloads host {:?} must be a hostname, not an IP literal",
+                    download.host
+                )));
             }
-            if program.program.eq_ignore_ascii_case("kg")
-                || program.program.eq_ignore_ascii_case("kg.exe")
-            {
-                return Err(Error::Invalid(
-                    "kg cannot be granted: a plugin reaches kagan through the host, not its command line".into(),
-                ));
+            if !matches!(parse_fetch_host(&download.host), Ok(FetchKind::Remote)) {
+                return Err(Error::Invalid(format!(
+                    "downloads host {:?} must be a remote hostname, like api.github.com",
+                    download.host
+                )));
+            }
+            if !(1..=gpui_shell::download::HARD_MAX_DOWNLOAD_BYTES).contains(&download.max_bytes) {
+                return Err(Error::Invalid(format!(
+                    "downloads from {} allows 1 to {} bytes, not {}",
+                    download.host,
+                    gpui_shell::download::HARD_MAX_DOWNLOAD_BYTES,
+                    download.max_bytes
+                )));
+            }
+            if !seen.insert(download.host.to_ascii_lowercase()) {
+                return Err(Error::Invalid(format!(
+                    "downloads lists {} twice",
+                    download.host
+                )));
             }
         }
         Ok(())
@@ -539,6 +567,12 @@ impl Manifest {
             .into_iter()
             .chain(powers.run.iter().map(|program| program.program.as_str()))
             .chain(powers.fetch.iter().map(|fetch| fetch.host.as_str()))
+            .chain(
+                powers
+                    .downloads
+                    .iter()
+                    .map(|download| download.host.as_str()),
+            )
             .chain(powers.read.iter().map(String::as_str))
             .chain(self.settings.values().map(Setting::title))
             .chain(self.ui.status.iter().map(|status| status.title.as_str()))

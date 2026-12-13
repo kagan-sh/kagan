@@ -14,7 +14,9 @@ use serde_json::{Map, Value};
 
 use crate::jobs::Jobs;
 use crate::manifest::{self, AgentChoice, Grant, Setting, Tool};
-use crate::{Level, Result, area, commands, http_grants, process, schedule, secret, watchdog};
+use crate::{
+    Level, Result, area, commands, downloads, http_grants, process, schedule, secret, watchdog,
+};
 
 use super::{Active, Discovered, Hold, Loaded, Loading, PluginHost, Schema, hold};
 
@@ -267,7 +269,11 @@ async fn plugin_setting(
         })
         .await
 }
-type Prepared = (Policy, Entity<process::Processes>);
+type Prepared = (
+    Policy,
+    Entity<process::Processes>,
+    Entity<downloads::Downloads>,
+);
 
 impl Active {
     pub(super) fn value(&self, key: &str) -> Option<Value> {
@@ -334,6 +340,7 @@ impl Active {
             .http_requests(http_grants(&powers.fetch).map_err(|error| failed(&error))?);
 
         let processes = cx.new(|_| process::Processes::default());
+        let download_owner = cx.new(|_| downloads::Downloads::default());
         let policy = Policy::new()
             .with_application(&id.0)
             .with_data_dir(data)
@@ -344,6 +351,7 @@ impl Active {
             root: &self.root,
             read_roots: &read_roots,
             processes: &processes,
+            downloads: download_owner.read_with(cx, |downloads, _| downloads.shared()),
         };
         let policy = area::modules(
             id,
@@ -360,12 +368,13 @@ impl Active {
         .filter(|(gate, _)| match gate {
             area::Gate::Always => true,
             area::Gate::Area(area) => powers.areas.contains(area),
+            area::Gate::Downloads => !powers.downloads.is_empty(),
             area::Gate::Read => !powers.read.is_empty(),
         })
         .map(|(_, module)| module)
         .try_fold(policy, Policy::with_host_module)
         .map_err(|e| failed(&e))?;
-        Ok((policy, processes))
+        Ok((policy, processes, download_owner))
     }
 
     pub(super) fn tool(&self, name: &str) -> Option<(&Tool, &Schema)> {
@@ -381,6 +390,7 @@ struct InFlight {
     runtime: Rc<ShellRuntime>,
     policy: Policy,
     processes: Entity<process::Processes>,
+    downloads: Entity<downloads::Downloads>,
     jobs: Rc<Jobs>,
     root: PathBuf,
     entry: String,
@@ -456,7 +466,7 @@ impl PluginHost {
             ))));
         };
         let jobs = Jobs::new();
-        let (policy, processes) =
+        let (policy, processes, downloads) =
             match active.policy(id, &data, &self.data_dir, &jobs, &self.secrets, cx) {
                 Ok(prepared) => prepared,
                 Err(error) => return Task::ready(Err(error)),
@@ -475,6 +485,7 @@ impl PluginHost {
             runtime,
             policy,
             processes,
+            downloads,
             jobs,
             root: active.root.clone(),
             entry: active.manifest.entry.clone(),
@@ -517,6 +528,9 @@ impl PluginHost {
                         in_flight
                             .processes
                             .update(cx, |processes, _| processes.close());
+                        in_flight
+                            .downloads
+                            .update(cx, |downloads, _| downloads.close());
                     });
                 }
                 Err(OpError::Failed(unloaded_driver))
@@ -586,6 +600,7 @@ impl PluginHost {
             runtime,
             policy,
             processes,
+            downloads,
             jobs,
             root,
             entry,
@@ -599,6 +614,7 @@ impl PluginHost {
         if stale {
             let _ = window.update(cx, |_, window, _| window.remove_window());
             processes.update(cx, |processes, _| processes.close());
+            downloads.update(cx, |downloads, _| downloads.close());
             return Err(unloaded());
         }
         let mounted = window
@@ -621,6 +637,7 @@ impl PluginHost {
             Err(message) => {
                 let message = format!("plugin {id} failed to load: {message}");
                 processes.update(cx, |processes, _| processes.close());
+                downloads.update(cx, |downloads, _| downloads.close());
                 let _ = window.update(cx, |_, window, _| window.remove_window());
                 let waiters = self
                     .active
@@ -647,6 +664,7 @@ impl PluginHost {
         }) else {
             let _ = window.update(cx, |_, window, _| window.remove_window());
             processes.update(cx, |processes, _| processes.close());
+            downloads.update(cx, |downloads, _| downloads.close());
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
@@ -658,6 +676,7 @@ impl PluginHost {
             application,
             jobs: jobs.clone(),
             processes,
+            downloads,
         });
         let waiters = active
             .loading

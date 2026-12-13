@@ -2,6 +2,8 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use gpui_kit::{App, Entity};
 use gpui_shell::{HostArguments, HostError, HostModule, HostValue};
@@ -17,6 +19,7 @@ pub(crate) struct Bound<'a> {
     pub root: &'a Path,
     pub read_roots: &'a [PathBuf],
     pub processes: &'a Entity<crate::process::Processes>,
+    pub downloads: Arc<AtomicBool>,
 }
 
 /// What `host.settings()` reads.
@@ -30,6 +33,7 @@ pub(crate) struct Values {
 pub(crate) enum Gate {
     Always,
     Area(Area),
+    Downloads,
     Read,
 }
 
@@ -94,8 +98,12 @@ pub(crate) fn modules(
     data: &Path,
 ) -> Vec<(Gate, HostModule)> {
     let process = match bound {
-        Some(bound) => crate::process::module(bound.processes, bound.grant, bound.root),
+        Some(bound) => crate::process::module(bound.processes, bound.grant, bound.root, data),
         None => HostModule::new("kagan/process").declarations(crate::process::DECLARATIONS),
+    };
+    let downloads = match bound {
+        Some(bound) => crate::downloads::module(&bound.downloads, bound.grant, data),
+        None => HostModule::new("kagan/downloads").declarations(crate::downloads::DECLARATIONS),
     };
     let files = crate::files::module(bound.map(|bound| bound.read_roots), id, &values.secrets);
     let status = values.status.clone();
@@ -108,6 +116,7 @@ pub(crate) fn modules(
             crate::ui_host::extend(host(id, values), id, status.as_ref(), &secrets),
         ),
         (Gate::Area(Area::Process), process),
+        (Gate::Downloads, downloads),
         (Gate::Area(Area::Threads), crate::threads::module(id)),
         (Gate::Area(Area::Chat), crate::chat::module()),
         (

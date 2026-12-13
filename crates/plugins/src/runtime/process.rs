@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::area::{from_host, to_host, with_app};
-use crate::manifest::{Env, Grant};
+use crate::manifest::{Env, Grant, Program, ProgramSource, is_forbidden_child_env};
 
 #[derive(Default)]
 pub(crate) struct Processes {
@@ -52,7 +52,10 @@ struct RunOptions {
     cwd: Option<PathBuf>,
     stdin: Option<String>,
     timeout_ms: Option<f64>,
+    env: Option<BTreeMap<String, String>>,
 }
+
+const MAX_ENV_VALUE: usize = 4096;
 
 fn parse<T: serde::de::DeserializeOwned + Default>(args: &HostArguments) -> Result<T, HostError> {
     args.get(2).map_or_else(
@@ -103,14 +106,21 @@ fn environment(inherit: bool) -> Vec<(OsString, OsString)> {
 
 fn command(
     program: &Path,
+    from_data: bool,
     args: &[String],
     cwd: &Path,
     inherit: bool,
+    extra: Vec<(OsString, OsString)>,
 ) -> Result<Command, HostError> {
     let path = kg_process::user_path().and_then(|path| absolute_only(&path));
-    let env = with_path(environment(inherit), path.as_deref());
-    let program = find_program(program, path.as_deref(), pathext().as_deref())
-        .ok_or_else(|| HostError::new(format!("program {} not found", program.display())))?;
+    let mut env = with_path(environment(inherit), path.as_deref());
+    env.extend(extra);
+    let program = if from_data {
+        program.to_owned()
+    } else {
+        find_program(program, path.as_deref(), pathext().as_deref())
+            .ok_or_else(|| HostError::new(format!("program {} not found", program.display())))?
+    };
     let mut command = Command::new(program);
     command.args(args).env_clear().envs(env).current_dir(cwd);
     Ok(command)
@@ -171,7 +181,12 @@ async fn pipes(
 
 // A granted program runs in the plugin's own folder or in a folder kagan lists, never in a folder
 // the plugin made up: the program has the person's files, so its starting point is kagan's choice.
-fn allowed_folder(cx: &gpui_kit::App, cwd: &Path, root: &Path) -> Result<PathBuf, String> {
+fn allowed_folder(
+    cx: &gpui_kit::App,
+    cwd: &Path,
+    root: &Path,
+    data_dir: &Path,
+) -> Result<PathBuf, String> {
     let wanted = dunce::canonicalize(cwd).map_err(|error| {
         format!(
             "cannot use {} as the working folder: {error}",
@@ -181,6 +196,9 @@ fn allowed_folder(cx: &gpui_kit::App, cwd: &Path, root: &Path) -> Result<PathBuf
     let main = dunce::canonicalize(root)
         .map_err(|error| format!("cannot read {}: {error}", root.display()))?;
     if wanted == main {
+        return Ok(wanted);
+    }
+    if dunce::canonicalize(data_dir).is_ok_and(|data| wanted.starts_with(&data)) {
         return Ok(wanted);
     }
     let workspace = kg_core::Workspace::global(cx);
@@ -199,11 +217,65 @@ fn allowed_folder(cx: &gpui_kit::App, cwd: &Path, root: &Path) -> Result<PathBuf
     }
 }
 
+fn resolve_data(entry: &Program, data_dir: &Path) -> Result<PathBuf, HostError> {
+    let data_canon = dunce::canonicalize(data_dir)
+        .map_err(|cause| error(format!("cannot read the plugin's data folder: {cause}")))?;
+    let candidate = data_dir.join(&entry.program);
+    #[cfg(windows)]
+    let candidate = probe_pathext(candidate);
+    let target = dunce::canonicalize(&candidate)
+        .map_err(|cause| error(format!("cannot read {}: {cause}", entry.program)))?;
+    if !(target.starts_with(&data_canon) && target != data_canon && target.is_file()) {
+        return Err(HostError::new(format!(
+            "{} must be a file inside the plugin's data folder",
+            entry.program
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if target
+            .metadata()
+            .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 == 0)
+        {
+            return Err(HostError::new(format!(
+                "{} is not executable",
+                entry.program
+            )));
+        }
+    }
+    Ok(target)
+}
+
+#[cfg(windows)]
+fn probe_pathext(candidate: PathBuf) -> PathBuf {
+    if candidate.extension().is_some() || candidate.is_file() {
+        return candidate;
+    }
+    let Some(pathext) = pathext() else {
+        return candidate;
+    };
+    for extension in pathext
+        .to_string_lossy()
+        .split(';')
+        .filter(|extension| !extension.is_empty())
+    {
+        let mut trial = candidate.clone().into_os_string();
+        trial.push(extension);
+        if Path::new(&trial).is_file() {
+            return PathBuf::from(trial);
+        }
+    }
+    candidate
+}
+
 struct Call {
     program: PathBuf,
+    from_data: bool,
     args: Vec<String>,
     cwd: PathBuf,
     inherit: bool,
+    extra: Vec<(OsString, OsString)>,
     input: Option<String>,
     timeout: Duration,
 }
@@ -212,8 +284,9 @@ struct Call {
 // kagan allows, with the environment and time its grant names.
 fn call(
     arguments: &HostArguments,
-    granted: &[crate::manifest::Program],
+    granted: &[Program],
     root: &Path,
+    data_dir: &Path,
 ) -> Result<Call, HostError> {
     let program = arguments.string(0)?;
     let entry = granted
@@ -225,12 +298,42 @@ fn call(
             "kg cannot be granted to a plugin: use the host's own calls",
         ));
     }
+    let (program, from_data) = match entry.from {
+        ProgramSource::Path => (PathBuf::from(program), false),
+        ProgramSource::Data => (resolve_data(entry, data_dir)?, true),
+    };
     let args: Vec<String> =
         serde_json::from_value(from_host(arguments.value(1)?)).map_err(error)?;
     let options: RunOptions = parse(arguments)?;
     let wanted = options.cwd.unwrap_or_else(|| root.to_owned());
-    let cwd = with_app(|cx| allowed_folder(cx, &wanted, root))
+    let cwd = with_app(|cx| allowed_folder(cx, &wanted, root, data_dir))
         .and_then(|folder| folder.map_err(HostError::new))?;
+    let mut extra = Vec::new();
+    if let Some(env) = options.env {
+        for (key, value) in env {
+            if !entry.allow_env.contains(&key) {
+                return Err(HostError::new(format!(
+                    "environment variable {key} is not granted for run"
+                )));
+            }
+            if is_forbidden_child_env(&key) {
+                return Err(HostError::new(format!(
+                    "environment variable {key} cannot be set for run"
+                )));
+            }
+            if value.contains('\0') {
+                return Err(HostError::new(format!(
+                    "environment variable {key} cannot hold a NUL byte"
+                )));
+            }
+            if value.len() > MAX_ENV_VALUE {
+                return Err(HostError::new(format!(
+                    "environment variable {key} is longer than {MAX_ENV_VALUE} bytes"
+                )));
+            }
+            extra.push((OsString::from(key), OsString::from(value)));
+        }
+    }
     let timeout = options
         .timeout_ms
         .map_or_else(
@@ -239,28 +342,39 @@ fn call(
         )
         .map_err(error)?;
     Ok(Call {
-        program: PathBuf::from(program),
+        program,
+        from_data,
         args,
         cwd,
         inherit: matches!(entry.env, Some(Env::Inherit)),
+        extra,
         input: options.stdin,
         timeout,
     })
 }
 
-fn run(module: HostModule, owner: &Entity<Processes>, grant: &Grant, root: &Path) -> HostModule {
+fn run(
+    module: HostModule,
+    owner: &Entity<Processes>,
+    grant: &Grant,
+    root: &Path,
+    data_dir: &Path,
+) -> HostModule {
     let run_owner = owner.clone();
     let run = grant.powers.run.clone();
     let run_root = root.to_owned();
+    let run_data = data_dir.to_owned();
     module.async_function("run", move |arguments| {
         let Call {
             program,
+            from_data,
             args,
             cwd,
             inherit,
+            extra,
             input,
             timeout,
-        } = call(arguments, &run, &run_root)?;
+        } = call(arguments, &run, &run_root, &run_data)?;
         let (kill, killed) = async_channel::bounded(1);
         let (finish, exited) = async_channel::bounded::<()>(1);
         let task = with_app(|cx| {
@@ -272,7 +386,7 @@ fn run(module: HostModule, owner: &Entity<Processes>, grant: &Grant, root: &Path
                     return Err(HostError::new("the plugin was unloaded"));
                 }
                 let mut process = Process::spawn(
-                    command(&program, &args, &cwd, inherit)?,
+                    command(&program, from_data, &args, &cwd, inherit, extra)?,
                     Stdio::piped(),
                     Stdio::piped(),
                     Stdio::piped(),
@@ -338,14 +452,20 @@ fn run(module: HostModule, owner: &Entity<Processes>, grant: &Grant, root: &Path
     })
 }
 
-pub(crate) const DECLARATIONS: &str = "export function run(program: string, args: string[], options?: { cwd?: string; stdin?: string; timeoutMs?: number }): Promise<{ exitCode: number | null; stdout: string; stderr: string }>;";
+pub(crate) const DECLARATIONS: &str = "export function run(program: string, args: string[], options?: { cwd?: string; stdin?: string; timeoutMs?: number; env?: Record<string, string> }): Promise<{ exitCode: number | null; stdout: string; stderr: string }>;";
 
-pub(crate) fn module(owner: &Entity<Processes>, grant: &Grant, root: &Path) -> HostModule {
+pub(crate) fn module(
+    owner: &Entity<Processes>,
+    grant: &Grant,
+    root: &Path,
+    data_dir: &Path,
+) -> HostModule {
     run(
         HostModule::new("kagan/process").declarations(DECLARATIONS),
         owner,
         grant,
         root,
+        data_dir,
     )
 }
 

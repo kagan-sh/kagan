@@ -13,8 +13,8 @@ use crate::source;
 
 use super::{
     ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, catalog, check_plugin, event_plugin,
-    event_script, install, installed_at, job_seen, open, plugin_loaded, plugin_op, run,
-    sample_manifest, sleep_command, thread, write_plugin,
+    event_script, forward, forwarding, install, installed_at, job_seen, open, plugin_loaded,
+    plugin_op, run, sample_manifest, sleep_command, thread, write_plugin,
 };
 
 #[test]
@@ -79,7 +79,8 @@ fn scaffold_and_types_match_the_running_shell() {
     assert!(host.contains("declare module \"kagan/process\""));
     assert!(host.contains("declare module \"kagan/browser\""));
     assert!(host.contains("export function open(threadId: string, url: string): Promise<View>"));
-    assert!(!host.contains("kagan/downloads"));
+    assert!(host.contains("declare module \"kagan/downloads\""));
+    assert!(host.contains("export function download(url: string, dest: string"));
     assert!(host.contains("overlay?: { width: number; height: number }"));
     let shell = std::fs::read_to_string(root.join("gpui-kit.d.ts")).unwrap();
     assert!(shell.contains("View"));
@@ -463,4 +464,95 @@ fn a_plugin_without_powers_says_what_it_cannot_do(cx: &mut TestAppContext) {
     );
     answer_standalone(cx, "decline");
     assert!(cx.foreground_executor().block_test(install_task).is_err());
+}
+
+#[gpui_kit::test]
+fn process_run_refuses_an_env_name_outside_the_grant(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_plugin, _grant) = forwarding(
+        cx,
+        json!({"run": [{"program": "sh", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]}]}),
+    );
+    // No shell starts: the grant check fails first, so this holds on every platform.
+    let refused = forward(
+        cx,
+        "process",
+        "run",
+        &json!(["sh", [], {"env": {"UNGRANTED": "1"}}]),
+    )
+    .unwrap_err();
+    assert!(refused.contains("not granted"), "{refused}");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn process_run_passes_only_allowlisted_env_into_the_child(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_plugin, _grant) = forwarding(
+        cx,
+        json!({"run": [{"program": "sh", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]}]}),
+    );
+    let output = forward(
+        cx,
+        "process",
+        "run",
+        &json!([
+            "sh",
+            ["-c", "printf '%s|%s' \"$ELECTRON_OZONE_PLATFORM_HINT\" \"${KG_SOCKET:-absent}\""],
+            {"env": {"ELECTRON_OZONE_PLATFORM_HINT": "x11"}}
+        ]),
+    )
+    .unwrap();
+    assert_eq!(output["exitCode"], 0);
+    assert_eq!(output["stdout"], "x11|absent", "{output}");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn process_run_starts_a_data_program_in_the_data_folder(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    cx.executor().allow_parking();
+    let (_plugin, _grant) = forwarding(
+        cx,
+        json!({"run": [
+            {"program": "tool.sh", "from": "data"},
+            {"program": "plain.sh", "from": "data"},
+            {"program": "link/tool.sh", "from": "data"},
+        ]}),
+    );
+    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+    let dir = data.join("plugins").join(ID).join("data");
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = "#!/bin/sh\nprintf 'here:%s' \"$(pwd)\"\n";
+    std::fs::write(dir.join("tool.sh"), script).unwrap();
+    std::fs::write(dir.join("plain.sh"), script).unwrap();
+    std::fs::set_permissions(dir.join("tool.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = forward(
+        cx,
+        "process",
+        "run",
+        &json!(["tool.sh", [], {"cwd": dir.display().to_string()}]),
+    )
+    .unwrap();
+    let Some(printed) = output["stdout"]
+        .as_str()
+        .and_then(|stdout| stdout.strip_prefix("here:"))
+    else {
+        panic!("a data program runs in the data folder: {output}");
+    };
+    assert_eq!(
+        dunce::canonicalize(std::path::Path::new(printed)).unwrap(),
+        dunce::canonicalize(&dir).unwrap()
+    );
+    let refused = forward(cx, "process", "run", &json!(["plain.sh", []])).unwrap_err();
+    assert!(refused.contains("is not executable"), "{refused}");
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("tool.sh"), script).unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.join("link")).unwrap();
+    let refused = forward(cx, "process", "run", &json!(["link/tool.sh", []])).unwrap_err();
+    assert!(
+        refused.contains("inside the plugin's data folder"),
+        "{refused}"
+    );
 }

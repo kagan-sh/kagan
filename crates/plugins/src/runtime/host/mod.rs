@@ -22,7 +22,8 @@ use crate::manifest::{self, AgentChoice, Grant, Manifest};
 use crate::secret;
 use crate::source;
 use crate::{
-    DropPages, HostUi, Result, commands, event_data, index, ops, process, watchdog, web_store,
+    DropPages, HostUi, Result, commands, downloads, event_data, index, ops, process, watchdog,
+    web_store,
 };
 
 mod activation;
@@ -287,6 +288,7 @@ pub(crate) struct Loaded {
     pub(crate) application: LoadedApplication,
     pub(crate) jobs: Rc<Jobs>,
     pub(crate) processes: Entity<process::Processes>,
+    pub(crate) downloads: Entity<downloads::Downloads>,
     pub(crate) runtime: Rc<ShellRuntime>,
 }
 
@@ -575,6 +577,9 @@ impl PluginHost {
                 loaded
                     .processes
                     .update(cx, |processes, _| processes.close());
+                loaded
+                    .downloads
+                    .update(cx, |downloads, _| downloads.close());
                 // The window may already be closed.
                 let _ = loaded
                     .window

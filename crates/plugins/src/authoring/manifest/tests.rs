@@ -109,12 +109,13 @@ fn plain_lines_reject_control_characters() {
 
 #[test]
 fn native_programs_are_bare_names() {
+    let data = tempfile::tempdir().unwrap();
     let bare = parsed(&json!({ "powers": { "run": [{ "program": "git" }] } }));
-    assert!(bare.check_native().is_ok());
+    assert!(bare.check_native(data.path()).is_ok());
     for program in ["", "bin/git", "../git"] {
         let manifest = parsed(&json!({ "powers": { "run": [{ "program": program }] } }));
         assert!(
-            matches!(manifest.check_native(), Err(Error::Invalid(_))),
+            matches!(manifest.check_native(data.path()), Err(Error::Invalid(_))),
             "{program}"
         );
     }
