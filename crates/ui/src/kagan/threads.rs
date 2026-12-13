@@ -411,10 +411,6 @@ impl Kagan {
         );
     }
 
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "events.rs (L2's file, outside this lane) passes a clone by value; taking &ThreadPick follows that file"
-    )]
     pub(super) fn thread_pick(
         &mut self,
         id: &ThreadId,
@@ -444,6 +440,19 @@ impl Kagan {
                 if let Some(thread) = self.record(id, cx).cloned() {
                     self.open_move_menu_for(&thread, window, cx);
                 }
+            }
+            ThreadPick::OpenParent(parent) => {
+                self.dismiss_thread_menus(cx);
+                self.select(parent.clone(), window, cx);
+            }
+            ThreadPick::AttachParent => {
+                if let Some(thread) = self.record(id, cx).cloned() {
+                    self.open_parent_picker_for(&thread, window, cx);
+                }
+            }
+            ThreadPick::DetachParent => {
+                self.dismiss_thread_menus(cx);
+                self.set_thread_parent(id, None, cx);
             }
             ThreadPick::NewAutomation => self.new_automation_from_thread(id, window, cx),
             ThreadPick::SaveDiagnostics => self.save_diagnostics(&SaveDiagnostics, window, cx),

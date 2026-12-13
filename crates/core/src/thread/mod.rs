@@ -10,6 +10,7 @@ mod halt;
 mod interaction;
 pub(crate) mod notify;
 mod options;
+mod parent;
 pub(crate) mod queue;
 mod read;
 mod run;
@@ -225,6 +226,10 @@ pub(crate) async fn dispatch_thread(
         ThreadOp::SetPinned { id, pinned } => set_pinned(this, database, id, pinned, cx).await,
         ThreadOp::Rename { id, title } => rename(this, database, id, title, true, cx).await,
         ThreadOp::Move { id, project_id } => move_thread(this, database, id, project_id, cx).await,
+        ThreadOp::SetParent {
+            id,
+            parent_thread_id,
+        } => parent::set_parent(this, database, id, parent_thread_id, cx).await,
         ThreadOp::Ask {
             id,
             title,

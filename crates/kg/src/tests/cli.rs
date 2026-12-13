@@ -1319,6 +1319,54 @@ fn move_takes_the_id_it_is_given_or_self_like_the_other_thread_commands() {
 }
 
 #[test]
+fn parent_takes_a_parent_id_or_clear_but_not_both() {
+    assert_eq!(
+        parse(&["thread", "parent", "thr_1", "thr_2"]),
+        Op::Thread(ThreadOp::SetParent {
+            id: ThreadId("thr_1".into()),
+            parent_thread_id: Some(ThreadId("thr_2".into())),
+        })
+    );
+    assert_eq!(
+        parse(&["thread", "parent", "thr_1"]),
+        Op::Thread(ThreadOp::SetParent {
+            id: ThreadId("thr_1".into()),
+            parent_thread_id: None,
+        })
+    );
+    for words in [
+        ["kg", "thread", "parent", "thr_1", "thr_2", "--clear"].as_slice(),
+        ["kg", "thread", "parent", "thr_1"].as_slice(),
+    ] {
+        let argv: Vec<String> = words.iter().copied().map(String::from).collect();
+        let matches = crate::command()
+            .try_get_matches_from(argv)
+            .unwrap_or_else(|error| {
+                panic!("{words:?}: {error}");
+            });
+        let Err(OpError::Invalid(message)) = crate::parent_target(&matches) else {
+            panic!("{words:?} names a parent and --clear, or neither");
+        };
+        assert!(
+            message.starts_with("kg thread parent"),
+            "{words:?}: {message}"
+        );
+    }
+    for words in [
+        ["kg", "thread", "parent", "thr_1", "thr_2"].as_slice(),
+        ["kg", "thread", "parent", "thr_1", "--clear"].as_slice(),
+    ] {
+        let argv: Vec<String> = words.iter().copied().map(String::from).collect();
+        let matches = crate::command()
+            .try_get_matches_from(argv)
+            .unwrap_or_else(|error| {
+                panic!("{words:?}: {error}");
+            });
+        assert_eq!(crate::parent_target(&matches), Ok(()), "{words:?}");
+    }
+}
+
+#[test]
 fn an_unknown_word_says_it_is_not_a_command() {
     let Err(OpError::Invalid(text)) = crate::plugin_cli(vec!["nosuch".into()]) else {
         panic!("expected an invalid-command error");

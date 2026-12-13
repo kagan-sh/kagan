@@ -1608,3 +1608,273 @@ async fn a_rename_drops_bidi_marks_from_the_title(cx: &mut TestAppContext) {
     };
     assert_eq!(renamed.title, "Notesevil");
 }
+
+async fn started_thread(fixture: &Fixture, cx: &mut TestAppContext) -> Thread {
+    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    started
+}
+
+async fn child_of(fixture: &Fixture, parent: &ThreadId, cx: &mut TestAppContext) -> Thread {
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run(program()) else {
+        panic!("a run")
+    };
+    run.parent_thread_id = Some(parent.clone());
+    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("child")
+    };
+    child
+}
+
+#[gpui_kit::test]
+async fn set_parent_attaches_reparents_and_detaches(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_a = started_thread(&fixture, cx).await;
+    let parent_b = started_thread(&fixture, cx).await;
+    let child = started_thread(&fixture, cx).await;
+    op(
+        Op::Section(SectionOp::Create {
+            name: "Reviews".into(),
+            thread_id: Some(parent_a.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let section = thread(&parent_a.id, cx).await.section_id.clone();
+
+    let OpResult::Thread(attached) = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: child.id.clone(),
+            parent_thread_id: Some(parent_b.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("attach")
+    };
+    assert_eq!(attached.parent_thread_id, Some(parent_b.id.clone()));
+
+    let OpResult::Thread(reparented) = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: child.id.clone(),
+            parent_thread_id: Some(parent_a.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("reparent")
+    };
+    assert_eq!(reparented.parent_thread_id, Some(parent_a.id.clone()));
+
+    let moved = thread(&child.id, cx).await;
+    assert_eq!(moved.project_id, fixture.project);
+    assert_eq!(moved.title, child.title);
+
+    let OpResult::Thread(detached) = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: child.id.clone(),
+            parent_thread_id: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("detach")
+    };
+    assert_eq!(detached.parent_thread_id, None);
+    assert_eq!(
+        detached.section_id, section,
+        "a detach lands in the former parent's section"
+    );
+    assert_eq!(
+        detached.section_id,
+        thread(&parent_a.id, cx).await.section_id
+    );
+    for id in [parent_a.id, parent_b.id, child.id] {
+        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn set_parent_refuses_a_missing_or_archived_thread(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent = started_thread(&fixture, cx).await;
+    let child = child_of(&fixture, &parent.id, cx).await;
+
+    let missing = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: ThreadId("thr_missing".into()),
+            parent_thread_id: Some(parent.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(missing, OpError::NotFound(_)), "{missing}");
+
+    op(
+        Op::Thread(ThreadOp::Archive {
+            id: child.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let archived = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: child.id.clone(),
+            parent_thread_id: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(archived, OpError::Invalid(_)), "{archived}");
+    op(Op::Thread(ThreadOp::Stop { id: parent.id }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui_kit::test]
+async fn set_parent_refuses_self_cycles_archived_and_cross_project_parents(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let parent = started_thread(&fixture, cx).await;
+    let child = child_of(&fixture, &parent.id, cx).await;
+    let grandchild = child_of(&fixture, &child.id, cx).await;
+
+    let own = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: parent.id.clone(),
+            parent_thread_id: Some(parent.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(own.to_string(), "a thread cannot be its own parent");
+
+    let direct = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: parent.id.clone(),
+            parent_thread_id: Some(child.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(direct, OpError::Invalid(_)), "{direct}");
+
+    let indirect = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: parent.id.clone(),
+            parent_thread_id: Some(grandchild.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(indirect, OpError::Invalid(_)), "{indirect}");
+
+    op(
+        Op::Thread(ThreadOp::Archive {
+            id: child.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let archived = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: grandchild.id.clone(),
+            parent_thread_id: Some(parent.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(archived, OpError::Invalid(_)), "{archived}");
+
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("project")
+    };
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run(program()) else {
+        panic!("a run")
+    };
+    run.project_id = target.id.clone();
+    let OpResult::Thread(away) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("away")
+    };
+    let cross = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: away.id.clone(),
+            parent_thread_id: Some(parent.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(cross.to_string(), "move the thread to that project first");
+    assert_eq!(thread(&away.id, cx).await.parent_thread_id, None);
+    for id in [parent.id, grandchild.id, away.id] {
+        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn set_parent_refuses_a_tree_deeper_than_four(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let first = started_thread(&fixture, cx).await;
+    let second = child_of(&fixture, &first.id, cx).await;
+    let third = child_of(&fixture, &second.id, cx).await;
+    let fourth = child_of(&fixture, &third.id, cx).await;
+    let leaf = started_thread(&fixture, cx).await;
+
+    let deep = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: leaf.id.clone(),
+            parent_thread_id: Some(fourth.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(deep, OpError::Invalid(_)), "{deep}");
+
+    op(
+        Op::Thread(ThreadOp::SetParent {
+            id: leaf.id.clone(),
+            parent_thread_id: Some(third.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        thread(&leaf.id, cx).await.parent_thread_id,
+        Some(third.id.clone())
+    );
+    op(
+        Op::Thread(ThreadOp::SetParent {
+            id: leaf.id.clone(),
+            parent_thread_id: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(thread(&leaf.id, cx).await.parent_thread_id, None);
+    for id in [first.id, second.id, third.id, fourth.id, leaf.id] {
+        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    }
+}

@@ -55,6 +55,7 @@ pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui_kit::App) -> String 
 pub(super) struct TitleState {
     pub(super) menu: Option<(Entity<PopupMenu>, Subscription)>,
     pub(super) move_card: Option<MoveCard>,
+    pub(super) parent_card: Option<super::parent::ParentCard>,
     pub(super) rename: Option<Entity<InputState>>,
     pub(super) rename_watch: Option<Subscription>,
 }
@@ -84,6 +85,9 @@ pub(super) enum ThreadPick {
     Archive,
     Rename,
     OpenMove,
+    OpenParent(ThreadId),
+    AttachParent,
+    DetachParent,
     CopyId,
     NewAutomation,
     SaveDiagnostics,
@@ -264,12 +268,24 @@ impl Kagan {
         let id = thread.id.clone();
         let focus = self.focus.clone();
         let plugin_commands = super::header::menu(cx);
+        let parent_id = thread.parent_thread_id.clone();
+        let parent_title = parent_id
+            .as_ref()
+            .and_then(|parent| self.record(parent, cx))
+            .map(|parent| parent.title.clone());
+        let pick = move |pick, window: &mut Window, cx: &mut App| {
+            _ = kagan.update(cx, |kagan, cx| kagan.thread_pick(&id, pick, window, cx));
+        };
         let menu = thread_menu(
             &thread,
-            move |pick, window, cx| {
-                _ = kagan.update(cx, |kagan, cx| kagan.thread_pick(&id, pick, window, cx));
-            },
+            pick.clone(),
             move |menu| {
+                let menu = super::parent::section(
+                    menu,
+                    parent_id.clone(),
+                    parent_title.clone(),
+                    pick.clone(),
+                );
                 plugin_commands
                     .into_iter()
                     .fold(menu.action_context(focus), |menu, command| {
@@ -313,7 +329,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let back = self.move_card_return(thread, window, cx);
+        let back = self.card_return(thread, window, cx);
         self.dismiss_thread_menus(cx);
         let projects = self.sidebar.read(cx).listing.projects.clone();
         let suffixes = parent_suffixes(&projects);
@@ -352,7 +368,12 @@ impl Kagan {
     // The control that had the keyboard when the card opened, read before any menu that opened it
     // is dismissed: the row whose menu or shortcut opened it, else the focus as it stood. A menu
     // from the title bar gives no control back, so Escape hands the keyboard to the terminal.
-    fn move_card_return(&self, thread: &Thread, window: &Window, cx: &App) -> Option<FocusHandle> {
+    pub(super) fn card_return(
+        &self,
+        thread: &Thread,
+        window: &Window,
+        cx: &App,
+    ) -> Option<FocusHandle> {
         if self.title.menu.is_some() {
             return None;
         }
@@ -923,6 +944,9 @@ impl Kagan {
             .when(self.title.move_card.is_some(), |header| {
                 header.child(self.move_card_element(window, cx))
             })
+            .when(self.title.parent_card.is_some(), |header| {
+                header.child(self.parent_card_element(window, cx))
+            })
             .when(archived, |header| {
                 let focus = super::tab_stop(window, cx, "restore-focus");
                 header.child(
@@ -1077,7 +1101,7 @@ fn welcome_keycap(
 
 // The heading keeps whole words up to its budget and ends in an ellipsis. The full title stays in
 // the tooltip, and in the heading's name for `kg ui`.
-fn heading_title(title: &str) -> String {
+pub(super) fn heading_title(title: &str) -> String {
     if title.chars().count() <= crate::design::fixed::MOVE_HEADING_CHARS {
         return title.to_owned();
     }

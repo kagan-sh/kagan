@@ -28,6 +28,7 @@ mod navigation;
 mod needs;
 mod notify;
 mod overlays;
+pub(crate) mod parent;
 pub(crate) mod picker;
 mod place;
 mod plugin_actions;
