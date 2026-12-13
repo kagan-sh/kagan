@@ -545,7 +545,7 @@ fn a_manifest_declares_theme_files_inside_the_plugin() {
 
     let read = declare(json!([{ "id": "midnight", "file": "themes/midnight.json" }])).unwrap();
     assert_eq!(read.len(), 1);
-    assert_eq!(read[0].0, format!("{}/midnight", ID));
+    assert_eq!(read[0].0, [ID, "midnight"].join("/"));
     assert_eq!(read[0].1.name, "Ocean");
     assert!(check_plugin(plugin.path()).is_ok());
 
