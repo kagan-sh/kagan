@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use gpui_kit::{AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     Conversation, EventKind, Link, NoticeSeverity, OpError, OpResult, Role, ThreadId, ThreadStatus,
@@ -183,29 +185,157 @@ async fn consume(
     events: async_channel::Receiver<AcpEvent>,
     cx: &mut AsyncApp,
 ) {
+    let executor = cx.background_executor().clone();
     let mut pending = None;
+    let mut thoughts = ThoughtBatcher::new();
     loop {
         let event = match pending.take() {
             Some(event) => event,
-            None => match events.recv().await {
-                Ok(event) => event,
-                Err(_) => break,
+            None => match thoughts.waits(executor.now()) {
+                Some(wait) => {
+                    let receive = Box::pin(events.recv());
+                    let timeout = Box::pin(executor.timer(wait));
+                    match futures::future::select(receive, timeout).await {
+                        futures::future::Either::Left((received, _)) => match received {
+                            Ok(event) => event,
+                            Err(_) => break,
+                        },
+                        futures::future::Either::Right(_) => {
+                            flush_thoughts(this, &id, thoughts.take_buffered(), again, at, cx)
+                                .await;
+                            continue;
+                        }
+                    }
+                }
+                None => match events.recv().await {
+                    Ok(event) => event,
+                    Err(_) => break,
+                },
             },
         };
         let event = match event {
             AcpEvent::Chunk {
-                thought,
+                thought: true,
+                text,
+                message_id,
+            } => {
+                let writes = thoughts.push(message_id, text, executor.now());
+                flush_thoughts(this, &id, writes, again, at, cx).await;
+                continue;
+            }
+            AcpEvent::Chunk {
+                thought: false,
                 text,
                 message_id,
             } => AcpEvent::Chunk {
-                thought,
-                text: joined(thought, text, message_id.as_deref(), &events, &mut pending),
+                thought: false,
+                text: joined(false, text, message_id.as_deref(), &events, &mut pending),
                 message_id,
             },
-            other => other,
+            other => {
+                flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+                other
+            }
         };
         let outcome = record(this, &id, event, again, at, cx).await;
         if let Err(error) = outcome {
+            eprintln!("kg: could not record what the agent said: {error}");
+        }
+    }
+    flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+}
+
+const THOUGHT_FLUSH_AFTER: Duration = Duration::from_millis(1500);
+const THOUGHT_FLUSH_BYTES: usize = 4096;
+
+struct ThoughtBatcher {
+    active: Option<ActiveThought>,
+}
+
+struct ActiveThought {
+    id: Option<String>,
+    buffered: String,
+    since: Option<Instant>,
+}
+
+impl ThoughtBatcher {
+    fn new() -> Self {
+        Self { active: None }
+    }
+
+    fn push(
+        &mut self,
+        message_id: Option<String>,
+        text: String,
+        now: Instant,
+    ) -> Vec<(Option<String>, String)> {
+        if let Some(held) = self.active.as_mut()
+            && held.id == message_id
+        {
+            held.buffered.push_str(&text);
+            let since = held.since.get_or_insert(now);
+            if held.buffered.len() >= THOUGHT_FLUSH_BYTES
+                || now.saturating_duration_since(*since) >= THOUGHT_FLUSH_AFTER
+            {
+                let buffered = std::mem::take(&mut held.buffered);
+                held.since = None;
+                return vec![(held.id.clone(), buffered)];
+            }
+            return Vec::new();
+        }
+        let mut writes = self.take_buffered();
+        writes.push((message_id.clone(), text));
+        self.active = Some(ActiveThought {
+            id: message_id,
+            buffered: String::new(),
+            since: None,
+        });
+        writes
+    }
+
+    fn waits(&self, now: Instant) -> Option<Duration> {
+        let held = self.active.as_ref()?;
+        if held.buffered.is_empty() {
+            return None;
+        }
+        let since = held.since?;
+        let held_for = now.saturating_duration_since(since);
+        Some(THOUGHT_FLUSH_AFTER.saturating_sub(held_for))
+    }
+
+    fn take_buffered(&mut self) -> Vec<(Option<String>, String)> {
+        match self.active.as_mut() {
+            Some(held) if !held.buffered.is_empty() => {
+                let buffered = std::mem::take(&mut held.buffered);
+                held.since = None;
+                vec![(held.id.clone(), buffered)]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn end(&mut self) -> Vec<(Option<String>, String)> {
+        let writes = self.take_buffered();
+        self.active = None;
+        writes
+    }
+}
+
+async fn flush_thoughts(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    writes: Vec<(Option<String>, String)>,
+    again: bool,
+    at: kg_domain::Timestamp,
+    cx: &mut AsyncApp,
+) {
+    for (message_id, text) in writes {
+        let event = AcpEvent::Chunk {
+            thought: true,
+            text,
+            message_id,
+        };
+        if let Err(error) = record(this, id, event, again, at, cx).await {
             eprintln!("kg: could not record what the agent said: {error}");
         }
     }

@@ -1,8 +1,10 @@
 //! The transcript a burst of the agent's chunks makes, without a process behind it.
 
+use std::time::{Duration, Instant};
+
 use kg_domain::{ThreadOption, ThreadOptionValue, ToolCall, ToolKind, ToolLocation};
 
-use super::{AcpEvent, joined, kept, unattended_read_allowed};
+use super::{AcpEvent, THOUGHT_FLUSH_AFTER, ThoughtBatcher, joined, kept, unattended_read_allowed};
 
 fn option(id: &str, value: &str, values: &[&str]) -> ThreadOption {
     ThreadOption {
@@ -77,32 +79,50 @@ fn a_burst_of_one_message_becomes_one_write() {
 }
 
 #[test]
-fn a_burst_of_one_thought_becomes_one_write() {
-    let (events, received) = async_channel::unbounded();
-    for text in ["two ", "three"] {
-        events
-            .try_send(AcpEvent::Chunk {
-                thought: true,
-                text: text.into(),
-                message_id: Some("th_1".into()),
-            })
-            .unwrap();
-    }
-    events
-        .try_send(AcpEvent::Chunk {
-            thought: true,
-            text: "later".into(),
-            message_id: Some("th_2".into()),
-        })
-        .unwrap();
-    let mut pending = None;
-    let text = joined(true, "one ".into(), Some("th_1"), &received, &mut pending);
-    assert_eq!(text, "one two three", "the burst is one row, in order");
-    assert!(
-        matches!(&pending, Some(AcpEvent::Chunk { text, .. }) if text == "later"),
-        "another thought waits for the next step"
+fn a_thought_streams_its_first_chunk_then_batches_until_a_boundary() {
+    let id = |name: &str| Some(name.to_owned());
+    let start = Instant::now();
+    let mut thoughts = ThoughtBatcher::new();
+    // The first chunk writes at once, so the transcript shows it while it streams.
+    assert_eq!(
+        thoughts.push(id("th_1"), "one ".into(), start),
+        vec![(id("th_1"), "one ".into())]
     );
-    assert!(received.try_recv().is_err(), "nothing is left behind");
+    assert!(thoughts.waits(start).is_none(), "nothing is held back");
+    // The chunks behind it wait in memory.
+    assert!(thoughts.push(id("th_1"), "two ".into(), start).is_empty());
+    assert!(thoughts.push(id("th_1"), "three ".into(), start).is_empty());
+    assert!(
+        thoughts
+            .waits(start)
+            .is_some_and(|wait| wait <= THOUGHT_FLUSH_AFTER)
+    );
+    // Past 1.5 s the held-back chunks write as one row, and the stream stays open.
+    assert_eq!(
+        thoughts.push(id("th_1"), "!".into(), start + Duration::from_millis(1600)),
+        vec![(id("th_1"), "two three !".into())]
+    );
+    assert!(
+        thoughts.waits(start).is_none(),
+        "the flush emptied the hold"
+    );
+    // Past 4 KB the held-back chunks write as one row too.
+    assert!(thoughts.push(id("th_1"), "more ".into(), start).is_empty());
+    let writes = thoughts.push(id("th_1"), "x".repeat(4096), start);
+    assert_eq!(
+        writes,
+        vec![(id("th_1"), format!("more {}", "x".repeat(4096)))]
+    );
+    // A new id flushes what the old one held back, then writes at once as the new first chunk.
+    assert!(thoughts.push(id("th_1"), "held ".into(), start).is_empty());
+    assert_eq!(
+        thoughts.push(id("th_2"), "new".into(), start),
+        vec![(id("th_1"), "held ".into()), (id("th_2"), "new".into())]
+    );
+    // Another kind of event ends the stream: the held-back chunks write before it.
+    assert!(thoughts.push(id("th_2"), "last ".into(), start).is_empty());
+    assert_eq!(thoughts.end(), vec![(id("th_2"), "last ".into())]);
+    assert!(thoughts.waits(start).is_none(), "no stream is open");
 }
 
 fn tool_call(kind: Option<ToolKind>, paths: &[&str]) -> ToolCall {

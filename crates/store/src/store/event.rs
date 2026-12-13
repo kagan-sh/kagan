@@ -283,41 +283,17 @@ pub(super) fn append_events(
     )?;
     let mut events = Vec::new();
     for kind in kinds {
-        match kind {
-            EventKind::Thought { text, message_id } => {
-                if let Some(event) =
-                    append_thought(conn, thread_id, last, &text, message_id.as_ref())?
-                {
-                    events.push(event);
-                } else {
-                    last += 1;
-                    let kind = EventKind::Thought { text, message_id };
-                    conn.execute(
-                        "INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)",
-                        params![Text(thread_id), last, at.0, Json(&kind)],
-                    )?;
-                    events.push(Event {
-                        thread_id: thread_id.clone(),
-                        seq: last,
-                        at,
-                        kind,
-                    });
-                }
-            }
-            kind => {
-                last += 1;
-                conn.execute(
-                    "INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)",
-                    params![Text(thread_id), last, at.0, Json(&kind)],
-                )?;
-                events.push(Event {
-                    thread_id: thread_id.clone(),
-                    seq: last,
-                    at,
-                    kind,
-                });
-            }
-        }
+        last += 1;
+        conn.execute(
+            "INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)",
+            params![Text(thread_id), last, at.0, Json(&kind)],
+        )?;
+        events.push(Event {
+            thread_id: thread_id.clone(),
+            seq: last,
+            at,
+            kind,
+        });
     }
     // A thread's own clock is its log's, so a watcher reading `updatedAt` can see a log that
     // went quiet without a status change.
@@ -326,55 +302,6 @@ pub(super) fn append_events(
         params![Text(thread_id), at.0],
     )?;
     Ok(events)
-}
-
-// A thought chunk joins the thread's last row when that row is a thought with the same message
-// id, so consecutive chunks share one row while every chunk still reaches the transcript live.
-fn append_thought(
-    conn: &Connection,
-    thread_id: &ThreadId,
-    last: u64,
-    text: &str,
-    message_id: Option<&String>,
-) -> Result<Option<Event>> {
-    if last == 0 {
-        return Ok(None);
-    }
-    let prior: Option<(u64, i64, Json<EventKind>)> = conn
-        .query_row(
-            "SELECT seq, at, kind FROM events WHERE thread_id = ?1 AND seq = ?2",
-            params![Text(thread_id), last],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get("kind")?)),
-        )
-        .optional()?;
-    let Some((
-        seq,
-        kept,
-        Json(EventKind::Thought {
-            text: before,
-            message_id: same,
-        }),
-    )) = prior
-    else {
-        return Ok(None);
-    };
-    if same.as_ref() != message_id {
-        return Ok(None);
-    }
-    let kind = EventKind::Thought {
-        text: before + text,
-        message_id: same,
-    };
-    conn.execute(
-        "UPDATE events SET kind = ?1 WHERE thread_id = ?2 AND seq = ?3",
-        params![Json(&kind), Text(thread_id), seq],
-    )?;
-    Ok(Some(Event {
-        thread_id: thread_id.clone(),
-        seq,
-        at: Timestamp(kept),
-        kind,
-    }))
 }
 
 fn event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Event>> {
