@@ -612,6 +612,17 @@ pub(super) async fn prompt(
         // One prompt runs at a time: a message sent while it does waits its turn (decision 300).
         return super::queue::send(this, id, text.to_owned(), attachments, cx).await;
     }
+    let attached: Vec<String> = attachments
+        .iter()
+        .filter_map(|attachment| match attachment {
+            kg_domain::Attachment::Mention {
+                of: kg_domain::MentionOf::Thread,
+                uri,
+                ..
+            } => uri.strip_prefix("kg://thread/").map(str::to_owned),
+            _ => None,
+        })
+        .collect();
     let prepared = match support {
         Some(support) if !attachments.is_empty() => {
             prepare(this, id, text, attachments, support, cx).await?
@@ -621,10 +632,22 @@ pub(super) async fn prompt(
     // A turn that opened while the files were read takes this one as a waiting message too.
     if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
     {
-        return super::queue::send(this, id, text.to_owned(), prepared.stored, cx).await;
+        let mut queued = prepared.stored;
+        queued.extend(attached.iter().map(|id| kg_domain::Attachment::Mention {
+            of: kg_domain::MentionOf::Thread,
+            name: id.clone(),
+            uri: format!("kg://thread/{id}"),
+        }));
+        return super::queue::send(this, id, text.to_owned(), queued, cx).await;
     }
     let folder = crate::thread::thread_folder(this, &thread, cx)?;
-    let mentions: Vec<mention::Mention> = mention::find(&folder, text)
+    let mut targets = mention::find(&folder, text);
+    for id in &attached {
+        if !targets.contains(&mention::Target::Thread(id.clone())) {
+            targets.push(mention::Target::Thread(id.clone()));
+        }
+    }
+    let mentions: Vec<mention::Mention> = targets
         .into_iter()
         .filter_map(|target| described(this, &folder, target, cx))
         .collect();
@@ -635,6 +658,22 @@ pub(super) async fn prompt(
     } = prepared;
     blocks.extend(mentions.iter().map(mention::Mention::block));
     stored.extend(mentions.iter().map(mention::Mention::attachment));
+    if let Some(note) = mention::prompt_note(&mentions) {
+        let mut done = false;
+        for block in &mut blocks {
+            if let agent_client_protocol::v1::schema::ContentBlock::Text(text_block) = block {
+                text_block.text.push_str("\n\n");
+                text_block.text.push_str(&note);
+                done = true;
+                break;
+            }
+        }
+        if !done {
+            blocks.push(agent_client_protocol::v1::schema::ContentBlock::Text(
+                agent_client_protocol::v1::schema::TextContent::new(note),
+            ));
+        }
+    }
     send(this, id, AcpCommand::Prompt(blocks), cx)?;
     // The turn is open the moment the command goes: a second send now waits rather than putting a
     // second prompt in flight for the same turn.

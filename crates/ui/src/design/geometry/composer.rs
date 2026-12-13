@@ -1,5 +1,6 @@
 pub(crate) const COLUMN: f32 = 760.;
 pub(crate) const BRANCH_MAX: f32 = 240.;
+pub(crate) const PROJECT_CHIP_MAX: f32 = 180.;
 
 pub(crate) const MODE_MAX: f32 = 220.;
 pub(crate) const MODE_MENU_MAX: f32 = 320.;

@@ -412,8 +412,8 @@ fn the_move_action_files_the_thread_under_the_picked_project(cx: &mut TestAppCon
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
     assert!(shows(cx, window, "thread-move-personal"));
-    assert!(!shows(cx, window, "thread-move-prj_kagan"));
-    cx.simulate_keystrokes(window, "enter");
+    assert!(shows(cx, window, "thread-move-prj_kagan"));
+    click(cx, window, "thread-move-personal");
     wait_until(cx, |cx| {
         thread_record(cx, &id).project_id == ProjectId::personal()
     });

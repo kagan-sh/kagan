@@ -169,6 +169,20 @@ pub(super) fn composer(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
+    composer_inner(view, answering, running, window, cx)
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the composer's one column with its cards, box and context row"
+)]
+fn composer_inner(
+    view: &mut ChatView,
+    answering: bool,
+    running: bool,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
     let prompt = view.prompt.read(cx).value().to_string();
     let empty = prompt.trim().is_empty();
     let shown = Shown {
@@ -198,6 +212,7 @@ pub(super) fn composer(
             | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
         ) => asked.is_some() || question.is_some() || !shown.chip(),
         Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question.is_some(),
+        Some(super::ActivePopover::Project(_)) => asked.is_some() || question.is_some(),
         Some(super::ActivePopover::Picker(_)) | None => false,
     };
     if drop {
@@ -233,6 +248,7 @@ pub(super) fn composer(
         _ => boxed(view, &shown, &hint, revealed, window, cx),
     };
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
+    let project = super::project::popover(view, window, cx);
     // Column width is measured at paint, so defer a notify to rewrap the prompt on the next frame.
     let prompt = view.prompt.clone();
     let measured = cx.weak_entity();
@@ -266,7 +282,8 @@ pub(super) fn composer(
                 .children(queued)
                 .children(picker)
                 .child(place)
-                .children(context_row(view, cx)),
+                .children(project)
+                .children(context_row(view, window, cx)),
         )
         .into_any_element()
 }
@@ -322,6 +339,7 @@ fn boxed(
             view.command_hint(&view.prompt.read(cx).value())
                 .map(ComposerNote::hint)
         });
+    let refs = super::refs::row(&view.thread_refs, window, cx);
     v_flex()
         .id("chat-box")
         .group("chat-box")
@@ -346,6 +364,7 @@ fn boxed(
                 this.take_drop(paths, window, cx);
             }),
         )
+        .children(refs)
         .child(area(view, !shown.turn.running(), hint, cx))
         .children(super::attach::row(view, window, cx))
         .children(note.map(|note| {
@@ -663,10 +682,15 @@ fn end_line(view: &ChatView, cx: &App) -> String {
     }
 }
 
-fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
+fn context_row(
+    view: &ChatView,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> Option<AnyElement> {
     let branch = view.place(cx).and_then(|(_, branch)| branch);
     let usage = view.transcript.usage;
-    if branch.is_none() && usage.is_none() {
+    let project = super::project::chip(view, window, cx);
+    if branch.is_none() && usage.is_none() && project.is_none() {
         return None;
     }
     Some(
@@ -678,6 +702,7 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
             .px(px(space(SpaceStep::Xs, cx)))
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
+            .children(project)
             .children(branch.map(|branch| {
                 h_flex()
                     .id("chat-branch")

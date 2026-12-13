@@ -7,7 +7,6 @@ use gpui_kit::{App, Context, Focusable as _, ScrollStrategy, UniformListScrollHa
 use super::draft;
 use super::{ActivePopover, ChatView};
 use crate::kagan::search::Search;
-
 mod rows;
 pub(super) use rows::card;
 
@@ -456,6 +455,33 @@ impl ChatView {
     }
 
     fn insert_choice(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+        if choice.kind == Kind::Thread {
+            if self.picker().is_some() {
+                self.popover = None;
+            }
+            let text = self.prompt.read(cx).value().to_string();
+            let caret = self.prompt.read(cx).cursor();
+            let range = token(&text, caret).map(|(_, range, _)| range);
+            if let Some(range) = range {
+                let mut next = String::with_capacity(text.len());
+                next.push_str(&text[..range.start]);
+                next.push_str(&text[range.end..]);
+                let caret = range.start.min(next.len());
+                self.prompt.update(cx, |prompt, cx| {
+                    prompt.set_value(next.clone(), window, cx);
+                    prompt.set_selected_range(caret..caret, cx);
+                });
+                draft::text(&self.thread, next, cx);
+            } else {
+                draft::text(&self.thread, text, cx);
+            }
+            self.push_thread_ref(kg_domain::ThreadId(choice.key.clone()), cx);
+            window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
+            self.command_hint = None;
+            self.dismissed = None;
+            cx.notify();
+            return;
+        }
         if self.picker().is_some() {
             self.popover = None;
         }

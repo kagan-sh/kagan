@@ -13,14 +13,14 @@ use gpui_kit::{
     anchored, deferred, div, px,
 };
 use kg_core::{Color, Workspace};
-use kg_domain::{Op, Project, ProjectId, Thread, ThreadId, ThreadNotify, ThreadOp};
+use kg_domain::{Op, Thread, ThreadId, ThreadNotify, ThreadOp};
 use kg_plugins::RunCommand;
 
 use super::controls::{
     MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item, menu_item_with_keys,
     menu_popup, reported, state_mark, tip,
 };
-use super::sidebar::{parent_suffixes, project_name, thread_row};
+use super::sidebar::{project_name, thread_row};
 use super::{
     AddProject, ArchiveThread, CopyThreadId, Kagan, MoveThread, NewThread, RenameThread,
     SaveDiagnostics, StartAgain, StopThread, ThreadActions, TogglePinned,
@@ -59,20 +59,12 @@ pub(super) struct TitleState {
     pub(super) rename_watch: Option<Subscription>,
 }
 
-// The card's rule for a project: a case-insensitive match on its name, as the `@` project list.
-fn destination(project: &Project, needle: &str) -> bool {
-    project.name.to_lowercase().contains(needle)
-}
-
-// The one Move to project card: a search over every other project, then each as a row. It opens
+// The one Move to project card: a search over every project, then each as a row. It opens
 // from the thread menu, a sidebar row's menu and the MoveThread shortcut alike.
 pub(super) struct MoveCard {
     thread: ThreadId,
     title: String,
-    current: ProjectId,
-    projects: Vec<Project>,
-    suffixes: std::collections::BTreeMap<ProjectId, String>,
-    card: crate::kagan::search::SearchCard<Project>,
+    picker: crate::kagan::project_picker::ProjectPicker,
     // The control the keyboard goes back to on close; `None` hands it to the terminal.
     back: Option<FocusHandle>,
 }
@@ -316,10 +308,12 @@ impl Kagan {
         let back = self.move_card_return(thread, window, cx);
         self.dismiss_thread_menus(cx);
         let projects = self.sidebar.read(cx).listing.projects.clone();
-        let suffixes = parent_suffixes(&projects);
         let current = thread.project_id.clone();
-        let mut card = crate::kagan::search::SearchCard::new(
-            "Search projects",
+        let thread_id = thread.id.clone();
+        let thread_title = thread.title.clone();
+        let picker = crate::kagan::project_picker::ProjectPicker::new(
+            projects,
+            current,
             window,
             cx,
             |this, event, window, cx| match event {
@@ -328,22 +322,11 @@ impl Kagan {
                 InputEvent::Focus | InputEvent::Blur => {}
             },
         );
-        card.search.set_all(
-            projects
-                .iter()
-                .filter(|project| project.id != current)
-                .cloned()
-                .collect(),
-            destination,
-        );
-        card.focus(window, cx);
+        picker.card.focus(window, cx);
         self.title.move_card = Some(MoveCard {
-            thread: thread.id.clone(),
-            title: thread.title.clone(),
-            current,
-            projects,
-            suffixes,
-            card,
+            thread: thread_id,
+            title: thread_title,
+            picker,
             back,
         });
         cx.notify();
@@ -369,7 +352,7 @@ impl Kagan {
         let Some(card) = self.title.move_card.as_mut() else {
             return;
         };
-        card.card.apply_query(destination, cx);
+        card.picker.apply_query(cx);
         cx.notify();
     }
 
@@ -377,23 +360,38 @@ impl Kagan {
         let Some(card) = self.title.move_card.as_mut() else {
             return;
         };
-        card.card.step(step);
+        let len = card.picker.card.search.matches.len();
+        if len == 0 {
+            return;
+        }
+        let footer = len;
+        let cursor = card.picker.card.search.cursor.min(footer);
+        let next = (cursor.cast_signed() + step)
+            .clamp(0, footer.cast_signed())
+            .cast_unsigned();
+        card.picker.card.search.cursor = next;
+        card.picker.card.scroll.scroll_to_item(next);
         cx.notify();
     }
 
     // Enter and a click both take the row under the cursor, or the row the person clicked.
+    // Picking the project the thread is already in closes the card as a no-op.
     fn move_card_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.title.move_card.as_ref() else {
             return;
         };
-        let Some(project) = card
-            .card
-            .search
-            .selected()
-            .map(|project| project.id.clone())
-        else {
+        if card.picker.card.search.cursor == card.picker.card.search.matches.len() {
+            self.close_move_card(window, cx);
+            cx.dispatch_action(&AddProject);
+            return;
+        }
+        let Some(project) = card.picker.selected() else {
             return;
         };
+        if project == card.picker.current {
+            self.close_move_card(window, cx);
+            return;
+        }
         let id = card.thread.clone();
         self.close_move_card(window, cx);
         self.move_thread(&id, project, cx);
@@ -401,7 +399,13 @@ impl Kagan {
 
     fn move_card_click(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(card) = self.title.move_card.as_mut() {
-            card.card.search.cursor = index;
+            // The footer row sits after the project rows; a click on it adds a project.
+            if index == card.picker.card.search.matches.len() {
+                self.close_move_card(window, cx);
+                cx.dispatch_action(&AddProject);
+                return;
+            }
+            card.picker.card.search.cursor = index;
         }
         self.move_card_pick(window, cx);
     }
@@ -420,16 +424,18 @@ impl Kagan {
     }
 
     // The project rows of the card: the matches the query leaves, the cursor's row marked, and a
-    // line when nothing matches.
+    // line when nothing matches. The current project keeps a check; picking it is a no-op.
     fn move_card_rows(card: &MoveCard, cx: &mut Context<Self>) -> AnyElement {
-        let rows: Vec<AnyElement> = card
+        let cursor = card.picker.card.search.cursor;
+        let mut rows: Vec<AnyElement> = card
+            .picker
             .card
             .search
             .matches
             .iter()
             .enumerate()
             .map(|(index, project)| {
-                let label = project_name(&card.projects, &card.suffixes, &project.id);
+                let label = project_name(&card.picker.projects, &card.picker.suffixes, &project.id);
                 let title = div()
                     .id(ElementId::Name(
                         format!("thread-move-{}-label", project.id.0).into(),
@@ -439,9 +445,21 @@ impl Kagan {
                     .min_w_0()
                     .text_ellipsis()
                     .child(label.clone());
+                let current = project.id == card.picker.current;
+                let mark = current.then(|| {
+                    div()
+                        .ui_container()
+                        .child(
+                            Icon::new(IconName::Check)
+                                .xsmall()
+                                .text_color(cx.theme().foreground),
+                        )
+                        .into_any_element()
+                });
                 let row =
                     crate::design::Row::new(format!("thread-move-{}-row", project.id.0), title)
-                        .selected(index == card.card.search.cursor)
+                        .selected(index == cursor)
+                        .trailing(crate::design::choice::slot(mark))
                         .build(cx)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.move_card_click(index, window, cx);
@@ -449,7 +467,7 @@ impl Kagan {
                 control(
                     ElementId::Name(format!("thread-move-{}", project.id.0).into()),
                     Facts {
-                        selected: Some(index == card.card.search.cursor),
+                        selected: Some(index == cursor),
                         ..Facts::button(label)
                     },
                     row,
@@ -457,19 +475,21 @@ impl Kagan {
                 .into_any_element()
             })
             .collect();
-        let rows = if rows.is_empty() {
-            vec![crate::design::popover::empty_row(
+        if rows.is_empty() {
+            rows = vec![crate::design::popover::empty_row(
                 "thread-move-empty",
                 "Projects",
-                empty_projects(&card.card.search.query),
+                empty_projects(&card.picker.card.search.query),
                 cx,
-            )]
+            )];
         } else {
-            rows
-        };
+            let footer = index_of_add(&card.picker);
+            let selected = cursor == footer;
+            rows.push(add_footer(footer, selected, cx));
+        }
         crate::design::popover::scrolled_list(
             "thread-move-rows",
-            &card.card.scroll,
+            &card.picker.card.scroll,
             px(crate::design::ROW_ONE_LINE * 8.),
             rows,
             cx.theme().popover,
@@ -516,13 +536,21 @@ impl Kagan {
     }
 
     // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the move card's one element tree with its heading, search and rows"
+    )]
     fn move_card_element(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(card) = self.title.move_card.as_ref() else {
             return div().into_any_element();
         };
         let muted = cx.theme().muted_foreground;
         let rows = Self::move_card_rows(card, cx);
-        let here = project_name(&card.projects, &card.suffixes, &card.current);
+        let here = project_name(
+            &card.picker.projects,
+            &card.picker.suffixes,
+            &card.picker.current,
+        );
         let current = Self::move_card_current(&here, cx);
         let heading = format!("Move “{}” to…", card.title);
         let tip = card.title.clone();
@@ -536,6 +564,11 @@ impl Kagan {
         .capture_key_down(
             cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
                 use crate::kagan::search::CardAction;
+                if event.keystroke.key.as_str() == "tab" {
+                    this.move_card_cursor(1, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 match CardAction::from_key(event.keystroke.key.as_str()) {
                     Some(CardAction::Step(delta)) => this.move_card_cursor(delta, cx),
                     Some(CardAction::Close) => this.close_move_card(window, cx),
@@ -574,7 +607,7 @@ impl Kagan {
         .child(crate::design::search_field(
             "thread-move-search",
             "Search projects",
-            &card.card.input,
+            &card.picker.card.input,
             window,
             cx,
         ))
@@ -1109,6 +1142,39 @@ fn empty_projects(query: &str) -> String {
     } else {
         format!("No project matches “{query}”. Clear the search to see them all.")
     }
+}
+
+fn index_of_add(picker: &crate::kagan::project_picker::ProjectPicker) -> usize {
+    picker.card.search.matches.len()
+}
+
+fn add_footer(index: usize, selected: bool, cx: &mut Context<Kagan>) -> AnyElement {
+    let row = crate::design::Row::new("thread-move-add-row", {
+        h_flex()
+            .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+            .child(
+                Icon::new(IconName::Plus)
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(div().type_body(cx).child("Add project").ui_container())
+            .into_any_element()
+    })
+    .selected(selected)
+    .build(cx)
+    .on_click(cx.listener(move |this, _, window, cx| {
+        this.move_card_click(index, window, cx);
+    }));
+    control(
+        ElementId::Name("thread-move-add".into()),
+        Facts {
+            role: Role::MenuItem,
+            selected: Some(selected),
+            ..Facts::button("Add project")
+        },
+        row,
+    )
+    .into_any_element()
 }
 
 #[cfg(test)]

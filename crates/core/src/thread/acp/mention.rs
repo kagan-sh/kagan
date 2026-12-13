@@ -70,7 +70,68 @@ pub(super) fn find(folder: &Path, text: &str) -> Vec<Target> {
             found.push(target);
         }
     }
+    for id in bare_threads(text) {
+        let target = Target::Thread(id);
+        if !found.contains(&target) {
+            found.push(target);
+        }
+    }
     found
+}
+
+fn bare_threads(text: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if text[chars[i].0..].starts_with("thr_") {
+            let before = (i > 0).then(|| chars[i - 1].1);
+            let ok_before = before.is_none_or(|ch| {
+                ch.is_whitespace() || matches!(ch, '(' | '[' | '{' | '"' | '\'' | '<' | ':')
+            });
+            if ok_before {
+                let mut end = chars[i].0 + 4;
+                while end < text.len()
+                    && (text.as_bytes()[end].is_ascii_alphanumeric()
+                        || matches!(text.as_bytes()[end], b'_' | b'-'))
+                {
+                    end += 1;
+                }
+                if end > chars[i].0 + 4 {
+                    let mut id = text[chars[i].0..end].to_owned();
+                    while id.ends_with([',', '.', ';', ':', ')', ']', '}', '"', '\'']) {
+                        id.pop();
+                    }
+                    if id.len() > 4 && ThreadId(id.clone()).plain() && !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                    while i < chars.len() && chars[i].0 < end {
+                        i += 1;
+                    }
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    ids
+}
+
+pub(super) fn prompt_note(mentions: &[Mention]) -> Option<String> {
+    let mut lines = Vec::new();
+    for mention in mentions {
+        if mention.of != Some(kg_domain::MentionOf::Thread) {
+            continue;
+        }
+        let Some(id) = mention.uri.strip_prefix("kg://thread/") else {
+            continue;
+        };
+        lines.push(format!(
+            "- \"{}\" ({id}) — read with `kg thread events {id} --json`",
+            mention.name
+        ));
+    }
+    (!lines.is_empty()).then(|| format!("Referenced threads:\n{}", lines.join("\n")))
 }
 
 fn token(text: &str) -> Option<(&str, &str)> {

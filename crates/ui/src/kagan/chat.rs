@@ -44,8 +44,10 @@ mod mode;
 mod option_menu;
 mod part;
 mod picker;
+pub(crate) mod project;
 pub(crate) mod prototype;
 mod queue;
+mod refs;
 mod work;
 
 use message::{message_view, notice_view};
@@ -124,11 +126,12 @@ impl ComposerMenu {
 }
 
 // Only one popover may be open over the composer at once: the model/options card, a small
-// composer menu (`+` or mode), or the `/` / `@` picker.
+// composer menu (`+` or mode), the `/` / `@` picker, or the project picker.
 enum ActivePopover {
     Option(option_menu::Menu),
     Composer(ComposerMenu),
     Picker(picker::Picker),
+    Project(crate::kagan::project_picker::ProjectPicker),
 }
 
 // The interval a running step's time counts in, so it never needs an event to move.
@@ -165,6 +168,7 @@ pub(crate) struct ChatView {
     prompt: gpui_kit::Entity<TextareaState>,
     // The files the next send carries, in the order the box draws them.
     attachments: Vec<attach::Staged>,
+    pub(super) thread_refs: Vec<ThreadId>,
     scroller: gpui_kit::Entity<MessageScrollerState>,
     more: BTreeSet<u64>,
     // The one open popover over the composer, and the scroll the mode card keeps so a long list
@@ -207,18 +211,26 @@ pub(crate) struct ChatView {
     _keys: Subscription,
 }
 
-// The box's own keys, taken before the text area's bindings and the window's Escape: only while a
-// command or file list is open and this box has the keyboard.
+// The box's own keys, taken before the text area's bindings and the window's Escape: lists take
+// arrows and Enter while open, and Backspace at caret 0 pops the last thread reference pill.
 fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
     let this = cx.weak_entity();
     let here = window.window_handle();
     cx.intercept_keystrokes(move |event, window, cx| {
-        if window.window_handle() != here
-            || !matches!(
-                event.keystroke.key.as_str(),
-                "up" | "down" | "enter" | "tab" | "escape"
-            )
-        {
+        if window.window_handle() != here {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        if key == "backspace" {
+            let popped = this
+                .update(cx, |this, cx| this.pop_ref_at_caret(window, cx))
+                .unwrap_or(false);
+            if popped {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if !matches!(key, "up" | "down" | "enter" | "tab" | "escape") {
             return;
         }
         let taken = this
@@ -262,7 +274,7 @@ impl ChatView {
         let Some(old) = self.popover.take() else {
             return;
         };
-        if matches!(old, ActivePopover::Option(_)) {
+        if matches!(old, ActivePopover::Option(_) | ActivePopover::Project(_)) {
             window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
         }
         cx.notify();
@@ -294,6 +306,10 @@ impl ChatView {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the chat view's one retained state with its watches and draft restore"
+    )]
     pub(crate) fn new(
         thread: ThreadId,
         kagan: gpui_kit::WeakEntity<Kagan>,
@@ -313,6 +329,9 @@ impl ChatView {
                 .map(attach::Staged::new)
                 .collect()
         });
+        let thread_refs = draft
+            .as_ref()
+            .map_or_else(Vec::new, |draft| draft.thread_refs.clone());
         if let Some(draft) = draft {
             let end = draft.text.len();
             prompt.update(cx, |prompt, cx| {
@@ -372,6 +391,7 @@ impl ChatView {
             older_task: None,
             prompt,
             attachments,
+            thread_refs,
             scroller,
             more: BTreeSet::new(),
             popover: None,
@@ -465,6 +485,13 @@ impl ChatView {
     pub(crate) fn reshown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(draft) = draft::of(&self.thread, cx) {
             let end = draft.text.len();
+            self.thread_refs.clone_from(&draft.thread_refs);
+            self.attachments = draft
+                .attachments
+                .iter()
+                .cloned()
+                .map(attach::Staged::new)
+                .collect();
             self.prompt.update(cx, |prompt, cx| {
                 prompt.set_value(draft.text, window, cx);
                 prompt.set_selected_range(end..end, cx);
@@ -785,7 +812,8 @@ impl ChatView {
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.prompt.read(cx).value().trim().to_owned();
-        let attachments = self.attachments();
+        let mut attachments = self.attachments();
+        attachments.extend(self.mention_attachments(cx));
         if text.is_empty() && attachments.is_empty() {
             self.notice = Some(ComposerNote::hint("Type a prompt or add a file."));
             cx.notify();
@@ -803,7 +831,8 @@ impl ChatView {
                 this.prompt
                     .update(cx, |prompt, cx| prompt.set_value("", window, cx));
                 this.clear_attachments(cx);
-                draft::keep(&this.thread, String::new(), Vec::new(), cx);
+                this.thread_refs.clear();
+                draft::keep_all(&this.thread, String::new(), Vec::new(), Vec::new(), cx);
             }
             Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
         });
