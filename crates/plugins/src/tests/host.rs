@@ -774,7 +774,6 @@ fn a_plugin_with_no_powers_sees_none_of_the_environment(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppContext) {
-    use gpui_kit::{AppContext as _, EmptyView, WindowOptions};
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
     let watch = cx.update(|cx| {
@@ -788,10 +787,9 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
         )
     });
     cx.run_until_parked();
-    let window = cx.update(|cx| {
-        let window = cx
-            .open_window(WindowOptions::default(), |_, cx| cx.new(|_| EmptyView))
-            .unwrap();
+    let window = cx.add_window(|_, _| gpui_kit::EmptyView);
+    let id = window.window_id();
+    cx.update(|cx| {
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, cx| {
             ui.set_context(
@@ -803,7 +801,6 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
                 cx,
             );
         });
-        window.window_id()
     });
     let OpResult::ToolReply { text, .. } = cx.foreground_executor().block_test(watch).unwrap()
     else {
@@ -827,10 +824,7 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
     cx.update(|cx| {
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, _| {
-            ui.set_overlay(
-                window,
-                gpui_kit::size(gpui_kit::px(640.), gpui_kit::px(480.)),
-            );
+            ui.set_overlay(id, gpui_kit::size(gpui_kit::px(640.), gpui_kit::px(480.)));
         });
     });
     let OpResult::ToolReply { text, .. } = cx.foreground_executor().block_test(watch).unwrap()
@@ -862,26 +856,23 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
 
 #[gpui_kit::test]
 fn the_overlay_size_is_the_front_windows(cx: &mut TestAppContext) {
-    use gpui_kit::{AppContext as _, EmptyView, WindowOptions};
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
+    let back = cx.add_window(|_, _| gpui_kit::EmptyView);
+    let front = cx.add_window(|_, _| gpui_kit::EmptyView);
     let size = cx.update(|cx| {
-        let back = cx
-            .open_window(WindowOptions::default(), |_, cx| cx.new(|_| EmptyView))
-            .unwrap();
-        let front = cx
-            .open_window(WindowOptions::default(), |_, cx| cx.new(|_| EmptyView))
-            .unwrap();
+        let back_id = back.window_id();
+        let front_id = front.window_id();
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, cx| {
             ui.set_context(back.into(), None, None, false, &[], cx);
             ui.set_context(front.into(), None, None, true, &[], cx);
             ui.set_overlay(
-                back.window_id(),
+                back_id,
                 gpui_kit::size(gpui_kit::px(300.), gpui_kit::px(200.)),
             );
             ui.set_overlay(
-                front.window_id(),
+                front_id,
                 gpui_kit::size(gpui_kit::px(640.), gpui_kit::px(480.)),
             );
             crate::area::from_host(&ui.context_for(&PluginId(ID.into())))["overlay"].clone()
@@ -927,17 +918,17 @@ fn a_right_panel_loads_without_a_skip_note(cx: &mut TestAppContext) {
     assert!(failure.is_none(), "{failure:?}");
     assert!(note.is_none(), "{note:?}");
     let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
-    cx.update(|cx| {
+    let task = cx.update(|cx| {
         handle
             .update(cx, |_, window, cx| {
-                crate::PluginHost::global(cx)
-                    .update(cx, |host, cx| {
-                        host.mount_panel(&PluginId(ID.into()), "side", window, cx)
-                    })
-                    .unwrap()
+                let window = window.window_handle();
+                crate::PluginHost::global(cx).update(cx, |host, cx| {
+                    host.mount_panel(&PluginId(ID.into()), "side", window, cx)
+                })
             })
-            .unwrap();
+            .unwrap()
     });
+    cx.foreground_executor().block_test(task).unwrap();
     let (error, note, failure) = read(cx);
     assert!(error.is_none(), "{error:?}");
     assert!(failure.is_none(), "{failure:?}");
@@ -954,28 +945,39 @@ fn a_named_export_mounts_beside_the_default_view(cx: &mut TestAppContext) {
     write_plugin(plugin.path(), &declared);
     open(cx, &[installed(plugin.path())]);
     let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
-    cx.update(|cx| {
+    let window = cx.update(|cx| {
         handle
-            .update(cx, |_, window, cx| {
-                let host = crate::PluginHost::global(cx);
-                let missing = host.update(cx, |host, cx| {
-                    host.mount_panel(&PluginId(ID.into()), "missing", window, cx)
-                });
-                assert!(
-                    matches!(missing, Err(crate::MountError::Missing(ref message)) if message.contains("has no panel")),
-                    "{missing:?}"
-                );
-                let failed = host.update(cx, |host, cx| {
-                    host.mount_panel(&PluginId(ID.into()), "side", window, cx)
-                });
-                let Err(crate::MountError::Failed(error)) = failed else {
-                    panic!("{failed:?}");
-                };
-                assert!(error.contains("export `Side`"), "{error}");
-                assert!(host.read(cx).generation(&PluginId(ID.into())).is_some());
-            })
-            .unwrap();
+            .update(cx, |_, window, _cx| window.window_handle())
+            .unwrap()
     });
+    let task = cx.update(|cx| {
+        let host = crate::PluginHost::global(cx);
+        host.update(cx, |host, cx| {
+            host.mount_panel(&PluginId(ID.into()), "missing", window, cx)
+        })
+    });
+    let missing = cx.foreground_executor().block_test(task).unwrap_err();
+    assert!(
+        matches!(missing, crate::MountError::Missing(ref message) if message.contains("has no panel")),
+        "{missing:?}"
+    );
+    let task = cx.update(|cx| {
+        let host = crate::PluginHost::global(cx);
+        host.update(cx, |host, cx| {
+            host.mount_panel(&PluginId(ID.into()), "side", window, cx)
+        })
+    });
+    let failed = cx.foreground_executor().block_test(task);
+    let Err(crate::MountError::Failed(error)) = failed else {
+        panic!("{failed:?}");
+    };
+    assert!(error.contains("export `Side`"), "{error}");
+    assert!(cx.read(|cx| {
+        crate::PluginHost::global(cx)
+            .read(cx)
+            .generation(&PluginId(ID.into()))
+            .is_some()
+    }));
     assert_eq!(
         call(cx, "echo", json!({ "text": "hi" })).unwrap(),
         OpResult::ToolReply {
@@ -995,17 +997,18 @@ fn a_named_export_mounts_beside_the_default_view(cx: &mut TestAppContext) {
     .unwrap();
     open(cx, &[installed(plugin.path())]);
     let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
-    let side = cx.update(|cx| {
+    let window = cx.update(|cx| {
         handle
-            .update(cx, |_, window, cx| {
-                let host = crate::PluginHost::global(cx);
-                host.update(cx, |host, cx| {
-                    host.mount_panel(&PluginId(ID.into()), "side", window, cx)
-                })
-                .unwrap()
-            })
+            .update(cx, |_, window, _cx| window.window_handle())
             .unwrap()
     });
+    let task = cx.update(|cx| {
+        let host = crate::PluginHost::global(cx);
+        host.update(cx, |host, cx| {
+            host.mount_panel(&PluginId(ID.into()), "side", window, cx)
+        })
+    });
+    let side = cx.foreground_executor().block_test(task).unwrap();
     assert_eq!(
         call(cx, "echo", json!({ "text": "hi" })).unwrap(),
         OpResult::ToolReply {
@@ -1033,15 +1036,17 @@ fn a_named_mount_that_fails_to_construct_unloads_and_logs(cx: &mut TestAppContex
     .unwrap();
     open(cx, &[installed(plugin.path())]);
     let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
-    let failed = cx.update(|cx| {
+    let window = cx.update(|cx| {
         handle
-            .update(cx, |_, window, cx| {
-                crate::PluginHost::global(cx).update(cx, |host, cx| {
-                    host.mount_named_view(&PluginId(ID.into()), "Side", window, cx)
-                })
-            })
+            .update(cx, |_, window, _cx| window.window_handle())
             .unwrap()
     });
+    let task = cx.update(|cx| {
+        crate::PluginHost::global(cx).update(cx, |host, cx| {
+            host.mount_named_view(&PluginId(ID.into()), "Side", window, cx)
+        })
+    });
+    let failed = cx.foreground_executor().block_test(task);
     let Err(crate::MountError::Failed(error)) = failed else {
         panic!("{failed:?}");
     };
@@ -1059,15 +1064,12 @@ fn a_named_mount_that_fails_to_construct_unloads_and_logs(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn open_panel_props_stay_on_the_plugin_that_sent_them(cx: &mut TestAppContext) {
-    use gpui_kit::{AppContext as _, EmptyView, WindowOptions};
     open(cx, &[]);
     let mine = PluginId(ID.into());
     let other = PluginId("dev.test.other".into());
     let (sender, receiver) = async_channel::bounded(1);
+    let window = cx.add_window(|_, _| gpui_kit::EmptyView);
     cx.update(|cx| {
-        let window = cx
-            .open_window(WindowOptions::default(), |_, cx| cx.new(|_| EmptyView))
-            .unwrap();
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, cx| {
             let window: gpui_kit::AnyWindowHandle = window.into();
@@ -1311,17 +1313,18 @@ fn bundled_examples_run_through_the_host(cx: &mut TestAppContext) {
     assert!(plugins.len() >= 2, "{}", plugins.len());
     open(cx, &plugins);
     let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
-    let mounted = cx.update(|cx| {
+    let window = cx.update(|cx| {
         handle
-            .update(cx, |_, window, cx| {
-                let host = crate::PluginHost::global(cx);
-                host.update(cx, |host, cx| {
-                    host.mount_panel(&PluginId("dev.kagan.panel".into()), "hello", window, cx)
-                })
-                .unwrap()
-            })
+            .update(cx, |_, window, _cx| window.window_handle())
             .unwrap()
     });
+    let task = cx.update(|cx| {
+        let host = crate::PluginHost::global(cx);
+        host.update(cx, |host, cx| {
+            host.mount_panel(&PluginId("dev.kagan.panel".into()), "hello", window, cx)
+        })
+    });
+    let mounted = cx.foreground_executor().block_test(task).unwrap();
     assert_eq!(
         answered(
             cx,

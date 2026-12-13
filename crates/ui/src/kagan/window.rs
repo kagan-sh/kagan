@@ -5,41 +5,138 @@ use crate::kagan::dispatch;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::{
-    Action, AnyWindowHandle, App, AppContext as _, Context, Entity, Global, WeakEntity, Window,
-    WindowBounds, WindowOptions, px, size,
+    Action, AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Task, WeakEntity,
+    Window, WindowBounds, WindowOptions, px, size,
 };
 use kg_domain::{Op, ProjectId, ThreadId, WindowOp};
 use kg_plugins::HostUi;
 
-struct OpenWindow {
-    handle: AnyWindowHandle,
-    kagan: WeakEntity<Kagan>,
-}
-impl Global for OpenWindow {}
+type Pending = Box<dyn FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>)>;
 
-pub(crate) fn open(cx: &mut App) -> gpui_kit::Result<Entity<Kagan>> {
-    let (handle, kagan) = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+enum MainWindow {
+    Opening {
+        waiters: Vec<async_channel::Sender<gpui_kit::Result<()>>>,
+        pending: Vec<Pending>,
+    },
+    Open {
+        handle: AnyWindowHandle,
+        kagan: WeakEntity<Kagan>,
+    },
+}
+impl Global for MainWindow {}
+
+#[cfg(test)]
+pub(crate) fn open(cx: &mut App) -> Task<gpui_kit::Result<Entity<Kagan>>> {
+    let opening = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| Kagan::new(window, cx))
-    })?;
-    cx.set_global(OpenWindow {
-        handle,
-        kagan: kagan.downgrade(),
     });
-    Ok(kagan)
+    cx.spawn(async move |cx| {
+        let (handle, kagan) = opening.await?;
+        cx.update(|cx| {
+            crate::presentation::activate(cx);
+            cx.set_global(MainWindow::Open {
+                handle,
+                kagan: kagan.downgrade(),
+            });
+        });
+        Ok(kagan)
+    })
 }
 
-pub(crate) fn show(cx: &mut App) -> gpui_kit::Result<()> {
-    crate::presentation::activate(cx);
-    if let Some(open) = cx.try_global::<OpenWindow>().map(|open| open.handle)
-        && cx
-            .update_window(open, |_, window, cx| {
+pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+    show_then(cx, None)
+}
+
+fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui_kit::Result<()>> {
+    if let Some((handle, kagan)) = match cx.try_global::<MainWindow>() {
+        Some(MainWindow::Open { handle, kagan }) => Some((*handle, kagan.clone())),
+        Some(MainWindow::Opening { .. }) | None => None,
+    } {
+        crate::presentation::activate(cx);
+        let alive = cx
+            .update_window(handle, |_, window, cx| {
                 crate::presentation::activate_window(window, cx);
             })
-            .is_ok()
-    {
-        return Ok(());
+            .is_ok();
+        if alive {
+            if let Some(act) = act {
+                _ = cx.update_window(handle, |_, window, cx| {
+                    if let Some(kagan) = kagan.upgrade() {
+                        kagan.update(cx, |kagan, cx| act(kagan, window, cx));
+                    }
+                });
+            }
+            return Task::ready(Ok(()));
+        }
+        cx.remove_global::<MainWindow>();
     }
-    open(cx).map(|_| ())
+    if cx
+        .try_global::<MainWindow>()
+        .is_some_and(|main| matches!(main, MainWindow::Opening { .. }))
+    {
+        let (sender, receiver) = async_channel::bounded(1);
+        {
+            let MainWindow::Opening { waiters, pending } = cx.global_mut::<MainWindow>() else {
+                unreachable!("checked Opening above");
+            };
+            if let Some(act) = act {
+                pending.push(act);
+            }
+            waiters.push(sender);
+        }
+        return cx.spawn(async move |_| receiver.recv().await.unwrap_or(Ok(())));
+    }
+    let mut pending = Vec::new();
+    if let Some(act) = act {
+        pending.push(act);
+    }
+    cx.set_global(MainWindow::Opening {
+        waiters: Vec::new(),
+        pending,
+    });
+    let opening = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+        cx.new(|cx| Kagan::new(window, cx))
+    });
+    cx.spawn(async move |cx| match opening.await {
+        Ok((handle, kagan)) => {
+            let entity = kagan.clone();
+            let (waiters, pending) = cx.update(|cx| {
+                let (waiters, pending) = match cx.remove_global::<MainWindow>() {
+                    MainWindow::Opening { waiters, pending } => (waiters, pending),
+                    MainWindow::Open { .. } => (Vec::new(), Vec::new()),
+                };
+                cx.set_global(MainWindow::Open {
+                    handle,
+                    kagan: kagan.downgrade(),
+                });
+                (waiters, pending)
+            });
+            cx.update(crate::presentation::activate);
+            cx.update_window(handle, |_, window, cx| {
+                crate::presentation::activate_window(window, cx);
+                entity.update(cx, |kagan, cx| {
+                    for act in pending {
+                        act(kagan, window, cx);
+                    }
+                });
+            })?;
+            for sender in waiters {
+                let _ = sender.try_send(Ok(()));
+            }
+            Ok(())
+        }
+        Err(error) => {
+            let message = format!("{error:#}");
+            let waiters = cx.update(|cx| match cx.remove_global::<MainWindow>() {
+                MainWindow::Opening { waiters, .. } => waiters,
+                MainWindow::Open { .. } => Vec::new(),
+            });
+            for sender in waiters {
+                let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
+            }
+            Err(gpui_shell::anyhow::anyhow!("{message}"))
+        }
+    })
 }
 
 pub(crate) fn watch_waiting(cx: &mut App) {
@@ -52,14 +149,20 @@ pub(crate) fn watch_waiting(cx: &mut App) {
 }
 
 pub(crate) fn shows(id: &ThreadId, cx: &App) -> bool {
-    cx.try_global::<OpenWindow>()
-        .and_then(|open| open.kagan.upgrade())
+    cx.try_global::<MainWindow>()
+        .and_then(|open| match open {
+            MainWindow::Open { kagan, .. } => kagan.upgrade(),
+            MainWindow::Opening { .. } => None,
+        })
         .is_some_and(|kagan| kagan.read(cx).shown_thread(cx).as_ref() == Some(id))
 }
 
 pub(crate) fn front(cx: &App) -> Option<(AnyWindowHandle, Entity<Kagan>)> {
-    let open = cx.try_global::<OpenWindow>()?;
-    Some((open.handle, open.kagan.upgrade()?))
+    let open = cx.try_global::<MainWindow>()?;
+    match open {
+        MainWindow::Open { handle, kagan } => Some((*handle, kagan.upgrade()?)),
+        MainWindow::Opening { .. } => None,
+    }
 }
 
 // Kagan's own windows: the main window and the About window, sorted by WindowId. A plugin's
@@ -76,44 +179,44 @@ pub(crate) fn kagan_windows(cx: &App) -> Vec<AnyWindowHandle> {
     handles
 }
 
-pub(crate) fn show_settings(cx: &mut App) -> gpui_kit::Result<()> {
-    show(cx)?;
-    with_front(cx, Kagan::open_settings);
-    Ok(())
+pub(crate) fn show_settings(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+    show_then(cx, Some(Box::new(Kagan::open_settings)))
 }
 
-pub(crate) fn show_skills(cx: &mut App) -> gpui_kit::Result<()> {
-    show(cx)?;
-    with_front(cx, Kagan::show_skills);
-    Ok(())
+pub(crate) fn show_skills(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+    show_then(cx, Some(Box::new(Kagan::show_skills)))
 }
 
-pub(crate) fn show_design(cx: &mut App) -> gpui_kit::Result<()> {
-    show(cx)?;
-    with_front(cx, Kagan::open_design);
-    Ok(())
+pub(crate) fn show_design(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+    show_then(cx, Some(Box::new(Kagan::open_design)))
 }
 
-pub(crate) fn show_automations(project: Option<ProjectId>, cx: &mut App) -> gpui_kit::Result<()> {
-    show(cx)?;
-    with_front(cx, move |kagan, window, cx| {
-        kagan.show_automations(project.clone(), window, cx);
-    });
-    Ok(())
+pub(crate) fn show_automations(
+    project: Option<ProjectId>,
+    cx: &mut App,
+) -> Task<gpui_kit::Result<()>> {
+    show_then(
+        cx,
+        Some(Box::new(move |kagan, window, cx| {
+            kagan.show_automations(project.clone(), window, cx);
+        })),
+    )
 }
 
-pub(crate) fn show_project_settings(project: ProjectId, cx: &mut App) -> gpui_kit::Result<()> {
-    show(cx)?;
-    with_front(cx, move |kagan, window, cx| {
-        let _ = kagan.open_project_page(project, window, cx);
-    });
-    Ok(())
+pub(crate) fn show_project_settings(
+    project: ProjectId,
+    cx: &mut App,
+) -> Task<gpui_kit::Result<()>> {
+    show_then(
+        cx,
+        Some(Box::new(move |kagan, window, cx| {
+            let _ = kagan.open_project_page(project, window, cx);
+        })),
+    )
 }
 
-pub(crate) fn show_plugin_settings(cx: &mut App) -> gpui_kit::Result<()> {
-    show(cx)?;
-    with_front(cx, Kagan::manage_plugins);
-    Ok(())
+pub(crate) fn show_plugin_settings(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+    show_then(cx, Some(Box::new(Kagan::manage_plugins)))
 }
 
 pub(crate) fn open_thread(id: &ThreadId, cx: &mut App) {
@@ -135,16 +238,12 @@ pub(crate) fn show_preview(thread: Option<ThreadId>, path: String, cx: &mut App)
     });
 }
 
-pub(crate) fn start_plugin(cx: &mut App) -> gpui_kit::Result<()> {
-    show(cx)?;
-    with_front(cx, Kagan::add_plugin);
-    Ok(())
+pub(crate) fn start_plugin(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+    show_then(cx, Some(Box::new(Kagan::add_plugin)))
 }
 
-pub(crate) fn start_skill(cx: &mut App) -> gpui_kit::Result<()> {
-    show(cx)?;
-    with_front(cx, Kagan::ask_for_skill);
-    Ok(())
+pub(crate) fn start_skill(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+    show_then(cx, Some(Box::new(Kagan::ask_for_skill)))
 }
 
 pub(crate) fn with_front(
@@ -167,7 +266,7 @@ pub(super) fn bind<A: Action>(cx: &mut App, op: WindowOp) {
     cx.on_action(move |_: &A, cx| dispatch(op, cx));
 }
 
-pub(super) fn release_window(this: &mut Kagan, cx: &mut App) {
+pub(crate) fn release_window(this: &mut Kagan, cx: &mut App) {
     web_panel::clear(cx);
     let id = this.window.window_id();
     this.cancel_build_start();

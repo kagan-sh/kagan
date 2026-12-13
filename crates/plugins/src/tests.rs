@@ -1558,17 +1558,16 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         .detach();
     });
     let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
-    cx.update(|cx| {
+    let task = cx.update(|cx| {
         handle
             .update(cx, |_, _window, cx| {
-                crate::PluginHost::global(cx)
-                    .update(cx, |host, cx| {
-                        host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
-                    })
-                    .unwrap();
+                crate::PluginHost::global(cx).update(cx, |host, cx| {
+                    host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
+                })
             })
-            .unwrap();
+            .unwrap()
     });
+    cx.foreground_executor().block_test(task).unwrap();
     PageRun {
         _plugin: plugin,
         seen,
@@ -1640,17 +1639,16 @@ export default class Plugin extends View {{
     )
     .unwrap();
     let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
-    cx.update(|cx| {
+    let task = cx.update(|cx| {
         handle
             .update(cx, |_, _window, cx| {
-                crate::PluginHost::global(cx)
-                    .update(cx, |host, cx| {
-                        host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
-                    })
-                    .unwrap();
+                crate::PluginHost::global(cx).update(cx, |host, cx| {
+                    host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
+                })
             })
-            .unwrap();
+            .unwrap()
     });
+    cx.foreground_executor().block_test(task).unwrap();
     for _ in 0..2000 {
         cx.run_until_parked();
         if ready.is_file() {

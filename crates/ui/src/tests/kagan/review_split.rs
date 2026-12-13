@@ -51,7 +51,8 @@ fn side_by_side_pairs_a_replacement_and_remembers_the_choice(cx: &mut TestAppCon
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let _reopened = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let _reopened = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     click(cx, window, &format!("thread-{}", thread.0));

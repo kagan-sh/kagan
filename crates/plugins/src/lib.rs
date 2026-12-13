@@ -1,5 +1,7 @@
 //! The plugin host: discovery, activation, contributions, and the panels and pages plugins add.
 
+extern crate gpui_kit as gpui;
+
 mod authoring;
 mod call;
 mod install;

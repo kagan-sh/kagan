@@ -77,7 +77,8 @@ fn open_upgrader(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, te
     let folder = data.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
     add_project(cx, &folder);
-    let kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     (kagan, window, data)

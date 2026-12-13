@@ -156,14 +156,14 @@ async fn boot(
             .collect()
     });
     for id in with_status {
-        load_status(&host, &id, cx);
+        load_status(&host, &id, cx).await;
     }
     Ok(())
 }
 
 /// Loads a plugin whose manifest declares `ui.status`, so its line can appear without opening a
 /// panel. Failures go to the plugin log and do not stop the others.
-pub(crate) fn load_status(host: &Entity<PluginHost>, id: &PluginId, cx: &mut AsyncApp) {
+pub(crate) async fn load_status(host: &Entity<PluginHost>, id: &PluginId, cx: &mut AsyncApp) {
     let declared = host.read_with(cx, |host, _| {
         host.active
             .get(id)
@@ -172,7 +172,8 @@ pub(crate) fn load_status(host: &Entity<PluginHost>, id: &PluginId, cx: &mut Asy
     if !declared {
         return;
     }
-    if let Err(error) = host.update(cx, |host, cx| host.load(id, cx)) {
+    let load = host.update(cx, |host, cx| host.load(id, cx));
+    if let Err(error) = load.await {
         let message = error.to_string();
         host.update(cx, |host, cx| {
             host.secrets
@@ -247,10 +248,16 @@ pub(crate) struct Active {
     pub(crate) bindings: BTreeMap<String, Option<String>>,
     pub(crate) fault: Option<String>,
     pub(crate) loaded: Option<Loaded>,
+    pub(crate) loading: Option<Loading>,
     /// Counts each load of this plugin, so a view from an older load can be told apart.
     pub(crate) generation: u64,
     /// Dropping these stops the plugin's schedules.
     pub(crate) _schedules: Vec<Task<()>>,
+}
+
+pub(crate) struct Loading {
+    pub(crate) generation: u64,
+    pub(crate) waiters: Vec<async_channel::Sender<Result<Rc<Jobs>>>>,
 }
 
 // Kept apart from the other settings so `host.settings()` never shows them. `None` until picked.
@@ -561,19 +568,18 @@ impl PluginHost {
         if let Some(ui) = HostUi::global(cx) {
             ui.update(cx, |ui, _| ui.unload(id));
         }
-        if let Some(loaded) = self
-            .active
-            .get_mut(id)
-            .and_then(|active| active.loaded.take())
-        {
-            loaded.jobs.close();
-            loaded
-                .processes
-                .update(cx, |processes, _| processes.close());
-            // The window may already be closed.
-            let _ = loaded
-                .window
-                .update(cx, |_, window, _| window.remove_window());
+        if let Some(active) = self.active.get_mut(id) {
+            drop(active.loading.take());
+            if let Some(loaded) = active.loaded.take() {
+                loaded.jobs.close();
+                loaded
+                    .processes
+                    .update(cx, |processes, _| processes.close());
+                // The window may already be closed.
+                let _ = loaded
+                    .window
+                    .update(cx, |_, window, _| window.remove_window());
+            }
         }
     }
 }

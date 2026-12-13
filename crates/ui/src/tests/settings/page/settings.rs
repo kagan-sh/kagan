@@ -20,7 +20,8 @@ const PREFS: &str = "dev.test.prefs";
 fn agent_integration_saved_as_off_shows_off_at_start(cx: &mut TestAppContext) {
     let _data = setup_only(cx);
     set_preference(cx, "agent-integration", json!(false));
-    let kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     assert!(!cx.update(|cx| kagan.read(cx).agent_integration(cx)));
 }

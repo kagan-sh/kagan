@@ -36,29 +36,56 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![KeyBinding::new("escape", Dismiss, Some(CONTEXT))]
 }
 
-struct Shown(AnyWindowHandle);
+enum Shown {
+    Opening,
+    Open(AnyWindowHandle),
+}
 impl Global for Shown {}
 
-pub(crate) fn show(cx: &mut App) {
-    if let Some(&Shown(handle)) = cx.try_global::<Shown>()
-        && cx
-            .update_window(handle, |_, window, cx| {
-                crate::presentation::activate_window(window, cx);
-            })
-            .is_ok()
-    {
-        return;
+pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+    match cx.try_global::<Shown>() {
+        Some(Shown::Open(handle)) => {
+            let handle = *handle;
+            if cx
+                .update_window(handle, |_, window, cx| {
+                    crate::presentation::activate_window(window, cx);
+                })
+                .is_ok()
+            {
+                return Task::ready(Ok(()));
+            }
+            cx.remove_global::<Shown>();
+        }
+        Some(Shown::Opening) => return Task::ready(Ok(())),
+        None => {}
     }
-    match gpui_kit::open_window(options(cx), cx, |window, cx| {
+    cx.set_global(Shown::Opening);
+    let opening = gpui_kit::open_window(options(cx), cx, |window, cx| {
         cx.new(|cx| AboutWindow::new(window, cx))
-    }) {
-        Ok((handle, _)) => cx.set_global(Shown(handle)),
-        Err(error) => eprintln!("kg: the About window could not open: {error}"),
-    }
+    });
+    cx.spawn(async move |cx| match opening.await {
+        Ok((handle, _)) => {
+            cx.update(|cx| cx.set_global(Shown::Open(handle)));
+            Ok(())
+        }
+        Err(error) => {
+            let message = format!("{error:#}");
+            cx.update(|cx| {
+                if matches!(cx.try_global::<Shown>(), Some(Shown::Opening)) {
+                    cx.remove_global::<Shown>();
+                }
+            });
+            eprintln!("kg: the About window could not open: {message}");
+            Err(gpui_shell::anyhow::anyhow!("{message}"))
+        }
+    })
 }
 
 pub(crate) fn shown(cx: &App) -> Option<AnyWindowHandle> {
-    cx.try_global::<Shown>().map(|&Shown(handle)| handle)
+    match cx.try_global::<Shown>() {
+        Some(Shown::Open(handle)) => Some(*handle),
+        Some(Shown::Opening) | None => None,
+    }
 }
 
 pub(crate) fn options(cx: &mut App) -> WindowOptions {

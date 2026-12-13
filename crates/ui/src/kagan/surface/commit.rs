@@ -17,6 +17,7 @@ impl Kagan {
         props: Option<Value>,
         window: &mut Window,
         cx: &mut Context<Self>,
+        warm: Option<Result<(), String>>,
     ) -> Result<Commit, OpError> {
         if matches!(op, SurfaceOp::List) {
             return Ok(Commit::Ready(Box::new(OpResult::Surfaces(
@@ -67,7 +68,7 @@ impl Kagan {
             self.screen.remember_center(window, cx);
         }
         self.slots.surface_hold = true;
-        let expect = match self.apply(op, props, window, cx) {
+        let expect = match self.apply(op, props, window, cx, warm) {
             Ok(expect) => expect,
             Err(error) => {
                 self.screen.rollback();
@@ -168,6 +169,7 @@ impl Kagan {
         props: Option<Value>,
         window: &mut Window,
         cx: &mut Context<Self>,
+        warm: Option<Result<(), String>>,
     ) -> Result<Expect, OpError> {
         let (plugin, id, open) = match op {
             SurfaceOp::List | SurfaceOp::Threads => unreachable!(),
@@ -229,7 +231,7 @@ impl Kagan {
                     .page()
                     .is_some_and(|slot| reuse(slot, &declared, cx))
                 {
-                    let page = mount(&declared, false, window, cx);
+                    let page = mount(&declared, false, window, cx, warm);
                     self.open_center(Center::Page(Box::new(page)), window, cx);
                 }
             }
@@ -240,19 +242,19 @@ impl Kagan {
                     .as_ref()
                     .is_some_and(|slot| reuse(slot, &declared, cx))
                 {
-                    self.slots.tool = Some(mount(&declared, false, window, cx));
+                    self.slots.tool = Some(mount(&declared, false, window, cx, warm));
                 }
             }
             SurfacePlacement::Right => {
                 if let Some(ix) = self.right.slots.iter().position(|slot| slot.is(&declared)) {
                     if !reuse(&self.right.slots[ix], &declared, cx) {
                         let details = self.right.slots[ix].details;
-                        self.right.slots[ix] = mount(&declared, details, window, cx);
+                        self.right.slots[ix] = mount(&declared, details, window, cx, warm);
                     }
                     self.right.tab =
                         Some(super::right::Tab::Plugin(self.right.slots[ix].id.clone()));
                 } else {
-                    let slot = mount(&declared, false, window, cx);
+                    let slot = mount(&declared, false, window, cx, warm);
                     self.right.tab = Some(super::right::Tab::Plugin(slot.id.clone()));
                     self.right.slots.push(slot);
                 }

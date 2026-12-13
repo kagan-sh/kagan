@@ -322,26 +322,37 @@ impl Kagan {
         if mounted && generation.is_some() {
             return;
         }
-        match host.update(cx, |host, cx| {
-            host.mount_named_view(id, &export, window, cx)
-        }) {
+        let handle = window.window_handle();
+        let mount = host.update(cx, |host, cx| {
+            host.mount_named_view(id, &export, handle, cx)
+        });
+        let weak = cx.weak_entity();
+        let id = id.clone();
+        cx.spawn(async move |_, cx| match mount.await {
             Ok(view) => {
-                let generation = host.read(cx).generation(id).unwrap_or_default();
-                self.slots
-                    .settings_views
-                    .insert(id.clone(), (generation, view));
+                let _ = weak.update(cx, |kagan, cx| {
+                    let generation = PluginHost::try_global(cx)
+                        .and_then(|host| host.read(cx).generation(&id))
+                        .unwrap_or_default();
+                    kagan.slots.settings_views.insert(id, (generation, view));
+                    cx.notify();
+                });
             }
             Err(error) => {
-                self.note = Some(
-                    format!(
-                        "Could not open the settings of {}: {}",
-                        id.0,
-                        mount_error(&error)
-                    )
-                    .into(),
-                );
+                let _ = weak.update(cx, |kagan, cx| {
+                    kagan.note = Some(
+                        format!(
+                            "Could not open the settings of {}: {}",
+                            id.0,
+                            mount_error(&error)
+                        )
+                        .into(),
+                    );
+                    cx.notify();
+                });
             }
-        }
+        })
+        .detach();
     }
 
     pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {

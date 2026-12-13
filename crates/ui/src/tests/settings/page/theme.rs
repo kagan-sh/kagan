@@ -210,7 +210,8 @@ fn the_theme_grid_wraps_at_the_fifth_tile(cx: &mut TestAppContext) {
 fn a_saved_theme_missing_at_start_says_nothing_and_paints_night(cx: &mut TestAppContext) {
     let _data = setup(cx);
     set_theme(cx, "ocean");
-    let _kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let _kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     assert_eq!(

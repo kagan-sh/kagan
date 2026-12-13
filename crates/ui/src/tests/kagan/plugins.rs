@@ -616,7 +616,8 @@ pub(in crate::tests) fn open_with_plugins_then(
     install: impl FnOnce(&Path),
 ) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let data = host_then(cx, install);
-    let kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| kagan.read(cx).window_handle());
     (kagan, window, data)

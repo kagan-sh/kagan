@@ -5,10 +5,12 @@ use super::{
 };
 
 use super::{surface, web_panel};
+use async_channel::Sender;
 use gpui_kit::{App, Context, Window};
 use kg_core::Workspace;
 use kg_domain::{PluginId, SurfaceOp};
 use kg_plugins::{Follows, HostUi, HostUiEvent, PluginHost, RunCommand};
+use serde_json::Value;
 
 impl Kagan {
     pub(super) fn watch_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -105,31 +107,19 @@ impl Kagan {
                 props,
                 reply,
             } => {
-                let reply = reply.clone();
-                let step = self.commit(
-                    SurfaceOp::Open {
-                        plugin: plugin.clone(),
-                        id: panel.clone(),
-                    },
+                let op = SurfaceOp::Open {
+                    plugin: plugin.clone(),
+                    id: panel.clone(),
+                };
+                Self::open_panel(
+                    self,
+                    op,
                     Some(props.clone()),
+                    reply.clone(),
+                    None,
                     window,
                     cx,
                 );
-                match step {
-                    Ok(SurfaceCommit::Ready(_)) => {
-                        let _ = reply.try_send(Ok(()));
-                    }
-                    Ok(SurfaceCommit::Paint) => {
-                        let kagan = cx.entity();
-                        surface::schedule_settle(kagan, window, cx, move |settled| {
-                            let _ = reply
-                                .try_send(settled.map(|_| ()).map_err(|error| error.to_string()));
-                        });
-                    }
-                    Err(error) => {
-                        let _ = reply.try_send(Err(error.to_string()));
-                    }
-                }
             }
             HostUiEvent::Toast {
                 plugin,
@@ -168,6 +158,32 @@ impl Kagan {
                 reply,
             } => {
                 let _ = reply.try_send(web_panel::deliver(plugin, panel, message, cx));
+            }
+        }
+    }
+
+    fn open_panel(
+        kagan: &mut Kagan,
+        op: SurfaceOp,
+        props: Option<Value>,
+        reply: Sender<Result<(), String>>,
+        warm: Option<Result<(), String>>,
+        window: &mut Window,
+        cx: &mut Context<Kagan>,
+    ) {
+        let step = kagan.commit(op, props, window, cx, warm);
+        match step {
+            Ok(SurfaceCommit::Ready(_)) => {
+                let _ = reply.try_send(Ok(()));
+            }
+            Ok(SurfaceCommit::Paint) => {
+                let entity = cx.entity();
+                surface::schedule_settle(entity, window, cx, move |settled| {
+                    let _ = reply.try_send(settled.map(|_| ()).map_err(|error| error.to_string()));
+                });
+            }
+            Err(error) => {
+                let _ = reply.try_send(Err(error.to_string()));
             }
         }
     }

@@ -287,7 +287,8 @@ fn tab_reaches_copy_diagnostics_and_each_link_and_enter_uses_it(cx: &mut TestApp
 fn a_start_failure_shows_its_message_with_quit(cx: &mut TestAppContext) {
     let message =
         "/data/kagan.sqlite3 was made by a pre-release build of kagan and cannot be opened.";
-    cx.update(|cx| crate::show_start_failure(message.into(), cx).unwrap());
+    let show = cx.update(|cx| crate::show_start_failure(message.into(), cx));
+    cx.foreground_executor().block_test(show).unwrap();
     cx.run_until_parked();
     let windows = open_windows(cx);
     assert_eq!(windows.len(), 1);

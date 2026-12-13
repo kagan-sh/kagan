@@ -391,7 +391,8 @@ fn closing_the_window_during_the_question_asks_again(cx: &mut TestAppContext) {
     assert!(cx.update(|cx| cx.windows().is_empty()));
     assert!(pid(cx, &id).is_some());
 
-    cx.update(|cx| crate::open_window(cx).unwrap());
+    let reopened = cx.update(crate::open_window);
+    cx.foreground_executor().block_test(reopened).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     let before = crate::kagan::quit::quit_requests();
@@ -442,10 +443,12 @@ fn closing_the_window_and_reopening_shows_it_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.update(|cx| cx.windows().is_empty()));
 
-    cx.update(|cx| crate::open_window(cx).unwrap());
+    let first = cx.update(crate::open_window);
+    cx.foreground_executor().block_test(first).unwrap();
     cx.run_until_parked();
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
-    cx.update(|cx| crate::open_window(cx).unwrap());
+    let second = cx.update(crate::open_window);
+    cx.foreground_executor().block_test(second).unwrap();
     cx.run_until_parked();
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
 }

@@ -101,7 +101,8 @@ pub(crate) fn open_then(
     keys: impl FnOnce(&mut gpui_kit::App),
 ) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let data = setup_then(cx, true, keys);
-    let kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     (kagan, window, data)
@@ -112,7 +113,8 @@ pub(crate) fn open_empty(
     cx: &mut TestAppContext,
 ) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let data = setup_with(cx, false);
-    let kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     (kagan, window, data)

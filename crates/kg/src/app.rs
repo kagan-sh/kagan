@@ -204,9 +204,13 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
         if !cx.has_global::<Opened>() {
             return;
         }
-        if let Err(error) = kg_ui::open_window(cx) {
-            eprintln!("kg: {error}");
-        }
+        let task = kg_ui::open_window(cx);
+        cx.spawn(async move |_| {
+            if let Err(error) = task.await {
+                eprintln!("kg: {error}");
+            }
+        })
+        .detach();
     });
     app.run(move |cx| {
         kg_ui::set_presentation(cx, presentation);
@@ -217,10 +221,14 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
             if let Err(error) = open.await {
                 eprintln!("kg: {error}");
                 cx.update(|cx| {
-                    if let Err(shown) = kg_ui::show_start_failure(error.to_string(), cx) {
-                        eprintln!("kg: {shown}");
-                        cx.quit();
-                    }
+                    let shown = kg_ui::show_start_failure(error.to_string(), cx);
+                    cx.spawn(async move |cx| {
+                        if let Err(shown) = shown.await {
+                            eprintln!("kg: {shown}");
+                            cx.update(|cx| cx.quit());
+                        }
+                    })
+                    .detach();
                 });
                 while let Ok((_, _, reply)) = incoming.recv().await {
                     // The client may have hung up already.
@@ -233,10 +241,14 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
                 gpui_kit::init(cx);
                 kg_ui::init(cx);
                 let open_window = cx.subscribe(&kg_core::Workspace::global(cx), |_, event, cx| {
-                    if matches!(event, kg_core::WorkspaceEvent::Open)
-                        && let Err(error) = kg_ui::open_window(cx)
-                    {
-                        eprintln!("kg: {error}");
+                    if matches!(event, kg_core::WorkspaceEvent::Open) {
+                        let task = kg_ui::open_window(cx);
+                        cx.spawn(async move |_| {
+                            if let Err(error) = task.await {
+                                eprintln!("kg: {error}");
+                            }
+                        })
+                        .detach();
                     }
                 });
                 (open_window, kg_plugins::init(cx, components))
@@ -288,22 +300,26 @@ fn component_catalog() -> Result<gpui_shell::FrozenComponentRegistry> {
 
 // gpui-component overlays locate their host with `window.root::<Root>()` and panic
 // when the runtime roots the window at anything else.
-fn open_plugin_window(
-    cx: &mut gpui_shell::gpui::App,
-    options: gpui_shell::gpui::WindowOptions,
-    build: &mut dyn FnMut(
+type PluginWindowBuild = Box<
+    dyn FnOnce(
         &mut gpui_shell::gpui::Window,
         &mut gpui_shell::gpui::App,
     ) -> gpui_shell::gpui::AnyView,
-) -> gpui_shell::anyhow::Result<gpui_shell::gpui::AnyWindowHandle> {
+>;
+
+fn open_plugin_window(
+    cx: &mut gpui_shell::gpui::App,
+    options: gpui_shell::gpui::WindowOptions,
+    build: PluginWindowBuild,
+) -> gpui_shell::gpui::Task<gpui_shell::anyhow::Result<gpui_shell::gpui::AnyWindowHandle>> {
     use gpui_shell::gpui::AppContext as _;
 
     let options = kg_ui::prepare_window(options, cx);
-    let handle = cx.open_window(options, |window, cx| {
+    let opening = cx.open_window(options, |window, cx| {
         let inner = build(window, cx);
         cx.new(|cx| gpui_kit::component::Root::new(inner, window, cx))
-    })?;
-    Ok(handle.into())
+    });
+    cx.spawn(async move |_| Ok(opening.await?.into()))
 }
 
 #[cfg(test)]

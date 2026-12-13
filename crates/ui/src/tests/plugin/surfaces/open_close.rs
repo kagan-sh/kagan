@@ -54,7 +54,7 @@ pub(in crate::tests) fn read_list(
 ) -> Vec<SurfaceItem> {
     let step = kagan
         .update(cx, |kagan, cx| {
-            kagan.commit(SurfaceOp::List, None, window, cx)
+            kagan.commit(SurfaceOp::List, None, window, cx, None)
         })
         .expect("list");
     match step {
