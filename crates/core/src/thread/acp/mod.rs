@@ -739,7 +739,10 @@ pub(super) async fn prompt(
     // The session's open names what the agent takes. Before it, a prompt with files says so
     // rather than claiming a capability the agent has not spoken about yet.
     let support = files(this, id, cx)?;
-    if !attachments.is_empty() {
+    let needs_files = attachments
+        .iter()
+        .any(|attachment| !matches!(attachment, kg_domain::Attachment::Mention { .. }));
+    if needs_files {
         let support = support.ok_or_else(|| {
             OpError::Invalid("the agent is still starting; try again in a moment".into())
         })?;
@@ -750,19 +753,41 @@ pub(super) async fn prompt(
         // One prompt runs at a time: a message sent while it does waits its turn (decision 300).
         return super::queue::send(this, id, text.to_owned(), attachments, cx).await;
     }
+    let attached: Vec<String> = attachments
+        .iter()
+        .filter_map(|attachment| match attachment {
+            kg_domain::Attachment::Mention {
+                of: kg_domain::MentionOf::Thread,
+                uri,
+                ..
+            } => uri.strip_prefix("kg://thread/").map(str::to_owned),
+            _ => None,
+        })
+        .collect();
+    let carried: Vec<kg_domain::Attachment> = attachments
+        .iter()
+        .filter(|attachment| matches!(attachment, kg_domain::Attachment::Mention { .. }))
+        .cloned()
+        .collect();
     let prepared = match support {
-        Some(support) if !attachments.is_empty() => {
-            prepare(this, id, text, attachments, support, cx).await?
-        }
+        Some(support) if needs_files => prepare(this, id, text, attachments, support, cx).await?,
         _ => attach::text_only(text.to_owned()),
     };
     // A turn that opened while the files were read takes this one as a waiting message too.
     if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
     {
-        return super::queue::send(this, id, text.to_owned(), prepared.stored, cx).await;
+        let mut queued = prepared.stored;
+        queued.extend(carried);
+        return super::queue::send(this, id, text.to_owned(), queued, cx).await;
     }
     let folder = crate::thread::thread_folder(this, &thread, cx)?;
-    let mentions: Vec<mention::Mention> = mention::find(&folder, text)
+    let mut targets = mention::find(&folder, text);
+    for id in &attached {
+        if !targets.contains(&mention::Target::Thread(id.clone())) {
+            targets.push(mention::Target::Thread(id.clone()));
+        }
+    }
+    let mentions: Vec<mention::Mention> = targets
         .into_iter()
         .filter_map(|target| described(this, &folder, target, cx))
         .collect();
@@ -773,6 +798,22 @@ pub(super) async fn prompt(
     } = prepared;
     blocks.extend(mentions.iter().map(mention::Mention::block));
     stored.extend(mentions.iter().map(mention::Mention::attachment));
+    if let Some(note) = mention::prompt_note(&mentions) {
+        let mut done = false;
+        for block in &mut blocks {
+            if let agent_client_protocol::v1::schema::ContentBlock::Text(text_block) = block {
+                text_block.text.push_str("\n\n");
+                text_block.text.push_str(&note);
+                done = true;
+                break;
+            }
+        }
+        if !done {
+            blocks.push(agent_client_protocol::v1::schema::ContentBlock::Text(
+                agent_client_protocol::v1::schema::TextContent::new(note),
+            ));
+        }
+    }
     send(this, id, AcpCommand::Prompt(blocks), cx)?;
     // The turn is open the moment the command goes: a second send now waits rather than putting a
     // second prompt in flight for the same turn.

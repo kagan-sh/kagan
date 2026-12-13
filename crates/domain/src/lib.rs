@@ -15,6 +15,7 @@ mod record;
 mod tests;
 mod text;
 mod theme;
+mod thread_refs;
 mod update;
 mod usage;
 
@@ -76,6 +77,7 @@ pub use theme::{
     Color, Highlight, Look, MAX_THEME_BYTES, Palette, Radius, Space, TerminalColors, ThemeFile,
     ThemeFileError, TypeSizes,
 };
+pub use thread_refs::bare_ids;
 pub use update::{InstallKind, UpdateOp, UpdateState, UpdateStatus};
 pub use usage::{
     UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageView, UsageWindow, resets_in, unix_now,

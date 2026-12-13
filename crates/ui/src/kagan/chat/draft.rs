@@ -14,11 +14,12 @@ impl Global for Drafts {}
 pub(super) struct Draft {
     pub(super) text: String,
     pub(super) attachments: Vec<Attachment>,
+    pub(super) thread_refs: Vec<ThreadId>,
 }
 
 impl Draft {
     fn empty(&self) -> bool {
-        self.text.is_empty() && self.attachments.is_empty()
+        self.text.is_empty() && self.attachments.is_empty() && self.thread_refs.is_empty()
     }
 }
 
@@ -28,7 +29,35 @@ pub(super) fn of(thread: &ThreadId, cx: &App) -> Option<Draft> {
 
 // A sent or cleared box holds nothing, so its thread leaves the map.
 pub(super) fn keep(thread: &ThreadId, text: String, attachments: Vec<Attachment>, cx: &mut App) {
-    let draft = Draft { text, attachments };
+    let refs = cx
+        .try_global::<Drafts>()
+        .and_then(|drafts: &Drafts| drafts.0.get(thread).map(|draft| draft.thread_refs.clone()))
+        .unwrap_or_default();
+    let draft = Draft {
+        text,
+        attachments,
+        thread_refs: refs,
+    };
+    let drafts = cx.default_global::<Drafts>();
+    if draft.empty() {
+        drafts.0.remove(thread);
+    } else {
+        drafts.0.insert(thread.clone(), draft);
+    }
+}
+
+pub(super) fn keep_all(
+    thread: &ThreadId,
+    text: String,
+    attachments: Vec<Attachment>,
+    thread_refs: Vec<ThreadId>,
+    cx: &mut App,
+) {
+    let draft = Draft {
+        text,
+        attachments,
+        thread_refs,
+    };
     let drafts = cx.default_global::<Drafts>();
     if draft.empty() {
         drafts.0.remove(thread);
@@ -48,6 +77,7 @@ pub(super) fn text(thread: &ThreadId, text: String, cx: &mut App) {
                 Draft {
                     text,
                     attachments: Vec::new(),
+                    thread_refs: Vec::new(),
                 },
             );
         }

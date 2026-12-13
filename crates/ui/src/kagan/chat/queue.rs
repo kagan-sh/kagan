@@ -200,7 +200,8 @@ impl ChatView {
     // this is what the agent gets next.
     pub(super) fn steer_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.prompt.read(cx).value().trim().to_owned();
-        let attachments = self.attachments();
+        let mut attachments = self.attachments();
+        attachments.extend(self.mention_attachments(cx));
         if text.is_empty() && attachments.is_empty() {
             self.notice = Some(ComposerNote::hint("Type a prompt or add a file."));
             cx.notify();
@@ -221,6 +222,8 @@ impl ChatView {
                     this.prompt
                         .update(cx, |prompt, cx| prompt.set_value("", window, cx));
                     this.clear_attachments(cx);
+                    this.thread_refs.clear();
+                    super::draft::keep_all(&this.thread, String::new(), Vec::new(), Vec::new(), cx);
                 }
                 Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },

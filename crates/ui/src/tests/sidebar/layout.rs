@@ -2277,11 +2277,11 @@ fn the_row_menus_move_item_files_its_row_without_opening_it(cx: &mut TestAppCont
     hover_row(cx, window, &format!("thread-{row}"));
     click(cx, window, &format!("thread-actions-{row}"));
     cx.run_until_parked();
-    // "Move to project…" is the fifth row of the row menu. It opens the card, and Enter files the
-    // row under the card's first project without opening the row.
+    // "Move to project…" is the fifth row of the row menu. It opens the card on the thread's
+    // own project, and Down + Enter files the row under the next project without opening it.
     cx.simulate_keystrokes(window, "down down down down down enter");
     wait_until(cx, |cx| shows(cx, window, "thread-move-search"));
-    cx.simulate_keystrokes(window, "enter");
+    cx.simulate_keystrokes(window, "down enter");
     wait_until(cx, |cx| {
         thread_record(cx, &row).project_id == ProjectId::personal()
     });

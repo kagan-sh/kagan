@@ -553,6 +553,155 @@ async fn a_thread_a_project_and_a_folder_reach_the_agent_where_it_can_open_them(
 }
 
 #[gpui_kit::test]
+async fn a_mention_and_a_bare_id_reach_the_agent_as_one_link(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_duplink"], &[turn(&["ok"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "record_prompt").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    let name = thread(&id, cx).await.title;
+    op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: format!("loop {id} back"),
+            attachments: vec![Attachment::Mention {
+                of: MentionOf::Thread,
+                name,
+                uri: format!("kg://thread/{id}"),
+            }],
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+
+    let prompt = read_json(&agent.path("prompt.json"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(
+        blocks
+            .iter()
+            .filter(|block| block["type"] == "resource_link")
+            .count(),
+        1,
+        "the structured pill and the bare id are one link: {blocks:?}"
+    );
+    let link = blocks
+        .iter()
+        .find(|block| block["type"] == "resource_link")
+        .unwrap();
+    assert_eq!(link["uri"], format!("kg://thread/{id}"));
+    let text = blocks[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("Referenced threads:"),
+        "the agent is told how to read it: {text:?}"
+    );
+
+    let (kept_text, kept): (String, Vec<Attachment>) = kinds
+        .iter()
+        .find_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::User,
+                text,
+                attachments,
+                ..
+            } => Some((text.clone(), attachments.clone())),
+            _ => None,
+        })
+        .expect("the user message");
+    assert_eq!(
+        kept_text,
+        format!("loop {id} back"),
+        "the stored words stay clean"
+    );
+    assert!(
+        matches!(
+            kept.as_slice(),
+            [Attachment::Mention {
+                of: MentionOf::Thread,
+                ..
+            }]
+        ),
+        "the stored message keeps one mention: {kept:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn acp_prompt_with_only_mentions_queues_behind_a_running_turn(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_mention_held"],
+        &[holding(), turn(&["ok"], "end_turn")],
+    );
+    std::fs::write(agent.path("modes"), "record_prompt").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(
+        &id,
+        |kinds| count(kinds, |kind| matches!(kind, EventKind::TurnStarted)) == 1,
+        cx,
+    )
+    .await;
+    let sent = op(
+        Op::Thread(ThreadOp::Input {
+            id: id.clone(),
+            terminal: None,
+            text: "later".into(),
+            attachments: vec![Attachment::Mention {
+                of: MentionOf::Thread,
+                name: "The thread as named".into(),
+                uri: format!("kg://thread/{id}"),
+            }],
+        }),
+        cx,
+    )
+    .await;
+    let Ok(OpResult::Text(note)) = sent else {
+        panic!("a mention-only prompt waits its turn: {sent:?}");
+    };
+    assert!(note.contains("Queued"), "{note}");
+    let rows = cx.update(|cx| Workspace::global(cx).read(cx).queued(&id).to_vec());
+    assert!(
+        matches!(
+            rows.as_slice(),
+            [row] if row.attachments
+                == vec![Attachment::Mention {
+                    of: MentionOf::Thread,
+                    name: "The thread as named".into(),
+                    uri: format!("kg://thread/{id}"),
+                }]
+        ),
+        "the waiting message keeps the mention as it came: {rows:?}"
+    );
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert!(
+        kinds.iter().any(|kind| matches!(
+            kind,
+            EventKind::Message {
+                role: Role::User,
+                ..
+            }
+        )),
+        "the drained message is in the transcript: {kinds:?}"
+    );
+    let prompt = read_json(&agent.path("prompt.json"), cx);
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert_eq!(
+        blocks
+            .iter()
+            .filter(|block| block["type"] == "resource_link")
+            .count(),
+        1,
+        "the drained mention reaches the agent as a link: {blocks:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn acp_cancel_ends_the_turn_and_keeps_the_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_beta"], &[holding(), turn(&["again"], "end_turn")]);
