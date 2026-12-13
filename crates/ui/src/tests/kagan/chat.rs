@@ -2543,7 +2543,7 @@ fn the_meridian_never_paints_over_chat_messages(cx: &mut TestAppContext) {
     );
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
-    let (column_x, column_w) = span(cx, window, "chat-column").expect("the column");
+    let (column_x, _) = span(cx, window, "chat-column").expect("the column");
     let band = bounds_of(cx, window, "chat-meridian");
     let mut drawn = 0;
     for seq in 1..=10_u64 {

@@ -535,8 +535,7 @@ pub(super) fn render(
     let fits = composer::COLUMN + 2. * lane;
     if chat
         .row_width
-        .map(|w| w + 2. * TRANSCRIPT_ROW_INSET)
-        .unwrap_or(f32::INFINITY)
+        .map_or(f32::INFINITY, |w| w + 2. * TRANSCRIPT_ROW_INSET)
         < fits
     {
         return None;
