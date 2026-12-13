@@ -231,7 +231,7 @@ pub enum ThreadOp {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
     },
-    /// Extra terminals: login shells in the thread's folder
+    /// Extra terminals: login shells in the thread's folder. To paste, type, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, or `thread screen`
     #[command(subcommand)]
     Terminal(TerminalOp),
     /// Record that an agent turn started or ended; an agent's own hook calls this
