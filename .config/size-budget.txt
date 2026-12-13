@@ -53,7 +53,8 @@ target 35000
 # Cost: the lane A fix pass adds 4 product lines on top of 129026 (129030), tests not counted: the idempotent fork migration, the rewound live type, the advertised-fork cursor guard, the rewound ending filter, and the seeded Created contract. `crates/store/src/store/thread.rs` is listed at 676.
 # Cost: chat edit-and-fork lane B adds 994 product lines on top of 129030 (130024), tests not counted: the ACP fork opening with cursor harvest and replay alignment, the edit rerun and continue-in-new operations with the Held queue state and the seeded copy, and their core tests. Decisions 476-479 record it. `crates/core/src/thread/acp/client.rs` is listed at 811, `crates/core/src/thread/acp/mod.rs` at 1262, `crates/core/src/thread/run.rs` at 620 and `crates/core/src/workspace/mod.rs` at 626.
 # Cost: round 2 of the lane B review adds 93 product lines on top of 130024 (130117), tests not counted: the single Created on a seeded copy, the Held rejection with re-validation after approval and the queue release on stop/status failure, the edit-only Ended path with Idle restore and no Failed row, the typed edit outcome with the rewound-but-unsent failure, the replay revocation map with the placed cursor table and the take-once prompt binding, the scoped message reads, the load-options fallback, and the stand-in and refresh guards. Decisions 476-479 record it.
-ceiling 130117
+# Cost: lane C adds 744 product lines on top of 130117 (130861), tests not counted: the message context menu with its fork-gated items, the shared inline editor for queued and sent messages with its confirm and rewound reload, the continue dispatch with its new-thread select, the EditMessage and ContinueInNewThread shortcuts with their actions, and the UI tests. Decisions 476-479 record it.
+ceiling 130861
 # Cost: product Rust went from main's 127186 to 127717 (+531), tests not counted: design::Button and the IconButton kinds with one keyed focus handle, the opacity names, the geometry files, the two new fixed sizes, the gallery's button, icon-button and alpha sections, and the label and focus tests. `crates/ui/src/kagan/design.rs` is listed at 1679 for them. D-design records it.
 # Cost: product Rust went from main's 127186 to 127268 (+82): the list's Show door with its own tab stop and the focus hand-off when the list hides, the top strip every page draws with the list hidden, the one-row needs-you banner, the list's top row on the header line, and the Skills save landing; `thread_row` in `sidebar.rs` is the one place a thread row id is built. Decision L2 records it.
 # Cost: product Rust went from the release's 127186 to 127411 (+225), tests not counted: Move to project is one row that opens a searchable card (`crates/ui/src/kagan/shown.rs` at 1036, with its rows, heading and matcher; `threads.rs` at 684 for the one arm that opens it), the program card opens above the form's foot when the foot is close (`crates/ui/src/kagan/picker/render.rs` at 613), and the Keymap note and Notifications rows. Two `#[expect]` markers are added: `too_many_lines` on the card (one unit with the rows split out) and `needless_pass_by_value` on `thread_pick`, so `allow_expect` is 18. Decision text in the lane report records it.
@@ -117,6 +118,7 @@ crates/plugins/src/runtime/ui_host.rs 630
 crates/ui/src/kagan/sidebar/list.rs 601
 crates/ui/src/theme/catalog.rs 772
 crates/ui/src/kagan/chat.rs 1417
+crates/ui/src/kagan/chat/edit.rs 711
 crates/domain/src/event.rs 629
 crates/domain/src/op/thread.rs 684
 crates/store/src/store/thread.rs 676

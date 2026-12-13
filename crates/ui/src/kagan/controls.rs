@@ -74,12 +74,13 @@ impl MenuKey {
 }
 
 pub(super) fn menu_item_with_keys(
-    id: &'static str,
+    id: impl Into<String> + Clone,
     label: &'static str,
     key: MenuKey,
     height: f32,
     gap: f32,
 ) -> impl IntoElement {
+    let id = id.into();
     let empty = key.is_empty();
     let key_row = div()
         .id(ElementId::Name(format!("{id}-key").into()))
@@ -89,7 +90,7 @@ pub(super) fn menu_item_with_keys(
         .flex_shrink_0()
         .child(key.text);
     control(
-        id,
+        id.clone(),
         Facts {
             role: Role::MenuItem,
             ..Facts::button(label)

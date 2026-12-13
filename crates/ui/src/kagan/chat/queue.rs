@@ -1,19 +1,18 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, ElementId, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, QueuedMessage, ThreadOp};
 
-use super::{ChatView, Editing};
+use super::ChatView;
+use super::edit::Editing;
 use crate::design::note::ComposerNote;
-use crate::design::{Button, IconButton, SpaceStep, space};
+use crate::design::{IconButton, SpaceStep, space};
 use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
@@ -25,18 +24,25 @@ pub(super) fn rows(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<An
     let held: Vec<QueuedMessage> = Workspace::global(cx).read(cx).queued(&view.thread).to_vec();
     // An archived thread takes no send, so a row over its box would offer nothing that works.
     if held.is_empty() || view.archived(cx) {
-        view.editing = None;
+        if view
+            .editing
+            .as_ref()
+            .is_some_and(|editing| editing.queued_id().is_some())
+        {
+            view.editing = None;
+        }
         return None;
     }
     // An edit whose message went, sent or deleted, closes rather than rewriting a row that is gone.
     if view
         .editing
         .as_ref()
-        .is_some_and(|editing| !held.iter().any(|row| row.id == editing.message))
+        .and_then(Editing::queued_id)
+        .is_some_and(|message| !held.iter().any(|row| row.id == message))
     {
         view.editing = None;
     }
-    let editing = view.editing.as_ref().map(|editing| editing.message);
+    let editing = view.editing.as_ref().and_then(Editing::queued_id);
     let mut list = v_flex()
         .id("chat-queue")
         .w_full()
@@ -51,7 +57,7 @@ pub(super) fn rows(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<An
         );
     for row in &held {
         list = list.child(if editing == Some(row.id) {
-            editor(view, cx)
+            view.draw_queued_editor(cx)
         } else {
             line(row, cx)
         });
@@ -120,7 +126,7 @@ fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
             "Edit",
             IconName::Pencil,
             "Edit this message",
-            cx.listener(move |this, _, window, cx| this.start_edit(message, window, cx)),
+            cx.listener(move |this, _, window, cx| this.start_queued(message, window, cx)),
         ))
         .child(action(
             &format!("chat-queue-delete-{message}"),
@@ -147,45 +153,6 @@ fn action(
             .on_click(click),
     )
     .into_any_element()
-}
-
-fn editor(view: &mut ChatView, cx: &mut Context<ChatView>) -> AnyElement {
-    let Some(editing) = view.editing.as_ref() else {
-        return div().into_any_element();
-    };
-    v_flex()
-        .id("chat-queue-edit")
-        .ui_container()
-        .w_full()
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .p(px(space(SpaceStep::Sm, cx)))
-        .border_1()
-        .border_color(cx.theme().border)
-        .rounded(cx.theme().radius)
-        .bg(cx.theme().secondary)
-        .child(
-            Textarea::new(&editing.text)
-                .bordered(false)
-                .appearance(false)
-                .text_size(px(crate::theme::type_caption(cx)))
-                .small(),
-        )
-        .child(
-            h_flex()
-                .justify_end()
-                .gap(px(space(SpaceStep::Sm, cx)))
-                .child(
-                    Button::quiet("chat-queue-cancel", "Cancel")
-                        .tooltip("Keep this message as it was")
-                        .on_click(cx.listener(|this, _, _, cx| this.stop_editing(cx))),
-                )
-                .child(
-                    Button::secondary("chat-queue-save", "Save")
-                        .tooltip("Send this text when the reply ends")
-                        .on_click(cx.listener(|this, _, window, cx| this.save_edit(window, cx))),
-                ),
-        )
-        .into_any_element()
 }
 
 fn named(id: &str) -> ElementId {
@@ -251,86 +218,6 @@ impl ChatView {
             cx,
             |this, result, _, _| match result {
                 Ok(_) => this.notice = None,
-                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
-            },
-        );
-    }
-
-    fn start_edit(&mut self, message: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(row) = Workspace::global(cx)
-            .read(cx)
-            .queued(&self.thread)
-            .iter()
-            .find(|row| row.id == message)
-            .cloned()
-        else {
-            return;
-        };
-        let text = cx.new(|cx| {
-            let mut text = TextareaState::new(window, cx).auto_grow(1, 6);
-            text.insert(row.text, window, cx);
-            text
-        });
-        let focus = text.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-        let watch = cx.subscribe_in(&text, window, |this, _, event, window, cx| {
-            // The first keystroke clears the note the editor earned, as it does in the prompt.
-            if matches!(event, InputEvent::Change) {
-                this.notice = None;
-                cx.notify();
-            }
-            if let InputEvent::PressEnter {
-                shift: false,
-                secondary: false,
-            } = event
-            {
-                this.save_edit(window, cx);
-            }
-        });
-        self.editing = Some(Editing {
-            message,
-            text,
-            _watch: watch,
-        });
-        cx.notify();
-    }
-
-    pub(super) fn stop_editing(&mut self, cx: &mut Context<Self>) {
-        self.editing = None;
-        cx.notify();
-    }
-
-    pub(super) fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editing) = self.editing.as_ref() else {
-            return;
-        };
-        let message = editing.message;
-        let text = editing.text.read(cx).value().trim().to_owned();
-        let holds_files = Workspace::global(cx)
-            .read(cx)
-            .queued(&self.thread)
-            .iter()
-            .find(|row| row.id == message)
-            .is_some_and(|row| !row.attachments.is_empty());
-        if text.is_empty() && !holds_files {
-            self.notice = Some(ComposerNote::hint("A message needs text or a file."));
-            cx.notify();
-            return;
-        }
-        self.run(
-            Op::Thread(ThreadOp::EditQueued {
-                id: self.thread.clone(),
-                message,
-                text,
-            }),
-            window,
-            cx,
-            |this, result, _, cx| match result {
-                Ok(_) => {
-                    this.notice = None;
-                    this.editing = None;
-                    cx.notify();
-                }
                 Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },
         );

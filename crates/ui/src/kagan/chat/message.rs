@@ -1,21 +1,23 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px, relative,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, div, px, relative,
 };
 use kg_domain::{Attachment, MentionOf, Role, ThreadId, Timestamp};
 
-use super::composer;
-use super::work;
+use super::ChatView;
+use super::{composer, work};
 use crate::design::geometry::chat::FILE_CHIP_MAX;
 use crate::design::{IconButton, SpaceStep, prose, space};
-use crate::kagan::controls::control;
+use crate::kagan::controls::{MenuKey, bound_strokes, control, menu_item_with_keys};
+use crate::kagan::{ContinueInNewThread, EditMessage};
 use crate::theme::FOCUS_WIDTH;
 use crate::theme::{TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
@@ -34,8 +36,114 @@ pub(super) struct Said<'a> {
     pub(super) ending: prose::Ending,
 }
 
+#[derive(Clone)]
+pub(super) struct Menu {
+    chat: WeakEntity<ChatView>,
+    seq: u64,
+    text: String,
+    edit: bool,
+    cont: bool,
+}
+
+impl Menu {
+    pub(super) fn of(
+        this: &ChatView,
+        chat: &WeakEntity<ChatView>,
+        seq: u64,
+        role: Role,
+        cx: &App,
+    ) -> Self {
+        let text = this
+            .transcript
+            .rows
+            .iter()
+            .find_map(|row| match &row.kind {
+                super::part::RowKind::Message { text, .. } if row.id == seq => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        Self {
+            chat: chat.clone(),
+            seq,
+            text,
+            edit: this.can_edit(seq, role, cx),
+            cont: role == Role::Agent && this.can_continue_here(seq, cx),
+        }
+    }
+
+    pub(super) fn none(chat: WeakEntity<ChatView>, seq: u64, _role: Role, text: String) -> Self {
+        Self {
+            chat,
+            seq,
+            text,
+            edit: false,
+            cont: false,
+        }
+    }
+
+    fn build(self, menu: PopupMenu, _window: &mut Window, cx: &mut App) -> PopupMenu {
+        let height = crate::theme::row_height(cx);
+        let gap = space(SpaceStep::Lg, cx);
+        let copy_id = format!("chat-message-{}-copy", self.seq);
+        let copied = self.text.clone();
+        let menu = menu.item(
+            PopupMenuItem::element(move |_, _| {
+                div()
+                    .id(copy_id.clone())
+                    .ui_observe_as(Facts {
+                        role: gpui_kit::Role::MenuItem,
+                        ..Facts::button("Copy")
+                    })
+                    .child("Copy")
+            })
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+            }),
+        );
+        let menu = if self.edit {
+            let id = format!("chat-message-{}-edit", self.seq);
+            let chat = self.chat.clone();
+            let seq = self.seq;
+            let key = MenuKey::new(&bound_strokes(&EditMessage, cx), cx);
+            menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    menu_item_with_keys(id.clone(), "Edit and rerun…", key.clone(), height, gap)
+                })
+                .on_click(move |_, window, cx| {
+                    _ = chat.update(cx, |this, cx| this.start_sent_here(seq, window, cx));
+                }),
+            )
+        } else {
+            menu
+        };
+        if self.cont {
+            let id = format!("chat-message-{}-continue", self.seq);
+            let chat = self.chat.clone();
+            let seq = self.seq;
+            let key = MenuKey::new(&bound_strokes(&ContinueInNewThread, cx), cx);
+            menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    menu_item_with_keys(
+                        id.clone(),
+                        "Continue in a new thread",
+                        key.clone(),
+                        height,
+                        gap,
+                    )
+                })
+                .on_click(move |_, window, cx| {
+                    _ = chat.update(cx, |this, cx| this.continue_from(seq, window, cx));
+                }),
+            )
+        } else {
+            menu
+        }
+    }
+}
+
 pub(super) fn message_view(
     said: Said<'_>,
+    menu: Menu,
     available: Option<f32>,
     window: &mut Window,
     cx: &mut App,
@@ -114,6 +222,7 @@ pub(super) fn message_view(
             ..Facts::label(format!("{who}, {}", clock(at)), text.to_owned())
         })
         .child(body)
+        .context_menu(move |popup, window, cx| menu.clone().build(popup, window, cx))
         .into_any_element()
 }
 
@@ -363,7 +472,7 @@ fn fade(id: u64, surface: gpui_kit::Hsla, cx: &App) -> AnyElement {
 
 // The files and things a message carries, each a chip with its own name and mark: the person can
 // see what went with the words without opening the agent's view of them.
-fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElement> {
+pub(super) fn file_chips(id: u64, attachments: &[Attachment], cx: &App) -> Option<AnyElement> {
     let files: Vec<AnyElement> = attachments
         .iter()
         .enumerate()

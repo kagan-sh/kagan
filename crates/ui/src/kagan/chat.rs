@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::theme::TypeScale as _;
@@ -26,7 +26,7 @@ use crate::design::note::ComposerNote;
 use crate::design::{IconButton, SpaceStep, fixed, space};
 use crate::kagan::attention;
 use crate::kagan::controls::reported;
-use crate::kagan::{CancelTurn, Kagan, SendChat, Shown, screen};
+use crate::kagan::{CancelTurn, ContinueInNewThread, EditMessage, Kagan, SendChat, Shown, screen};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -36,6 +36,7 @@ mod body;
 mod card;
 mod composer;
 pub(crate) mod draft;
+mod edit;
 mod embed;
 mod kind;
 mod meridian;
@@ -135,11 +136,7 @@ enum ActivePopover {
 const TICK: Duration = Duration::from_secs(1);
 
 // The waiting message the person is rewriting, with its own box and the Enter that saves it.
-pub(super) struct Editing {
-    pub(super) message: u64,
-    pub(super) text: gpui_kit::Entity<TextareaState>,
-    pub(super) _watch: Subscription,
-}
+use edit::Editing;
 
 // The one clock a transcript's live times tick on: while a row counts, the task brings a frame a
 // second; when the last one ends it stops, so an idle chat wakes for nothing.
@@ -178,6 +175,7 @@ pub(crate) struct ChatView {
     // The command a picked draft leads with, and the hint it asked for.
     command_hint: Option<(String, String)>,
     editing: Option<Editing>,
+    message_focus: BTreeMap<u64, FocusHandle>,
     working: bool,
     // The width the transcript's rows had at the last paint, which a row cuts its title to, and
     // the height of the scroll track, which a tick's place in the transcript is mapped onto.
@@ -380,6 +378,7 @@ impl ChatView {
             files: picker::Files::Idle,
             command_hint: None,
             editing: None,
+            message_focus: BTreeMap::new(),
             working: false,
             row_width: None,
             track_height: None,
@@ -612,6 +611,15 @@ impl ChatView {
     }
 
     fn absorb(&mut self, event: &Event, cx: &mut Context<Self>) {
+        if event.thread_id == self.thread && matches!(event.kind, EventKind::Rewound { .. }) {
+            self.events.clear();
+            self.pending.clear();
+            self.transcript.fold_from(&[]);
+            self.load(cx);
+            self.sync(cx);
+            cx.notify();
+            return;
+        }
         if self.pages == Pages::Waiting {
             self.pending.push(event.clone());
             return;
@@ -966,6 +974,12 @@ impl ChatView {
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &CancelTurn, window, cx| this.cancel_turn(window, cx)))
             .on_action(cx.listener(|this, _: &SendChat, window, cx| this.steer_draft(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &EditMessage, window, cx| this.edit_message(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ContinueInNewThread, window, cx| {
+                this.continue_thread(window, cx);
+            }))
             .when_some(title, |root, title| {
                 root.child(
                     div()
