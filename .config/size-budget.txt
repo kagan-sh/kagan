@@ -49,7 +49,7 @@ target 35000
 # Cost: v0.23.0 wave 1 combined (prototype and resize, design foundation, list and focus, Automations calm column, the Archived page and its layers, start/picker/settings and the Move card, core fixes) takes product Rust from the release base's 127186 to 128947 (+1761), tests not counted; each lane's own Cost line above says what its share buys.
 # Cost: product Rust went from main's 128936 to 129218 (+282), tests not counted: Antigravity (`agy`) usage provider in `kg-domain`, `agy usage --json` locate/capture/parse in `kg-core`, and the Usage popover seal and `agy login` door in `kg-ui`. The v23-agy-usage decision text records it.
 # Cost: product Rust went from main's 127186 to 128654 (+1468), tests not counted: Wave 4 combines the 5 radical refactors (-1,200+ LOC), Antigravity icon + Option A sidebar toggles + symmetric rounded right pane + Variant B 2-tier sidebar footer + Automations modal delete and field padding, safe ACP sandbox/permission relaxations and 3 security tightenings, bulleted agent preamble + skill_load enum + kg-browser skill, and thread_ask MCP tool + CLI missing-ID hints.
-ceiling 129340
+ceiling 129370
 # Cost: product Rust went from main's 128654 to 128664 (+10), tests not counted: the GDK_BACKEND Wayland choice in crates/kg/src/app.rs with its empty-token skip, and the X11 notice naming DISPLAY with GDK_BACKEND. Decision 476 records it.
 # Cost: product Rust went from main's 127186 to 127717 (+531), tests not counted: design::Button and the IconButton kinds with one keyed focus handle, the opacity names, the geometry files, the two new fixed sizes, the gallery's button, icon-button and alpha sections, and the label and focus tests. `crates/ui/src/kagan/design.rs` is listed at 1679 for them. D-design records it.
 # Cost: product Rust went from main's 127186 to 127268 (+82): the list's Show door with its own tab stop and the focus hand-off when the list hides, the top strip every page draws with the list hidden, the one-row needs-you banner, the list's top row on the header line, and the Skills save landing; `thread_row` in `sidebar.rs` is the one place a thread row id is built. Decision L2 records it.
@@ -138,7 +138,7 @@ crates/ui/src/kagan/commands/saved.rs 966
 crates/ui/src/kagan/design.rs 1679
 crates/ui/src/kagan/settings.rs 624
 crates/ui/src/kagan/tabs.rs 601
-crates/ui/src/kagan/sidebar.rs 607
+crates/ui/src/kagan/sidebar.rs 614
 crates/ui/src/terminal.rs 662
 crates/ui/src/kagan/chat/composer.rs 770
 crates/ui/src/kagan/controls.rs 692
@@ -231,3 +231,4 @@ crates/core/src/thread/run.rs 609
 # Cost: product Rust went from main's 123264 to 123327 (+63): the meridian's card placed on the hovered or pressed point, its 250 ms linger, the press that pins and the close that cancels a pending open, in `crates/ui/src/kagan/chat/meridian.rs`. 434 records it.
 # Cost: fix round 2 keeps the ledger's room while it is open: 31 product lines on the branch's 123327 (123358), tests not counted, with the card's one box moved to `crates/ui/src/kagan/chat/meridian/card.rs`. 434 records it.
 crates/core/src/workspace/mod.rs 623
+# Cost: the thread-reparent fix round adds 30 product lines on top of the merged 129340 (129370), tests not counted: the guarded detach walk to the nearest section above the former parent, the Parent menu header with its keyboard row and sibling-card clearing, and the current-parent exclusion; `crates/ui/src/kagan/sidebar.rs` is listed at 614. Decision 477 records it.

@@ -1364,6 +1364,23 @@ fn parent_takes_a_parent_id_or_clear_but_not_both() {
             });
         assert_eq!(crate::parent_target(&matches), Ok(()), "{words:?}");
     }
+    let argv: Vec<String> = ["kg", "thread", "parent", "thr_1", "--clear"]
+        .iter()
+        .copied()
+        .map(String::from)
+        .collect();
+    let matches = crate::command().try_get_matches_from(argv).unwrap();
+    let cli = Cli::from_arg_matches(&matches).unwrap();
+    let Some(Command::Op(op)) = cli.command else {
+        panic!("parent --clear is an op");
+    };
+    assert_eq!(
+        *op,
+        Op::Thread(ThreadOp::SetParent {
+            id: ThreadId("thr_1".into()),
+            parent_thread_id: None,
+        })
+    );
 }
 
 #[test]

@@ -207,7 +207,7 @@ pub(super) fn thread_menu(
 // A group's title row: it names the choices under it and the keyboard walks past it. Its text is
 // cut to the menu's width, with the whole name in the tooltip, so a long title cannot run out of
 // the card or the window.
-fn menu_group(menu: PopupMenu, id: &'static str, name: &str, height: f32) -> PopupMenu {
+pub(super) fn menu_group(menu: PopupMenu, id: &'static str, name: &str, height: f32) -> PopupMenu {
     let shown = SharedString::from(name);
     menu.item(
         PopupMenuItem::element(move |_, cx| {
@@ -276,6 +276,7 @@ impl Kagan {
         let pick = move |pick, window: &mut Window, cx: &mut App| {
             _ = kagan.update(cx, |kagan, cx| kagan.thread_pick(&id, pick, window, cx));
         };
+        let height = crate::theme::row_height(cx);
         let menu = thread_menu(
             &thread,
             pick.clone(),
@@ -284,6 +285,7 @@ impl Kagan {
                     menu,
                     parent_id.clone(),
                     parent_title.clone(),
+                    height,
                     pick.clone(),
                 );
                 plugin_commands
@@ -331,6 +333,7 @@ impl Kagan {
     ) {
         let back = self.card_return(thread, window, cx);
         self.dismiss_thread_menus(cx);
+        self.title.parent_card = None;
         let projects = self.sidebar.read(cx).listing.projects.clone();
         let suffixes = parent_suffixes(&projects);
         let current = thread.project_id.clone();

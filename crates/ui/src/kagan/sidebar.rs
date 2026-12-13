@@ -480,11 +480,18 @@ impl Sidebar {
         let pick = move |pick, _: &mut Window, cx: &mut App| {
             _ = sidebar.update(cx, |_, cx| cx.emit(Event::RowPick(id.clone(), pick)));
         };
+        let height = crate::theme::row_height(cx);
         let menu = thread_menu(
             thread,
             pick.clone(),
             move |menu| {
-                super::parent::section(menu, parent_id.clone(), parent_title.clone(), pick.clone())
+                super::parent::section(
+                    menu,
+                    parent_id.clone(),
+                    parent_title.clone(),
+                    height,
+                    pick.clone(),
+                )
             },
             window,
             cx,

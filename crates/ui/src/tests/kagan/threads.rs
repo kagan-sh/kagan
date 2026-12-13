@@ -598,6 +598,7 @@ fn the_thread_menu_reports_its_move_and_notification_rows(cx: &mut TestAppContex
         "thread-notify-all",
         "thread-notify-asks",
         "thread-notify-muted",
+        "thread-menu-parent",
     ] {
         assert!(shows(cx, window, row), "{row} is missing from the menu");
     }
@@ -1876,8 +1877,8 @@ fn run_titled(cx: &mut TestAppContext, title: &str) -> ThreadId {
 }
 
 // The parent picker lists the threads a thread may attach under: the same project and still
-// listed, without the thread itself, the threads nested under it, or a move past depth four.
-// Threads that already have children come first, keeping their order within each group.
+// listed, without the thread itself, its current parent, the threads nested under it, or a move
+// past depth four. Threads that already have children come first, keeping their order.
 #[gpui_kit::test]
 fn eligible_parents_lists_attachable_threads_with_parents_first(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
@@ -1937,12 +1938,7 @@ fn eligible_parents_lists_attachable_threads_with_parents_first(cx: &mut TestApp
     );
     assert_eq!(
         ids(eligible_parents(&kid, &threads)),
-        [
-            current.id.clone(),
-            first.id.clone(),
-            second.id.clone(),
-            solo.id
-        ]
+        [first.id.clone(), second.id.clone(), solo.id]
     );
 }
 

@@ -1627,6 +1627,25 @@ async fn child_of(fixture: &Fixture, parent: &ThreadId, cx: &mut TestAppContext)
     child
 }
 
+async fn parent_event_counts(ids: [&ThreadId; 2], cx: &mut TestAppContext) -> [usize; 2] {
+    [
+        events(ids[0], cx).await.len(),
+        events(ids[1], cx).await.len(),
+    ]
+}
+
+async fn assert_parents_stay_quiet(
+    ids: [&ThreadId; 2],
+    before: [usize; 2],
+    cx: &mut TestAppContext,
+) {
+    assert_eq!(
+        parent_event_counts(ids, cx).await,
+        before,
+        "a reparent writes no event to the old or new parent"
+    );
+}
+
 #[gpui_kit::test]
 async fn set_parent_attaches_reparents_and_detaches(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -1643,6 +1662,7 @@ async fn set_parent_attaches_reparents_and_detaches(cx: &mut TestAppContext) {
     .await
     .unwrap();
     let section = thread(&parent_a.id, cx).await.section_id.clone();
+    let quiet_before = parent_event_counts([&parent_a.id, &parent_b.id], cx).await;
 
     let OpResult::Thread(attached) = op(
         Op::Thread(ThreadOp::SetParent {
@@ -1694,6 +1714,7 @@ async fn set_parent_attaches_reparents_and_detaches(cx: &mut TestAppContext) {
         detached.section_id,
         thread(&parent_a.id, cx).await.section_id
     );
+    assert_parents_stay_quiet([&parent_a.id, &parent_b.id], quiet_before, cx).await;
     for id in [parent_a.id, parent_b.id, child.id] {
         op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
     }
@@ -1781,6 +1802,7 @@ async fn set_parent_refuses_self_cycles_archived_and_cross_project_parents(
     .unwrap_err();
     assert!(matches!(indirect, OpError::Invalid(_)), "{indirect}");
 
+    let live = started_thread(&fixture, cx).await;
     op(
         Op::Thread(ThreadOp::Archive {
             id: child.id.clone(),
@@ -1791,14 +1813,14 @@ async fn set_parent_refuses_self_cycles_archived_and_cross_project_parents(
     .unwrap();
     let archived = op(
         Op::Thread(ThreadOp::SetParent {
-            id: grandchild.id.clone(),
-            parent_thread_id: Some(parent.id.clone()),
+            id: live.id.clone(),
+            parent_thread_id: Some(child.id.clone()),
         }),
         cx,
     )
     .await
     .unwrap_err();
-    assert!(matches!(archived, OpError::Invalid(_)), "{archived}");
+    assert_eq!(archived.to_string(), "the parent thread is archived");
 
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
@@ -1826,7 +1848,7 @@ async fn set_parent_refuses_self_cycles_archived_and_cross_project_parents(
     .unwrap_err();
     assert_eq!(cross.to_string(), "move the thread to that project first");
     assert_eq!(thread(&away.id, cx).await.parent_thread_id, None);
-    for id in [parent.id, grandchild.id, away.id] {
+    for id in [parent.id, grandchild.id, away.id, live.id] {
         op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
     }
 }
@@ -1875,6 +1897,44 @@ async fn set_parent_refuses_a_tree_deeper_than_four(cx: &mut TestAppContext) {
     .unwrap();
     assert_eq!(thread(&leaf.id, cx).await.parent_thread_id, None);
     for id in [first.id, second.id, third.id, fourth.id, leaf.id] {
+        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn set_parent_counts_a_moved_subtree_against_the_depth_limit(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let first = started_thread(&fixture, cx).await;
+    let second = child_of(&fixture, &first.id, cx).await;
+    let third = child_of(&fixture, &second.id, cx).await;
+    let branch = started_thread(&fixture, cx).await;
+    let twig = child_of(&fixture, &branch.id, cx).await;
+
+    let deep = op(
+        Op::Thread(ThreadOp::SetParent {
+            id: branch.id.clone(),
+            parent_thread_id: Some(third.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(deep, OpError::Invalid(_)), "{deep}");
+
+    op(
+        Op::Thread(ThreadOp::SetParent {
+            id: branch.id.clone(),
+            parent_thread_id: Some(second.id.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        thread(&branch.id, cx).await.parent_thread_id,
+        Some(second.id.clone())
+    );
+    for id in [first.id, second.id, third.id, branch.id, twig.id] {
         op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
     }
 }

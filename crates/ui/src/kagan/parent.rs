@@ -28,6 +28,7 @@ pub(crate) fn eligible_parents(current: &Thread, threads: &[Thread]) -> Vec<Thre
                 && thread.archived_at.is_none()
                 && thread.visibility == Visibility::Visible
                 && thread.id != current.id
+                && current.parent_thread_id.as_ref() != Some(&thread.id)
                 && !is_descendant(threads, &thread.id, &current.id)
                 && chain_depth(threads, &thread.id) + below <= MAX_THREAD_HIERARCHY_DEPTH
         })
@@ -97,8 +98,10 @@ pub(super) fn section(
     menu: PopupMenu,
     parent_id: Option<ThreadId>,
     parent_title: Option<String>,
+    height: f32,
     on_pick: impl Fn(ThreadPick, &mut Window, &mut App) + Clone + 'static,
 ) -> PopupMenu {
+    let menu = super::shown::menu_group(menu.separator(), "thread-menu-parent", "Parent", height);
     let Some(parent) = parent_id else {
         let attach = on_pick.clone();
         return menu.item(
@@ -114,49 +117,51 @@ pub(super) fn section(
     let detach = on_pick.clone();
     let detach_row = detach.clone();
     let change = on_pick;
-    menu.item(PopupMenuItem::element(move |_, _| {
-        let open = open.clone();
-        let detach = detach.clone();
-        let opener = opener.clone();
-        let tip = title.clone();
-        h_flex()
-            .w_full()
-            .items_center()
-            .child(
-                div()
-                    .id(ElementId::Name("thread-parent-open".into()))
-                    .flex_1()
-                    .min_w_0()
-                    .text_ellipsis()
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
-                    .ui_observe_as(Facts {
-                        role: Role::MenuItem,
-                        ..Facts::button(title.clone())
-                    })
-                    .on_click(move |_, window, cx| {
-                        open(ThreadPick::OpenParent(opener.clone()), window, cx);
-                    })
-                    .child(title.clone()),
-            )
-            .child(
-                div()
-                    .id(ElementId::Name("thread-parent-detach".into()))
-                    .ui_observe_as(Facts::button("Detach from parent"))
-                    .on_click(move |_, window, cx| {
-                        detach(ThreadPick::DetachParent, window, cx);
-                    })
-                    .child(
-                        crate::design::IconButton::new(
-                            "thread-parent-detach-button",
-                            gpui_kit::assets::IconName::X,
-                            "Detach from parent",
-                        )
-                        .skip_tab(),
-                    ),
-            )
-    }))
+    menu.item(
+        PopupMenuItem::element(move |_, _| {
+            let detach = detach.clone();
+            let tip = title.clone();
+            h_flex()
+                .w_full()
+                .items_center()
+                .child(
+                    div()
+                        .id(ElementId::Name("thread-parent-open".into()))
+                        .flex_1()
+                        .min_w_0()
+                        .max_w(px(fixed::MENU_LABEL))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        })
+                        .ui_observe_as(Facts {
+                            role: Role::MenuItem,
+                            ..Facts::button(title.clone())
+                        })
+                        .child(title.clone()),
+                )
+                .child(
+                    div()
+                        .id(ElementId::Name("thread-parent-detach".into()))
+                        .ui_observe_as(Facts::button("Detach from parent"))
+                        .child(
+                            crate::design::IconButton::new(
+                                "thread-parent-detach-button",
+                                gpui_kit::assets::IconName::X,
+                                "Detach from parent",
+                            )
+                            .skip_tab()
+                            .on_click(move |_, window, cx| {
+                                cx.stop_propagation();
+                                detach(ThreadPick::DetachParent, window, cx);
+                            }),
+                        ),
+                )
+        })
+        .on_click(move |_, window, cx| open(ThreadPick::OpenParent(opener.clone()), window, cx)),
+    )
     .item(
         PopupMenuItem::element(move |_, _| menu_item("thread-parent-change", "Change parent…"))
             .on_click(move |_, window, cx| change(ThreadPick::AttachParent, window, cx)),
@@ -189,6 +194,7 @@ impl Kagan {
     ) {
         let back = self.card_return(thread, window, cx);
         self.dismiss_thread_menus(cx);
+        self.title.move_card = None;
         let mut card =
             SearchCard::new(
                 "Search threads",
@@ -292,10 +298,7 @@ impl Kagan {
         };
         let muted = cx.theme().muted_foreground;
         let rows = Self::parent_card_rows(card, cx);
-        let heading = format!(
-            "Attach “{}” under…",
-            super::shown::heading_title(&card.title)
-        );
+        let heading = format!("Attach “{}” under…", card.title);
         let tip = card.title.clone();
         let card = crate::design::popover::card(
             "thread-parent-card",

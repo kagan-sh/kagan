@@ -34,35 +34,47 @@ pub(super) async fn set_parent(
             "restore the thread before changing its parent".into(),
         ));
     }
-    let section = match &parent_thread_id {
-        Some(parent_id) => {
-            let parent = parent
-                .flatten()
-                .ok_or_else(|| missing("thread", parent_id))?;
-            if parent.archived_at.is_some() {
-                return Err(OpError::Invalid("the parent thread is archived".into()));
-            }
-            if parent.project_id != record.project_id {
-                return Err(OpError::Invalid(
-                    "move the thread to that project first".into(),
-                ));
-            }
-            if parent_id == &id {
-                return Err(OpError::Invalid("a thread cannot be its own parent".into()));
-            }
-            let depth = attach_depth(&threads, &id, parent_id)?;
-            if depth + subtree_depth(&threads, &id) > MAX_THREAD_HIERARCHY_DEPTH {
-                return Err(OpError::Invalid(format!(
-                    "child thread depth exceeds the limit of {MAX_THREAD_HIERARCHY_DEPTH}"
-                )));
-            }
-            None
+    let section = if let Some(parent_id) = &parent_thread_id {
+        let parent = parent
+            .flatten()
+            .ok_or_else(|| missing("thread", parent_id))?;
+        if parent.archived_at.is_some() {
+            return Err(OpError::Invalid("the parent thread is archived".into()));
         }
-        None => record
-            .parent_thread_id
-            .as_ref()
-            .and_then(|old| threads.iter().find(|thread| &thread.id == old))
-            .and_then(|old| old.section_id.clone()),
+        if parent.project_id != record.project_id {
+            return Err(OpError::Invalid(
+                "move the thread to that project first".into(),
+            ));
+        }
+        if parent_id == &id {
+            return Err(OpError::Invalid("a thread cannot be its own parent".into()));
+        }
+        let depth = attach_depth(&threads, &id, parent_id)?;
+        if depth + subtree_depth(&threads, &id) > MAX_THREAD_HIERARCHY_DEPTH {
+            return Err(OpError::Invalid(format!(
+                "child thread depth exceeds the limit of {MAX_THREAD_HIERARCHY_DEPTH}"
+            )));
+        }
+        None
+    } else {
+        let mut section = None;
+        let mut next = record.parent_thread_id.clone();
+        let mut guard = threads.len();
+        while let Some(old) = next.take() {
+            guard = guard.saturating_sub(1);
+            if guard == 0 {
+                break;
+            }
+            let Some(thread) = threads.iter().find(|thread| thread.id == old) else {
+                break;
+            };
+            if thread.section_id.is_some() {
+                section.clone_from(&thread.section_id);
+                break;
+            }
+            next.clone_from(&thread.parent_thread_id);
+        }
+        section
     };
     let stored = id.clone();
     let stored_parent = parent_thread_id.clone();
@@ -84,6 +96,7 @@ fn attach_depth(
 ) -> std::result::Result<usize, OpError> {
     let mut depth = 1;
     let mut current = parent_id;
+    let mut guard = threads.len();
     loop {
         if current == id {
             return Err(OpError::Invalid("thread hierarchy cycle detected".into()));
@@ -97,6 +110,10 @@ fn attach_depth(
         };
         depth += 1;
         current = next;
+        guard = guard.saturating_sub(1);
+        if guard == 0 {
+            return Ok(depth);
+        }
     }
 }
 
