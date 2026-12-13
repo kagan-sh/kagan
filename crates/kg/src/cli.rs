@@ -267,14 +267,16 @@ pub(crate) fn write_text(
     Ok(())
 }
 
-/// Reads the `--file` of a paste or a browser fill (`-` is stdin) and sends its text, so a
-/// password stays out of argv and the process list.
+/// Reads the `--file` of a paste, a send, a run prompt, or a browser fill (`-` is stdin) and
+/// sends its text, so a password stays out of argv and the process list.
 pub(crate) fn take_file_text(mut op: Op, stdin: impl std::io::Read) -> Result<Op, OpError> {
     let (text, path, noun) = match &mut op {
         Op::Thread(ThreadOp::Paste { text, file, .. }) => {
             (text, file.take().map(PathBuf::from), "paste")
         }
-        Op::Browser(BrowserOp::Fill { text, file, .. }) => (text, file.take(), "text"),
+        Op::Thread(ThreadOp::Run(run)) => (&mut run.prompt, run.prompt_file.take(), "prompt"),
+        Op::Thread(ThreadOp::Send { text, file, .. })
+        | Op::Browser(BrowserOp::Fill { text, file, .. }) => (text, file.take(), "text"),
         Op::Instructions(InstructionsOp::Set { text, file, .. }) => (text, file.take(), "rules"),
         Op::SavedPrompt(SavedPromptOp::Add { body, file, .. }) => (body, file.take(), "prompt"),
         _ => return Ok(op),

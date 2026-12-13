@@ -248,10 +248,23 @@ impl Kagan {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = cx.update_window(window, |_, window, cx| {
-                _ = this.update(cx, |this, cx| then(this, result, window, cx));
+                _ = this.update(cx, |this, cx| {
+                    this.screen.take_page_question();
+                    then(this, result, window, cx);
+                });
             });
         })
         .detach();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn expect_page_question_for_test(&mut self) {
+        self.screen.expect_page_question();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn page_question_pending_for_test(&self) -> bool {
+        self.screen.page_asks_for_test()
     }
 
     pub(super) fn finish(

@@ -353,7 +353,8 @@ async fn acp_send_reaches_the_agent_like_input(cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "hi".into(),
+            text: Some("hi".into()),
+            file: None,
         }),
         cx,
     )
@@ -1679,6 +1680,45 @@ async fn acp_approval_allow_once_answers_the_agent(cx: &mut TestAppContext) {
         super::pending(&id, cx).await.is_empty(),
         "the question is gone once answered"
     );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn acp_a_permission_request_names_its_command_in_the_question(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_detail"],
+        &[json!({
+            "updates": [calling()],
+            "permission": {
+                "toolCall": {
+                    "toolCallId": "call_1",
+                    "title": "Run the tests",
+                    "kind": "execute",
+                    "rawInput": {"CommandLine": "cargo t -p kg-core"},
+                    "locations": [{"path": "/work/kagan"}],
+                },
+                "options": allow_options(),
+            },
+            "stopReason": "end_turn",
+        })],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    let interaction = asked(&id, cx).await;
+    let detail = interaction.detail.expect("the question names what it asks");
+    assert_eq!(
+        detail.command.as_deref(),
+        Some("cargo t -p kg-core"),
+        "{detail:?}"
+    );
+    assert_eq!(detail.path.as_deref(), Some("/work/kagan"), "{detail:?}");
+    cx.update(|cx| Workspace::answer(&id, interaction.id, "allow-once".into(), cx))
+        .await
+        .unwrap();
+    let answer = heard_in(&agent.path("answer"), cx);
+    assert_eq!(answer.trim(), "allow-once");
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
@@ -3321,6 +3361,21 @@ async fn a_recorded_session_refusal_fails_the_thread(cx: &mut TestAppContext) {
     wait_for_status(&started.id, ThreadStatus::Error, cx).await;
 }
 
+#[gpui_kit::test]
+async fn a_run_prompt_reaches_the_chat_threads_agent_first(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_prompt"], &[turn(&["ok"], "end_turn")]);
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.prompt = Some("hello agent".into());
+    let OpResult::Thread(started) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    wait_for_users(&started.id, &["hello agent"], cx).await;
+    drop(fixture);
+}
+
 async fn send(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Input {
@@ -3340,7 +3395,8 @@ async fn said(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: text.into(),
+            text: Some(text.into()),
+            file: None,
         }),
         cx,
     )
@@ -3579,7 +3635,8 @@ async fn a_full_queue_refuses_the_next_message(cx: &mut TestAppContext) {
     let refused = op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "over".into(),
+            text: Some("over".into()),
+            file: None,
         }),
         cx,
     )

@@ -384,7 +384,7 @@ async fn permission(
     let title = format!("{provider} wants to {}", map::phrase(call.kind));
     let asked = crate::thread::Question {
         title,
-        detail: None,
+        detail: map::detail(&call),
         options,
         fields: None,
         other: false,

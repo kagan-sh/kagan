@@ -311,6 +311,8 @@ pub struct ApprovalDetail {
     /// the tooltip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub powers: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

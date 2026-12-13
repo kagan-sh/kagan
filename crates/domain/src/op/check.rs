@@ -50,6 +50,7 @@ pub fn check(op: &Op) -> Result<(), String> {
                 }
                 ThreadOp::Events { limit, all, .. } => events_page(*limit, *all),
                 ThreadOp::Paste { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
+                ThreadOp::Send { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
                 ThreadOp::Input { text, .. } if text.len() > TEXT_MAX => Err(over_cap()),
                 ThreadOp::Report { bytes, .. } if bytes.len() > TEXT_MAX => Err(over_cap()),
                 _ => Ok(()),
@@ -344,6 +345,18 @@ fn run_options(op: &ThreadOp) -> Result<(), String> {
                 .into(),
         );
     }
+    match (&run.prompt, &run.prompt_file) {
+        (Some(_), Some(_)) => return Err("pass the prompt or --prompt-file, not both".into()),
+        (None, Some(_)) => return Err("send the text, not a path".into()),
+        (Some(text), None) if text.trim().is_empty() => {
+            return Err("a prompt needs text".into());
+        }
+        (Some(text), None) if text.len() > TEXT_MAX => return Err(over_cap()),
+        _ => {}
+    }
+    if run.prompt.is_some() && run.link == Link::Terminal {
+        return Err("a prompt needs a chat thread; run with --link acp".into());
+    }
     let mut seen = std::collections::BTreeSet::new();
     for choice in &run.options {
         if choice.id.trim().is_empty() || choice.value.trim().is_empty() {
@@ -359,6 +372,7 @@ fn run_options(op: &ThreadOp) -> Result<(), String> {
 fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
     match op {
         ThreadOp::List { .. } | ThreadOp::Search { .. } | ThreadOp::DeleteArchived => Vec::new(),
+        ThreadOp::DeleteArchivedMany { ids } => ids.iter().collect(),
         ThreadOp::Run(run) => run
             .parent_thread_id
             .as_ref()
