@@ -190,7 +190,7 @@ pub enum NoticeSeverity {
 impl EventKind {
     /// The kinds kagan writes now, and the only names a wait or a subscription accepts. Other
     /// kinds still load from an old log.
-    pub const LIVE_TYPES: [&'static str; 22] = [
+    pub const LIVE_TYPES: [&'static str; 23] = [
         "created",
         "started",
         "exited",
@@ -213,6 +213,7 @@ impl EventKind {
         "tool",
         "tool.started",
         "tool.ended",
+        "rewound",
     ];
 
     #[must_use]

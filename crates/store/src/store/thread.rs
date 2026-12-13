@@ -65,6 +65,8 @@ impl super::Store {
     }
 
     /// Attaches a new thread to a ready environment with its metadata and first events in one commit.
+    /// Unseeded callers pass `EventKind::Created` in `kinds`; seeded callers omit it because the
+    /// copy writes `Created` first.
     pub fn create_thread(
         &mut self,
         thread: &Thread,
@@ -338,7 +340,8 @@ impl super::Store {
                 "SELECT fork_points.cursor FROM fork_points JOIN threads
                    ON threads.id = fork_points.thread_id
                  WHERE fork_points.thread_id = ?1 AND fork_points.seq = ?2
-                   AND fork_points.conversation = threads.conversation",
+                   AND fork_points.conversation = threads.conversation
+                   AND threads.forks != 0",
                 params![Text(id), seq],
                 |row| row.get::<_, Text<Cursor>>("cursor"),
             )

@@ -901,7 +901,7 @@ fn live_event_types_are_all_known_types() {
     for live in EventKind::LIVE_TYPES {
         assert!(TYPES.contains(&live), "{live}");
     }
-    assert!(EventKind::LIVE_TYPES.len() < TYPES.len());
+    assert_eq!(EventKind::LIVE_TYPES.len(), TYPES.len());
 }
 
 #[test]
@@ -2373,6 +2373,15 @@ fn cursor_ids_are_short_plain_text() {
     );
     assert_eq!("c_1".parse::<Cursor>().unwrap().to_string(), "c_1");
     assert_eq!("".parse::<Cursor>(), Err(crate::CursorError::Empty));
+    assert_eq!(
+        "x".repeat(crate::CURSOR_MAX)
+            .parse::<Cursor>()
+            .unwrap()
+            .as_str()
+            .len(),
+        crate::CURSOR_MAX,
+        "a cursor of exactly CURSOR_MAX bytes is accepted"
+    );
     assert_eq!(
         "x".repeat(crate::CURSOR_MAX + 1).parse::<Cursor>(),
         Err(crate::CursorError::TooLong)

@@ -580,6 +580,105 @@ fn a_database_with_a_rebuilt_automations_table_is_left_alone() {
         .unwrap()
         .unwrap();
     assert_eq!(every.time, kg_domain::AutomationTime::Every { minutes: 30 });
+    let index: Option<String> = store
+        .conn
+        .query_row(
+            "SELECT name FROM sqlite_master WHERE name = 'events_rewinds'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap();
+    assert_eq!(index.as_deref(), Some("events_rewinds"));
+    assert!(
+        store.endings().unwrap().is_empty(),
+        "the rewound index is back after the drop step"
+    );
+}
+
+// A database from before the fork lane has threads and a rewind but no fork columns. Opening it
+// runs the fork migrations: the columns default, the rewind index is back, and the rewind still
+// hides what it took back.
+#[test]
+fn a_pre_fork_database_gains_fork_support_and_keeps_rewind_filtering() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.sqlite3");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    let migrations = crate::store::MIGRATIONS;
+    let cut = migrations
+        .iter()
+        .position(|migration| {
+            matches!(
+                migration,
+                Migration::Sql(sql) if sql.contains("DROP VIEW IF EXISTS current_events")
+            )
+        })
+        .expect("the rewind drop migration");
+    crate::migrate(&mut conn, migrations[..=cut].iter().copied()).unwrap();
+    conn.execute(
+        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO threads (id, project_id, title, provider, status, visibility, pinned, latest_attention_at, created_at, updated_at) VALUES ('thr_1', 'prj_1', 't', 'claude-code', 'idle', 'visible', 0, 1, 1, 1)",
+        [],
+    )
+    .unwrap();
+    for (seq, kind) in [
+        (1, r#"{"type":"created"}"#),
+        (
+            2,
+            r#"{"type":"message","data":{"role":"user","text":"hi"}}"#,
+        ),
+        (3, r#"{"type":"rewound","data":{"beforeSeq":2}}"#),
+    ] {
+        conn.execute(
+            "INSERT INTO events (thread_id, seq, at, kind) VALUES ('thr_1', ?1, ?1, ?2)",
+            rusqlite::params![seq, kind],
+        )
+        .unwrap();
+    }
+    drop(conn);
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(
+        store.schema_version().unwrap(),
+        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
+    );
+    assert!(crate::has_column(&store.conn, "threads", "forks").unwrap());
+    assert!(crate::has_column(&store.conn, "threads", "fork_from").unwrap());
+    let index: Option<String> = store
+        .conn
+        .query_row(
+            "SELECT name FROM sqlite_master WHERE name = 'events_rewinds'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap();
+    assert_eq!(index.as_deref(), Some("events_rewinds"));
+    assert_eq!(store.fork_from(&id("thr_1")).unwrap(), None);
+    assert_eq!(
+        store.forks_all().unwrap(),
+        [(id("thr_1"), kg_domain::Forks::None)]
+            .into_iter()
+            .collect()
+    );
+    let seqs = store
+        .events(
+            &id("thr_1"),
+            crate::SeqRange::ALL,
+            None,
+            kg_domain::Order::Asc,
+            None,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|event| event.seq)
+        .collect::<Vec<_>>();
+    assert_eq!(seqs, [1, 3]);
+    assert!(store.endings().unwrap().is_empty());
 }
 
 #[cfg(unix)]

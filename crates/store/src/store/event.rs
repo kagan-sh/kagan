@@ -145,9 +145,9 @@ impl super::Store {
             Order::Asc => "ASC",
             Order::Desc => "DESC",
         };
-        // The current log is the table less what a rewind took back. The `current_events` view
-        // asks that question per row and finds no index for it, so one read of a busy log scans
-        // every later event for every event; the rewinds are gathered once here instead.
+        // The current log is the table less what a rewind took back. The rewinds are gathered
+        // once here instead of per row, so one read of a busy log does not scan every later
+        // event for every event.
         let events = self
             .conn
             .prepare(&format!(
@@ -245,8 +245,10 @@ impl super::Store {
                  LEFT JOIN starts s ON s.thread_id = e.thread_id \
                  WHERE json_extract(e.kind, '$.type') IN ('stopped', 'exited', 'failed') \
                      AND e.seq > COALESCE(s.seq, 0) \
+                     AND {} \
               ) WHERE n <= 4 ORDER BY thread_id, n",
-            super::not_rewound("events")
+            super::not_rewound("events"),
+            super::not_rewound("e")
         ))?;
         let rows = statement.query_map([], |row| {
             Ok((

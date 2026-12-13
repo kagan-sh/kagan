@@ -50,7 +50,8 @@ target 35000
 # Cost: product Rust went from main's 128936 to 129218 (+282), tests not counted: Antigravity (`agy`) usage provider in `kg-domain`, `agy usage --json` locate/capture/parse in `kg-core`, and the Usage popover seal and `agy login` door in `kg-ui`. The v23-agy-usage decision text records it.
 # Cost: product Rust went from main's 127186 to 128654 (+1468), tests not counted: Wave 4 combines the 5 radical refactors (-1,200+ LOC), Antigravity icon + Option A sidebar toggles + symmetric rounded right pane + Variant B 2-tier sidebar footer + Automations modal delete and field padding, safe ACP sandbox/permission relaxations and 3 security tightenings, bulleted agent preamble + skill_load enum + kg-browser skill, and thread_ask MCP tool + CLI missing-ID hints.
 # Cost: chat edit-and-fork lane A adds 372 product lines on top of main's 128654 (129026), tests not counted: Cursor, Forks and ForkSource in kg-domain with the EditSent and Continue ops, the restored Rewound event and its read filter, and the store's fork_points table, conversation copy, seed and fork reads. The lane carries no decision; Integration folds this into decisions 476-479 and re-raises to the merged count. `crates/domain/src/op/thread.rs` is listed at 684, `crates/core/src/thread/run.rs` at 611 and `crates/store/src/store/thread.rs` at 673.
-ceiling 129026
+# Cost: the lane A fix pass adds 4 product lines on top of 129026 (129030), tests not counted: the idempotent fork migration, the rewound live type, the advertised-fork cursor guard, the rewound ending filter, and the seeded Created contract. `crates/store/src/store/thread.rs` is listed at 676.
+ceiling 129030
 # Cost: product Rust went from main's 127186 to 127717 (+531), tests not counted: design::Button and the IconButton kinds with one keyed focus handle, the opacity names, the geometry files, the two new fixed sizes, the gallery's button, icon-button and alpha sections, and the label and focus tests. `crates/ui/src/kagan/design.rs` is listed at 1679 for them. D-design records it.
 # Cost: product Rust went from main's 127186 to 127268 (+82): the list's Show door with its own tab stop and the focus hand-off when the list hides, the top strip every page draws with the list hidden, the one-row needs-you banner, the list's top row on the header line, and the Skills save landing; `thread_row` in `sidebar.rs` is the one place a thread row id is built. Decision L2 records it.
 # Cost: product Rust went from the release's 127186 to 127411 (+225), tests not counted: Move to project is one row that opens a searchable card (`crates/ui/src/kagan/shown.rs` at 1036, with its rows, heading and matcher; `threads.rs` at 684 for the one arm that opens it), the program card opens above the form's foot when the foot is close (`crates/ui/src/kagan/picker/render.rs` at 613), and the Keymap note and Notifications rows. Two `#[expect]` markers are added: `too_many_lines` on the card (one unit with the rows split out) and `needless_pass_by_value` on `thread_pick`, so `allow_expect` is 18. Decision text in the lane report records it.
@@ -116,7 +117,7 @@ crates/ui/src/theme/catalog.rs 772
 crates/ui/src/kagan/chat.rs 1417
 crates/domain/src/event.rs 629
 crates/domain/src/op/thread.rs 684
-crates/store/src/store/thread.rs 673
+crates/store/src/store/thread.rs 676
 crates/ui/src/kagan/chat/part.rs 924
 crates/ui/src/kagan/chat/body.rs 757
 crates/ui/src/kagan/chat/attach.rs 877

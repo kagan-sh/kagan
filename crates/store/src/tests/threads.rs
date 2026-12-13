@@ -629,6 +629,7 @@ fn a_thread_keeps_the_link_it_was_put_with() {
 fn fork_points_read_only_for_the_current_conversation() {
     let store = store();
     store.put_thread(&thread("thr_1", 1)).unwrap();
+    store.set_forks(&id("thr_1"), true).unwrap();
     let first = Conversation::fresh();
     let second = Conversation::fresh();
     store.set_conversation(&id("thr_1"), &first).unwrap();
@@ -990,4 +991,65 @@ fn forks_all_is_none_when_the_agent_does_not_fork() {
         store.set_forks(&id("thr_missing"), true),
         Err(Error::NotFound { .. })
     ));
+}
+
+#[test]
+fn fork_cursor_needs_an_advertised_fork() {
+    let store = store();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
+    let conversation = Conversation::fresh();
+    store.set_conversation(&id("thr_1"), &conversation).unwrap();
+    store
+        .put_fork_point(&id("thr_1"), 2, &conversation, &"c_1".parse().unwrap())
+        .unwrap();
+    assert_eq!(
+        store.fork_cursor(&id("thr_1"), 2).unwrap(),
+        None,
+        "a point reads only while the agent advertises fork"
+    );
+    store.set_forks(&id("thr_1"), true).unwrap();
+    assert_eq!(
+        store.fork_cursor(&id("thr_1"), 2).unwrap(),
+        Some("c_1".parse::<Cursor>().unwrap())
+    );
+    store.set_forks(&id("thr_1"), false).unwrap();
+    assert_eq!(store.fork_cursor(&id("thr_1"), 2).unwrap(), None);
+}
+
+#[test]
+fn replace_fork_points_replaces_clears_and_leaves_others() {
+    let mut store = store();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
+    store.put_thread(&thread("thr_2", 1)).unwrap();
+    let one = Conversation::fresh();
+    let two = Conversation::fresh();
+    store.set_conversation(&id("thr_1"), &one).unwrap();
+    store.set_conversation(&id("thr_2"), &two).unwrap();
+    store.set_forks(&id("thr_1"), true).unwrap();
+    store.set_forks(&id("thr_2"), true).unwrap();
+    store
+        .put_fork_point(&id("thr_1"), 2, &one, &"c_1".parse().unwrap())
+        .unwrap();
+    store
+        .put_fork_point(&id("thr_2"), 2, &two, &"c_9".parse().unwrap())
+        .unwrap();
+    store
+        .replace_fork_points(&id("thr_1"), &one, &[(4, "c_2".parse::<Cursor>().unwrap())])
+        .unwrap();
+    assert_eq!(store.fork_cursor(&id("thr_1"), 2).unwrap(), None);
+    assert_eq!(
+        store.fork_cursor(&id("thr_1"), 4).unwrap(),
+        Some("c_2".parse::<Cursor>().unwrap())
+    );
+    assert_eq!(
+        store.fork_cursor(&id("thr_2"), 2).unwrap(),
+        Some("c_9".parse::<Cursor>().unwrap()),
+        "the other thread's points stay"
+    );
+    store.replace_fork_points(&id("thr_1"), &one, &[]).unwrap();
+    assert_eq!(store.fork_cursor(&id("thr_1"), 4).unwrap(), None);
+    assert_eq!(
+        store.fork_cursor(&id("thr_2"), 2).unwrap(),
+        Some("c_9".parse::<Cursor>().unwrap())
+    );
 }

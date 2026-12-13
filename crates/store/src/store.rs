@@ -289,9 +289,9 @@ DROP INDEX IF EXISTS events_rewinds;
         table: "threads",
         column: "fork_from",
     },
-    Migration::Guarded {
-        sql: r"
-CREATE TABLE fork_points (
+    Migration::Sql(
+        r"
+CREATE TABLE IF NOT EXISTS fork_points (
     thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
     seq INTEGER NOT NULL,
     conversation TEXT NOT NULL,
@@ -301,9 +301,7 @@ CREATE TABLE fork_points (
 CREATE INDEX IF NOT EXISTS events_rewinds ON events(thread_id, seq)
     WHERE json_extract(kind, '$.type') = 'rewound';
 ",
-        table: "fork_points",
-        column: "thread_id",
-    },
+    ),
 ];
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once

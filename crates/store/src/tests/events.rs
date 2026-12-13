@@ -473,6 +473,30 @@ fn old_experiment_rows_and_the_predict_setting_still_load() {
 }
 
 #[test]
+fn a_rewound_ending_is_not_an_ending() {
+    let mut store = store();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
+    store
+        .append_events(
+            &id("thr_1"),
+            Timestamp(1),
+            [EventKind::Started, EventKind::Stopped],
+        )
+        .unwrap();
+    store
+        .append_events(
+            &id("thr_1"),
+            Timestamp(2),
+            [EventKind::Rewound { before_seq: 2 }],
+        )
+        .unwrap();
+    assert!(
+        store.endings().unwrap().is_empty(),
+        "the stop inside the rewound range is not the run's end"
+    );
+}
+
+#[test]
 fn endings_are_the_newest_ends_since_the_latest_start() {
     let mut store = store();
     store.put_thread(&thread("thr_1", 1)).unwrap();
