@@ -76,15 +76,20 @@ pub(crate) const POWERS: usize = 5;
 /// The kit's compatibility style can pin a heading's size but not its weight or the room around
 /// it, so the prose style is built here from the same theme roles that style derives.
 pub(crate) mod prose {
+    use std::time::Duration;
+
     use gpui_kit::assets::IconName;
     use gpui_kit::base::{TextView, TextViewStyle};
     use gpui_kit::component::ActiveTheme as _;
+    use gpui_kit::component::h_flex;
     use gpui_kit::{
         App, ClipboardItem, ElementId, FontWeight, HighlightStyle, InteractiveElement as _,
         ParentElement as _, SharedString, StyleRefinement, Styled as _, div, px,
     };
 
     use super::{IconButton, SpaceStep, space};
+    use crate::design::geometry::chat::CODE_BLOCK_TOP;
+    use crate::theme::TypeScale as _;
     use crate::theme::{radius, type_body, type_title};
     use crate::ui_observe::UiObserveExt as _;
     use crate::ui_registry::Facts;
@@ -136,24 +141,66 @@ pub(crate) mod prose {
         blocks: Blocks,
         cx: &App,
     ) -> TextView {
+        const COPIED_FOR: Duration = Duration::from_millis(1500);
+        let base: ElementId = id.into();
+        let prefix = base.to_string();
         // A line break a person typed, or an agent wrote into its message, stays one: CommonMark
         // reads a single newline as a space, which turns a pasted log into one paragraph.
-        TextView::markdown(id, text)
+        TextView::markdown(base, text)
             .markdown_breaks()
             .style(style(blocks, cx))
             .selection_order(order)
-            .code_block_actions(|block, _, _| {
+            .code_block_actions(move |block, window, cx| {
                 let code = block.code();
-                div()
-                    .id("codeblock-copy")
-                    .ui_observe_as(Facts::button("Copy code"))
-                    .child(
-                        IconButton::new("codeblock-copy-button", IconName::Copy, "Copy code")
-                            .skip_tab()
-                            .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
-                            }),
-                    )
+                let offset = block.span.map_or(0, |span| span.start);
+                let id = format!("{prefix}-codeblock-copy-{offset}");
+                let state = window.use_keyed_state(
+                    ElementId::Name(format!("{id}-copied").into()),
+                    cx,
+                    |_, _| false,
+                );
+                let done = *state.read(cx);
+                let (icon, name) = if done {
+                    (IconName::Check, "Copied")
+                } else {
+                    (IconName::Copy, "Copy code")
+                };
+                let mut row = h_flex().items_center().gap(px(space(SpaceStep::Xs, cx)));
+                if let Some(lang) = block.lang().filter(|lang| !lang.is_empty()) {
+                    row = row.child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(lang),
+                    );
+                }
+                let code_string = code.to_string();
+                let button = format!("{id}-button");
+                row.child(
+                    div()
+                        .id(ElementId::Name(id.clone().into()))
+                        .ui_observe_as(Facts::button(name))
+                        .child(IconButton::new(button, icon, name).skip_tab().on_click(
+                            move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    code_string.clone(),
+                                ));
+                                state.update(cx, |done, _| {
+                                    *done = true;
+                                });
+                                let state = state.clone();
+                                cx.spawn(async move |cx| {
+                                    cx.background_executor().timer(COPIED_FOR).await;
+                                    cx.update(|cx| {
+                                        state.update(cx, |done, _| {
+                                            *done = false;
+                                        });
+                                    });
+                                })
+                                .detach();
+                            },
+                        )),
+                )
             })
     }
 
@@ -166,8 +213,8 @@ pub(crate) mod prose {
         let radius = radius(cx);
         let corners = StyleRefinement::default().rounded(px(radius));
         let block = match blocks {
-            Blocks::Column(width) => corners.clone().w(px(width)),
-            Blocks::Box => corners.clone(),
+            Blocks::Column(width) => corners.clone().w(px(width)).pt(px(CODE_BLOCK_TOP)),
+            Blocks::Box => corners.clone().pt(px(CODE_BLOCK_TOP)),
         };
         TextViewStyle::default()
             .with_foreground(theme.foreground)

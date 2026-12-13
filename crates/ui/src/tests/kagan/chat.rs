@@ -9512,6 +9512,33 @@ fn a_message_that_ends_in_a_block_overlays_its_chip(cx: &mut TestAppContext) {
     );
 }
 
+fn codeblock_copies(cx: &mut TestAppContext, window: AnyWindowHandle) -> Vec<String> {
+    cx.update_window(window, |_, window, _| {
+        let mut ids: Vec<String> = crate::ui_registry::snapshots(window)
+            .into_iter()
+            .filter_map(|element| {
+                element.path.last().and_then(|id| match id {
+                    ElementId::Name(name)
+                        if name.contains("codeblock-copy-") && !name.ends_with("-button") =>
+                    {
+                        Some(name.to_string())
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
+        ids.sort_by_key(|id| {
+            id.rsplit('-')
+                .next()
+                .and_then(|n| n.parse::<usize>().ok())
+                .unwrap_or(usize::MAX)
+        });
+        ids.dedup();
+        ids
+    })
+    .unwrap()
+}
+
 #[gpui_kit::test]
 fn a_fenced_block_copies_only_its_code_while_the_message_copies_all(cx: &mut TestAppContext) {
     let text = "Run this:\n\n```bash\necho hi\n```\n";
@@ -9519,8 +9546,9 @@ fn a_fenced_block_copies_only_its_code_while_the_message_copies_all(cx: &mut Tes
     wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
     crate::tests::sidebar::layout::hover_row(cx, window, "chat-message-1");
     wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
-    wait_until(cx, |cx| shows(cx, window, "codeblock-copy"));
-    click(cx, window, "codeblock-copy");
+    wait_until(cx, |cx| !codeblock_copies(cx, window).is_empty());
+    let block = codeblock_copies(cx, window).remove(0);
+    click(cx, window, &block);
     wait_until(cx, |cx| {
         clipboard(cx).is_some_and(|copied| copied.contains("echo hi"))
     });
@@ -9529,12 +9557,57 @@ fn a_fenced_block_copies_only_its_code_while_the_message_copies_all(cx: &mut Tes
         "the block's Copy took the prose too: {:?}",
         clipboard(cx)
     );
+    assert_eq!(
+        label(cx, window, &block),
+        "Copied",
+        "the block's Copy says what it did"
+    );
     cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("before".into())));
     click(cx, window, "chat-copy-1");
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some(text));
     assert!(
-        !bounds_of(cx, window, "codeblock-copy").intersects(&bounds_of(cx, window, "chat-copy-1")),
+        !bounds_of(cx, window, &block).intersects(&bounds_of(cx, window, "chat-copy-1")),
         "the message chip sits on the block's own Copy"
+    );
+    let words = bounds_of(cx, window, "chat-message-words-1");
+    let chip = bounds_of(cx, window, "chat-copy-1");
+    assert!(
+        chip.origin.y >= words.origin.y + words.size.height - px(0.5),
+        "the message chip overlaps the trailing block: words={words:?} chip={chip:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn two_fenced_blocks_in_one_message_copy_only_their_own_code(cx: &mut TestAppContext) {
+    let text = "First:\n\n```bash\necho one\n```\n\nSecond:\n\n```sh\necho two\n```\n";
+    let (_kagan, window, _data) = show_chat_with(cx, vec![message("m1", text)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    crate::tests::sidebar::layout::hover_row(cx, window, "chat-message-1");
+    wait_until(cx, |cx| codeblock_copies(cx, window).len() == 2);
+    let blocks = codeblock_copies(cx, window);
+    assert_ne!(
+        blocks[0], blocks[1],
+        "each fenced block carries its own Copy: {blocks:?}"
+    );
+    click(cx, window, &blocks[0]);
+    wait_until(cx, |cx| {
+        clipboard(cx)
+            .is_some_and(|copied| copied.contains("echo one") && !copied.contains("echo two"))
+    });
+    assert!(
+        !clipboard(cx).is_some_and(|copied| copied.contains("First")),
+        "the first block's Copy took the prose too: {:?}",
+        clipboard(cx)
+    );
+    click(cx, window, &blocks[1]);
+    wait_until(cx, |cx| {
+        clipboard(cx)
+            .is_some_and(|copied| copied.contains("echo two") && !copied.contains("echo one"))
+    });
+    assert!(
+        !clipboard(cx).is_some_and(|copied| copied.contains("Second")),
+        "the second block's Copy took the prose too: {:?}",
+        clipboard(cx)
     );
 }
 

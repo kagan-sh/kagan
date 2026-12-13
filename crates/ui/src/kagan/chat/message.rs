@@ -96,7 +96,9 @@ pub(super) fn message_view(
             .children(files)
             .child(hover)
             .when(ending == prose::Ending::Block, |column| {
-                column.pb(px(crate::theme::control_height(cx)))
+                column.pb(px(
+                    crate::theme::control_height(cx) + space(SpaceStep::Xs, cx)
+                ))
             })
             .into_any_element()
     };
