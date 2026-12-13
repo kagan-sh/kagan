@@ -10,9 +10,11 @@ use gpui_kit::{
     IntoElement, KeyDownEvent, ParentElement as _, Pixels, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, point, px, size,
 };
-use kg_domain::{ThreadOption, ThreadOptionValue};
+use kg_core::Workspace;
+use kg_domain::{Op, OpResult, ProgramOp, ProviderCatalog, ThreadOption, ThreadOptionValue};
 
 use super::composer::{PopoverTrigger, interactive_chip};
+use super::handoff::Handoff;
 use super::mode;
 use super::{ActivePopover, ChatView};
 use crate::design::{
@@ -27,12 +29,64 @@ use crate::ui_registry::Facts;
 
 const SEARCH: &str = "Search models";
 
-fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
-    value.name.to_lowercase().contains(needle)
-        || value
-            .description
-            .as_deref()
-            .is_some_and(|description| description.to_lowercase().contains(needle))
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ModelEntry {
+    pub(super) provider: String,
+    pub(super) provider_label: String,
+    pub(super) current_provider: bool,
+    pub(super) value: Option<ThreadOptionValue>,
+}
+
+fn keeps(entry: &ModelEntry, needle: &str) -> bool {
+    entry.provider_label.to_lowercase().contains(needle)
+        || entry.provider.to_lowercase().contains(needle)
+        || entry.value.as_ref().is_some_and(|value| {
+            value.name.to_lowercase().contains(needle)
+                || value
+                    .description
+                    .as_deref()
+                    .is_some_and(|description| description.to_lowercase().contains(needle))
+        })
+}
+
+fn build_entries(
+    stem: &str,
+    label: &str,
+    model: Option<&ThreadOption>,
+    catalog: Option<&[ProviderCatalog]>,
+) -> Vec<ModelEntry> {
+    let mut entries = Vec::new();
+    if let Some(model) = model {
+        entries.extend(model.values.iter().map(|value| ModelEntry {
+            provider: stem.into(),
+            provider_label: label.into(),
+            current_provider: true,
+            value: Some(value.clone()),
+        }));
+    }
+    if let Some(catalog) = catalog {
+        for provider in catalog {
+            if provider.command == stem {
+                continue;
+            }
+            if provider.models.is_empty() {
+                entries.push(ModelEntry {
+                    provider: provider.command.clone(),
+                    provider_label: provider.label.clone(),
+                    current_provider: false,
+                    value: None,
+                });
+            } else {
+                entries.extend(provider.models.iter().map(|value| ModelEntry {
+                    provider: provider.command.clone(),
+                    provider_label: provider.label.clone(),
+                    current_provider: false,
+                    value: Some(value.clone()),
+                }));
+            }
+        }
+    }
+    entries
 }
 
 // Clamped to the composer's column so a narrow pane never puts the card over the right sidebar.
@@ -50,12 +104,17 @@ pub(super) fn place(window: &Window) -> Bounds<Pixels> {
 pub(super) struct Menu {
     // The model group the field filters, when the agent offers one.
     model: Option<ThreadOption>,
-    card: SearchCard<ThreadOptionValue>,
+    card: SearchCard<ModelEntry>,
+    stem: String,
+    label: String,
 }
 
 impl Menu {
     pub(super) fn new(
         options: &[ThreadOption],
+        stem: String,
+        label: String,
+        catalog: Option<&[ProviderCatalog]>,
         window: &mut Window,
         cx: &mut Context<ChatView>,
     ) -> Self {
@@ -71,15 +130,28 @@ impl Menu {
                 cx.notify();
             }
         });
+        card.search
+            .set_all(build_entries(&stem, &label, model.as_ref(), catalog), keeps);
         if let Some(model) = &model {
-            card.search.set_all(model.values.clone(), keeps);
-            card.search.cursor = model
-                .values
+            card.search.cursor = card
+                .search
+                .matches
                 .iter()
-                .position(|value| value.value == model.value)
+                .position(|entry| {
+                    entry.current_provider
+                        && entry
+                            .value
+                            .as_ref()
+                            .is_some_and(|value| value.value == model.value)
+                })
                 .unwrap_or(0);
         }
-        Self { model, card }
+        Self {
+            model,
+            card,
+            stem,
+            label,
+        }
     }
 }
 
@@ -146,7 +218,52 @@ fn chip_label(
         .into_any_element()
 }
 
+fn handoff_headline(
+    handoff: &Handoff,
+) -> (
+    ThreadOptionValue,
+    Option<ThreadOptionValue>,
+    String,
+    String,
+    String,
+) {
+    let value = handoff.model.clone().unwrap_or(ThreadOptionValue {
+        value: "default".into(),
+        name: "Default".into(),
+        description: None,
+    });
+    let shown = format!("{} · {}", handoff.provider_label, value.name);
+    let name = format!("Model: {shown}");
+    let tip = format!(
+        "Handoff to a new {} thread with {}. Opens every option the agent offers.",
+        handoff.provider_label, value.name
+    );
+    (value, None, name, shown, tip)
+}
+
+fn handoff_label(handoff: &Handoff, cx: &App) -> AnyElement {
+    let text = handoff.model.as_ref().map_or_else(
+        || format!("{} · Default", handoff.provider_label),
+        |model| format!("{} · {}", handoff.provider_label, model.name),
+    );
+    h_flex()
+        .min_w_0()
+        .items_center()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .child(super::handoff::mark(&handoff.provider, cx))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(text),
+        )
+        .into_any_element()
+}
+
 pub(super) fn model_chip(
+    view: &ChatView,
     rest: &[&ThreadOption],
     menu: Option<&Menu>,
     window: &mut Window,
@@ -160,9 +277,16 @@ pub(super) fn model_chip(
     else {
         return div().into_any_element();
     };
-    let (value, effort, name, shown, tip) = headline(primary, rest);
+    let (value, effort, name, shown, tip) = match view.handoff.as_ref() {
+        Some(handoff) => handoff_headline(handoff),
+        None => headline(primary, rest),
+    };
     let focus = crate::kagan::tab_stop(window, cx, "chat-model-chip-focus");
     let muted = cx.theme().muted_foreground;
+    let label: AnyElement = match view.handoff.as_ref() {
+        Some(handoff) => handoff_label(handoff, cx),
+        None => chip_label(primary, &value, effort.as_ref(), cx),
+    };
     let button = interactive_chip("chat-model-chip-button", &focus, cx)
         .h(px(control_height(cx)))
         .min_w_0()
@@ -174,7 +298,7 @@ pub(super) fn model_chip(
         .text_color(cx.theme().foreground)
         .hover(|chip| chip.bg(cx.theme().list_hover))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .child(chip_label(primary, &value, effort.as_ref(), cx))
+        .child(label)
         .child(
             Icon::new(gpui_kit::assets::IconName::ChevronDown)
                 .xsmall()
@@ -223,9 +347,14 @@ pub(super) fn model_chip(
                 .content(move |_, window, cx| {
                     content
                         .update(cx, |this, cx| match &this.popover {
-                            Some(ActivePopover::Option(m)) => {
-                                Some(card(m, &this.transcript.options, &content, window, cx))
-                            }
+                            Some(ActivePopover::Option(m)) => Some(card(
+                                m,
+                                &this.transcript.options,
+                                this.handoff.as_ref(),
+                                &content,
+                                window,
+                                cx,
+                            )),
                             _ => None,
                         })
                         .ok()
@@ -372,6 +501,7 @@ fn section(
 pub(super) fn card(
     menu: &Menu,
     options: &[ThreadOption],
+    handoff: Option<&Handoff>,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut Context<ChatView>,
@@ -389,16 +519,17 @@ pub(super) fn card(
                 body.child(count_line("chat-option-count", "Matches", text, cx))
             })
             .child(title(&model.name, "chat-model-title", cx))
-            .child(model_list(menu, model, weak, cx));
+            .child(model_list(menu, model, handoff, weak, cx));
     }
-    for option in options
-        .iter()
-        .filter(|option| !option.is_mode() && !option.is(mode::MODEL) && option.current().is_some())
-    {
-        content = match mode::switch(option) {
-            Some(ends) => content.child(toggle_row(option, &ends, weak, window, cx)),
-            None => content.child(section(option, weak, window, cx)),
-        };
+    if handoff.is_none() {
+        for option in options.iter().filter(|option| {
+            !option.is_mode() && !option.is(mode::MODEL) && option.current().is_some()
+        }) {
+            content = match mode::switch(option) {
+                Some(ends) => content.child(toggle_row(option, &ends, weak, window, cx)),
+                None => content.child(section(option, weak, window, cx)),
+            };
+        }
     }
     let column = place(window);
     design::popover::card(
@@ -416,6 +547,7 @@ pub(super) fn card(
 fn model_list(
     menu: &Menu,
     model: &ThreadOption,
+    handoff: Option<&Handoff>,
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -427,13 +559,16 @@ fn model_list(
             cx,
         )]
     } else {
-        menu.card
-            .search
-            .matches
-            .iter()
-            .enumerate()
-            .map(|(index, value)| row(menu, model, value, index, weak, cx))
-            .collect()
+        let mut rows = Vec::new();
+        let mut grouped: Option<&str> = None;
+        for (index, entry) in menu.card.search.matches.iter().enumerate() {
+            if !entry.current_provider && grouped != Some(entry.provider.as_str()) {
+                grouped = Some(entry.provider.as_str());
+                rows.push(group_title(entry, cx));
+            }
+            rows.push(row(menu, model, entry, handoff, index, weak, cx));
+        }
+        rows
     };
     // The scroll bar is an overlay on the list's right edge, so OPTION_GUTTER keeps a
     // row's check clear of the bar.
@@ -489,35 +624,126 @@ fn search(menu: &Menu, weak: &WeakEntity<ChatView>, cx: &Context<ChatView>) -> A
         .into_any_element()
 }
 
+fn group_title(entry: &ModelEntry, cx: &App) -> AnyElement {
+    h_flex()
+        .id(SharedString::from(format!(
+            "chat-option-group-{}",
+            entry.provider
+        )))
+        .ui_observe_as(Facts::label(
+            format!("{} models", entry.provider_label),
+            entry.provider_label.clone(),
+        ))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .pt(px(space(SpaceStep::Xs, cx)))
+        .items_center()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .child(super::handoff::mark(&entry.provider, cx))
+        .child(
+            div()
+                .type_caption(cx)
+                .text_color(cx.theme().foreground)
+                .child(entry.provider_label.clone()),
+        )
+        .when(!entry.current_provider, |header| {
+            header.child(
+                div()
+                    .type_caption(cx)
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Handoff"),
+            )
+        })
+        .into_any_element()
+}
+
+fn entry_parts(
+    entry: &ModelEntry,
+    model: &ThreadOption,
+    handoff: Option<&Handoff>,
+) -> (String, bool, String, String) {
+    if entry.current_provider {
+        let Some(value) = entry.value.as_ref() else {
+            return (String::new(), false, String::new(), String::new());
+        };
+        let tip = value
+            .description
+            .as_ref()
+            .map_or_else(|| value.name.clone(), |d| format!("{}. {d}", value.name));
+        return (
+            format!("chat-option-row-model-{}", value.value),
+            value.value == model.value,
+            value.name.clone(),
+            tip,
+        );
+    }
+    let name = entry
+        .value
+        .as_ref()
+        .map_or_else(|| "default".into(), |value| value.value.clone());
+    let chosen = handoff.is_some_and(|handoff| {
+        handoff.provider == entry.provider
+            && handoff.model.as_ref().map(|model| model.value.clone())
+                == entry.value.as_ref().map(|value| value.value.clone())
+    });
+    let observed = entry
+        .value
+        .as_ref()
+        .map_or_else(|| "Default model".into(), |value| value.name.clone());
+    let tip = entry.value.as_ref().map_or_else(
+        || format!("Start with {}'s default model.", entry.provider_label),
+        |value| {
+            value
+                .description
+                .as_ref()
+                .map_or_else(|| value.name.clone(), |d| format!("{}. {d}", value.name))
+        },
+    );
+    (
+        format!("chat-option-row-{}-{name}", entry.provider),
+        chosen,
+        observed,
+        tip,
+    )
+}
+
 fn row(
     menu: &Menu,
     model: &ThreadOption,
-    value: &ThreadOptionValue,
+    entry: &ModelEntry,
+    handoff: Option<&Handoff>,
     index: usize,
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    let chosen = value.value == model.value;
+    let (id, chosen, observed, tip) = entry_parts(entry, model, handoff);
+    if id.is_empty() {
+        return div().into_any_element();
+    }
     let selected = menu.card.search.cursor == index;
-    let id = format!("chat-option-row-{}-{}", model.id, value.value);
-    let observed = value.name.clone();
     // The name and the description are cut to the row's width, so the whole of both rides in the
     // row's tooltip and hint; the accessible name stays the value's own.
-    let tip = value
-        .description
-        .as_ref()
-        .map_or_else(|| observed.clone(), |d| format!("{observed}. {d}"));
     let hint = SharedString::from(tip.clone());
     let picked = weak.clone();
-    let option = model.id.clone();
-    let picked_value = value.value.clone();
+    let entry = entry.clone();
+    let shown = entry.value.clone().unwrap_or(ThreadOptionValue {
+        value: "default".into(),
+        name: "Default model".into(),
+        description: None,
+    });
     div()
         .id(SharedString::from(id.clone()))
-        .h(px(if value.description.is_some() {
-            design::ROW_TWO_LINE
-        } else {
-            design::ROW_ONE_LINE
-        }))
+        .h(px(
+            if entry
+                .value
+                .as_ref()
+                .and_then(|value| value.description.clone())
+                .is_some()
+            {
+                design::ROW_TWO_LINE
+            } else {
+                design::ROW_ONE_LINE
+            },
+        ))
         .flex_shrink_0()
         .w_full()
         .px(px(space(SpaceStep::Sm, cx)))
@@ -531,7 +757,7 @@ fn row(
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .on_click(move |_, window, cx| {
             _ = picked.update(cx, |this, cx| {
-                this.pick_option(&option, &picked_value, window, cx);
+                this.pick_entry(entry.clone(), window, cx);
             });
         })
         .child(
@@ -540,7 +766,7 @@ fn row(
                 .ui_container()
                 .flex_1()
                 .min_w_0()
-                .child(mode::value_line(value, false, &format!("{id}-risk"), cx)),
+                .child(mode::value_line(&shown, false, &format!("{id}-risk"), cx)),
         )
         .child(design::choice::slot(
             chosen.then(|| design::choice::check(format!("{id}-check"), cx)),
@@ -556,12 +782,68 @@ fn row(
 
 impl ChatView {
     pub(super) fn open_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let menu = Menu::new(&self.transcript.options, window, cx);
+        let (stem, label) = Workspace::global(cx)
+            .read(cx)
+            .thread(&self.thread)
+            .map_or_default(|thread| {
+                let record = thread.read(cx).record();
+                let stem = kg_domain::split_program(&record.provider)
+                    .map_or_else(|_| record.provider.clone(), |(command, _)| command);
+                (stem, kg_domain::program_label(&record.provider))
+            });
+        let menu = Menu::new(
+            &self.transcript.options,
+            stem,
+            label,
+            self.acp_catalog.as_deref(),
+            window,
+            cx,
+        );
         if menu.model.is_some() {
             menu.card.reveal(1);
             menu.card.focus(window, cx);
         }
         self.popover = Some(ActivePopover::Option(menu));
+        if self.acp_catalog.is_none() && self.catalog_task.is_none() {
+            let sent = Workspace::dispatch(Op::Program(ProgramOp::AcpCatalog), cx);
+            self.catalog_task = Some(cx.spawn_in(window, async move |this, cx| {
+                let result = sent.await;
+                _ = this.update_in(cx, |this, _, cx| {
+                    this.catalog_task = None;
+                    if let Ok(OpResult::AcpCatalog(catalog)) = result {
+                        this.acp_catalog = Some(catalog);
+                        this.merge_catalog(cx);
+                    }
+                });
+            }));
+        }
+        cx.notify();
+    }
+
+    fn merge_catalog(&mut self, cx: &mut Context<Self>) {
+        let Some(ActivePopover::Option(menu)) = &mut self.popover else {
+            return;
+        };
+        let selected = menu.card.search.selected().cloned();
+        menu.card.search.set_all(
+            build_entries(
+                &menu.stem,
+                &menu.label,
+                menu.model.as_ref(),
+                self.acp_catalog.as_deref(),
+            ),
+            keeps,
+        );
+        if let Some(selected) = selected
+            && let Some(at) = menu
+                .card
+                .search
+                .matches
+                .iter()
+                .position(|entry| *entry == selected)
+        {
+            menu.card.search.cursor = at;
+        }
         cx.notify();
     }
 
@@ -581,29 +863,57 @@ impl ChatView {
     }
 
     pub(super) fn option_menu_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ActivePopover::Option(menu)) = &self.popover else {
+        let Some(ActivePopover::Option(_)) = &self.popover else {
             return;
         };
-        let Some(model) = menu.model.as_ref() else {
+        let Some(entry) = self.popover.as_ref().and_then(|popover| match popover {
+            ActivePopover::Option(menu) => menu.card.search.selected().cloned(),
+            _ => None,
+        }) else {
             return;
         };
-        let Some(value) = menu.card.search.selected() else {
-            return;
-        };
-        let option = model.id.clone();
-        let picked = value.value.clone();
-        self.pick_option(&option, &picked, window, cx);
+        self.pick_entry(entry, window, cx);
     }
 
-    pub(super) fn pick_option(
+    pub(super) fn pick_entry(
         &mut self,
-        option: &str,
-        value: &str,
+        entry: ModelEntry,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_option_menu(window, cx);
-        self.choose(option.to_owned(), value.to_owned(), cx);
+        if entry.current_provider {
+            let Some(value) = entry.value else {
+                return;
+            };
+            let option = match &self.popover {
+                Some(ActivePopover::Option(menu)) => {
+                    menu.model.as_ref().map(|model| model.id.clone())
+                }
+                _ => None,
+            };
+            let changed = self
+                .transcript
+                .options
+                .iter()
+                .find(|known| Some(&known.id) == option.as_ref())
+                .is_none_or(|known| known.value != value.value);
+            let (option, value) = (option.unwrap_or_else(|| mode::MODEL.into()), value.value);
+            self.close_option_menu(window, cx);
+            if self.handoff.is_some() {
+                self.exit_handoff(window, cx);
+            }
+            if changed {
+                self.choose(option, value, cx);
+            }
+            return;
+        }
+        self.enter_handoff(
+            entry.provider,
+            entry.provider_label,
+            entry.value,
+            window,
+            cx,
+        );
     }
 }
 

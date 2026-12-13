@@ -35,7 +35,7 @@ pub(super) fn controls(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> Vec<AnyElement> {
-    if !shown.chip() {
+    if !shown.chip() && (view.handoff.is_none() || shown.archived) {
         return Vec::new();
     }
     let offered: Vec<&ThreadOption> = view
@@ -44,17 +44,21 @@ pub(super) fn controls(
         .iter()
         .filter(|option| option.current().is_some())
         .collect();
-    let mut controls: Vec<AnyElement> = offered
-        .iter()
-        .filter(|option| option.is_mode())
-        .map(|option| {
-            let open = matches!(
-                &view.popover,
-                Some(super::ActivePopover::Composer(menu)) if menu.is_mode(&option.id)
-            );
-            value_chip(option, &current(option), open, window, cx)
-        })
-        .collect();
+    let mut controls: Vec<AnyElement> = Vec::new();
+    if shown.chip() {
+        controls.extend(
+            offered
+                .iter()
+                .filter(|option| option.is_mode())
+                .map(|option| {
+                    let open = matches!(
+                        &view.popover,
+                        Some(super::ActivePopover::Composer(menu)) if menu.is_mode(&option.id)
+                    );
+                    value_chip(option, &current(option), open, window, cx)
+                }),
+        );
+    }
     let rest: Vec<&ThreadOption> = offered
         .iter()
         .copied()
@@ -65,7 +69,9 @@ pub(super) fn controls(
             Some(super::ActivePopover::Option(m)) => Some(m),
             _ => None,
         };
-        controls.push(super::option_menu::model_chip(&rest, menu, window, cx));
+        controls.push(super::option_menu::model_chip(
+            view, &rest, menu, window, cx,
+        ));
     }
     controls
 }

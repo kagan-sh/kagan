@@ -5,7 +5,7 @@ use super::{Fixture, op};
 #[cfg(unix)]
 use gpui_kit::TestAppContext;
 #[cfg(unix)]
-use kg_domain::{Op, OpError, OpResult, ProgramOp, ProjectId, ProjectOp};
+use kg_domain::{EventKind, Op, OpError, OpResult, ProgramOp, ProjectId, ProjectOp};
 
 #[test]
 fn a_program_splits_on_spaces_outside_quotes() {
@@ -218,6 +218,97 @@ fn a_version_is_probed_once_per_app_run() {
         std::fs::read_to_string(&calls).unwrap().lines().count(),
         1,
         "the program was asked once"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn acp_catalog_lists_installed_providers_with_their_cached_models(cx: &mut TestAppContext) {
+    use kg_domain::{ThreadId, ThreadOption, ThreadOptionValue, Timestamp};
+
+    fn model_option(value: &str, values: &[&str]) -> EventKind {
+        EventKind::Options {
+            options: vec![ThreadOption {
+                id: "model".into(),
+                name: "Model".into(),
+                category: Some("model".into()),
+                description: None,
+                value: value.into(),
+                values: values
+                    .iter()
+                    .map(|value| ThreadOptionValue {
+                        value: (*value).into(),
+                        name: (*value).into(),
+                        description: None,
+                    })
+                    .collect(),
+            }],
+        }
+    }
+
+    let fixture = Fixture::new(cx).await;
+    let bin = fixture.dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    for agent in ["claude", "codex", "opencode", "aider"] {
+        fake_program(&bin, agent, "true");
+    }
+    let project = fixture.project.clone();
+    let fixture = fixture
+        .restart(cx, move |store| {
+            for (id, provider, options) in [
+                (
+                    "thr_claude",
+                    "claude",
+                    Some(model_option("opus", &["opus", "sonnet"])),
+                ),
+                ("thr_codex", "codex", Some(model_option("gpt", &["gpt"]))),
+                ("thr_shell", "aider", Some(model_option("x", &["x"]))),
+            ] {
+                let mut record = super::idle_thread(id, project.clone());
+                record.provider = provider.into();
+                store.put_thread(&record).unwrap();
+                if let Some(options) = options {
+                    store
+                        .append_events(&ThreadId(id.into()), Timestamp(1), [options])
+                        .unwrap();
+                }
+            }
+        })
+        .await;
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.use_program_environment(&bin, std::path::Path::new("/bin/sh"));
+    });
+    let OpResult::AcpCatalog(catalog) = op(Op::Program(ProgramOp::AcpCatalog), cx).await.unwrap()
+    else {
+        panic!("catalog");
+    };
+    let commands: Vec<&str> = catalog
+        .iter()
+        .map(|provider| provider.command.as_str())
+        .collect();
+    assert_eq!(commands, ["claude", "codex", "opencode"]);
+    let models = |command: &str| {
+        catalog
+            .iter()
+            .find(|provider| provider.command == command)
+            .map(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .map(|model| model.value.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+    };
+    assert_eq!(models("claude"), ["opus", "sonnet"]);
+    assert_eq!(models("codex"), ["gpt"]);
+    assert!(models("opencode").is_empty());
+    assert_eq!(
+        catalog
+            .iter()
+            .find(|provider| provider.command == "claude")
+            .map(|provider| provider.label.clone()),
+        Some("Claude Code".into()),
     );
 }
 

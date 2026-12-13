@@ -17,9 +17,11 @@ use gpui_kit::{
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
-    EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, ThreadId,
-    ThreadOp, program_label,
+    EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, ProviderCatalog,
+    ThreadId, ThreadOp, program_label,
 };
+
+use handoff::Handoff;
 
 use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
 use crate::design::note::ComposerNote;
@@ -37,6 +39,7 @@ mod card;
 mod composer;
 pub(crate) mod draft;
 mod embed;
+mod handoff;
 mod kind;
 mod meridian;
 mod message;
@@ -169,6 +172,9 @@ pub(crate) struct ChatView {
     // The files the next send carries, in the order the box draws them.
     attachments: Vec<attach::Staged>,
     pub(super) thread_refs: Vec<ThreadId>,
+    pub(super) handoff: Option<Handoff>,
+    pub(super) acp_catalog: Option<Vec<ProviderCatalog>>,
+    catalog_task: Option<gpui_kit::Task<()>>,
     scroller: gpui_kit::Entity<MessageScrollerState>,
     more: BTreeSet<u64>,
     // The one open popover over the composer, and the scroll the mode card keeps so a long list
@@ -266,6 +272,7 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
 struct Restored {
     attachments: Vec<attach::Staged>,
     thread_refs: Vec<ThreadId>,
+    handoff: Option<Handoff>,
 }
 
 fn restore_draft(
@@ -278,6 +285,7 @@ fn restore_draft(
         return Restored {
             attachments: Vec::new(),
             thread_refs: Vec::new(),
+            handoff: None,
         };
     };
     let end = found.text.len();
@@ -289,6 +297,7 @@ fn restore_draft(
             .map(attach::Staged::new)
             .collect(),
         thread_refs: found.thread_refs.clone(),
+        handoff: found.handoff.clone(),
     };
     prompt.update(cx, |prompt, cx| {
         prompt.set_value(found.text, window, cx);
@@ -425,6 +434,9 @@ impl ChatView {
             prompt,
             attachments: restored.attachments,
             thread_refs: restored.thread_refs,
+            handoff: restored.handoff,
+            acp_catalog: None,
+            catalog_task: None,
             scroller,
             more: BTreeSet::new(),
             popover: None,
@@ -520,6 +532,7 @@ impl ChatView {
         let restored = restore_draft(&self.thread, &self.prompt, window, cx);
         self.thread_refs = restored.thread_refs;
         self.attachments = restored.attachments;
+        self.handoff = restored.handoff;
         if self.pages == Pages::Unread {
             self.load(cx);
         }
@@ -834,6 +847,10 @@ impl ChatView {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.handoff.is_some() {
+            self.submit_handoff(window, cx);
+            return;
+        }
         let text = self.prompt.read(cx).value().trim().to_owned();
         let mut attachments = self.attachments();
         attachments.extend(self.mention_attachments(cx));
@@ -855,7 +872,14 @@ impl ChatView {
                     .update(cx, |prompt, cx| prompt.set_value("", window, cx));
                 this.clear_attachments(cx);
                 this.thread_refs.clear();
-                draft::keep_all(&this.thread, String::new(), Vec::new(), Vec::new(), cx);
+                draft::keep_all(
+                    &this.thread,
+                    String::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    None,
+                    cx,
+                );
             }
             Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
         });
