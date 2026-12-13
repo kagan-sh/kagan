@@ -836,7 +836,7 @@ Options:
 ## `kg thread steer`
 
 ```text
-Send text now: cancel the agent's reply and send it as the next message, else a send waits its turn
+Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
 
 Usage: kg thread steer [OPTIONS] <ID> [TEXT]
 
