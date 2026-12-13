@@ -216,7 +216,7 @@ pub(crate) fn worktree_branch(
 pub(crate) struct PreparedRun {
     thread_id: ThreadId,
     project: kg_domain::Project,
-    environment: crate::environment::Prepared,
+    pub(crate) environment: crate::environment::Prepared,
     title: String,
     pub(crate) title_locked: bool,
     program: String,

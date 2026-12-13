@@ -5969,3 +5969,62 @@ async fn a_restart_reopens_a_pending_continue_as_a_fork(cx: &mut TestAppContext)
         .await
         .unwrap();
 }
+
+#[gpui_kit::test]
+async fn a_moved_thread_can_continue_in_a_new_thread(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_moved"], &[turn(&["first"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+
+    let other_dir = fixture.dir.path().join("other-project");
+    std::fs::create_dir_all(&other_dir).unwrap();
+    let OpResult::Project(other_project) = op(
+        Op::Project(kg_domain::ProjectOp::Add { path: other_dir }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("add returns project")
+    };
+    let source_env = cx
+        .read(|cx| {
+            Workspace::global(cx)
+                .read(cx)
+                .thread(&id)
+                .and_then(|t| t.read(cx).record().environment_id.clone())
+        })
+        .expect("source environment");
+    op(
+        Op::Thread(ThreadOp::Move {
+            id: id.clone(),
+            project_id: other_project.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+
+    let OpResult::Thread(continued) = op(
+        Op::Thread(ThreadOp::Continue {
+            id: id.clone(),
+            after: None,
+            title: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("continue returns thread")
+    };
+    assert_eq!(continued.project_id, other_project.id);
+    assert_eq!(continued.environment_id, Some(source_env));
+    wait_for_status(&continued.id, ThreadStatus::Active, cx).await;
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: continued.id }), cx)
+        .await
+        .unwrap();
+}

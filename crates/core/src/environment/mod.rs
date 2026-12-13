@@ -32,6 +32,7 @@ pub(crate) use script::{SetupEnd, become_ready, shell_from};
 
 pub(crate) enum Prepared {
     Reuse(EnvironmentId),
+    Inherit(EnvironmentId),
     Checkout(PathBuf),
     Managed(Provisioned),
 }
@@ -373,6 +374,19 @@ pub(crate) async fn commit(
             {
                 return Err(OpError::Invalid(
                     "environment must be ready and belong to this project".into(),
+                ));
+            }
+            Ok((environment, Vec::new()))
+        }
+        Prepared::Inherit(id) => {
+            let lookup = id.clone();
+            let environment = database
+                .call(move |store| store.environment(&lookup))
+                .await?
+                .ok_or_else(|| missing("environment", &id))?;
+            if environment.status != EnvironmentStatus::Ready {
+                return Err(OpError::Invalid(
+                    "its folder is not ready; restore it with kg environment restore".into(),
                 ));
             }
             Ok((environment, Vec::new()))

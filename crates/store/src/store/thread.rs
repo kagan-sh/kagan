@@ -76,20 +76,36 @@ impl super::Store {
         let environment = thread.environment_id.as_ref().ok_or_else(|| {
             Error::Conflict("environment must be ready and belong to this project".into())
         })?;
-        let folder: std::path::PathBuf = tx
-            .query_row(
-                "SELECT path FROM environments WHERE id = ?1 AND project_id = ?2 AND status = ?3",
-                params![
-                    Text(environment),
-                    Text(&thread.project_id),
-                    Text(EnvironmentStatus::Ready)
-                ],
-                |row| Ok(row.get::<_, Text<_>>(0)?.0),
-            )
-            .optional()?
-            .ok_or_else(|| {
-                Error::Conflict("environment must be ready and belong to this project".into())
-            })?;
+        let folder: std::path::PathBuf = match seed {
+            Some(seed) => tx
+                .query_row(
+                    "SELECT e.path FROM environments e \
+                     WHERE e.id = ?1 AND e.status = ?3 \
+                     AND (e.project_id = ?2 OR EXISTS (SELECT 1 FROM threads s WHERE s.id = ?4 AND s.environment_id = e.id))",
+                    params![
+                        Text(environment),
+                        Text(&thread.project_id),
+                        Text(EnvironmentStatus::Ready),
+                        Text(&seed.from)
+                    ],
+                    |row| Ok(row.get::<_, Text<_>>(0)?.0),
+                )
+                .optional()?,
+            None => tx
+                .query_row(
+                    "SELECT path FROM environments WHERE id = ?1 AND project_id = ?2 AND status = ?3",
+                    params![
+                        Text(environment),
+                        Text(&thread.project_id),
+                        Text(EnvironmentStatus::Ready)
+                    ],
+                    |row| Ok(row.get::<_, Text<_>>(0)?.0),
+                )
+                .optional()?,
+        }
+        .ok_or_else(|| {
+            Error::Conflict("environment must be ready and belong to this project".into())
+        })?;
         if super::environment::removal_pending(&tx, &folder)? {
             return Err(Error::Conflict("that folder is being removed".into()));
         }
