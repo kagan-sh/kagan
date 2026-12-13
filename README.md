@@ -23,7 +23,7 @@ An agentic IDE for Claude Code, Codex, or any agent. Your agent writes the plugi
 
 A thread runs one program, in a terminal or as a chat. For a git repository, the thread works in its own worktree, so your project folder does not change. The program runs with your permissions. The panels at the right hold the diff, the details and the questions. Drag the divider to make them wider, or choose Full screen to give them the whole window.
 
-Works with 15 agent programs, including Antigravity CLI, OpenCode, Grok and GitHub Copilot CLI.
+Works with 14 agent programs, including Antigravity CLI, OpenCode, Grok and GitHub Copilot CLI.
 
 - **Threads in worktrees**: isolated git worktrees per thread so your main checkout stays clean.
 - **Chat (ACP) & Terminal**: structured chat with queueing/steering (`claude`, `codex`, `agy`, `opencode`, `kimi`) or full terminal for any program.

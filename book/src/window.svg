@@ -31,7 +31,7 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <g id="codex"><rect x="-3.5" y="-9" width="7" height="4.4" rx="2.2"/><g transform="rotate(60)"><rect x="-3.5" y="-9" width="7" height="4.4" rx="2.2"/></g><g transform="rotate(120)"><rect x="-3.5" y="-9" width="7" height="4.4" rx="2.2"/></g><g transform="rotate(180)"><rect x="-3.5" y="-9" width="7" height="4.4" rx="2.2"/></g><g transform="rotate(240)"><rect x="-3.5" y="-9" width="7" height="4.4" rx="2.2"/></g><g transform="rotate(300)"><rect x="-3.5" y="-9" width="7" height="4.4" rx="2.2"/></g></g>
 <g id="antigravity" fill="currentColor" stroke="none"><path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z" transform="translate(-5.5 -5.5) scale(0.458)"/></g>
 <g id="opencode"><rect x="-4.4" y="-4.6" width="8.8" height="9.2" rx="1.6"/><path d="M0 -4.6V4.6"/></g>
-<g id="cursor"><path d="M0 -5.4L4.7 -2.7V2.7L0 5.4-4.7 2.7V-2.7Z"/><path d="M0 0V5.4M0 0L4.7 -2.7M0 0L-4.7 -2.7"/></g>
+<g id="grok" fill="currentColor" stroke="none"><path d="M5 4h14v4H9v8h5v-2h-2.5v-3H19v7H5V4Z" transform="translate(-5.5 -5.5) scale(0.458)"/></g>
 <g id="panel-left"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></g>
 <g id="panel-right"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></g>
 <!-- the welcome mark: the kg outline filled with concentric engraved rings -->
@@ -174,7 +174,7 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <g fill="none" stroke="var(--line)" stroke-width="1"><circle cx="496" cy="432" r="24"/><circle cx="584" cy="432" r="24"/><circle cx="672" cy="432" r="24"/><circle cx="760" cy="432" r="24"/><circle cx="848" cy="432" r="24"/><circle cx="936" cy="432" r="24"/></g>
 <circle cx="496" cy="432" r="29" fill="none" stroke="var(--ember)" stroke-width="4" stroke-opacity=".18"/>
 <circle cx="496" cy="432" r="25.5" fill="none" stroke="var(--ember)" stroke-width="2"/>
-<g fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><use href="#codex" transform="translate(584 432) scale(1.1)"/><use href="#opencode" transform="translate(760 432) scale(1.2)"/><use href="#cursor" transform="translate(848 432) scale(1.2)"/></g>
+<g fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" color="var(--muted)"><use href="#codex" transform="translate(584 432) scale(1.1)"/><use href="#opencode" transform="translate(760 432) scale(1.2)"/><use href="#grok" transform="translate(848 432) scale(1.55)"/></g>
 <g color="var(--muted)"><use href="#antigravity" transform="translate(672 432) scale(1.55)"/></g>
 <g fill="none" stroke="var(--ink)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><use href="#claude" transform="translate(496 432) scale(1.8)"/></g>
 <text x="936" y="437" font-size="13" fill="var(--muted)" text-anchor="middle">+8</text>

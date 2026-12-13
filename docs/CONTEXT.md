@@ -278,5 +278,4 @@ Badge	plugin-api.md	Badge	gpui-kit component name
 Sandbox	picker.rs	sandbox	Provider permission sandbox wording
 Sandbox	tests/app/commands.rs	sandbox	Provider permission test copy
 Sandbox	plugins/src/runtime/files.rs	sandbox	tempdir variable in path tests
-Sandbox	thread/agent.rs	--sandbox	Cursor Agent's own flag name
 ```
