@@ -5,9 +5,8 @@ use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -372,14 +371,11 @@ impl Card {
                     ))
                     .ui_observe_as(Facts::button(open_name.clone()))
                     .child(
-                        // Stays a kit Button until design::Button supports a custom "Open {title}" accessible name.
-                        Button::new(ElementId::Name(
-                            format!("thread-chat-{}-open-button", self.id.0).into(),
-                        ))
-                        .small()
-                        .outline()
-                        .label("Open")
-                        .accessibility_label(open_name)
+                        crate::design::Button::secondary(
+                            format!("thread-chat-{}-open-button", self.id.0),
+                            "Open",
+                        )
+                        .accessible_name(open_name)
                         .tooltip("Open the thread in the center")
                         .on_click(move |_, window, cx| {
                             kagan.update(cx, |kagan, cx| {
