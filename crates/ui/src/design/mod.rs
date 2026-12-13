@@ -76,14 +76,18 @@ pub(crate) const POWERS: usize = 5;
 /// The kit's compatibility style can pin a heading's size but not its weight or the room around
 /// it, so the prose style is built here from the same theme roles that style derives.
 pub(crate) mod prose {
+    use gpui_kit::assets::IconName;
     use gpui_kit::base::{TextView, TextViewStyle};
     use gpui_kit::component::ActiveTheme as _;
     use gpui_kit::{
-        App, ElementId, FontWeight, HighlightStyle, SharedString, StyleRefinement, Styled as _, px,
+        App, ClipboardItem, ElementId, FontWeight, HighlightStyle, InteractiveElement as _,
+        ParentElement as _, SharedString, StyleRefinement, Styled as _, div, px,
     };
 
-    use super::{SpaceStep, space};
+    use super::{IconButton, SpaceStep, space};
     use crate::theme::{radius, type_body, type_title};
+    use crate::ui_observe::UiObserveExt as _;
+    use crate::ui_registry::Facts;
 
     /// The widest a line of agent prose runs inside the transcript's column: about 95 characters.
     pub(crate) const MEASURE: f32 = 640.;
@@ -138,6 +142,19 @@ pub(crate) mod prose {
             .markdown_breaks()
             .style(style(blocks, cx))
             .selection_order(order)
+            .code_block_actions(|block, _, _| {
+                let code = block.code();
+                div()
+                    .id("codeblock-copy")
+                    .ui_observe_as(Facts::button("Copy code"))
+                    .child(
+                        IconButton::new("codeblock-copy-button", IconName::Copy, "Copy code")
+                            .skip_tab()
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
+                            }),
+                    )
+            })
     }
 
     pub(crate) fn style(blocks: Blocks, cx: &App) -> TextViewStyle {

@@ -9512,6 +9512,32 @@ fn a_message_that_ends_in_a_block_overlays_its_chip(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui_kit::test]
+fn a_fenced_block_copies_only_its_code_while_the_message_copies_all(cx: &mut TestAppContext) {
+    let text = "Run this:\n\n```bash\necho hi\n```\n";
+    let (_kagan, window, _data) = show_chat_with(cx, vec![message("m1", text)]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    crate::tests::sidebar::layout::hover_row(cx, window, "chat-message-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
+    wait_until(cx, |cx| shows(cx, window, "codeblock-copy"));
+    click(cx, window, "codeblock-copy");
+    wait_until(cx, |cx| {
+        clipboard(cx).is_some_and(|copied| copied.contains("echo hi"))
+    });
+    assert!(
+        !clipboard(cx).is_some_and(|copied| copied.contains("Run this")),
+        "the block's Copy took the prose too: {:?}",
+        clipboard(cx)
+    );
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("before".into())));
+    click(cx, window, "chat-copy-1");
+    wait_until(cx, |cx| clipboard(cx).as_deref() == Some(text));
+    assert!(
+        !bounds_of(cx, window, "codeblock-copy").intersects(&bounds_of(cx, window, "chat-copy-1")),
+        "the message chip sits on the block's own Copy"
+    );
+}
+
 // A person's block is inside the bubble, so the free space at the bubble's left stays free: the
 // chip sits there, with no pill and no fade.
 #[gpui_kit::test]
