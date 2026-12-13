@@ -31,12 +31,35 @@ fn desktop(presentation: kg_ui::Presentation) -> gpui_kit::Application {
 }
 
 // WebKitGTK embeds only in an X11 window. When `DISPLAY` is set, including XWayland, the
-// window uses X11 so the browser can sit in it. With no X11 display the window stays on
-// Wayland or headless, and opening a page says that it needs X11.
+// window uses X11 so the browser can sit in it, unless `GDK_BACKEND` names Wayland first.
+// With no X11 display the window stays on Wayland or headless, and opening a page says that it needs X11.
+#[cfg(any(test, target_os = "linux"))]
+use std::ffi::OsStr;
+#[cfg(any(test, target_os = "linux"))]
+fn gdk_names_wayland(value: Option<&OsStr>) -> bool {
+    value
+        .and_then(|value| value.to_str())
+        .and_then(|value| {
+            value
+                .split(',')
+                .map(str::trim)
+                .find(|token| !token.is_empty())
+        })
+        .is_some_and(|first| first.eq_ignore_ascii_case("wayland"))
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn force_x11(display: Option<&OsStr>, gdk: Option<&OsStr>) -> bool {
+    display.is_some_and(|value| !value.is_empty()) && !gdk_names_wayland(gdk)
+}
+
 #[cfg(target_os = "linux")]
 fn windowed() -> gpui_kit::Application {
-    let display = std::env::var_os("DISPLAY").is_some_and(|value| !value.is_empty());
-    let modes = if display {
+    let force = force_x11(
+        std::env::var_os("DISPLAY").as_deref(),
+        std::env::var_os("GDK_BACKEND").as_deref(),
+    );
+    let modes = if force {
         gpui_kit::WindowingModes::X11 | gpui_kit::WindowingModes::HEADLESS
     } else {
         gpui_kit::WindowingModes::all()
@@ -284,18 +307,5 @@ fn open_plugin_window(
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn catalog_includes_gpui_component_and_kagan() {
-        let catalog = super::component_catalog().unwrap();
-        let names: Vec<_> = catalog
-            .descriptors()
-            .map(gpui_shell::ComponentDescriptor::name)
-            .collect();
-        for name in ["Spinner", "ThreadTitle", "ThreadStatus", "Markdown"] {
-            assert!(names.contains(&name), "{name} missing from {names:?}");
-        }
-        assert!(catalog.initializer().is_some());
-        assert!(catalog.window_opener().is_some());
-    }
-}
+#[path = "app_test.rs"]
+mod tests;
