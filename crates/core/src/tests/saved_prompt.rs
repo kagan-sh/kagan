@@ -175,7 +175,8 @@ async fn send_says_why_when_a_chat_threads_agent_is_not_running(cx: &mut TestApp
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "go".into(),
+            text: Some("go".into()),
+            file: None,
         }),
         cx,
     )

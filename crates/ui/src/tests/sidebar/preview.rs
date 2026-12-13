@@ -105,7 +105,7 @@ fn a_thread_switch_closes_the_preview(cx: &mut TestAppContext) {
 
     let started = cx.update(|cx| {
         Workspace::dispatch(
-            Op::Thread(ThreadOp::Run(kg_domain::Run {
+            Op::Thread(ThreadOp::Run(Box::new(kg_domain::Run {
                 link: kg_domain::Link::Terminal,
                 project_id: kg_domain::ProjectId("prj_kagan".into()),
                 program: "/bin/sh".into(),
@@ -116,8 +116,10 @@ fn a_thread_switch_closes_the_preview(cx: &mut TestAppContext) {
                 quiet: false,
                 lifecycle_owner_thread_id: None,
                 options: Vec::new(),
+                prompt: None,
+                prompt_file: None,
                 metadata: None,
-            })),
+            }))),
             cx,
         )
     });

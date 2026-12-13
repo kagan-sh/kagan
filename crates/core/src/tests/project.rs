@@ -206,7 +206,7 @@ async fn a_project_in_a_personal_folder_keeps_it_when_its_thread_is_deleted(
         })
         .await;
     op(
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: ProjectId("linked".into()),
             program: program().into(),
@@ -217,8 +217,10 @@ async fn a_project_in_a_personal_folder_keeps_it_when_its_thread_is_deleted(
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        })),
+        }))),
         cx,
     )
     .await

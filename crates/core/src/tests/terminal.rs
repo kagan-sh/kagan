@@ -314,7 +314,8 @@ async fn send_refuses_empty_and_oversized_text(cx: &mut TestAppContext) {
     let empty = op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: String::new(),
+            text: Some(String::new()),
+            file: None,
         }),
         cx,
     )
@@ -324,7 +325,8 @@ async fn send_refuses_empty_and_oversized_text(cx: &mut TestAppContext) {
     let over = op(
         Op::Thread(ThreadOp::Send {
             id,
-            text: "x".repeat(1024 * 1024 + 1),
+            text: Some("x".repeat(1024 * 1024 + 1)),
+            file: None,
         }),
         cx,
     )
@@ -373,7 +375,8 @@ async fn send_submits_a_line_and_records_the_user_message(cx: &mut TestAppContex
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "hello\u{1}".into(),
+            text: Some("hello\u{1}".into()),
+            file: None,
         }),
         cx,
     )
@@ -400,7 +403,8 @@ async fn send_submits_a_line_and_records_the_user_message(cx: &mut TestAppContex
     let bare = op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "\u{1}".into(),
+            text: Some("\u{1}".into()),
+            file: None,
         }),
         cx,
     )
@@ -412,7 +416,8 @@ async fn send_submits_a_line_and_records_the_user_message(cx: &mut TestAppContex
         let error = op(
             Op::Thread(ThreadOp::Send {
                 id: id.clone(),
-                text: text.into(),
+                text: Some(text.into()),
+                file: None,
             }),
             cx,
         )
@@ -442,7 +447,8 @@ async fn send_into_an_ended_program_records_nothing(cx: &mut TestAppContext) {
     let err = op(
         Op::Thread(ThreadOp::Send {
             id: started.id.clone(),
-            text: "NOPE".into(),
+            text: Some("NOPE".into()),
+            file: None,
         }),
         cx,
     )
@@ -478,7 +484,8 @@ async fn send_with_embedded_newlines_follows_the_program(cx: &mut TestAppContext
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "first\nsecond".into(),
+            text: Some("first\nsecond".into()),
+            file: None,
         }),
         cx,
     )
@@ -513,7 +520,8 @@ async fn send_uses_bracketed_paste_bytes(cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "first\nsecond".into(),
+            text: Some("first\nsecond".into()),
+            file: None,
         }),
         cx,
     )
@@ -543,7 +551,8 @@ async fn send_while_busy_records_one_user_message(cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "hello".into(),
+            text: Some("hello".into()),
+            file: None,
         }),
         cx,
     )
@@ -1270,7 +1279,8 @@ async fn send_accepts_text_up_to_the_cap(cx: &mut TestAppContext) {
     let error = op(
         Op::Thread(ThreadOp::Send {
             id: ThreadId("thread".into()),
-            text: "x".repeat(kg_domain::TEXT_MAX),
+            text: Some("x".repeat(kg_domain::TEXT_MAX)),
+            file: None,
         }),
         cx,
     )

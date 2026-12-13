@@ -52,6 +52,94 @@ fn a_setting_left_off_the_command_line_is_read_as_text_and_never_parsed() {
 }
 
 #[test]
+fn run_prompt_file_and_stdin_become_the_prompt() {
+    use crate::cli::take_file_text;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.md");
+    let body = "say \"hi\" and `date`";
+    std::fs::write(&path, body).unwrap();
+    let from_file = take_file_text(
+        parse(&[
+            "thread",
+            "run",
+            "--project-id",
+            "prj_1",
+            "--program",
+            "opencode",
+            "--prompt-file",
+            &path.display().to_string(),
+        ]),
+        std::io::empty(),
+    )
+    .unwrap();
+    let Op::Thread(ThreadOp::Run(run)) = from_file else {
+        panic!("not a run");
+    };
+    assert_eq!(run.prompt.as_deref(), Some(body));
+    assert_eq!(run.prompt_file, None);
+    let from_stdin = take_file_text(
+        parse(&[
+            "thread",
+            "run",
+            "--project-id",
+            "prj_1",
+            "--program",
+            "opencode",
+            "--prompt-file",
+            "-",
+        ]),
+        std::io::Cursor::new(body),
+    )
+    .unwrap();
+    let Op::Thread(ThreadOp::Run(run)) = from_stdin else {
+        panic!("not a run");
+    };
+    assert_eq!(run.prompt.as_deref(), Some(body));
+    assert_eq!(run.prompt_file, None);
+}
+
+#[test]
+fn send_file_and_stdin_become_the_text() {
+    use crate::cli::take_file_text;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("note.txt");
+    let body = "say \"hi\" and `date`";
+    std::fs::write(&path, body).unwrap();
+    let from_file = take_file_text(
+        parse(&[
+            "thread",
+            "send",
+            "thr_1",
+            "--file",
+            &path.display().to_string(),
+        ]),
+        std::io::empty(),
+    )
+    .unwrap();
+    assert_eq!(
+        from_file,
+        Op::Thread(ThreadOp::Send {
+            id: ThreadId("thr_1".into()),
+            text: Some(body.into()),
+            file: None,
+        })
+    );
+    let from_stdin = take_file_text(
+        parse(&["thread", "send", "thr_1", "--file", "-"]),
+        std::io::Cursor::new(body),
+    )
+    .unwrap();
+    assert_eq!(
+        from_stdin,
+        Op::Thread(ThreadOp::Send {
+            id: ThreadId("thr_1".into()),
+            text: Some(body.into()),
+            file: None,
+        })
+    );
+}
+
+#[test]
 fn paste_reads_a_file_or_stdin_and_sends_the_text() {
     use crate::cli::take_file_text;
     let id = ThreadId("thr_1".into());

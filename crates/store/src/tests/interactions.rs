@@ -32,6 +32,7 @@ fn pending_interactions() {
             path: Some("/home/me/plugins/demo".into()),
             powers: vec!["runs its own code".into(), "reads its own files".into()],
             caution: Some("It can reach the network.".into()),
+            command: None,
         }),
         other: true,
         created_at: Timestamp(3),

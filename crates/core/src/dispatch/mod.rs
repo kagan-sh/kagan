@@ -256,6 +256,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Option { .. }
         | ThreadOp::Delete { .. }
         | ThreadOp::DeleteArchived
+        | ThreadOp::DeleteArchivedMany { .. }
         | ThreadOp::Get { .. }
         | ThreadOp::List { .. }
         | ThreadOp::Metadata { .. }

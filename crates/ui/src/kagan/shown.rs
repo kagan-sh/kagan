@@ -13,7 +13,10 @@ use gpui_kit::{
     anchored, deferred, div, px,
 };
 use kg_core::{Color, Workspace};
-use kg_domain::{Op, Project, ProjectId, Thread, ThreadId, ThreadNotify, ThreadOp};
+use kg_domain::{
+    EnvironmentProvider, Op, Project, ProjectId, ProjectKind, Thread, ThreadId, ThreadNotify,
+    ThreadOp,
+};
 use kg_plugins::RunCommand;
 
 use super::controls::{
@@ -73,6 +76,7 @@ pub(super) struct MoveCard {
     projects: Vec<Project>,
     suffixes: std::collections::BTreeMap<ProjectId, String>,
     card: crate::kagan::search::SearchCard<Project>,
+    from_personal: bool,
     // The control the keyboard goes back to on close; `None` hands it to the terminal.
     back: Option<FocusHandle>,
 }
@@ -337,6 +341,19 @@ impl Kagan {
             destination,
         );
         card.focus(window, cx);
+        let from_personal = projects
+            .iter()
+            .find(|project| project.id == current)
+            .is_some_and(|project| project.kind == ProjectKind::Personal)
+            && thread.environment_id.as_ref().is_some_and(|id| {
+                let workspace = Workspace::global(cx).read(cx);
+                match workspace.environment(id) {
+                    Some(environment) => {
+                        environment.read(cx).record().provider == EnvironmentProvider::Personal
+                    }
+                    None => true,
+                }
+            });
         self.title.move_card = Some(MoveCard {
             thread: thread.id.clone(),
             title: thread.title.clone(),
@@ -344,6 +361,7 @@ impl Kagan {
             projects,
             suffixes,
             card,
+            from_personal,
             back,
         });
         cx.notify();
@@ -523,6 +541,11 @@ impl Kagan {
         let muted = cx.theme().muted_foreground;
         let rows = Self::move_card_rows(card, cx);
         let here = project_name(&card.projects, &card.suffixes, &card.current);
+        let foot = if card.from_personal {
+            "The thread takes the project's folder.".to_owned()
+        } else {
+            format!("Folder and branch stay in {here}.")
+        };
         let current = Self::move_card_current(&here, cx);
         let heading = format!("Move “{}” to…", card.title);
         let tip = card.title.clone();
@@ -591,7 +614,7 @@ impl Kagan {
                         .min_w_0()
                         .type_caption(cx)
                         .text_color(muted)
-                        .child(format!("Folder and branch stay in {here}.")),
+                        .child(foot),
                 )
                 .child(crate::design::Keycap::new("thread-move-esc", "esc")),
         );

@@ -353,7 +353,8 @@ async fn acp_send_reaches_the_agent_like_input(cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "hi".into(),
+            text: Some("hi".into()),
+            file: None,
         }),
         cx,
     )
@@ -1508,6 +1509,45 @@ async fn acp_thought_and_tool_updates_fill_the_log(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn acp_thoughts_flush_before_the_message_that_follows(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_thought_first"],
+        &[transcript(
+            &json!([
+                {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "one "}},
+                {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "two "}},
+                {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "answer"}},
+            ]),
+            "end_turn",
+        )],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let logged = events(&id, cx).await;
+    let thought_at = |text: &str| {
+        logged.iter().find_map(|event| match &event.kind {
+            EventKind::Thought { text: got, .. } if got == text => Some(event.seq),
+            _ => None,
+        })
+    };
+    let message_at = logged.iter().find_map(|event| match &event.kind {
+        EventKind::Message { text, .. } if text == "answer" => Some(event.seq),
+        _ => None,
+    });
+    let (Some(one), Some(two), Some(answer)) = (thought_at("one "), thought_at("two "), message_at)
+    else {
+        panic!("thoughts and the message are all logged: {logged:?}");
+    };
+    assert!(
+        one < answer && two < answer,
+        "both thoughts stay below the message: {logged:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn acp_mcp_and_skill_calls_are_plain_tool_events(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1679,6 +1719,45 @@ async fn acp_approval_allow_once_answers_the_agent(cx: &mut TestAppContext) {
         super::pending(&id, cx).await.is_empty(),
         "the question is gone once answered"
     );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn acp_a_permission_request_names_its_command_in_the_question(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_detail"],
+        &[json!({
+            "updates": [calling()],
+            "permission": {
+                "toolCall": {
+                    "toolCallId": "call_1",
+                    "title": "Run the tests",
+                    "kind": "execute",
+                    "rawInput": {"CommandLine": "cargo t -p kg-core"},
+                    "locations": [{"path": "/work/kagan"}],
+                },
+                "options": allow_options(),
+            },
+            "stopReason": "end_turn",
+        })],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    let interaction = asked(&id, cx).await;
+    let detail = interaction.detail.expect("the question names what it asks");
+    assert_eq!(
+        detail.command.as_deref(),
+        Some("cargo t -p kg-core"),
+        "{detail:?}"
+    );
+    assert_eq!(detail.path.as_deref(), Some("/work/kagan"), "{detail:?}");
+    cx.update(|cx| Workspace::answer(&id, interaction.id, "allow-once".into(), cx))
+        .await
+        .unwrap();
+    let answer = heard_in(&agent.path("answer"), cx);
+    assert_eq!(answer.trim(), "allow-once");
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
@@ -3032,6 +3111,44 @@ async fn choosing_a_mode_sends_it_and_refuses_what_the_agent_never_offered(
 }
 
 #[gpui_kit::test]
+async fn choosing_the_value_the_session_already_holds_sends_no_set_call(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_settled"], &[]);
+    agent.answering(
+        "new",
+        &modes("default", &[("default", "Manual"), ("plan", "Plan")]),
+    );
+    let id = started(&fixture, &agent, cx).await;
+    wait_for(&id, |kinds| !options_of(kinds).is_empty(), cx).await;
+
+    op(choice(&id, "mode", "plan"), cx).await.unwrap();
+    wait_for(
+        &id,
+        |kinds| {
+            options_of(kinds)
+                .first()
+                .is_some_and(|mode| mode.value == "plan")
+        },
+        cx,
+    )
+    .await;
+    assert!(agent.path("set-mode").exists(), "the first change goes out");
+    std::fs::remove_file(agent.path("set-mode")).unwrap();
+
+    op(choice(&id, "mode", "plan"), cx).await.unwrap();
+    // The prompt round-trips behind anything the choice sent, so its completion proves no set
+    // call went out.
+    send(&id, "hi", cx).await;
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert!(agent_said(&kinds).is_empty(), "{kinds:?}");
+    assert!(
+        !agent.path("set-mode").exists(),
+        "the session already holds plan, so no set call goes out"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn a_mode_the_agent_offers_as_a_config_option_changes_through_the_config_call(
     cx: &mut TestAppContext,
 ) {
@@ -3321,6 +3438,21 @@ async fn a_recorded_session_refusal_fails_the_thread(cx: &mut TestAppContext) {
     wait_for_status(&started.id, ThreadStatus::Error, cx).await;
 }
 
+#[gpui_kit::test]
+async fn a_run_prompt_reaches_the_chat_threads_agent_first(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_prompt"], &[turn(&["ok"], "end_turn")]);
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.prompt = Some("hello agent".into());
+    let OpResult::Thread(started) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
+        panic!("a thread")
+    };
+    wait_for_users(&started.id, &["hello agent"], cx).await;
+    drop(fixture);
+}
+
 async fn send(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Input {
@@ -3340,7 +3472,8 @@ async fn said(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: text.into(),
+            text: Some(text.into()),
+            file: None,
         }),
         cx,
     )
@@ -3579,7 +3712,8 @@ async fn a_full_queue_refuses_the_next_message(cx: &mut TestAppContext) {
     let refused = op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
-            text: "over".into(),
+            text: Some("over".into()),
+            file: None,
         }),
         cx,
     )

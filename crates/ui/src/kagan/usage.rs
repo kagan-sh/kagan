@@ -165,7 +165,7 @@ impl Usage {
         .to_owned();
         let title = format!("Sign in to {}", provider.label());
         let task = Workspace::dispatch(
-            Op::Thread(ThreadOp::Run(Run {
+            Op::Thread(ThreadOp::Run(Box::new(Run {
                 link: kg_domain::Link::Terminal,
                 project_id: ProjectId::personal(),
                 program,
@@ -176,8 +176,10 @@ impl Usage {
                 quiet: false,
                 lifecycle_owner_thread_id: None,
                 options: Vec::new(),
+                prompt: None,
+                prompt_file: None,
                 metadata: None,
-            })),
+            }))),
             cx,
         );
         self.door = Some(cx.spawn(async move |this, cx| {

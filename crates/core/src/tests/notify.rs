@@ -38,7 +38,7 @@ async fn titled_child(
     quiet: bool,
     cx: &mut TestAppContext,
 ) -> (ThreadId, Reap) {
-    let request = Op::Thread(ThreadOp::Run(Run {
+    let request = Op::Thread(ThreadOp::Run(Box::new(Run {
         link: kg_domain::Link::Terminal,
         project_id: fixture.project.clone(),
         program: program.into(),
@@ -49,8 +49,10 @@ async fn titled_child(
         quiet,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
-    }));
+    })));
     let OpResult::Thread(started) = op(request, cx).await.unwrap() else {
         panic!("thread")
     };

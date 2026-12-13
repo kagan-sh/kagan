@@ -450,7 +450,7 @@ fn a_long_choice_keeps_its_title_wider_than_it_is_tall(cx: &mut TestAppContext) 
                         "options": [
                             "claude-program",
                             "codex-program",
-                            "cursor-agent-program",
+                            "grok-program",
                             "opencode-program",
                             "agy-program",
                             "kimi-program",
