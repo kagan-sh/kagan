@@ -9,7 +9,7 @@ use gpui_kit::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px, svg,
 };
-use kg_domain::{Automation, Thread, acp_command, agent_mark, program_label};
+use kg_domain::{Automation, Thread, agent_mark, program_label};
 
 use super::Page;
 use super::sentence;
@@ -161,7 +161,15 @@ fn seal(program: &str, id: &kg_domain::AutomationId, cx: &App) -> AnyElement {
             .size(px(almanac::SEAL_MARK))
             .text_color(muted)
             .into_any_element()
-    } else if acp_command(program).is_some() {
+    } else if let Some(bytes) = kg_core::Workspace::try_global(cx)
+        .and_then(|workspace| workspace.read(cx).saved_icon_for_line(program))
+    {
+        Icon::default()
+            .data(bytes.as_ref())
+            .with_size(px(almanac::SEAL_MARK))
+            .text_color(muted)
+            .into_any_element()
+    } else if crate::kagan::picker::mark::is_acp_program(program, cx) {
         Icon::new(IconName::MessagesSquare)
             .with_size(px(almanac::SEAL_MARK))
             .text_color(muted)

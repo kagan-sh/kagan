@@ -429,11 +429,11 @@ pub(in crate::tests) fn open_life(
 ) {
     let (kagan, window, data) = open_with_plugins_then(cx, install_life);
     wide(cx, window);
-    cx.update(|cx| {
+    let task = cx.update(|cx| {
         kg_plugins::PluginHost::global(cx)
             .update(cx, |host, cx| host.load_plugin(&PluginId(LIFE.into()), cx))
-            .unwrap();
     });
+    cx.foreground_executor().block_test(task).unwrap();
     let seen = life_seen(data.path());
     let ready = seen.parent().unwrap().join("ready");
     wait_until(cx, |_| ready.is_file());

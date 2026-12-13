@@ -131,7 +131,13 @@ pub struct SavedProgram {
     pub name: String,
     pub line: String,
     pub pinned: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acp: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<PathBuf>,
 }
+
+pub const SAVED_ICON_MAX_BYTES: usize = 64 * 1024;
 
 /// The name a saved program is kept under: trimmed, not empty, at most [`SAVED_NAME_MAX`]
 /// characters, and free of control characters.
@@ -167,6 +173,10 @@ pub struct Program {
     /// Only a saved program can be pinned. A pinned one is listed first among the saved ones.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acp: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<PathBuf>,
 }
 
 impl Program {

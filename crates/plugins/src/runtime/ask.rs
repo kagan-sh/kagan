@@ -120,9 +120,8 @@ pub(crate) async fn ask(
     job: &Job<'_>,
     cx: &mut AsyncApp,
 ) -> Result<Reply, Unanswered> {
-    let jobs = host
-        .update(cx, |host, cx| host.load(plugin, cx))
-        .map_err(Unanswered::NotLoaded)?;
+    let load = host.update(cx, |host, cx| host.load(plugin, cx));
+    let jobs = load.await.map_err(Unanswered::NotLoaded)?;
     let name = job.name();
     let timeout = job.timeout();
     let unloaded = || {
@@ -161,11 +160,200 @@ pub(crate) fn post(
     job: &Job<'_>,
     cx: &mut Context<PluginHost>,
 ) {
-    let Ok(jobs) = host.load(plugin, cx) else {
-        return;
-    };
-    if let Some(queued) = jobs.send(job) {
-        forget_later(jobs, queued, job.timeout(), cx);
+    let owned = OwnedJob::of(job);
+    let plugin = plugin.clone();
+    let timeout = job.timeout();
+    let load = host.load(&plugin, cx);
+    cx.spawn(async move |_, cx| {
+        let Ok(jobs) = load.await else {
+            return;
+        };
+        let job = owned.as_job();
+        let Some(queued) = jobs.send(&job) else {
+            return;
+        };
+        let timer = cx.background_executor().timer(timeout);
+        let _ = jobs.settled(&queued.0, &queued.1, timer).await;
+    })
+    .detach();
+}
+
+enum OwnedJob {
+    Call {
+        name: String,
+        input: Value,
+        caller: PluginId,
+    },
+    Schedule {
+        name: String,
+    },
+    Tool {
+        name: String,
+        input: Value,
+        thread_id: ThreadId,
+    },
+    Instruct {
+        thread_id: ThreadId,
+        project_id: ProjectId,
+    },
+    Event {
+        type_name: String,
+        thread_id: ThreadId,
+        project_id: ProjectId,
+        data: Value,
+    },
+    Command {
+        command: String,
+        thread_id: Option<ThreadId>,
+        project_id: Option<ProjectId>,
+    },
+    Cli {
+        command: String,
+        argv: Vec<String>,
+        cwd: String,
+        thread_id: Option<ThreadId>,
+        project_id: Option<ProjectId>,
+    },
+    Page {
+        panel_id: String,
+        message: Value,
+    },
+}
+
+impl OwnedJob {
+    fn of(job: &Job<'_>) -> Self {
+        match job {
+            Job::Call {
+                name,
+                input,
+                caller,
+            } => Self::Call {
+                name: (*name).to_owned(),
+                input: (*input).clone(),
+                caller: (*caller).clone(),
+            },
+            Job::Schedule { name } => Self::Schedule {
+                name: (*name).to_owned(),
+            },
+            Job::Tool {
+                name,
+                input,
+                thread_id,
+            } => Self::Tool {
+                name: (*name).to_owned(),
+                input: (*input).clone(),
+                thread_id: (*thread_id).clone(),
+            },
+            Job::Instruct {
+                thread_id,
+                project_id,
+            } => Self::Instruct {
+                thread_id: (*thread_id).clone(),
+                project_id: (*project_id).clone(),
+            },
+            Job::Event {
+                type_name,
+                thread_id,
+                project_id,
+                data,
+            } => Self::Event {
+                type_name: (*type_name).to_owned(),
+                thread_id: (*thread_id).clone(),
+                project_id: (*project_id).clone(),
+                data: (*data).clone(),
+            },
+            Job::Command {
+                command,
+                thread_id,
+                project_id,
+            } => Self::Command {
+                command: (*command).to_owned(),
+                thread_id: (*thread_id).clone(),
+                project_id: (*project_id).clone(),
+            },
+            Job::Cli {
+                command,
+                argv,
+                cwd,
+                thread_id,
+                project_id,
+            } => Self::Cli {
+                command: (*command).to_owned(),
+                argv: (*argv).to_vec(),
+                cwd: cwd.clone(),
+                thread_id: (*thread_id).clone(),
+                project_id: (*project_id).clone(),
+            },
+            Job::Page { panel_id, message } => Self::Page {
+                panel_id: (*panel_id).to_owned(),
+                message: (*message).clone(),
+            },
+        }
+    }
+
+    fn as_job(&self) -> Job<'_> {
+        match self {
+            Self::Call {
+                name,
+                input,
+                caller,
+            } => Job::Call {
+                name,
+                input,
+                caller,
+            },
+            Self::Schedule { name } => Job::Schedule { name },
+            Self::Tool {
+                name,
+                input,
+                thread_id,
+            } => Job::Tool {
+                name,
+                input,
+                thread_id,
+            },
+            Self::Instruct {
+                thread_id,
+                project_id,
+            } => Job::Instruct {
+                thread_id,
+                project_id,
+            },
+            Self::Event {
+                type_name,
+                thread_id,
+                project_id,
+                data,
+            } => Job::Event {
+                type_name,
+                thread_id,
+                project_id,
+                data,
+            },
+            Self::Command {
+                command,
+                thread_id,
+                project_id,
+            } => Job::Command {
+                command,
+                thread_id,
+                project_id,
+            },
+            Self::Cli {
+                command,
+                argv,
+                cwd,
+                thread_id,
+                project_id,
+            } => Job::Cli {
+                command,
+                argv,
+                cwd: cwd.clone(),
+                thread_id,
+                project_id,
+            },
+            Self::Page { panel_id, message } => Job::Page { panel_id, message },
+        }
     }
 }
 

@@ -1899,7 +1899,7 @@ Usage: kg program [OPTIONS] <COMMAND>
 
 Commands:
   list    Programs found on the PATH, the shell, and the saved programs. The default is the project's program when it is installed, else the first installed known agent
-  save    Save a program line under a name. A name already saved takes the new line and keeps its pin
+  save    Save a program line under a name. A name already saved takes the new line, ACP flag, and icon, and keeps its pin
   rename  Give a saved program another name
   remove  Delete a saved program after the person approves it in kagan. The project and threads that used its line keep the line
   pin     Pin or unpin a saved program. Pinned ones are listed first among the saved programs
@@ -1931,9 +1931,9 @@ Options:
 ## `kg program save`
 
 ```text
-Save a program line under a name. A name already saved takes the new line and keeps its pin
+Save a program line under a name. A name already saved takes the new line, ACP flag, and icon, and keeps its pin
 
-Usage: kg program save <NAME> <LINE>
+Usage: kg program save [OPTIONS] <NAME> <LINE>
 
 Arguments:
   <NAME>
@@ -1943,6 +1943,12 @@ Arguments:
           
 
 Options:
+      --acp
+          Treat this saved program line as a direct ACP stdio command
+
+      --icon <ICON>
+          Local SVG icon file (at most 64 KiB)
+
   -h, --help
           Print help
 ```

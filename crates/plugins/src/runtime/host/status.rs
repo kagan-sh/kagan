@@ -225,6 +225,11 @@ impl PluginHost {
             .map(|active| active.generation)
     }
 
+    #[must_use]
+    pub fn load_generation(&self, id: &PluginId) -> Option<u64> {
+        self.active.get(id).map(|active| active.generation)
+    }
+
     /// Whether every enabled plugin found at launch has had its start.
     #[must_use]
     pub fn started(&self) -> bool {

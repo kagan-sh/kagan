@@ -53,7 +53,7 @@ fn an_adapter_launch_finds_npx_on_every_system() {
         path: dir.path().as_os_str().to_owned(),
         shell: String::new().into(),
     };
-    let found = crate::thread::resolve_acp("claude", Some(&environment), None).unwrap();
+    let found = crate::thread::resolve_acp("claude", false, Some(&environment), None).unwrap();
     let name = if cfg!(windows) { "npx.cmd" } else { "npx" };
     assert_eq!(found.path, dir.path().join(name));
     assert_eq!(
@@ -144,6 +144,8 @@ fn the_default_is_the_project_program_only_while_it_is_installed() {
                 name: "Fast".into(),
                 line: project.to_owned(),
                 pinned: false,
+                acp: false,
+                icon: None,
             }],
             Some(project),
         )
@@ -168,6 +170,8 @@ fn only_installed_known_agents_get_a_version() {
             name: "Tool".into(),
             line: "tool".into(),
             pinned: false,
+            acp: false,
+            icon: None,
         }],
         None,
     );
@@ -314,6 +318,48 @@ async fn acp_catalog_lists_installed_providers_with_their_cached_models(cx: &mut
 
 #[cfg(unix)]
 #[gpui_kit::test]
+async fn acp_catalog_lists_installed_saved_acp_programs(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let bin = fixture.dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    fake_program(&bin, "tool", "true");
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.use_program_environment(&bin, std::path::Path::new("/bin/sh"));
+    });
+    for (name, line, acp) in [
+        ("Tool", "tool --fast", true),
+        ("Plain", "tool --plain", false),
+    ] {
+        op(
+            Op::Program(ProgramOp::Save {
+                name: name.into(),
+                line: line.into(),
+                acp,
+                icon: None,
+            }),
+            cx,
+        )
+        .await
+        .unwrap();
+    }
+    let OpResult::AcpCatalog(catalog) = op(Op::Program(ProgramOp::AcpCatalog), cx).await.unwrap()
+    else {
+        panic!("catalog");
+    };
+    let saved = |command: &str| catalog.iter().find(|provider| provider.command == command);
+    assert_eq!(
+        saved("tool --fast").map(|provider| provider.label.clone()),
+        Some("Tool".into()),
+        "an installed saved acp program joins the catalog under its name",
+    );
+    assert!(
+        saved("tool --plain").is_none(),
+        "a saved program without the acp flag stays out of the catalog",
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 async fn a_projects_installed_program_is_its_new_thread_default(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let bin = fixture.dir.path().join("bin");
@@ -327,6 +373,8 @@ async fn a_projects_installed_program_is_its_new_thread_default(cx: &mut TestApp
         Op::Program(ProgramOp::Save {
             name: "Fast".into(),
             line: "tool --fast".into(),
+            acp: false,
+            icon: None,
         }),
         cx,
     )
@@ -371,6 +419,8 @@ fn pinned_saved_programs_come_first_and_the_rest_keep_their_order() {
         name: name.into(),
         line: line.into(),
         pinned,
+        acp: false,
+        icon: None,
     };
     let list = crate::host::program::discover(
         Some(dir.path().as_os_str()),
@@ -400,9 +450,98 @@ fn pinned_saved_programs_come_first_and_the_rest_keep_their_order() {
 #[test]
 fn a_gemini_thread_has_no_acp_command_any_more() {
     assert_eq!(
-        crate::thread::resolve_acp("gemini --model x", None, None).err(),
+        crate::thread::resolve_acp("gemini --model x", false, None, None).err(),
         Some(crate::thread::ResolveError::NoCommand("gemini".into())),
     );
+}
+
+#[test]
+fn a_direct_acp_command_runs_verbatim_without_an_adapter_lookup() {
+    use crate::host::program::ProgramEnvironment;
+    let dir = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tool = dir.path().join("tool");
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        std::fs::write(dir.path().join("tool.cmd"), "@echo off\r\n").unwrap();
+    }
+    let environment = ProgramEnvironment {
+        path: dir.path().as_os_str().to_owned(),
+        shell: String::new().into(),
+    };
+    let direct =
+        crate::thread::resolve_acp("tool --fast --model x", true, Some(&environment), None)
+            .unwrap();
+    assert_eq!(
+        direct.args,
+        ["--fast", "--model", "x"]
+            .map(std::ffi::OsString::from)
+            .to_vec()
+    );
+    assert!(direct.forwarded.is_empty());
+    assert!(direct.unmapped.is_empty());
+    let mapped = crate::thread::resolve_acp("tool --fast", false, Some(&environment), None)
+        .err()
+        .unwrap();
+    assert_eq!(
+        mapped,
+        crate::thread::ResolveError::NoCommand("tool".into())
+    );
+}
+
+#[test]
+fn discover_marks_saved_acp_programs_and_keeps_their_icons() {
+    let dir = tempfile::tempdir().unwrap();
+    let icon = std::path::PathBuf::from("/icons/agent.svg");
+    let list = crate::host::program::discover(
+        Some(dir.path().as_os_str()),
+        None,
+        Some(std::ffi::OsStr::new("/bin/sh")),
+        None,
+        &[
+            kg_domain::SavedProgram {
+                name: "Agent".into(),
+                line: "tool --acp".into(),
+                pinned: false,
+                acp: true,
+                icon: Some(icon.clone()),
+            },
+            kg_domain::SavedProgram {
+                name: "Plain".into(),
+                line: "tool --plain".into(),
+                pinned: false,
+                acp: false,
+                icon: None,
+            },
+        ],
+        None,
+    );
+    let agent = list
+        .programs
+        .iter()
+        .find(|program| program.label == "Agent")
+        .unwrap();
+    assert!(agent.acp);
+    assert_eq!(agent.icon, Some(icon));
+    let plain = list
+        .programs
+        .iter()
+        .find(|program| program.label == "Plain")
+        .unwrap();
+    assert!(!plain.acp);
+    assert_eq!(plain.icon, None);
+    let shell = list
+        .programs
+        .iter()
+        .find(|program| program.source == kg_domain::ProgramSource::Shell)
+        .unwrap();
+    assert!(!shell.acp);
+    assert_eq!(shell.icon, None);
 }
 
 #[cfg(unix)]
@@ -570,6 +709,8 @@ async fn removing_a_saved_program_waits_for_the_person(cx: &mut TestAppContext) 
         Op::Program(ProgramOp::Save {
             name: "Zed".into(),
             line: "tool --zed".into(),
+            acp: false,
+            icon: None,
         }),
         cx,
     )
@@ -628,6 +769,8 @@ async fn a_thread_from_a_saved_program_takes_its_saved_name_and_stays_renamable(
         Op::Program(ProgramOp::Save {
             name: "Zed".into(),
             line: line.clone(),
+            acp: false,
+            icon: None,
         }),
         cx,
     )

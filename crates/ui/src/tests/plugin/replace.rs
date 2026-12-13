@@ -949,7 +949,8 @@ fn a_comment_must_name_a_changed_file_and_stay_short(cx: &mut TestAppContext) {
 fn a_comment_goes_to_the_front_window_once(cx: &mut TestAppContext) {
     let (_first, first, data) = opened(cx, LIST);
     let (thread, _repo) = crate::tests::kagan::repo_thread(cx, first, data.path());
-    let second = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let second = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[1]);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));

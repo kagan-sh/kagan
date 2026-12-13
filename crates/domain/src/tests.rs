@@ -1540,7 +1540,7 @@ fn a_run_names_each_of_its_own_options_once_and_only_on_a_chat_thread() {
 }
 
 #[test]
-fn an_acp_run_needs_an_agent_kagan_knows() {
+fn an_acp_run_accepts_any_program_and_core_resolves_it() {
     let acp = |program: &str| {
         Op::Thread(ThreadOp::Run(Box::new(crate::Run {
             link: crate::Link::Acp,
@@ -1567,10 +1567,7 @@ fn an_acp_run_needs_an_agent_kagan_knows() {
         crate::check(&acp("agy --model gemini-4-neon-medium")),
         Ok(())
     );
-    assert_eq!(
-        crate::check(&acp("bash")),
-        Err("bash cannot be an ACP thread; kagan knows claude, codex, agy, kimi, opencode".into())
-    );
+    assert_eq!(crate::check(&acp("bash")), Ok(()));
     assert_eq!(
         crate::acp_command("opencode"),
         Some(("opencode", &["acp"][..]))

@@ -1,4 +1,4 @@
-use kg_domain::{AutomationOp, Clock, Cron, INTERVAL_MAX, Link, Op, OptionChoice, acp_command};
+use kg_domain::{AutomationOp, Clock, Cron, INTERVAL_MAX, Link, Op, OptionChoice};
 
 use super::draft::Draft;
 use super::words::{Kind, Missing};
@@ -27,7 +27,7 @@ impl Draft {
         if body.trim().is_empty() {
             return Err(Missing::Text);
         }
-        let agent = acp_command(&program).is_some();
+        let agent = crate::kagan::picker::mark::is_acp_program(&program, cx);
         let options = if agent {
             option_choices(self.options.read(cx).value().as_ref())?
         } else {

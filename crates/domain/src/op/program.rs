@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 
@@ -19,8 +21,20 @@ pub enum ProgramOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project_id: Option<ProjectId>,
     },
-    /// Save a program line under a name. A name already saved takes the new line and keeps its pin
-    Save { name: String, line: String },
+    /// Save a program line under a name. A name already saved takes the new line, ACP flag, and icon, and keeps its pin
+    Save {
+        name: String,
+        line: String,
+        #[arg(
+            long,
+            help = "Treat this saved program line as a direct ACP stdio command"
+        )]
+        #[serde(default)]
+        acp: bool,
+        #[arg(long, help = "Local SVG icon file (at most 64 KiB)")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<PathBuf>,
+    },
     /// Give a saved program another name
     Rename { name: String, to: String },
     /// Delete a saved program after the person approves it in kagan. The project and threads that used its line keep the line

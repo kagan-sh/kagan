@@ -91,7 +91,7 @@ fn perform(op: WindowOp, cx: &mut App) {
         WindowOp::Hide => cx.hide(),
         WindowOp::HideOthers => cx.hide_other_apps(),
         WindowOp::ShowAll => cx.unhide_other_apps(),
-        WindowOp::About => crate::about::show(cx),
+        WindowOp::About => crate::about::show(cx).detach(),
         WindowOp::Minimize => on_window(cx, |window| window.minimize_window()),
         WindowOp::Zoom => on_window(cx, |window| window.zoom_window()),
         WindowOp::Close => on_window(cx, Window::remove_window),

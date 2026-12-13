@@ -52,7 +52,8 @@ fn clicking_the_notice_opens_that_thread(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_notice_click_opens_its_thread_before_the_plugin_host_starts(cx: &mut TestAppContext) {
     let data = app_then(cx, |_| {});
-    let kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let program = script(
         data.path(),

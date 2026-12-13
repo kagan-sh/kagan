@@ -1,8 +1,11 @@
 use std::collections::BTreeSet;
+use std::path::{Component, Path};
 
 use gpui_shell::HttpRequestGrant;
 use kg_domain::PluginId;
 use serde::{Deserialize, Serialize};
+
+use super::Error;
 
 pub(crate) const LOCAL_FETCH_CAP: usize = 8;
 
@@ -11,6 +14,7 @@ pub(crate) const LOCAL_FETCH_CAP: usize = 8;
 pub(crate) struct Powers {
     pub(crate) run: Vec<Program>,
     pub(crate) fetch: Vec<Fetch>,
+    pub(crate) downloads: Vec<Download>,
     pub(crate) clipboard: Clipboard,
     pub(crate) areas: BTreeSet<Area>,
     pub(crate) read: Vec<String>,
@@ -21,16 +25,47 @@ pub(crate) struct Powers {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct Download {
+    pub(crate) host: String,
+    #[serde(rename = "maxBytes")]
+    pub(crate) max_bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ProgramSource {
+    #[default]
+    Path,
+    Data,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Program {
-    pub(crate) program: String,
+    #[serde(rename = "program")]
+    pub(crate) name: String,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub(crate) from: ProgramSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) env: Option<Env>,
+    #[serde(
+        default,
+        rename = "allowEnv",
+        skip_serializing_if = "BTreeSet::is_empty"
+    )]
+    pub(crate) allow_env: BTreeSet<String>,
 }
 
 impl Program {
     pub(crate) fn within(&self, approved: &Self) -> bool {
-        self.program == approved.program
+        self.name == approved.name
+            && self.from == approved.from
             && (self.env.is_none() || approved.env == Some(Env::Inherit))
+            && self.allow_env.is_subset(&approved.allow_env)
     }
 }
 
@@ -117,7 +152,7 @@ impl Method {
     }
 }
 
-fn parse_fetch_host(raw: &str) -> Result<FetchKind, FetchError> {
+pub(crate) fn parse_fetch_host(raw: &str) -> Result<FetchKind, FetchError> {
     if raw.eq_ignore_ascii_case("127.0.0.1") || raw.eq_ignore_ascii_case("localhost") {
         return Err(FetchError::BareLoopback(raw.to_owned()));
     }
@@ -208,6 +243,7 @@ pub(crate) enum Area {
     Process,
     Browser,
     Chat,
+    Programs,
 }
 
 impl Area {
@@ -222,6 +258,157 @@ impl Area {
             Self::Chat => {
                 "reads a chat thread's transcript, sends a prompt, cancels the reply, and reads and changes its prompt box"
             }
+            Self::Programs => {
+                "lists your programs, saves new program lines, and asks to remove saved programs"
+            }
         }
     }
+}
+
+pub(crate) const MAX_ALLOW_ENV: usize = 16;
+
+pub(crate) fn is_forbidden_child_env(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    ["LD_", "DYLD_", "KG_", "KAGAN_", "XDG_"]
+        .iter()
+        .any(|prefix| upper.starts_with(prefix))
+        || matches!(
+            upper.as_str(),
+            "GLIBC_TUNABLES"
+                | "GCONV_PATH"
+                | "LOCPATH"
+                | "HOSTALIASES"
+                | "RES_OPTIONS"
+                | "PATH"
+                | "PATHEXT"
+                | "IFS"
+                | "ENV"
+                | "BASH_ENV"
+                | "ZDOTDIR"
+                | "CDPATH"
+                | "SHELLOPTS"
+                | "PS4"
+                | "NODE_OPTIONS"
+                | "NODE_PATH"
+                | "PYTHONSTARTUP"
+                | "PYTHONPATH"
+                | "PYTHONHOME"
+                | "RUBYOPT"
+                | "PERL5OPT"
+                | "PERL5LIB"
+                | "JAVA_TOOL_OPTIONS"
+                | "_JAVA_OPTIONS"
+                | "CLASSPATH"
+                | "DOTNET_STARTUP_HOOKS"
+                | "ELECTRON_RUN_AS_NODE"
+                | "HOME"
+                | "USERPROFILE"
+                | "APPDATA"
+                | "LOCALAPPDATA"
+                | "SSH_AUTH_SOCK"
+                | "HTTP_PROXY"
+                | "HTTPS_PROXY"
+                | "ALL_PROXY"
+                | "NO_PROXY"
+                | "SSL_CERT_FILE"
+                | "SSL_CERT_DIR"
+                | "NODE_EXTRA_CA_CERTS"
+        )
+}
+
+fn env_name_ok(name: &str) -> bool {
+    let mut chars = name.chars();
+    if !chars.next().is_some_and(|first| first.is_ascii_uppercase()) {
+        return false;
+    }
+    name.len() <= 64
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+pub(crate) fn is_ip_literal(host: &str) -> bool {
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .parse::<std::net::IpAddr>()
+        .is_ok()
+}
+
+pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Error> {
+    if program.allow_env.len() > MAX_ALLOW_ENV {
+        return Err(Error::Invalid(format!(
+            "run {} allows at most {MAX_ALLOW_ENV} environment variables",
+            program.name
+        )));
+    }
+    for name in &program.allow_env {
+        if !env_name_ok(name) || is_forbidden_child_env(name) {
+            return Err(Error::Invalid(format!(
+                "run {} cannot set environment variable {name:?}",
+                program.name
+            )));
+        }
+    }
+    if program.name.is_empty() || program.name.contains('\0') || program.name.contains('\\') {
+        return Err(Error::Invalid(
+            "run program must be a name on PATH, or with from data a relative path in the plugin's data folder".into(),
+        ));
+    }
+    let path = Path::new(&program.name);
+    match program.from {
+        ProgramSource::Path => {
+            if path.components().count() != 1 {
+                return Err(Error::Invalid("run program must be a name on PATH".into()));
+            }
+        }
+        ProgramSource::Data => {
+            if path
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+            {
+                return Err(Error::Invalid(
+                    "run program with from data must be a relative path inside the plugin's data folder".into(),
+                ));
+            }
+        }
+    }
+    if path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe"))
+    {
+        return Err(Error::Invalid(
+            "kg cannot be granted: a plugin reaches kagan through the host, not its command line"
+                .into(),
+        ));
+    }
+    if matches!(program.from, ProgramSource::Data) {
+        let Ok(data_canon) = dunce::canonicalize(data_dir) else {
+            return Ok(());
+        };
+        let refused = |why: String| Error::Invalid(format!("run {}: {why}", program.name));
+        let mut prefix = data_dir.join(&program.name);
+        while !prefix.exists() && !prefix.is_symlink() {
+            if !prefix.pop() {
+                return Err(refused("cannot read the plugin's data folder".into()));
+            }
+        }
+        let target = dunce::canonicalize(&prefix)
+            .map_err(|error| refused(format!("cannot read it: {error}")))?;
+        if !target.starts_with(&data_canon) {
+            return Err(refused("must stay inside the plugin's data folder".into()));
+        }
+        #[cfg(unix)]
+        if data_dir.join(&program.name).is_file() {
+            use std::os::unix::fs::PermissionsExt as _;
+            let executable = target
+                .metadata()
+                .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0);
+            if !executable {
+                return Err(refused("is not executable".into()));
+            }
+        }
+    }
+    Ok(())
 }

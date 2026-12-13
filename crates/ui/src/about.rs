@@ -36,29 +36,101 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![KeyBinding::new("escape", Dismiss, Some(CONTEXT))]
 }
 
-struct Shown(AnyWindowHandle);
+enum Shown {
+    Opening {
+        waiters: Vec<async_channel::Sender<gpui_kit::Result<()>>>,
+    },
+    Open(AnyWindowHandle),
+}
 impl Global for Shown {}
 
-pub(crate) fn show(cx: &mut App) {
-    if let Some(&Shown(handle)) = cx.try_global::<Shown>()
-        && cx
-            .update_window(handle, |_, window, cx| {
-                crate::presentation::activate_window(window, cx);
-            })
-            .is_ok()
+pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+    match cx.try_global::<Shown>() {
+        Some(Shown::Open(handle)) => {
+            let handle = *handle;
+            if cx
+                .update_window(handle, |_, window, cx| {
+                    crate::presentation::activate_window(window, cx);
+                })
+                .is_ok()
+            {
+                return Task::ready(Ok(()));
+            }
+            cx.remove_global::<Shown>();
+        }
+        Some(Shown::Opening { .. }) => {
+            let (sender, receiver) = async_channel::bounded(1);
+            let Shown::Opening { waiters } = cx.global_mut::<Shown>() else {
+                unreachable!("checked Opening above");
+            };
+            waiters.push(sender);
+            return cx.spawn(async move |_| receiver.recv().await.unwrap_or(Ok(())));
+        }
+        None => {}
+    }
+    cx.set_global(Shown::Opening {
+        waiters: Vec::new(),
+    });
+    let (starter, receiver) = async_channel::bounded(1);
     {
-        return;
+        let Shown::Opening { waiters } = cx.global_mut::<Shown>() else {
+            unreachable!("set Opening above");
+        };
+        waiters.push(starter);
     }
-    match gpui_kit::open_window(options(cx), cx, |window, cx| {
+    let opening = gpui_kit::open_window(options(cx), cx, |window, cx| {
         cx.new(|cx| AboutWindow::new(window, cx))
-    }) {
-        Ok((handle, _)) => cx.set_global(Shown(handle)),
-        Err(error) => eprintln!("kg: the About window could not open: {error}"),
-    }
+    });
+    cx.spawn(async move |cx| {
+        let settled: gpui_kit::Result<()> = match opening.await {
+            Ok((handle, _)) => {
+                let waiters = cx.update(|cx| {
+                    let waiters = if cx.has_global::<Shown>() {
+                        match cx.remove_global::<Shown>() {
+                            Shown::Opening { waiters } => waiters,
+                            Shown::Open(_) => Vec::new(),
+                        }
+                    } else {
+                        Vec::new()
+                    };
+                    cx.set_global(Shown::Open(handle));
+                    waiters
+                });
+                for sender in waiters {
+                    let _ = sender.try_send(Ok(()));
+                }
+                Ok(())
+            }
+            Err(error) => {
+                let message = format!("{error:#}");
+                let waiters = cx.update(|cx| {
+                    if cx.has_global::<Shown>() {
+                        match cx.remove_global::<Shown>() {
+                            Shown::Opening { waiters } => waiters,
+                            Shown::Open(_) => Vec::new(),
+                        }
+                    } else {
+                        Vec::new()
+                    }
+                });
+                for sender in waiters {
+                    let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
+                }
+                eprintln!("kg: the About window could not open: {message}");
+                Err(gpui_shell::anyhow::anyhow!("{message}"))
+            }
+        };
+        let _ = settled;
+    })
+    .detach();
+    cx.spawn(async move |_| receiver.recv().await.unwrap_or(Ok(())))
 }
 
 pub(crate) fn shown(cx: &App) -> Option<AnyWindowHandle> {
-    cx.try_global::<Shown>().map(|&Shown(handle)| handle)
+    match cx.try_global::<Shown>() {
+        Some(Shown::Open(handle)) => Some(*handle),
+        Some(Shown::Opening { .. }) | None => None,
+    }
 }
 
 pub(crate) fn options(cx: &mut App) -> WindowOptions {

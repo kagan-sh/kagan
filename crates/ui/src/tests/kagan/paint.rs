@@ -522,7 +522,8 @@ fn a_thread_keeps_its_screen_when_the_window_closes_and_reopens(cx: &mut TestApp
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let reopened = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let reopened = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     click(cx, window, &format!("thread-{}", id.0));

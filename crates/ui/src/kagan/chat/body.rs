@@ -120,7 +120,7 @@ fn review_link(
 
 fn skill_link(row: u64, window: &mut Window, cx: &mut App) -> AnyElement {
     link(row, "skill", "Open skill", window, cx, |_, cx| {
-        _ = crate::kagan::show_skills(cx);
+        crate::kagan::show_skills(cx).detach();
     })
 }
 

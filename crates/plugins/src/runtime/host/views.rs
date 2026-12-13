@@ -1,5 +1,5 @@
-use gpui_kit::{App, Context, Entity};
-use gpui_shell::ScriptView;
+use gpui_kit::{AnyWindowHandle, App, Context, Entity, Task, Window};
+use gpui_shell::{MountViewError, ScriptView};
 use kg_domain::{OpError, PluginId};
 
 use crate::Result;
@@ -27,16 +27,17 @@ impl PluginHost {
         &mut self,
         id: &PluginId,
         panel: &str,
-        window: &mut gpui_kit::Window,
+        window: AnyWindowHandle,
         cx: &mut Context<Self>,
-    ) -> std::result::Result<Entity<ScriptView>, MountError> {
-        let Some(found) = self.panel(id, panel) else {
-            return Err(MountError::Missing(format!(
-                "plugin {id} has no panel {panel}"
-            )));
-        };
-        let Some(export) = found.view.clone() else {
-            return Err(MountError::Missing(format!("panel {panel} is a web panel")));
+    ) -> Task<std::result::Result<Entity<ScriptView>, MountError>> {
+        let found = self.panel(id, panel).map(|item| item.view.clone());
+        let Some(export) = found.flatten() else {
+            let missing = self.panel(id, panel).is_none();
+            return Task::ready(Err(MountError::Missing(if missing {
+                format!("plugin {id} has no panel {panel}")
+            } else {
+                format!("panel {panel} is a web panel")
+            })));
         };
         self.mount_named_view(id, &export, window, cx)
     }
@@ -50,10 +51,35 @@ impl PluginHost {
         &mut self,
         id: &PluginId,
         cx: &mut Context<Self>,
-    ) -> std::result::Result<(), MountError> {
-        self.load(id, cx)
-            .map(|_| ())
-            .map_err(|error| MountError::Failed(error.to_string()))
+    ) -> Task<std::result::Result<(), MountError>> {
+        let load = self.load(id, cx);
+        cx.spawn(async move |_, _| {
+            load.await
+                .map(|_| ())
+                .map_err(|error| MountError::Failed(error.to_string()))
+        })
+    }
+
+    pub fn mount_panel_direct(
+        &mut self,
+        id: &PluginId,
+        panel: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<std::result::Result<Entity<ScriptView>, MountError>> {
+        let found = self.panel(id, panel).map(|item| item.view.clone());
+        let Some(export) = found.flatten() else {
+            let missing = self.panel(id, panel).is_none();
+            return Some(Err(MountError::Missing(if missing {
+                format!("plugin {id} has no panel {panel}")
+            } else {
+                format!("panel {panel} is a web panel")
+            })));
+        };
+        if !self.is_loaded_usable(id) {
+            return None;
+        }
+        Some(self.mount_loaded(id, &export, Mount::Interactive, window, cx))
     }
 
     /// The HTML file panel `panel` shows, when that panel is a web panel.
@@ -162,15 +188,15 @@ impl PluginHost {
         &mut self,
         id: &PluginId,
         export: &str,
-        window: &mut gpui_kit::Window,
+        window: AnyWindowHandle,
         cx: &mut Context<Self>,
-    ) -> std::result::Result<Entity<ScriptView>, MountError> {
+    ) -> Task<std::result::Result<Entity<ScriptView>, MountError>> {
         if !self.declares_view(id, export) {
-            return Err(MountError::Missing(format!(
+            return Task::ready(Err(MountError::Missing(format!(
                 "plugin {id} does not export {export}"
-            )));
+            ))));
         }
-        self.mount(id, export, Mount::Interactive, window, cx)
+        self.mount_async(id, export, Mount::Interactive, window, cx)
     }
 
     /// Mounts the plugin's `ui.overlay` view so that it may only paint (decision 100). A view that
@@ -183,27 +209,112 @@ impl PluginHost {
     pub fn mount_overlay(
         &mut self,
         id: &PluginId,
-        window: &mut gpui_kit::Window,
+        window: AnyWindowHandle,
         cx: &mut Context<Self>,
-    ) -> std::result::Result<Entity<ScriptView>, MountError> {
+    ) -> Task<std::result::Result<Entity<ScriptView>, MountError>> {
         let export = self
             .active
             .get(id)
-            .and_then(|active| active.manifest.ui.overlay.clone())
-            .ok_or_else(|| MountError::Missing(format!("plugin {id} has no overlay")))?;
-        self.mount(id, &export, Mount::PaintOnly, window, cx)
+            .and_then(|active| active.manifest.ui.overlay.clone());
+        let Some(export) = export else {
+            return Task::ready(Err(MountError::Missing(format!(
+                "plugin {id} has no overlay"
+            ))));
+        };
+        self.mount_async(id, &export, Mount::PaintOnly, window, cx)
     }
 
-    fn mount(
+    fn mount_async(
+        &mut self,
+        id: &PluginId,
+        export: &str,
+        mount: Mount,
+        window: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) -> Task<std::result::Result<Entity<ScriptView>, MountError>> {
+        if self.is_loaded_usable(id) {
+            return Task::ready(self.mount_now(id, export, mount, window, cx));
+        }
+        let id = id.clone();
+        let export = export.to_owned();
+        let load = self.load(&id, cx);
+        cx.spawn(async move |this, cx| {
+            load.await
+                .map_err(|error| MountError::Failed(error.to_string()))?;
+            this.update(cx, |host, cx| {
+                host.mount_now(&id, &export, mount, window, cx)
+            })
+            .unwrap_or_else(|_| Err(MountError::Failed(format!("plugin {id} is not loaded"))))
+        })
+    }
+
+    pub fn ensure_loaded(
+        &mut self,
+        id: &PluginId,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<std::result::Result<(), String>>> {
+        if self.is_loaded_usable(id) {
+            return None;
+        }
+        let load = self.load(id, cx);
+        Some(cx.spawn(async move |_, _| load.await.map(|_| ()).map_err(|error| error.to_string())))
+    }
+
+    #[must_use]
+    pub fn is_loading(&self, id: &PluginId) -> bool {
+        self.active
+            .get(id)
+            .and_then(|active| active.loading.as_ref())
+            .is_some()
+    }
+
+    #[must_use]
+    pub fn mount_stale(&self, id: &PluginId, generation: u64, failed: bool) -> bool {
+        let Some(active) = self.active.get(id) else {
+            return !failed;
+        };
+        if active.generation != generation {
+            return true;
+        }
+        !failed && active.loaded.is_none() && active.loading.is_none()
+    }
+
+    fn is_loaded_usable(&self, id: &PluginId) -> bool {
+        self.active
+            .get(id)
+            .and_then(|active| active.loaded.as_ref())
+            .is_some_and(|loaded| loaded.watchdog.error.is_none())
+    }
+
+    fn mount_now(
+        &mut self,
+        id: &PluginId,
+        export: &str,
+        mount: Mount,
+        window: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) -> std::result::Result<Entity<ScriptView>, MountError> {
+        let mounted = window.update(cx, |_, window, cx| {
+            self.mount_loaded(id, export, mount, window, cx)
+        });
+        match mounted {
+            Ok(Ok(view)) => Ok(view),
+            Ok(Err(error)) => {
+                cx.notify();
+                Err(error)
+            }
+            Err(_) => Err(MountError::Failed("the window closed".into())),
+        }
+    }
+
+    fn mount_loaded(
         &mut self,
         id: &PluginId,
         export: &str,
         mount: Mount,
         window: &mut gpui_kit::Window,
-        cx: &mut Context<Self>,
+        cx: &mut App,
     ) -> std::result::Result<Entity<ScriptView>, MountError> {
-        self.load(id, cx)
-            .map_err(|error| MountError::Failed(error.to_string()))?;
         let loaded = self
             .active
             .get(id)
@@ -234,8 +345,8 @@ impl PluginHost {
             }
             Err(error) => {
                 let released = error
-                    .downcast_ref::<gpui_shell::MountViewError>()
-                    .is_none_or(gpui_shell::MountViewError::is_generation_released);
+                    .downcast_ref::<MountViewError>()
+                    .is_none_or(MountViewError::is_generation_released);
                 let error = self.secrets.redact(id, &format!("{error:#}"));
                 if released {
                     self.fail_mount(id, &error, cx);
@@ -264,7 +375,7 @@ impl PluginHost {
         cx.notify();
     }
 
-    fn fail_mount(&mut self, id: &PluginId, error: &str, cx: &mut Context<Self>) {
+    fn fail_mount(&mut self, id: &PluginId, error: &str, cx: &mut App) {
         if self
             .active
             .get(id)
@@ -279,6 +390,5 @@ impl PluginHost {
         self.unload(id, cx);
         self.secrets
             .note_later(id, crate::log::Level::Error, error, cx);
-        cx.notify();
     }
 }

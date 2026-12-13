@@ -73,27 +73,7 @@ pub(crate) async fn execute(
         Op::Environment(EnvironmentOp::Setup { project_id, rev }) => {
             crate::host::git::setup(&database, project_id, rev, cx).await
         }
-        Op::Program(ProgramOp::List { project_id }) => {
-            crate::host::program::list(this, &database, true, project_id, cx).await
-        }
-        Op::Program(ProgramOp::Discover { project_id }) => {
-            crate::host::program::list(this, &database, false, project_id, cx).await
-        }
-        Op::Program(ProgramOp::AcpCatalog) => {
-            crate::host::program::acp_catalog(this, &database, cx).await
-        }
-        Op::Program(ProgramOp::Save { name, line }) => {
-            crate::host::saved_program::save(database, name, line).await
-        }
-        Op::Program(ProgramOp::Rename { name, to }) => {
-            crate::host::saved_program::rename(database, name, to).await
-        }
-        Op::Program(ProgramOp::Remove { name }) => {
-            crate::host::saved_program::remove(database, requester, name, cx).await
-        }
-        Op::Program(ProgramOp::Pin { name, pinned }) => {
-            crate::host::saved_program::pin(database, name, pinned).await
-        }
+        Op::Program(op) => program_op(this, &database, op, requester, cx).await,
         Op::Env(op) => crate::host::variables::run(this, op, requester, cx).await,
         Op::Environment(EnvironmentOp::SetBase { id, base }) => {
             crate::host::git::set_base(this, &database, id, base, cx).await
@@ -146,6 +126,59 @@ async fn surface(
         ));
     }
     crate::dispatch::ui::drive(this, crate::UiJob::Surface(op), cx).await
+}
+
+async fn program_op(
+    this: &WeakEntity<Workspace>,
+    database: &Database,
+    op: ProgramOp,
+    requester: Option<Requester>,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    match op {
+        ProgramOp::List { project_id } => {
+            crate::host::program::list(this, database, true, project_id, cx).await
+        }
+        ProgramOp::Discover { project_id } => {
+            crate::host::program::list(this, database, false, project_id, cx).await
+        }
+        ProgramOp::AcpCatalog => crate::host::program::acp_catalog(this, database, cx).await,
+        ProgramOp::Save {
+            name,
+            line,
+            acp,
+            icon,
+        } => {
+            let result =
+                crate::host::saved_program::save(database.clone(), name, line, acp, icon, cx).await;
+            if result.is_ok() {
+                Workspace::refresh(this, cx).await?;
+            }
+            result
+        }
+        ProgramOp::Rename { name, to } => {
+            let result = crate::host::saved_program::rename(database.clone(), name, to).await;
+            if result.is_ok() {
+                Workspace::refresh(this, cx).await?;
+            }
+            result
+        }
+        ProgramOp::Remove { name } => {
+            let result =
+                crate::host::saved_program::remove(database.clone(), requester, name, cx).await;
+            if result.is_ok() {
+                Workspace::refresh(this, cx).await?;
+            }
+            result
+        }
+        ProgramOp::Pin { name, pinned } => {
+            let result = crate::host::saved_program::pin(database.clone(), name, pinned).await;
+            if result.is_ok() {
+                Workspace::refresh(this, cx).await?;
+            }
+            result
+        }
+    }
 }
 
 async fn project_op(

@@ -53,6 +53,7 @@ deny = [
             "hyper-rustls",
             "hyper-util",
             "quickjs-jit-stdlib",
+            "reqwest",
             "tokio-rustls",
             "tokio-socks",
             "tokio-util",

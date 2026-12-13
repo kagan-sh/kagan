@@ -1,23 +1,26 @@
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Role, SharedString, Styled as _, Subscription, TitlebarOptions,
-    Window, WindowBounds, WindowOptions, div, px, size,
+    ParentElement as _, Render, Role, SharedString, Styled as _, Subscription, Task,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, div, px, size,
 };
 
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-pub(crate) fn show(message: SharedString, cx: &mut App) -> gpui_kit::Result<()> {
-    gpui_kit::open_window(options(cx), cx, |_, cx| {
+pub(crate) fn show(message: SharedString, cx: &mut App) -> Task<gpui_kit::Result<()>> {
+    let opening = gpui_kit::open_window(options(cx), cx, |_, cx| {
         cx.new(|cx| StartFailed {
             message,
             _quit: cx.on_release(|_, cx| cx.quit()),
         })
-    })?;
-    crate::presentation::activate(cx);
-    Ok(())
+    });
+    cx.spawn(async move |cx| {
+        opening.await?;
+        cx.update(crate::presentation::activate);
+        Ok(())
+    })
 }
 
 pub(crate) fn options(cx: &mut App) -> WindowOptions {

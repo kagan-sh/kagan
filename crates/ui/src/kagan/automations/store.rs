@@ -1,6 +1,6 @@
 use gpui_kit::{Context, Window};
 use kg_core::Workspace;
-use kg_domain::{AutomationOp, Link, Op, OpResult, Program, ProgramOp, ProjectOp, acp_command};
+use kg_domain::{AutomationOp, Link, Op, OpResult, Program, ProgramOp, ProjectOp};
 
 use super::Page;
 
@@ -53,7 +53,7 @@ impl Page {
         let state = open.edit.program.clone();
         let chosen = program.clone();
         state.update(cx, |state, cx| state.set_value(chosen, window, cx));
-        let link = if acp_command(&program).is_some() {
+        let link = if crate::kagan::picker::mark::is_acp_program(&program, cx) {
             Link::Acp
         } else {
             Link::Terminal

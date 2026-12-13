@@ -8775,7 +8775,9 @@ fn attaching_from_a_window_without_a_chat_is_refused(cx: &mut TestAppContext) {
     let (_kagan, window, data) = show_chat_with(cx, Vec::new());
     let file = data.path().join("note.txt");
     std::fs::write(&file, "hello\n").unwrap();
-    cx.update(crate::about::show);
+    let show = cx.update(crate::about::show);
+    cx.foreground_executor().block_test(show).unwrap();
+    cx.run_until_parked();
     let about = cx
         .update(|cx| crate::kagan::kagan_windows(cx))
         .into_iter()

@@ -120,10 +120,16 @@ pub(super) fn perform(op: WindowOp, cx: &mut App) {
         WindowOp::ShortcutSheet => Mode::Sheet,
         _ => Mode::Commands,
     };
-    if super::show(cx).is_err() {
-        return;
-    }
-    super::window::with_front(cx, |this, window, cx| this.open_commands(mode, window, cx));
+    let shown = super::show(cx);
+    cx.spawn(async move |cx| {
+        if shown.await.is_err() {
+            return;
+        }
+        cx.update(|cx| {
+            super::window::with_front(cx, |this, window, cx| this.open_commands(mode, window, cx));
+        });
+    })
+    .detach();
 }
 
 pub(super) fn open_list(_: &OpenCommandList, _: &mut Window, cx: &mut App) {

@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::{App, Context, Entity, FocusHandle, KeyBinding, Subscription, Window, actions};
+use gpui_kit::{
+    App, AppContext as _, Entity, FocusHandle, KeyBinding, Subscription, Task, Window, actions,
+};
 use gpui_shell::ScriptView;
-use kg_domain::{OpError, OpResult, PluginId, SurfacePlacement};
+use kg_domain::{OpError, OpResult, PluginId, SurfaceOp, SurfacePlacement};
 use kg_plugins::{Placement, PluginHost};
 use serde_json::Value;
 
@@ -11,6 +13,15 @@ use super::right::{self};
 use super::{overlays, replace};
 
 actions!(surface, [ClosePage]);
+
+pub(crate) fn warm_surface(op: &SurfaceOp, cx: &mut App) -> Option<Task<Result<(), String>>> {
+    let SurfaceOp::Open { plugin, id } = op else {
+        return None;
+    };
+    find_declared(plugin, id, cx)?;
+    let host = PluginHost::try_global(cx)?;
+    host.update(cx, |host, cx| host.ensure_loaded(plugin, cx))
+}
 
 #[derive(Clone)]
 pub(super) struct OpenSurface {
@@ -24,6 +35,7 @@ pub(super) struct SlotState {
     pub(super) replaced: replace::Replaced,
     pub(super) overlays: Vec<overlays::Overlay>,
     pub(super) settings_views: BTreeMap<PluginId, (u64, Entity<ScriptView>)>,
+    pub(super) settings_mounts: BTreeMap<PluginId, Task<()>>,
     pub(super) surface_check: Option<Check>,
     pub(super) surface_epoch: u64,
     // While a surface open or close waits for its frame, sidebar and collapse preferences stay as they were.
@@ -32,7 +44,6 @@ pub(super) struct SlotState {
     pub(super) host_events: Vec<Subscription>,
 }
 
-#[derive(Clone)]
 pub(super) struct Slot {
     pub(super) id: String,
     pub(super) plugin: PluginId,
@@ -44,7 +55,27 @@ pub(super) struct Slot {
     pub(super) error: Option<String>,
     pub(super) generation: u64,
     pub(super) focus: FocusHandle,
-    _snapshot_watch: Option<std::rc::Rc<gpui_kit::Subscription>>,
+    snapshot_watch: Option<std::rc::Rc<gpui_kit::Subscription>>,
+    _mount: Option<Task<()>>,
+}
+
+impl Clone for Slot {
+    fn clone(&self) -> Self {
+        Self {
+            id: self.id.clone(),
+            plugin: self.plugin.clone(),
+            contribution: self.contribution.clone(),
+            title: self.title.clone(),
+            details: self.details,
+            view: self.view.clone(),
+            web: self.web.clone(),
+            error: self.error.clone(),
+            generation: self.generation,
+            focus: self.focus.clone(),
+            snapshot_watch: self.snapshot_watch.clone(),
+            _mount: None,
+        }
+    }
 }
 
 impl Slot {
@@ -60,7 +91,8 @@ impl Slot {
             title: declared.title.clone(),
             details,
             view: None,
-            _snapshot_watch: None,
+            snapshot_watch: None,
+            _mount: None,
             web: None,
             error: None,
             generation: PluginHost::global(cx)
@@ -107,16 +139,47 @@ pub(crate) fn paint_then_settle(
 pub(crate) fn schedule_settle(
     kagan: Entity<Kagan>,
     window: &mut Window,
-    cx: &mut Context<Kagan>,
+    cx: &mut App,
     done: impl FnOnce(Result<OpResult, OpError>) + 'static,
 ) {
     // A later effect in this cycle can replace the open, and its notification is queued
     // behind that effect. Paint only after that notification has landed.
     window.defer(cx, move |window, cx| {
         window.defer(cx, move |window, cx| {
-            done(paint_then_settle(&kagan, window, cx));
+            let waiting = kagan.update(cx, |kagan, cx| kagan.awaiting_mount(window, cx));
+            let Some(plugin) = waiting else {
+                done(paint_then_settle(&kagan, window, cx));
+                return;
+            };
+            let handle = window.window_handle();
+            cx.spawn(async move |cx| {
+                let waiter = cx.update(|cx| {
+                    PluginHost::try_global(cx).and_then(|host| {
+                        host.update(cx, |host, cx| host.ensure_loaded(&plugin, cx))
+                    })
+                });
+                if let Some(waiter) = waiter {
+                    let _ = waiter.await;
+                }
+                let _ = cx.update_window(handle, |_, window, cx| {
+                    done(paint_then_settle(&kagan, window, cx));
+                });
+            })
+            .detach();
         });
     });
+}
+
+impl Kagan {
+    fn awaiting_mount(&self, window: &Window, cx: &App) -> Option<PluginId> {
+        let check = self.slots.surface_check.as_ref()?;
+        if mount::painted(window, &check.expect.id) == check.expect.present {
+            return None;
+        }
+        let plugin = check.expect.plugin.clone()?;
+        PluginHost::try_global(cx)
+            .and_then(|host| host.read(cx).is_loading(&plugin).then(|| plugin.clone()))
+    }
 }
 
 struct Expect {

@@ -34,7 +34,12 @@ impl Picker {
             let program = self.program.read(cx).value().trim().to_owned();
             let arguments = self.arguments.read(cx).value().trim().to_owned();
             match custom_command(&program, &arguments) {
-                Ok(line) => ProgramOp::Save { name, line },
+                Ok(line) => ProgramOp::Save {
+                    name,
+                    line,
+                    acp: false,
+                    icon: None,
+                },
                 Err((_, message)) => {
                     self.fail(message, cx);
                     return;

@@ -62,17 +62,35 @@ fn present(cx: &mut App) {
         }
         decline(cx);
     }
-    let running = running(cx);
-    if running == 0 {
+    let count = running(cx);
+    if count == 0 {
         finish(cx);
         return;
     }
-    if show(cx).is_err() {
-        return;
-    }
-    let Some((handle, _)) = super::front(cx) else {
-        return;
-    };
+    let shown = show(cx);
+    cx.spawn(async move |cx| {
+        if shown.await.is_err() {
+            return;
+        }
+        cx.update(|cx| {
+            if cx.has_global::<Quitting>() || cx.has_global::<QuitPrompt>() {
+                return;
+            }
+            let live = running(cx);
+            if live == 0 {
+                finish(cx);
+                return;
+            }
+            let Some((handle, _)) = super::front(cx) else {
+                return;
+            };
+            open_quit_prompt(handle, live, cx);
+        });
+    })
+    .detach();
+}
+
+fn open_quit_prompt(handle: gpui_kit::AnyWindowHandle, running: usize, cx: &mut App) {
     let description = consequence(running);
     cx.set_global(QuitPrompt);
     let focus = cx.focus_handle();

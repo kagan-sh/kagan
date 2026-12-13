@@ -17,11 +17,12 @@ const SEAL: f32 = 16.;
 const GLYPH: f32 = 10.;
 
 /// What a thread runs, as its seal draws it.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum Glyph {
     Agent(&'static str),
     Terminal,
     Chat,
+    Custom(std::sync::Arc<[u8]>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +106,7 @@ fn glyph(glyph: Glyph) -> AnyElement {
         Glyph::Agent(path) => Icon::empty().path(path),
         Glyph::Terminal => Icon::new(IconName::SquareTerminal),
         Glyph::Chat => Icon::new(IconName::MessagesSquare),
+        Glyph::Custom(bytes) => Icon::default().data(bytes.as_ref()),
     };
     icon.with_size(px(GLYPH)).into_any_element()
 }

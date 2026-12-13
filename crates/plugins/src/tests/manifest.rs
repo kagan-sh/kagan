@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use kg_domain::OpError;
 use serde_json::{Value, json};
 
@@ -460,11 +462,13 @@ fn local_fetch_hosts_are_checked() {
 
 #[test]
 fn program_environment_grants_can_shrink_but_cannot_grow() {
-    use crate::manifest::{Env, Program};
+    use crate::manifest::{Env, Program, ProgramSource};
 
     let program = |env| Program {
-        program: "git".into(),
+        name: "git".into(),
+        from: ProgramSource::Path,
         env,
+        allow_env: BTreeSet::new(),
     };
     let mut approved = Grant::default();
     approved.powers.run = vec![program(Some(Env::Inherit))];
@@ -541,7 +545,7 @@ fn a_manifest_declares_theme_files_inside_the_plugin() {
 
     let read = declare(json!([{ "id": "midnight", "file": "themes/midnight.json" }])).unwrap();
     assert_eq!(read.len(), 1);
-    assert_eq!(read[0].0, format!("{ID}/midnight"));
+    assert_eq!(read[0].0, [ID, "midnight"].join("/"));
     assert_eq!(read[0].1.name, "Ocean");
     assert!(check_plugin(plugin.path()).is_ok());
 
@@ -720,4 +724,224 @@ fn a_grant_of_kg_is_refused() {
     std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
     let error = read_manifest(dir.path()).unwrap_err().to_string();
     assert!(error.contains("kg cannot be granted"), "{error}");
+}
+
+#[test]
+fn downloads_need_a_remote_hostname_and_a_byte_cap() {
+    let dir = plugin_dir();
+    let rejected = |host: &str, max_bytes: u64, expected: &str| {
+        let mut value = sample_manifest();
+        value["powers"]["downloads"] = json!([{ "host": host, "maxBytes": max_bytes }]);
+        std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
+        let error = read_manifest(dir.path()).unwrap_err().to_string();
+        assert!(error.contains(expected), "host {host:?}: {error}");
+    };
+    let hard = gpui_shell::download::HARD_MAX_DOWNLOAD_BYTES;
+    rejected("http://127.0.0.1:3847", 1024, "remote hostname");
+    rejected("http://localhost:3847", 1024, "remote hostname");
+    rejected("localhost", 1024, "remote hostname");
+    rejected("127.0.0.1", 1024, "IP literal");
+    rejected("::1", 1024, "IP literal");
+    rejected("[::1]", 1024, "IP literal");
+    rejected("93.184.216.34", 1024, "IP literal");
+    rejected("2606:2800:220:1:248:1893:25c8:1946", 1024, "IP literal");
+    rejected("example.com:443", 1024, "remote hostname");
+    rejected("example.com/files", 1024, "remote hostname");
+    rejected("https://example.com/file", 1024, "remote hostname");
+    rejected("api.github.com", 0, "1 to");
+    rejected("api.github.com", hard + 1, "1 to");
+    let mut value = sample_manifest();
+    value["powers"]["downloads"] = json!([{ "host": "Example.com", "maxBytes": 1024 }, { "host": "example.com", "maxBytes": 1024 }]);
+    std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
+    let error = read_manifest(dir.path()).unwrap_err().to_string();
+    assert!(error.contains("twice"), "{error}");
+
+    for (max_bytes, line) in [
+        (999, "downloads files from api.github.com (up to < 1 MB)"),
+        (
+            3 * 1024 * 1024,
+            "downloads files from api.github.com (up to 3 MB)",
+        ),
+        (hard, "downloads files from api.github.com (up to 512 MB)"),
+    ] {
+        let mut value = sample_manifest();
+        value["powers"]["downloads"] = json!([{ "host": "api.github.com", "maxBytes": max_bytes }]);
+        write_plugin(dir.path(), &value);
+        let grant = Grant::of(&read_manifest(dir.path()).unwrap(), dir.path());
+        assert!(
+            grant.lines().iter().any(|grant| grant == line),
+            "{max_bytes}: {:?}",
+            grant.lines()
+        );
+    }
+}
+
+#[test]
+fn data_programs_stay_relative_and_inside_the_data_folder() {
+    let dir = plugin_dir();
+    let rejected = |program: &str, expected: &str| {
+        let mut value = sample_manifest();
+        value["powers"]["run"] = json!([{ "program": program, "from": "data" }]);
+        std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
+        let error = read_manifest(dir.path()).unwrap_err().to_string();
+        assert!(error.contains(expected), "program {program:?}: {error}");
+    };
+    rejected("..", "inside the plugin's data folder");
+    rejected("../tool", "inside the plugin's data folder");
+    rejected("/abs/tool", "inside the plugin's data folder");
+    rejected("kg", "kg cannot be granted");
+    rejected("sub/kg.exe", "kg cannot be granted");
+    rejected("sub\\tool", "data folder");
+    let mut value = sample_manifest();
+    value["powers"]["run"] = json!([{ "program": "codium/bin/codium", "from": "data" }]);
+    write_plugin(dir.path(), &value);
+    let grant = Grant::of(&read_manifest(dir.path()).unwrap(), dir.path());
+    assert!(
+        grant
+            .lines()
+            .iter()
+            .any(|line| line
+                == "runs codium/bin/codium from its own data folder with your files and this app's access"),
+        "{:?}",
+        grant.lines()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn present_data_files_are_held_to_the_folder_and_to_executable() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = plugin_dir();
+    let data = tempfile::tempdir().unwrap();
+    let plugin_data = data.path().join("plugins").join(ID).join("data");
+    std::fs::create_dir_all(&plugin_data).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), plugin_data.join("link")).unwrap();
+    std::fs::write(plugin_data.join("tool"), "#!/bin/sh\nexit 0\n").unwrap();
+    let read = |program: &str| {
+        let mut value = sample_manifest();
+        value["powers"]["run"] = json!([{ "program": program, "from": "data" }]);
+        std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
+        crate::manifest::read(dir.path(), data.path()).map_err(|error| error.to_string())
+    };
+    let error = read("link/tool").unwrap_err();
+    assert!(error.contains("inside the plugin's data folder"), "{error}");
+    let error = read("tool").unwrap_err();
+    assert!(error.contains("is not executable"), "{error}");
+    std::fs::set_permissions(
+        plugin_data.join("tool"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    read("tool").unwrap();
+}
+
+#[test]
+fn allowlisted_env_names_are_checked_at_the_manifest() {
+    let dir = plugin_dir();
+    let rejected = |allow_env: Value, expected: &str| {
+        let mut value = sample_manifest();
+        value["powers"]["run"] = json!([{ "program": "tar", "allowEnv": allow_env }]);
+        std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
+        let error = read_manifest(dir.path()).unwrap_err().to_string();
+        assert!(error.contains(expected), "{allow_env}: {error}");
+    };
+    for name in [
+        "LD_PRELOAD",
+        "DYLD_INSERT_LIBRARIES",
+        "PATH",
+        "NODE_OPTIONS",
+        "KG_SOCKET",
+        "KG_DATA_DIR",
+        "HOME",
+        "HTTP_PROXY",
+        "kg_socket",
+        "http_proxy",
+        "1BAD",
+        "lowercase",
+    ] {
+        rejected(json!([name]), "cannot set environment variable");
+    }
+    rejected(
+        json!([format!("A{}", "B".repeat(64))]),
+        "cannot set environment variable",
+    );
+    rejected(
+        (0..17)
+            .map(|index| format!("VAR_{index}"))
+            .collect::<Vec<_>>()
+            .into(),
+        "at most 16",
+    );
+    let mut value = sample_manifest();
+    value["powers"]["run"] =
+        json!([{ "program": "tar", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"] }]);
+    write_plugin(dir.path(), &value);
+    let grant = Grant::of(&read_manifest(dir.path()).unwrap(), dir.path());
+    assert!(
+        grant.lines().iter().any(|line| line
+            == "runs tar (sets ELECTRON_OZONE_PLATFORM_HINT) with your files and this app's access"),
+        "{:?}",
+        grant.lines()
+    );
+}
+
+#[test]
+fn downloads_and_data_and_env_ask_again() {
+    let dir = plugin_dir();
+    let grant = |edit: &dyn Fn(&mut Value)| {
+        let mut value = sample_manifest();
+        edit(&mut value);
+        std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
+        Grant::of(&read_manifest(dir.path()).unwrap(), dir.path())
+    };
+    let base = grant(&|value| {
+        value["powers"]["downloads"] = json!([{ "host": "api.github.com", "maxBytes": 1024 }]);
+        value["powers"]["run"] = json!([{ "program": "tar" }]);
+    });
+    let grown = grant(&|value| {
+        value["powers"]["downloads"] = json!([{ "host": "api.github.com", "maxBytes": 2_097_152 }]);
+        value["powers"]["run"] = json!([{ "program": "tar" }]);
+    });
+    assert!(!grown.within(&base));
+    assert!(
+        grown
+            .added(&base)
+            .iter()
+            .any(|line| line == "downloads files from api.github.com (up to 2 MB)"),
+        "{:?}",
+        grown.added(&base)
+    );
+    let shrunk = grant(&|value| {
+        value["powers"]["downloads"] = json!([{ "host": "api.github.com", "maxBytes": 512 }]);
+        value["powers"]["run"] = json!([{ "program": "tar" }]);
+    });
+    assert!(shrunk.within(&base));
+    assert_eq!(
+        base.intersect(&shrunk).powers.downloads,
+        shrunk.powers.downloads
+    );
+    let moved = grant(&|value| {
+        value["powers"]["run"] = json!([{ "program": "codium/bin/codium", "from": "data" }]);
+    });
+    assert!(!moved.within(&base));
+    assert!(
+        moved
+            .added(&base)
+            .iter()
+            .any(|line| line.contains("from its own data folder")),
+        "{:?}",
+        moved.added(&base)
+    );
+    let env = grant(&|value| {
+        value["powers"]["run"] =
+            json!([{ "program": "tar", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"] }]);
+    });
+    assert!(!env.within(&base));
+    let dropping = grant(&|value| {
+        value["powers"]["run"] = json!([{ "program": "tar" }]);
+    });
+    assert!(dropping.within(&env));
+    assert_eq!(env.intersect(&dropping).powers.run, dropping.powers.run);
 }

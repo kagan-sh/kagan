@@ -177,8 +177,8 @@ pub(super) struct StartState {
 }
 
 impl StartState {
-    pub(super) fn link(&self, program: &str) -> kg_domain::Link {
-        if kg_domain::acp_command(program).is_none() {
+    pub(super) fn link(&self, program: &str, cx: &App) -> kg_domain::Link {
+        if !super::picker::mark::is_acp_program(program, cx) {
             return kg_domain::Link::Terminal;
         }
         self.link.unwrap_or(kg_domain::Link::Acp)

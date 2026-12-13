@@ -27,17 +27,18 @@ pub(crate) fn install(cx: &mut App) {
             }
             UiJob::Op(UiOp::Design) => {
                 let shown = crate::kagan::show_design(cx);
-                Task::ready(
+                cx.spawn(async move |_| {
                     shown
+                        .await
                         .map(|()| OpResult::Done)
-                        .map_err(|error| OpError::Failed(error.to_string())),
-                )
+                        .map_err(|error| OpError::Failed(error.to_string()))
+                })
             }
             UiJob::Op(op) => cx.spawn(async move |cx| drive(op, cx)),
             UiJob::Surface(op) if op.act().is_some() => {
                 cx.spawn(async move |cx| crate::kagan::web_panel::agent::run(op, cx).await)
             }
-            UiJob::Surface(op) => cx.spawn(async move |cx| drive_surface(op, cx)),
+            UiJob::Surface(op) => cx.spawn(async move |cx| drive_surface(op, cx).await),
         }));
     });
 }
@@ -65,13 +66,20 @@ fn drive(op: UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
     result
 }
 
-fn drive_surface(op: SurfaceOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
+async fn drive_surface(op: SurfaceOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
+    let warmed = cx.update(|cx| {
+        crate::kagan::warm_surface(&op, cx).map(|task| cx.spawn(async move |_| task.await))
+    });
+    let warmed = match warmed {
+        Some(task) => Some(task.await),
+        None => None,
+    };
     cx.update(|cx| {
         let Some((handle, kagan)) = crate::kagan::front(cx) else {
             return Err(OpError::Failed(UI_UNAVAILABLE.into()));
         };
         match cx.update_window(handle, |_, window, cx| {
-            let step = kagan.update(cx, |kagan, cx| kagan.commit(op, None, window, cx))?;
+            let step = kagan.update(cx, |kagan, cx| kagan.commit(op, None, window, cx, warmed))?;
             match step {
                 crate::kagan::SurfaceCommit::Ready(result) => Ok(*result),
                 crate::kagan::SurfaceCommit::Paint => {

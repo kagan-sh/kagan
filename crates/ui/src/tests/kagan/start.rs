@@ -53,7 +53,8 @@ fn stop_ends_the_program(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_public_entry_point_opens_one_window(cx: &mut TestAppContext) {
     let _data = setup(cx);
-    cx.update(|cx| crate::open_window(cx).unwrap());
+    let task = cx.update(crate::open_window);
+    cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
 }

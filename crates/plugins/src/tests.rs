@@ -11,6 +11,7 @@ mod jobs;
 mod manifest;
 mod page;
 mod preview;
+mod programs;
 mod rail;
 mod runtime;
 mod schedule;
@@ -1036,6 +1037,44 @@ fn forwarded_reply(reply: Result<OpResult, OpError>) -> Result<Value, String> {
     }
 }
 
+const DOWNLOADS_FORWARD: &str = r#"
+import { View } from "gpui-kit";
+import { next, reply } from "kagan/jobs";
+import * as downloads from "kagan/downloads";
+
+
+const modules = { downloads };
+export default class Plugin extends View {
+  init(_props, cx) {
+    cx.spawn(async () => {
+      for (;;) {
+        const job = await next();
+        try {
+          const { module, call, args } = job.input;
+          const value = await modules[module][call](...args);
+          reply(job.id, { text: JSON.stringify(value ?? null) });
+        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
+      }
+    });
+  }
+  render() { return "forward"; }
+}
+"#;
+
+// A plugin that forwards one `kagan/downloads` call, so the call runs inside a real script scope.
+fn downloads_forwarding(cx: &mut TestAppContext, powers: Value) -> (TempDir, Grant) {
+    let plugin = probe_plugin(&["process"], DOWNLOADS_FORWARD);
+    let mut value = sample_manifest();
+    value["powers"] = powers;
+    value["powers"]["areas"] = json!(["process"]);
+    value["tools"].as_array_mut().unwrap().push(json!({ "name": "probe", "description": "Forward a host call", "input": "schemas/any.json", "scope": "all" }));
+    write_plugin(plugin.path(), &value);
+    std::fs::write(plugin.path().join("main.js"), DOWNLOADS_FORWARD).unwrap();
+    open(cx, &[installed(plugin.path())]);
+    let grant = Grant::of(&read_manifest(plugin.path()).unwrap(), plugin.path());
+    (plugin, grant)
+}
+
 fn shell() -> (&'static str, Vec<&'static str>) {
     if cfg!(windows) {
         ("cmd", vec!["/C", "echo hello & echo error 1>&2"])
@@ -1558,17 +1597,16 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         .detach();
     });
     let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
-    cx.update(|cx| {
+    let task = cx.update(|cx| {
         handle
             .update(cx, |_, _window, cx| {
-                crate::PluginHost::global(cx)
-                    .update(cx, |host, cx| {
-                        host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
-                    })
-                    .unwrap();
+                crate::PluginHost::global(cx).update(cx, |host, cx| {
+                    host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
+                })
             })
-            .unwrap();
+            .unwrap()
     });
+    cx.foreground_executor().block_test(task).unwrap();
     PageRun {
         _plugin: plugin,
         seen,
@@ -1640,17 +1678,16 @@ export default class Plugin extends View {{
     )
     .unwrap();
     let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
-    cx.update(|cx| {
+    let task = cx.update(|cx| {
         handle
             .update(cx, |_, _window, cx| {
-                crate::PluginHost::global(cx)
-                    .update(cx, |host, cx| {
-                        host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
-                    })
-                    .unwrap();
+                crate::PluginHost::global(cx).update(cx, |host, cx| {
+                    host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
+                })
             })
-            .unwrap();
+            .unwrap()
     });
+    cx.foreground_executor().block_test(task).unwrap();
     for _ in 0..2000 {
         cx.run_until_parked();
         if ready.is_file() {
