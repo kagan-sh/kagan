@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{
-    EventKind, Link, NoticeSeverity, OpError, OpResult, Run, ThreadId, ThreadStatus, program_label,
+    EventKind, Link, MAX_THREAD_HIERARCHY_DEPTH, NoticeSeverity, OpError, OpResult, Run, ThreadId,
+    ThreadStatus, program_label,
 };
 use kg_process::pathext;
 
@@ -320,8 +321,6 @@ pub(crate) async fn start_run(
     };
     (Some(thread_id), result)
 }
-
-pub(crate) const MAX_THREAD_HIERARCHY_DEPTH: usize = 4;
 
 pub(crate) async fn commit(
     this: &WeakEntity<Workspace>,

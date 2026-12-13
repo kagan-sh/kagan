@@ -6,8 +6,8 @@ use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, point, px, size};
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, InteractionOption, Op, OpResult, ProjectId, Run, ThreadId, ThreadOp,
-    Visibility,
+    EnvironmentSpec, InteractionOption, Op, OpResult, ProjectId, Run, Thread, ThreadId, ThreadOp,
+    Timestamp, Visibility,
 };
 use std::time::Duration;
 
@@ -22,6 +22,7 @@ use super::{
     run_program, run_shell, selected_of, set_preference, shell, show_panels, shows, thread_record,
     value_of, wait_until,
 };
+use crate::kagan::parent::eligible_parents;
 
 // Archive lives only in a row's `…` menu, so a test that archives from a row opens it first.
 fn archive_from_row(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) {
@@ -683,6 +684,7 @@ fn the_thread_menu_reports_its_move_and_notification_rows(cx: &mut TestAppContex
         "thread-notify-all",
         "thread-notify-asks",
         "thread-notify-muted",
+        "thread-menu-parent",
     ] {
         assert!(shows(cx, window, row), "{row} is missing from the menu");
     }
@@ -1960,4 +1962,155 @@ fn run_titled(cx: &mut TestAppContext, title: &str) -> ThreadId {
     };
     cx.run_until_parked();
     thread.id
+}
+
+// The parent picker lists the threads a thread may attach under: the same project and still
+// listed, without the thread itself, its current parent, the threads nested under it, or a move
+// past depth four. Threads that already have children come first, keeping their order.
+#[gpui_kit::test]
+fn eligible_parents_lists_attachable_threads_with_parents_first(cx: &mut TestAppContext) {
+    let (_kagan, _window, _data) = open(cx);
+    let seed = run_shell(cx);
+    let base = thread_record(cx, &seed);
+    let thread = |id: &str| Thread {
+        id: ThreadId(id.into()),
+        title: id.into(),
+        ..base.clone()
+    };
+    let child_of = |id: &str, parent: &str| Thread {
+        parent_thread_id: Some(ThreadId(parent.into())),
+        ..thread(id)
+    };
+    let current = thread("thr_current");
+    let solo = thread("thr_solo");
+    let kid = child_of("thr_kid", "thr_current");
+    let grandkid = child_of("thr_grandkid", "thr_kid");
+    let archived = Thread {
+        archived_at: Some(Timestamp(1)),
+        ..thread("thr_archived")
+    };
+    let hidden = Thread {
+        visibility: Visibility::Hidden,
+        ..thread("thr_hidden")
+    };
+    let away = Thread {
+        project_id: ProjectId("prj_other".into()),
+        ..thread("thr_away")
+    };
+    let first = thread("thr_first");
+    let second = child_of("thr_second", "thr_first");
+    let third = child_of("thr_third", "thr_second");
+    let fourth = child_of("thr_fourth", "thr_third");
+    let threads = [
+        current.clone(),
+        solo.clone(),
+        kid.clone(),
+        grandkid,
+        archived,
+        hidden,
+        away,
+        first.clone(),
+        second.clone(),
+        third.clone(),
+        fourth,
+    ];
+    let ids = |threads: Vec<Thread>| {
+        threads
+            .into_iter()
+            .map(|thread| thread.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(eligible_parents(&current, &threads)),
+        [first.id.clone(), solo.id.clone()]
+    );
+    assert_eq!(
+        ids(eligible_parents(&kid, &threads)),
+        [first.id.clone(), second.id.clone(), solo.id]
+    );
+}
+
+// Attaching from the thread menu opens the parent picker, and the picked thread becomes the parent.
+#[gpui_kit::test]
+fn attaching_from_the_menu_files_the_thread_under_the_picked_parent(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let parent = run_shell(cx);
+    let child = run_shell(cx);
+    click(cx, window, &format!("thread-{}", child.0));
+    click(cx, window, "thread-actions-trigger");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-parent-attach"));
+    click(cx, window, "thread-parent-attach");
+    wait_until(cx, |cx| shows(cx, window, "thread-parent-search"));
+    click(cx, window, &format!("thread-parent-{}", parent.0));
+    wait_until(cx, |cx| {
+        thread_record(cx, &child).parent_thread_id == Some(parent.clone())
+    });
+}
+
+// The attached thread's menu names its parent: opening it shows the parent, and the × detaches.
+#[gpui_kit::test]
+fn the_attached_menu_opens_its_parent_and_detaches(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let parent = run_shell(cx);
+    let child = run_child(cx, &parent);
+    click(cx, window, &format!("thread-{}", child.0));
+    click(cx, window, "thread-actions-trigger");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-parent-open"));
+    assert_eq!(
+        label(cx, window, "thread-parent-open"),
+        thread_record(cx, &parent).title
+    );
+    click(cx, window, "thread-parent-open");
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(parent.clone())
+    });
+    click(cx, window, &format!("thread-{}", child.0));
+    click(cx, window, "thread-actions-trigger");
+    cx.run_until_parked();
+    click(cx, window, "thread-parent-detach");
+    wait_until(cx, |cx| {
+        thread_record(cx, &child).parent_thread_id.is_none()
+    });
+}
+
+// A row's menu attaches the row's thread without showing it.
+#[gpui_kit::test]
+fn a_row_menu_attaches_the_row_thread_without_showing_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let shown_thread = named_thread(cx, "Shown thread");
+    let row = named_thread(cx, "Row thread");
+    click(cx, window, &format!("thread-{}", shown_thread.0));
+    hover_row(cx, window, &format!("thread-{row}"));
+    click(cx, window, &format!("thread-actions-{row}"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-parent-attach"));
+    click(cx, window, "thread-parent-attach");
+    wait_until(cx, |cx| shows(cx, window, "thread-parent-search"));
+    click(cx, window, &format!("thread-parent-{}", shown_thread.0));
+    wait_until(cx, |cx| {
+        thread_record(cx, &row).parent_thread_id == Some(shown_thread.clone())
+    });
+    assert_eq!(
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
+        Some(shown_thread)
+    );
+}
+
+// Escape closes the parent picker and returns the keyboard to the control that opened it.
+#[gpui_kit::test]
+fn escape_closes_the_parent_card_and_returns_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let opener = focused_name(cx, window);
+    click(cx, window, "thread-actions-trigger");
+    cx.run_until_parked();
+    click(cx, window, "thread-parent-attach");
+    wait_until(cx, |cx| shows(cx, window, "thread-parent-search"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "thread-parent-search"));
+    assert_eq!(focused_name(cx, window), opener);
 }
