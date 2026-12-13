@@ -6,7 +6,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, ElementId, InteractiveElement as _, IntoElement,
+    AnyElement, App, ClipboardItem, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
     Window, div, px, relative,
 };
@@ -51,17 +51,9 @@ impl Menu {
         chat: &WeakEntity<ChatView>,
         seq: u64,
         role: Role,
+        text: String,
         cx: &App,
     ) -> Self {
-        let text = this
-            .transcript
-            .rows
-            .iter()
-            .find_map(|row| match &row.kind {
-                super::part::RowKind::Message { text, .. } if row.id == seq => Some(text.clone()),
-                _ => None,
-            })
-            .unwrap_or_default();
         Self {
             chat: chat.clone(),
             seq,
@@ -85,16 +77,11 @@ impl Menu {
         let height = crate::theme::row_height(cx);
         let gap = space(SpaceStep::Lg, cx);
         let copy_id = format!("chat-message-{}-copy", self.seq);
+        let copy_key = MenuKey::new(&[], cx);
         let copied = self.text.clone();
         let menu = menu.item(
             PopupMenuItem::element(move |_, _| {
-                div()
-                    .id(copy_id.clone())
-                    .ui_observe_as(Facts {
-                        role: gpui_kit::Role::MenuItem,
-                        ..Facts::button("Copy")
-                    })
-                    .child("Copy")
+                menu_item_with_keys(copy_id.clone(), "Copy", copy_key.clone(), height, gap)
             })
             .on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
@@ -144,6 +131,7 @@ impl Menu {
 pub(super) fn message_view(
     said: Said<'_>,
     menu: Menu,
+    focus: FocusHandle,
     available: Option<f32>,
     window: &mut Window,
     cx: &mut App,
@@ -160,7 +148,6 @@ pub(super) fn message_view(
     } = said;
     let user = role == Role::User;
     let element = work::named("message", id);
-    let focus = crate::kagan::tab_stop(window, cx, element.clone());
     let focused = focus.is_focused(window);
     let copied = text.to_owned();
     let wording = words(said, available, focused, cx);

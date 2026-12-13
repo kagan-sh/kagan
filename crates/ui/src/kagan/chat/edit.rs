@@ -7,7 +7,7 @@ use gpui_kit::{
     div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{Attachment, Op, OpResult, ThreadOp};
+use kg_domain::{Attachment, EventKind, Op, OpResult, Role, ThreadOp};
 
 use super::ChatView;
 use crate::design::note::ComposerNote;
@@ -130,6 +130,16 @@ impl ChatView {
         self.sending.is_some()
     }
 
+    fn row_index(&self, seq: u64) -> Option<usize> {
+        self.transcript.rows.iter().position(|row| row.id == seq)
+    }
+
+    fn remeasure_row(&mut self, seq: u64, cx: &mut Context<Self>) {
+        if let Some(index) = self.row_index(seq) {
+            self.row_changed(index, cx);
+        }
+    }
+
     pub(super) fn draw_queued_editor(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let Some(editing) = self.editing.as_ref() else {
             return div().into_any_element();
@@ -193,14 +203,20 @@ impl ChatView {
             .unwrap_or(false);
         let files = super::message::file_chips(seq, &attachments, cx);
         let cancel_weak = weak.clone();
-        let cancel = Button::quiet("chat-edit-cancel", "Cancel")
-            .tooltip("Keep this message as it was")
-            .on_click(move |_, window, cx| {
-                _ = cancel_weak.update(cx, |this, cx| {
-                    this.stop_and_focus(seq, window, cx);
-                });
-            })
-            .into_any_element();
+        let cancel = if loading {
+            Button::quiet("chat-edit-cancel", "Cancel")
+                .disabled("Editing…")
+                .into_any_element()
+        } else {
+            Button::quiet("chat-edit-cancel", "Cancel")
+                .tooltip("Keep this message as it was")
+                .on_click(move |_, window, cx| {
+                    _ = cancel_weak.update(cx, |this, cx| {
+                        this.stop_and_focus(seq, window, cx);
+                    });
+                })
+                .into_any_element()
+        };
         let rerun_weak = weak.clone();
         let confirm = if loading {
             Button::secondary("chat-edit-rerun", "Edit and rerun…")
@@ -314,6 +330,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let previous = self.editing_sent_seq();
         let text = cx.new(|cx| {
             let mut text = TextareaState::new(window, cx).auto_grow(1, 8);
             text.insert(text_value, window, cx);
@@ -326,6 +343,9 @@ impl ChatView {
         let watch = cx.subscribe_in(&text, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::Change) {
                 this.notice = None;
+                if let Some(open) = this.editing_sent_seq() {
+                    this.remeasure_row(open, cx);
+                }
                 cx.notify();
             }
             if let InputEvent::PressEnter {
@@ -341,15 +361,28 @@ impl ChatView {
             text,
             _watch: watch,
         });
+        if previous != Some(seq)
+            && let Some(previous) = previous
+        {
+            self.remeasure_row(previous, cx);
+        }
+        self.remeasure_row(seq, cx);
         cx.notify();
     }
 
     pub(super) fn stop_editing(&mut self, cx: &mut Context<Self>) {
+        let previous = self.editing_sent_seq();
         self.editing = None;
+        if let Some(previous) = previous {
+            self.remeasure_row(previous, cx);
+        }
         cx.notify();
     }
 
     fn stop_and_focus(&mut self, seq: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing_loading() {
+            return;
+        }
         self.stop_editing(cx);
         cx.defer_in(window, move |this, window, cx| {
             this.focus_message(seq, window, cx);
@@ -409,18 +442,49 @@ impl ChatView {
     }
 
     fn open_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing_loading() {
+            return;
+        }
         let Some(seq) = self.editing_sent_seq() else {
             return;
         };
-        let replies = self
+        let (text, holds_files) = match self.editing.as_ref() {
+            Some(editing) => {
+                let text = editing.text.read(cx).value().trim().to_owned();
+                let holds_files = matches!(&editing.target, EditTarget::Sent { attachments, .. } if !attachments.is_empty());
+                (text, holds_files)
+            }
+            None => return,
+        };
+        if text.is_empty() && !holds_files {
+            self.notice = Some(ComposerNote::hint("A message needs text or a file."));
+            cx.notify();
+            return;
+        }
+        let turns = self
+            .events
+            .iter()
+            .filter(|event| event.seq >= seq && matches!(event.kind, EventKind::TurnStarted))
+            .count();
+        let agent_replies = self
             .transcript
             .rows
             .iter()
             .filter(|row| {
                 row.id > seq
-                    && matches!(&row.kind, super::part::RowKind::Message { role, .. } if *role == kg_domain::Role::Agent)
+                    && matches!(&row.kind, super::part::RowKind::Message { role, .. } if *role == Role::Agent)
             })
             .count();
+        let replies = if turns > 0 { turns } else { agent_replies };
+        let has_work = self.transcript.rows.iter().any(|row| {
+            row.id > seq
+                && matches!(
+                    &row.kind,
+                    super::part::RowKind::Turn(_)
+                        | super::part::RowKind::Work(_)
+                        | super::part::RowKind::Bundle(_)
+                )
+        });
         let waiting = Workspace::global(cx).read(cx).queued(&self.thread).len();
         let weak = cx.weak_entity();
         let prompt = cx.new(|_| ConfirmPrompt {
@@ -431,7 +495,7 @@ impl ChatView {
                     format!("{replies} replies after it leave this thread.")
                 }
             }),
-            files: replies > 0,
+            files: replies > 0 || has_work,
             waiting,
         });
         let focus = cx.focus_handle().tab_stop(true);
@@ -488,8 +552,12 @@ impl ChatView {
             cx,
             |this, result, _, cx| match result {
                 Ok(_) => {
+                    let finished = this.editing_sent_seq();
                     this.notice = None;
                     this.editing = None;
+                    if let Some(finished) = finished {
+                        this.remeasure_row(finished, cx);
+                    }
                     cx.notify();
                 }
                 Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
@@ -526,13 +594,13 @@ impl ChatView {
         );
     }
 
-    fn forks_before(&self, cx: &App) -> Vec<u64> {
+    fn has_fork_point(&self, seq: u64, cx: &App) -> bool {
         let Some(thread) = Workspace::global(cx).read(cx).thread(&self.thread) else {
-            return Vec::new();
+            return false;
         };
         match thread.read(cx).forks() {
-            kg_domain::Forks::Session { before } => before.iter().copied().collect(),
-            kg_domain::Forks::None => Vec::new(),
+            kg_domain::Forks::Session { before } => before.contains(&seq),
+            kg_domain::Forks::None => false,
         }
     }
 
@@ -563,7 +631,7 @@ impl ChatView {
         if role != kg_domain::Role::User || self.archived(cx) {
             return false;
         }
-        self.forks_before(cx).contains(&seq)
+        self.has_fork_point(seq, cx)
     }
 
     pub(super) fn continue_after(&self, seq: u64, cx: &App) -> Option<u64> {
@@ -577,7 +645,7 @@ impl ChatView {
             .filter(|message| message.key > seq && message.role == kg_domain::Role::User)
             .map(|message| message.key)
             .min()?;
-        self.forks_before(cx).contains(&next).then_some(next)
+        self.has_fork_point(next, cx).then_some(next)
     }
 
     pub(super) fn can_continue_here(&self, seq: u64, cx: &App) -> bool {
@@ -614,13 +682,6 @@ impl ChatView {
             })
             .map(|message| message.key)
             .collect();
-        if candidates.is_empty() {
-            self.notice = Some(ComposerNote::hint(
-                "This agent cannot fork this conversation.",
-            ));
-            cx.notify();
-            return;
-        }
         let Some(target) = self
             .focused_message(&candidates, window)
             .or(candidates.into_iter().max())
@@ -644,11 +705,6 @@ impl ChatView {
             })
             .map(|message| message.key)
             .collect();
-        if candidates.is_empty() {
-            self.notice = Some(ComposerNote::hint("Nothing to continue yet."));
-            cx.notify();
-            return;
-        }
         let Some(target) = self
             .focused_message(&candidates, window)
             .or(candidates.into_iter().max())

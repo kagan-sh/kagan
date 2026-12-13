@@ -485,8 +485,11 @@ impl ChatView {
                 if let Ok(page) = read {
                     this.pages = Pages::Held { above: page.above };
                     this.events = page.events;
-                    // A live event that landed while the page was read joins it at the end.
-                    this.events.append(&mut this.pending);
+                    // A live event that landed while the page was read joins it once, by seq.
+                    let pending = std::mem::take(&mut this.pending);
+                    let last = this.events.last().map_or(0, |event| event.seq);
+                    this.events
+                        .extend(pending.into_iter().filter(|event| event.seq > last));
                     this.transcript.fold_from(&this.events);
                 } else {
                     // A load that fails still ends the wait: the live events behind it are drawn,
@@ -614,6 +617,9 @@ impl ChatView {
         if event.thread_id == self.thread && matches!(event.kind, EventKind::Rewound { .. }) {
             self.events.clear();
             self.pending.clear();
+            self.pages = Pages::Waiting;
+            self.older_task = None;
+            self.message_focus.clear();
             self.transcript.fold_from(&[]);
             self.load(cx);
             self.sync(cx);

@@ -9673,17 +9673,47 @@ fn pretend_forks(cx: &mut TestAppContext, id: &ThreadId, before: &[u64]) {
 
 #[gpui_kit::test]
 fn message_menu_offers_edit_only_where_a_fork_point_exists(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat(cx);
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::User,
+                text: "first".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::Message {
+                role: Role::Agent,
+                text: "reply".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::Message {
+                role: Role::User,
+                text: "second".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+        ],
+    );
     let id = ThreadId("thr_chat".into());
     pretend_forks(cx, &id, &[1]);
-    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-3"));
     right_click(cx, window, "chat-message-1");
     wait_until(cx, |cx| shows(cx, window, "chat-message-1-edit"));
     assert!(shows(cx, window, "chat-message-1-copy"));
     press_key(cx, window, "escape");
     cx.run_until_parked();
-    right_click(cx, window, "chat-message-2");
+    right_click(cx, window, "chat-message-3");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-3-copy"));
+    assert!(
+        !shows(cx, window, "chat-message-3-edit"),
+        "the person's message without a fork point has no edit item"
+    );
+    press_key(cx, window, "escape");
     cx.run_until_parked();
+    right_click(cx, window, "chat-message-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2-copy"));
     assert!(
         !shows(cx, window, "chat-message-2-edit"),
         "the agent's reply has no edit item"
@@ -9702,7 +9732,7 @@ fn message_menu_offers_continue_on_a_reply_and_not_while_busy(cx: &mut TestAppCo
     cx.run_until_parked();
     answering(&id, cx);
     right_click(cx, window, "chat-message-2");
-    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2-copy"));
     assert!(
         !shows(cx, window, "chat-message-2-continue"),
         "a reply that is still running offers no continue"
@@ -9837,6 +9867,52 @@ fn a_rewound_event_reloads_the_transcript(cx: &mut TestAppContext) {
     assert!(
         shows(cx, window, "chat-message-1"),
         "the kept message stays while the rewound reply goes"
+    );
+}
+
+#[gpui_kit::test]
+fn a_live_event_arriving_with_a_rewound_reload_is_kept(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    let mut store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    store
+        .append_events(
+            &id,
+            Timestamp(3),
+            vec![EventKind::Rewound { before_seq: 2 }],
+        )
+        .unwrap();
+    drop(store);
+    emit(
+        cx,
+        Event {
+            thread_id: id.clone(),
+            seq: 3,
+            at: Timestamp(3),
+            kind: EventKind::Rewound { before_seq: 2 },
+        },
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: id.clone(),
+            seq: 4,
+            at: Timestamp(4),
+            kind: EventKind::Message {
+                role: Role::User,
+                text: "after rewind".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+        },
+    );
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-message-4").is_some_and(|text| text.contains("after rewind"))
+    });
+    assert!(
+        shows(cx, window, "chat-message-1"),
+        "the kept message stays while the live one joins"
     );
 }
 
