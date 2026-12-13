@@ -2,8 +2,8 @@ use std::collections::{BTreeSet, HashMap};
 
 use kg_domain::{
     Conversation, Cursor, EnvironmentId, EnvironmentStatus, Event, EventKind, ForkSource, Forks,
-    Metadata, PluginId, ProjectId, Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus,
-    Timestamp,
+    Metadata, PluginId, ProjectId, SectionId, Thread, ThreadId, ThreadMark, ThreadNotify,
+    ThreadStatus, Timestamp,
 };
 use rusqlite::{Connection, OptionalExtension as _, Row, named_params, params};
 use serde_json::Value;
@@ -416,6 +416,35 @@ impl super::Store {
         let changed = self.conn.execute(
             "UPDATE threads SET project_id = ?2, updated_at = ?3 WHERE id = ?1",
             params![Text(id), Text(project_id), at.0],
+        )?;
+        found(changed, "thread", id)
+    }
+
+    pub fn set_thread_parent(
+        &self,
+        id: &ThreadId,
+        parent: Option<&ThreadId>,
+        section: Option<&SectionId>,
+    ) -> Result<Thread> {
+        let changed = self.conn.execute(
+            "UPDATE threads SET parent_thread_id = ?2, section_id = COALESCE(?3, section_id) WHERE id = ?1",
+            params![Text(id), Text(parent), section.map(Text)],
+        )?;
+        found(changed, "thread", id)?;
+        self.thread(id)?.ok_or_else(|| not_found("thread", id))
+    }
+
+    pub fn set_thread_project_and_environment(
+        &self,
+        id: &ThreadId,
+        project_id: &ProjectId,
+        environment_id: &EnvironmentId,
+        at: Timestamp,
+    ) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE threads SET project_id = ?2, environment_id = ?3, conversation = NULL, \
+                updated_at = ?4 WHERE id = ?1",
+            params![Text(id), Text(project_id), Text(environment_id), at.0],
         )?;
         found(changed, "thread", id)
     }

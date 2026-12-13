@@ -20,8 +20,7 @@ pub(crate) struct Retirement {
     pub(crate) project: PathBuf,
 }
 
-// Called once at startup, for saved screens that no screen in memory released. Later sweeps
-// delete only what they release, so an idle workspace does no screen work.
+// Called once at startup for unreleased saved screens; later sweeps delete only what they release.
 pub(crate) async fn drop_expired_screens(
     this: &WeakEntity<Workspace>,
     cx: &mut AsyncApp,
@@ -278,7 +277,10 @@ pub(crate) async fn remove_folder(
                         notices = found;
                     }
                     if registered(&project, &path) {
-                        git(&project, &["worktree", "remove"], Some(&path), None)
+                        match git(&project, &["worktree", "remove"], Some(&path), None) {
+                            Err(error) if stale(&error) => forgotten(&project, &path, &mut notices),
+                            outcome => outcome,
+                        }
                     } else {
                         forgotten(&project, &path, &mut notices)
                     }
@@ -308,6 +310,11 @@ fn registered(project: &Path, folder: &Path) -> bool {
 
 fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+// A record that outlives its folder fails remove while list still names it; prune drops it.
+fn stale(error: &OpError) -> bool {
+    error.to_string().contains(NOT_A_WORKTREE)
 }
 
 // Git's record is gone and the folder stayed, so the folder is all that is left. It goes only when
@@ -391,6 +398,8 @@ pub(crate) async fn finish_removal(
     let database = crate::workspace::database(this, cx)?;
     if let Err(error) = &outcome {
         let reason = removal_refusal(&environment.path, error, RETRY);
+        let notice = reason.clone();
+        tell_removal(this, &id, vec![notice], cx).await;
         let lookup = id.clone();
         database
             .call(move |store| {
@@ -430,6 +439,7 @@ pub(crate) async fn finish_removal(
 
 const NAMED_FILES: usize = 5;
 const RETRY: &str = "Commit, delete, or git-ignore them, then remove the worktree again.";
+const NOT_A_WORKTREE: &str = "is not a working tree";
 
 pub(crate) fn removal_refusal(root: &Path, error: &OpError, next: &str) -> String {
     let raw = error.to_string();
@@ -465,4 +475,20 @@ pub(crate) fn removal_refusal(root: &Path, error: &OpError, next: &str) -> Strin
         listed = format!("{listed}, and {extra} more");
     }
     format!("The worktree still has files git would keep: {listed}. {next}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stale;
+
+    #[test]
+    fn stale_names_a_worktree_git_no_longer_lists() {
+        assert!(stale(&kg_domain::OpError::Failed(
+            "fatal: '/tmp/notes' is not a working tree".into()
+        )));
+        assert!(!stale(&kg_domain::OpError::Failed(
+            "fatal: '/tmp/notes' is not a git repository".into()
+        )));
+        assert!(!stale(&kg_domain::OpError::Invalid("no".into())));
+    }
 }

@@ -311,9 +311,10 @@ fn a_loaded_skill_without_a_path_has_no_files() {
 #[test]
 fn every_kg_command_named_in_a_bundled_skill_exists() {
     use clap::Subcommand as _;
-    let mut root =
-        kg_domain::with_self(kg_domain::Op::augment_subcommands(clap::Command::new("kg")))
-            .arg(global_json());
+    let mut root = kg_domain::with_parent_clear(kg_domain::with_self(
+        kg_domain::Op::augment_subcommands(clap::Command::new("kg")),
+    ))
+    .arg(global_json());
     root.build();
     let mut failures = Vec::new();
     for (_, files) in super::BUNDLED {
@@ -341,9 +342,10 @@ fn global_json() -> clap::Arg {
 #[test]
 fn a_renamed_flag_in_a_skill_is_caught_and_a_real_one_passes() {
     use clap::Subcommand as _;
-    let mut root =
-        kg_domain::with_self(kg_domain::Op::augment_subcommands(clap::Command::new("kg")))
-            .arg(global_json());
+    let mut root = kg_domain::with_parent_clear(kg_domain::with_self(
+        kg_domain::Op::augment_subcommands(clap::Command::new("kg")),
+    ))
+    .arg(global_json());
     root.build();
     assert_eq!(resolve(&root, "thread get <id> --json"), Ok(()));
     assert!(
@@ -355,9 +357,10 @@ fn a_renamed_flag_in_a_skill_is_caught_and_a_real_one_passes() {
 #[test]
 fn a_span_that_leaves_out_a_required_positional_is_caught() {
     use clap::Subcommand as _;
-    let mut root =
-        kg_domain::with_self(kg_domain::Op::augment_subcommands(clap::Command::new("kg")))
-            .arg(global_json());
+    let mut root = kg_domain::with_parent_clear(kg_domain::with_self(
+        kg_domain::Op::augment_subcommands(clap::Command::new("kg")),
+    ))
+    .arg(global_json());
     root.build();
     assert_eq!(
         resolve(&root, "thread ask <id> <title> --option <id=label>"),

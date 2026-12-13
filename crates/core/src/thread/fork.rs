@@ -325,6 +325,8 @@ pub(crate) async fn continue_in_new(
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
     };
     let mut prepared = super::run::prepare(this, run, cx).await?;

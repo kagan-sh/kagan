@@ -16,6 +16,7 @@ mod record;
 mod tests;
 mod text;
 mod theme;
+mod thread_refs;
 mod update;
 mod usage;
 
@@ -46,24 +47,24 @@ pub use op::{
     EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, EnvironmentSpec, ExtraTerminal, FAILED_RUNS_LIMIT,
     FIXED_KEYS, FOLDER_IN_USE, FixedKey, GuideChapter, INSTRUCTIONS_MAX, INTERVAL_MAX, IndexOp,
     InstructionsOp, KEYMAP_VERSION, KeyContext, KeyPlatform, Keymap, KeymapAction, KeymapOp,
-    Metadata, NotifyOp, OWN_THREAD, Op, OpError, OpResult, OptionChoice, Order, OutdatedPlugin,
-    PageAction, PinnedSetup, PluginKeymap, PluginOp, PluginPreview, PluginPreviewOp, PreferenceOp,
-    ProgramOp, ProjectBranch, ProjectOp, RailAction, Run, RunKind, SCREEN_MAX_BYTES,
-    SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, SHORTCUTS, SavedPromptOp, SectionOp, SelectMode,
-    SettingsOp, SetupConsent, SetupFile, Shortcut, ShortcutGroup, ShortcutScope, ShortcutWhen,
-    Skill, SkillOp, SkillSource, SkillTemplate, Slot, SlotChoice, SlotChoiceError, SurfaceAct,
-    SurfaceItem, SurfaceOp, SurfacePlacement, TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp,
-    ThemeOp, ThemeSettings, ThreadOp, TurnOp, UI_PERSON_ONLY, UI_RESIZE_VISIBLE,
-    UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds, UiElement, UiOp, UiSnapshot, UpdateTarget,
-    WaitOutcome, WindowOp, branch_slug, check, conflict, default_chord, expand_secondary,
-    invalid_json, link_valid, overlaps, refused_env_name, valid_branch, valid_theme_choice,
-    valid_theme_id, with_self,
+    MAX_THREAD_HIERARCHY_DEPTH, Metadata, NotifyOp, OWN_THREAD, Op, OpError, OpResult,
+    OptionChoice, Order, OutdatedPlugin, PageAction, PinnedSetup, PluginKeymap, PluginOp,
+    PluginPreview, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectBranch, ProjectOp, RailAction,
+    Run, RunKind, SCREEN_MAX_BYTES, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, SHORTCUTS,
+    SavedPromptOp, SectionOp, SelectMode, SettingsOp, SetupConsent, SetupFile, Shortcut,
+    ShortcutGroup, ShortcutScope, ShortcutWhen, Skill, SkillOp, SkillSource, SkillTemplate, Slot,
+    SlotChoice, SlotChoiceError, SurfaceAct, SurfaceItem, SurfaceOp, SurfacePlacement,
+    TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThemeOp, ThemeSettings, ThreadOp, TurnOp,
+    UI_PERSON_ONLY, UI_RESIZE_VISIBLE, UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds,
+    UiElement, UiOp, UiSnapshot, UpdateTarget, WaitOutcome, WindowOp, branch_slug, check, conflict,
+    default_chord, expand_secondary, invalid_json, link_valid, overlaps, refused_env_name,
+    valid_branch, valid_theme_choice, valid_theme_id, with_parent_clear, with_self,
 };
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
     ACP_COMMANDS, AGENT_MARKS, KNOWN_PROGRAMS, LISTED_WHEN_MISSING, PROGRAM_INSTALL_FOLDERS,
-    Program, ProgramList, ProgramSource, SAVED_NAME_MAX, SavedProgram, SplitProgramError,
-    acp_command, agent_mark, program_label, saved_name, split_program,
+    Program, ProgramList, ProgramSource, ProviderCatalog, SAVED_NAME_MAX, SavedProgram,
+    SplitProgramError, acp_command, agent_mark, program_label, saved_name, split_program,
 };
 pub use queue::QueuedMessage;
 pub use record::{
@@ -78,6 +79,7 @@ pub use theme::{
     Color, Highlight, Look, MAX_THEME_BYTES, Palette, Radius, Space, TerminalColors, ThemeFile,
     ThemeFileError, TypeSizes,
 };
+pub use thread_refs::bare_ids;
 pub use update::{InstallKind, UpdateOp, UpdateState, UpdateStatus};
 pub use usage::{
     UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageView, UsageWindow, resets_in, unix_now,

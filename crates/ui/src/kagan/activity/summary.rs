@@ -1,7 +1,6 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     Anchor, AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, Styled as _, div, px,
@@ -115,14 +114,16 @@ impl Kagan {
         let content = cx.entity();
         let toggle_focus = self.activity.focus_of(Part::Log);
         let words = summary.map_or_else(|| "Activity".into(), Clone::clone);
-        let trigger = Button::new("activity-toggle-button")
-            .small()
-            .ghost()
-            .text_color(cx.theme().muted_foreground)
-            .child(div().type_caption(cx).child(words.clone()))
-            .accessibility_label("Activity log")
+        let trigger = design::Button::quiet("activity-toggle-button", words.clone())
+            .accessible_name("Activity log")
+            .content(
+                div()
+                    .type_caption(cx)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(words.clone()),
+            )
             .tooltip(tip("Activity log", &ToggleActivityLog, cx))
-            .track_focus(&toggle_focus);
+            .focus(&toggle_focus);
         let toggle = h_flex()
             .id("activity-toggle")
             .occlude()

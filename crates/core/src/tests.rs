@@ -138,7 +138,7 @@ impl Fixture {
     }
 
     fn run(&self, program: &str) -> Op {
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: self.project.clone(),
             program: program.into(),
@@ -149,8 +149,10 @@ impl Fixture {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        }))
+        })))
     }
 }
 
@@ -180,7 +182,6 @@ fn insert_homes(homes: &mut BTreeMap<&'static str, PathBuf>, dir: &Path) {
     homes.insert("CLAUDE_CONFIG_DIR", dir.join("claude"));
     homes.insert("CODEX_HOME", dir.join("codex-home"));
     homes.insert("KIMI_CODE_HOME", dir.join("kimi-home"));
-    homes.insert("CURSOR_CONFIG_DIR", dir.join("cursor"));
 }
 
 fn program() -> &'static str {
@@ -390,7 +391,7 @@ async fn diff_paths(id: &ThreadId, scope: DiffScope, cx: &mut TestAppContext) ->
 }
 
 fn personal_run(fixture: &Fixture, title: &str, environment: EnvironmentSpec) -> Op {
-    Op::Thread(ThreadOp::Run(Run {
+    Op::Thread(ThreadOp::Run(Box::new(Run {
         link: kg_domain::Link::Terminal,
         project_id: fixture.project.clone(),
         program: program().into(),
@@ -401,8 +402,10 @@ fn personal_run(fixture: &Fixture, title: &str, environment: EnvironmentSpec) ->
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
-    }))
+    })))
 }
 
 async fn environment_of(id: &EnvironmentId, cx: &mut TestAppContext) -> Environment {
@@ -1572,7 +1575,8 @@ fn dispatch_send(
         Workspace::dispatch(
             Op::Thread(ThreadOp::Send {
                 id: id.clone(),
-                text: text.into(),
+                text: Some(text.into()),
+                file: None,
             }),
             cx,
         )
@@ -1872,7 +1876,7 @@ fn assert_diagnostics_keeps_secrets_out(text: &str) {
 
 #[cfg(unix)]
 fn worktree_run(fixture: &Fixture, title: Option<&str>, base: Option<&str>) -> Op {
-    Op::Thread(ThreadOp::Run(Run {
+    Op::Thread(ThreadOp::Run(Box::new(Run {
         link: kg_domain::Link::Terminal,
         project_id: fixture.project.clone(),
         program: program().into(),
@@ -1886,8 +1890,10 @@ fn worktree_run(fixture: &Fixture, title: Option<&str>, base: Option<&str>) -> O
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
-    }))
+    })))
 }
 
 fn commit_file(repo: &Path, rel: &str, body: &str) {
@@ -1997,6 +2003,44 @@ fn worktree_count(data: &Path) -> usize {
         .filter_map(|entry| std::fs::read_dir(entry.path()).ok())
         .flat_map(std::iter::Iterator::flatten)
         .count()
+}
+
+#[cfg(unix)]
+async fn consent(fixture: &Fixture, run: bool, cx: &mut TestAppContext) -> String {
+    let read = EnvironmentOp::Setup {
+        project_id: fixture.project.clone(),
+        rev: "HEAD".into(),
+    };
+    let OpResult::Setup(Some(setup)) = op(Op::Environment(read), cx).await.unwrap() else {
+        panic!("the setup script")
+    };
+    let hash = setup.hash.expect("a script hash");
+    let approve = cx.update(|cx| Workspace::approve_setup(fixture.project.clone(), &hash, run, cx));
+    approve.await.unwrap();
+    hash
+}
+
+#[cfg(unix)]
+async fn approve_setup(fixture: &Fixture, cx: &mut TestAppContext) {
+    consent(fixture, true, cx).await;
+}
+
+#[cfg(unix)]
+async fn refused_worktree(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, EnvironmentId) {
+    let repo = repo_dir(fixture);
+    empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
+    approve_setup(fixture, cx).await;
+    let OpResult::Thread(started) = op(worktree_run(fixture, Some("notes"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let environment_id = started.environment_id.clone().unwrap();
+    let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
+    assert!(folder.error.is_some(), "{folder:?}");
+    (started.id, environment_id)
 }
 
 #[cfg(unix)]

@@ -1,6 +1,6 @@
 use kg_domain::{
-    Conversation, Cursor, EventKind, ForkSource, Forks, Order, PluginId, ProjectId, Thread,
-    ThreadId, ThreadStatus, Timestamp,
+    Conversation, Cursor, EventKind, ForkSource, Forks, Order, PluginId, ProjectId, Section,
+    SectionId, Thread, ThreadId, ThreadStatus, Timestamp,
 };
 use serde_json::json;
 
@@ -494,6 +494,57 @@ fn delete_removes_dependents_and_history() {
         None
     );
 }
+#[test]
+fn set_parent_attaches_reparents_and_detaches_with_the_section() {
+    let store = store();
+    store.put_thread(&thread("thr_a", 1)).unwrap();
+    store.put_thread(&thread("thr_b", 2)).unwrap();
+    store.put_thread(&thread("thr_child", 3)).unwrap();
+    let section = Section {
+        id: SectionId("sec_1".into()),
+        name: "Reviews".into(),
+    };
+    store.put_section(&section).unwrap();
+
+    let attached = store
+        .set_thread_parent(&id("thr_child"), Some(&id("thr_a")), Some(&section.id))
+        .unwrap();
+    assert_eq!(attached.parent_thread_id, Some(id("thr_a")));
+    assert_eq!(attached.section_id, Some(section.id.clone()));
+
+    let reparented = store
+        .set_thread_parent(&id("thr_child"), Some(&id("thr_b")), None)
+        .unwrap();
+    assert_eq!(reparented.parent_thread_id, Some(id("thr_b")));
+    assert_eq!(
+        reparented.section_id,
+        Some(section.id.clone()),
+        "a reparent without a section keeps the section"
+    );
+
+    let detached = store
+        .set_thread_parent(&id("thr_child"), None, None)
+        .unwrap();
+    assert_eq!(detached.parent_thread_id, None);
+    assert_eq!(detached.section_id, Some(section.id.clone()));
+
+    let other = Section {
+        id: SectionId("sec_2".into()),
+        name: "Later".into(),
+    };
+    store.put_section(&other).unwrap();
+    let moved = store
+        .set_thread_parent(&id("thr_child"), None, Some(&other.id))
+        .unwrap();
+    assert_eq!(moved.parent_thread_id, None);
+    assert_eq!(moved.section_id, Some(other.id));
+
+    assert!(matches!(
+        store.set_thread_parent(&id("thr_missing"), Some(&id("thr_a")), None),
+        Err(Error::NotFound { .. })
+    ));
+}
+
 #[test]
 fn only_a_settled_turn_or_a_failure_needs_the_person() {
     let store = store();

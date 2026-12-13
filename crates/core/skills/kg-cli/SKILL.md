@@ -28,6 +28,7 @@ kg guide
 | Open or drive a web page in kagan | `kg browser open <url> $KG_THREAD_ID`, `kg browser snapshot $KG_THREAD_ID`, `kg browser click <ref> $KG_THREAD_ID` | External browser scripts or OS clicks unless asked |
 | Show a chart, diagram, mockup, or dashboard inline | Fenced `prototype` HTML block in your reply (skill `kg-prototype`) | Saving `/tmp/*.html` or drawing ASCII art |
 | Drive, click, or screenshot the kagan window | `kg ui snapshot`, `kg ui click`, `kg ui screenshot` (skill `kg-ui`) | `cliclick`, `osascript`, or `screencapture` |
+| Paste into or read an extra terminal | `kg thread terminal list $KG_THREAD_ID`, then `kg thread paste $KG_THREAD_ID --terminal 1 <text>` or `kg thread screen $KG_THREAD_ID --terminal 1` | `kg ui` for terminal input or output |
 | Inspect reviewable file diffs or commits | `kg diff list $KG_THREAD_ID --scope uncommitted`, `kg diff show $KG_THREAD_ID <path> --scope uncommitted`, `kg diff commits $KG_THREAD_ID` | Guessing which files kagan's Review panel shows |
 | Preview a file as the Preview tab reads it | `kg preview show` | Assuming binary/size rendering rules |
 | Change theme, keys, preferences, or agent rules | `kg theme`, `kg keymap`, `kg preference`, `kg instructions` (skill `kg-customize`) | Editing config files, SQLite, or logs in `dataDir` |

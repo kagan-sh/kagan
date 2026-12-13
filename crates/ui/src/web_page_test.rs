@@ -22,6 +22,7 @@ fn a_missing_runtime_names_the_download() {
     assert!(!other.contains("WebView2 Runtime"));
     let x11 = failure("WebView on Linux requires an X11 window; start the application");
     assert!(x11.contains("DISPLAY"));
+    assert!(x11.contains("GDK_BACKEND"));
     assert!(!x11.contains("could not open"));
 }
 

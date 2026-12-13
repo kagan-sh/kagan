@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use gpui_kit::{AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     Attachment, Conversation, Cursor, EventKind, ForkSource, Link, NoticeSeverity, OpError,
@@ -35,7 +37,7 @@ use attach::Prepared;
 use client::{AcpCommand, AcpEvent, FileSupport, Opening, Restored, SessionSupport};
 use end::{turn_done, withdraw_questions};
 pub(crate) use option::last_options;
-use option::{agent_options, carried, kept, mode_name};
+use option::{agent_options, carried, kept, mode_name, settled};
 
 const NO_AGENT: &str = "the agent is not running; start the thread again";
 const NOT_A_TERMINAL: &str =
@@ -205,6 +207,9 @@ pub(super) async fn option(
             "the agent offers no {value} for {option}"
         )));
     }
+    if chosen.value == value {
+        return Ok(OpResult::Done);
+    }
     if requester.is_some() && chosen.is_mode() {
         let offered_name = chosen
             .values
@@ -245,29 +250,160 @@ async fn consume(
     events: async_channel::Receiver<AcpEvent>,
     cx: &mut AsyncApp,
 ) {
+    let executor = cx.background_executor().clone();
     let mut pending = None;
+    let mut thoughts = ThoughtBatcher::new();
     loop {
         let event = match pending.take() {
             Some(event) => event,
-            None => match events.recv().await {
-                Ok(event) => event,
-                Err(_) => break,
+            None => match thoughts.waits(executor.now()) {
+                Some(wait) => {
+                    let receive = Box::pin(events.recv());
+                    let timeout = Box::pin(executor.timer(wait));
+                    match futures::future::select(receive, timeout).await {
+                        futures::future::Either::Left((received, _)) => match received {
+                            Ok(event) => event,
+                            Err(_) => break,
+                        },
+                        futures::future::Either::Right(_) => {
+                            flush_thoughts(this, &id, thoughts.take_buffered(), again, at, cx)
+                                .await;
+                            continue;
+                        }
+                    }
+                }
+                None => match events.recv().await {
+                    Ok(event) => event,
+                    Err(_) => break,
+                },
             },
         };
         let event = match event {
             AcpEvent::Chunk {
-                thought,
+                thought: true,
                 text,
                 message_id,
-            } => AcpEvent::Chunk {
-                thought,
-                text: joined(thought, text, message_id.as_deref(), &events, &mut pending),
+            } => {
+                let writes = thoughts.push(message_id, text, executor.now());
+                flush_thoughts(this, &id, writes, again, at, cx).await;
+                continue;
+            }
+            AcpEvent::Chunk {
+                thought: false,
+                text,
                 message_id,
-            },
-            other => other,
+            } => {
+                flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+                AcpEvent::Chunk {
+                    thought: false,
+                    text: joined(text, message_id.as_deref(), &events, &mut pending),
+                    message_id,
+                }
+            }
+            other => {
+                flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+                other
+            }
         };
         let outcome = record(this, &id, event, again, at, cx).await;
         if let Err(error) = outcome {
+            eprintln!("kg: could not record what the agent said: {error}");
+        }
+    }
+    flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+}
+
+const THOUGHT_FLUSH_AFTER: Duration = Duration::from_millis(1500);
+const THOUGHT_FLUSH_BYTES: usize = 4096;
+
+struct ThoughtBatcher {
+    active: Option<ActiveThought>,
+}
+
+struct ActiveThought {
+    id: Option<String>,
+    buffered: String,
+    since: Option<Instant>,
+}
+
+impl ThoughtBatcher {
+    fn new() -> Self {
+        Self { active: None }
+    }
+
+    fn push(
+        &mut self,
+        message_id: Option<String>,
+        text: String,
+        now: Instant,
+    ) -> Vec<(Option<String>, String)> {
+        if let Some(held) = self.active.as_mut()
+            && held.id == message_id
+        {
+            held.buffered.push_str(&text);
+            let since = held.since.get_or_insert(now);
+            if held.buffered.len() >= THOUGHT_FLUSH_BYTES
+                || now.saturating_duration_since(*since) >= THOUGHT_FLUSH_AFTER
+            {
+                let buffered = std::mem::take(&mut held.buffered);
+                held.since = None;
+                return vec![(held.id.clone(), buffered)];
+            }
+            return Vec::new();
+        }
+        let mut writes = self.take_buffered();
+        writes.push((message_id.clone(), text));
+        self.active = Some(ActiveThought {
+            id: message_id,
+            buffered: String::new(),
+            since: None,
+        });
+        writes
+    }
+
+    fn waits(&self, now: Instant) -> Option<Duration> {
+        let held = self.active.as_ref()?;
+        if held.buffered.is_empty() {
+            return None;
+        }
+        let since = held.since?;
+        let held_for = now.saturating_duration_since(since);
+        Some(THOUGHT_FLUSH_AFTER.saturating_sub(held_for))
+    }
+
+    fn take_buffered(&mut self) -> Vec<(Option<String>, String)> {
+        match self.active.as_mut() {
+            Some(held) if !held.buffered.is_empty() => {
+                let buffered = std::mem::take(&mut held.buffered);
+                held.since = None;
+                vec![(held.id.clone(), buffered)]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn end(&mut self) -> Vec<(Option<String>, String)> {
+        let writes = self.take_buffered();
+        self.active = None;
+        writes
+    }
+}
+
+async fn flush_thoughts(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    writes: Vec<(Option<String>, String)>,
+    again: bool,
+    at: kg_domain::Timestamp,
+    cx: &mut AsyncApp,
+) {
+    for (message_id, text) in writes {
+        let event = AcpEvent::Chunk {
+            thought: true,
+            text,
+            message_id,
+        };
+        if let Err(error) = record(this, id, event, again, at, cx).await {
             eprintln!("kg: could not record what the agent said: {error}");
         }
     }
@@ -653,7 +789,6 @@ async fn session_opened(
 
 // A burst for one message is one write and one event row; anything else stays queued.
 fn joined(
-    thought: bool,
     mut text: String,
     message_id: Option<&str>,
     events: &async_channel::Receiver<AcpEvent>,
@@ -666,7 +801,7 @@ fn joined(
                 text: more,
                 message_id: same,
             }) => {
-                if same_kind != thought || same.as_deref() != message_id {
+                if same_kind || same.as_deref() != message_id {
                     *pending = Some(AcpEvent::Chunk {
                         thought: same_kind,
                         text: more,
@@ -739,7 +874,7 @@ async fn permission(
     let title = format!("{provider} wants to {}", map::phrase(call.kind));
     let asked = crate::thread::Question {
         title,
-        detail: None,
+        detail: map::detail(&call),
         options,
         fields: None,
         other: false,
@@ -891,6 +1026,9 @@ async fn named(
     // mode, so Start again asks for what the thread already recorded, and names the mode it brings
     // back.
     for (option, value) in asked {
+        if settled(options, &option, &value) {
+            continue;
+        }
         let named = mode_name(options, &option, &value);
         let _ = send(this, id, AcpCommand::SetOption { option, value }, cx);
         if let Some(name) = named {
@@ -972,7 +1110,10 @@ pub(super) async fn prompt(
     // The session's open names what the agent takes. Before it, a prompt with files says so
     // rather than claiming a capability the agent has not spoken about yet.
     let support = files(this, id, cx)?;
-    if !attachments.is_empty() {
+    let needs_files = attachments
+        .iter()
+        .any(|attachment| !matches!(attachment, kg_domain::Attachment::Mention { .. }));
+    if needs_files {
         let support = support.ok_or_else(|| {
             OpError::Invalid("the agent is still starting; try again in a moment".into())
         })?;
@@ -986,6 +1127,10 @@ pub(super) async fn prompt(
     send_turn(this, id, text, attachments, None, false, cx).await
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one send path for a fresh prompt and an edit rerun; the lead line and the held bypass are modes of that send"
+)]
 async fn send_turn(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
@@ -997,16 +1142,33 @@ async fn send_turn(
 ) -> Result<OpResult> {
     let thread = crate::thread::thread(this, id, cx)?;
     let support = files(this, id, cx)?;
-    if !attachments.is_empty() {
+    let needs_files = attachments
+        .iter()
+        .any(|attachment| !matches!(attachment, kg_domain::Attachment::Mention { .. }));
+    if needs_files {
         let support = support.ok_or_else(|| {
             OpError::Invalid("the agent is still starting; try again in a moment".into())
         })?;
         attach::check(&attachments, support).map_err(OpError::Invalid)?;
     }
+    let attached: Vec<String> = attachments
+        .iter()
+        .filter_map(|attachment| match attachment {
+            kg_domain::Attachment::Mention {
+                of: kg_domain::MentionOf::Thread,
+                uri,
+                ..
+            } => uri.strip_prefix("kg://thread/").map(str::to_owned),
+            _ => None,
+        })
+        .collect();
+    let carried: Vec<kg_domain::Attachment> = attachments
+        .iter()
+        .filter(|attachment| matches!(attachment, kg_domain::Attachment::Mention { .. }))
+        .cloned()
+        .collect();
     let prepared = match support {
-        Some(support) if !attachments.is_empty() => {
-            prepare(this, id, text, attachments, support, cx).await?
-        }
+        Some(support) if needs_files => prepare(this, id, text, attachments, support, cx).await?,
         _ => attach::text_only(text.to_owned()),
     };
     // A turn that opened while the files were read takes this one as a waiting message too.
@@ -1014,10 +1176,18 @@ async fn send_turn(
         && (thread.read_with(cx, |thread, _| thread.turn.open())
             || super::queue::draining(this, id, cx))
     {
-        return super::queue::send(this, id, text.to_owned(), prepared.stored, cx).await;
+        let mut queued = prepared.stored;
+        queued.extend(carried);
+        return super::queue::send(this, id, text.to_owned(), queued, cx).await;
     }
     let folder = crate::thread::thread_folder(this, &thread, cx)?;
-    let mentions: Vec<mention::Mention> = mention::find(&folder, text)
+    let mut targets = mention::find(&folder, text);
+    for id in &attached {
+        if !targets.contains(&mention::Target::Thread(id.clone())) {
+            targets.push(mention::Target::Thread(id.clone()));
+        }
+    }
+    let mentions: Vec<mention::Mention> = targets
         .into_iter()
         .filter_map(|target| described(this, &folder, target, cx))
         .collect();
@@ -1036,6 +1206,22 @@ async fn send_turn(
     }
     blocks.extend(mentions.iter().map(mention::Mention::block));
     stored.extend(mentions.iter().map(mention::Mention::attachment));
+    if let Some(note) = mention::prompt_note(&mentions) {
+        let mut done = false;
+        for block in &mut blocks {
+            if let agent_client_protocol::v1::schema::ContentBlock::Text(text_block) = block {
+                text_block.text.push_str("\n\n");
+                text_block.text.push_str(&note);
+                done = true;
+                break;
+            }
+        }
+        if !done {
+            blocks.push(agent_client_protocol::v1::schema::ContentBlock::Text(
+                agent_client_protocol::v1::schema::TextContent::new(note),
+            ));
+        }
+    }
     send(this, id, AcpCommand::Prompt(blocks), cx)?;
     let now = cx.background_executor().now();
     thread.update(cx, |thread, cx| {

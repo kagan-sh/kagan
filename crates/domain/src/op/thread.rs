@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::{
     Args, Subcommand, ValueEnum,
     builder::{StringValueParser, TypedValueParser},
@@ -17,10 +19,30 @@ use super::environment::environment_spec;
 use super::json;
 use super::terminal::{SelectMode, TerminalOp};
 
-/// The thread commands that act on a thread's run or record: stop, cancel, archive, delete and move. Each can name the running thread only with `--self`.
+/// The thread commands that act on a thread's run or record, each naming it only with `--self`.
 pub const OWN_THREAD: [&str; 5] = ["archive", "stop", "delete", "cancel", "move"];
 
-/// Adds `--self` to those commands. `kg` adds it to its command line; the op never carries the flag, because the op `kg` sends always names a thread.
+#[must_use]
+pub fn with_parent_clear(root: clap::Command) -> clap::Command {
+    root.mut_subcommands(|command| {
+        if command.get_name() != "thread" {
+            return command;
+        }
+        command.mut_subcommands(|verb| {
+            if verb.get_name() != "parent" {
+                return verb;
+            }
+            verb.arg(
+                clap::Arg::new("clear")
+                    .long("clear")
+                    .action(clap::ArgAction::SetTrue)
+                    .help("Detach the thread from its parent"),
+            )
+        })
+    })
+}
+
+/// Adds `--self` to those commands. The op `kg` sends always names a thread instead.
 #[must_use]
 pub fn with_self(root: clap::Command) -> clap::Command {
     root.mut_subcommands(|command| {
@@ -51,7 +73,7 @@ pub enum ThreadOp {
     },
     /// List threads
     List {
-        #[arg(long, env = "KG_PROJECT_ID")]
+        #[arg(long, alias = "project", env = "KG_PROJECT_ID")]
         project_id: Option<ProjectId>,
         #[arg(long)]
         archived: Option<bool>,
@@ -61,7 +83,7 @@ pub enum ThreadOp {
         before: Option<Timestamp>,
     },
     /// Start a thread that runs a program in its folder
-    Run(Run),
+    Run(Box<Run>),
     /// Stop the program (`--self` for the thread that runs it)
     Stop {
         /// The thread. Required unless `--self` is given
@@ -186,7 +208,14 @@ pub enum ThreadOp {
     Send {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
-        text: String,
+        /// The text. Omit it when `--file` is set
+        #[arg(required_unless_present = "file", conflicts_with = "file")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        /// Read the text from this path, or `-` for stdin
+        #[arg(long, value_name = "PATH")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<PathBuf>,
     },
     /// Messages waiting for the agent's reply to end, in the order they send
     Queue {
@@ -226,32 +255,34 @@ pub enum ThreadOp {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
     },
-    /// Edit one of your sent chat messages and run it again from there. The replies after it leave
-    /// the thread and the folder keeps every change they made. Offered only where the agent can fork
-    /// before that message
+    #[command(
+        about = "Edit one of your sent chat messages and run it again from there. The replies after it leave the thread and the folder keeps every change they made. Offered only where the agent can fork before that message"
+    )]
     EditSent {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
-        /// The message's seq, as `thread events` lists it
+        #[arg(help = "The message's seq, as `thread events` lists it")]
         seq: u64,
-        /// The text it sends instead; its files go again unchanged
+        #[arg(help = "The text it sends instead; its files go again unchanged")]
         text: String,
     },
-    /// Continue the conversation in a new thread in the same folder: the agent's own fork of it,
-    /// up to the end of the reply at `--after`, or all of it
+    #[command(
+        about = "Continue the conversation in a new thread in the same folder: the agent's own fork of it, up to the end of the reply at `--after`, or all of it"
+    )]
     Continue {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
-        /// Any seq of the reply to continue after; the whole conversation when left out
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Any seq of the reply to continue after; the whole conversation when left out"
+        )]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<u64>,
-        /// The new thread's title
-        #[arg(long)]
+        #[arg(long, help = "The new thread's title")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
-    /// Extra terminals: login shells in the thread's folder
+    /// Extra terminals: login shells in the thread's folder. To paste, type, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, or `thread screen`
     #[command(subcommand)]
     Terminal(TerminalOp),
     /// Record that an agent turn started or ended; an agent's own hook calls this
@@ -299,6 +330,12 @@ pub enum ThreadOp {
     },
     /// Delete each archived thread and its history for good
     DeleteArchived,
+    /// Delete the archived threads it names, and their history for good
+    DeleteArchivedMany {
+        /// The archived threads to delete, with the archived dependents of each
+        #[arg(long, value_name = "THREAD_ID")]
+        ids: Vec<ThreadId>,
+    },
     /// Pin or unpin a thread
     SetPinned {
         #[arg(env = "KG_THREAD_ID")]
@@ -318,12 +355,22 @@ pub enum ThreadOp {
         id: ThreadId,
         title: String,
     },
-    /// Move a thread to another project; its folder, history, and children stay as they are
+    /// Move a thread to another project; its history and children stay, and a thread out of Personal takes that project's folder
     Move {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
         #[arg(long, env = "KG_PROJECT_ID")]
         project_id: ProjectId,
+    },
+    #[command(
+        name = "parent",
+        about = "Attach a thread under another thread, or detach it with `--clear`"
+    )]
+    SetParent {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        #[arg(help = "The parent thread to attach under")]
+        parent_thread_id: Option<ThreadId>,
     },
     /// Mark a thread read
     MarkRead {
@@ -410,7 +457,8 @@ pub enum ThreadOp {
     },
     /// Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running.
     ///
-    /// A claude, cursor-agent, or agent thread, and a plain codex thread, resume their conversation; when kagan cannot find it, the agent starts a new one and the thread says so.
+    /// A claude thread, and a plain codex thread, resume their conversation;
+    /// when kagan cannot find it, the agent starts a new one and the thread says so.
     StartAgain {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -420,7 +468,7 @@ pub enum ThreadOp {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
     },
-    /// The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
+    /// The thread folder's files, as paths relative to it: tracked, and untracked unless ignored
     Files {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
@@ -486,6 +534,14 @@ pub struct Run {
     #[arg(long = "option", value_name = "ID=VALUE", value_parser = parse_choice)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<OptionChoice>,
+    /// The first prompt for a chat thread, sent after its options; a terminal thread refuses it
+    #[arg(long, conflicts_with = "prompt_file")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// Read the first prompt from this path, or `-` for stdin
+    #[arg(long, value_name = "PATH")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_file: Option<PathBuf>,
     #[command(flatten)]
     #[serde(default)]
     pub metadata: Option<Metadata>,
@@ -605,6 +661,7 @@ impl std::fmt::Display for WaitOutcome {
 
 /// The most threads `kg thread search` returns. Its help and the refusal name this number.
 pub const SEARCH_LIMIT: u32 = 200;
+pub const MAX_THREAD_HIERARCHY_DEPTH: usize = 4;
 /// How many threads `kg thread search` and the window return when no limit is given.
 pub const SEARCH_DEFAULT: u32 = 50;
 /// How many events an `Events` read returns when it names no limit.

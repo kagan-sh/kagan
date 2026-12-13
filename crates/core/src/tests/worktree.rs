@@ -12,30 +12,12 @@ use super::{
     program, repo_dir, started_personal,
 };
 #[cfg(unix)]
-use super::{GitTrack, events, tracks_upstream, wait_for_status, worktree_count, worktree_run};
+use super::{
+    GitTrack, approve_setup, consent, events, refused_worktree, tracks_upstream, wait_for_status,
+    worktree_count, worktree_run,
+};
 #[cfg(unix)]
 use super::{error_rows, stop_archive_and_settle};
-
-// The window's answer for the committed script; a test that means to run it says so first.
-#[cfg(unix)]
-async fn consent(fixture: &Fixture, run: bool, cx: &mut TestAppContext) -> String {
-    let read = EnvironmentOp::Setup {
-        project_id: fixture.project.clone(),
-        rev: "HEAD".into(),
-    };
-    let OpResult::Setup(Some(setup)) = op(Op::Environment(read), cx).await.unwrap() else {
-        panic!("the setup script")
-    };
-    let hash = setup.hash.expect("a script hash");
-    let approve = cx.update(|cx| Workspace::approve_setup(fixture.project.clone(), &hash, run, cx));
-    approve.await.unwrap();
-    hash
-}
-
-#[cfg(unix)]
-async fn approve_setup(fixture: &Fixture, cx: &mut TestAppContext) {
-    consent(fixture, true, cx).await;
-}
 
 #[cfg(unix)]
 #[gpui_kit::test]
@@ -590,6 +572,68 @@ fn forget_worktree(fixture: &Fixture) {
     }
 }
 
+// A worktree git lists but cannot remove heals instead of sticking in error: pruning drops the
+// stale record, and a folder that still holds work is kept with a notice naming it.
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_stale_worktree_record_heals_instead_of_sticking_in_error(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let repo = repo_dir(&fixture);
+    let folder = environment_of(&environment_id, cx).await.path;
+    let program = repo.join("git-stale.sh");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\nif [ \"$1\" = worktree ] && [ \"$2\" = remove ]; then echo \"fatal: $4 is not a working tree\" >&2; exit 128; fi\nexec git \"$@\"\n",
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut permissions = std::fs::metadata(&program).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&program, permissions).unwrap();
+    }
+    crate::host::git::set_program(&repo, "git", Some(program));
+    op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    crate::host::git::set_program(&repo, "git", None);
+    let healed = environment_of(&environment_id, cx).await;
+    assert!(folder.exists(), "{}", folder.display());
+    assert_eq!(healed.status, EnvironmentStatus::Destroyed, "{healed:?}");
+    assert!(healed.error.is_none(), "{healed:?}");
+    let named = folder.display().to_string();
+    assert!(
+        events(&thread, cx).await.iter().any(|event| matches!(
+            &event.kind,
+            EventKind::Notice { text, .. } if text.contains(&named)
+        )),
+        "no notice names the kept folder {named}"
+    );
+    drop(fixture);
+}
+
+// A dirty worktree that cannot be removed tells the thread which files git would keep.
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_dirty_removal_names_its_files_on_the_thread(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (thread, _environment) = refused_worktree(&fixture, cx).await;
+    assert!(
+        events(&thread, cx).await.iter().any(|event| matches!(
+            &event.kind,
+            EventKind::Notice { text, .. } if text.contains("kept-marker")
+        )),
+        "no notice names the dirty file"
+    );
+    drop(fixture);
+}
+
 // A folder git no longer lists, holding only a tool's dot-directory, is removed, and the removal
 // finishes instead of failing on every retry.
 #[cfg(unix)]
@@ -675,25 +719,6 @@ async fn a_forgotten_folder_with_a_git_directory_is_kept(cx: &mut TestAppContext
     assert!(folder.join(".git/HEAD").exists(), "{}", folder.display());
 }
 
-#[cfg(unix)]
-async fn refused_worktree(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, EnvironmentId) {
-    let repo = repo_dir(fixture);
-    empty_repo(&repo);
-    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
-    approve_setup(fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
-    let environment_id = started.environment_id.clone().unwrap();
-    let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
-    assert!(folder.error.is_some(), "{folder:?}");
-    (started.id, environment_id)
-}
-
-// The op read from its wire shape, because this module names no new API.
 #[cfg(unix)]
 fn delete_archived() -> Op {
     serde_json::from_value(serde_json::json!({"thread": "delete-archived"})).expect("the op")
@@ -1376,7 +1401,7 @@ fn clean_repo(fixture: &Fixture) -> std::path::PathBuf {
 
 #[cfg(unix)]
 fn project_on(fixture: &Fixture, title: Option<&str>, branch: ProjectBranch) -> Op {
-    Op::Thread(ThreadOp::Run(Run {
+    Op::Thread(ThreadOp::Run(Box::new(Run {
         link: kg_domain::Link::Terminal,
         project_id: fixture.project.clone(),
         program: super::program().into(),
@@ -1387,8 +1412,10 @@ fn project_on(fixture: &Fixture, title: Option<&str>, branch: ProjectBranch) -> 
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
-    }))
+    })))
 }
 
 #[cfg(unix)]

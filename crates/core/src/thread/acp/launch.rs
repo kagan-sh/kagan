@@ -1,5 +1,5 @@
-use std::ffi::OsStr;
-use std::path::Path;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
 
 use agent_client_protocol::v1::schema::{EnvVariable, McpServer, McpServerStdio};
 use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
@@ -24,8 +24,9 @@ pub(super) async fn launch(
 ) -> Result<Launch> {
     let environment = crate::host::program::program_environment_of(this, cx);
     let home = crate::host::program::program_home_of(this, cx);
-    let program = resolve_acp(&record.provider, environment.as_ref(), home.as_deref())
+    let mut program = resolve_acp(&record.provider, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
+    mount_worktree_git_dir(&record.provider, folder, &mut program.args);
     if !program.unmapped.is_empty() {
         let text = format!(
             "Some saved program flags are not forwarded in Chat (ACP) mode: {}",
@@ -82,3 +83,64 @@ fn mcp_servers(id: &ThreadId, cli: &Path, socket: Option<&OsStr>) -> Vec<McpServ
     }
     vec![McpServer::Stdio(server)]
 }
+
+fn mount_worktree_git_dir(line: &str, folder: &Path, args: &mut Vec<OsString>) {
+    if kg_domain::acp_command(line).is_none_or(|(program, _)| program != "agy") {
+        return;
+    }
+    let Some(common) = worktree_common_dir(folder) else {
+        return;
+    };
+    if has_add_dir(args, folder, &common) {
+        return;
+    }
+    args.push(OsString::from("--add-dir"));
+    args.push(common.into_os_string());
+}
+
+fn worktree_common_dir(folder: &Path) -> Option<PathBuf> {
+    let common = crate::thread::linked_git_common_dir(folder)?;
+    let folder = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    if !common.is_dir() || common.starts_with(&folder) {
+        return None;
+    }
+    Some(common)
+}
+
+fn has_add_dir(args: &[OsString], folder: &Path, dir: &Path) -> bool {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--add-dir" {
+            if args
+                .next()
+                .is_some_and(|value| same_dir(folder, value, dir))
+            {
+                return true;
+            }
+        } else if let Some(value) = arg
+            .to_str()
+            .and_then(|text| text.strip_prefix("--add-dir="))
+            && same_dir(folder, OsStr::new(value), dir)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn same_dir(folder: &Path, value: &OsStr, dir: &Path) -> bool {
+    let candidate = Path::new(value);
+    let candidate = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        folder.join(candidate)
+    };
+    dunce::canonicalize(&candidate)
+        .unwrap_or(candidate)
+        .as_path()
+        == dir
+}
+
+#[cfg(test)]
+#[path = "launch_test.rs"]
+mod tests;

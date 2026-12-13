@@ -173,7 +173,9 @@ pub(super) fn composer(
     let empty = prompt.trim().is_empty();
     let shown = Shown {
         turn: Turn::of(answering, running),
-        ready: running && (!empty || !view.attachments.is_empty()) && view.sending.is_none(),
+        ready: running
+            && (!empty || !view.attachments.is_empty() || !view.thread_refs.is_empty())
+            && view.sending.is_none(),
         focused: view.prompt.read(cx).focus_handle(cx).is_focused(window),
         archived: view.archived(cx),
     };
@@ -189,49 +191,8 @@ pub(super) fn composer(
     }
     let cards = super::above::stack(view, window, cx);
     let queued = super::queue::rows(view, cx);
-    let asked = view.asked(cx);
-    let question = view.question(cx);
-    let revealed = controls_revealed(view, window, cx);
-    let drop = match &view.popover {
-        Some(
-            super::ActivePopover::Option(_)
-            | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
-        ) => asked.is_some() || question.is_some() || !shown.chip(),
-        Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question.is_some(),
-        Some(super::ActivePopover::Picker(_)) | None => false,
-    };
-    if drop {
-        view.popover = None;
-        if question.is_none() {
-            let focus = view.prompt.read(cx).focus_handle(cx);
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        }
-    }
-    let place = match (asked, question) {
-        (Some((asked, total)), _) => {
-            view.asking = true;
-            if view.picker().is_some() {
-                view.popover = None;
-            }
-            asked_card(view, asked, total, window, cx)
-        }
-        (None, Some((asked, draft, collapsed))) => {
-            view.asking = true;
-            if view.picker().is_some() {
-                view.popover = None;
-            }
-            crate::kagan::ask_card::card(
-                &asked,
-                &draft,
-                collapsed,
-                &view.kagan,
-                crate::kagan::ask_card::Place::Dock,
-                window,
-                cx,
-            )
-        }
-        _ => boxed(view, &shown, &hint, revealed, window, cx),
-    };
+    drop_popover(view, &shown, window, cx);
+    let place = place(view, &shown, &hint, window, cx);
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
     // Column width is measured at paint, so defer a notify to rewrap the prompt on the next frame.
     let prompt = view.prompt.clone();
@@ -266,9 +227,80 @@ pub(super) fn composer(
                 .children(queued)
                 .children(picker)
                 .child(place)
-                .children(context_row(view, cx)),
+                .children(context_row(view, window, cx)),
         )
         .into_any_element()
+}
+
+// A card open over the box goes when its reason does: a question or a stopped turn takes the
+// box's place, so the popover never covers the card that replaced it.
+fn drop_popover(
+    view: &mut ChatView,
+    shown: &Shown,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) {
+    let asked = view.asked(cx).is_some();
+    let question = view.question(cx).is_some();
+    let drop = match &view.popover {
+        Some(super::ActivePopover::Option(_)) => asked || question || shown.archived,
+        Some(super::ActivePopover::Composer(super::ComposerMenu::Mode(_))) => {
+            asked || question || !shown.chip()
+        }
+        Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question,
+        Some(super::ActivePopover::Project(_)) => asked || question,
+        Some(super::ActivePopover::Picker(_)) | None => false,
+    };
+    if drop {
+        view.popover = None;
+        if !question {
+            let focus = view.prompt.read(cx).focus_handle(cx);
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
+    }
+}
+
+fn place(
+    view: &mut ChatView,
+    shown: &Shown,
+    hint: &str,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let asked = view.asked(cx);
+    let question = view.question(cx);
+    match (asked, question) {
+        (Some((asked, total)), _) => {
+            view.asking = true;
+            if view.picker().is_some() {
+                view.popover = None;
+            }
+            asked_card(view, asked, total, window, cx)
+        }
+        (None, Some((asked, draft, collapsed))) => {
+            view.asking = true;
+            if view.picker().is_some() {
+                view.popover = None;
+            }
+            crate::kagan::ask_card::card(
+                &asked,
+                &draft,
+                collapsed,
+                &view.kagan,
+                crate::kagan::ask_card::Place::Dock,
+                window,
+                cx,
+            )
+        }
+        _ => boxed(
+            view,
+            shown,
+            hint,
+            controls_revealed(view, window, cx),
+            window,
+            cx,
+        ),
+    }
 }
 
 fn asked_card(
@@ -322,6 +354,8 @@ fn boxed(
             view.command_hint(&view.prompt.read(cx).value())
                 .map(ComposerNote::hint)
         });
+    let refs = super::refs::row(&view.thread_refs, window, cx);
+    let handoff = super::handoff::bar(view, window, cx);
     v_flex()
         .id("chat-box")
         .group("chat-box")
@@ -346,7 +380,14 @@ fn boxed(
                 this.take_drop(paths, window, cx);
             }),
         )
-        .child(area(view, !shown.turn.running(), hint, cx))
+        .children(handoff)
+        .children(refs)
+        .child(area(
+            view,
+            shown.archived || (!shown.turn.running() && view.handoff.is_none()),
+            hint,
+            cx,
+        ))
         .children(super::attach::row(view, window, cx))
         .children(note.map(|note| {
             let facts = crate::ui_registry::Facts::label(note.tone().word(), note.text());
@@ -501,6 +542,9 @@ fn action(
 ) -> Option<AnyElement> {
     if shown.archived {
         return None;
+    }
+    if view.handoff.is_some() {
+        return Some(super::handoff::submit_button(view, window, cx));
     }
     if matches!(view.thread_state(cx), Some((ThreadStatus::Stopping, _))) {
         let focus = crate::kagan::tab_stop(window, cx, "chat-stopping-focus");
@@ -663,10 +707,15 @@ fn end_line(view: &ChatView, cx: &App) -> String {
     }
 }
 
-fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
+fn context_row(
+    view: &mut ChatView,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> Option<AnyElement> {
     let branch = view.place(cx).and_then(|(_, branch)| branch);
     let usage = view.transcript.usage;
-    if branch.is_none() && usage.is_none() {
+    let project = super::project::chip(view, window, cx);
+    if branch.is_none() && usage.is_none() && project.is_none() {
         return None;
     }
     Some(
@@ -678,6 +727,7 @@ fn context_row(view: &ChatView, cx: &App) -> Option<AnyElement> {
             .px(px(space(SpaceStep::Xs, cx)))
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
+            .children(project)
             .children(branch.map(|branch| {
                 h_flex()
                     .id("chat-branch")

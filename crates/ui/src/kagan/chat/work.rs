@@ -77,14 +77,18 @@ pub(super) fn row_element(
                 .flatten()
                 == Some(row.id)
             {
-                return ChatView::draw_sent_editor(weak, row.id, cx);
+                return ChatView::draw_sent_editor(weak, row.id, window, cx);
             }
             let focus = crate::kagan::tab_stop(window, cx, named("message", row.id));
             _ = weak.update(cx, |this, _| {
                 this.message_focus.insert(row.id, focus.clone())
             });
-            let Ok((who, thread)) = weak.read_with(cx, |this, cx| {
-                (ChatView::who(this, cx), this.thread.clone())
+            let Ok((who, thread, kagan)) = weak.read_with(cx, |this, cx| {
+                (
+                    ChatView::who(this, cx),
+                    this.thread.clone(),
+                    this.kagan.clone(),
+                )
             }) else {
                 return div().into_any_element();
             };
@@ -105,6 +109,7 @@ pub(super) fn row_element(
                     who: if *role == Role::User { "You" } else { &who },
                     thread: &thread,
                     ending: *ending,
+                    kagan: &kagan,
                 },
                 menu,
                 focus,

@@ -178,8 +178,13 @@ impl ChatView {
         )
     }
 
-    pub(super) fn draw_sent_editor(weak: &WeakEntity<Self>, seq: u64, cx: &mut App) -> AnyElement {
-        let Some((text, attachments)) = weak
+    pub(super) fn draw_sent_editor(
+        weak: &WeakEntity<Self>,
+        seq: u64,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let Some((text, attachments, kagan)) = weak
             .read_with(cx, |this, _| {
                 this.editing.as_ref().and_then(|editing| {
                     (editing.sent_seq() == Some(seq)).then(|| {
@@ -189,6 +194,7 @@ impl ChatView {
                                 EditTarget::Sent { attachments, .. } => attachments.clone(),
                                 EditTarget::Queued(_) => Vec::new(),
                             },
+                            this.kagan.clone(),
                         )
                     })
                 })
@@ -201,7 +207,8 @@ impl ChatView {
         let loading = weak
             .read_with(cx, |this, _| this.editing_loading())
             .unwrap_or(false);
-        let files = super::message::file_chips(seq, &attachments, cx);
+        let words = text.read(cx).value().to_string();
+        let files = super::message::file_chips(seq, &words, &attachments, &kagan, window, cx);
         let cancel_weak = weak.clone();
         let cancel = if loading {
             Button::quiet("chat-edit-cancel", "Cancel")

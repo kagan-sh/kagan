@@ -294,6 +294,83 @@ fn cli_run_parses_a_program() {
 }
 
 #[test]
+fn cli_run_takes_a_prompt_or_a_prompt_file() {
+    let Op::Thread(ThreadOp::Run(run)) = parse(&[
+        "thread",
+        "run",
+        "--project-id",
+        "prj_1",
+        "--program",
+        "opencode",
+        "--prompt",
+        "hi",
+    ]) else {
+        panic!("not a run");
+    };
+    assert_eq!(run.prompt.as_deref(), Some("hi"));
+    assert_eq!(run.prompt_file, None);
+    let Op::Thread(ThreadOp::Run(run)) = parse(&[
+        "thread",
+        "run",
+        "--project-id",
+        "prj_1",
+        "--program",
+        "opencode",
+        "--prompt-file",
+        "notes.md",
+    ]) else {
+        panic!("not a run");
+    };
+    assert_eq!(run.prompt, None);
+    assert_eq!(run.prompt_file, Some(PathBuf::from("notes.md")));
+    assert!(
+        Cli::try_parse_from([
+            "kg",
+            "thread",
+            "run",
+            "--project-id",
+            "p",
+            "--program",
+            "opencode",
+            "--prompt",
+            "hi",
+            "--prompt-file",
+            "notes.md",
+        ])
+        .is_err()
+    );
+}
+
+#[test]
+fn cli_send_takes_text_or_a_file() {
+    let Op::Thread(ThreadOp::Send { text, file, .. }) = parse(&["thread", "send", "thr_1", "hi"])
+    else {
+        panic!("not a send");
+    };
+    assert_eq!(text.as_deref(), Some("hi"));
+    assert_eq!(file, None);
+    let Op::Thread(ThreadOp::Send { text, file, .. }) =
+        parse(&["thread", "send", "thr_1", "--file", "notes.md"])
+    else {
+        panic!("not a send");
+    };
+    assert_eq!(text, None);
+    assert_eq!(file, Some(PathBuf::from("notes.md")));
+    assert!(Cli::try_parse_from(["kg", "thread", "send", "thr_1"]).is_err());
+    assert!(Cli::try_parse_from(["kg", "thread", "send", "thr_1", "hi", "--file", "a"]).is_err());
+}
+
+#[test]
+fn cli_thread_list_takes_project_as_an_alias() {
+    let Op::Thread(ThreadOp::List { project_id, .. }) =
+        parse(&["thread", "list", "--project", "prj_1"])
+    else {
+        panic!("not a list");
+    };
+    assert_eq!(project_id, Some(ProjectId("prj_1".into())));
+}
+
+#[test]
 fn cli_config_set_takes_negative_numbers_without_a_separator() {
     for text in ["-0", "-2.5", "-1e2"] {
         let Op::Plugin(PluginOp::Config {
@@ -1315,6 +1392,71 @@ fn move_takes_the_id_it_is_given_or_self_like_the_other_thread_commands() {
     assert_eq!(
         check_target(&["thread", "move", "--self", "--project-id", "p"]),
         Ok(())
+    );
+}
+
+#[test]
+fn parent_takes_a_parent_id_or_clear_but_not_both() {
+    assert_eq!(
+        parse(&["thread", "parent", "thr_1", "thr_2"]),
+        Op::Thread(ThreadOp::SetParent {
+            id: ThreadId("thr_1".into()),
+            parent_thread_id: Some(ThreadId("thr_2".into())),
+        })
+    );
+    assert_eq!(
+        parse(&["thread", "parent", "thr_1"]),
+        Op::Thread(ThreadOp::SetParent {
+            id: ThreadId("thr_1".into()),
+            parent_thread_id: None,
+        })
+    );
+    for words in [
+        ["kg", "thread", "parent", "thr_1", "thr_2", "--clear"].as_slice(),
+        ["kg", "thread", "parent", "thr_1"].as_slice(),
+    ] {
+        let argv: Vec<String> = words.iter().copied().map(String::from).collect();
+        let matches = crate::command()
+            .try_get_matches_from(argv)
+            .unwrap_or_else(|error| {
+                panic!("{words:?}: {error}");
+            });
+        let Err(OpError::Invalid(message)) = crate::parent_target(&matches) else {
+            panic!("{words:?} names a parent and --clear, or neither");
+        };
+        assert!(
+            message.starts_with("kg thread parent"),
+            "{words:?}: {message}"
+        );
+    }
+    for words in [
+        ["kg", "thread", "parent", "thr_1", "thr_2"].as_slice(),
+        ["kg", "thread", "parent", "thr_1", "--clear"].as_slice(),
+    ] {
+        let argv: Vec<String> = words.iter().copied().map(String::from).collect();
+        let matches = crate::command()
+            .try_get_matches_from(argv)
+            .unwrap_or_else(|error| {
+                panic!("{words:?}: {error}");
+            });
+        assert_eq!(crate::parent_target(&matches), Ok(()), "{words:?}");
+    }
+    let argv: Vec<String> = ["kg", "thread", "parent", "thr_1", "--clear"]
+        .iter()
+        .copied()
+        .map(String::from)
+        .collect();
+    let matches = crate::command().try_get_matches_from(argv).unwrap();
+    let cli = Cli::from_arg_matches(&matches).unwrap();
+    let Some(Command::Op(op)) = cli.command else {
+        panic!("parent --clear is an op");
+    };
+    assert_eq!(
+        *op,
+        Op::Thread(ThreadOp::SetParent {
+            id: ThreadId("thr_1".into()),
+            parent_thread_id: None,
+        })
     );
 }
 

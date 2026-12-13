@@ -14,7 +14,7 @@ You are running inside a **kagan thread** (`$KG_THREAD_ID`, project `$KG_PROJECT
 | Single-track, quick, or interactive work | Do it right here in this thread | Do not spawn a child thread unnecessarily |
 | Parallel work, isolated git worktree, or fresh context | `kg thread run --parent-thread-id $KG_THREAD_ID ...` then `kg thread send` | NEVER use `Task`, `Agent`, built-in subagents, or `claude`/`codex` in bash `&` |
 | Ask the person a structured question | `kg thread ask $KG_THREAD_ID <title> --option <id=label> --option <id=label>` | Do not use built-in ask tools or guess when a choice is needed |
-| Wait for a child thread in a chat parent | End your turn—kagan delivers a `[kagan]` message automatically | Do not poll `kg thread get` in a `sleep` loop |
+| Wait for a child thread in a chat parent | End your turn—kagan delivers a `[kagan]` message automatically | Do not poll `kg thread get` in a `sleep` loop, and never use built-in wait timers/schedules (they keep the ACP turn stuck in `Working...`) |
 | Block on one child thread right now | `kg thread wait <id> --timeout-ms <ms>` | Do not use `sleep` loops or `kg automation` |
 | Send a long or backtick-heavy prompt to a terminal child | `kg thread paste <id> --file <path>` | Do not quote `$(...)` or backticks inline in double quotes |
 | Stop or retire a finished thread | `kg thread stop <id>` or `kg thread archive <id>` | Do not `kill -9` processes or delete thread folders |
@@ -83,6 +83,8 @@ kg thread continue <id> [--after <seq>] [--title <title>]
 kg thread cancel <id>
 kg thread stop <id>
 kg thread move <id> --project-id <project>
+kg thread parent <id> <parent-id>
+kg thread parent <id> --clear
 kg thread archive <id>
 kg thread start-again <id>
 kg thread get <id> --json
@@ -92,6 +94,7 @@ kg thread list --archived true --json
 - `steer` (or `--message <n>`) cancels the running reply and sends this next.
 - `edit-sent` reruns one of your sent chat messages from there (the replies after it leave the thread; offer it only where the agent can fork before that message).
 - `continue` opens the same conversation in a new thread in the same folder (the agent's own fork; name it with `--title` or it keeps `<source> (continued)`).
+- `parent` attaches a thread under another thread in the same project, or detaches it with `--clear` into its former section.
 - `cancel` interrupts the reply and keeps the agent; `stop` ends the agent. Neither archives the thread.
 - `get` keeps `status: idle` on archived threads—check `archivedAt` before treating a thread as live.
 - `archive` retires a finished thread (keeping history; `unarchive` restores it). `start-again` resumes a stopped program in the same folder.

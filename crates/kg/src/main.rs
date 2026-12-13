@@ -99,10 +99,10 @@ const SELF_HINT: &str = "pass the id, or --self to act on the thread that runs t
 const NO_CALLER: &str =
     "--self needs KG_THREAD_ID, which a command outside a kagan thread does not have";
 
-// `--self` belongs to those five commands only. It is on the command line, never on the op,
-// because the op the app receives always names a thread.
+// `--self` belongs to those five commands only, and `--clear` to `thread parent` only. Both
+// are on the command line, never on the op, because the op the app receives always names a thread.
 fn command() -> clap::Command {
-    kg_domain::with_self(Cli::command())
+    kg_domain::with_parent_clear(kg_domain::with_self(Cli::command()))
 }
 
 // An id that only `KG_THREAD_ID` filled is refused, so an empty variable can never name the
@@ -128,6 +128,25 @@ fn thread_target(matches: &clap::ArgMatches) -> Result<(), OpError> {
         (false, true) if !leaf.get_one::<ThreadId>("id").is_some_and(ThreadId::plain) => {
             Err(OpError::Invalid(NO_CALLER.into()))
         }
+        _ => Ok(()),
+    }
+}
+
+fn parent_target(matches: &clap::ArgMatches) -> Result<(), OpError> {
+    let Some(thread) = matches.subcommand_matches("thread") else {
+        return Ok(());
+    };
+    let Some(leaf) = thread.subcommand_matches("parent") else {
+        return Ok(());
+    };
+    let named = leaf.value_source("parent_thread_id") == Some(ValueSource::CommandLine);
+    match (named, leaf.get_flag("clear")) {
+        (true, true) => Err(OpError::Invalid(
+            "kg thread parent takes a parent id or --clear, not both".into(),
+        )),
+        (false, false) => Err(OpError::Invalid(
+            "kg thread parent needs a parent id or --clear".into(),
+        )),
         _ => Ok(()),
     }
 }
@@ -319,7 +338,7 @@ fn main() -> ExitCode {
             }
         };
     }
-    if let Err(error) = thread_target(&matches) {
+    if let Err(error) = thread_target(&matches).and_then(|()| parent_target(&matches)) {
         return report(&error, cli.json);
     }
     let reply = match cli.command.unwrap_or(Command::Op(Box::new(Op::Open))) {
