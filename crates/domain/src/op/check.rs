@@ -82,7 +82,9 @@ pub fn check(op: &Op) -> Result<(), String> {
         | Op::Skill(_)
         | Op::Open
         | Op::Project(_)
-        | Op::Program(ProgramOp::List { .. } | ProgramOp::Discover { .. })
+        | Op::Program(
+            ProgramOp::List { .. } | ProgramOp::Discover { .. } | ProgramOp::AcpCatalog,
+        )
         | Op::Theme(_)
         | Op::Keymap(_)
         | Op::Preference(_)

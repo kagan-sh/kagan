@@ -1,3 +1,5 @@
+use crate::ThreadOptionValue;
+
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -173,6 +175,14 @@ impl Program {
     pub fn installed(&self) -> bool {
         self.path.is_some()
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderCatalog {
+    pub command: String,
+    pub label: String,
+    pub models: Vec<ThreadOptionValue>,
 }
 
 /// The programs in the order the window shows them, and the one a new thread starts with.
