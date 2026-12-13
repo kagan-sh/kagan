@@ -178,7 +178,7 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <g color="var(--muted)"><use href="#antigravity" transform="translate(672 432) scale(1.55)"/></g>
 <g fill="none" stroke="var(--ink)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><use href="#claude" transform="translate(496 432) scale(1.8)"/></g>
 <text x="936" y="437" font-size="13" fill="var(--muted)" text-anchor="middle">+8</text>
-<g font-size="11" fill="var(--muted)" text-anchor="middle"><text x="496" y="474" fill="var(--ink)">Claude Code</text><text x="584" y="474">Codex</text><text x="672" y="474">Antigrav…</text><text x="760" y="474">OpenCode</text><text x="848" y="474">Cursor Ag…</text><text x="936" y="474">More</text></g>
+<g font-size="11" fill="var(--muted)" text-anchor="middle"><text x="496" y="474" fill="var(--ink)">Claude Code</text><text x="584" y="474">Codex</text><text x="672" y="474">Antigrav…</text><text x="760" y="474">OpenCode</text><text x="848" y="474">Grok</text><text x="936" y="474">More</text></g>
 <text x="606" y="520" font-size="13" fill="var(--muted)">Chat · your Personal folder</text>
 <text x="779" y="520" font-size="13" fill="var(--ink)" text-decoration="underline">Change</text>
 <text x="460" y="571" font-size="11" fill="var(--muted)">The first message waits in the chat's box.</text>

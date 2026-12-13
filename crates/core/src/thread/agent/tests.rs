@@ -52,18 +52,6 @@ fn the_note_offers_paste_only_to_a_terminal_child() {
     );
 }
 
-#[test]
-fn cursor_rule_names_the_variable_and_not_a_thread_id() {
-    let rule = cursor_rule("Call me Ada.", "Plugin extra.");
-    assert!(rule.starts_with("---\nalwaysApply: true\n---\n"));
-    assert!(rule.contains("KG_THREAD_ID"));
-    assert!(rule.contains("Task, Agent"));
-    assert!(rule.contains("\n\nCall me Ada.\n"));
-    assert!(rule.contains("Plugin extra."));
-    assert!(!rule.contains("thr_"));
-    assert!(!cursor_rule("", "").contains("Call me Ada."));
-}
-
 fn line(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
 }
@@ -83,8 +71,8 @@ fn a_flag_that_takes_no_value_leaves_the_next_word_a_subcommand() {
 #[test]
 fn a_word_after_a_double_dash_is_the_subcommand_word() {
     assert!(subcommand(Known::Kimi, &line(&["--", "doctor"])));
-    assert!(subcommand(Known::Cursor, &line(&["--", "login"])));
-    assert!(!subcommand(Known::Cursor, &line(&["--", "fix the bug"])));
+    assert!(subcommand(Known::Kimi, &line(&["--", "login"])));
+    assert!(!subcommand(Known::Kimi, &line(&["--", "fix the bug"])));
 }
 
 #[test]
@@ -98,5 +86,5 @@ fn every_agent_kind_has_a_name_in_the_picker_list() {
         });
         assert!(listed, "an agent kind has no name in KNOWN_PROGRAMS");
     }
-    assert!(known(Path::new("agent")).is_some());
+    assert!(known(Path::new("agent")).is_none());
 }
