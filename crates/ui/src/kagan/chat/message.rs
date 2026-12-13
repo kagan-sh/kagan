@@ -389,8 +389,13 @@ fn file_chips(
             }
         }
     }
-    for tid in bare_ids(text) {
-        if !seen.contains(&tid) {
+    for raw in kg_domain::bare_ids(text) {
+        let tid = ThreadId(raw);
+        if tid.0.len() > 4
+            && tid.plain()
+            && super::refs::resolve(&tid, cx).is_some()
+            && !seen.contains(&tid)
+        {
             seen.push(tid.clone());
             refs.push((tid, String::new()));
         }
@@ -427,45 +432,6 @@ fn file_chips(
             .children(files)
             .into_any_element()
     })
-}
-
-fn bare_ids(text: &str) -> Vec<ThreadId> {
-    let mut ids = Vec::new();
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        if text[chars[i].0..].starts_with("thr_") {
-            let before = (i > 0).then(|| chars[i - 1].1);
-            let ok = before.is_none_or(|ch| {
-                ch.is_whitespace() || matches!(ch, '(' | '[' | '{' | '"' | '\'' | '<' | ':' | ' ')
-            });
-            if ok {
-                let mut end = chars[i].0 + 4;
-                while end < text.len()
-                    && (text.as_bytes()[end].is_ascii_alphanumeric()
-                        || matches!(text.as_bytes()[end], b'_' | b'-'))
-                {
-                    end += 1;
-                }
-                if end > chars[i].0 + 4 {
-                    let mut raw = text[chars[i].0..end].to_owned();
-                    while raw.ends_with([',', '.', ';', ':', ')', ']', '}', '"', '\'']) {
-                        raw.pop();
-                    }
-                    let tid = ThreadId(raw);
-                    if tid.0.len() > 4 && tid.plain() && !ids.contains(&tid) {
-                        ids.push(tid);
-                    }
-                    while i < chars.len() && chars[i].0 < end {
-                        i += 1;
-                    }
-                    continue;
-                }
-            }
-        }
-        i += 1;
-    }
-    ids
 }
 
 fn thread_pill(
@@ -528,6 +494,15 @@ fn thread_pill(
         let target = target.clone();
         _ = go.update(cx, |kagan, cx| kagan.select(target, window, cx));
     };
+    let key_target = tid.clone();
+    let key_go = kagan.clone();
+    let key_open = move |event: &gpui_kit::KeyDownEvent, window: &mut Window, cx: &mut App| {
+        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+            let target = key_target.clone();
+            _ = key_go.update(cx, |kagan, cx| kagan.select(target, window, cx));
+            cx.stop_propagation();
+        }
+    };
     let label = format!("Thread {title}");
     let chip = composer::interactive_chip(
         ElementId::Name(format!("chat-thread-ref-{msg}-{index}-chip").into()),
@@ -542,6 +517,7 @@ fn thread_pill(
     .hover(|row| row.bg(cx.theme().list_hover))
     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
     .on_click(open)
+    .on_key_down(key_open)
     .child(
         Icon::new(IconName::MessagesSquare)
             .xsmall()

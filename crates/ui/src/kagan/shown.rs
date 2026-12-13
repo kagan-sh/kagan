@@ -356,22 +356,38 @@ impl Kagan {
         cx.notify();
     }
 
-    fn move_card_cursor(&mut self, step: isize, cx: &mut Context<Self>) {
+    pub(super) fn move_card_cursor(&mut self, step: isize, cx: &mut Context<Self>) {
         let Some(card) = self.title.move_card.as_mut() else {
             return;
         };
-        let len = card.picker.card.search.matches.len();
-        if len == 0 {
-            return;
-        }
-        let footer = len;
-        let cursor = card.picker.card.search.cursor.min(footer);
-        let next = (cursor.cast_signed() + step)
-            .clamp(0, footer.cast_signed())
-            .cast_unsigned();
-        card.picker.card.search.cursor = next;
-        card.picker.card.scroll.scroll_to_item(next);
+        card.picker.step_wrap(step);
         cx.notify();
+    }
+
+    pub(super) fn move_card_tab(cx: &mut Context<Self>) -> Subscription {
+        let card = cx.entity().downgrade();
+        cx.intercept_keystrokes(move |event, _, cx| {
+            if event.keystroke.key.as_str() != "tab" {
+                return;
+            }
+            let stepped = card
+                .update(cx, |this, cx| {
+                    if this.title.move_card.is_none() {
+                        return false;
+                    }
+                    let delta = if event.keystroke.modifiers.shift {
+                        -1
+                    } else {
+                        1
+                    };
+                    this.move_card_cursor(delta, cx);
+                    true
+                })
+                .unwrap_or(false);
+            if stepped {
+                cx.stop_propagation();
+            }
+        })
     }
 
     // Enter and a click both take the row under the cursor, or the row the person clicked.
@@ -423,79 +439,50 @@ impl Kagan {
         cx.notify();
     }
 
-    // The project rows of the card: the matches the query leaves, the cursor's row marked, and a
-    // line when nothing matches. The current project keeps a check; picking it is a no-op.
+    // The project rows of the card: the matches the query leaves, the cursor's row marked, and
+    // the `+ Add project` footer that closes the card on a new project. The current project keeps
+    // a check; picking it is a no-op.
     fn move_card_rows(card: &MoveCard, cx: &mut Context<Self>) -> AnyElement {
         let cursor = card.picker.card.search.cursor;
-        let mut rows: Vec<AnyElement> = card
+        let mut list: Vec<AnyElement> = card
             .picker
             .card
             .search
             .matches
             .iter()
             .enumerate()
-            .map(|(index, project)| {
-                let label = project_name(&card.picker.projects, &card.picker.suffixes, &project.id);
-                let title = div()
-                    .id(ElementId::Name(
-                        format!("thread-move-{}-label", project.id.0).into(),
-                    ))
-                    .ui_container()
-                    .max_w(px(crate::design::fixed::MOVE_NAME))
-                    .min_w_0()
-                    .text_ellipsis()
-                    .child(label.clone());
-                let current = project.id == card.picker.current;
-                let mark = current.then(|| {
-                    div()
-                        .ui_container()
-                        .child(
-                            Icon::new(IconName::Check)
-                                .xsmall()
-                                .text_color(cx.theme().foreground),
-                        )
-                        .into_any_element()
-                });
-                let row =
-                    crate::design::Row::new(format!("thread-move-{}-row", project.id.0), title)
-                        .selected(index == cursor)
-                        .trailing(crate::design::choice::slot(mark))
-                        .build(cx)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.move_card_click(index, window, cx);
-                        }));
-                control(
-                    ElementId::Name(format!("thread-move-{}", project.id.0).into()),
-                    Facts {
-                        selected: Some(index == cursor),
-                        ..Facts::button(label)
-                    },
-                    row,
+            .map(|(index, _)| {
+                crate::kagan::project_picker::project_row(
+                    "thread-move",
+                    index,
+                    &card.picker,
+                    index == cursor,
+                    cx,
+                    cx.listener(move |this, _, window, cx| {
+                        this.move_card_click(index, window, cx);
+                    }),
                 )
-                .into_any_element()
             })
             .collect();
-        if rows.is_empty() {
-            rows = vec![crate::design::popover::empty_row(
+        if list.is_empty() {
+            list = vec![crate::design::popover::empty_row(
                 "thread-move-empty",
                 "Projects",
                 empty_projects(&card.picker.card.search.query),
                 cx,
             )];
-        } else {
-            let footer = index_of_add(&card.picker);
-            let selected = cursor == footer;
-            rows.push(add_footer(footer, selected, cx));
         }
-        crate::design::popover::scrolled_list(
-            "thread-move-rows",
-            &card.picker.card.scroll,
-            px(crate::design::ROW_ONE_LINE * 8.),
-            rows,
-            cx.theme().popover,
+        let footer = card.picker.footer_index();
+        let selected = card.picker.is_footer();
+        list.push(crate::kagan::project_picker::add_footer(
+            "thread-move",
+            selected,
             cx,
-        )
-        .into_any_element()
+            cx.listener(move |this, _, window, cx| {
+                this.move_card_click(footer, window, cx);
+            }),
+        ));
+        crate::kagan::project_picker::scrolled_list("thread-move-rows", &card.picker, list, cx)
     }
 
     fn move_card_current(here: &str, cx: &App) -> AnyElement {
@@ -536,16 +523,37 @@ impl Kagan {
     }
 
     // The card, drawn where the thread menu is drawn: its right edge on the trigger's, under it.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the move card's one element tree with its heading, search and rows"
-    )]
     fn move_card_element(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(card) = self.title.move_card.as_ref() else {
             return div().into_any_element();
         };
-        let muted = cx.theme().muted_foreground;
         let rows = Self::move_card_rows(card, cx);
+        let body = Self::move_card_body(card, rows, window, cx);
+        div()
+            .absolute()
+            .bottom_0()
+            .right_0()
+            .w_0()
+            .h_0()
+            .child(deferred(
+                anchored()
+                    .anchor(Anchor::TopRight)
+                    .snap_to_window_with_margin(Edges::all(px(crate::theme::space(
+                        crate::theme::SpaceStep::Sm,
+                        cx,
+                    ))))
+                    .child(body),
+            ))
+            .into_any_element()
+    }
+
+    fn move_card_body(
+        card: &MoveCard,
+        rows: AnyElement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
         let here = project_name(
             &card.picker.projects,
             &card.picker.suffixes,
@@ -554,7 +562,7 @@ impl Kagan {
         let current = Self::move_card_current(&here, cx);
         let heading = format!("Move “{}” to…", card.title);
         let tip = card.title.clone();
-        let card = crate::design::popover::card(
+        crate::design::popover::card(
             "thread-move-card",
             crate::design::popover::Width::At(crate::design::popover::NARROW),
             cx,
@@ -627,23 +635,8 @@ impl Kagan {
                         .child(format!("Folder and branch stay in {here}.")),
                 )
                 .child(crate::design::Keycap::new("thread-move-esc", "esc")),
-        );
-        div()
-            .absolute()
-            .bottom_0()
-            .right_0()
-            .w_0()
-            .h_0()
-            .child(deferred(
-                anchored()
-                    .anchor(Anchor::TopRight)
-                    .snap_to_window_with_margin(Edges::all(px(crate::theme::space(
-                        crate::theme::SpaceStep::Sm,
-                        cx,
-                    ))))
-                    .child(card),
-            ))
-            .into_any_element()
+        )
+        .into_any_element()
     }
 
     fn show_title_menu(
@@ -1142,39 +1135,6 @@ fn empty_projects(query: &str) -> String {
     } else {
         format!("No project matches “{query}”. Clear the search to see them all.")
     }
-}
-
-fn index_of_add(picker: &crate::kagan::project_picker::ProjectPicker) -> usize {
-    picker.card.search.matches.len()
-}
-
-fn add_footer(index: usize, selected: bool, cx: &mut Context<Kagan>) -> AnyElement {
-    let row = crate::design::Row::new("thread-move-add-row", {
-        h_flex()
-            .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-            .child(
-                Icon::new(IconName::Plus)
-                    .xsmall()
-                    .text_color(cx.theme().muted_foreground),
-            )
-            .child(div().type_body(cx).child("Add project").ui_container())
-            .into_any_element()
-    })
-    .selected(selected)
-    .build(cx)
-    .on_click(cx.listener(move |this, _, window, cx| {
-        this.move_card_click(index, window, cx);
-    }));
-    control(
-        ElementId::Name("thread-move-add".into()),
-        Facts {
-            role: Role::MenuItem,
-            selected: Some(selected),
-            ..Facts::button("Add project")
-        },
-        row,
-    )
-    .into_any_element()
 }
 
 #[cfg(test)]

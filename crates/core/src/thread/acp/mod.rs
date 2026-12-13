@@ -601,7 +601,10 @@ pub(super) async fn prompt(
     // The session's open names what the agent takes. Before it, a prompt with files says so
     // rather than claiming a capability the agent has not spoken about yet.
     let support = files(this, id, cx)?;
-    if !attachments.is_empty() {
+    let needs_files = attachments
+        .iter()
+        .any(|attachment| !matches!(attachment, kg_domain::Attachment::Mention { .. }));
+    if needs_files {
         let support = support.ok_or_else(|| {
             OpError::Invalid("the agent is still starting; try again in a moment".into())
         })?;
@@ -623,21 +626,20 @@ pub(super) async fn prompt(
             _ => None,
         })
         .collect();
+    let carried: Vec<kg_domain::Attachment> = attachments
+        .iter()
+        .filter(|attachment| matches!(attachment, kg_domain::Attachment::Mention { .. }))
+        .cloned()
+        .collect();
     let prepared = match support {
-        Some(support) if !attachments.is_empty() => {
-            prepare(this, id, text, attachments, support, cx).await?
-        }
+        Some(support) if needs_files => prepare(this, id, text, attachments, support, cx).await?,
         _ => attach::text_only(text.to_owned()),
     };
     // A turn that opened while the files were read takes this one as a waiting message too.
     if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
     {
         let mut queued = prepared.stored;
-        queued.extend(attached.iter().map(|id| kg_domain::Attachment::Mention {
-            of: kg_domain::MentionOf::Thread,
-            name: id.clone(),
-            uri: format!("kg://thread/{id}"),
-        }));
+        queued.extend(carried);
         return super::queue::send(this, id, text.to_owned(), queued, cx).await;
     }
     let folder = crate::thread::thread_folder(this, &thread, cx)?;

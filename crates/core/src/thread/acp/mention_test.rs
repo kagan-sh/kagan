@@ -116,6 +116,15 @@ fn a_bare_thread_id_needs_a_boundary() {
 }
 
 #[test]
+fn a_backtick_quoted_thread_id_is_a_thread() {
+    let dir = folder();
+    assert_eq!(
+        named(&find(dir.path(), "see `thr_abc` next")),
+        ["thread:thr_abc"]
+    );
+}
+
+#[test]
 fn a_bare_and_a_named_thread_are_one_mention() {
     let dir = folder();
     assert_eq!(

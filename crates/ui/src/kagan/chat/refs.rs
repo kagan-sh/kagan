@@ -1,15 +1,14 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ParentElement as _, Styled as _, Window, div, px,
 };
 
 use super::ChatView;
-use super::composer::interactive_chip;
-use crate::design::{SpaceStep, fixed, space};
-use crate::kagan::controls::reported;
+use crate::design::{IconButton, SpaceStep, control_height, space};
+use crate::kagan::controls::{control, reported};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -83,69 +82,55 @@ fn pill(
     cx: &mut Context<super::ChatView>,
 ) -> AnyElement {
     let title = title_of(id, cx);
-    let tip = format!("Open thread {title}");
     let remove_tip = format!("Remove thread reference {title}");
-    let focus = crate::kagan::tab_stop(window, cx, format!("chat-thread-ref-{index}-focus"));
     let remove_focus =
         crate::kagan::tab_stop(window, cx, format!("chat-thread-ref-{index}-remove-focus"));
-    let remove_button = div()
+    let chrome = h_flex()
         .id(ElementId::Name(
-            format!("chat-thread-ref-{index}-remove-button").into(),
+            format!("chat-thread-ref-{index}-chip").into(),
         ))
-        .ui_container()
-        .cursor_pointer()
-        .track_focus(&remove_focus)
-        .on_click(cx.listener(move |this, _, _, cx| this.remove_thread_ref(index, cx)))
+        .h(px(control_height(cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .items_center()
+        .rounded(px(crate::theme::radius(cx)))
+        .bg(cx.theme().background)
         .child(
-            Icon::new(IconName::X)
+            Icon::new(IconName::MessagesSquare)
                 .xsmall()
                 .text_color(cx.theme().muted_foreground),
-        );
-    let chip = interactive_chip(
-        ElementId::Name(format!("chat-thread-ref-{index}-chip").into()),
-        &focus,
-        cx,
-    )
-    .h(px(fixed::ICON_SLOT))
-    .px(px(space(SpaceStep::Sm, cx)))
-    .gap(px(space(SpaceStep::Xs, cx)))
-    .rounded(px(crate::theme::radius(cx)))
-    .bg(cx.theme().background)
-    .hover(|row| row.bg(cx.theme().list_hover))
-    .tooltip(move |window, cx| {
-        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-    })
-    .child(
-        Icon::new(IconName::MessagesSquare)
-            .xsmall()
-            .text_color(cx.theme().muted_foreground),
-    )
-    .child(
-        div()
-            .min_w_0()
-            .max_w(px(crate::design::geometry::chat::FILE_CHIP_MAX))
-            .overflow_hidden()
-            .text_ellipsis()
-            .whitespace_nowrap()
-            .type_caption(cx)
-            .child(title.clone()),
-    )
-    .child(reported(
-        format!("chat-thread-ref-{index}-remove"),
-        Facts {
-            role: gpui_kit::Role::Button,
-            focus: Some(remove_focus),
-            ..Facts::button(remove_tip)
-        },
-        remove_button,
-    ));
+        )
+        .child(
+            div()
+                .min_w_0()
+                .max_w(px(crate::design::geometry::chat::FILE_CHIP_MAX))
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .type_caption(cx)
+                .child(title.clone()),
+        )
+        .child(control(
+            ElementId::Name(format!("chat-thread-ref-{index}-remove-button").into()),
+            Facts {
+                focus: Some(remove_focus.clone()),
+                ..Facts::button(remove_tip.clone())
+            },
+            IconButton::new(
+                format!("chat-thread-ref-{index}-remove-icon"),
+                IconName::X,
+                remove_tip.clone(),
+            )
+            .tooltip(remove_tip)
+            .focus(&remove_focus)
+            .on_click(cx.listener(move |this, _, _, cx| this.remove_thread_ref(index, cx))),
+        ));
     reported(
         format!("chat-thread-ref-{index}"),
         Facts {
-            focus: Some(focus),
             ..Facts::label(format!("Thread {title}"), title)
         },
-        chip,
+        chrome,
     )
     .into_any_element()
 }

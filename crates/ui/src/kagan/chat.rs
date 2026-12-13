@@ -197,6 +197,7 @@ pub(crate) struct ChatView {
     // The focus path of the composer's controls row, so the row's reveal covers every Tab stop in
     // it, including a plugin's prompt buttons, without naming each handle.
     controls_focus: FocusHandle,
+    project_focus: Option<FocusHandle>,
     cards: above::Cards,
     children: Vec<(ThreadId, SharedString)>,
     asking: bool,
@@ -221,7 +222,7 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
             return;
         }
         let key = event.keystroke.key.as_str();
-        if key == "backspace" {
+        if key == "backspace" && !event.keystroke.modifiers.modified() {
             let popped = this
                 .update(cx, |this, cx| this.pop_ref_at_caret(window, cx))
                 .unwrap_or(false);
@@ -234,12 +235,66 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
             return;
         }
         let taken = this
-            .update(cx, |this, cx| this.picker_key(&event.keystroke, window, cx))
+            .update(cx, |this, cx| {
+                if matches!(this.popover, Some(ActivePopover::Project(_))) {
+                    match event.keystroke.key.as_str() {
+                        "tab" => {
+                            let delta = if event.keystroke.modifiers.shift {
+                                -1
+                            } else {
+                                1
+                            };
+                            this.project_step(delta, cx);
+                            return true;
+                        }
+                        "escape" => {
+                            this.close_project_to_chip(window, cx);
+                            return true;
+                        }
+                        _ => {}
+                    }
+                }
+                this.picker_key(&event.keystroke, window, cx)
+            })
             .unwrap_or(false);
         if taken {
             cx.stop_propagation();
         }
     })
+}
+
+struct Restored {
+    attachments: Vec<attach::Staged>,
+    thread_refs: Vec<ThreadId>,
+}
+
+fn restore_draft(
+    thread: &ThreadId,
+    prompt: &gpui_kit::Entity<TextareaState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Restored {
+    let Some(found) = draft::of(thread, cx) else {
+        return Restored {
+            attachments: Vec::new(),
+            thread_refs: Vec::new(),
+        };
+    };
+    let end = found.text.len();
+    let restored = Restored {
+        attachments: found
+            .attachments
+            .iter()
+            .cloned()
+            .map(attach::Staged::new)
+            .collect(),
+        thread_refs: found.thread_refs.clone(),
+    };
+    prompt.update(cx, |prompt, cx| {
+        prompt.set_value(found.text, window, cx);
+        prompt.set_selected_range(end..end, cx);
+    });
+    restored
 }
 
 impl ChatView {
@@ -306,10 +361,6 @@ impl ChatView {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the chat view's one retained state with its watches and draft restore"
-    )]
     pub(crate) fn new(
         thread: ThreadId,
         kagan: gpui_kit::WeakEntity<Kagan>,
@@ -320,25 +371,7 @@ impl ChatView {
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, BOX_ROWS));
         // Back in this thread, the box holds the draft waiting for it, with the caret after it.
         // A box built for a thread starts with an empty history, so the restore is not an edit.
-        let draft = draft::of(&thread, cx);
-        let attachments = draft.as_ref().map_or_else(Vec::new, |draft| {
-            draft
-                .attachments
-                .iter()
-                .cloned()
-                .map(attach::Staged::new)
-                .collect()
-        });
-        let thread_refs = draft
-            .as_ref()
-            .map_or_else(Vec::new, |draft| draft.thread_refs.clone());
-        if let Some(draft) = draft {
-            let end = draft.text.len();
-            prompt.update(cx, |prompt, cx| {
-                prompt.set_value(draft.text, window, cx);
-                prompt.set_selected_range(end..end, cx);
-            });
-        }
+        let restored = restore_draft(&thread, &prompt, window, cx);
         let prompt_watch = cx.subscribe_in(&prompt, window, |this, _, event, window, cx| {
             this.prompt_event(event, window, cx);
         });
@@ -390,8 +423,8 @@ impl ChatView {
             events: Vec::new(),
             older_task: None,
             prompt,
-            attachments,
-            thread_refs,
+            attachments: restored.attachments,
+            thread_refs: restored.thread_refs,
             scroller,
             more: BTreeSet::new(),
             popover: None,
@@ -409,6 +442,7 @@ impl ChatView {
             notice: None,
             sending: None,
             controls_focus: cx.focus_handle(),
+            project_focus: None,
             cards: above::Cards::default(),
             children: Vec::new(),
             asking: false,
@@ -483,20 +517,9 @@ impl ChatView {
     // the draft waiting rather than as an undo step (decision 294). A first page that failed is
     // read again, because the view is kept and nothing else would read it.
     pub(crate) fn reshown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(draft) = draft::of(&self.thread, cx) {
-            let end = draft.text.len();
-            self.thread_refs.clone_from(&draft.thread_refs);
-            self.attachments = draft
-                .attachments
-                .iter()
-                .cloned()
-                .map(attach::Staged::new)
-                .collect();
-            self.prompt.update(cx, |prompt, cx| {
-                prompt.set_value(draft.text, window, cx);
-                prompt.set_selected_range(end..end, cx);
-            });
-        }
+        let restored = restore_draft(&self.thread, &self.prompt, window, cx);
+        self.thread_refs = restored.thread_refs;
+        self.attachments = restored.attachments;
         if self.pages == Pages::Unread {
             self.load(cx);
         }

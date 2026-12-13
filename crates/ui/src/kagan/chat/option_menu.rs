@@ -36,7 +36,7 @@ fn keeps(value: &ThreadOptionValue, needle: &str) -> bool {
 }
 
 // Clamped to the composer's column so a narrow pane never puts the card over the right sidebar.
-fn place(window: &Window) -> Bounds<Pixels> {
+pub(super) fn place(window: &Window) -> Bounds<Pixels> {
     let whole = Bounds::new(point(px(0.), px(0.)), window.viewport_size());
     let Some(column) = crate::ui_registry::bounds(window, "chat-column") else {
         return whole;

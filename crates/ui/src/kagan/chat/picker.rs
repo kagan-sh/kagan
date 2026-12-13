@@ -465,7 +465,13 @@ impl ChatView {
             if let Some(range) = range {
                 let mut next = String::with_capacity(text.len());
                 next.push_str(&text[..range.start]);
-                next.push_str(&text[range.end..]);
+                let mut after = &text[range.end..];
+                if text[..range.start].ends_with(|c: char| c.is_whitespace())
+                    && let Some(rest) = after.strip_prefix(|c: char| c.is_whitespace())
+                {
+                    after = rest;
+                }
+                next.push_str(after);
                 let caret = range.start.min(next.len());
                 self.prompt.update(cx, |prompt, cx| {
                     prompt.set_value(next.clone(), window, cx);

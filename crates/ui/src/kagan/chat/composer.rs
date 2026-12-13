@@ -169,25 +169,13 @@ pub(super) fn composer(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    composer_inner(view, answering, running, window, cx)
-}
-
-#[expect(
-    clippy::too_many_lines,
-    reason = "the composer's one column with its cards, box and context row"
-)]
-fn composer_inner(
-    view: &mut ChatView,
-    answering: bool,
-    running: bool,
-    window: &mut Window,
-    cx: &mut Context<ChatView>,
-) -> AnyElement {
     let prompt = view.prompt.read(cx).value().to_string();
     let empty = prompt.trim().is_empty();
     let shown = Shown {
         turn: Turn::of(answering, running),
-        ready: running && (!empty || !view.attachments.is_empty()) && view.sending.is_none(),
+        ready: running
+            && (!empty || !view.attachments.is_empty() || !view.thread_refs.is_empty())
+            && view.sending.is_none(),
         focused: view.prompt.read(cx).focus_handle(cx).is_focused(window),
         archived: view.archived(cx),
     };
@@ -203,52 +191,9 @@ fn composer_inner(
     }
     let cards = super::above::stack(view, window, cx);
     let queued = super::queue::rows(view, cx);
-    let asked = view.asked(cx);
-    let question = view.question(cx);
-    let revealed = controls_revealed(view, window, cx);
-    let drop = match &view.popover {
-        Some(
-            super::ActivePopover::Option(_)
-            | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
-        ) => asked.is_some() || question.is_some() || !shown.chip(),
-        Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question.is_some(),
-        Some(super::ActivePopover::Project(_)) => asked.is_some() || question.is_some(),
-        Some(super::ActivePopover::Picker(_)) | None => false,
-    };
-    if drop {
-        view.popover = None;
-        if question.is_none() {
-            let focus = view.prompt.read(cx).focus_handle(cx);
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        }
-    }
-    let place = match (asked, question) {
-        (Some((asked, total)), _) => {
-            view.asking = true;
-            if view.picker().is_some() {
-                view.popover = None;
-            }
-            asked_card(view, asked, total, window, cx)
-        }
-        (None, Some((asked, draft, collapsed))) => {
-            view.asking = true;
-            if view.picker().is_some() {
-                view.popover = None;
-            }
-            crate::kagan::ask_card::card(
-                &asked,
-                &draft,
-                collapsed,
-                &view.kagan,
-                crate::kagan::ask_card::Place::Dock,
-                window,
-                cx,
-            )
-        }
-        _ => boxed(view, &shown, &hint, revealed, window, cx),
-    };
+    drop_popover(view, &shown, window, cx);
+    let place = place(view, &shown, &hint, window, cx);
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
-    let project = super::project::popover(view, window, cx);
     // Column width is measured at paint, so defer a notify to rewrap the prompt on the next frame.
     let prompt = view.prompt.clone();
     let measured = cx.weak_entity();
@@ -282,10 +227,80 @@ fn composer_inner(
                 .children(queued)
                 .children(picker)
                 .child(place)
-                .children(project)
                 .children(context_row(view, window, cx)),
         )
         .into_any_element()
+}
+
+// A card open over the box goes when its reason does: a question or a stopped turn takes the
+// box's place, so the popover never covers the card that replaced it.
+fn drop_popover(
+    view: &mut ChatView,
+    shown: &Shown,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) {
+    let asked = view.asked(cx).is_some();
+    let question = view.question(cx).is_some();
+    let drop = match &view.popover {
+        Some(
+            super::ActivePopover::Option(_)
+            | super::ActivePopover::Composer(super::ComposerMenu::Mode(_)),
+        ) => asked || question || !shown.chip(),
+        Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question,
+        Some(super::ActivePopover::Project(_)) => asked || question,
+        Some(super::ActivePopover::Picker(_)) | None => false,
+    };
+    if drop {
+        view.popover = None;
+        if !question {
+            let focus = view.prompt.read(cx).focus_handle(cx);
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
+    }
+}
+
+fn place(
+    view: &mut ChatView,
+    shown: &Shown,
+    hint: &str,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let asked = view.asked(cx);
+    let question = view.question(cx);
+    match (asked, question) {
+        (Some((asked, total)), _) => {
+            view.asking = true;
+            if view.picker().is_some() {
+                view.popover = None;
+            }
+            asked_card(view, asked, total, window, cx)
+        }
+        (None, Some((asked, draft, collapsed))) => {
+            view.asking = true;
+            if view.picker().is_some() {
+                view.popover = None;
+            }
+            crate::kagan::ask_card::card(
+                &asked,
+                &draft,
+                collapsed,
+                &view.kagan,
+                crate::kagan::ask_card::Place::Dock,
+                window,
+                cx,
+            )
+        }
+        _ => boxed(
+            view,
+            shown,
+            hint,
+            controls_revealed(view, window, cx),
+            window,
+            cx,
+        ),
+    }
 }
 
 fn asked_card(
@@ -683,7 +698,7 @@ fn end_line(view: &ChatView, cx: &App) -> String {
 }
 
 fn context_row(
-    view: &ChatView,
+    view: &mut ChatView,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
