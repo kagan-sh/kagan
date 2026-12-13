@@ -405,7 +405,7 @@ Commands:
   ask                   Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
   start-again           Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
   tools                 Agent tools offered to the thread, with plugin instructions
-  files                 The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
+  files                 The thread folder's files, as paths relative to it: tracked, and untracked unless ignored
   call-tool             Call an agent tool as the thread
   interactions          Pending interactions waiting for an answer
   search                Threads whose title or kept terminal lines hold the text, ignoring case. Hidden threads are left out
@@ -504,6 +504,12 @@ Options:
 
       --option <ID=VALUE>
           One of the agent's own options to set before its first message, as id=value such as `model=...` or `effort=...`; repeat for each. A value the agent does not offer fails the run
+
+      --prompt <PROMPT>
+          The first prompt for a chat thread, sent after its options; a terminal thread refuses it
+
+      --prompt-file <PATH>
+          Read the first prompt from this path, or `-` for stdin
 
       --plugin-id <PLUGIN_ID>
           The plugin whose metadata this is
@@ -753,16 +759,19 @@ Options:
 ```text
 Type text into the program and press Enter
 
-Usage: kg thread send <ID> <TEXT>
+Usage: kg thread send [OPTIONS] <ID> [TEXT]
 
 Arguments:
   <ID>
           [env: KG_THREAD_ID=]
 
-  <TEXT>
-          
+  [TEXT]
+          The text. Omit it when `--file` is set
 
 Options:
+      --file <PATH>
+          Read the text from this path, or `-` for stdin
+
   -h, --help
           Print help
 ```
@@ -1387,7 +1396,7 @@ Options:
 ## `kg thread files`
 
 ```text
-The thread folder's files, as paths relative to it: what git tracks, and what it does not ignore
+The thread folder's files, as paths relative to it: tracked, and untracked unless ignored
 
 Usage: kg thread files <ID>
 

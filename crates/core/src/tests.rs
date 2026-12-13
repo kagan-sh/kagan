@@ -138,7 +138,7 @@ impl Fixture {
     }
 
     fn run(&self, program: &str) -> Op {
-        Op::Thread(ThreadOp::Run(Run {
+        Op::Thread(ThreadOp::Run(Box::new(Run {
             link: kg_domain::Link::Terminal,
             project_id: self.project.clone(),
             program: program.into(),
@@ -149,8 +149,10 @@ impl Fixture {
             quiet: false,
             lifecycle_owner_thread_id: None,
             options: Vec::new(),
+            prompt: None,
+            prompt_file: None,
             metadata: None,
-        }))
+        })))
     }
 }
 
@@ -389,7 +391,7 @@ async fn diff_paths(id: &ThreadId, scope: DiffScope, cx: &mut TestAppContext) ->
 }
 
 fn personal_run(fixture: &Fixture, title: &str, environment: EnvironmentSpec) -> Op {
-    Op::Thread(ThreadOp::Run(Run {
+    Op::Thread(ThreadOp::Run(Box::new(Run {
         link: kg_domain::Link::Terminal,
         project_id: fixture.project.clone(),
         program: program().into(),
@@ -400,8 +402,10 @@ fn personal_run(fixture: &Fixture, title: &str, environment: EnvironmentSpec) ->
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
-    }))
+    })))
 }
 
 async fn environment_of(id: &EnvironmentId, cx: &mut TestAppContext) -> Environment {
@@ -1571,7 +1575,8 @@ fn dispatch_send(
         Workspace::dispatch(
             Op::Thread(ThreadOp::Send {
                 id: id.clone(),
-                text: text.into(),
+                text: Some(text.into()),
+                file: None,
             }),
             cx,
         )
@@ -1871,7 +1876,7 @@ fn assert_diagnostics_keeps_secrets_out(text: &str) {
 
 #[cfg(unix)]
 fn worktree_run(fixture: &Fixture, title: Option<&str>, base: Option<&str>) -> Op {
-    Op::Thread(ThreadOp::Run(Run {
+    Op::Thread(ThreadOp::Run(Box::new(Run {
         link: kg_domain::Link::Terminal,
         project_id: fixture.project.clone(),
         program: program().into(),
@@ -1885,8 +1890,10 @@ fn worktree_run(fixture: &Fixture, title: Option<&str>, base: Option<&str>) -> O
         quiet: false,
         lifecycle_owner_thread_id: None,
         options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
         metadata: None,
-    }))
+    })))
 }
 
 fn commit_file(repo: &Path, rel: &str, body: &str) {
