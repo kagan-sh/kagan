@@ -5078,6 +5078,55 @@ async fn a_send_during_an_edit_waits_for_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn a_second_edit_while_one_starts_is_refused(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_race"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+        ],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for_points(&fixture, &id, cx);
+    std::fs::write(agent.path("modes"), "fork\ncursors\nhold_session\n").unwrap();
+    std::fs::remove_file(agent.path("session-now")).ok();
+    let edit = user_rows(&id, cx).await[0].0;
+    let first = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "one edited".into(),
+            }),
+            cx,
+        )
+    });
+    wait_for_fork(&agent, cx);
+    let Err(OpError::Invalid(error)) = op(
+        Op::Thread(ThreadOp::EditSent {
+            id: id.clone(),
+            seq: edit,
+            text: "one edited again".into(),
+        }),
+        cx,
+    )
+    .await
+    else {
+        panic!("a second edit while one starts is refused")
+    };
+    assert!(error.contains("an edit is already starting"), "{error}");
+    std::fs::write(agent.path("session-now"), "").unwrap();
+    drive(&first, cx);
+    first.await.unwrap();
+    let kinds = wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    assert_eq!(users(&kinds), ["one edited"]);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn a_refused_fork_changes_nothing_and_reopens_a_running_session(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(&["ses_refuse"], &[turn(&["hi"], "end_turn")]);
@@ -5111,6 +5160,13 @@ async fn a_refused_fork_changes_nothing_and_reopens_a_running_session(cx: &mut T
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     assert_eq!(user_rows(&id, cx).await, before.0);
     assert_eq!(forks_of(&fixture, &id), before.1);
+    let kinds = kinds_of(&id, cx).await;
+    assert!(
+        !kinds
+            .iter()
+            .any(|kind| matches!(kind, EventKind::Failed { .. })),
+        "a refused fork writes no Failed row: {kinds:?}"
+    );
     let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
     assert_eq!(
         store.conversation(&id).unwrap().unwrap().to_string(),
@@ -5122,6 +5178,47 @@ async fn a_refused_fork_changes_nothing_and_reopens_a_running_session(cx: &mut T
         "a session that was running reopens its source"
     );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn a_refused_fork_on_a_stopped_thread_stays_idle(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_refuse_idle"], &[turn(&["hi"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    let before = user_rows(&id, cx).await;
+    let edit = before[0].0;
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "one edited".into(),
+            }),
+            cx,
+        )
+    });
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("a refused fork fails the edit")
+    };
+    assert!(error.contains("could not edit"), "{error}");
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    assert_eq!(user_rows(&id, cx).await, before);
+    let kinds = kinds_of(&id, cx).await;
+    assert!(
+        !kinds
+            .iter()
+            .any(|kind| matches!(kind, EventKind::Failed { .. })),
+        "a refused fork writes no Failed row: {kinds:?}"
+    );
 }
 
 #[gpui_kit::test]
@@ -5320,6 +5417,11 @@ async fn continue_at_the_end_makes_a_sibling_in_the_same_folder_with_the_copy_an
     assert_eq!(users(&kinds_of(&id, cx).await), ["one", "two"]);
     let kinds = kinds_of(&record.id, cx).await;
     assert_eq!(users(&kinds), ["one", "two"]);
+    assert_eq!(
+        count(&kinds, |kind| matches!(kind, EventKind::Created)),
+        1,
+        "a continue writes one Created row: {kinds:?}"
+    );
     assert!(
         kinds.iter().any(|kind| matches!(
             kind,

@@ -8,7 +8,7 @@ use crate::host::database::Result;
 use crate::workspace::closed;
 use crate::{Requester, Workspace};
 
-use super::acp::{Edit, Open};
+use super::acp::{Edit, EditOutcome, Open};
 use super::queue;
 
 pub(crate) async fn edit_sent(
@@ -31,7 +31,7 @@ pub(crate) async fn edit_sent(
             "restore the thread before editing it".into(),
         ));
     }
-    let (conversation, cursor, seq, attachments) = edit_target(this, &id, seq, &text, cx).await?;
+    let mut validated = edit_target(this, &id, seq, &text, cx).await?;
     let busy = this
         .update(cx, |workspace, _| {
             workspace
@@ -53,13 +53,25 @@ pub(crate) async fn edit_sent(
             cx,
         )
         .await?;
+        let record = thread.read_with(cx, |thread, _| thread.record.clone());
+        if record.archived_at.is_some() {
+            return Err(OpError::Invalid(
+                "restore the thread before editing it".into(),
+            ));
+        }
+        validated = edit_target(this, &id, seq, &text, cx).await?;
     }
+    let (conversation, cursor, seq, attachments) = validated;
     super::queue::hold_for_edit(this, &id, cx)?;
     let was_running = thread.read_with(cx, |thread, _| thread.running());
-    if was_running {
-        super::halt::stop(this, &thread, cx).await?;
+    if was_running && let Err(error) = super::halt::stop(this, &thread, cx).await {
+        super::queue::release(this, &id, cx);
+        return Err(error);
     }
-    super::halt::status(this, &thread, ThreadStatus::Starting, cx).await?;
+    if let Err(error) = super::halt::status(this, &thread, ThreadStatus::Starting, cx).await {
+        super::queue::release(this, &id, cx);
+        return Err(error);
+    }
     let (opened, waited) = async_channel::bounded(1);
     let edit = Edit {
         source: conversation,
@@ -82,8 +94,13 @@ pub(crate) async fn edit_sent(
         return abandon_edit(this, &id, was_running, None, cx).await;
     }
     match waited.recv().await {
-        Ok(Ok(())) => Ok(OpResult::Done),
-        Ok(Err(reason)) => abandon_edit(this, &id, was_running, Some(reason), cx).await,
+        Ok(EditOutcome::Opened) => Ok(OpResult::Done),
+        Ok(EditOutcome::FailedBeforeRewind(reason)) => {
+            abandon_edit(this, &id, was_running, Some(reason), cx).await
+        }
+        Ok(EditOutcome::FailedAfterRewind(reason)) => Err(OpError::Failed(format!(
+            "the conversation rewound, but the edited message could not be sent: {reason}"
+        ))),
         Err(_) => abandon_edit(this, &id, was_running, None, cx).await,
     }
 }
@@ -106,10 +123,13 @@ async fn edit_target(
         .call(move |store| {
             store.events(
                 &lookup,
-                kg_store::SeqRange::ALL,
+                kg_store::SeqRange {
+                    after: seq.checked_sub(1),
+                    before: Some(seq + 1),
+                },
                 None,
                 kg_domain::Order::Asc,
-                None,
+                Some("message"),
             )
         })
         .await?;
@@ -157,6 +177,8 @@ async fn abandon_edit(
     super::queue::release(this, id, cx);
     if was_running {
         let _ = super::terminal::start_again(this, id.clone(), cx).await;
+    } else if let Ok(thread) = super::thread(this, id, cx) {
+        let _ = super::halt::status(this, &thread, ThreadStatus::Idle, cx).await;
     }
     Err(match reason {
         Some(reason) => OpError::Failed(format!(
@@ -185,33 +207,52 @@ async fn fork_start(
         .await?
         .ok_or_else(|| OpError::Invalid("the thread has no conversation yet".into()))?;
     let lookup = id.clone();
-    let events = database
-        .call(move |store| {
-            store.events(
-                &lookup,
-                kg_store::SeqRange::ALL,
-                None,
-                kg_domain::Order::Asc,
-                None,
-            )
-        })
-        .await?;
-    if let Some(after) = after
-        && !events.iter().any(|event| event.seq == after)
-    {
-        return Err(OpError::NotFound(format!("event {after} not found")));
-    }
-    let next = after.and_then(|after| {
-        events
-            .iter()
-            .filter(|event| event.seq > after)
-            .find_map(|event| match &event.kind {
-                EventKind::Message {
-                    role: Role::User, ..
-                } => Some(event.seq),
-                _ => None,
+    if let Some(after) = after {
+        let found = database
+            .call(move |store| {
+                store.events(
+                    &lookup,
+                    kg_store::SeqRange {
+                        after: after.checked_sub(1),
+                        before: Some(after + 1),
+                    },
+                    None,
+                    kg_domain::Order::Asc,
+                    None,
+                )
             })
-    });
+            .await?;
+        if !found.iter().any(|event| event.seq == after) {
+            return Err(OpError::NotFound(format!("event {after} not found")));
+        }
+    }
+    let next = match after {
+        Some(after) => {
+            let lookup = id.clone();
+            database
+                .call(move |store| {
+                    store.events(
+                        &lookup,
+                        kg_store::SeqRange {
+                            after: Some(after),
+                            before: None,
+                        },
+                        None,
+                        kg_domain::Order::Asc,
+                        Some("message"),
+                    )
+                })
+                .await?
+                .into_iter()
+                .find_map(|event| match &event.kind {
+                    EventKind::Message {
+                        role: Role::User, ..
+                    } => Some(event.seq),
+                    _ => None,
+                })
+        }
+        None => None,
+    };
     let cursor = match next {
         Some(next) => {
             let lookup = id.clone();

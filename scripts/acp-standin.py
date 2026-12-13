@@ -276,7 +276,6 @@ def main() -> int:
     state = Path(args.state) if args.state else Path(os.getenv("TMPDIR", "/tmp")) / "acp-standin"
     histories_dir = histories(state) if args.fork else None
     session = SESSION if not args.fork else f"sess_{uuid.uuid4().hex[:8]}"
-    write_history(histories_dir, session, [])
 
     lines = iter(sys.stdin)
     for line in lines:
@@ -306,9 +305,19 @@ def main() -> int:
                 }
             )
         elif method == "session/new":
+            write_history(histories_dir, session, [])
             send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": session}})
         elif method == "session/fork" and histories_dir is not None:
             source = message["params"]["sessionId"]
+            if not (histories_dir / f"{source}.json").exists():
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rid,
+                        "error": {"code": -32000, "message": "this conversation is gone"},
+                    }
+                )
+                continue
             cursor = message["params"].get("cursorId")
             past = read_history(histories_dir, source)
             if cursor is not None:

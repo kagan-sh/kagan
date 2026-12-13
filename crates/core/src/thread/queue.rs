@@ -463,6 +463,9 @@ pub(crate) fn hold_for_edit(
                 "a waiting message is being sent; try again".into(),
             ));
         }
+        if run.queue.state == DrainState::Held {
+            return Err(OpError::Invalid("an edit is already starting".into()));
+        }
         run.queue.state = DrainState::Held;
         Ok(())
     })

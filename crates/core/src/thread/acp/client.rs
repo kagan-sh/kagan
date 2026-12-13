@@ -399,8 +399,17 @@ async fn fork_session(
         .start_session()
         .await
     {
-        Ok(SessionSetup { mut session, .. }) => {
+        Ok(SessionSetup {
+            mut session,
+            response,
+            ..
+        }) => {
             let replay = harvest(&mut session);
+            let options = if options.list.is_empty() {
+                Options::new(response.modes.as_ref(), response.config_options.as_deref())
+            } else {
+                options
+            };
             Ok((session, Restored::Forked, options, replay))
         }
         Err(error) => Err(AcpError::Fork(error)),
@@ -513,7 +522,7 @@ fn harvest(session: &mut ActiveSession<'_, Agent>) -> Replay {
         };
         if let Some(chunk) = map::user_message(&notification.update) {
             match replay.messages.last_mut() {
-                Some((last_id, text)) if *last_id == chunk.message_id => {
+                Some((last_id, text)) if last_id.is_some() && *last_id == chunk.message_id => {
                     text.push_str(&chunk.text);
                 }
                 _ => replay.messages.push((chunk.message_id, chunk.text)),

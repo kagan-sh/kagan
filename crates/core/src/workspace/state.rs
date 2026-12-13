@@ -119,7 +119,9 @@ impl Workspace {
                     cx,
                 );
                 for (id, fork) in &forks {
-                    if let Some(thread) = workspace.threads.get(id) {
+                    if let Some(thread) = workspace.threads.get(id)
+                        && thread.read(cx).forks != *fork
+                    {
                         thread.update(cx, |thread, cx| {
                             thread.forks = fork.clone();
                             cx.notify();

@@ -49,13 +49,19 @@ pub(crate) enum Open {
     Edit(Edit),
 }
 
+pub(crate) enum EditOutcome {
+    Opened,
+    FailedBeforeRewind(String),
+    FailedAfterRewind(String),
+}
+
 pub(crate) struct Edit {
     pub(crate) source: Conversation,
     pub(crate) cursor: Cursor,
     pub(crate) seq: u64,
     pub(crate) text: String,
     pub(crate) attachments: Vec<Attachment>,
-    pub(crate) opened: async_channel::Sender<std::result::Result<(), String>>,
+    pub(crate) opened: async_channel::Sender<EditOutcome>,
 }
 
 pub(crate) struct Acp {
@@ -123,7 +129,16 @@ pub(super) async fn start(
     };
     let launch = match launch::launch(this, &record, &folder, start, opening, cx).await {
         Ok(launch) => launch,
-        Err(error) => return crate::thread::record_start_failure(this, thread, error, cx).await,
+        Err(error) => {
+            if let Some(edit) = edit {
+                let _ = edit
+                    .opened
+                    .send(EditOutcome::FailedBeforeRewind(error.to_string()))
+                    .await;
+                return Ok(());
+            }
+            return crate::thread::record_start_failure(this, thread, error, cx).await;
+        }
     };
     let (events, received) = async_channel::unbounded();
     let (commands, sent) = async_channel::unbounded();
@@ -327,11 +342,15 @@ async fn record(
             let cleared = this
                 .update(cx, |workspace, _| workspace.run_mut(id).acp = None)
                 .map_err(|error| OpError::Invalid(error.to_string()));
-            if let Some(edit) = &edit {
+            if let Some(edit) = edit {
                 let reason = error
                     .clone()
                     .unwrap_or_else(|| "the agent ended".to_owned());
-                let _ = edit.opened.send(Err(reason)).await;
+                let _ = edit
+                    .opened
+                    .send(EditOutcome::FailedBeforeRewind(reason))
+                    .await;
+                return cleared;
             }
             let forked = {
                 let database = crate::workspace::database(this, cx)?;
@@ -339,9 +358,7 @@ async fn record(
                 database.call(move |store| store.fork_from(&lookup)).await?
             };
             let mut kinds = Vec::new();
-            if edit.is_none()
-                && let Some(_from) = forked
-            {
+            if let Some(_from) = forked {
                 kinds.push(EventKind::Notice {
                     severity: NoticeSeverity::Info,
                     text: format!(
@@ -411,7 +428,8 @@ async fn align(
     if !aligned {
         return Ok(());
     }
-    let mut points: Vec<(u64, Cursor)> = Vec::new();
+    let mut by_seq: std::collections::BTreeMap<u64, Cursor> = std::collections::BTreeMap::new();
+    let mut placed: Vec<(String, u64)> = Vec::new();
     for cursor in &replay.cursors {
         let Some(at) = replay
             .messages
@@ -420,10 +438,15 @@ async fn align(
         else {
             return Ok(());
         };
+        let seq = rows[offset + at].0;
+        placed.push((cursor.message.clone(), seq));
         if cursor.fork {
-            points.push((rows[offset + at].0, cursor.point.clone()));
+            by_seq.insert(seq, cursor.point.clone());
+        } else {
+            by_seq.remove(&seq);
         }
     }
+    let points: Vec<(u64, Cursor)> = by_seq.into_iter().collect();
     let lookup = id.clone();
     let conversation = database
         .call(move |store| store.conversation(&lookup))
@@ -435,6 +458,14 @@ async fn align(
     database
         .call(move |store| store.replace_fork_points(&lookup, &conversation, &points))
         .await?;
+    this.update(cx, |workspace, _| {
+        if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+            for (message, seq) in placed {
+                acp.placed.insert(message, seq);
+            }
+        }
+    })
+    .map_err(closed)?;
     Workspace::refresh(this, cx).await
 }
 
@@ -464,9 +495,9 @@ async fn cursor_event(
         .update(cx, |workspace, _| {
             workspace
                 .runs
-                .get(id)
-                .and_then(|run| run.acp.as_ref())
-                .and_then(|acp| acp.prompted)
+                .get_mut(id)
+                .and_then(|run| run.acp.as_mut())
+                .and_then(|acp| acp.prompted.take())
         })
         .map_err(closed)?;
     match prompted {
@@ -576,7 +607,10 @@ async fn session_opened(
     .await;
     if let Err(error) = named {
         if let Some(edit) = edit {
-            let _ = edit.opened.send(Err(error.to_string())).await;
+            let _ = edit
+                .opened
+                .send(EditOutcome::FailedBeforeRewind(error.to_string()))
+                .await;
         }
         return Err(error);
     }
@@ -604,11 +638,14 @@ async fn session_opened(
     super::queue::release(this, id, cx);
     match result {
         Ok(_) => {
-            let _ = edit.opened.send(Ok(())).await;
+            let _ = edit.opened.send(EditOutcome::Opened).await;
             Ok(())
         }
         Err(error) => {
-            let _ = edit.opened.send(Err(error.to_string())).await;
+            let _ = edit
+                .opened
+                .send(EditOutcome::FailedAfterRewind(error.to_string()))
+                .await;
             Err(error)
         }
     }

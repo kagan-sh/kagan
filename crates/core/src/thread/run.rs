@@ -403,7 +403,11 @@ pub(crate) async fn commit(
         updated_at: at,
     };
     let saved = record.clone();
-    let kinds = created_with(notices).into_iter().chain(seed_notice);
+    let mut kinds = created_with(notices);
+    if seed.is_some() {
+        kinds.retain(|kind| !matches!(kind, EventKind::Created));
+    }
+    let kinds = kinds.into_iter().chain(seed_notice);
     let events = database
         .call(move |store| store.create_thread(&saved, metadata.as_ref(), kinds, seed.as_ref()))
         .await?;
