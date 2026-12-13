@@ -1,6 +1,4 @@
 use super::*;
-use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
 
 fn repo_with_worktree() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let root = tempfile::tempdir().unwrap();

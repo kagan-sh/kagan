@@ -99,7 +99,7 @@ fn mount_worktree_git_dir(line: &str, folder: &Path, args: &mut Vec<OsString>) {
 }
 
 fn worktree_common_dir(folder: &Path) -> Option<PathBuf> {
-    let common = super::super::linked_git_common_dir(folder)?;
+    let common = crate::thread::linked_git_common_dir(folder)?;
     let folder = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     if !common.is_dir() || common.starts_with(&folder) {
         return None;

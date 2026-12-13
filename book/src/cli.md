@@ -383,7 +383,7 @@ Commands:
   unqueue          Remove a waiting message, so it is never sent
   edit-queued      Change the text of a waiting message
   steer            Send text now: cancel the agent's reply and send it as the next message. Without it, a send while the reply runs waits its turn
-  terminal         Extra terminals: login shells in the thread's folder. To paste, type, send, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, `thread send`, or `thread screen`
+  terminal         Extra terminals: login shells in the thread's folder. To paste, type, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, or `thread screen`
   details          The thread's folder, program, branch, base branch and last commits, read from git without fetching
   links            http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
   option           Choose one of the agent's modes or options, as the thread lists them
@@ -848,7 +848,7 @@ Options:
 ## `kg thread terminal`
 
 ```text
-Extra terminals: login shells in the thread's folder. To paste, type, send, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, `thread send`, or `thread screen`
+Extra terminals: login shells in the thread's folder. To paste, type, or read an extra terminal (such as Terminal 1), pass `--terminal <N>` to `thread paste`, `thread input`, or `thread screen`
 
 Usage: kg thread terminal <COMMAND>
 
