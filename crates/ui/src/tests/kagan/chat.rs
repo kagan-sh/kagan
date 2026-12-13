@@ -11,10 +11,10 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    ApprovalDetail, Attachment, Conversation, EnvironmentId, Event, EventKind, Forks,
-    InteractionOption, Link, Op, OptionRole, PendingInteraction, PendingInteractionId, Role,
-    Thread, ThreadCommand, ThreadId, ThreadOp, ThreadOption, ThreadOptionValue, ThreadStatus,
-    Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
+    ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, Link, Op,
+    OptionRole, PendingInteraction, PendingInteractionId, Role, Thread, ThreadCommand, ThreadId,
+    ThreadOp, ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind,
+    ToolStatus, UiOp,
 };
 
 use super::{
@@ -10978,7 +10978,7 @@ fn continue_opens_the_new_thread_with_its_prompt_focused(cx: &mut TestAppContext
     use std::os::unix::fs::PermissionsExt as _;
 
     let (kagan, window, data) = open(cx);
-    let environment = EnvironmentId("env_1".into());
+    let environment = kg_domain::EnvironmentId("env_1".into());
     let id = seed_thread_in(data.path(), Some(environment), chat_messages());
     let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
     let conversation: Conversation = "conv_1".parse().unwrap();
