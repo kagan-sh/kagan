@@ -67,11 +67,11 @@ fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
             .collect::<Vec<_>>()
             .join(", ")
     } else {
-        row.text.clone()
+        super::kind::one_line(&row.text)
     };
     let text: SharedString = summary.into();
     let full: SharedString = if row.attachments.is_empty() {
-        text.clone()
+        row.text.clone().into()
     } else {
         format!(
             "{text} · {} {}",
@@ -89,6 +89,7 @@ fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
         .id(named(&format!("chat-queue-{message}")))
         .ui_observe_as(Facts::label("Queued message", text.clone()))
         .h(px(row_height(cx)))
+        .overflow_hidden()
         .px(px(space(SpaceStep::Sm, cx)))
         .gap(px(space(SpaceStep::Sm, cx)))
         .items_center()
@@ -104,6 +105,8 @@ fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
             div()
                 .flex_1()
                 .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
                 .text_ellipsis()
                 .type_caption(cx)
                 .child(text),
