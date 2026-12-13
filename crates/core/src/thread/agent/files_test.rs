@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
 use super::link_root;
-use super::{claude_settings, exclude_cursor_rule, git_exclude, hide_from_git};
+use super::{claude_settings, git_exclude, hide_from_git};
 
 #[cfg(unix)]
 fn skill(dir: &Path, name: &str) -> PathBuf {
@@ -286,46 +286,6 @@ fn git_exclude_follows_a_gitdir_file_and_skips_a_folder_without_git() {
 }
 
 #[test]
-fn a_cursor_rule_exclude_survives_a_real_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let work = folder(dir.path(), "work");
-    let rule = work.join(".cursor/rules/kagan.mdc");
-    std::fs::create_dir_all(rule.parent().unwrap()).unwrap();
-    std::fs::write(&rule, "rule\n").unwrap();
-    let stale = work.join(".agents/skills/stale");
-    std::fs::create_dir_all(&stale).unwrap();
-    std::fs::write(work.join(".git/info/exclude"), ".agents/skills/stale\n").unwrap();
-    exclude_cursor_rule(&work).unwrap();
-    exclude_cursor_rule(&work).unwrap();
-    hide_from_git(&work, ".agents/skills", &names(&["kg-threads"])).unwrap();
-    let exclude = std::fs::read_to_string(work.join(".git/info/exclude")).unwrap();
-    assert_eq!(
-        exclude
-            .lines()
-            .filter(|line| line.trim() == ".cursor/rules/kagan.mdc")
-            .count(),
-        1,
-        "{exclude}"
-    );
-    assert!(exclude.contains(".agents/skills/kg-threads"), "{exclude}");
-    assert!(
-        !exclude
-            .lines()
-            .any(|line| line.trim() == ".agents/skills/stale"),
-        "{exclude}"
-    );
-}
-
-#[test]
-fn a_folder_without_git_skips_the_cursor_exclude() {
-    let dir = tempfile::tempdir().unwrap();
-    let plain = dir.path().join("plain");
-    std::fs::create_dir_all(&plain).unwrap();
-    exclude_cursor_rule(&plain).unwrap();
-    assert!(!plain.join(".git").exists());
-}
-
-#[test]
 fn a_turn_hook_runs_kg_directly_for_any_path() {
     for cli in [
         Path::new("/opt/my kg/kg"),
@@ -349,31 +309,6 @@ fn a_turn_hook_runs_kg_directly_for_any_path() {
             );
         }
     }
-}
-
-#[test]
-fn the_cursor_rule_line_is_set_on_its_own_line() {
-    let dir = tempfile::tempdir().unwrap();
-    let fresh = folder(dir.path(), "fresh");
-    exclude_cursor_rule(&fresh).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(fresh.join(".git/info/exclude")).unwrap(),
-        ".cursor/rules/kagan.mdc\n"
-    );
-    let partial = folder(dir.path(), "partial");
-    std::fs::write(partial.join(".git/info/exclude"), "target").unwrap();
-    exclude_cursor_rule(&partial).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(partial.join(".git/info/exclude")).unwrap(),
-        "target\n.cursor/rules/kagan.mdc\n"
-    );
-    let whole = folder(dir.path(), "whole");
-    std::fs::write(whole.join(".git/info/exclude"), "target\n").unwrap();
-    exclude_cursor_rule(&whole).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(whole.join(".git/info/exclude")).unwrap(),
-        "target\n.cursor/rules/kagan.mdc\n"
-    );
 }
 
 #[test]
@@ -403,7 +338,6 @@ fn allow_native_subagents_omits_subagent_blocks_only() {
         cli: dir.path(),
         socket: None,
         note: "note",
-        rule: "rule",
         skills_root: dir.path(),
         kimi_home: None,
     };

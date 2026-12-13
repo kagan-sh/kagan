@@ -14,13 +14,6 @@ pub(crate) fn note_with(id: &str, instructions: &str, extra: &str) -> String {
     text
 }
 
-pub(crate) fn cursor_rule(instructions: &str, extra: &str) -> String {
-    let mut body = introduction().to_owned();
-    append_instructions(&mut body, instructions);
-    append_extra(&mut body, extra);
-    format!("---\nalwaysApply: true\n---\n{body}\n")
-}
-
 fn append_instructions(text: &mut String, instructions: &str) {
     let instructions = instructions.trim();
     if instructions.is_empty() {
