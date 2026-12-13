@@ -394,7 +394,7 @@ Commands:
   set-pinned       Pin or unpin a thread
   notify           When this thread posts a system notification: default follows the global level, all, asks (only when it asks you), or muted
   rename           Rename a thread
-  move             Move a thread to another project; its folder, history, and children stay as they are
+  move             Move a thread to another project; its history and children stay, and a thread out of Personal takes that project's folder
   mark-read        Mark a thread read
   metadata         A plugin's metadata on a thread
   set-metadata     Set a plugin's metadata on a thread
@@ -1152,7 +1152,7 @@ Options:
 ## `kg thread move`
 
 ```text
-Move a thread to another project; its folder, history, and children stay as they are
+Move a thread to another project; its history and children stay, and a thread out of Personal takes that project's folder
 
 Usage: kg thread move [OPTIONS] --project-id <PROJECT_ID> <ID>
 

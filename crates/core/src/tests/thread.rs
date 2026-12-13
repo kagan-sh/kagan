@@ -3,12 +3,12 @@ use kg_domain::*;
 
 use crate::Workspace;
 
-use super::{
-    Fixture, empty_repo, environment_branch, events, kinds_of, op, pid_of, plant_old_turn, program,
-    socket_rename, started, thread, wait_for_status,
-};
 #[cfg(unix)]
-use super::{environment_of, worktree_run};
+use super::worktree_run;
+use super::{
+    Fixture, empty_repo, environment_branch, environment_of, events, kinds_of, op, personal_run,
+    pid_of, plant_old_turn, program, socket_rename, started, thread, wait_for_status,
+};
 #[cfg(unix)]
 use super::{script, stop_archive_and_settle};
 
@@ -404,6 +404,154 @@ async fn move_changes_the_project_and_the_sidebar_group(cx: &mut TestAppContext)
         .find(|thread| thread.id == started.id)
         .expect("the thread stays in the sidebar");
     assert_eq!(row.project_id, target.id);
+    op(
+        Op::Thread(ThreadOp::Stop {
+            id: started.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn move_from_personal_takes_the_target_projects_folder(cx: &mut TestAppContext) {
+    let fixture = Fixture::personal(cx).await;
+    let OpResult::Thread(started) = op(
+        personal_run(&fixture, "notes", EnvironmentSpec::Personal),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("thread")
+    };
+    let personal = environment_of(&started.environment_id.clone().unwrap(), cx).await;
+    assert_eq!(personal.provider, EnvironmentProvider::Personal);
+    op(
+        Op::Thread(ThreadOp::Stop {
+            id: started.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    let before = events(&started.id, cx).await.len();
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    empty_repo(&folder);
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("project")
+    };
+    let OpResult::Thread(moved) = op(
+        Op::Thread(ThreadOp::Move {
+            id: started.id.clone(),
+            project_id: target.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("move")
+    };
+    assert_eq!(moved.project_id, target.id);
+    let folder = moved.environment_id.clone().expect("a folder");
+    assert_ne!(folder, started.environment_id.unwrap());
+    let folder = environment_of(&folder, cx).await;
+    assert_eq!(folder.provider, EnvironmentProvider::Project);
+    assert_eq!(folder.project_id, target.id);
+    assert!(personal.path.exists(), "the personal folder stays on disk");
+    let OpResult::Diff(list) = op(
+        Op::Diff(DiffOp::List {
+            query: DiffQuery {
+                thread_id: moved.id.clone(),
+                scope: DiffScope::Uncommitted,
+                base: None,
+                rev: None,
+            },
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("diff")
+    };
+    assert!(list.repository, "Changes reads the target repo");
+    assert_eq!(events(&moved.id, cx).await.len(), before);
+}
+
+#[gpui_kit::test]
+async fn move_from_personal_stops_a_running_thread(cx: &mut TestAppContext) {
+    let fixture = Fixture::personal(cx).await;
+    let OpResult::Thread(started) = op(
+        personal_run(&fixture, "notes", EnvironmentSpec::Personal),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("thread")
+    };
+    assert_eq!(started.status, ThreadStatus::Active);
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    empty_repo(&folder);
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("project")
+    };
+    let OpResult::Thread(moved) = op(
+        Op::Thread(ThreadOp::Move {
+            id: started.id.clone(),
+            project_id: target.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("move")
+    };
+    wait_for_status(&moved.id, ThreadStatus::Idle, cx).await;
+    assert_eq!(thread(&moved.id, cx).await.status, ThreadStatus::Idle);
+    assert_ne!(moved.environment_id, started.environment_id);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn move_between_standard_projects_keeps_the_worktree(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    empty_repo(fixture.dir.path());
+    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("moved"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("project")
+    };
+    let OpResult::Thread(moved) = op(
+        Op::Thread(ThreadOp::Move {
+            id: started.id.clone(),
+            project_id: target.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("move")
+    };
+    assert_eq!(moved.project_id, target.id);
+    assert_eq!(moved.environment_id, started.environment_id);
     op(
         Op::Thread(ThreadOp::Stop {
             id: started.id.clone(),

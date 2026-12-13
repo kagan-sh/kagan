@@ -39,8 +39,10 @@ pub(crate) use terminal::remember;
 pub(crate) use terminal::start_again;
 pub(crate) use terminal::{Run, Shown};
 
-use gpui_kit::{App, AsyncApp, Entity, Task, WeakEntity};
-use kg_domain::{OpError, OpResult, PluginId, ProjectId, Run as RunOp, ThreadId, ThreadOp};
+use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
+use kg_domain::{
+    OpError, OpResult, PluginId, ProjectId, ProjectKind, Run as RunOp, ThreadId, ThreadOp,
+};
 
 use crate::host::database::{Database, Result};
 use crate::workspace::{closed, missing, time};
@@ -358,8 +360,23 @@ async fn move_thread(
     let at = time(this, cx)?;
     let lookup_id = id.clone();
     let lookup_project = project_id.clone();
-    let (record, target) = database
-        .call(move |store| Ok((store.thread(&lookup_id)?, store.project(&lookup_project)?)))
+    let (record, source, target, folder) = database
+        .call(move |store| {
+            let record = store.thread(&lookup_id)?;
+            let target = store.project(&lookup_project)?;
+            let source = match &record {
+                Some(record) => store.project(&record.project_id)?,
+                None => None,
+            };
+            let folder = match &record {
+                Some(record) => match &record.environment_id {
+                    Some(environment) => store.environment(environment)?,
+                    None => None,
+                },
+                None => None,
+            };
+            Ok((record, source, target, folder))
+        })
         .await?;
     let record = record.ok_or_else(|| missing("thread", &id))?;
     if record.project_id == project_id {
@@ -367,8 +384,48 @@ async fn move_thread(
             "the thread is already in that project".into(),
         ));
     }
-    if target.is_none() {
-        return Err(missing("project", &project_id));
+    let target = target.ok_or_else(|| missing("project", &project_id))?;
+    let from_personal = source.is_some_and(|project| project.kind == ProjectKind::Personal)
+        && target.kind == ProjectKind::Standard;
+    let transfer = match (&folder, from_personal) {
+        (Some(folder), true) => {
+            let path = folder.path.clone();
+            !cx.background_spawn(async move { crate::host::git::is_repository(&path) })
+                .await
+        }
+        _ => false,
+    };
+    if transfer {
+        let moved = thread(this, &id, cx)?;
+        if moved.read_with(cx, |thread, _| thread.running()) {
+            stop(this, &moved, cx).await?;
+        }
+        let path = target.path.clone();
+        let path = cx
+            .background_spawn(async move { dunce::canonicalize(path) })
+            .await?;
+        let (folder, _) = crate::environment::commit(
+            &database,
+            &target,
+            crate::environment::Prepared::Checkout(path),
+        )
+        .await?;
+        let stored_id = id.clone();
+        let stored_project = project_id;
+        database
+            .call(move |store| {
+                store.set_thread_project_and_environment(
+                    &stored_id,
+                    &stored_project,
+                    &folder.id,
+                    at,
+                )
+            })
+            .await?;
+        Workspace::refresh(this, cx).await?;
+        return Ok(OpResult::Thread(
+            thread(this, &id, cx)?.read_with(cx, |thread, _| thread.record.clone()),
+        ));
     }
     let stored_id = id.clone();
     let stored_project = project_id;
