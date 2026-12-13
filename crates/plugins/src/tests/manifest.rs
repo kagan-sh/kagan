@@ -465,7 +465,7 @@ fn program_environment_grants_can_shrink_but_cannot_grow() {
     use crate::manifest::{Env, Program, ProgramSource};
 
     let program = |env| Program {
-        program: "git".into(),
+        name: "git".into(),
         from: ProgramSource::Path,
         env,
         allow_env: BTreeSet::new(),

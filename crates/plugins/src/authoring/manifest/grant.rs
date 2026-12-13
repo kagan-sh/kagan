@@ -132,8 +132,9 @@ impl Grant {
                     .iter()
                     .filter_map(|asked| {
                         mine.downloads.iter().find_map(|approved| {
-                            (asked.host.eq_ignore_ascii_case(&approved.host)
-                                && asked.max_bytes <= approved.max_bytes)
+                            asked
+                                .host
+                                .eq_ignore_ascii_case(&approved.host)
                                 .then(|| Download {
                                     host: asked.host.clone(),
                                     max_bytes: asked.max_bytes.min(approved.max_bytes),
@@ -236,7 +237,7 @@ impl Grant {
         let powers = &self.powers;
         let mut lines = Vec::new();
         for program in &powers.run {
-            let mut line = format!("runs {}", program.program);
+            let mut line = format!("runs {}", program.name);
             if matches!(program.from, ProgramSource::Data) {
                 line.push_str(" from its own data folder");
             }

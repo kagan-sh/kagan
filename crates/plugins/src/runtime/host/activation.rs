@@ -269,11 +269,7 @@ async fn plugin_setting(
         })
         .await
 }
-type Prepared = (
-    Policy,
-    Entity<process::Processes>,
-    Entity<downloads::Downloads>,
-);
+type Prepared = (Policy, Entity<process::Processes>, downloads::Downloads);
 
 impl Active {
     pub(super) fn value(&self, key: &str) -> Option<Value> {
@@ -340,7 +336,7 @@ impl Active {
             .http_requests(http_grants(&powers.fetch).map_err(|error| failed(&error))?);
 
         let processes = cx.new(|_| process::Processes::default());
-        let download_owner = cx.new(|_| downloads::Downloads::default());
+        let downloads = downloads::Downloads::default();
         let policy = Policy::new()
             .with_application(&id.0)
             .with_data_dir(data)
@@ -351,7 +347,7 @@ impl Active {
             root: &self.root,
             read_roots: &read_roots,
             processes: &processes,
-            downloads: download_owner.read_with(cx, |downloads, _| downloads.shared()),
+            downloads: downloads.shared(),
         };
         let policy = area::modules(
             id,
@@ -374,7 +370,7 @@ impl Active {
         .map(|(_, module)| module)
         .try_fold(policy, Policy::with_host_module)
         .map_err(|e| failed(&e))?;
-        Ok((policy, processes, download_owner))
+        Ok((policy, processes, downloads))
     }
 
     pub(super) fn tool(&self, name: &str) -> Option<(&Tool, &Schema)> {
@@ -390,7 +386,7 @@ struct InFlight {
     runtime: Rc<ShellRuntime>,
     policy: Policy,
     processes: Entity<process::Processes>,
-    downloads: Entity<downloads::Downloads>,
+    downloads: downloads::Downloads,
     jobs: Rc<Jobs>,
     root: PathBuf,
     entry: String,
@@ -528,9 +524,6 @@ impl PluginHost {
                         in_flight
                             .processes
                             .update(cx, |processes, _| processes.close());
-                        in_flight
-                            .downloads
-                            .update(cx, |downloads, _| downloads.close());
                     });
                 }
                 Err(OpError::Failed(unloaded_driver))
@@ -614,7 +607,7 @@ impl PluginHost {
         if stale {
             let _ = window.update(cx, |_, window, _| window.remove_window());
             processes.update(cx, |processes, _| processes.close());
-            downloads.update(cx, |downloads, _| downloads.close());
+            downloads.close();
             return Err(unloaded());
         }
         let mounted = window
@@ -637,7 +630,7 @@ impl PluginHost {
             Err(message) => {
                 let message = format!("plugin {id} failed to load: {message}");
                 processes.update(cx, |processes, _| processes.close());
-                downloads.update(cx, |downloads, _| downloads.close());
+                downloads.close();
                 let _ = window.update(cx, |_, window, _| window.remove_window());
                 let waiters = self
                     .active
@@ -664,7 +657,7 @@ impl PluginHost {
         }) else {
             let _ = window.update(cx, |_, window, _| window.remove_window());
             processes.update(cx, |processes, _| processes.close());
-            downloads.update(cx, |downloads, _| downloads.close());
+            downloads.close();
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {

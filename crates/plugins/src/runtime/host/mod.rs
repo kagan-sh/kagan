@@ -288,7 +288,7 @@ pub(crate) struct Loaded {
     pub(crate) application: LoadedApplication,
     pub(crate) jobs: Rc<Jobs>,
     pub(crate) processes: Entity<process::Processes>,
-    pub(crate) downloads: Entity<downloads::Downloads>,
+    pub(crate) downloads: downloads::Downloads,
     pub(crate) runtime: Rc<ShellRuntime>,
 }
 
@@ -480,6 +480,7 @@ impl PluginHost {
                 marked = true;
             }
             if loaded.watchdog.error.is_some() {
+                loaded.downloads.close();
                 crashed.push(id.clone());
             }
         }
@@ -549,6 +550,7 @@ impl PluginHost {
             .values()
             .filter_map(|active| active.loaded.as_ref())
             .flat_map(|loaded| {
+                loaded.downloads.close();
                 loaded
                     .processes
                     .update(cx, |processes, _| processes.close())
@@ -577,9 +579,6 @@ impl PluginHost {
                 loaded
                     .processes
                     .update(cx, |processes, _| processes.close());
-                loaded
-                    .downloads
-                    .update(cx, |downloads, _| downloads.close());
                 // The window may already be closed.
                 let _ = loaded
                     .window

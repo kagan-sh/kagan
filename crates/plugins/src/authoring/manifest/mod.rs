@@ -565,7 +565,7 @@ impl Manifest {
         let powers = &self.powers;
         [self.name.as_str(), self.version.as_str()]
             .into_iter()
-            .chain(powers.run.iter().map(|program| program.program.as_str()))
+            .chain(powers.run.iter().map(|program| program.name.as_str()))
             .chain(powers.fetch.iter().map(|fetch| fetch.host.as_str()))
             .chain(
                 powers

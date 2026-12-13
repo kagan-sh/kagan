@@ -220,28 +220,25 @@ fn allowed_folder(
 fn resolve_data(entry: &Program, data_dir: &Path) -> Result<PathBuf, HostError> {
     let data_canon = dunce::canonicalize(data_dir)
         .map_err(|cause| error(format!("cannot read the plugin's data folder: {cause}")))?;
-    let candidate = data_dir.join(&entry.program);
+    let candidate = data_dir.join(&entry.name);
     #[cfg(windows)]
     let candidate = probe_pathext(candidate);
     let target = dunce::canonicalize(&candidate)
-        .map_err(|cause| error(format!("cannot read {}: {cause}", entry.program)))?;
+        .map_err(|cause| error(format!("cannot read {}: {cause}", entry.name)))?;
     if !(target.starts_with(&data_canon) && target != data_canon && target.is_file()) {
         return Err(HostError::new(format!(
             "{} must be a file inside the plugin's data folder",
-            entry.program
+            entry.name
         )));
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        if target
+        let metadata = target
             .metadata()
-            .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 == 0)
-        {
-            return Err(HostError::new(format!(
-                "{} is not executable",
-                entry.program
-            )));
+            .map_err(|cause| error(format!("cannot read {}: {cause}", entry.name)))?;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return Err(HostError::new(format!("{} is not executable", entry.name)));
         }
     }
     Ok(target)
@@ -291,9 +288,13 @@ fn call(
     let program = arguments.string(0)?;
     let entry = granted
         .iter()
-        .find(|entry| entry.program == program)
+        .find(|entry| entry.name == program)
         .ok_or_else(|| HostError::new(format!("program {program} is not granted for run")))?;
-    if entry.program.eq_ignore_ascii_case("kg") || entry.program.eq_ignore_ascii_case("kg.exe") {
+    if Path::new(&entry.name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe"))
+    {
         return Err(HostError::new(
             "kg cannot be granted to a plugin: use the host's own calls",
         ));

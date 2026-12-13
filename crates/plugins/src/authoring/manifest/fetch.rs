@@ -39,25 +39,16 @@ pub(crate) enum ProgramSource {
     Data,
 }
 
-impl ProgramSource {
-    #[allow(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde calls skip_serializing_if with a reference"
-    )]
-    fn is_path(&self) -> bool {
-        matches!(self, Self::Path)
-    }
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
-#[allow(
-    clippy::struct_field_names,
-    reason = "the manifest names this field program"
-)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Program {
-    pub(crate) program: String,
-    #[serde(default, skip_serializing_if = "ProgramSource::is_path")]
+    #[serde(rename = "program")]
+    pub(crate) name: String,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub(crate) from: ProgramSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) env: Option<Env>,
@@ -71,7 +62,7 @@ pub(crate) struct Program {
 
 impl Program {
     pub(crate) fn within(&self, approved: &Self) -> bool {
-        self.program == approved.program
+        self.name == approved.name
             && self.from == approved.from
             && (self.env.is_none() || approved.env == Some(Env::Inherit))
             && self.allow_env.is_subset(&approved.allow_env)
@@ -344,26 +335,23 @@ pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Er
     if program.allow_env.len() > MAX_ALLOW_ENV {
         return Err(Error::Invalid(format!(
             "run {} allows at most {MAX_ALLOW_ENV} environment variables",
-            program.program
+            program.name
         )));
     }
     for name in &program.allow_env {
         if !env_name_ok(name) || is_forbidden_child_env(name) {
             return Err(Error::Invalid(format!(
                 "run {} cannot set environment variable {name:?}",
-                program.program
+                program.name
             )));
         }
     }
-    if program.program.is_empty()
-        || program.program.contains('\0')
-        || program.program.contains('\\')
-    {
+    if program.name.is_empty() || program.name.contains('\0') || program.name.contains('\\') {
         return Err(Error::Invalid(
             "run program must be a name on PATH, or with from data a relative path in the plugin's data folder".into(),
         ));
     }
-    let path = Path::new(&program.program);
+    let path = Path::new(&program.name);
     match program.from {
         ProgramSource::Path => {
             if path.components().count() != 1 {
@@ -395,8 +383,8 @@ pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Er
         let Ok(data_canon) = dunce::canonicalize(data_dir) else {
             return Ok(());
         };
-        let refused = |why: String| Error::Invalid(format!("run {}: {why}", program.program));
-        let mut prefix = data_dir.join(&program.program);
+        let refused = |why: String| Error::Invalid(format!("run {}: {why}", program.name));
+        let mut prefix = data_dir.join(&program.name);
         while !prefix.exists() && !prefix.is_symlink() {
             if !prefix.pop() {
                 return Err(refused("cannot read the plugin's data folder".into()));
@@ -407,16 +395,14 @@ pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Er
         if !target.starts_with(&data_canon) {
             return Err(refused("must stay inside the plugin's data folder".into()));
         }
-        if data_dir.join(&program.program).is_file() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt as _;
-                let executable = target
-                    .metadata()
-                    .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0);
-                if !executable {
-                    return Err(refused("is not executable".into()));
-                }
+        #[cfg(unix)]
+        if data_dir.join(&program.name).is_file() {
+            use std::os::unix::fs::PermissionsExt as _;
+            let executable = target
+                .metadata()
+                .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0);
+            if !executable {
+                return Err(refused("is not executable".into()));
             }
         }
     }

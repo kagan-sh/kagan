@@ -26,8 +26,14 @@ impl Downloads {
         self.cancel.clone()
     }
 
-    pub(crate) fn close(&mut self) {
+    pub(crate) fn close(&self) {
         self.cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Drop for Downloads {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
@@ -56,7 +62,7 @@ fn dest(path: &str) -> Result<PathBuf, HostError> {
             "download destination {path:?} must be a relative path inside the plugin's data folder"
         ))
     };
-    if path.is_empty() {
+    if path.is_empty() || path.contains('\0') || path.contains('\\') {
         return Err(refused());
     }
     let mut relative = PathBuf::new();
@@ -136,4 +142,17 @@ pub(crate) fn module(cancel: &Arc<AtomicBool>, grant: &Grant, data: &Path) -> Ho
                     .map_err(|_| HostError::new("the plugin was unloaded"))?
             })
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dest_stays_inside_the_data_folder() {
+        for bad in ["..", "../x", "/abs", "a\\b", "a\0b", ""] {
+            assert!(dest(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(dest("a/b.bin").unwrap(), PathBuf::from("a/b.bin"));
+    }
 }

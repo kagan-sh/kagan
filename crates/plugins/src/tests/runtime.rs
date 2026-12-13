@@ -1,20 +1,23 @@
 use std::process::Command;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use gpui_kit::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, EventKind, Op, OpError, OpResult, PluginId, ProjectId, Run, ThreadOp,
-    ThreadStatus, Timestamp, TurnOutcome,
+    EnvironmentSpec, EventKind, Op, OpError, OpResult, PluginId, PluginOp, ProjectId, Run,
+    ThreadOp, ThreadStatus, Timestamp, TurnOutcome,
 };
 use serde_json::{Value, json};
 
+use crate::PluginHostGlobal;
 use crate::source;
 
 use super::{
-    ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, catalog, check_plugin, event_plugin,
-    event_script, forward, forwarding, install, installed_at, job_seen, open, plugin_loaded,
-    plugin_op, run, sample_manifest, sleep_command, thread, write_plugin,
+    ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, answered, catalog, check_plugin,
+    downloads_forwarding, event_plugin, event_script, forward, forwarded, forwarding, install,
+    installed_at, job_seen, open, plugin_loaded, plugin_op, run, sample_manifest, sleep_command,
+    thread, write_plugin,
 };
 
 #[test]
@@ -555,4 +558,129 @@ fn process_run_starts_a_data_program_in_the_data_folder(cx: &mut TestAppContext)
         refused.contains("inside the plugin's data folder"),
         "{refused}"
     );
+}
+
+// Without the power the host never registers the module, so the script's import fails the
+// load instead of reaching the network.
+#[gpui_kit::test]
+fn downloads_stays_unregistered_without_the_power(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_plugin, _grant) = downloads_forwarding(cx, json!({}));
+    let error = answered(
+        cx,
+        forwarded(
+            "downloads",
+            "download",
+            &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "a".repeat(64)}]),
+        ),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("downloads"), "{error}");
+}
+
+#[gpui_kit::test]
+fn downloads_rejects_a_bad_digest_before_the_network(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_plugin, _grant) = downloads_forwarding(
+        cx,
+        json!({"downloads": [{"host": "api.github.com", "maxBytes": 1024}]}),
+    );
+    let refused = forward(
+        cx,
+        "downloads",
+        "download",
+        &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "not-hex"}]),
+    )
+    .unwrap_err();
+    assert!(refused.contains("64 hex"), "{refused}");
+}
+
+#[gpui_kit::test]
+fn downloads_rejects_a_dest_outside_the_data_folder(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_plugin, _grant) = downloads_forwarding(
+        cx,
+        json!({"downloads": [{"host": "api.github.com", "maxBytes": 1024}]}),
+    );
+    let sha = "a".repeat(64);
+    for dest in ["..", "../x", "/abs", "a\\b", "a\0b"] {
+        let refused = forward(
+            cx,
+            "downloads",
+            "download",
+            &json!(["https://api.github.com/tool.tgz", dest, {"sha256": sha}]),
+        )
+        .unwrap_err();
+        assert!(refused.contains("relative path"), "{dest:?}: {refused}");
+    }
+}
+
+#[gpui_kit::test]
+fn unloading_a_plugin_cancels_its_downloads(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_plugin, _grant) = downloads_forwarding(
+        cx,
+        json!({"downloads": [{"host": "api.github.com", "maxBytes": 1024}]}),
+    );
+    // A refused call still loads the plugin, so its cancel flag is readable.
+    let _ = forward(
+        cx,
+        "downloads",
+        "download",
+        &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "not-hex"}]),
+    )
+    .unwrap_err();
+    let cancel = cx
+        .read(|cx| {
+            cx.global::<PluginHostGlobal>()
+                .0
+                .read(cx)
+                .active
+                .get(&PluginId(ID.into()))
+                .and_then(|active| active.loaded.as_ref())
+                .map(|loaded| loaded.downloads.shared())
+        })
+        .expect("the download test plugin is loaded");
+    assert!(!cancel.load(Ordering::SeqCst));
+    run(
+        cx,
+        Op::Plugin(PluginOp::Disable {
+            id: PluginId(ID.into()),
+        }),
+    )
+    .unwrap();
+    assert!(cancel.load(Ordering::SeqCst));
+}
+
+// The manifest never grants a denied variable, but a tampered in-memory grant must still lose
+// to the runtime denylist.
+#[gpui_kit::test]
+fn process_run_refuses_a_denied_env_even_when_the_grant_names_it(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_plugin, _grant) = forwarding(
+        cx,
+        json!({"run": [{"program": "sh", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]}]}),
+    );
+    cx.update(|cx| {
+        let host = cx.global::<PluginHostGlobal>().0.clone();
+        host.update(cx, |host, _| {
+            host.active
+                .get_mut(&PluginId(ID.into()))
+                .expect("active")
+                .grant
+                .powers
+                .run[0]
+                .allow_env
+                .insert("LD_PRELOAD".into());
+        });
+    });
+    // No shell starts: the denylist check fails first, so this holds on every platform.
+    let refused = forward(
+        cx,
+        "process",
+        "run",
+        &json!(["sh", [], {"env": {"LD_PRELOAD": "/tmp/x.so"}}]),
+    )
+    .unwrap_err();
+    assert!(refused.contains("cannot be set"), "{refused}");
 }
