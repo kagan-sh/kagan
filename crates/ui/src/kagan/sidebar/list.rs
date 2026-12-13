@@ -479,6 +479,12 @@ fn append_thread(
     }
     let children = children_of.contains_key(&thread.id);
     let expanded = !scope.sidebar.closed_threads.contains(&thread.id);
+    let custom_icon: Option<std::sync::Arc<[u8]>> = kg_core::Workspace::try_global(scope.cx)
+        .and_then(|workspace| {
+            workspace
+                .read(scope.cx)
+                .saved_icon_for_line(&thread.provider)
+        });
     rows.push(Row {
         kind: Kind::Thread {
             id: thread.id.clone(),
@@ -492,6 +498,8 @@ fn append_thread(
             expanded,
             agent: kg_domain::agent_mark(&thread.provider),
             link: thread.link,
+            provider: thread.provider.clone(),
+            custom_icon,
         },
         label: thread.title.clone().into(),
         detail: None,

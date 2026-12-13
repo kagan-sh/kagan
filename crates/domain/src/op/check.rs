@@ -10,8 +10,8 @@ use super::{
     TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThreadOp, TurnOp, WindowOp,
 };
 use crate::{
-    ACP_COMMANDS, ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, TITLE_MAX, acp_command,
-    saved_name, split_program, unsafe_char,
+    ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, TITLE_MAX, saved_name, split_program,
+    unsafe_char,
 };
 
 /// Rejects an op a client must not send.
@@ -63,7 +63,7 @@ pub fn check(op: &Op) -> Result<(), String> {
         }) => split_program(program)
             .map(|_| ())
             .map_err(|error| error.to_string()),
-        Op::Program(ProgramOp::Save { name, line }) => {
+        Op::Program(ProgramOp::Save { name, line, .. }) => {
             saved_name(name)?;
             split_program(line)
                 .map(|_| ())
@@ -338,20 +338,6 @@ fn search(op: &ThreadOp) -> Result<(), String> {
     }
 }
 
-// An ACP thread spawns the agent's ACP subcommand, so the link needs one kagan knows. The names
-// come from the one per-agent table, so a new agent is listed the day it is added.
-fn acp_link(program: &str) -> Result<(), String> {
-    if acp_command(program).is_some() {
-        return Ok(());
-    }
-    let known: Vec<_> = ACP_COMMANDS.iter().map(|(name, _, _)| *name).collect();
-    Err(format!(
-        "{} cannot be an ACP thread; kagan knows {}",
-        split_program(program).map_or_else(|_| program.to_owned(), |(name, _)| name),
-        known.join(", ")
-    ))
-}
-
 fn plain(id: &ThreadId) -> Result<(), String> {
     if id.plain() {
         Ok(())
@@ -394,9 +380,6 @@ fn run_options(op: &ThreadOp) -> Result<(), String> {
         if !seen.insert(choice.id.trim()) {
             return Err(format!("--option {} is set twice", choice.id.trim()));
         }
-    }
-    if run.link == Link::Acp {
-        return acp_link(&run.program);
     }
     Ok(())
 }

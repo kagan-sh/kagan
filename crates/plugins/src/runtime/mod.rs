@@ -17,6 +17,7 @@ pub(crate) mod ops;
 pub(crate) mod page;
 pub(crate) mod preview;
 pub(crate) mod process;
+pub(crate) mod programs;
 pub(crate) mod secret;
 pub(crate) mod strip;
 pub(crate) mod threads;

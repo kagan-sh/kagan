@@ -172,6 +172,8 @@ pub struct Workspace {
     pub(crate) archived_delete_questions: BTreeSet<PendingInteractionId>,
     pub(crate) diffs: std::sync::Arc<crate::diff::Cache>,
     pub(crate) usage: crate::usage::Cache,
+    pub(crate) saved_programs: Vec<kg_domain::SavedProgram>,
+    pub(crate) saved_icons: BTreeMap<PathBuf, std::sync::Arc<[u8]>>,
     keymap: kg_domain::Keymap,
     keymap_error: Option<String>,
     pub(crate) plugins: Option<PluginDispatch>,
@@ -331,6 +333,8 @@ impl Workspace {
                         archived_delete_questions: BTreeSet::new(),
                         diffs: crate::diff::Cache::new(),
                         usage: crate::usage::Cache::new(),
+                        saved_programs: Vec::new(),
+                        saved_icons: BTreeMap::new(),
                         keymap: kg_domain::Keymap::default(),
                         keymap_error: None,
                         plugins: None,
@@ -436,6 +440,12 @@ impl Workspace {
     #[must_use]
     pub fn global(cx: &App) -> Entity<Self> {
         cx.global::<WorkspaceGlobal>().0.clone()
+    }
+
+    #[must_use]
+    pub fn try_global(cx: &App) -> Option<Entity<Self>> {
+        cx.try_global::<WorkspaceGlobal>()
+            .map(|global| global.0.clone())
     }
     /// Finds this workspace's programs on `path` and starts them with `shell`, instead of the login
     /// PATH and the shell. A test calls this so its program list does not depend on the machine.

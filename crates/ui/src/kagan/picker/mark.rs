@@ -1,5 +1,5 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, IconName};
+use gpui_kit::component::{Icon, IconName, Sizable as _};
 use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     div, px, svg,
@@ -45,6 +45,22 @@ pub(crate) fn program_mark(
             .child(svg().path(path).size(px(size)).text_color(color))
             .into_any_element();
     }
+    if program.source == ProgramSource::Saved
+        && let Some(icon_path) = &program.icon
+        && let Some(bytes) =
+            kg_core::Workspace::try_global(cx).and_then(|w| w.read(cx).saved_icon(icon_path))
+    {
+        return frame
+            .id(format!("program-icon-{scope}{key}"))
+            .ui_container()
+            .child(
+                Icon::default()
+                    .data(bytes.as_ref())
+                    .with_size(px(size))
+                    .text_color(color),
+            )
+            .into_any_element();
+    }
     let letter = label
         .chars()
         .next()
@@ -63,6 +79,12 @@ pub(crate) fn program_mark(
 
 fn agent_path(command: &str) -> Option<&'static str> {
     agent_mark(command).map(|(_, path)| path)
+}
+
+pub(crate) fn is_acp_program(program: &str, cx: &App) -> bool {
+    kg_domain::acp_command(program).is_some()
+        || kg_core::Workspace::try_global(cx)
+            .is_some_and(|workspace| workspace.read(cx).is_saved_acp(program))
 }
 
 /// The bundled mark of the agent whose command name is `name`, for any surface that shows an

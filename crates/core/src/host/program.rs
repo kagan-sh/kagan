@@ -7,8 +7,7 @@ use gpui_kit::{AsyncApp, WeakEntity};
 use crate::Workspace;
 use kg_domain::{
     KNOWN_PROGRAMS, LISTED_WHEN_MISSING, OpError, OpResult, PROGRAM_INSTALL_FOLDERS, Program,
-    ProgramList, ProgramSource, ProjectId, ProviderCatalog, SavedProgram, acp_command,
-    split_program,
+    ProgramList, ProgramSource, ProjectId, ProviderCatalog, SavedProgram, split_program,
 };
 use kg_process::{find_program, pathext, user_path};
 
@@ -75,6 +74,7 @@ pub(crate) async fn acp_catalog(
 ) -> Result<OpResult> {
     let environment = program_environment_of(this, cx);
     let home = program_home_of(this, cx);
+    let saved = database.call(|store| store.saved_programs()).await?;
     let programs = cx
         .background_executor()
         .spawn(async move {
@@ -84,7 +84,7 @@ pub(crate) async fn acp_catalog(
                 pathext.as_deref(),
                 shell.as_deref(),
                 home.as_deref(),
-                &[],
+                &saved,
                 None,
             )
         })
@@ -92,8 +92,12 @@ pub(crate) async fn acp_catalog(
     let catalog: Vec<(String, String)> = programs
         .programs
         .iter()
-        .filter(|program| program.source == ProgramSource::Known && program.installed())
-        .filter(|program| acp_command(&program.command).is_some())
+        .filter(|program| {
+            program.installed()
+                && program.acp
+                && (program.source == ProgramSource::Known
+                    || program.source == ProgramSource::Saved)
+        })
         .map(|program| (program.command.clone(), program.label.clone()))
         .collect();
     let catalog = database
@@ -141,6 +145,8 @@ pub(crate) fn discover(
             path: found,
             version: None,
             pinned: false,
+            acp: kg_domain::acp_command(command).is_some(),
+            icon: None,
         });
     }
     if let Some(shell) = shell.filter(|shell| !shell.is_empty()) {
@@ -158,6 +164,8 @@ pub(crate) fn discover(
             path: shell.is_file().then_some(shell),
             version: None,
             pinned: false,
+            acp: false,
+            icon: None,
         });
     }
     for saved in saved {
@@ -168,9 +176,11 @@ pub(crate) fn discover(
             command: saved.line.clone(),
             label: saved.name.clone(),
             source: ProgramSource::Saved,
-            path: find_program(Path::new(&name), path, pathext),
+            path: locate(Path::new(&name), path, pathext, home),
             version: None,
             pinned: saved.pinned,
+            acp: saved.acp || kg_domain::acp_command(&saved.line).is_some(),
+            icon: saved.icon.clone(),
         });
     }
     let default = project

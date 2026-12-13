@@ -78,7 +78,7 @@ impl Open {
     ) -> Vec<FocusHandle> {
         let edit = &self.edit;
         let program = edit.program.read(cx).value().trim().to_owned();
-        let agent = kg_domain::acp_command(&program).is_some();
+        let agent = crate::kagan::picker::mark::is_acp_program(&program, cx);
         let mut order = vec![edit.back_focus.clone()];
         if self.automation.is_some() {
             // The header's switch and menu, drawn on this page's title line.
@@ -229,7 +229,7 @@ impl Page {
             .or_else(|| project.program.clone())
             .or_else(|| self.programs.first().cloned())
             .unwrap_or_default();
-        let link = if kg_domain::acp_command(&program).is_some() {
+        let link = if crate::kagan::picker::mark::is_acp_program(&program, cx) {
             seed.link
         } else {
             Link::Terminal

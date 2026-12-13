@@ -24,8 +24,22 @@ pub(super) async fn launch(
 ) -> Result<Launch> {
     let environment = crate::host::program::program_environment_of(this, cx);
     let home = crate::host::program::program_home_of(this, cx);
-    let mut program = resolve_acp(&record.provider, environment.as_ref(), home.as_deref())
-        .map_err(|error| OpError::Invalid(error.to_string()))?;
+    let provider = record.provider.trim().to_owned();
+    let direct_acp = crate::workspace::database(this, cx)?
+        .call(move |store| {
+            Ok(store
+                .saved_programs()?
+                .into_iter()
+                .any(|saved| saved.acp && saved.line.trim() == provider))
+        })
+        .await?;
+    let mut program = resolve_acp(
+        &record.provider,
+        direct_acp,
+        environment.as_ref(),
+        home.as_deref(),
+    )
+    .map_err(|error| OpError::Invalid(error.to_string()))?;
     mount_worktree_git_dir(&record.provider, folder, &mut program.args);
     if !program.unmapped.is_empty() {
         let text = format!(

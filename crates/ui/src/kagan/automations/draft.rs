@@ -3,7 +3,7 @@ use gpui_kit::{AppContext as _, Context, Entity, FocusHandle, Subscription, Wind
 use kg_core::Workspace;
 use kg_domain::{
     Automation, AutomationId, AutomationTime, Clock, EnvironmentId, INTERVAL_MAX, Link,
-    OptionChoice, Project, ProjectId, Timestamp, acp_command,
+    OptionChoice, Project, ProjectId, Timestamp,
 };
 
 use super::Page;
@@ -78,7 +78,7 @@ impl Draft {
             .clone()
             .or_else(|| programs.first().cloned())
             .unwrap_or_default();
-        let link = default_link(&program);
+        let link = default_link(&program, cx);
         Self::open(
             project,
             Opening {
@@ -253,7 +253,7 @@ impl Draft {
             || text != origin.body
             || program != origin.program
             || options != options_text(&origin.options)
-            || self.effective_link(&program) != origin.link
+            || self.effective_link(&program, cx) != origin.link
             || self.folder.spec() != origin.environment
             || time
     }
@@ -269,8 +269,8 @@ impl Draft {
     }
 
     // The link a save would write: a terminal program always runs in a terminal.
-    fn effective_link(&self, program: &str) -> Link {
-        if acp_command(program).is_some() {
+    fn effective_link(&self, program: &str, cx: &gpui_kit::App) -> Link {
+        if crate::kagan::picker::mark::is_acp_program(program, cx) {
             self.link
         } else {
             Link::Terminal
@@ -381,8 +381,8 @@ fn textarea(value: &str, window: &mut Window, cx: &mut Context<Page>) -> Entity<
     })
 }
 
-fn default_link(program: &str) -> Link {
-    if acp_command(program.trim()).is_some() {
+fn default_link(program: &str, cx: &gpui_kit::App) -> Link {
+    if crate::kagan::picker::mark::is_acp_program(program.trim(), cx) {
         Link::Acp
     } else {
         Link::Terminal

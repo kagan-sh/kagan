@@ -570,6 +570,8 @@ enum Kind {
         expanded: bool,
         agent: Option<(&'static str, &'static str)>,
         link: kg_domain::Link,
+        provider: String,
+        custom_icon: Option<std::sync::Arc<[u8]>>,
     },
 }
 

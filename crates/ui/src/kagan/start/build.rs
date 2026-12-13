@@ -138,7 +138,7 @@ impl Kagan {
     pub(super) fn ask_hint(&self, cx: &App) -> Option<&'static str> {
         self.start.ask.as_ref()?;
         Some(match self.picker.read(cx).command(cx) {
-            Ok(program) if self.start.link(&program) == kg_domain::Link::Acp => {
+            Ok(program) if self.start.link(&program, cx) == kg_domain::Link::Acp => {
                 "The first message waits in the chat's box."
             }
             _ => "The first message is typed into the terminal.",

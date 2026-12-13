@@ -243,6 +243,7 @@ pub(crate) enum Area {
     Process,
     Browser,
     Chat,
+    Programs,
 }
 
 impl Area {
@@ -256,6 +257,9 @@ impl Area {
             Self::Browser => "opens and drives the Browser tab for a thread it names",
             Self::Chat => {
                 "reads a chat thread's transcript, sends a prompt, cancels the reply, and reads and changes its prompt box"
+            }
+            Self::Programs => {
+                "lists your programs, saves new program lines, and asks to remove saved programs"
             }
         }
     }

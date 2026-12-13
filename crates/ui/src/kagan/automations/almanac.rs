@@ -5,7 +5,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
-use kg_domain::{Link, Project, acp_command};
+use kg_domain::{Link, Project};
 
 use super::Page;
 use super::list::Pick;
@@ -45,7 +45,8 @@ pub(super) fn body(
     window: &Window,
     cx: &mut Context<Page>,
 ) -> AnyElement {
-    let agent = acp_command(open.edit.program.read(cx).value().trim()).is_some();
+    let agent =
+        crate::kagan::picker::mark::is_acp_program(open.edit.program.read(cx).value().trim(), cx);
     let chat = agent && open.edit.link == Link::Acp;
     let mut body = v_flex()
         .id("automation-page")
@@ -314,7 +315,8 @@ fn prompt(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
     let state = &open.edit.text;
     let focused = state.focus_handle(cx).is_focused(window);
     let ring = cx.theme().ring;
-    let agent = acp_command(open.edit.program.read(cx).value().trim()).is_some();
+    let agent =
+        crate::kagan::picker::mark::is_acp_program(open.edit.program.read(cx).value().trim(), cx);
     let label = if agent { "Prompt" } else { "Script" };
     let empty = state.read(cx).value().trim().is_empty();
     let mut editor = flush_body(state, cx)

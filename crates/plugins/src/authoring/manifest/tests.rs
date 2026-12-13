@@ -5,10 +5,42 @@ use super::*;
 
 #[test]
 fn every_area_names_its_own_power() {
-    let phrases = [Area::Threads, Area::Database, Area::Process, Area::Browser].map(Area::phrase);
+    let phrases = [
+        Area::Threads,
+        Area::Database,
+        Area::Process,
+        Area::Browser,
+        Area::Chat,
+        Area::Programs,
+    ]
+    .map(Area::phrase);
     assert!(phrases.iter().all(|phrase| !phrase.is_empty()));
     let unique: std::collections::BTreeSet<_> = phrases.iter().collect();
     assert_eq!(unique.len(), phrases.len());
+    assert_eq!(
+        Area::Programs.phrase(),
+        "lists your programs, saves new program lines, and asks to remove saved programs"
+    );
+}
+
+#[test]
+fn the_programs_area_parses_and_grants() {
+    let manifest = parsed(&json!({ "powers": { "areas": ["programs"] } }));
+    assert!(manifest.powers.areas.contains(&Area::Programs));
+    let grant = Grant::of(&manifest, std::path::Path::new("/tmp"));
+    let lines = grant.lines();
+    assert!(
+        lines.iter().any(|line| line
+            == "lists your programs, saves new program lines, and asks to remove saved programs"),
+        "{lines:?}"
+    );
+    let empty = Grant::default();
+    assert!(!grant.within(&empty));
+    assert!(grant.within(&grant));
+    let both = grant.intersect(&grant);
+    assert!(both.powers.areas.contains(&Area::Programs));
+    let neither = grant.intersect(&empty);
+    assert!(!neither.powers.areas.contains(&Area::Programs));
 }
 
 fn parsed(extra: &Value) -> Manifest {

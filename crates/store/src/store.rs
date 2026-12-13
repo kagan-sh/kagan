@@ -302,6 +302,16 @@ CREATE INDEX IF NOT EXISTS events_rewinds ON events(thread_id, seq)
     WHERE json_extract(kind, '$.type') = 'rewound';
 ",
     ),
+    Migration::Guarded {
+        sql: "ALTER TABLE saved_programs ADD COLUMN acp INTEGER NOT NULL DEFAULT 0;",
+        table: "saved_programs",
+        column: "acp",
+    },
+    Migration::Guarded {
+        sql: "ALTER TABLE saved_programs ADD COLUMN icon TEXT;",
+        table: "saved_programs",
+        column: "icon",
+    },
 ];
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once
