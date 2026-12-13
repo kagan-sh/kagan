@@ -309,7 +309,7 @@ pub enum ThreadOp {
         id: ThreadId,
         title: String,
     },
-    /// Move a thread to another project; its folder, history, and children stay as they are
+    /// Move a thread to another project; its history and children stay, and a thread out of Personal takes that project's folder
     Move {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
