@@ -157,27 +157,19 @@ impl Kagan {
         let caption = if thread.is_empty() {
             caption.child(asked_when(asked.created_at))
         } else {
-            let kagan = kagan.clone();
-            let thread_id = thread_id.clone();
             caption.child(
                 h_flex()
                     .w_full()
                     .min_w_0()
                     .items_center()
-                    .child(
-                        div().flex_1().min_w_0().overflow_hidden().child(
-                            crate::design::Button::link(
-                                format!("needs-thread-{}", asked.id.0),
-                                thread,
-                            )
-                            .height(crate::design::Height::Row)
-                            .on_click(move |_, window, cx| {
-                                _ = kagan.update(cx, |kagan, cx| {
-                                    kagan.select(thread_id.clone(), window, cx);
-                                });
-                            }),
+                    .child(div().flex_1().min_w_0().overflow_hidden().child(
+                        super::ask_card::thread_link(
+                            format!("needs-thread-{}", asked.id.0),
+                            thread_id,
+                            thread,
+                            kagan,
                         ),
-                    )
+                    ))
                     .child(div().flex_none().child(" · "))
                     .child(div().flex_none().child(asked_when(asked.created_at))),
             )

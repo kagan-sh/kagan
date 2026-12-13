@@ -10,8 +10,8 @@ use kg_core::TYPING_QUIET;
 
 use super::{
     PAGE, bounds_of, click, focused_of, label, open, open_lines, open_surface, open_with_plugins,
-    pending, repo_thread, run_hidden_shell, run_shell, selected_of, set_preference, setup,
-    show_panels, shows, thread_record, value_of, wait_until,
+    pending, press_key, repo_thread, run_hidden_shell, run_shell, selected_of, set_preference,
+    setup, show_panels, shows, thread_record, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -176,6 +176,10 @@ fn a_drawer_permission_names_the_command_it_asks_for(cx: &mut TestAppContext) {
         Some("cargo t -p kg-core"),
         "the drawer card names the command, not only the kind"
     );
+    assert!(
+        !shows(cx, window, &format!("approval-powers-{asked}")),
+        "a tool permission never reads the plugin's cannot-do line"
+    );
 }
 
 #[gpui_kit::test]
@@ -208,6 +212,26 @@ fn a_drawer_permission_jumps_to_the_thread_it_came_from(cx: &mut TestAppContext)
         title,
         "the caption names the thread that asks"
     );
+    for _ in 0..80 {
+        if focused_of(cx, window, &jump) == Some(true) {
+            break;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        focused_of(cx, window, &jump),
+        Some(true),
+        "the jump takes the keyboard on the Tab path"
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        selected_of(cx, window, &format!("thread-{}", second.0)) == Some(true)
+    });
+    click(cx, window, &format!("thread-{}", first.0));
+    wait_until(cx, |cx| {
+        selected_of(cx, window, &format!("thread-{}", first.0)) == Some(true)
+    });
     click(cx, window, &jump);
     wait_until(cx, |cx| {
         selected_of(cx, window, &format!("thread-{}", second.0)) == Some(true)

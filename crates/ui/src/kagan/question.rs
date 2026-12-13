@@ -190,7 +190,11 @@ fn body(
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     let failed = Rc::clone(failed);
-    let parts = parts(&question, cx);
+    let parts = if detail.is_none() {
+        parts(&question, cx)
+    } else {
+        Vec::new()
+    };
     let answers = answers(&question.options, question.asks_permission());
     let handles = number_focuses(
         &format!("{}{}", question.region, question.id.0),
@@ -363,6 +367,7 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                 .font_family(cx.theme().mono_font_family.clone())
                 .type_caption(cx)
                 .text_color(cx.theme().foreground)
+                .line_clamp(6)
                 .child(shown)
                 .into_any_element(),
         );
@@ -391,7 +396,7 @@ fn power_lines(
     let id = |part: &str| format!("{part}-{}{}", question.region, question.id.0);
     let muted = cx.theme().muted_foreground;
     let mut parts = Vec::new();
-    if detail.powers.is_empty() {
+    if detail.powers.is_empty() && question.thread.is_none() {
         parts.push(
         div()
             .id(id("approval-powers"))

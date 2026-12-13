@@ -322,31 +322,53 @@ pub(super) fn options(options: &[PermissionOption]) -> Vec<InteractionOption> {
 }
 
 pub(super) fn detail(call: &ToolCall) -> Option<ApprovalDetail> {
-    let command = ["CommandLine", "command", "cmd"]
-        .into_iter()
-        .find_map(|key| {
-            call.input
-                .as_ref()
-                .and_then(|input| input.get(key)?.as_str())
-        })
-        .map(|command| {
-            if command.len() > DETAIL_TEXT_MAX {
-                cut(command, DETAIL_TEXT_MAX)
-            } else {
-                command.to_owned()
-            }
-        })
-        .or_else(|| call.title.clone())
-        .filter(|text| !text.trim().is_empty());
-    let path = call.locations.first().map(|location| location.path.clone());
-    match (&command, &path) {
+    let target = [
+        "CommandLine",
+        "command",
+        "cmd",
+        "file_path",
+        "path",
+        "pattern",
+        "query",
+        "glob",
+        "url",
+    ]
+    .into_iter()
+    .find_map(|key| {
+        call.input
+            .as_ref()
+            .and_then(|input| input.get(key)?.as_str())
+    })
+    .filter(|text| !text.trim().is_empty())
+    .or_else(|| call.diff.first().map(|diff| diff.path.as_str()))
+    .filter(|text| !text.trim().is_empty())
+    .map(str::to_owned)
+    .or_else(|| {
+        call.title
+            .as_deref()
+            .filter(|title| !title.trim().is_empty())
+            .map(str::to_owned)
+    })
+    .map(|target| {
+        if target.len() > DETAIL_TEXT_MAX {
+            cut(&target, DETAIL_TEXT_MAX)
+        } else {
+            target
+        }
+    });
+    let path = call
+        .locations
+        .first()
+        .map(|location| location.path.clone())
+        .filter(|path| !path.trim().is_empty());
+    match (&target, &path) {
         (None, None) => None,
         _ => Some(ApprovalDetail {
             source: None,
             path,
             powers: Vec::new(),
             caution: None,
-            command,
+            command: target,
         }),
     }
 }
