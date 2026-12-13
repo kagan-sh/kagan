@@ -180,7 +180,6 @@ fn insert_homes(homes: &mut BTreeMap<&'static str, PathBuf>, dir: &Path) {
     homes.insert("CLAUDE_CONFIG_DIR", dir.join("claude"));
     homes.insert("CODEX_HOME", dir.join("codex-home"));
     homes.insert("KIMI_CODE_HOME", dir.join("kimi-home"));
-    homes.insert("CURSOR_CONFIG_DIR", dir.join("cursor"));
 }
 
 fn program() -> &'static str {

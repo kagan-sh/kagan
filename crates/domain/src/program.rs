@@ -9,7 +9,6 @@ pub const KNOWN_PROGRAMS: &[(&str, &str)] = &[
     ("codex", "Codex"),
     ("agy", "Antigravity CLI"),
     ("opencode", "OpenCode"),
-    ("cursor-agent", "Cursor Agent"),
     ("pi", "Pi"),
     ("amp", "Amp"),
     ("aider", "Aider"),
@@ -26,7 +25,7 @@ pub const KNOWN_PROGRAMS: &[(&str, &str)] = &[
 /// program there is found even when that folder is not on the login `PATH`.
 pub const PROGRAM_INSTALL_FOLDERS: &[(&str, &str)] = &[
     ("opencode", ".opencode/bin"),
-    ("cursor-agent", ".local/bin"),
+    ("grok", ".local/bin"),
     ("goose", ".local/bin"),
     ("amp", ".amp/bin"),
     ("agy", ".local/bin"),
@@ -38,7 +37,7 @@ pub const AGENT_MARKS: &[(&str, &str)] = &[
     ("codex", "agents/codex.svg"),
     ("copilot", "agents/copilot.svg"),
     ("opencode", "agents/opencode.svg"),
-    ("cursor-agent", "agents/cursor.svg"),
+    ("grok", "agents/grok.svg"),
     ("kimi", "agents/kimi.svg"),
     ("agy", "agents/antigravity.svg"),
 ];
@@ -268,9 +267,18 @@ mod tests {
             Some(("codex", "agents/codex.svg"))
         );
         assert_eq!(
-            agent_mark("'/opt/my tools/cursor-agent' -p"),
-            Some(("cursor-agent", "agents/cursor.svg"))
+            agent_mark("'/opt/my tools/grok' -p"),
+            Some(("grok", "agents/grok.svg"))
         );
+    }
+
+    #[test]
+    fn grok_is_known_and_cursor_agent_is_not() {
+        assert_eq!(program_label("grok"), "Grok");
+        assert_eq!(agent_mark("grok"), Some(("grok", "agents/grok.svg")));
+        assert_eq!(program_label("cursor-agent"), "cursor-agent");
+        assert_eq!(agent_mark("cursor-agent"), None);
+        assert_eq!(program_label("agent"), "agent");
     }
 
     #[test]
