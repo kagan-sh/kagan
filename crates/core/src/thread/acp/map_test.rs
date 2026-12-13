@@ -135,3 +135,42 @@ fn a_diff_too_long_is_cut_at_a_character_on_both_sides() {
         &diff.new[diff.new.len() - 40..]
     );
 }
+
+#[test]
+fn a_one_line_edit_keeps_only_its_context() {
+    let lines: Vec<String> = (0..8000).map(|n| format!("line {n}")).collect();
+    let mut changed = lines.clone();
+    changed[4000] = "line 4000 edited".into();
+    let old = lines.join("\n");
+    let new = changed.join("\n");
+    assert!(old.len() > 70 * 1024, "{}", old.len());
+    let (old, new) = trim(Some(old), new);
+    let old = old.expect("an old side");
+    assert!(
+        old.len() + new.len() < 2 * 1024,
+        "{}/{}",
+        old.len(),
+        new.len()
+    );
+    assert!(old.contains("line 4000"), "{old}");
+    assert!(new.contains("line 4000 edited"), "{new}");
+    assert!(
+        new.contains("line 3997") && new.contains("line 4003"),
+        "{new}"
+    );
+    assert!(!new.contains("line 0\nline 1\n"), "{new}");
+    assert!(!new.contains("line 7999"), "{new}");
+}
+
+#[test]
+fn a_small_diff_and_a_new_file_pass_through() {
+    let (old, new) = trim(Some("a\nb".into()), "a\nc".into());
+    assert_eq!(old.as_deref(), Some("a\nb"));
+    assert_eq!(new, "a\nc");
+    let (old, new) = trim(None, "whole".into());
+    assert!(old.is_none());
+    assert_eq!(new, "whole");
+    let (old, new) = trim(Some("same".into()), "same".into());
+    assert_eq!(old.as_deref(), Some("same"));
+    assert_eq!(new, "same");
+}

@@ -2,7 +2,7 @@
 
 use kg_domain::{ThreadOption, ThreadOptionValue, ToolCall, ToolKind, ToolLocation};
 
-use super::{AcpEvent, joined, kept, unattended_read_allowed};
+use super::{AcpEvent, Coalesced, joined, kept, unattended_read_allowed};
 
 fn option(id: &str, value: &str, values: &[&str]) -> ThreadOption {
     ThreadOption {
@@ -74,6 +74,21 @@ fn a_burst_of_one_message_becomes_one_write() {
         "another message waits for the next step"
     );
     assert!(received.try_recv().is_err(), "nothing is left behind");
+}
+
+#[test]
+fn thought_chunks_for_one_message_become_one_row() {
+    let mut held = Coalesced::default();
+    assert!(held.push(Some("m1".into()), "look ".into()).is_none());
+    assert!(held.push(Some("m1".into()), "first".into()).is_none());
+    let flushed = held
+        .push(None, " alone".into())
+        .expect("a new id flushes the held text");
+    assert_eq!(flushed.0.as_deref(), Some("m1"));
+    assert_eq!(flushed.1, "look first");
+    let (id, text) = held.take().expect("the last chunk");
+    assert_eq!((id.as_deref(), text.as_str()), (None, " alone"));
+    assert!(held.take().is_none(), "nothing is held twice");
 }
 
 fn tool_call(kind: Option<ToolKind>, paths: &[&str]) -> ToolCall {

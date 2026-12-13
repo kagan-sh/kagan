@@ -13,7 +13,7 @@ use agent_client_protocol::v1::schema::{
 use agent_client_protocol::v1::{ActiveSession, SessionMessage, SessionSetup};
 use agent_client_protocol::{Agent, Channel, Client, Dispatch};
 use gpui_kit::BackgroundExecutor;
-use kg_domain::{EventKind, ThreadOption, ToolStatus, TurnOutcome};
+use kg_domain::{EventKind, ThreadCommand, ThreadOption, ToolStatus, TurnOutcome};
 use kg_process::Process;
 use kg_terminal::Exit;
 
@@ -412,6 +412,7 @@ async fn serve(
     let mut unread = Unread::default();
     let mut repeats = Repeats::default();
     let mut asking = Asking::default();
+    let mut sent_commands: Option<Vec<ThreadCommand>> = None;
     loop {
         let step = if let Some(answer) = asking.opening() {
             futures::select_biased! {
@@ -440,6 +441,7 @@ async fn serve(
                     &mut repeats,
                     &mut asking,
                     &mut options,
+                    &mut sent_commands,
                 )
                 .await;
             }
@@ -477,6 +479,7 @@ async fn heard(
     repeats: &mut Repeats,
     asking: &mut Asking,
     options: &mut Options,
+    commands: &mut Option<Vec<ThreadCommand>>,
 ) {
     match message {
         SessionMessage::PromptResponse(response) => {
@@ -494,6 +497,7 @@ async fn heard(
                 repeats,
                 asking,
                 options,
+                commands,
             )
             .await;
         }
@@ -504,6 +508,10 @@ async fn heard(
     }
 }
 
+fn emit_commands(last: Option<&Vec<ThreadCommand>>, next: &[ThreadCommand]) -> bool {
+    last.is_none_or(|last| last.as_slice() != next)
+}
+
 async fn answer(
     dispatch: Dispatch,
     events: &async_channel::Sender<AcpEvent>,
@@ -511,6 +519,7 @@ async fn answer(
     repeats: &mut Repeats,
     asking: &mut Asking,
     options: &mut Options,
+    commands: &mut Option<Vec<ThreadCommand>>,
 ) {
     let dispatch = match dispatch.into_notification::<SessionNotification>() {
         Ok(Ok(notification)) => {
@@ -559,8 +568,15 @@ async fn answer(
                         .await;
                     }
                 }
-                Some(map::Update::Commands(commands)) => {
-                    send(events, AcpEvent::Log(EventKind::Commands { commands })).await;
+                Some(map::Update::Commands(next)) => {
+                    if emit_commands(commands.as_ref(), &next) {
+                        *commands = Some(next.clone());
+                        send(
+                            events,
+                            AcpEvent::Log(EventKind::Commands { commands: next }),
+                        )
+                        .await;
+                    }
                 }
                 None => {
                     let name = map::name(&notification.update);

@@ -15,6 +15,7 @@ const TOOL_TEXT_MAX: usize = 64 * 1024;
 // A write tool's input is the whole file, and the log, `kg thread events` and every chat read it.
 const TOOL_INPUT_MAX: usize = 8 * 1024;
 const CUT: &str = "\n… (truncated)";
+const DIFF_CONTEXT: usize = 3;
 
 #[derive(Debug)]
 pub(super) struct Chunk {
@@ -249,14 +250,49 @@ fn diffs(content: &[ToolCallContent]) -> Vec<ToolDiff> {
     content
         .iter()
         .filter_map(|content| match content {
-            ToolCallContent::Diff(diff) => Some(ToolDiff {
-                path: diff.path.display().to_string(),
-                old: diff.old_text.as_ref().map(|old| cap(old.clone())),
-                new: cap(diff.new_text.clone()),
-            }),
+            ToolCallContent::Diff(diff) => {
+                let (old, new) = trim(diff.old_text.clone(), diff.new_text.clone());
+                Some(ToolDiff {
+                    path: diff.path.display().to_string(),
+                    old: old.map(cap),
+                    new: cap(new),
+                })
+            }
             _ => None,
         })
         .collect()
+}
+
+fn trim(old: Option<String>, new: String) -> (Option<String>, String) {
+    let Some(old) = old else {
+        return (None, new);
+    };
+    if old == new {
+        return (Some(old), new);
+    }
+    let before: Vec<&str> = old.split('\n').collect();
+    let after: Vec<&str> = new.split('\n').collect();
+    let mut same = 0;
+    while same < before.len() && same < after.len() && before[same] == after[same] {
+        same += 1;
+    }
+    let mut tail = 0;
+    while tail < before.len() - same
+        && tail < after.len() - same
+        && before[before.len() - 1 - tail] == after[after.len() - 1 - tail]
+    {
+        tail += 1;
+    }
+    if same == 0 && tail == 0 {
+        return (Some(old), new);
+    }
+    let start = same.saturating_sub(DIFF_CONTEXT);
+    let old_end = (before.len() - tail + DIFF_CONTEXT).min(before.len());
+    let new_end = (after.len() - tail + DIFF_CONTEXT).min(after.len());
+    (
+        Some(before[start..old_end].join("\n")),
+        after[start..new_end].join("\n"),
+    )
 }
 
 fn location(location: &ToolCallLocation) -> ToolLocation {

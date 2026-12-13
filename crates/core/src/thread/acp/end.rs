@@ -8,6 +8,113 @@ use crate::thread::terminal::waiting;
 use crate::thread::turn_state::Signal;
 use crate::workspace::closed;
 
+#[cfg(test)]
+#[path = "end_test.rs"]
+mod tests;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FailureKind {
+    Quota,
+    Auth,
+    Transport,
+    Provider,
+}
+
+impl FailureKind {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Quota => "quota",
+            Self::Auth => "auth",
+            Self::Transport => "transport",
+            Self::Provider => "provider",
+        }
+    }
+
+    pub(super) fn classify(error: &str) -> Self {
+        let lower = error.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+        if has(&[
+            "quota",
+            "budget-limit",
+            "budget_limit",
+            "rate limit",
+            "rate-limit",
+            "ratelimit",
+            "429",
+            "too many requests",
+            "retryafter",
+            "retry_after",
+            "retry-after",
+        ]) {
+            Self::Quota
+        } else if has(&[
+            "unauthorized",
+            "401",
+            "403",
+            "forbidden",
+            "invalid api key",
+            "invalid_api_key",
+            "authentication",
+            "auth",
+        ]) {
+            Self::Auth
+        } else if has(&[
+            "connection",
+            "timeout",
+            "timed out",
+            "network",
+            "econn",
+            "socket",
+            "transport",
+            "broken pipe",
+            "reset by peer",
+        ]) {
+            Self::Transport
+        } else {
+            Self::Provider
+        }
+    }
+
+    fn retry_after_ms(error: &str) -> Option<u64> {
+        let flat: String = error
+            .to_lowercase()
+            .bytes()
+            .filter(u8::is_ascii_alphanumeric)
+            .map(char::from)
+            .collect();
+        let (_, after) = flat.split_once("retryafter")?;
+        let digits: String = after
+            .bytes()
+            .skip_while(|cell| !u8::is_ascii_digit(cell))
+            .take_while(u8::is_ascii_digit)
+            .map(char::from)
+            .collect();
+        digits.parse().ok()
+    }
+
+    fn wait(ms: u64) -> String {
+        if ms < 1_000 {
+            format!("{ms}ms")
+        } else if ms < 60_000 {
+            format!("{}s", ms / 1_000)
+        } else {
+            format!("{}m", ms / 60_000)
+        }
+    }
+}
+
+pub(super) fn tagged(outcome: TurnOutcome, error: Option<String>) -> Option<String> {
+    if outcome != TurnOutcome::Failed {
+        return error;
+    }
+    let text = error?;
+    let kind = FailureKind::classify(&text);
+    let wait = FailureKind::retry_after_ms(&text).map_or_else(String::new, |ms| {
+        format!(", retry in {}", FailureKind::wait(ms))
+    });
+    Some(format!("{text} [{}{wait}]", kind.tag()))
+}
+
 pub(super) async fn turn_done(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
@@ -33,7 +140,15 @@ pub(super) async fn turn_done(
     // A question the agent asked and left behind is about a turn that is over: the card goes.
     let ended = withdraw_questions(this, id, cx).await;
     let ended = match ended {
-        Ok(()) => waiting(this, id.clone(), Some((outcome, error)), cx).await,
+        Ok(()) => {
+            waiting(
+                this,
+                id.clone(),
+                Some((outcome, tagged(outcome, error))),
+                cx,
+            )
+            .await
+        }
         Err(error) => Err(error),
     };
     // The turn is over, so the oldest message written during it goes now, once.

@@ -3032,6 +3032,42 @@ async fn choosing_a_mode_sends_it_and_refuses_what_the_agent_never_offered(
 }
 
 #[gpui_kit::test]
+async fn choosing_the_value_the_session_already_holds_sends_no_set_call(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_settled"], &[]);
+    agent.answering(
+        "new",
+        &modes("default", &[("default", "Manual"), ("plan", "Plan")]),
+    );
+    let id = started(&fixture, &agent, cx).await;
+    wait_for(&id, |kinds| !options_of(kinds).is_empty(), cx).await;
+
+    op(choice(&id, "mode", "plan"), cx).await.unwrap();
+    wait_for(
+        &id,
+        |kinds| {
+            options_of(kinds)
+                .first()
+                .is_some_and(|mode| mode.value == "plan")
+        },
+        cx,
+    )
+    .await;
+    assert!(agent.path("set-mode").exists(), "the first change goes out");
+    std::fs::remove_file(agent.path("set-mode")).unwrap();
+
+    op(choice(&id, "mode", "plan"), cx).await.unwrap();
+    cx.run_until_parked();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    cx.run_until_parked();
+    assert!(
+        !agent.path("set-mode").exists(),
+        "the session already holds plan, so no set call goes out"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn a_mode_the_agent_offers_as_a_config_option_changes_through_the_config_call(
     cx: &mut TestAppContext,
 ) {
