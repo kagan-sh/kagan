@@ -40,23 +40,28 @@ impl FailureKind {
             "rate limit",
             "rate-limit",
             "ratelimit",
-            "429",
             "too many requests",
             "retryafter",
             "retry_after",
             "retry-after",
-        ]) {
+        ]) || has_code(&lower, "429")
+        {
             Self::Quota
         } else if has(&[
+            "unauthenticated",
             "unauthorized",
-            "401",
-            "403",
+            "auth_error",
+            "auth-error",
+            "auth error",
+            "auth failed",
+            "authentication",
+            "oauth",
             "forbidden",
             "invalid api key",
             "invalid_api_key",
-            "authentication",
-            "auth",
-        ]) {
+        ]) || has_code(&lower, "401")
+            || has_code(&lower, "403")
+        {
             Self::Auth
         } else if has(&[
             "connection",
@@ -76,20 +81,60 @@ impl FailureKind {
     }
 
     fn retry_after_ms(error: &str) -> Option<u64> {
-        let flat: String = error
-            .to_lowercase()
-            .bytes()
-            .filter(u8::is_ascii_alphanumeric)
-            .map(char::from)
-            .collect();
-        let (_, after) = flat.split_once("retryafter")?;
-        let digits: String = after
-            .bytes()
-            .skip_while(|cell| !u8::is_ascii_digit(cell))
-            .take_while(u8::is_ascii_digit)
-            .map(char::from)
-            .collect();
-        digits.parse().ok()
+        const KEYS: &[(&str, bool)] = &[
+            ("retry_after_ms", true),
+            ("retry-after-ms", true),
+            ("retryafterms", true),
+            ("retry_after_seconds", false),
+            ("retry-after-seconds", false),
+            ("retryafterseconds", false),
+            ("retry-after", false),
+            ("retry_after", false),
+            ("retryafter", false),
+        ];
+        let lower = error.to_lowercase();
+        let bytes = lower.as_bytes();
+        let mut at = 0;
+        while at < bytes.len() {
+            if !lower.is_char_boundary(at) {
+                at += 1;
+                continue;
+            }
+            let mut found = None;
+            for (key, millis) in KEYS {
+                if lower[at..].starts_with(key) {
+                    found = Some((key.len(), *millis));
+                    break;
+                }
+            }
+            if let Some((len, millis)) = found {
+                let mut digits = at + len;
+                while digits < bytes.len()
+                    && matches!(
+                        bytes[digits],
+                        b':' | b'=' | b'"' | b'\'' | b' ' | b'\t' | b'\n' | b'\r'
+                    )
+                {
+                    digits += 1;
+                }
+                let start = digits;
+                while digits < bytes.len() && bytes[digits].is_ascii_digit() {
+                    digits += 1;
+                }
+                if start != digits {
+                    let wait: u64 = lower[start..digits].parse().ok()?;
+                    return Some(if millis {
+                        wait
+                    } else {
+                        wait.checked_mul(1_000)?
+                    });
+                }
+                at += len;
+            } else {
+                at += 1;
+            }
+        }
+        None
     }
 
     fn wait(ms: u64) -> String {
@@ -101,6 +146,20 @@ impl FailureKind {
             format!("{}m", ms / 60_000)
         }
     }
+}
+
+fn has_code(haystack: &str, code: &str) -> bool {
+    haystack.match_indices(code).any(|(at, _)| {
+        let before = haystack[..at]
+            .bytes()
+            .last()
+            .is_none_or(|cell| !cell.is_ascii_digit());
+        let after = haystack[at + code.len()..]
+            .bytes()
+            .next()
+            .is_none_or(|cell| !cell.is_ascii_digit());
+        before && after
+    })
 }
 
 pub(super) fn tagged(outcome: TurnOutcome, error: Option<String>) -> Option<String> {

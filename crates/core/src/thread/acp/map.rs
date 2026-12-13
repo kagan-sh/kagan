@@ -251,7 +251,7 @@ fn diffs(content: &[ToolCallContent]) -> Vec<ToolDiff> {
         .iter()
         .filter_map(|content| match content {
             ToolCallContent::Diff(diff) => {
-                let (old, new) = trim(diff.old_text.clone(), diff.new_text.clone());
+                let (old, new) = trim(diff.old_text.as_deref(), &diff.new_text);
                 Some(ToolDiff {
                     path: diff.path.display().to_string(),
                     old: old.map(cap),
@@ -263,12 +263,15 @@ fn diffs(content: &[ToolCallContent]) -> Vec<ToolDiff> {
         .collect()
 }
 
-fn trim(old: Option<String>, new: String) -> (Option<String>, String) {
+fn trim(old: Option<&str>, new: &str) -> (Option<String>, String) {
     let Some(old) = old else {
-        return (None, new);
+        return (None, new.to_owned());
     };
     if old == new {
-        return (Some(old), new);
+        if old.len() > 1_024 {
+            return (Some(String::new()), String::new());
+        }
+        return (Some(old.to_owned()), new.to_owned());
     }
     let before: Vec<&str> = old.split('\n').collect();
     let after: Vec<&str> = new.split('\n').collect();
@@ -284,7 +287,7 @@ fn trim(old: Option<String>, new: String) -> (Option<String>, String) {
         tail += 1;
     }
     if same == 0 && tail == 0 {
-        return (Some(old), new);
+        return (Some(old.to_owned()), new.to_owned());
     }
     let start = same.saturating_sub(DIFF_CONTEXT);
     let old_end = (before.len() - tail + DIFF_CONTEXT).min(before.len());

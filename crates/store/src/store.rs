@@ -278,6 +278,26 @@ DROP VIEW IF EXISTS current_events;
 DROP INDEX IF EXISTS events_rewinds;
 ",
     ),
+    // A thought's streaming chunks share one row per message id, so the log's one UPDATE is the
+    // thought's own text growing: same thread, seq and time, and the new text starts with the old.
+    // Every other UPDATE stays refused, as before.
+    Migration::Sql(
+        r"
+DROP TRIGGER IF EXISTS events_no_update;
+CREATE TRIGGER events_no_update BEFORE UPDATE ON events
+BEGIN
+    SELECT RAISE(ABORT, 'events are append-only')
+    WHERE NEW.thread_id IS NOT OLD.thread_id
+        OR NEW.seq IS NOT OLD.seq
+        OR NEW.at IS NOT OLD.at
+        OR json_extract(OLD.kind, '$.type') IS NOT 'thought'
+        OR json_extract(NEW.kind, '$.type') IS NOT 'thought'
+        OR json_extract(OLD.kind, '$.data.messageId') IS NOT json_extract(NEW.kind, '$.data.messageId')
+        OR instr(json_extract(NEW.kind, '$.data.text'), json_extract(OLD.kind, '$.data.text')) IS NOT 1
+        OR length(json_extract(NEW.kind, '$.data.text')) < length(json_extract(OLD.kind, '$.data.text'));
+END;
+",
+    ),
 ];
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once

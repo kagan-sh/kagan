@@ -56,3 +56,56 @@ fn a_failed_turn_keeps_its_error_and_names_its_kind() {
     );
     assert!(tagged(TurnOutcome::Failed, None).is_none());
 }
+
+#[test]
+fn retry_after_counts_seconds_and_refuses_dates_and_bare_numbers() {
+    assert_eq!(
+        FailureKind::retry_after_ms("Retry-After: 120"),
+        Some(120_000)
+    );
+    assert_eq!(
+        FailureKind::retry_after_ms("retry_after_seconds: 60"),
+        Some(60_000)
+    );
+    assert_eq!(
+        FailureKind::retry_after_ms("Retry-After: Wed, 21 Oct 2026 07:28:00 GMT"),
+        None
+    );
+    assert_eq!(
+        FailureKind::retry_after_ms("retryAfterMs: null, status: 429"),
+        None
+    );
+    assert_eq!(
+        FailureKind::retry_after_ms("provider.quota with retryAfterMs: 12367000"),
+        Some(12_367_000)
+    );
+    assert_eq!(
+        FailureKind::retry_after_ms("délai retry-after: 5"),
+        Some(5_000),
+        "non-ASCII words before the key do not panic"
+    );
+}
+
+#[test]
+fn status_codes_need_boundaries_and_auth_needs_its_own_words() {
+    assert_eq!(
+        FailureKind::classify("git commit failed: missing author"),
+        FailureKind::Provider
+    );
+    assert_eq!(
+        FailureKind::classify("connection refused on 127.0.0.1:4290"),
+        FailureKind::Transport
+    );
+    assert_eq!(
+        FailureKind::classify("request timed out after 4010ms"),
+        FailureKind::Transport
+    );
+    assert_eq!(
+        FailureKind::classify("HTTP 429 too many requests"),
+        FailureKind::Quota
+    );
+    assert_eq!(
+        FailureKind::classify("request failed with 401"),
+        FailureKind::Auth
+    );
+}

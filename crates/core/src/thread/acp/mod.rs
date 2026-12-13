@@ -140,6 +140,9 @@ pub(super) async fn option(
             "the agent offers no {value} for {option}"
         )));
     }
+    if chosen.value == value {
+        return Ok(OpResult::Done);
+    }
     if requester.is_some() && chosen.is_mode() {
         let offered_name = chosen
             .values
@@ -181,7 +184,6 @@ async fn consume(
     cx: &mut AsyncApp,
 ) {
     let mut pending = None;
-    let mut thought = Coalesced::default();
     loop {
         let event = match pending.take() {
             Some(event) => event,
@@ -202,65 +204,10 @@ async fn consume(
             },
             other => other,
         };
-        if let AcpEvent::Chunk {
-            thought: true,
-            text,
-            message_id,
-        } = event
-        {
-            flush(this, &id, thought.push(message_id, text), cx).await;
-            continue;
-        }
-        flush(this, &id, thought.take(), cx).await;
         let outcome = record(this, &id, event, again, at, cx).await;
         if let Err(error) = outcome {
             eprintln!("kg: could not record what the agent said: {error}");
         }
-    }
-    flush(this, &id, thought.take(), cx).await;
-}
-
-async fn flush(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    thought: Option<(Option<String>, String)>,
-    cx: &mut AsyncApp,
-) {
-    let Some((message_id, text)) = thought else {
-        return;
-    };
-    let kinds = vec![EventKind::Thought { text, message_id }];
-    if let Err(error) = Workspace::events(this, id.clone(), kinds, cx).await {
-        eprintln!("kg: could not record what the agent said: {error}");
-    }
-}
-
-#[derive(Default)]
-struct Coalesced {
-    message_id: Option<String>,
-    text: Option<String>,
-}
-
-impl Coalesced {
-    fn push(
-        &mut self,
-        message_id: Option<String>,
-        text: String,
-    ) -> Option<(Option<String>, String)> {
-        if self.message_id == message_id && self.text.is_some() {
-            if let Some(kept) = self.text.as_mut() {
-                kept.push_str(&text);
-            }
-            return None;
-        }
-        let flushed = self.take();
-        self.message_id = message_id;
-        self.text = Some(text);
-        flushed
-    }
-
-    fn take(&mut self) -> Option<(Option<String>, String)> {
-        Some((self.message_id.take(), self.text.take()?))
     }
 }
 

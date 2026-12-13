@@ -508,8 +508,8 @@ async fn heard(
     }
 }
 
-fn emit_commands(last: Option<&Vec<ThreadCommand>>, next: &[ThreadCommand]) -> bool {
-    last.is_none_or(|last| last.as_slice() != next)
+fn emit_commands(last: Option<&[ThreadCommand]>, next: &[ThreadCommand]) -> bool {
+    last.is_none_or(|last| last != next)
 }
 
 async fn answer(
@@ -569,7 +569,7 @@ async fn answer(
                     }
                 }
                 Some(map::Update::Commands(next)) => {
-                    if emit_commands(commands.as_ref(), &next) {
+                    if emit_commands(commands.as_deref(), &next) {
                         *commands = Some(next.clone());
                         send(
                             events,

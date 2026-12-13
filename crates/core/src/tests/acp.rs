@@ -3057,9 +3057,11 @@ async fn choosing_the_value_the_session_already_holds_sends_no_set_call(cx: &mut
     std::fs::remove_file(agent.path("set-mode")).unwrap();
 
     op(choice(&id, "mode", "plan"), cx).await.unwrap();
-    cx.run_until_parked();
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    cx.run_until_parked();
+    // The prompt round-trips behind anything the choice sent, so its completion proves no set
+    // call went out.
+    send(&id, "hi", cx).await;
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert!(agent_said(&kinds).is_empty(), "{kinds:?}");
     assert!(
         !agent.path("set-mode").exists(),
         "the session already holds plan, so no set call goes out"

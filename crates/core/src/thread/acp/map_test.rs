@@ -121,8 +121,9 @@ fn a_long_output_is_cut_at_a_character() {
 #[test]
 fn a_diff_too_long_is_cut_at_a_character_on_both_sides() {
     let long = "é".repeat(TOOL_TEXT_MAX);
+    let changed = format!("{long}x");
     let content = vec![ToolCallContent::Diff(
-        Diff::new("a.ts", long.clone()).old_text(long),
+        Diff::new("a.ts", changed).old_text(long),
     )];
     let diff = diffs(&content).remove(0);
     let old = diff.old.expect("an old side");
@@ -144,7 +145,7 @@ fn a_one_line_edit_keeps_only_its_context() {
     let old = lines.join("\n");
     let new = changed.join("\n");
     assert!(old.len() > 70 * 1024, "{}", old.len());
-    let (old, new) = trim(Some(old), new);
+    let (old, new) = trim(Some(old.as_str()), &new);
     let old = old.expect("an old side");
     assert!(
         old.len() + new.len() < 2 * 1024,
@@ -164,13 +165,21 @@ fn a_one_line_edit_keeps_only_its_context() {
 
 #[test]
 fn a_small_diff_and_a_new_file_pass_through() {
-    let (old, new) = trim(Some("a\nb".into()), "a\nc".into());
+    let (old, new) = trim(Some("a\nb"), "a\nc");
     assert_eq!(old.as_deref(), Some("a\nb"));
     assert_eq!(new, "a\nc");
-    let (old, new) = trim(None, "whole".into());
+    let (old, new) = trim(None, "whole");
     assert!(old.is_none());
     assert_eq!(new, "whole");
-    let (old, new) = trim(Some("same".into()), "same".into());
+    let (old, new) = trim(Some("same"), "same");
     assert_eq!(old.as_deref(), Some("same"));
     assert_eq!(new, "same");
+}
+
+#[test]
+fn an_identical_large_diff_collapses_instead_of_persisting_twice() {
+    let big = "line\n".repeat(20_000);
+    let (old, new) = trim(Some(big.as_str()), &big);
+    assert_eq!(old.as_deref(), Some(""));
+    assert_eq!(new, "");
 }
