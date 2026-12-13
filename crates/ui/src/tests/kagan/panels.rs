@@ -17,9 +17,44 @@ use super::{
 #[gpui_kit::test]
 fn opening_again_brings_the_same_window_forward(cx: &mut TestAppContext) {
     let _data = setup(cx);
-    cx.update(|cx| crate::open_window(cx).unwrap());
+    let first = cx.update(crate::open_window);
+    cx.foreground_executor().block_test(first).unwrap();
     cx.run_until_parked();
-    cx.update(|cx| crate::open_window(cx).unwrap());
+    let second = cx.update(crate::open_window);
+    cx.foreground_executor().block_test(second).unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+}
+
+// Two shows while the first open is still in flight share that one window, and the queued
+// actions run in order: settings first, then skills, so the skills page is showing.
+#[gpui_kit::test]
+fn concurrent_shows_while_opening_share_one_window_and_run_actions_in_order(
+    cx: &mut TestAppContext,
+) {
+    let _data = setup(cx);
+    let settings = cx.update(crate::kagan::show_settings);
+    let skills = cx.update(crate::kagan::show_skills);
+    cx.foreground_executor().block_test(settings).unwrap();
+    cx.foreground_executor().block_test(skills).unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    let window = cx.update(|cx| cx.windows()[0]);
+    assert!(
+        shows(cx, window, "skills-search"),
+        "the second queued action runs last"
+    );
+}
+
+// Dropping the first show's task cannot cancel the in-flight open: the driver is detached, so
+// the second waiter still resolves and the main window is never wedged in `Opening`.
+#[gpui_kit::test]
+fn dropping_the_first_show_does_not_wedge_the_main_window(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let first = cx.update(crate::kagan::show);
+    drop(first);
+    let second = cx.update(crate::kagan::show);
+    cx.foreground_executor().block_test(second).unwrap();
     cx.run_until_parked();
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
 }
@@ -100,7 +135,9 @@ fn dock_count_tracks_distinct_threads_after_the_window_closes(cx: &mut TestAppCo
             attention.questions.len() == 2 && attention.count(cx) == 1
         })
     });
-    cx.update(crate::about::show);
+    let show = cx.update(crate::about::show);
+    cx.foreground_executor().block_test(show).unwrap();
+    cx.run_until_parked();
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();

@@ -268,7 +268,7 @@ impl Kagan {
             .into_iter()
             .filter_map(|open| {
                 let declared = surface::find_declared(&open.plugin, &open.contribution, cx)?;
-                Some(surface::mount(&declared, open.details, window, cx))
+                Some(surface::mount(&declared, open.details, window, cx, None))
             })
             .collect();
         self.sync_panels(cx);

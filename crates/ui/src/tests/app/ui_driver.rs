@@ -19,7 +19,8 @@ fn a_plugin_window_opened_before_the_main_window_is_not_window_zero(cx: &mut Tes
         1,
         "the plugin's hidden window opens before kagan's"
     );
-    let kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let main = cx.update(|cx| kagan.read(cx).window_handle());
     cx.update(|cx| {

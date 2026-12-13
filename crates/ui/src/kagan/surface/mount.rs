@@ -20,40 +20,145 @@ pub(in crate::kagan) fn mount(
     details: bool,
     window: &mut Window,
     cx: &mut Context<Kagan>,
+    warm: Option<Result<(), String>>,
 ) -> Slot {
-    let host = PluginHost::global(cx);
-    let web = host.read(cx).web_file(&declared.plugin, &declared.id);
-    if web.is_some() {
-        let loaded = host.update(cx, |host, cx| host.load_plugin(&declared.plugin, cx));
-        let (web, error) = match loaded {
-            Ok(()) => (web, None),
-            Err(error) => (None, Some(mount_error(&error))),
-        };
-        return Slot {
-            web,
-            error,
-            ..Slot::new(declared, details, cx)
-        };
+    let mut slot = Slot::new(declared, details, cx);
+    let handle = window.window_handle();
+    let plugin = declared.plugin.clone();
+    let panel = declared.id.clone();
+    slot.web = PluginHost::global(cx).read(cx).web_file(&plugin, &panel);
+    if let Some(Err(message)) = warm {
+        slot.web = None;
+        slot.error = Some(message.clone());
+        cx.notify();
+        return slot;
     }
-    let mounted = host.update(cx, |host, cx| {
-        host.mount_panel(&declared.plugin, &declared.id, window, cx)
-    });
-    let (view, error) = match mounted {
-        Ok(view) => (Some(view), None),
-        Err(error) => (None, Some(mount_error(&error))),
-    };
-    let snapshot_watch = view.as_ref().map(|view| {
-        std::rc::Rc::new(
-            cx.subscribe(view, |_, _, _: &gpui_shell::SnapshotPublished, cx| {
+    if slot.web.is_none() {
+        let direct = PluginHost::global(cx).update(cx, |host, cx| {
+            host.mount_panel_direct(&plugin, &panel, window, cx)
+        });
+        match direct {
+            Some(Ok(view)) => {
+                let watch = std::rc::Rc::new(cx.subscribe(
+                    &view,
+                    |_, _, _: &gpui_shell::SnapshotPublished, cx| {
+                        cx.notify();
+                    },
+                ));
+                slot.view = Some(view);
+                slot.snapshot_watch = Some(watch);
+                return slot;
+            }
+            Some(Err(error)) => {
+                slot.error = Some(mount_error(&error));
                 cx.notify();
-            }),
-        )
-    });
-    Slot {
-        view,
-        _snapshot_watch: snapshot_watch,
-        error,
-        ..Slot::new(declared, details, cx)
+                return slot;
+            }
+            None => {}
+        }
+    }
+    if slot.web.is_some() && warm.is_some() {
+        return slot;
+    }
+    let id = slot.id.clone();
+    let weak = cx.weak_entity();
+    let task = if slot.web.is_some() {
+        let load = PluginHost::global(cx).update(cx, |host, cx| host.load_plugin(&plugin, cx));
+        let generation = PluginHost::global(cx)
+            .read(cx)
+            .load_generation(&plugin)
+            .unwrap_or(slot.generation);
+        slot.generation = generation;
+        let plugin = plugin.clone();
+        cx.spawn(async move |_, cx| {
+            if let Err(error) = load.await {
+                let _ = weak.update(cx, |kagan, cx| {
+                    kagan.fill_mount(
+                        &id,
+                        &plugin,
+                        generation,
+                        None,
+                        Some(&mount_error(&error)),
+                        cx,
+                    );
+                });
+            }
+        })
+    } else {
+        let mounted = PluginHost::global(cx)
+            .update(cx, |host, cx| host.mount_panel(&plugin, &panel, handle, cx));
+        let generation = PluginHost::global(cx)
+            .read(cx)
+            .load_generation(&plugin)
+            .unwrap_or(slot.generation);
+        slot.generation = generation;
+        let plugin = plugin.clone();
+        cx.spawn(async move |_, cx| {
+            let (view, error) = match mounted.await {
+                Ok(view) => (Some(view), None),
+                Err(error) => (None, Some(mount_error(&error))),
+            };
+            let _ = weak.update(cx, |kagan, cx| {
+                kagan.fill_mount(
+                    &id,
+                    &plugin,
+                    generation,
+                    view.as_ref(),
+                    error.as_deref(),
+                    cx,
+                );
+            });
+        })
+    };
+    slot = Slot {
+        _mount: Some(task),
+        ..slot
+    };
+    slot
+}
+
+impl Kagan {
+    pub(in crate::kagan) fn fill_mount(
+        &mut self,
+        id: &str,
+        plugin: &PluginId,
+        generation: u64,
+        view: Option<&gpui_kit::Entity<gpui_shell::ScriptView>>,
+        error: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let generation_now = PluginHost::try_global(cx)
+            .and_then(|host| host.read(cx).generation(plugin))
+            .unwrap_or(generation);
+        let mut filled = false;
+        for slot in self
+            .slots
+            .tool
+            .iter_mut()
+            .chain(self.screen.page_mut())
+            .chain(self.right.slots.iter_mut())
+            .chain(self.slots.replaced.mounted.values_mut())
+        {
+            if slot.id == id && slot.generation == generation {
+                if let Some(view) = view {
+                    slot.snapshot_watch = Some(std::rc::Rc::new(cx.subscribe(
+                        view,
+                        |_, _, _: &gpui_shell::SnapshotPublished, cx| {
+                            cx.notify();
+                        },
+                    )));
+                    slot.view = Some(view.clone());
+                }
+                if let Some(error) = error {
+                    slot.error = Some(error.to_owned());
+                }
+                slot.generation = generation_now;
+                filled = true;
+            }
+        }
+        if filled {
+            cx.notify();
+        }
     }
 }
 

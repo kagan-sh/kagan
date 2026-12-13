@@ -283,7 +283,7 @@ async fn start(
         });
     }
     if started.is_ok() {
-        crate::host::load_status(host, &record.id, cx);
+        crate::host::load_status(host, &record.id, cx).await;
     }
     started
 }

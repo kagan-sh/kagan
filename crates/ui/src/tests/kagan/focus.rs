@@ -14,7 +14,8 @@ use crate::tests::kagan::{
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
     setup(cx);
     let id = run_shell(cx);
-    let kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     (kagan, id)
 }
@@ -24,7 +25,8 @@ fn a_hidden_sidebar_starts_on_the_page(cx: &mut TestAppContext) {
     setup(cx);
     run_shell(cx);
     set_preference(cx, "main.left-sidebar", serde_json::json!(false));
-    let _kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let _kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
     // The layout loads off the first frame, so paint the frame that shows where it put the keyboard.

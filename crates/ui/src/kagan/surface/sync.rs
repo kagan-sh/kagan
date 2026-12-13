@@ -64,15 +64,14 @@ impl Kagan {
             return false;
         };
         let declared = find_declared(&slot.plugin, &slot.contribution, cx);
-        let generation =
-            PluginHost::try_global(cx).and_then(|host| host.read(cx).generation(&slot.plugin));
-        if declared.is_some()
-            && (generation == Some(slot.generation)
-                || (generation.is_none() && slot.error.is_some()))
-        {
+        let stale = PluginHost::try_global(cx).is_none_or(|host| {
+            host.read(cx)
+                .mount_stale(&slot.plugin, slot.generation, slot.error.is_some())
+        });
+        if declared.is_some() && !stale {
             return false;
         }
-        let next = declared.map(|declared| mount(&declared, slot.details, window, cx));
+        let next = declared.map(|declared| mount(&declared, slot.details, window, cx, None));
         if tool {
             self.slots.tool = next;
         } else if let Some(next) = next {
@@ -91,13 +90,14 @@ impl Kagan {
         let mut next = Vec::with_capacity(self.right.slots.len());
         for slot in std::mem::take(&mut self.right.slots) {
             let declared = find_declared(&slot.plugin, &slot.contribution, cx);
-            let generation =
-                PluginHost::try_global(cx).and_then(|host| host.read(cx).generation(&slot.plugin));
+            let stale = PluginHost::try_global(cx).is_none_or(|host| {
+                host.read(cx)
+                    .mount_stale(&slot.plugin, slot.generation, slot.error.is_some())
+            });
             if declared
                 .as_ref()
                 .is_some_and(|declared| declared.placement == SurfacePlacement::Right)
-                && (generation == Some(slot.generation)
-                    || (generation.is_none() && slot.error.is_some()))
+                && !stale
             {
                 next.push(slot);
                 continue;
@@ -106,7 +106,7 @@ impl Kagan {
             if let Some(declared) =
                 declared.filter(|item| item.placement == SurfacePlacement::Right)
             {
-                next.push(mount(&declared, slot.details, window, cx));
+                next.push(mount(&declared, slot.details, window, cx, None));
             }
         }
         self.right.slots = next;

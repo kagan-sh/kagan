@@ -20,7 +20,7 @@ mod ui_registry;
 mod web;
 mod web_page;
 
-use gpui_kit::App;
+use gpui_kit::{App, Task};
 
 pub use brand::{Assets, prepare_window};
 pub use presentation::{Presentation, set_presentation};
@@ -43,7 +43,7 @@ pub fn init(cx: &mut App) {
     kagan::install_keys(cx);
     let workspace = kg_core::Workspace::global(cx);
     cx.subscribe(&workspace, |_, event, cx| {
-        let result = match event {
+        let task = match event {
             kg_core::WorkspaceEvent::Settings => kagan::show_settings(cx),
             kg_core::WorkspaceEvent::SettingsPlugins => kagan::show_plugin_settings(cx),
             kg_core::WorkspaceEvent::Skills => kagan::show_skills(cx),
@@ -57,9 +57,12 @@ pub fn init(cx: &mut App) {
             kg_core::WorkspaceEvent::NewSkill => kagan::start_skill(cx),
             _ => return,
         };
-        if let Err(error) = result {
-            eprintln!("kg: {error}");
-        }
+        cx.spawn(async move |_| {
+            if let Err(error) = task.await {
+                eprintln!("kg: {error}");
+            }
+        })
+        .detach();
     })
     .detach();
     kagan::watch_waiting(cx);
@@ -78,7 +81,7 @@ pub fn plugins_ready(cx: &mut App) {
 /// # Errors
 ///
 /// When the platform cannot open a window.
-pub fn open_window(cx: &mut App) -> gpui_kit::Result<()> {
+pub fn open_window(cx: &mut App) -> Task<gpui_kit::Result<()>> {
     kagan::show(cx)
 }
 
@@ -93,7 +96,7 @@ pub(crate) fn show_preview(thread: Option<kg_domain::ThreadId>, path: String, cx
 /// # Errors
 ///
 /// When the platform cannot open a window.
-pub fn show_start_failure(message: String, cx: &mut App) -> gpui_kit::Result<()> {
+pub fn show_start_failure(message: String, cx: &mut App) -> Task<gpui_kit::Result<()>> {
     gpui_kit::init(cx);
     failed::show(message.into(), cx)
 }

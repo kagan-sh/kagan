@@ -1,5 +1,7 @@
 //! The plugin host: discovery, activation, contributions, and the panels and pages plugins add.
 
+extern crate gpui_kit as gpui;
+
 mod authoring;
 mod call;
 mod install;
@@ -13,8 +15,8 @@ pub(crate) use runtime::log;
 pub(crate) use runtime::log::{Level, log};
 pub use runtime::strip::{PluginStrip, StatusItem, StatusTone};
 pub(crate) use runtime::{
-    area, ask, browser, chat, clipboard, commands, database, files, host, jobs, ops, page, process,
-    secret, strip, threads, ui_host, watchdog, web_store,
+    area, ask, browser, chat, clipboard, commands, database, downloads, files, host, jobs, ops,
+    page, process, secret, strip, threads, ui_host, watchdog, web_store,
 };
 
 #[cfg(test)]

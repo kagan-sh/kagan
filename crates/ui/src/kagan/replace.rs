@@ -49,7 +49,7 @@ const NESTED: &str = "ThreadChat";
 #[derive(Default)]
 pub(super) struct Replaced {
     chosen: BTreeMap<Slot, PluginId>,
-    mounted: BTreeMap<Slot, surface::Slot>,
+    pub(super) mounted: BTreeMap<Slot, surface::Slot>,
     // A choice made here wins over a saved one still being read.
     epoch: u64,
     delivered: Option<(PluginId, serde_json::Value)>,
@@ -155,10 +155,11 @@ impl Kagan {
         {
             return Err(Lost::Stopped(error));
         }
-        let generation = host.read(cx).generation(plugin);
         if let Some(mounted) = self.slots.replaced.mounted.get(&slot)
             && mounted.contribution == panel.id
-            && generation == Some(mounted.generation)
+            && !host
+                .read(cx)
+                .mount_stale(plugin, mounted.generation, mounted.error.is_some())
         {
             return match &mounted.view {
                 Some(view) => built(view.read(cx)),
@@ -168,7 +169,7 @@ impl Kagan {
         let Some(declared) = surface::Declared::from(plugin.clone(), &panel) else {
             return Err(Lost::Unoffered);
         };
-        let mounted = surface::mount(&declared, false, window, cx);
+        let mounted = surface::mount(&declared, false, window, cx, None);
         if let Some(error) = &mounted.error {
             return Err(Lost::Unloaded(first_line(error).to_owned()));
         }

@@ -1,7 +1,7 @@
 use gpui_kit::{
     AnyElement, App, Bounds, ContentMask, Context, Element, ElementId, Entity, GlobalElementId,
     InspectorElementId, InteractiveElement as _, IntoElement, LayoutId, ParentElement as _, Pixels,
-    Styled as _, Window, canvas, div,
+    Styled as _, Task, Window, canvas, div,
 };
 use gpui_shell::ScriptView;
 use kg_core::Workspace;
@@ -19,6 +19,7 @@ pub(super) struct Overlay {
     activation: Option<u64>,
     generation: Option<u64>,
     view: Option<Entity<ScriptView>>,
+    _mount: Option<Task<()>>,
 }
 
 impl Kagan {
@@ -34,7 +35,7 @@ impl Kagan {
         });
         let current = |plugin: &PluginId, cx: &App| {
             let host = host.read(cx);
-            (host.activation(plugin), host.generation(plugin))
+            (host.activation(plugin), host.load_generation(plugin))
         };
         self.slots.overlays.retain(|overlay| {
             let (activation, generation) = current(&overlay.plugin, cx);
@@ -51,19 +52,52 @@ impl Kagan {
             {
                 continue;
             }
-            let view = host
-                .update(cx, |host, cx| host.mount_overlay(&plugin, window, cx))
-                .inspect_err(|error| {
-                    let message = format!("could not draw the overlay: {}", mount_error(error));
-                    host.read(cx).report(&plugin, &message, cx);
-                })
-                .ok(); // The error is logged above.
+            let handle = window.window_handle();
+            let mount = host.update(cx, |host, cx| host.mount_overlay(&plugin, handle, cx));
             let (activation, generation) = current(&plugin, cx);
+            let weak = cx.weak_entity();
+            let mounting = plugin.clone();
+            let task = cx.spawn(async move |_, cx| match mount.await {
+                Ok(view) => {
+                    let _ = weak.update(cx, |kagan, cx| {
+                        let current = PluginHost::try_global(cx).map(|host| {
+                            let host = host.read(cx);
+                            (host.activation(&mounting), host.load_generation(&mounting))
+                        });
+                        let Some(current) = current else {
+                            return;
+                        };
+                        if current != (activation, generation) {
+                            return;
+                        }
+                        if let Some(overlay) = kagan
+                            .slots
+                            .overlays
+                            .iter_mut()
+                            .find(|overlay| overlay.plugin == mounting)
+                        {
+                            overlay.activation = current.0;
+                            overlay.generation = current.1;
+                            overlay.view = Some(view);
+                            cx.notify();
+                        }
+                    });
+                }
+                Err(error) => {
+                    let message = format!("could not draw the overlay: {}", mount_error(&error));
+                    let _ = weak.update(cx, |_, cx| {
+                        if let Some(host) = PluginHost::try_global(cx) {
+                            host.read(cx).report(&mounting, &message, cx);
+                        }
+                    });
+                }
+            });
             self.slots.overlays.push(Overlay {
                 plugin,
                 activation,
                 generation,
-                view,
+                view: None,
+                _mount: Some(task),
             });
         }
         cx.notify();

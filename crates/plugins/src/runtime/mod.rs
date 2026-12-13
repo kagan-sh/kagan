@@ -5,6 +5,7 @@ pub(crate) mod chat;
 pub(crate) mod clipboard;
 pub(crate) mod commands;
 pub(crate) mod database;
+pub(crate) mod downloads;
 pub(crate) mod files;
 pub(crate) mod host;
 pub(crate) mod jobs;

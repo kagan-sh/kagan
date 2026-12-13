@@ -74,7 +74,8 @@ fn path(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Vec<Str
 #[gpui_kit::test]
 fn a_long_list_draws_only_the_rows_the_window_shows(cx: &mut TestAppContext) {
     let _data = host_then(cx, |dir| seed_many(dir, MANY));
-    let _kagan = cx.update(|cx| crate::kagan::open(cx).unwrap());
+    let task = cx.update(crate::kagan::open);
+    let _kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows()[0]);
 

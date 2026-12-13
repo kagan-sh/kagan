@@ -252,15 +252,17 @@ fn an_error_holding_a_secret_shows_it_hidden_to_every_caller(cx: &mut TestAppCon
     assert_eq!(text, "401 for Bearer [secret]");
 
     let window = cx.add_window(|_, _| gpui_kit::EmptyView);
-    let mounted = cx.update(|cx| {
+    let handle = cx.update(|cx| {
         window
-            .update(cx, |_, window, cx| {
-                crate::PluginHost::global(cx).update(cx, |host, cx| {
-                    host.mount_named_view(&PluginId(ID.into()), "Side", window, cx)
-                })
-            })
+            .update(cx, |_, window, _cx| window.window_handle())
             .unwrap()
     });
+    let task = cx.update(|cx| {
+        crate::PluginHost::global(cx).update(cx, |host, cx| {
+            host.mount_named_view(&PluginId(ID.into()), "Side", handle, cx)
+        })
+    });
+    let mounted = cx.foreground_executor().block_test(task);
     let Err(crate::MountError::Failed(error)) = mounted else {
         panic!("{mounted:?}")
     };

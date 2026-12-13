@@ -56,7 +56,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let step = self.commit(op, None, window, cx);
+        let step = self.commit(op, None, window, cx, None);
         self.after_commit(step, window, cx);
     }
 

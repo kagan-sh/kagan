@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::fetch::{Clipboard, Env, Fetch, FetchKind, Method, Powers};
+use super::fetch::{Clipboard, Download, Env, Fetch, FetchKind, Method, Powers, ProgramSource};
 use super::{Manifest, Setting};
 
 /// The command a click on the strip line runs, as the install screen names it.
@@ -127,6 +127,21 @@ impl Grant {
                         })
                     })
                     .collect(),
+                downloads: theirs
+                    .downloads
+                    .iter()
+                    .filter_map(|asked| {
+                        mine.downloads.iter().find_map(|approved| {
+                            asked
+                                .host
+                                .eq_ignore_ascii_case(&approved.host)
+                                .then(|| Download {
+                                    host: asked.host.clone(),
+                                    max_bytes: asked.max_bytes.min(approved.max_bytes),
+                                })
+                        })
+                    })
+                    .collect(),
                 clipboard: Clipboard {
                     read: mine.clipboard.read && theirs.clipboard.read,
                     write: mine.clipboard.write && theirs.clipboard.write,
@@ -176,6 +191,11 @@ impl Grant {
                     .iter()
                     .any(|had| had.host == fetch.host && fetch.methods.is_subset(&had.methods))
             })
+            && new.downloads.iter().all(|asked| {
+                old.downloads.iter().any(|had| {
+                    had.host.eq_ignore_ascii_case(&asked.host) && asked.max_bytes <= had.max_bytes
+                })
+            })
             && (!new.clipboard.read || old.clipboard.read)
             && (!new.clipboard.write || old.clipboard.write)
             && (!new.open_url || old.open_url)
@@ -217,16 +237,36 @@ impl Grant {
         let powers = &self.powers;
         let mut lines = Vec::new();
         for program in &powers.run {
-            lines.push(match program.env {
-                Some(Env::Inherit) => format!(
-                    "runs {} with your environment, your files and this app's access",
-                    program.program
-                ),
-                None => format!(
-                    "runs {} with your files and this app's access",
-                    program.program
-                ),
-            });
+            let mut line = format!("runs {}", program.name);
+            if matches!(program.from, ProgramSource::Data) {
+                line.push_str(" from its own data folder");
+            }
+            if !program.allow_env.is_empty() {
+                line.push_str(" (sets ");
+                line.push_str(
+                    &program
+                        .allow_env
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+                line.push(')');
+            }
+            match program.env {
+                Some(Env::Inherit) => {
+                    line.push_str(" with your environment, your files and this app's access");
+                }
+                None => line.push_str(" with your files and this app's access"),
+            }
+            lines.push(line);
+        }
+        for download in &powers.downloads {
+            lines.push(format!(
+                "downloads files from {} (up to {})",
+                download.host,
+                megabytes(download.max_bytes)
+            ));
         }
         let mut local_ports = BTreeSet::new();
         for fetch in &powers.fetch {
@@ -291,4 +331,11 @@ impl Grant {
         }
         lines
     }
+}
+
+fn megabytes(max_bytes: u64) -> String {
+    if max_bytes < 1024 * 1024 {
+        return "< 1 MB".into();
+    }
+    format!("{} MB", max_bytes.div_ceil(1024 * 1024))
 }
