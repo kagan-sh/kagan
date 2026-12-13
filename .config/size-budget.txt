@@ -49,8 +49,8 @@ target 35000
 # Cost: v0.23.0 wave 1 combined (prototype and resize, design foundation, list and focus, Automations calm column, the Archived page and its layers, start/picker/settings and the Move card, core fixes) takes product Rust from the release base's 127186 to 128947 (+1761), tests not counted; each lane's own Cost line above says what its share buys.
 # Cost: product Rust went from main's 128936 to 129218 (+282), tests not counted: Antigravity (`agy`) usage provider in `kg-domain`, `agy usage --json` locate/capture/parse in `kg-core`, and the Usage popover seal and `agy login` door in `kg-ui`. The v23-agy-usage decision text records it.
 # Cost: product Rust went from main's 127186 to 128654 (+1468), tests not counted: Wave 4 combines the 5 radical refactors (-1,200+ LOC), Antigravity icon + Option A sidebar toggles + symmetric rounded right pane + Variant B 2-tier sidebar footer + Automations modal delete and field padding, safe ACP sandbox/permission relaxations and 3 security tightenings, bulleted agent preamble + skill_load enum + kg-browser skill, and thread_ask MCP tool + CLI missing-ID hints.
-ceiling 129770
-# Cost: product Rust went from main's 128889 to 129770 (+881), tests not counted: the async-window fork sync pins (`gpui-kit` at `5fbeaca`, `gpui-fast` at `411f626d` with async `open_window`, `gpui-macros` patched from the kit, `tree-sitter` at `0.27.2`, `gpui-fast-apple` at `0.1.22`), the async `ComponentWindowOpener` with the reopen and start-failure paths in `crates/kg/src/app.rs`, the two-state main window with its coalescing waiters in `crates/ui/src/kagan/window.rs`, the two-state About window and the async start-failure window, the single-flight `PluginHost::load` with its waiter broadcast and teardown, and the settle that waits for an in-flight load; `crates/plugins/src/runtime/host/activation.rs` is listed at 644 and `crates/plugins/src/runtime/host/mod.rs` at 605. Decision 484 records it.
+ceiling 129917
+# Cost: product Rust went from main's 128889 to 129917 (+1028), tests not counted: the async-window fork sync pins (`gpui-kit` at `5fbeaca`, `gpui-fast` at `411f626d` with async `open_window`, `gpui-macros` patched from the kit, `tree-sitter` at `0.27.2`, `gpui-fast-apple` at `0.1.22`), the async `ComponentWindowOpener` with the reopen and start-failure paths in `crates/kg/src/app.rs`, the two-state main window and the two-state About window with their detached drivers and waiter broadcast, the async start-failure window, the single-flight `PluginHost::load` with its waiter broadcast, host-gone teardown and re-verified loading token, the mount's refreshed attempt generation with the `load_generation` accessor, the settings in-flight mount map, the quit re-check, and the settle that waits for an in-flight load; `crates/plugins/src/runtime/host/activation.rs` is listed at 673, `crates/ui/src/kagan/settings.rs` at 634 and `crates/plugins/src/runtime/host/mod.rs` at 605. Decision 484 records it.
 # Cost: product Rust went from main's 128654 to 128664 (+10), tests not counted: the GDK_BACKEND Wayland choice in crates/kg/src/app.rs with its empty-token skip, and the X11 notice naming DISPLAY with GDK_BACKEND. Decision 476 records it.
 # Cost: product Rust went from main's 127186 to 127717 (+531), tests not counted: design::Button and the IconButton kinds with one keyed focus handle, the opacity names, the geometry files, the two new fixed sizes, the gallery's button, icon-button and alpha sections, and the label and focus tests. `crates/ui/src/kagan/design.rs` is listed at 1679 for them. D-design records it.
 # Cost: product Rust went from main's 127186 to 127268 (+82): the list's Show door with its own tab stop and the focus hand-off when the list hides, the top strip every page draws with the list hidden, the one-row needs-you banner, the list's top row on the header line, and the Skills save landing; `thread_row` in `sidebar.rs` is the one place a thread row id is built. Decision L2 records it.
@@ -137,7 +137,7 @@ crates/ui/src/kagan/commands.rs 1064
 crates/ui/src/kagan/chat/option_menu.rs 827
 crates/ui/src/kagan/commands/saved.rs 966
 crates/ui/src/kagan/design.rs 1679
-crates/ui/src/kagan/settings.rs 624
+crates/ui/src/kagan/settings.rs 634
 crates/ui/src/kagan/tabs.rs 601
 crates/ui/src/kagan/sidebar.rs 606
 crates/ui/src/terminal.rs 662
@@ -233,5 +233,5 @@ crates/core/src/thread/run.rs 609
 # Cost: fix round 2 keeps the ledger's room while it is open: 31 product lines on the branch's 123327 (123358), tests not counted, with the card's one box moved to `crates/ui/src/kagan/chat/meridian/card.rs`. 434 records it.
 crates/core/src/workspace/mod.rs 623
 # Cost: product Rust went from main's 128686 to 128810 (+124), tests not counted: the Archived delete's named-threads op with its expanded dependents and shared history bytes, the partitioned refused-worktree delete that keeps refused trees archived and names them, the per-row delete question's refusal sentence, and the page question cleared on every op end. Decision 482 records it.
-crates/plugins/src/runtime/host/activation.rs 644
+crates/plugins/src/runtime/host/activation.rs 673
 crates/plugins/src/runtime/host/mod.rs 605

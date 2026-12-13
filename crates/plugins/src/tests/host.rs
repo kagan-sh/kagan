@@ -14,8 +14,8 @@ use super::{
     AREAS_PROBE, COMMAND_PROBE, ID, MAIN, RENAME_PROBE, THREAD, THREAD_OPS, THREADS_FORWARD,
     answered, call, call_and_approve, dispatched, example_roots, forward, forwarded,
     forwarded_reply, forwarding, hides_agent, installed, installed_example, loaded, open,
-    pick_worker, plugin_dir, probe_plugin, real_call, run, sample_manifest, settled, shell,
-    sleeping, thread, write_plugin,
+    pick_worker, plugin_dir, plugin_loaded, probe_plugin, real_call, run, sample_manifest, settled,
+    shell, sleeping, thread, write_plugin,
 };
 #[cfg(unix)]
 use super::{alive, start_tree};
@@ -1434,4 +1434,68 @@ fn a_project_setting_takes_a_live_project_id(cx: &mut TestAppContext) {
         .unwrap(),
         OpResult::Setting(Value::Null)
     );
+}
+
+// Two loads started before either awaits share the one in-flight open: one hidden window, one
+// `Rc<Jobs>`.
+#[gpui_kit::test]
+fn concurrent_loads_share_one_hidden_window_and_jobs(cx: &mut TestAppContext) {
+    let plugin = plugin_dir();
+    open(cx, &[installed(plugin.path())]);
+    let id = PluginId(ID.into());
+    let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+    let first = host.update(cx, |host, cx| host.load(&id, cx));
+    let second = host.update(cx, |host, cx| host.load(&id, cx));
+    let first = cx.foreground_executor().block_test(first).unwrap();
+    let second = cx.foreground_executor().block_test(second).unwrap();
+    assert!(
+        std::rc::Rc::ptr_eq(&first, &second),
+        "concurrent loads share the one in-flight load"
+    );
+    assert!(plugin_loaded(cx, ID));
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+}
+
+// An unload between the load's start and its hidden-window open closes that window and rejects
+// every waiter with unloaded instead of leaking the window or hanging the waiters.
+#[gpui_kit::test]
+fn unload_during_load_rejects_every_waiter_and_closes_the_window(cx: &mut TestAppContext) {
+    let plugin = plugin_dir();
+    open(cx, &[installed(plugin.path())]);
+    let id = PluginId(ID.into());
+    let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+    let first = host.update(cx, |host, cx| host.load(&id, cx));
+    let second = host.update(cx, |host, cx| host.load(&id, cx));
+    cx.update(|cx| {
+        host.update(cx, |host, cx| host.unload(&id, cx));
+    });
+    cx.run_until_parked();
+    for waiter in [first, second] {
+        let error = cx
+            .foreground_executor()
+            .block_test(waiter)
+            .map(|_| ())
+            .unwrap_err();
+        assert!(error.to_string().contains("unloaded"), "{error}");
+    }
+    assert!(!plugin_loaded(cx, ID));
+    assert!(cx.update(|cx| cx.windows()).is_empty());
+}
+
+// The generation a mount refreshes past the load's synchronous bump stays current while that
+// load is in flight; the pre-bump value does not, and would tear the slot down mid-load.
+#[gpui_kit::test]
+fn the_refreshed_generation_is_not_stale_while_loading(cx: &mut TestAppContext) {
+    let plugin = plugin_dir();
+    open(cx, &[installed(plugin.path())]);
+    let id = PluginId(ID.into());
+    let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+    let before = cx.read(|cx| host.read(cx).load_generation(&id));
+    let load = host.update(cx, |host, cx| host.load(&id, cx));
+    let refreshed = cx.read(|cx| host.read(cx).load_generation(&id));
+    assert_ne!(before, refreshed);
+    assert!(cx.read(|cx| host.read(cx).mount_stale(&id, before.unwrap(), false)));
+    assert!(!cx.read(|cx| host.read(cx).mount_stale(&id, refreshed.unwrap(), false)));
+    cx.foreground_executor().block_test(load).unwrap();
+    assert!(!cx.read(|cx| host.read(cx).mount_stale(&id, refreshed.unwrap(), false)));
 }

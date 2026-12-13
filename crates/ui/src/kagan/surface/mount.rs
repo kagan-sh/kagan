@@ -61,10 +61,14 @@ pub(in crate::kagan) fn mount(
         return slot;
     }
     let id = slot.id.clone();
-    let generation = slot.generation;
     let weak = cx.weak_entity();
     let task = if slot.web.is_some() {
         let load = PluginHost::global(cx).update(cx, |host, cx| host.load_plugin(&plugin, cx));
+        let generation = PluginHost::global(cx)
+            .read(cx)
+            .load_generation(&plugin)
+            .unwrap_or(slot.generation);
+        slot.generation = generation;
         let plugin = plugin.clone();
         cx.spawn(async move |_, cx| {
             if let Err(error) = load.await {
@@ -83,6 +87,11 @@ pub(in crate::kagan) fn mount(
     } else {
         let mounted = PluginHost::global(cx)
             .update(cx, |host, cx| host.mount_panel(&plugin, &panel, handle, cx));
+        let generation = PluginHost::global(cx)
+            .read(cx)
+            .load_generation(&plugin)
+            .unwrap_or(slot.generation);
+        slot.generation = generation;
         let plugin = plugin.clone();
         cx.spawn(async move |_, cx| {
             let (view, error) = match mounted.await {

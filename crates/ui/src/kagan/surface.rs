@@ -35,6 +35,7 @@ pub(super) struct SlotState {
     pub(super) replaced: replace::Replaced,
     pub(super) overlays: Vec<overlays::Overlay>,
     pub(super) settings_views: BTreeMap<PluginId, (u64, Entity<ScriptView>)>,
+    pub(super) settings_mounts: BTreeMap<PluginId, Task<()>>,
     pub(super) surface_check: Option<Check>,
     pub(super) surface_epoch: u64,
     // While a surface open or close waits for its frame, sidebar and collapse preferences stay as they were.

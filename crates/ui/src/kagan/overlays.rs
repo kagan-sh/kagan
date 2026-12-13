@@ -35,7 +35,7 @@ impl Kagan {
         });
         let current = |plugin: &PluginId, cx: &App| {
             let host = host.read(cx);
-            (host.activation(plugin), host.generation(plugin))
+            (host.activation(plugin), host.load_generation(plugin))
         };
         self.slots.overlays.retain(|overlay| {
             let (activation, generation) = current(&overlay.plugin, cx);
@@ -62,12 +62,12 @@ impl Kagan {
                     let _ = weak.update(cx, |kagan, cx| {
                         let current = PluginHost::try_global(cx).map(|host| {
                             let host = host.read(cx);
-                            (host.activation(&mounting), host.generation(&mounting))
+                            (host.activation(&mounting), host.load_generation(&mounting))
                         });
                         let Some(current) = current else {
                             return;
                         };
-                        if current.0 != activation {
+                        if current != (activation, generation) {
                             return;
                         }
                         if let Some(overlay) = kagan

@@ -62,8 +62,8 @@ fn present(cx: &mut App) {
         }
         decline(cx);
     }
-    let running = running(cx);
-    if running == 0 {
+    let count = running(cx);
+    if count == 0 {
         finish(cx);
         return;
     }
@@ -73,10 +73,18 @@ fn present(cx: &mut App) {
             return;
         }
         cx.update(|cx| {
+            if cx.has_global::<Quitting>() || cx.has_global::<QuitPrompt>() {
+                return;
+            }
+            let live = running(cx);
+            if live == 0 {
+                finish(cx);
+                return;
+            }
             let Some((handle, _)) = super::front(cx) else {
                 return;
             };
-            open_quit_prompt(handle, running, cx);
+            open_quit_prompt(handle, live, cx);
         });
     })
     .detach();

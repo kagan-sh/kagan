@@ -167,6 +167,22 @@ fn a_second_about_focuses_the_open_one(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| cx.active_window()), Some(about));
 }
 
+// Dropping the first show's task cannot cancel the in-flight open: the driver is detached, so
+// the second waiter still resolves and About is never wedged in `Opening`.
+#[gpui_kit::test]
+fn dropping_the_first_about_show_does_not_wedge_about(cx: &mut TestAppContext) {
+    let (_kagan, main, _data) = open(cx);
+    let first = cx.update(crate::about::show);
+    drop(first);
+    let second = cx.update(crate::about::show);
+    cx.foreground_executor().block_test(second).unwrap();
+    cx.run_until_parked();
+    let windows = open_windows(cx);
+    assert_eq!(windows.len(), 2);
+    assert!(windows.contains(&main));
+    assert!(cx.update(|cx| crate::about::shown(cx)).is_some());
+}
+
 #[gpui_kit::test]
 fn copy_diagnostics_copies_the_build_and_says_copied_for_a_moment(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);

@@ -47,6 +47,10 @@ pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
     show_then(cx, None)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the single-flight show with its driver, waiter broadcast and teardown"
+)]
 fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui_kit::Result<()>> {
     if let Some((handle, kagan)) = match cx.try_global::<MainWindow>() {
         Some(MainWindow::Open { handle, kagan }) => Some((*handle, kagan.clone())),
@@ -94,49 +98,83 @@ fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui_kit::Result<()>> {
         waiters: Vec::new(),
         pending,
     });
+    let (starter, receiver) = async_channel::bounded(1);
+    {
+        let MainWindow::Opening { waiters, .. } = cx.global_mut::<MainWindow>() else {
+            unreachable!("set Opening above");
+        };
+        waiters.push(starter);
+    }
     let opening = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| Kagan::new(window, cx))
     });
-    cx.spawn(async move |cx| match opening.await {
-        Ok((handle, kagan)) => {
-            let entity = kagan.clone();
-            let (waiters, pending) = cx.update(|cx| {
-                let (waiters, pending) = match cx.remove_global::<MainWindow>() {
-                    MainWindow::Opening { waiters, pending } => (waiters, pending),
-                    MainWindow::Open { .. } => (Vec::new(), Vec::new()),
-                };
-                cx.set_global(MainWindow::Open {
-                    handle,
-                    kagan: kagan.downgrade(),
+    cx.spawn(async move |cx| {
+        let settled: gpui_kit::Result<()> = match opening.await {
+            Ok((handle, kagan)) => {
+                let entity = kagan.clone();
+                let (waiters, pending) = cx.update(|cx| {
+                    let opened = if cx.has_global::<MainWindow>() {
+                        match cx.remove_global::<MainWindow>() {
+                            MainWindow::Opening { waiters, pending } => Some((waiters, pending)),
+                            MainWindow::Open { .. } => None,
+                        }
+                    } else {
+                        None
+                    };
+                    let (waiters, pending) = opened.unwrap_or_default();
+                    cx.set_global(MainWindow::Open {
+                        handle,
+                        kagan: kagan.downgrade(),
+                    });
+                    (waiters, pending)
                 });
-                (waiters, pending)
-            });
-            cx.update(crate::presentation::activate);
-            cx.update_window(handle, |_, window, cx| {
-                crate::presentation::activate_window(window, cx);
-                entity.update(cx, |kagan, cx| {
-                    for act in pending {
-                        act(kagan, window, cx);
+                cx.update(crate::presentation::activate);
+                let painted = cx.update_window(handle, |_, window, cx| {
+                    crate::presentation::activate_window(window, cx);
+                    entity.update(cx, |kagan, cx| {
+                        for act in pending {
+                            act(kagan, window, cx);
+                        }
+                    });
+                });
+                match painted {
+                    Ok(()) => {
+                        for sender in waiters {
+                            let _ = sender.try_send(Ok(()));
+                        }
+                        Ok(())
+                    }
+                    Err(error) => {
+                        let message = format!("{error:#}");
+                        for sender in waiters {
+                            let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
+                        }
+                        Err(gpui_shell::anyhow::anyhow!("{message}"))
+                    }
+                }
+            }
+            Err(error) => {
+                let message = format!("{error:#}");
+                let waiters = cx.update(|cx| {
+                    if cx.has_global::<MainWindow>() {
+                        match cx.remove_global::<MainWindow>() {
+                            MainWindow::Opening { waiters, .. } => waiters,
+                            MainWindow::Open { .. } => Vec::new(),
+                        }
+                    } else {
+                        Vec::new()
                     }
                 });
-            })?;
-            for sender in waiters {
-                let _ = sender.try_send(Ok(()));
+                for sender in waiters {
+                    let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
+                }
+                Err(gpui_shell::anyhow::anyhow!("{message}"))
             }
-            Ok(())
-        }
-        Err(error) => {
-            let message = format!("{error:#}");
-            let waiters = cx.update(|cx| match cx.remove_global::<MainWindow>() {
-                MainWindow::Opening { waiters, .. } => waiters,
-                MainWindow::Open { .. } => Vec::new(),
-            });
-            for sender in waiters {
-                let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
-            }
-            Err(gpui_shell::anyhow::anyhow!("{message}"))
-        }
+        };
+        let _ = settled;
     })
+    .detach();
+    cx.spawn(async move |_| receiver.recv().await.unwrap_or(Ok(())))
 }
 
 pub(crate) fn watch_waiting(cx: &mut App) {

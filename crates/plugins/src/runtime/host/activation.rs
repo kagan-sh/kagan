@@ -412,6 +412,10 @@ impl PluginHost {
         }))
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the single-flight open with its driver, waiter broadcast and teardown"
+    )]
     pub(crate) fn load(&mut self, id: &PluginId, cx: &mut Context<Self>) -> Task<Result<Rc<Jobs>>> {
         // A load whose view crashed is dead: retire it before handing out its queue again.
         let crashed = self
@@ -477,6 +481,7 @@ impl PluginHost {
         };
         let id = id.clone();
         let unloaded = format!("plugin {id} was unloaded while loading");
+        let unloaded_driver = unloaded.clone();
         let opening = cx.open_window(
             WindowOptions {
                 show: false,
@@ -492,13 +497,29 @@ impl PluginHost {
                     return Self::fail_open(&this, &id, generation, &format!("{error:#}"), cx);
                 }
             };
-            this.update(cx, |host, cx| {
-                host.complete_load(&id, window, in_flight, cx)
+            // The host going away drops this update, so keep the pieces back to close.
+            let mut window = Some(window);
+            let mut in_flight = Some(in_flight);
+            this.update(cx, |host, cx| match (window.take(), in_flight.take()) {
+                (Some(window), Some(in_flight)) => host.complete_load(&id, window, in_flight, cx),
+                _ => Err(OpError::Failed(format!(
+                    "plugin {id} was unloaded while loading"
+                ))),
             })
             .unwrap_or_else(|_| {
-                Err(OpError::Failed(format!(
-                    "plugin {id} was unloaded while loading"
-                )))
+                if let Some(window) = window {
+                    cx.update(|cx| {
+                        let _ = window.update(cx, |_, window, _| window.remove_window());
+                    });
+                }
+                if let Some(in_flight) = in_flight {
+                    cx.update(|cx| {
+                        in_flight
+                            .processes
+                            .update(cx, |processes, _| processes.close());
+                    });
+                }
+                Err(OpError::Failed(unloaded_driver))
             })
         })
         .detach();
@@ -618,7 +639,14 @@ impl PluginHost {
                 return Err(OpError::Failed(message));
             }
         };
-        let Some(active) = self.active.get_mut(id) else {
+        let Some(active) = self.active.get_mut(id).filter(|active| {
+            active
+                .loading
+                .as_ref()
+                .is_some_and(|loading| loading.generation == generation)
+        }) else {
+            let _ = window.update(cx, |_, window, _| window.remove_window());
+            processes.update(cx, |processes, _| processes.close());
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
