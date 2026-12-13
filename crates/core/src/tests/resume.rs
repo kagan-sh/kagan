@@ -1,30 +1,36 @@
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
 use gpui_kit::TestAppContext;
 use kg_domain::*;
+#[cfg(unix)]
 use serde_json::json;
 
-use super::{Fixture, events, op, open_at, started, wait_for_status};
+use super::Fixture;
 #[cfg(unix)]
-use super::{claude_line, fake_agent, ran};
+use super::{claude_line, events, fake_agent, op, open_at, ran, started, wait_for_status};
 use crate::workspace::recovery::{remember_resume, resume_threads, set_resume_threads};
 
+#[cfg(unix)]
 fn claude_config(fixture: &Fixture, cx: &mut TestAppContext) -> PathBuf {
     cx.read(|cx| fixture.workspace.read(cx).homes["CLAUDE_CONFIG_DIR"].clone())
 }
 
 /// What Claude Code leaves once something was said in the conversation.
+#[cfg(unix)]
 fn said(config: &Path, conversation: &str) {
     let folder = config.join("projects").join("-some-folder");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join(format!("{conversation}.jsonl")), "{}\n").unwrap();
 }
 
+#[cfg(unix)]
 fn after(args: &[String], flag: &str) -> Option<String> {
     let at = args.iter().position(|arg| arg == flag)?;
     args.get(at + 1).cloned()
 }
 
+#[cfg(unix)]
 async fn stop(id: &ThreadId, cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
         .await
@@ -41,6 +47,7 @@ async fn start_again(id: &ThreadId, run: &Path, cx: &mut TestAppContext) -> Vec<
     ran(run).0
 }
 
+#[cfg(unix)]
 async fn notices(id: &ThreadId, cx: &mut TestAppContext) -> Vec<String> {
     events(id, cx)
         .await
@@ -55,6 +62,7 @@ async fn notices(id: &ThreadId, cx: &mut TestAppContext) -> Vec<String> {
         .collect()
 }
 
+#[cfg(unix)]
 async fn integration(on: bool, cx: &mut TestAppContext) {
     op(
         Op::Preference(PreferenceOp::Set {
@@ -304,15 +312,18 @@ async fn a_line_that_picks_its_conversation_gets_none_from_kagan(cx: &mut TestAp
     }
 }
 
+#[cfg(unix)]
 fn person(rest: &str) -> Vec<String> {
     rest.split(' ').map(str::to_owned).collect()
 }
 
+#[cfg(unix)]
 fn codex_home(fixture: &Fixture, cx: &mut TestAppContext) -> PathBuf {
     cx.read(|cx| fixture.workspace.read(cx).homes["CODEX_HOME"].clone())
 }
 
 /// What Codex writes when a conversation begins: its first line names the folder and the UTC start.
+#[cfg(unix)]
 fn began(home: &Path, folder: &Path, at: jiff::Timestamp) -> String {
     let conversation = Conversation::fresh().to_string();
     let day = home
@@ -338,10 +349,12 @@ fn began(home: &Path, folder: &Path, at: jiff::Timestamp) -> String {
     conversation
 }
 
+#[cfg(unix)]
 fn later() -> jiff::Timestamp {
     jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1)
 }
 
+#[cfg(unix)]
 async fn codex_thread(
     fixture: &Fixture,
     cx: &mut TestAppContext,
@@ -390,6 +403,7 @@ async fn start_again_resumes_the_one_codex_conversation_begun_in_its_folder(
     assert!(fourth.ends_with(&["resume".to_owned(), next]), "{fourth:?}");
 }
 
+#[cfg(unix)]
 fn forget(home: &Path, conversation: &str) {
     let end = format!("-{conversation}.jsonl");
     let mut folders = vec![home.join("sessions")];
@@ -432,10 +446,12 @@ async fn start_again_on_codex_starts_a_new_conversation_when_none_or_two_match(
     assert_eq!(notices.len(), 2);
 }
 
+#[cfg(unix)]
 fn kimi_home(fixture: &Fixture, cx: &mut TestAppContext) -> PathBuf {
     cx.read(|cx| fixture.workspace.read(cx).homes["KIMI_CODE_HOME"].clone())
 }
 
+#[cfg(unix)]
 fn kimi_session(home: &Path, folder: &Path) -> String {
     let conversation = Conversation::fresh().to_string();
     let dir = home
@@ -622,12 +638,14 @@ async fn a_codex_conversation_is_kept_once_its_file_appears(cx: &mut TestAppCont
     assert!(!again.iter().any(|arg| arg == &other));
 }
 
+#[cfg(unix)]
 fn tick(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
 }
 
+#[cfg(unix)]
 fn remembered(fixture: &Fixture, id: &ThreadId) -> Option<String> {
     kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3"))
         .unwrap()
