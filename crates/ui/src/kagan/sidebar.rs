@@ -469,12 +469,30 @@ impl Sidebar {
         let id = thread.id.clone();
         let row = thread_row(&thread.id);
         let focus = self.row_focus.get(&row).cloned();
+        let parent_id = thread.parent_thread_id.clone();
+        let parent_title = parent_id.as_ref().and_then(|parent| {
+            self.listing
+                .threads
+                .iter()
+                .find(|thread| thread.id == *parent)
+        });
+        let parent_title = parent_title.map(|parent| parent.title.clone());
+        let pick = move |pick, _: &mut Window, cx: &mut App| {
+            _ = sidebar.update(cx, |_, cx| cx.emit(Event::RowPick(id.clone(), pick)));
+        };
+        let height = crate::theme::row_height(cx);
         let menu = thread_menu(
             thread,
-            move |pick, _, cx| {
-                _ = sidebar.update(cx, |_, cx| cx.emit(Event::RowPick(id.clone(), pick)));
+            pick.clone(),
+            move |menu| {
+                super::parent::section(
+                    menu,
+                    parent_id.clone(),
+                    parent_title.clone(),
+                    height,
+                    pick.clone(),
+                )
             },
-            |menu| menu,
             window,
             cx,
         );

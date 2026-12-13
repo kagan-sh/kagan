@@ -52,7 +52,8 @@ target 35000
 # Cost: product Rust went from main's 128654 to 128664 (+10), tests not counted: the GDK_BACKEND Wayland choice in crates/kg/src/app.rs with its empty-token skip, and the X11 notice naming DISPLAY with GDK_BACKEND. Decision 476 records it.
 # Cost: product Rust went from main's 129448 to 130717 (+1269), tests not counted: the shared ProjectPicker with its current check and Add project row, the composer project chip in the context row, structured thread reference pills in the composer with @ pick and paste entry, the wire Referenced threads note with its ResourceLink pair, clickable live-resolved thread pills in chat messages, and the bare thr_... scan. Decision 487 records it.
 # Cost: product Rust went from main's 130717 to 131610 (+893), tests not counted: `ProviderCatalog` with `ProgramOp::AcpCatalog` in `kg-domain`/`kg-core` (`discover` plus one `latest_options` read), the `Handoff` state machine with its quiet bar and `+ New thread` launch in `crates/ui/src/kagan/chat/handoff.rs`, the multi-provider grouped model picker with its `Default model` fallback and catalog merge, the handoff chip with its stopped-thread path, and the r2 review fixes. `crates/ui/src/kagan/chat.rs` is listed at 1479 and `chat/option_menu.rs` at 1005. Decisions 488 and 489 record it.
-ceiling 131610
+# Cost: product Rust went from main's 131610 to 132317 (+707), tests not counted: thread attach, reparent and detach (`ThreadOp::SetParent`, `kg thread parent`, Parent menu section and picker). Decision 490 records it.
+ceiling 132317
 # Cost: product Rust went from main's 127186 to 127717 (+531), tests not counted: design::Button and the IconButton kinds with one keyed focus handle, the opacity names, the geometry files, the two new fixed sizes, the gallery's button, icon-button and alpha sections, and the label and focus tests. `crates/ui/src/kagan/design.rs` is listed at 1679 for them. D-design records it.
 # Cost: product Rust went from main's 127186 to 127268 (+82): the list's Show door with its own tab stop and the focus hand-off when the list hides, the top strip every page draws with the list hidden, the one-row needs-you banner, the list's top row on the header line, and the Skills save landing; `thread_row` in `sidebar.rs` is the one place a thread row id is built. Decision L2 records it.
 # Cost: product Rust went from the release's 127186 to 127411 (+225), tests not counted: Move to project is one row that opens a searchable card (`crates/ui/src/kagan/shown.rs` at 1036, with its rows, heading and matcher; `threads.rs` at 684 for the one arm that opens it), the program card opens above the form's foot when the foot is close (`crates/ui/src/kagan/picker/render.rs` at 613), and the Keymap note and Notifications rows. Two `#[expect]` markers are added: `too_many_lines` on the card (one unit with the rows split out) and `needless_pass_by_value` on `thread_pick`, so `allow_expect` is 18. Decision text in the lane report records it.
@@ -117,14 +118,14 @@ crates/ui/src/kagan/sidebar/list.rs 601
 crates/ui/src/theme/catalog.rs 772
 crates/ui/src/kagan/chat.rs 1479
 crates/domain/src/event.rs 629
-crates/domain/src/op/thread.rs 686
+crates/domain/src/op/thread.rs 725
 crates/ui/src/kagan/chat/part.rs 924
 crates/ui/src/kagan/chat/body.rs 757
 crates/ui/src/kagan/chat/attach.rs 877
 crates/ui/src/kagan/chat/mode.rs 713
 crates/ui/src/kagan/chat/prototype.rs 659
-crates/ui/src/kagan/threads.rs 707
-crates/core/src/thread/mod.rs 607
+crates/ui/src/kagan/threads.rs 725
+crates/core/src/thread/mod.rs 650
 crates/ui/src/kagan/picker/render.rs 619
 crates/kg/src/socket.rs 665
 crates/plugins/src/authoring/manifest/mod.rs 603
@@ -132,16 +133,16 @@ crates/core/src/environment/mod.rs 607
 crates/ui/src/kagan/archived.rs 790
 crates/ui/src/kagan/ask_card.rs 1018
 
-crates/ui/src/kagan/shown.rs 1196
+crates/ui/src/kagan/shown.rs 1203
 crates/ui/src/kagan/commands.rs 1064
-crates/ui/src/kagan/shown.rs 1196
+crates/ui/src/kagan/shown.rs 1203
 crates/ui/src/kagan/commands.rs 1064
 crates/ui/src/kagan/chat/option_menu.rs 1005
 crates/ui/src/kagan/commands/saved.rs 966
 crates/ui/src/kagan/design.rs 1679
 crates/ui/src/kagan/settings.rs 624
 crates/ui/src/kagan/tabs.rs 601
-crates/ui/src/kagan/sidebar.rs 606
+crates/ui/src/kagan/sidebar.rs 614
 crates/ui/src/terminal.rs 662
 crates/ui/src/kagan/chat/composer.rs 770
 crates/ui/src/kagan/chat/message.rs 636

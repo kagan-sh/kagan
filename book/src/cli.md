@@ -396,6 +396,7 @@ Commands:
   notify                When this thread posts a system notification: default follows the global level, all, asks (only when it asks you), or muted
   rename                Rename a thread
   move                  Move a thread to another project; its history and children stay, and a thread out of Personal takes that project's folder
+  parent                Attach a thread under another thread, or detach it with `--clear`
   mark-read             Mark a thread read
   metadata              A plugin's metadata on a thread
   set-metadata          Set a plugin's metadata on a thread
@@ -1191,6 +1192,28 @@ Options:
 
       --self
           Act on the thread that runs this command, from KG_THREAD_ID
+
+  -h, --help
+          Print help
+```
+
+## `kg thread parent`
+
+```text
+Attach a thread under another thread, or detach it with `--clear`
+
+Usage: kg thread parent [OPTIONS] <ID> [PARENT_THREAD_ID]
+
+Arguments:
+  <ID>
+          [env: KG_THREAD_ID=]
+
+  [PARENT_THREAD_ID]
+          The parent thread to attach under
+
+Options:
+      --clear
+          Detach the thread from its parent
 
   -h, --help
           Print help

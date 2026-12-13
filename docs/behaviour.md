@@ -200,6 +200,13 @@ A thread is one program running in one environment, with a status (`pending`, `i
 - **Shows**: the thread, with its new project and, after a move out of Personal, its new folder [book:cli].
 - **Refused when**: a missing thread, or a missing target project — `not-found` [op/]. The project the thread is already in — `the thread is already in that project` — `invalid`. No thread id, or an id that is not a plain identifier — `invalid` [op/]. The composer's project chip and the thread menu's Move card list every project in sidebar order with a check on the current one and a case-insensitive search; picking the current project closes the card, and `+ Add project` opens the project form [decision 487].
 
+### `SetParent`
+
+- **Allowed when**: the thread exists and is not archived, and the named parent exists, is not archived, and is in the same project [book:cli] [decision 490].
+- **Changes**: attaches the thread under the parent, or with no parent detaches it, so the sidebar draws the nesting at once [decision 490]. Only the record's parent link changes, with no message in either parent's conversation: a child's later turn end is sent to whatever parent the record then names [decision 201]. A detach lands the thread in the nearest section above its former parent, so it stays beside its old siblings instead of jumping to the root list. The lifecycle owner never changes [decision 20]. It writes no event.
+- **Shows**: the thread, with its new parent [book:cli].
+- **Refused when**: a missing thread, or a missing parent — `not-found` [op/]. An archived thread, or an archived parent — `invalid`. The thread itself as the parent, or the thread nested under one of its own descendants — `invalid`, the cycle is named. A parent in another project — `invalid`, move the thread to that project first [decision 490]. A tree deeper than four — `invalid`, naming the limit. On the command line, a parent id and `--clear` together, or neither — `invalid` [book:cli].
+
 ### `MarkRead`
 
 - **Allowed when**: the thread exists [book:cli]. Opening the thread marks it read [decision 22].

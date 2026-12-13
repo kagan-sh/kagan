@@ -429,6 +429,10 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
         | ThreadOp::Files { id }
         | ThreadOp::CallTool { id, .. }
         | ThreadOp::Interactions { id, .. } => vec![id],
+        ThreadOp::SetParent {
+            id,
+            parent_thread_id,
+        } => parent_thread_id.iter().chain(std::iter::once(id)).collect(),
     }
 }
 

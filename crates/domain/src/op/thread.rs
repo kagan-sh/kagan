@@ -22,6 +22,26 @@ use super::terminal::{SelectMode, TerminalOp};
 /// The thread commands that act on a thread's run or record, each naming it only with `--self`.
 pub const OWN_THREAD: [&str; 5] = ["archive", "stop", "delete", "cancel", "move"];
 
+#[must_use]
+pub fn with_parent_clear(root: clap::Command) -> clap::Command {
+    root.mut_subcommands(|command| {
+        if command.get_name() != "thread" {
+            return command;
+        }
+        command.mut_subcommands(|verb| {
+            if verb.get_name() != "parent" {
+                return verb;
+            }
+            verb.arg(
+                clap::Arg::new("clear")
+                    .long("clear")
+                    .action(clap::ArgAction::SetTrue)
+                    .help("Detach the thread from its parent"),
+            )
+        })
+    })
+}
+
 /// Adds `--self` to those commands. The op `kg` sends always names a thread instead.
 #[must_use]
 pub fn with_self(root: clap::Command) -> clap::Command {
@@ -316,6 +336,16 @@ pub enum ThreadOp {
         #[arg(long, env = "KG_PROJECT_ID")]
         project_id: ProjectId,
     },
+    #[command(
+        name = "parent",
+        about = "Attach a thread under another thread, or detach it with `--clear`"
+    )]
+    SetParent {
+        #[arg(env = "KG_THREAD_ID")]
+        id: ThreadId,
+        #[arg(help = "The parent thread to attach under")]
+        parent_thread_id: Option<ThreadId>,
+    },
     /// Mark a thread read
     MarkRead {
         #[arg(env = "KG_THREAD_ID")]
@@ -606,6 +636,7 @@ impl std::fmt::Display for WaitOutcome {
 
 /// The most threads `kg thread search` returns. Its help and the refusal name this number.
 pub const SEARCH_LIMIT: u32 = 200;
+pub const MAX_THREAD_HIERARCHY_DEPTH: usize = 4;
 /// How many threads `kg thread search` and the window return when no limit is given.
 pub const SEARCH_DEFAULT: u32 = 50;
 /// How many events an `Events` read returns when it names no limit.

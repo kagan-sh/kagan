@@ -81,6 +81,8 @@ kg thread steer <id> <text>
 kg thread cancel <id>
 kg thread stop <id>
 kg thread move <id> --project-id <project>
+kg thread parent <id> <parent-id>
+kg thread parent <id> --clear
 kg thread archive <id>
 kg thread start-again <id>
 kg thread get <id> --json
@@ -88,6 +90,7 @@ kg thread list --archived true --json
 ```
 
 - `steer` (or `--message <n>`) cancels the running reply and sends this next.
+- `parent` attaches a thread under another thread in the same project, or detaches it with `--clear` into its former section.
 - `cancel` interrupts the reply and keeps the agent; `stop` ends the agent. Neither archives the thread.
 - `get` keeps `status: idle` on archived threads—check `archivedAt` before treating a thread as live.
 - `archive` retires a finished thread (keeping history; `unarchive` restores it). `start-again` resumes a stopped program in the same folder.
