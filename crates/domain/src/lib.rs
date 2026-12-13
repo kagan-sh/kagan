@@ -61,8 +61,8 @@ pub use op::{
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
     ACP_COMMANDS, AGENT_MARKS, KNOWN_PROGRAMS, LISTED_WHEN_MISSING, PROGRAM_INSTALL_FOLDERS,
-    Program, ProgramList, ProgramSource, SAVED_NAME_MAX, SavedProgram, SplitProgramError,
-    acp_command, agent_mark, program_label, saved_name, split_program,
+    Program, ProgramList, ProgramSource, ProviderCatalog, SAVED_NAME_MAX, SavedProgram,
+    SplitProgramError, acp_command, agent_mark, program_label, saved_name, split_program,
 };
 pub use queue::QueuedMessage;
 pub use record::{

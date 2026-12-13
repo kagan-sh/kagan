@@ -35,8 +35,8 @@ use serde_json::Value;
 
 use crate::{
     AgentTool, Environment, EnvironmentId, Event, IndexEntry, Listing, PendingInteraction, Plugin,
-    PluginCommand, PluginId, PluginLog, PreviewOp, ProgramList, Project, ProjectId, SavedPrompt,
-    Sidebar, Thread, ThreadId,
+    PluginCommand, PluginId, PluginLog, PreviewOp, ProgramList, Project, ProjectId,
+    ProviderCatalog, SavedPrompt, Sidebar, Thread, ThreadId,
 };
 
 pub use automation::{
@@ -286,6 +286,7 @@ pub enum OpResult {
     Project(Project),
     Projects(Vec<Project>),
     Programs(ProgramList),
+    AcpCatalog(Vec<ProviderCatalog>),
     /// Names of environment variables; values are never returned
     Variables(Vec<String>),
     Environment(Environment),
