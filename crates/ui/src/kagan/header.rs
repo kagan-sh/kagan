@@ -34,19 +34,6 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .collect()
 }
 
-pub(super) fn ink(
-    focus: &gpui_kit::FocusHandle,
-    window: &mut Window,
-    cx: &mut App,
-) -> gpui_kit::Hsla {
-    use gpui_kit::component::ActiveTheme as _;
-    if focus.is_focused(window) {
-        cx.theme().foreground
-    } else {
-        cx.theme().muted_foreground
-    }
-}
-
 pub(super) fn menu(cx: &App) -> Vec<CommandContribution> {
     placed(cx, |command| command.menu)
 }
