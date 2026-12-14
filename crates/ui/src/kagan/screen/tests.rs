@@ -67,6 +67,12 @@ pub(crate) fn shown_tab(kagan: &Kagan, cx: &App) -> Option<u32> {
     }
 }
 
+/// The right panel's recorded tab, even when it names something no longer drawn.
+#[cfg(unix)]
+pub(crate) fn right_tab(kagan: &Kagan) -> String {
+    format!("{:?}", kagan.right.tab)
+}
+
 #[cfg(unix)]
 pub(crate) fn tab_grid(kagan: &Kagan, number: u32, cx: &App) -> Option<kg_core::Grid> {
     Some(kagan.tabs.view(number)?.read(cx).grid().clone())

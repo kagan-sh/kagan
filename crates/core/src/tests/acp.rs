@@ -5059,30 +5059,159 @@ async fn send_two(fixture: &Fixture, cx: &mut TestAppContext) -> (Agent, ThreadI
 }
 
 #[gpui_kit::test]
-async fn a_chat_whose_agent_does_not_fork_has_no_forks_and_refuses_edit_and_continue(
-    cx: &mut TestAppContext,
-) {
+async fn a_chat_whose_agent_does_not_fork_has_no_forks(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_plain"], &[turn(&["hi"], "end_turn")]);
     let id = started(&fixture, &agent, cx).await;
     send(&id, "one", cx).await;
     wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
     assert_eq!(forks_of(&fixture, &id), Forks::None);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn edit_sent_without_fork_points_rewinds_and_starts_a_fresh_session_seeded_with_history(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_plain_edit"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["second"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+        ],
+    );
+    std::fs::write(agent.path("modes"), "record_prompt\n").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    send(&id, "two", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    assert_eq!(forks_of(&fixture, &id), Forks::None);
+    let edit = user_rows(&id, cx).await[1].0;
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "two edited".into(),
+            }),
+            cx,
+        )
+    });
+    drive(&editing, cx);
+    editing.await.unwrap();
+    wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    assert!(
+        !agent.path("fork").exists(),
+        "a fallback edit opens a fresh session instead of forking"
+    );
+    let rows = user_rows(&id, cx).await;
+    assert_eq!(
+        rows.iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["one", "two edited"]
+    );
+    let prompt: Value =
+        serde_json::from_str(&std::fs::read_to_string(agent.path("prompt.json")).unwrap()).unwrap();
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    let wire = blocks[0]["text"].as_str().unwrap_or_default();
+    assert!(
+        wire.contains("Earlier conversation"),
+        "the fresh session is seeded with the turns before the edit: {blocks:?}"
+    );
+    assert!(
+        wire.contains("You: one") && wire.contains("Agent: first"),
+        "the seed replays turn 1 on the wire: {blocks:?}"
+    );
+    assert!(
+        wire.contains("rewound"),
+        "the rewind note rides the wire: {blocks:?}"
+    );
+    assert_eq!(
+        rows.last().unwrap().1,
+        "two edited",
+        "the transcript stores only the edited text"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn edit_sent_without_history_seeds_no_header_but_still_rewinds(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_plain_first"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+        ],
+    );
+    std::fs::write(agent.path("modes"), "record_prompt\n").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert_eq!(forks_of(&fixture, &id), Forks::None);
     let edit = user_rows(&id, cx).await[0].0;
-    let Err(OpError::Invalid(error)) = op(
-        Op::Thread(ThreadOp::EditSent {
-            id: id.clone(),
-            seq: edit,
-            text: "one edited".into(),
-        }),
-        cx,
-    )
-    .await
-    else {
-        panic!("an edit without a fork point is refused")
-    };
-    assert!(error.contains("cannot fork"), "{error}");
-    let Err(OpError::Invalid(error)) = op(
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "one edited".into(),
+            }),
+            cx,
+        )
+    });
+    drive(&editing, cx);
+    editing.await.unwrap();
+    wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    let prompt: Value =
+        serde_json::from_str(&std::fs::read_to_string(agent.path("prompt.json")).unwrap()).unwrap();
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    let wire = blocks[0]["text"].as_str().unwrap_or_default();
+    assert!(
+        !wire.contains("Earlier conversation"),
+        "no turns before the first message means no header: {blocks:?}"
+    );
+    assert!(
+        wire.contains("rewound"),
+        "the rewind note still rides the wire: {blocks:?}"
+    );
+    let rows = user_rows(&id, cx).await;
+    assert_eq!(
+        rows.iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["one edited"],
+        "the transcript stores only the edited text"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn continue_without_fork_points_copies_history_and_seeds_the_fresh_session_on_the_next_prompt(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_plain_cont"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["second"], "end_turn"),
+            turn(&["third"], "end_turn"),
+        ],
+    );
+    std::fs::write(agent.path("modes"), "record_prompt\n").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    send(&id, "two", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    assert_eq!(forks_of(&fixture, &id), Forks::None);
+    let before = user_rows(&id, cx).await;
+    let OpResult::Thread(record) = op(
         Op::Thread(ThreadOp::Continue {
             id: id.clone(),
             after: None,
@@ -5091,11 +5220,44 @@ async fn a_chat_whose_agent_does_not_fork_has_no_forks_and_refuses_edit_and_cont
         cx,
     )
     .await
-    else {
-        panic!("a continue without fork support is refused")
+    .unwrap() else {
+        panic!("a continue names its thread")
     };
-    assert!(error.contains("cannot fork"), "{error}");
-    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    wait_for_status(&record.id, ThreadStatus::Active, cx).await;
+    assert!(
+        !agent.path("fork").exists(),
+        "a fallback continue opens a fresh session instead of forking"
+    );
+    let kinds = kinds_of(&record.id, cx).await;
+    assert_eq!(users(&kinds), ["one", "two"]);
+    send(&record.id, "three", cx).await;
+    wait_for(&record.id, |kinds| agent_said(kinds).contains("third"), cx).await;
+    let prompt: Value =
+        serde_json::from_str(&std::fs::read_to_string(agent.path("prompt.json")).unwrap()).unwrap();
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    assert!(
+        blocks[0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Earlier conversation"),
+        "the next prompt carries the copied history: {blocks:?}"
+    );
+    assert_eq!(
+        users(&kinds_of(&record.id, cx).await),
+        ["one", "two", "three"],
+        "the stored new prompt stays clean"
+    );
+    assert_eq!(
+        users(&kinds_of(&id, cx).await),
+        before.into_iter().map(|(_, text)| text).collect::<Vec<_>>(),
+        "the original thread is untouched"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: record.id }), cx)
+        .await
+        .unwrap();
 }
 
 #[gpui_kit::test]

@@ -511,13 +511,28 @@ pub(super) fn tab(
         Some(count) => format!("{title}, {count} waiting").into(),
         None => title.clone(),
     };
+    let trailing = close.as_ref().map_or(SpaceStep::Sm, |_| SpaceStep::Xs);
+    let close = close.map(|(close_id, close)| {
+        let name = format!("Close {title}");
+        control(
+            close_id.clone(),
+            Facts::button(name.clone()),
+            crate::design::IconButton::new(format!("{close_id}-button"), IconName::Close, name)
+                .tooltip(format!("Close {title}"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    close(this, window, cx);
+                })),
+        )
+    });
     let face = h_flex()
         .id(SharedString::from(format!("{id}-face")))
         .ui_container()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
         .h(px(crate::theme::row_height(cx)))
-        .px(px(space(SpaceStep::Sm, cx)))
+        .pl(px(space(SpaceStep::Sm, cx)))
+        .pr(px(space(trailing, cx)))
         .rounded(px(radius(cx)))
         .when(selected, |face| face.bg(cx.theme().secondary))
         .when(!selected, move |face| {
@@ -543,21 +558,8 @@ pub(super) fn tab(
                 .text_color(needs)
                 .child(count.to_string())
         }))
+        .children(close)
         .on_click(cx.listener(move |this, _, window, cx| on_select(this, window, cx)));
-    let close = close.map(|(close_id, close)| {
-        let name = format!("Close {title}");
-        control(
-            close_id.clone(),
-            Facts::button(name.clone()),
-            crate::design::IconButton::new(
-                SharedString::from(format!("{close_id}-button")),
-                IconName::Close,
-                name,
-            )
-            .tooltip(format!("Close {title}"))
-            .on_click(cx.listener(move |this, _, window, cx| close(this, window, cx))),
-        )
-    });
     let tab = h_flex()
         .flex_none()
         .items_center()
@@ -572,8 +574,7 @@ pub(super) fn tab(
                 ..Facts::button(name)
             },
             face,
-        ))
-        .children(close);
+        ));
     match focus {
         None => tab.into_any_element(),
         Some(focus) => tab

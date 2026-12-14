@@ -46,6 +46,99 @@ const NOT_RESTORED: &str =
     "This is a new chat with the agent; the earlier conversation is not restored.";
 const REWOUND: &str = "This conversation was rewound to before this message; files the removed replies changed are still in the folder.";
 
+fn edit_lead(edit: &Edit) -> String {
+    if edit.history.trim().is_empty() {
+        REWOUND.to_owned()
+    } else {
+        format!("{}\n\n{REWOUND}", edit.history.trim())
+    }
+}
+
+async fn fallback_history(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    cx: &mut AsyncApp,
+) -> Result<Option<String>> {
+    let database = crate::workspace::database(this, cx)?;
+    let lookup = id.clone();
+    let latest_notice = database
+        .call(move |store| {
+            store.events(
+                &lookup,
+                kg_store::SeqRange::ALL,
+                Some(1),
+                kg_domain::Order::Desc,
+                Some("notice"),
+            )
+        })
+        .await?
+        .into_iter()
+        .next();
+    let mut notices = latest_notice.into_iter().collect::<Vec<_>>();
+    if !notices.iter().any(|event| match &event.kind {
+        EventKind::Notice { text, .. } => super::fork::is_fallback_notice(text),
+        _ => false,
+    }) {
+        let lookup = id.clone();
+        notices = database
+            .call(move |store| {
+                store.events(
+                    &lookup,
+                    kg_store::SeqRange::ALL,
+                    Some(32),
+                    kg_domain::Order::Desc,
+                    Some("notice"),
+                )
+            })
+            .await?;
+    }
+    let Some(marker) = notices.iter().find_map(|event| match &event.kind {
+        EventKind::Notice { text, .. } if super::fork::is_fallback_notice(text) => Some(event.seq),
+        _ => None,
+    }) else {
+        return Ok(None);
+    };
+    let notice_seq = marker;
+    let lookup = id.clone();
+    let latest_message = database
+        .call(move |store| {
+            store.events(
+                &lookup,
+                kg_store::SeqRange::ALL,
+                Some(1),
+                kg_domain::Order::Desc,
+                Some("message"),
+            )
+        })
+        .await?
+        .into_iter()
+        .next();
+    if latest_message.is_some_and(|message| message.seq > notice_seq) {
+        return Ok(None);
+    }
+    let lookup = id.clone();
+    let mut prior = database
+        .call(move |store| {
+            store.events(
+                &lookup,
+                kg_store::SeqRange {
+                    after: None,
+                    before: Some(notice_seq),
+                },
+                Some(20),
+                kg_domain::Order::Desc,
+                Some("message"),
+            )
+        })
+        .await?;
+    prior.reverse();
+    let history = super::fork::bounded_history(prior);
+    if history.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(history))
+}
+
 pub(crate) enum Open {
     Stored,
     Edit(Edit),
@@ -59,7 +152,8 @@ pub(crate) enum EditOutcome {
 
 pub(crate) struct Edit {
     pub(crate) source: Conversation,
-    pub(crate) cursor: Cursor,
+    pub(crate) cursor: Option<Cursor>,
+    pub(crate) history: String,
     pub(crate) seq: u64,
     pub(crate) text: String,
     pub(crate) attachments: Vec<Attachment>,
@@ -122,9 +216,12 @@ pub(super) async fn start(
             None,
         ),
         Open::Edit(edit) => (
-            Opening::Fork {
-                source: edit.source.clone(),
-                cursor: Some(edit.cursor.clone()),
+            match &edit.cursor {
+                Some(cursor) => Opening::Fork {
+                    source: edit.source.clone(),
+                    cursor: Some(cursor.clone()),
+                },
+                None => Opening::New,
             },
             Some(edit),
         ),
@@ -709,9 +806,7 @@ async fn session_opened(
                 })
         })
         .map_err(closed)?;
-    if matches!(opened.restored, Restored::Forked)
-        && let Some(edit) = &edit
-    {
+    if let Some(edit) = &edit {
         Workspace::events(
             this,
             id.clone(),
@@ -737,6 +832,7 @@ async fn session_opened(
             session,
             restored: &restored,
             options: &options,
+            seeded: edit.as_ref().is_some_and(|edit| edit.cursor.is_none()),
         },
         cx,
     )
@@ -761,12 +857,13 @@ async fn session_opened(
         super::queue::drain(this, id, cx).await;
         return Ok(());
     };
+    let lead = edit_lead(&edit);
     let result = send_turn(
         this,
         id,
         &edit.text,
         edit.attachments,
-        Some(REWOUND),
+        Some(&lead),
         true,
         cx,
     )
@@ -995,6 +1092,7 @@ struct Named<'a> {
     session: String,
     restored: &'a Restored,
     options: &'a [kg_domain::ThreadOption],
+    seeded: bool,
 }
 
 async fn named(
@@ -1009,6 +1107,7 @@ async fn named(
         session,
         restored,
         options,
+        seeded,
     } = opened;
     let thread = crate::thread::thread(this, id, cx)?;
     Workspace::events_at(this, id.clone(), at, vec![EventKind::Started], cx).await?;
@@ -1069,7 +1168,7 @@ async fn named(
     }
     match restored {
         Restored::Loaded | Restored::Forked => Ok(()),
-        Restored::New if !again => Ok(()),
+        Restored::New if !again || seeded => Ok(()),
         Restored::New => notice(this, id, NOT_RESTORED, cx).await,
         Restored::Refused(error) => {
             let text = format!(
@@ -1124,7 +1223,11 @@ pub(super) async fn prompt(
         // One prompt runs at a time: a message sent while it does waits its turn (decision 300).
         return super::queue::send(this, id, text.to_owned(), attachments, cx).await;
     }
-    send_turn(this, id, text, attachments, None, false, cx).await
+    let seeded = fallback_history(this, id, cx).await?;
+    match seeded {
+        Some(history) => send_turn(this, id, text, attachments, Some(&history), false, cx).await,
+        None => send_turn(this, id, text, attachments, None, false, cx).await,
+    }
 }
 
 #[expect(
