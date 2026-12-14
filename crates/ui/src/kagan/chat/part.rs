@@ -194,8 +194,10 @@ pub(super) struct Transcript {
     pub(super) usage: Option<(u64, u64)>,
     // The modes and options the agent offers, whole; the box's chip and its menu read this.
     pub(super) options: Vec<ThreadOption>,
+    pub(super) options_seq: Option<u64>,
     // The slash commands the agent advertises, whole; the box's command list reads this.
     pub(super) commands: Vec<ThreadCommand>,
+    pub(super) commands_seq: Option<u64>,
     pub(super) last_outcome: Option<TurnOutcome>,
     open: BTreeMap<RowKey, bool>,
     last_seq: Option<u64>,
@@ -220,12 +222,38 @@ impl Transcript {
     // Rebuilds the rows from the whole log held, keeping the rows the person opened.
     pub(super) fn fold_from(&mut self, events: &[Event]) {
         let open = std::mem::take(&mut self.open);
+        let options = self
+            .options_seq
+            .map(|seq| (seq, std::mem::take(&mut self.options)));
+        let commands = self
+            .commands_seq
+            .map(|seq| (seq, std::mem::take(&mut self.commands)));
         *self = Self {
             open,
             ..Self::default()
         };
         for event in events {
             self.absorb(event);
+        }
+        self.seed_offered(options, commands);
+    }
+
+    pub(super) fn seed_offered(
+        &mut self,
+        options: Option<(u64, Vec<ThreadOption>)>,
+        commands: Option<(u64, Vec<ThreadCommand>)>,
+    ) {
+        if let Some((seq, offered)) = options
+            && self.options_seq.is_none_or(|known| seq > known)
+        {
+            self.options_seq = Some(seq);
+            self.options = offered;
+        }
+        if let Some((seq, offered)) = commands
+            && self.commands_seq.is_none_or(|known| seq > known)
+        {
+            self.commands_seq = Some(seq);
+            self.commands = offered;
         }
     }
 
@@ -271,10 +299,12 @@ impl Transcript {
                 Fold::Ignored
             }
             EventKind::Options { options } => {
+                self.options_seq = Some(event.seq);
                 self.options.clone_from(options);
                 Fold::Ignored
             }
             EventKind::Commands { commands } => {
+                self.commands_seq = Some(event.seq);
                 self.commands.clone_from(commands);
                 Fold::Ignored
             }

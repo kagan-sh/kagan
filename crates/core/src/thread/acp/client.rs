@@ -43,8 +43,6 @@ pub(super) enum AcpError {
     Handshake(Duration),
     #[error(transparent)]
     Protocol(#[from] agent_client_protocol::Error),
-    #[error("this agent cannot fork a conversation")]
-    CannotFork,
     #[error("the agent could not fork the conversation: {0}")]
     Fork(#[source] agent_client_protocol::Error),
     #[error("the thread ended")]
@@ -334,19 +332,22 @@ async fn open_session(
             (session, Restored::New, options, Replay::default())
         }
         Opening::Fork { source, cursor } => {
-            if !forks {
-                return Err(AcpError::CannotFork);
+            if forks {
+                fork_session(
+                    cx,
+                    &folder,
+                    &servers,
+                    prompt.as_ref(),
+                    meta.as_ref(),
+                    source,
+                    cursor,
+                )
+                .await?
+            } else {
+                let (session, options) =
+                    new_session(cx, &folder, &servers, prompt.as_ref(), meta.as_ref()).await?;
+                (session, Restored::New, options, Replay::default())
             }
-            fork_session(
-                cx,
-                &folder,
-                &servers,
-                prompt.as_ref(),
-                meta.as_ref(),
-                source,
-                cursor,
-            )
-            .await?
         }
     };
     let support = SessionSupport {
