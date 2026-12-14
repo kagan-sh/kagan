@@ -14,7 +14,7 @@ export interface Project { id: string; kind: "standard" | "personal"; name: stri
 export interface Environment { id: string; projectId: string; path: string; status: "creating" | "provisioning" | "ready" | "error" | "destroyed"; provider: "project" | "worktree" | "personal"; branch: string | null; baseBranch: string | null; retireAt: number | null; error?: string }
 export interface Sidebar { projects: Project[]; sections: { id: string; name: string }[]; threads: Thread[] }
 export type EnvironmentSpec = { kind: "project-default" } | { kind: "reuse"; environmentId: string } | { kind: "worktree"; baseBranch?: string; branch?: string } | { kind: "personal" };
-export interface Spawn { projectId: string; program: string; link?: "terminal" | "acp"; title?: string; environment: EnvironmentSpec; visibility?: "visible" | "hidden"; parentThreadId?: string; lifecycleOwnerThreadId?: string; options?: Record<string, string>; prompt?: string; metadata?: unknown }
+export interface Spawn { projectId: string; program: string; link?: "terminal" | "acp"; title?: string; environment: EnvironmentSpec; visibility?: "visible" | "hidden"; parentThreadId?: string; lifecycleOwnerThreadId?: string; quiet?: boolean; options?: Record<string, string>; prompt?: string; metadata?: unknown }
 export type DiffScope = "uncommitted" | "branch" | "commit";
 export interface DiffFile { path: string; oldPath: string | null; added: number; removed: number; binary: boolean; status: "added" | "modified" | "deleted" | "renamed" }
 export interface Changes { files: DiffFile[]; added: number; removed: number; base: string | null; repository: boolean }

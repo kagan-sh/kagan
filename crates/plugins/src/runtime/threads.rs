@@ -225,8 +225,7 @@ struct PluginSpawn {
     #[serde(default)]
     quiet: bool,
     lifecycle_owner_thread_id: Option<ThreadId>,
-    #[serde(default)]
-    options: std::collections::BTreeMap<String, String>,
+    options: Option<std::collections::BTreeMap<String, String>>,
     prompt: Option<String>,
     metadata: Option<Value>,
 }
@@ -245,6 +244,7 @@ fn spawn_thread(args: &HostArguments, plugin: &PluginId) -> Result<Op, HostError
         lifecycle_owner_thread_id: spawn.lifecycle_owner_thread_id,
         options: spawn
             .options
+            .unwrap_or_default()
             .into_iter()
             .map(|(id, value)| OptionChoice { id, value })
             .collect(),
@@ -432,19 +432,30 @@ impl<'a> From<&'a kg_domain::Sidebar> for PluginSidebar<'a> {
 #[cfg(test)]
 mod tests {
     use gpui_shell::HostArguments;
-    use kg_domain::{Link, OptionChoice, PluginId, ThreadOp};
+    use kg_domain::{EnvironmentSpec, Link, OptionChoice, PluginId, ProjectId, Run, ThreadOp};
     use serde_json::json;
 
     use super::CALLS;
 
     fn build(name: &str, args: Vec<serde_json::Value>) -> kg_domain::Op {
+        try_build(name, args).unwrap()
+    }
+
+    fn try_build(
+        name: &str,
+        args: Vec<serde_json::Value>,
+    ) -> Result<kg_domain::Op, gpui_shell::HostError> {
         let (_, build) = CALLS.iter().find(|(call, _)| *call == name).unwrap();
         let args = HostArguments::new(args.into_iter().map(super::to_host));
-        build(&args, &PluginId("dev.test".into())).unwrap()
+        build(&args, &PluginId("dev.test".into()))
     }
 
     fn spawn(args: serde_json::Value) -> kg_domain::Op {
         build("spawn", vec![args])
+    }
+
+    fn try_spawn(args: serde_json::Value) -> Result<kg_domain::Op, gpui_shell::HostError> {
+        try_build("spawn", vec![args])
     }
 
     fn minimal_spawn() -> serde_json::Value {
@@ -453,6 +464,43 @@ mod tests {
             "program": "sh",
             "environment": { "kind": "project-default" },
         })
+    }
+
+    fn cli_run(link: Link, options: &[(&str, &str)], prompt: Option<&str>) -> kg_domain::Op {
+        kg_domain::Op::Thread(ThreadOp::Run(Box::new(Run {
+            link,
+            project_id: ProjectId("prj_1".into()),
+            program: "sh".into(),
+            title: None,
+            environment: EnvironmentSpec::ProjectDefault,
+            visibility: None,
+            parent_thread_id: None,
+            quiet: false,
+            lifecycle_owner_thread_id: None,
+            options: options
+                .iter()
+                .map(|(id, value)| OptionChoice {
+                    id: (*id).into(),
+                    value: (*value).into(),
+                })
+                .collect(),
+            prompt: prompt.map(str::to_owned),
+            prompt_file: None,
+            metadata: None,
+        })))
+    }
+
+    fn assert_same_refusal(args: serde_json::Value, link: Link, options: &[(&str, &str)]) {
+        let prompt = args
+            .get("prompt")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let refused = kg_domain::check(&spawn(args));
+        assert!(refused.is_err());
+        assert_eq!(
+            refused,
+            kg_domain::check(&cli_run(link, options, prompt.as_deref()))
+        );
     }
 
     fn running(provider: &str) -> kg_domain::Thread {
@@ -590,33 +638,58 @@ mod tests {
     fn a_spawn_refuses_what_the_command_line_refuses() {
         let mut terminal_prompt = minimal_spawn();
         terminal_prompt["prompt"] = json!("hi");
-        assert_eq!(
-            kg_domain::check(&spawn(terminal_prompt)),
-            Err("a prompt needs a chat thread; run with --link acp".into())
-        );
+        assert_same_refusal(terminal_prompt, Link::Terminal, &[]);
         let mut over_cap = minimal_spawn();
         over_cap["link"] = json!("acp");
         over_cap["prompt"] = json!("x".repeat(1024 * 1024 + 1));
-        assert_eq!(
-            kg_domain::check(&spawn(over_cap)),
-            Err("text is over 1 MiB".into())
-        );
+        assert_same_refusal(over_cap, Link::Acp, &[]);
         let mut terminal_options = minimal_spawn();
         terminal_options["options"] = json!({ "model": "opus" });
-        assert_eq!(
-            kg_domain::check(&spawn(terminal_options)),
-            Err(
-                "options belong to a chat agent; a terminal thread sets them in its program line"
-                    .into()
-            )
-        );
+        assert_same_refusal(terminal_options, Link::Terminal, &[("model", "opus")]);
         let mut empty_option = minimal_spawn();
         empty_option["link"] = json!("acp");
         empty_option["options"] = json!({ "model": "" });
-        assert_eq!(
-            kg_domain::check(&spawn(empty_option)),
-            Err("an option needs a name and a value".into())
-        );
+        assert_same_refusal(empty_option, Link::Acp, &[("model", "")]);
+        let mut empty_key = minimal_spawn();
+        empty_key["link"] = json!("acp");
+        empty_key["options"] = json!({ "": "opus" });
+        assert_same_refusal(empty_key, Link::Acp, &[("", "opus")]);
+    }
+
+    #[test]
+    fn a_wide_prompt_is_capped_in_bytes_not_characters() {
+        let wide = "é".repeat(600_000);
+        assert!(wide.len() > 1024 * 1024);
+        let cli = cli_run(Link::Acp, &[], Some(&wide));
+        let mut args = minimal_spawn();
+        args["link"] = json!("acp");
+        args["prompt"] = json!(wide);
+        let refused = kg_domain::check(&spawn(args));
+        assert!(refused.is_err());
+        assert_eq!(refused, kg_domain::check(&cli));
+    }
+
+    #[test]
+    fn a_spawn_rejects_values_and_links_it_cannot_read() {
+        let mut number = minimal_spawn();
+        number["options"] = json!({ "model": 1 });
+        assert!(try_spawn(number).is_err());
+        let mut unknown_link = minimal_spawn();
+        unknown_link["link"] = json!("tty");
+        assert!(try_spawn(unknown_link).is_err());
+        let mut unknown_field = minimal_spawn();
+        unknown_field["agent"] = json!("worker");
+        assert!(try_spawn(unknown_field).is_err());
+    }
+
+    #[test]
+    fn null_options_spawn_like_no_options() {
+        let mut args = minimal_spawn();
+        args["options"] = serde_json::Value::Null;
+        let kg_domain::Op::Thread(ThreadOp::Run(run)) = try_spawn(args).unwrap() else {
+            panic!("spawn")
+        };
+        assert!(run.options.is_empty());
     }
 
     #[test]
