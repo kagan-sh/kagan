@@ -1200,6 +1200,71 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn spawn_and_start_again_match_the_command_line(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let plugin = probe_plugin(&["threads"], THREADS_FORWARD);
+    let mut value = sample_manifest();
+    value["powers"] = json!({ "areas": ["threads"] });
+    value["tools"].as_array_mut().unwrap().push(json!({
+        "name": "probe",
+        "description": "Forward a host call",
+        "input": "schemas/any.json",
+        "scope": "all"
+    }));
+    write_plugin(plugin.path(), &value);
+    std::fs::write(plugin.path().join("main.js"), THREADS_FORWARD).unwrap();
+    open(cx, &[installed(plugin.path())]);
+
+    let program = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
+    let mut spawn = |extra: Value| {
+        let mut options = json!({
+            "projectId": "prj_test",
+            "program": program,
+            "environment": { "kind": "project-default" },
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            options[key] = value.clone();
+        }
+        forward(cx, "threads", "spawn", &json!([options]))
+    };
+    let refused = spawn(json!({ "prompt": "hi" })).unwrap_err();
+    assert!(
+        refused.contains("a prompt needs a chat thread; run with --link acp"),
+        "{refused}"
+    );
+    let refused =
+        spawn(json!({ "link": "acp", "prompt": "x".repeat(1024 * 1024 + 1) })).unwrap_err();
+    assert!(refused.contains("text is over 1 MiB"), "{refused}");
+    let refused = spawn(json!({ "options": { "model": "opus" } })).unwrap_err();
+    assert!(
+        refused.contains("options belong to a chat agent"),
+        "{refused}"
+    );
+    let refused = spawn(json!({ "link": "acp", "options": { "model": "" } })).unwrap_err();
+    assert!(
+        refused.contains("an option needs a name and a value"),
+        "{refused}"
+    );
+    let started = spawn(json!({})).unwrap();
+    let id = started["id"].as_str().unwrap().to_owned();
+    let refused = forward(cx, "threads", "startAgain", &json!([id])).unwrap_err();
+    assert!(refused.contains("still running"), "{refused}");
+    forward(cx, "threads", "stop", &json!([id])).unwrap();
+    for _ in 0..400 {
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(5));
+        let shown = forward(cx, "threads", "get", &json!([id])).unwrap();
+        if shown["status"] == "idle" {
+            break;
+        }
+    }
+    let again = forward(cx, "threads", "startAgain", &json!([id])).unwrap();
+    assert_eq!(again["id"], id);
+    forward(cx, "threads", "stop", &json!([id])).unwrap();
+}
+
+#[gpui_kit::test]
 fn a_granted_program_runs_in_a_project_folder_and_not_outside(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (name, args) = shell();

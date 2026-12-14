@@ -2,8 +2,9 @@ use gpui_shell::{HostArguments, HostError, HostModule, HostValue};
 use kg_core::Workspace;
 use kg_domain::{
     AskField, DiffOp, DiffQuery, DiffScope, EnvironmentId, EnvironmentOp, EnvironmentSpec,
-    InteractionOption, Metadata, Op, OpResult, Order, PluginId, Project, ProjectId, ProjectOp, Run,
-    Section, SectionId, ThreadId, ThreadOp, ThreadStatus, Timestamp, Visibility, agent_mark,
+    InteractionOption, Link, Metadata, Op, OpResult, OptionChoice, Order, PluginId, Project,
+    ProjectId, ProjectOp, Run, Section, SectionId, ThreadId, ThreadOp, ThreadStatus, Timestamp,
+    Visibility, agent_mark,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -23,7 +24,7 @@ fn id(args: &HostArguments) -> Result<ThreadId, HostError> {
     Ok(ThreadId(args.string(0)?.to_owned()))
 }
 
-const CALLS: [(&str, Build); 23] = [
+const CALLS: [(&str, Build); 24] = [
     ("get", |a, _| Ok(thread(ThreadOp::Get { id: id(a)? }))),
     ("list", |a, _| {
         let ListOptions {
@@ -40,6 +41,9 @@ const CALLS: [(&str, Build); 23] = [
         }))
     }),
     ("stop", |a, _| Ok(thread(ThreadOp::Stop { id: id(a)? }))),
+    ("startAgain", |a, _| {
+        Ok(thread(ThreadOp::StartAgain { id: id(a)? }))
+    }),
     ("send", |a, _| {
         Ok(thread(ThreadOp::Send {
             id: id(a)?,
@@ -213,6 +217,7 @@ fn read_output(
 struct PluginSpawn {
     project_id: ProjectId,
     program: String,
+    link: Option<Link>,
     title: Option<String>,
     environment: EnvironmentSpec,
     visibility: Option<Visibility>,
@@ -220,13 +225,16 @@ struct PluginSpawn {
     #[serde(default)]
     quiet: bool,
     lifecycle_owner_thread_id: Option<ThreadId>,
+    #[serde(default)]
+    options: std::collections::BTreeMap<String, String>,
+    prompt: Option<String>,
     metadata: Option<Value>,
 }
 
 fn spawn_thread(args: &HostArguments, plugin: &PluginId) -> Result<Op, HostError> {
     let spawn: PluginSpawn = argument(args, 0)?;
     Ok(Op::Thread(ThreadOp::Run(Box::new(Run {
-        link: kg_domain::Link::Terminal,
+        link: spawn.link.unwrap_or_default(),
         project_id: spawn.project_id,
         program: spawn.program,
         title: spawn.title,
@@ -235,8 +243,12 @@ fn spawn_thread(args: &HostArguments, plugin: &PluginId) -> Result<Op, HostError
         parent_thread_id: spawn.parent_thread_id,
         quiet: spawn.quiet,
         lifecycle_owner_thread_id: spawn.lifecycle_owner_thread_id,
-        options: Vec::new(),
-        prompt: None,
+        options: spawn
+            .options
+            .into_iter()
+            .map(|(id, value)| OptionChoice { id, value })
+            .collect(),
+        prompt: spawn.prompt,
         prompt_file: None,
         metadata: spawn.metadata.map(|value| Metadata {
             plugin_id: plugin.clone(),
@@ -420,7 +432,7 @@ impl<'a> From<&'a kg_domain::Sidebar> for PluginSidebar<'a> {
 #[cfg(test)]
 mod tests {
     use gpui_shell::HostArguments;
-    use kg_domain::PluginId;
+    use kg_domain::{Link, OptionChoice, PluginId, ThreadOp};
     use serde_json::json;
 
     use super::CALLS;
@@ -429,6 +441,18 @@ mod tests {
         let (_, build) = CALLS.iter().find(|(call, _)| *call == name).unwrap();
         let args = HostArguments::new(args.into_iter().map(super::to_host));
         build(&args, &PluginId("dev.test".into())).unwrap()
+    }
+
+    fn spawn(args: serde_json::Value) -> kg_domain::Op {
+        build("spawn", vec![args])
+    }
+
+    fn minimal_spawn() -> serde_json::Value {
+        json!({
+            "projectId": "prj_1",
+            "program": "sh",
+            "environment": { "kind": "project-default" },
+        })
     }
 
     fn running(provider: &str) -> kg_domain::Thread {
@@ -529,6 +553,77 @@ mod tests {
         let op = build("rename", vec!["thr_1".into(), "Notes".into()]);
         assert!(
             matches!(op, kg_domain::Op::Thread(kg_domain::ThreadOp::Rename { id, title }) if id.0 == "thr_1" && title == "Notes")
+        );
+    }
+
+    #[test]
+    fn a_spawn_without_a_link_stays_a_terminal_thread() {
+        let kg_domain::Op::Thread(ThreadOp::Run(run)) = spawn(minimal_spawn()) else {
+            panic!("spawn")
+        };
+        assert_eq!(run.link, Link::Terminal);
+        assert!(run.options.is_empty());
+        assert_eq!(run.prompt, None);
+    }
+
+    #[test]
+    fn a_spawn_names_its_link_options_and_first_prompt() {
+        let mut args = minimal_spawn();
+        args["link"] = json!("acp");
+        args["options"] = json!({ "model": "opus" });
+        args["prompt"] = json!("hello");
+        let kg_domain::Op::Thread(ThreadOp::Run(run)) = spawn(args) else {
+            panic!("spawn")
+        };
+        assert_eq!(run.link, Link::Acp);
+        assert_eq!(
+            run.options,
+            vec![OptionChoice {
+                id: "model".into(),
+                value: "opus".into(),
+            }]
+        );
+        assert_eq!(run.prompt.as_deref(), Some("hello"));
+    }
+
+    #[test]
+    fn a_spawn_refuses_what_the_command_line_refuses() {
+        let mut terminal_prompt = minimal_spawn();
+        terminal_prompt["prompt"] = json!("hi");
+        assert_eq!(
+            kg_domain::check(&spawn(terminal_prompt)),
+            Err("a prompt needs a chat thread; run with --link acp".into())
+        );
+        let mut over_cap = minimal_spawn();
+        over_cap["link"] = json!("acp");
+        over_cap["prompt"] = json!("x".repeat(1024 * 1024 + 1));
+        assert_eq!(
+            kg_domain::check(&spawn(over_cap)),
+            Err("text is over 1 MiB".into())
+        );
+        let mut terminal_options = minimal_spawn();
+        terminal_options["options"] = json!({ "model": "opus" });
+        assert_eq!(
+            kg_domain::check(&spawn(terminal_options)),
+            Err(
+                "options belong to a chat agent; a terminal thread sets them in its program line"
+                    .into()
+            )
+        );
+        let mut empty_option = minimal_spawn();
+        empty_option["link"] = json!("acp");
+        empty_option["options"] = json!({ "model": "" });
+        assert_eq!(
+            kg_domain::check(&spawn(empty_option)),
+            Err("an option needs a name and a value".into())
+        );
+    }
+
+    #[test]
+    fn start_again_names_the_thread() {
+        let op = build("startAgain", vec!["thr_1".into()]);
+        assert!(
+            matches!(op, kg_domain::Op::Thread(kg_domain::ThreadOp::StartAgain { id }) if id.0 == "thr_1")
         );
     }
 }
