@@ -96,7 +96,7 @@ impl Kagan {
         .tooltip("Clear browser data")
         .on_click(cx.listener(|this, _, _, cx| this.clear_browser_data(cx)));
         if off {
-            button = button.disabled("No browsing data to clear");
+            button = button.disabled("Open a page to clear browser data");
         }
         control(
             "browser-clear",
@@ -240,19 +240,33 @@ impl Kagan {
         let Some(page) = self.browser.page.clone() else {
             return;
         };
-        match page.read(cx).clear_data(cx) {
-            Ok(()) => {
-                let _ = page.read(cx).reload(cx);
-                self.show_toast(
-                    super::super::toast::Toast::said("Browser data cleared.".to_owned()),
-                    cx,
-                );
-            }
-            Err(error) => {
-                self.browser.note = Some(error);
-            }
+        if let Err(error) = page.read(cx).clear_data(cx) {
+            self.browser.note = Some(error);
+            cx.notify();
+            return;
         }
-        cx.notify();
+        self.browser.note = None;
+        page.read(cx).arm();
+        self.show_toast(
+            super::super::toast::Toast::said("Browser data cleared.".to_owned()),
+            cx,
+        );
+        self.follow_address(page.clone(), cx);
+        cx.spawn(async move |this, cx| {
+            const WIPE_SETTLE: Duration = Duration::from_secs(1);
+            cx.background_executor().timer(WIPE_SETTLE).await;
+            this.update(cx, |this, cx| {
+                let Some(page) = this.browser.page.clone() else {
+                    return;
+                };
+                if let Err(error) = page.read(cx).reload(cx) {
+                    this.browser.note = Some(error);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(super) fn live_url(&self, cx: &App) -> String {

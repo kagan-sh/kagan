@@ -76,6 +76,25 @@ fn webview_files_stay_inside_kagan_data() {
     let _ = std::fs::remove_dir_all(path);
 }
 
+#[test]
+fn sweeping_page_dirs_keeps_the_browser_profile() {
+    let data = tempfile::tempdir().expect("temp data");
+    let stale = data.path().join("page-stale");
+    std::fs::create_dir_all(&stale).expect("stale page dir");
+    let profile = browser_profile_dir(data.path());
+    std::fs::create_dir_all(&profile).expect("browser profile dir");
+    std::fs::write(profile.join("Cookies"), b"jar").expect("sentinel");
+    SWEPT.store(false, std::sync::atomic::Ordering::SeqCst);
+    let path = page_dir(data.path()).expect("page dir");
+    assert!(!stale.exists(), "abandoned page dirs are swept");
+    assert_eq!(
+        std::fs::read(profile.join("Cookies")).expect("sentinel read"),
+        b"jar",
+        "sweeping keeps the persistent browser profile intact"
+    );
+    let _ = std::fs::remove_dir_all(path);
+}
+
 #[gpui_kit::test]
 fn evict_oldest_by_zero_limit_on_empty_pool_is_a_noop(cx: &mut gpui_kit::TestAppContext) {
     cx.update(|cx| {

@@ -284,7 +284,7 @@ pub(crate) fn private(builder: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'
     harden(builder).with_incognito(true)
 }
 
-pub(crate) fn shared(builder: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
+fn shared(builder: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
     harden(builder).with_incognito(false)
 }
 
@@ -294,7 +294,7 @@ fn harden(builder: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
         .with_download_started_handler(|_url, _path| false)
 }
 
-pub(crate) fn browser_profile_dir(data: &std::path::Path) -> std::path::PathBuf {
+fn browser_profile_dir(data: &std::path::Path) -> std::path::PathBuf {
     data.join("browser-profile")
 }
 
@@ -305,12 +305,7 @@ pub(crate) fn open_browser(
 ) -> Result<Entity<WebPage>, String> {
     let (loads, finished) = async_channel::unbounded();
     let mark = Arc::new(LoadMark::opening());
-    let view = open_browser_view(
-        window,
-        cx,
-        configure,
-        Some((loads.clone(), Arc::clone(&mark))),
-    )?;
+    let view = open_browser_view(window, cx, configure, (loads.clone(), Arc::clone(&mark)))?;
     Ok(cx.new(|_| WebPage {
         view,
         loads,
@@ -323,18 +318,20 @@ fn open_browser_view(
     window: &mut Window,
     cx: &mut App,
     configure: impl for<'a> FnOnce(wry::WebViewBuilder<'a>) -> wry::WebViewBuilder<'a>,
-    loads: Option<LoadSignal>,
+    loads: LoadSignal,
 ) -> Result<Entity<gpui_webview::WebView>, String> {
     let data = kg_core::Workspace::global(cx)
         .read(cx)
         .data_dir()
         .to_owned();
     let storage = browser_profile_dir(&data);
+    #[cfg(not(target_os = "macos"))]
+    std::fs::create_dir_all(&storage).map_err(|error| failure(&error.to_string()))?;
     let mut context = wry::WebContext::new(Some(storage));
     let builder = configure(shared(wry::WebViewBuilder::new_with_web_context(
         &mut context,
     )));
-    let view = build_view(with_loads(builder, loads), window, cx)?;
+    let view = build_view(with_loads(builder, Some(loads)), window, cx)?;
     #[cfg(target_os = "linux")]
     restrain(&view, cx);
     Ok(cx.new(|_| view))
