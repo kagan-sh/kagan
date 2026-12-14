@@ -278,3 +278,28 @@ fn a_ready_install_keeps_the_menu_so_restart_can_still_be_chosen(cx: &mut TestAp
         "a ready install still offers its notes and its restart"
     );
 }
+
+#[gpui_kit::test]
+fn the_update_row_sits_below_rooms_and_spans_full_width(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    offer(
+        cx,
+        Target::find("macos", &bundle(data.path()), None, None, &[]),
+    );
+    let plugins = rect(cx, window, "plugins-door");
+    let button = rect(cx, window, "activity-update");
+    assert!(
+        button.1 >= plugins.1 + plugins.3,
+        "update row sits below sidebar rooms, not under Add project"
+    );
+    assert!(
+        (button.2 - plugins.2).abs() < 2.0,
+        "update row fills the full sidebar width ({} vs {})",
+        button.2,
+        plugins.2
+    );
+    assert_eq!(
+        crate::tests::kagan::label(cx, window, "activity-update"),
+        "Update to v99.0.0"
+    );
+}
