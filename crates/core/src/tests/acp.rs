@@ -366,6 +366,90 @@ async fn acp_send_reaches_the_agent_like_input(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn send_keeps_the_user_seq_when_the_agent_answer_lands_first(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_seq_race"], &[turn(&["hi"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    let this = fixture.workspace.downgrade();
+    let user = id.clone();
+    let written: Vec<Event> = cx
+        .update(|cx| {
+            cx.spawn(async move |cx| {
+                let at = crate::workspace::time(&this, cx)?;
+                Workspace::events_at(
+                    &this,
+                    user,
+                    at,
+                    vec![
+                        EventKind::Message {
+                            role: Role::User,
+                            text: "hi".into(),
+                            message_id: None,
+                            attachments: Vec::new(),
+                        },
+                        EventKind::TurnStarted,
+                    ],
+                    cx,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    let seq = written
+        .into_iter()
+        .find_map(|event| match event.kind {
+            EventKind::Message {
+                role: Role::User, ..
+            } => Some(event.seq),
+            _ => None,
+        })
+        .expect("the written user message names its seq");
+    let this = fixture.workspace.downgrade();
+    let reply = id.clone();
+    cx.update(|cx| {
+        cx.spawn(async move |cx| {
+            Workspace::events(
+                &this,
+                reply,
+                vec![EventKind::Message {
+                    role: Role::Agent,
+                    text: "hi".into(),
+                    message_id: None,
+                    attachments: Vec::new(),
+                }],
+                cx,
+            )
+            .await
+        })
+    })
+    .await
+    .unwrap();
+    let stored = events(&id, cx).await;
+    assert!(
+        stored.iter().any(|event| event.seq == seq
+            && matches!(&event.kind, EventKind::Message { role: Role::User, text, .. } if text == "hi")),
+        "{stored:?}"
+    );
+    let latest = stored
+        .iter()
+        .rev()
+        .find(|event| matches!(event.kind, EventKind::Message { .. }))
+        .expect("a message");
+    assert!(
+        matches!(
+            &latest.kind,
+            EventKind::Message {
+                role: Role::Agent,
+                ..
+            }
+        ),
+        "the agent reply is the newest message, so a latest-message lookup misses the user: {stored:?}"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn the_agents_commands_arrive_whole(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_commands"], &[]);

@@ -1347,26 +1347,16 @@ async fn send_turn(
         },
         EventKind::TurnStarted,
     ];
-    Workspace::events(this, id.clone(), kinds, cx).await?;
-    let lookup = id.clone();
-    let database = crate::workspace::database(this, cx)?;
-    let seq = database
-        .call(move |store| {
-            let events = store.events(
-                &lookup,
-                kg_store::SeqRange::ALL,
-                Some(1),
-                kg_domain::Order::Desc,
-                Some("message"),
-            )?;
-            Ok(events.into_iter().find_map(|event| match event.kind {
-                EventKind::Message {
-                    role: Role::User, ..
-                } => Some(event.seq),
-                _ => None,
-            }))
+    let at = crate::workspace::time(this, cx)?;
+    let written = Workspace::events_at(this, id.clone(), at, kinds, cx).await?;
+    let seq = written
+        .into_iter()
+        .find_map(|event| match event.kind {
+            EventKind::Message {
+                role: Role::User, ..
+            } => Some(event.seq),
+            _ => None,
         })
-        .await?
         .ok_or_else(|| OpError::Failed("the message was not written".into()))?;
     let mut pending = None;
     this.update(cx, |workspace, _| {
