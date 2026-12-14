@@ -6,8 +6,8 @@ use serde_json::json;
 use crate::kagan::screen_read::{shown_tab, tab_focused, tab_grid, tab_numbers};
 use crate::kagan::{CloseTerminal, Kagan, NewTerminal, NextTerminal, PreviousTerminal};
 use crate::tests::kagan::{
-    click, focused_of, open, open_panel_menu, open_settings, present, run_shell, selected_of,
-    set_preference, show_panels, shows, wait_for_output, wait_until,
+    bounds_of, click, focused_of, open, open_panel_menu, open_settings, present, run_shell,
+    selected_of, set_preference, show_panels, shows, wait_for_output, wait_until,
 };
 use crate::tests::plugin::panels::disabled_of;
 
@@ -381,5 +381,23 @@ fn every_tab_is_reachable_through_the_all_tabs_menu(cx: &mut TestAppContext) {
     assert!(
         drawn < 5,
         "the row drew every tab, so the `+N` gate is lying"
+    );
+}
+
+// The close sits inside the pill's background, not beside it.
+#[gpui_kit::test]
+fn the_close_button_sits_inside_its_tab_pill(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    let (kagan, _) = shown(cx, window);
+    add(cx, window, "right-add-terminal");
+    wait_for_output(cx, &kagan, |cx| {
+        present(cx, window, "right-tab-terminal-1")
+            && present(cx, window, "right-tab-close-terminal-1")
+    });
+    let tab = bounds_of(cx, window, "right-tab-terminal-1");
+    let close = bounds_of(cx, window, "right-tab-close-terminal-1");
+    assert!(
+        close.left() >= tab.left() && close.right() <= tab.right(),
+        "the close sits inside its tab pill"
     );
 }
