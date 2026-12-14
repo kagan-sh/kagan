@@ -1,12 +1,15 @@
 use std::ops::Range;
 use std::time::Duration;
 
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, BoxShadow, Div, ElementId, HighlightStyle, Hsla,
-    IntoElement, Styled as _, StyledText, px,
+    IntoElement, ParentElement as _, Styled as _, StyledText, div, px,
 };
 
 use super::seal::SEAL_TURN;
+use crate::design::geometry::chat as geo;
+use crate::theme::{Tone, row_height};
 
 const EMBER_SWEEP: Duration = Duration::from_millis(1900);
 const SHEEN_BAND: f32 = 0.38;
@@ -107,6 +110,40 @@ pub(crate) fn node_glow(id: ElementId, node: Div, color: Hsla, cx: &App) -> AnyE
         node.shadow(glow(node_glow_alpha(delta)))
     })
     .into_any_element()
+}
+
+pub(crate) fn meridian_node(id: ElementId, tone: Tone, cx: &App) -> AnyElement {
+    let dot = match tone {
+        Tone::Failed => div()
+            .size(px(6.))
+            .rounded_full()
+            .bg(tone.color(cx))
+            .into_any_element(),
+        Tone::Busy => node_glow(
+            id,
+            div().size(px(6.)).rounded_full().bg(tone.color(cx)),
+            tone.color(cx),
+            cx,
+        ),
+        _ => div()
+            .size(px(6.))
+            .rounded_full()
+            .bg(cx.theme().background)
+            .border_1()
+            .border_color(cx.theme().muted_foreground.opacity(0.5))
+            .into_any_element(),
+    };
+    div()
+        .absolute()
+        .left(px(-(geo::RAIL_PAD + 3.5)))
+        .top_0()
+        .w(px(6.))
+        .h(px(row_height(cx)))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(dot)
+        .into_any_element()
 }
 
 pub(crate) fn rail_body(id: ElementId, body: Div, color: Hsla, cx: &App) -> AnyElement {

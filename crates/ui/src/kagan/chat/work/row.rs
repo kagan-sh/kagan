@@ -186,7 +186,11 @@ pub(super) fn face(
     let line = line(face, &focus, toggle, weak, window, cx);
     let mut row = div().relative().child(line);
     if on_rail {
-        row = row.child(meridian_node(node(key, "node"), tone, cx));
+        row = row.child(crate::design::motion::meridian_node(
+            node(key, "node"),
+            tone,
+            cx,
+        ));
     }
     let row = row.when_some(body, |row, body| {
         let body = div()
@@ -331,40 +335,6 @@ fn node(key: RowKey, part: &str) -> ElementId {
         RowKey::Bundle(id) => ElementId::Name(format!("chat-row-bundle-{part}-{id}").into()),
         RowKey::Turn(id) => ElementId::Name(format!("chat-row-turn-{part}-{id}").into()),
     }
-}
-
-fn meridian_node(id: ElementId, tone: Tone, cx: &App) -> AnyElement {
-    let dot = match tone {
-        Tone::Failed => div()
-            .size(px(6.))
-            .rounded_full()
-            .bg(tone.color(cx))
-            .into_any_element(),
-        Tone::Busy => crate::design::motion::node_glow(
-            id,
-            div().size(px(6.)).rounded_full().bg(tone.color(cx)),
-            tone.color(cx),
-            cx,
-        ),
-        _ => div()
-            .size(px(6.))
-            .rounded_full()
-            .bg(cx.theme().background)
-            .border_1()
-            .border_color(cx.theme().muted_foreground.opacity(0.5))
-            .into_any_element(),
-    };
-    div()
-        .absolute()
-        .left(px(-(geo::RAIL_PAD + 3.5)))
-        .top_0()
-        .w(px(6.))
-        .h(px(row_height(cx)))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(dot)
-        .into_any_element()
 }
 
 pub(crate) fn chevron(open: bool, cx: &App) -> AnyElement {
