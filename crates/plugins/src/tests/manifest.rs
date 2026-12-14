@@ -413,16 +413,16 @@ fn local_fetch_hosts_are_checked() {
         let error = read_manifest(dir.path()).unwrap_err().to_string();
         assert!(error.contains(expected), "host {host:?}: {error}");
     };
-    rejected("127.0.0.1", "http://127.0.0.1:<port>");
+    rejected("127.0.0.1", "not an IP literal");
     rejected("localhost", "http://localhost:<port>");
-    rejected("::1", "IPv6 is unsupported");
-    rejected("[::1]", "IPv6 is unsupported");
-    rejected("::ffff:127.0.0.1", "IPv6 is unsupported");
-    rejected("[::ffff:127.0.0.1]", "IPv6 is unsupported");
-    rejected("[::ffff:7f00:1]", "IPv6 is unsupported");
-    rejected("0.0.0.0", "IPv6 is unsupported");
-    rejected("[::]", "IPv6 is unsupported");
-    rejected("[::ffff:0:0]", "IPv6 is unsupported");
+    rejected("::1", "not an IP literal");
+    rejected("[::1]", "not an IP literal");
+    rejected("::ffff:127.0.0.1", "not an IP literal");
+    rejected("[::ffff:127.0.0.1]", "not an IP literal");
+    rejected("[::ffff:7f00:1]", "not an IP literal");
+    rejected("0.0.0.0", "not an IP literal");
+    rejected("[::]", "not an IP literal");
+    rejected("[::ffff:0:0]", "not an IP literal");
     rejected("localhost.", "IPv6 is unsupported");
     rejected("foo.localhost", "IPv6 is unsupported");
     rejected("http://127.0.0.1", "explicit port");
@@ -885,6 +885,130 @@ fn allowlisted_env_names_are_checked_at_the_manifest() {
         "{:?}",
         grant.lines()
     );
+}
+
+#[test]
+fn fetch_needs_a_hostname_not_an_ip_literal() {
+    let dir = plugin_dir();
+    for host in [
+        "93.184.216.34",
+        "10.0.0.1",
+        "192.168.1.1",
+        "169.254.169.254",
+        "100.64.0.1",
+        "127.1",
+        "10.1",
+        "2130706433",
+        "2852039166",
+        "0x7f000001",
+        "0177.0.0.1",
+        "2606:2800:220:1:248:1893:25c8:1946",
+    ] {
+        let mut value = sample_manifest();
+        value["powers"]["fetch"] = json!([{ "host": host, "methods": ["GET"] }]);
+        std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
+        let error = read_manifest(dir.path()).unwrap_err().to_string();
+        assert!(
+            error.contains("not an IP literal"),
+            "host {host:?}: {error}"
+        );
+    }
+    let mut value = sample_manifest();
+    value["powers"]["fetch"] = json!([{ "host": "api.github.com", "methods": ["GET"] }]);
+    write_plugin(dir.path(), &value);
+    let grant = Grant::of(&read_manifest(dir.path()).unwrap(), dir.path());
+    assert!(
+        grant
+            .lines()
+            .iter()
+            .any(|line| line == "talks to api.github.com (GET)"),
+        "{:?}",
+        grant.lines()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn entry_and_tool_inputs_refuse_symlinks_outside_the_plugin() {
+    use std::os::unix::fs::symlink;
+
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("evil.js"), "export default 1;").unwrap();
+    std::fs::write(outside.path().join("schema.json"), r#"{"type":"object"}"#).unwrap();
+    let dir = plugin_dir();
+    std::fs::remove_file(dir.path().join("main.js")).unwrap();
+    symlink(outside.path().join("evil.js"), dir.path().join("main.js")).unwrap();
+    let error = read_manifest(dir.path()).unwrap_err().to_string();
+    assert!(error.contains("stay inside the plugin"), "{error}");
+
+    write_plugin(dir.path(), &sample_manifest());
+    std::fs::remove_file(dir.path().join("schemas/echo.json")).unwrap();
+    symlink(
+        outside.path().join("schema.json"),
+        dir.path().join("schemas/echo.json"),
+    )
+    .unwrap();
+    let error = read_manifest(dir.path()).unwrap_err().to_string();
+    assert!(error.contains("stay inside the plugin"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_scripts_skip_symlinked_folders() {
+    use std::os::unix::fs::symlink;
+
+    let dir = plugin_dir();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("evil.js"), "new Button()").unwrap();
+    symlink(outside.path(), dir.path().join("linked")).unwrap();
+    let scripts = crate::development::plugin_scripts(dir.path()).unwrap();
+    assert!(scripts.iter().any(|script| script.ends_with("main.js")));
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    for script in &scripts {
+        let target = dunce::canonicalize(script).unwrap();
+        assert!(target.starts_with(&root), "{script:?} escapes the plugin");
+    }
+}
+
+#[test]
+fn execution_tool_variables_are_forbidden_for_run() {
+    let dir = plugin_dir();
+    for name in [
+        "GIT_SSH_COMMAND",
+        "GIT_SSH",
+        "GIT_EXEC_PATH",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_ASKPASS",
+        "GIT_EDITOR",
+        "GIT_PAGER",
+        "SSH_ASKPASS",
+        "EDITOR",
+        "VISUAL",
+        "PAGER",
+        "LESSOPEN",
+        "LESSCLOSE",
+        "RUBYLIB",
+        "PERL5DB",
+        "RUSTC_WRAPPER",
+        "CARGO_BUILD_RUSTC_WRAPPER",
+        "git_ssh_command",
+        "editor",
+    ] {
+        assert!(
+            crate::manifest::is_forbidden_child_env(name),
+            "{name} must be forbidden"
+        );
+        let mut value = sample_manifest();
+        value["powers"]["run"] = json!([{ "program": "tar", "allowEnv": [name] }]);
+        std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
+        let error = read_manifest(dir.path()).unwrap_err().to_string();
+        assert!(
+            error.contains("cannot set environment variable"),
+            "{name}: {error}"
+        );
+    }
 }
 
 #[test]

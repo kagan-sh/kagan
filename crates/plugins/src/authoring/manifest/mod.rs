@@ -18,6 +18,7 @@ pub(crate) use fetch::{
     Area, Env, Fetch, FetchError, FetchKind, LOCAL_FETCH_CAP, Powers, Program, ProgramSource,
     is_forbidden_child_env, parse_fetch_host,
 };
+pub use fetch::{ViewGrant, ViewScheme};
 pub(crate) use grant::Grant;
 pub(crate) use roots::{ReadRootError, inside, read_root};
 pub(crate) use settings::Settings;
@@ -232,7 +233,27 @@ impl Manifest {
     }
 
     fn check_entry(&self, root: &Path) -> Result<(), Error> {
-        if !inside(root, Path::new(&self.entry)).is_some_and(|entry| entry.is_file()) {
+        let path = inside(root, Path::new(&self.entry)).ok_or_else(|| {
+            Error::Invalid(format!(
+                "entry {:?} is not a file in the plugin",
+                self.entry
+            ))
+        })?;
+        if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return Err(Error::Invalid(format!(
+                "entry {:?} must stay inside the plugin",
+                self.entry
+            )));
+        }
+        let root = dunce::canonicalize(root)
+            .map_err(|error| Error::Invalid(format!("cannot read {}: {error}", root.display())))?;
+        let target = dunce::canonicalize(&path).map_err(|_| {
+            Error::Invalid(format!(
+                "entry {:?} is not a file in the plugin",
+                self.entry
+            ))
+        })?;
+        if !target.starts_with(&root) || !target.is_file() {
             return Err(Error::Invalid(format!(
                 "entry {:?} is not a file in the plugin",
                 self.entry
@@ -335,9 +356,26 @@ impl Manifest {
                     tool.name
                 )));
             }
-            if inside(root, &tool.input).is_none() {
-                return Err(Error::Invalid(format!(
+            let joined = inside(root, &tool.input).ok_or_else(|| {
+                Error::Invalid(format!(
                     "tool {} input {} must be a path inside the plugin",
+                    tool.name,
+                    tool.input.display()
+                ))
+            })?;
+            if std::fs::symlink_metadata(&joined).is_ok_and(|meta| meta.file_type().is_symlink()) {
+                return Err(Error::Invalid(format!(
+                    "tool {} input {} must stay inside the plugin",
+                    tool.name,
+                    tool.input.display()
+                )));
+            }
+            if let (Ok(root), Ok(target)) =
+                (dunce::canonicalize(root), dunce::canonicalize(&joined))
+                && !target.starts_with(&root)
+            {
+                return Err(Error::Invalid(format!(
+                    "tool {} input {} must stay inside the plugin",
                     tool.name,
                     tool.input.display()
                 )));
@@ -460,6 +498,12 @@ impl Manifest {
     fn check_fetch(&self) -> Result<(), Error> {
         let mut local = 0;
         for fetch in &self.powers.fetch {
+            if fetch::is_ip_literal(&fetch.host) {
+                return Err(Error::Invalid(format!(
+                    "fetch host {:?} must be a hostname, not an IP literal",
+                    fetch.host
+                )));
+            }
             if matches!(fetch.kind()?, FetchKind::Loopback { .. }) {
                 local += 1;
                 if local > LOCAL_FETCH_CAP {

@@ -103,9 +103,19 @@ pub(crate) fn ensure_directory(dir: &std::path::Path) -> io::Result<()> {
 
 #[cfg(unix)]
 pub(crate) fn location_in(dir: &std::path::Path) -> io::Result<std::ffi::OsString> {
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::{
+        fs,
+        os::unix::fs::{MetadataExt as _, PermissionsExt},
+    };
 
     ensure_directory(dir)?;
+    let meta = fs::symlink_metadata(dir)?;
+    if meta.file_type().is_symlink() || !meta.is_dir() || meta.uid() != effective_uid() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "the socket folder is not ours",
+        ));
+    }
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     Ok(dir.join("kg.sock").into_os_string())
 }
@@ -172,10 +182,11 @@ fn open_unix(location: &std::ffi::OsStr) -> io::Result<Option<Listener>> {
     let path = std::path::Path::new(location);
     if fallback_socket(path) {
         trust_fallback(path)?;
-    } else if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
+    } else {
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(std::path::Path::new("."));
         socket_folder(parent)?;
     }
     let bound = name(location)?;
@@ -193,24 +204,15 @@ fn open_unix(location: &std::ffi::OsStr) -> io::Result<Option<Listener>> {
     Ok(listener)
 }
 
-// A socket the person named under the data folder must sit in a folder only this user can open.
-// The folder is created when it is missing; an existing one is checked, because a folder another
-// user can list is a folder another user can connect into. The data folder's own mode is the data
-// folder's job, so a socket derived from `KG_DATA_DIR` is not checked here.
+// A socket the person named must sit in a folder only this user can open, wherever it is.
+// The data folder's own mode is the data folder's job, so its own socket is not checked here.
 #[cfg(unix)]
 fn socket_folder(parent: &std::path::Path) -> io::Result<()> {
     ensure_directory(parent)?;
     if non_empty(std::env::var_os("KG_SOCKET")).is_none() {
         return Ok(());
     }
-    let Some(data) = non_empty(std::env::var_os("KG_DATA_DIR")) else {
-        return Ok(());
-    };
-    let data = std::path::absolute(data)?;
-    if std::path::absolute(parent)?.starts_with(&data) {
-        private_dir(&std::fs::symlink_metadata(parent)?)?;
-    }
-    Ok(())
+    private_dir(&std::fs::symlink_metadata(parent)?)
 }
 
 #[cfg(unix)]
@@ -394,6 +396,10 @@ pub(crate) fn serve(
             let handle = handle.clone();
             match stream {
                 Ok(stream) => {
+                    #[cfg(unix)]
+                    if !peer_is_owner(&stream) {
+                        continue;
+                    }
                     if !admit(&serving) {
                         let _ = refuse(stream);
                         continue;
@@ -410,6 +416,16 @@ pub(crate) fn serve(
             }
         }
     });
+}
+
+// The peer's effective user id must be ours: modes alone cannot keep another local user out.
+#[cfg(unix)]
+pub(crate) fn peer_is_owner(stream: &Stream) -> bool {
+    stream
+        .peer_creds()
+        .ok()
+        .and_then(|creds| creds.euid())
+        .is_some_and(|uid| uid == effective_uid())
 }
 
 // Takes a place when one is free, so a client past the cap is refused instead of served.

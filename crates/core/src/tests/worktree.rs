@@ -331,7 +331,9 @@ async fn a_failing_teardown_is_followed_by_worktree_remove_without_force(cx: &mu
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", ":\n");
     commit_file(&repo, ".kagan/teardown", "touch teardown-ran\nexit 1\n");
+    approve_setup(&fixture, cx).await;
     let (log, _track) = GitTrack::install(&repo);
     let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
@@ -584,7 +586,7 @@ async fn a_stale_worktree_record_heals_instead_of_sticking_in_error(cx: &mut Tes
     let program = repo.join("git-stale.sh");
     std::fs::write(
         &program,
-        "#!/bin/sh\nif [ \"$1\" = worktree ] && [ \"$2\" = remove ]; then echo \"fatal: $4 is not a working tree\" >&2; exit 128; fi\nexec git \"$@\"\n",
+        "#!/bin/sh\ncase \" $* \" in *\" worktree remove \"*) echo \"fatal: 'x' is not a working tree\" >&2; exit 128;; esac\nexec git \"$@\"\n",
     )
     .unwrap();
     {
@@ -1576,6 +1578,117 @@ async fn a_teardown_symlink_is_not_run_and_is_a_notice_on_the_thread(cx: &mut Te
 }
 
 #[cfg(unix)]
+#[gpui_kit::test]
+async fn an_unapproved_teardown_does_not_run_and_is_a_notice(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let marker = fixture.dir.path().join("teardown-marker");
+    commit_file(
+        &repo,
+        ".kagan/teardown",
+        &format!("touch '{}'\n", marker.display()),
+    );
+    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let environment_id = started.environment_id.clone().unwrap();
+    stop_archive_and_settle(&started.id, &environment_id, cx).await;
+    assert!(!marker.exists(), "an unapproved teardown ran");
+    let notice = events(&started.id, cx).await.into_iter().any(|event| {
+        matches!(
+            event.kind,
+            EventKind::Notice { ref text, .. } if text.contains(".kagan/teardown") && text.contains("skipped")
+        )
+    });
+    assert!(notice, "no teardown skip notice on the thread");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_teardown_changed_after_checkout_does_not_run(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", ":\n");
+    commit_file(&repo, ".kagan/teardown", ":\n");
+    approve_setup(&fixture, cx).await;
+    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let environment_id = started.environment_id.clone().unwrap();
+    let folder = environment_of(&environment_id, cx).await;
+    let marker = fixture.dir.path().join("teardown-changed");
+    std::fs::write(
+        folder.path.join(".kagan/teardown"),
+        format!("touch '{}'\n", marker.display()),
+    )
+    .unwrap();
+    stop_archive_and_settle(&started.id, &environment_id, cx).await;
+    assert!(!marker.exists(), "a changed teardown ran");
+    let notice = events(&started.id, cx).await.into_iter().any(|event| {
+        matches!(
+            event.kind,
+            EventKind::Notice { ref text, .. } if text.contains(".kagan/teardown") && text.contains("skipped")
+        )
+    });
+    assert!(notice, "no teardown skip notice on the thread");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn a_teardown_committed_in_the_worktree_does_not_run(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", ":\n");
+    commit_file(&repo, ".kagan/teardown", ":\n");
+    approve_setup(&fixture, cx).await;
+    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let environment_id = started.environment_id.clone().unwrap();
+    let folder = environment_of(&environment_id, cx).await;
+    let marker = fixture.dir.path().join("teardown-committed");
+    std::fs::write(
+        folder.path.join(".kagan/teardown"),
+        format!("touch '{}'\n", marker.display()),
+    )
+    .unwrap();
+    git_in(&folder.path, &["add", "--", ".kagan/teardown"]);
+    git_in(
+        &folder.path,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.test",
+            "commit",
+            "-qm",
+            "teardown attack",
+        ],
+    );
+    stop_archive_and_settle(&started.id, &environment_id, cx).await;
+    assert!(!marker.exists(), "a committed teardown ran");
+    let notice = events(&started.id, cx).await.into_iter().any(|event| {
+        matches!(
+            event.kind,
+            EventKind::Notice { ref text, .. } if text.contains(".kagan/teardown") && text.contains("skipped")
+        )
+    });
+    assert!(notice, "no teardown skip notice on the thread");
+}
+
+#[cfg(unix)]
 async fn set_variable(
     fixture: &Fixture,
     name: &str,
@@ -1633,11 +1746,13 @@ async fn a_teardown_script_gets_the_global_then_the_project_variables(cx: &mut T
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     let out = fixture.dir.path().join("teardown-env");
+    commit_file(&repo, ".kagan/setup", ":\n");
     commit_file(
         &repo,
         ".kagan/teardown",
         &format!("{SHOWN} > '{}'\n", out.display()),
     );
+    approve_setup(&fixture, cx).await;
     set_variable(&fixture, "TEST_GLOBAL", false, "global-value", cx).await;
     set_variable(&fixture, "TEST_SAME", false, "global-same", cx).await;
     set_variable(&fixture, "TEST_SAME", true, "project-same", cx).await;

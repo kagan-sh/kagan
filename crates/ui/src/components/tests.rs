@@ -58,12 +58,34 @@ fn catalog_has_every_component_and_real_typings() {
 
 #[test]
 fn a_web_view_only_opens_an_allowed_host() {
-    let hosts = [String::from("example.com")];
-    let open = |url| super::webview::allowed(url, &hosts);
-    assert!(super::webview::allowed("http://127.0.0.1:1/a", &[]).is_ok());
-    assert!(super::webview::allowed("https://Localhost/a", &[]).is_ok());
+    use kg_plugins::{ViewGrant, ViewScheme};
+    fn granted(scheme: ViewScheme, host: &str, port: u16) -> ViewGrant {
+        ViewGrant {
+            scheme,
+            host: host.to_owned(),
+            port,
+        }
+    }
+    let remote = [granted(ViewScheme::Https, "example.com", 443)];
+    let loopback = [granted(ViewScheme::Http, "127.0.0.1", 8080)];
+    let open = |url| super::webview::allowed(url, &remote);
+    assert!(super::webview::allowed("http://127.0.0.1:1/a", &[]).is_err());
+    assert!(super::webview::allowed("https://localhost/a", &[]).is_err());
+    assert!(super::webview::allowed("http://127.0.0.1:8080/a", &loopback).is_ok());
+    assert!(super::webview::allowed("http://127.0.0.1:8081/a", &loopback).is_err());
+    assert!(super::webview::allowed("https://127.0.0.1:8080/a", &loopback).is_err());
     assert!(open("https://example.com/a").is_ok());
     assert!(open("https://EXAMPLE.com/a").is_ok());
+    assert!(open("https://example.com:443/a").is_ok());
+    assert!(
+        super::webview::allowed(
+            "http://127.0.0.1/a",
+            &[granted(ViewScheme::Http, "127.0.0.1", 80)]
+        )
+        .is_ok()
+    );
+    assert!(open("http://example.com/a").is_err());
+    assert!(open("https://example.com:8443/a").is_err());
     assert_eq!(
         super::webview::allowed("https://example.com/", &[]).unwrap_err(),
         super::webview::REFUSED_HOST

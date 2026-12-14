@@ -219,7 +219,7 @@ fn place(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -> Shown {
     let Some(host) = PluginHost::try_global(cx) else {
         return noted("the plugin is not loaded");
     };
-    let (root, hosts, generation) = {
+    let (root, grants, generation) = {
         let host = host.read(cx);
         let Some(root) = host.plugin_root(&slot.plugin) else {
             return noted("the plugin is not loaded");
@@ -230,7 +230,7 @@ fn place(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -> Shown {
             host.generation(&slot.plugin).unwrap_or(0),
         )
     };
-    open_page(slot, file, &root, &hosts, generation, window, cx)
+    open_page(slot, file, &root, &grants, generation, window, cx)
 }
 
 fn noted(reason: &str) -> Shown {
@@ -244,7 +244,7 @@ fn open_page(
     slot: &Slot,
     file: &str,
     root: &std::path::Path,
-    hosts: &[String],
+    grants: &[kg_plugins::ViewGrant],
     generation: u64,
     window: &mut Window,
     cx: &mut App,
@@ -266,7 +266,7 @@ fn open_page(
         crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
         cx.default_global::<Pages>().pages.remove(index);
     }
-    match build(slot, file, root, hosts, generation, window, cx) {
+    match build(slot, file, root, grants, generation, window, cx) {
         Ok(built) => {
             let view = built.view.clone();
             let note = built.note.clone();
@@ -325,7 +325,7 @@ fn build(
     slot: &Slot,
     file: &str,
     root: &std::path::Path,
-    hosts: &[String],
+    grants: &[kg_plugins::ViewGrant],
     generation: u64,
     window: &mut Window,
     cx: &mut App,
@@ -334,7 +334,7 @@ fn build(
     let served_theme = theme.clone();
     let root = root.to_path_buf();
     let plugin_id = slot.plugin.0.clone();
-    let hosts = hosts.to_vec();
+    let grants = grants.to_vec();
     let url = web::page_url(&plugin_id, file)?;
     let life = std::sync::Arc::new(());
     let alive = std::sync::Arc::downgrade(&life);
@@ -343,6 +343,7 @@ fn build(
     let plugin = slot.plugin.clone();
     let panel = slot.contribution.clone();
     let navigation = plugin_id.clone();
+    let ipc_plugin = plugin_id.clone();
     let protocol_plugin = plugin_id.clone();
     #[cfg(target_os = "macos")]
     let (store, store_note) = store_for(slot, cx)?;
@@ -357,6 +358,9 @@ fn build(
             .with_drag_drop_handler(|_| true)
             .with_initialization_script(BRIDGE)
             .with_ipc_handler(move |request: wry::http::Request<String>| {
+                if !web::allows_navigation(&ipc_plugin, &request.uri().to_string()) {
+                    return;
+                }
                 let body = request.into_body();
                 if body.len() <= kg_plugins::MESSAGE_CAP {
                     if let Err(error) = sender.try_send(body) {
@@ -377,7 +381,7 @@ fn build(
                     &protocol_plugin,
                     request.method().as_str(),
                     &request.uri().to_string(),
-                    &hosts,
+                    &grants,
                     &css,
                 );
                 http_response(served)

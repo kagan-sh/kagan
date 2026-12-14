@@ -1,8 +1,6 @@
 use std::ffi::OsString;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use kg_domain::{Environment, EnvironmentStatus, OpError, PinnedSetup, SetupFile};
@@ -22,11 +20,23 @@ const SHOWN_LINE: usize = 200;
 const BODY_CHARS: usize = 256 * 1024;
 
 pub(crate) fn pinned_setup(root: &Path, rev: &str) -> Option<PinnedSetup> {
+    if rev.starts_with('-') {
+        return None;
+    }
     let object = format!("{rev}^{{commit}}");
-    let commit = crate::host::git::git(root, &["rev-parse", "--verify", "--quiet", &object])
-        .ok()?
-        .trim()
-        .to_owned();
+    let commit = crate::host::git::git(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &object,
+        ],
+    )
+    .ok()?
+    .trim()
+    .to_owned();
     if commit.is_empty() {
         return None;
     }
@@ -97,14 +107,6 @@ fn shown_text(raw: &str) -> (String, bool) {
 }
 const TEARDOWN: &str = ".kagan/teardown";
 
-static LOGS: AtomicU64 = AtomicU64::new(0);
-
-enum RepoFile {
-    Absent,
-    Link,
-    File(PathBuf),
-}
-
 pub(crate) enum SetupEnd {
     Ready(Provisioned),
     Failed(Box<(Environment, OpError)>),
@@ -141,8 +143,46 @@ pub(crate) fn become_ready(
     })
 }
 
-pub(super) fn teardown(root: &Path, variables: &[(OsString, OsString)]) -> Result<Vec<String>> {
-    apply(root, TEARDOWN, variables)
+pub(super) fn teardown(
+    root: &Path,
+    base: Option<&str>,
+    consent: Option<&kg_domain::SetupConsent>,
+    variables: &[(OsString, OsString)],
+) -> Result<Vec<String>> {
+    let Ok(expected) = pinned_teardown(root, base) else {
+        return Ok(vec![teardown_skip_notice()]);
+    };
+    let actual = working_object(root, TEARDOWN)?;
+    if !match (&expected, &actual) {
+        (Some(expected), Some(actual)) => same(expected, actual),
+        (None, None) => true,
+        _ => false,
+    } {
+        return Ok(vec![teardown_skip_notice()]);
+    }
+    match expected {
+        None => Ok(Vec::new()),
+        Some(object) if object.mode == "120000" => Ok(link_notice(TEARDOWN)),
+        Some(_) => match consent {
+            Some(consent) if consent.run => {
+                run_script(
+                    root,
+                    &root.join(TEARDOWN),
+                    TEARDOWN,
+                    SCRIPT_LIMIT,
+                    variables,
+                )?;
+                Ok(Vec::new())
+            }
+            _ => Ok(vec![teardown_skip_notice()]),
+        },
+    }
+}
+
+fn teardown_skip_notice() -> String {
+    format!(
+        "{TEARDOWN} was skipped: it is new, changed, or not approved. Run it in the worktree when you want it."
+    )
 }
 
 struct Object {
@@ -225,6 +265,37 @@ fn expected_setup(root: &Path, base: Option<&str>) -> std::result::Result<Option
     listed(root, "HEAD", SETUP)
 }
 
+fn pinned_teardown(root: &Path, base: Option<&str>) -> std::result::Result<Option<Object>, Check> {
+    let base = match base {
+        Some(base) if kg_domain::valid_branch(base) => base,
+        _ => return Err(Check::Mismatch),
+    };
+    if std::fs::symlink_metadata(root.join(".kagan"))
+        .is_ok_and(|meta| meta.file_type().is_symlink())
+    {
+        return Err(Check::Mismatch);
+    }
+    let commit = if commit_id(base) {
+        base.to_owned()
+    } else {
+        let object = format!("{base}^{{commit}}");
+        match crate::host::git::git(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "--end-of-options",
+                &object,
+            ],
+        ) {
+            Ok(commit) if !commit.trim().is_empty() => commit.trim().to_owned(),
+            _ => return Err(Check::Mismatch),
+        }
+    };
+    listed(root, &commit, TEARDOWN).map_err(|_| Check::Mismatch)
+}
+
 fn mismatch_message() -> OpError {
     OpError::SetupChanged(format!(
         "{SETUP} changed. Start will use the version shown on screen now."
@@ -270,7 +341,7 @@ fn working_object(root: &Path, name: &str) -> Result<Option<Object>> {
         ))),
         Ok(meta) if meta.file_type().is_symlink() => Ok(Some(Object {
             mode: "120000".to_owned(),
-            blob: hash_bytes(&link_bytes(&path)?)?,
+            blob: hash_bytes(&link_bytes(&path, name)?)?,
         })),
         Ok(meta) if meta.is_file() => Ok(Some(Object {
             mode: file_mode(&meta).to_owned(),
@@ -281,27 +352,33 @@ fn working_object(root: &Path, name: &str) -> Result<Option<Object>> {
 }
 
 fn hash_file(path: &Path) -> Result<String> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let text = crate::host::git::git(parent, &["hash-object", "--", &path.display().to_string()])?;
+    let dir = if path.is_absolute() {
+        std::env::temp_dir()
+    } else {
+        path.parent()
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf()
+    };
+    let text = crate::host::git::git(&dir, &["hash-object", "--", &path.display().to_string()])?;
     Ok(text.trim().to_owned())
 }
 
 fn hash_bytes(bytes: &[u8]) -> Result<String> {
-    let path = std::env::temp_dir().join(format!(
-        "kg-blob-{}-{}.bin",
-        std::process::id(),
-        LOGS.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, bytes)?;
+    use std::io::Write as _;
+    let mut file = tempfile::NamedTempFile::new()
+        .map_err(|error| OpError::Failed(format!("a script hash could not be made: {error}")))?;
+    file.write_all(bytes)
+        .map_err(|error| OpError::Failed(format!("a script hash could not be made: {error}")))?;
+    let path = file.path().display().to_string();
     let dir = std::env::temp_dir();
-    let hashed = crate::host::git::git(&dir, &["hash-object", "--", &path.display().to_string()]);
-    let _ = std::fs::remove_file(&path);
-    Ok(hashed?.trim().to_owned())
+    Ok(crate::host::git::git(&dir, &["hash-object", "--", &path])?
+        .trim()
+        .to_owned())
 }
 
-fn link_bytes(path: &Path) -> Result<Vec<u8>> {
+fn link_bytes(path: &Path, name: &str) -> Result<Vec<u8>> {
     let target = std::fs::read_link(path)
-        .map_err(|error| OpError::Failed(format!("{SETUP} could not be read: {error}")))?;
+        .map_err(|error| OpError::Failed(format!("{name} could not be read: {error}")))?;
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt as _;
@@ -330,30 +407,6 @@ fn file_mode(meta: &std::fs::Metadata) -> &'static str {
     }
 }
 
-fn apply(root: &Path, name: &str, variables: &[(OsString, OsString)]) -> Result<Vec<String>> {
-    match repo_file(root, name)? {
-        RepoFile::Absent => Ok(Vec::new()),
-        RepoFile::Link => Ok(link_notice(name)),
-        RepoFile::File(path) => {
-            run_script(root, &path, name, SCRIPT_LIMIT, variables)?;
-            Ok(Vec::new())
-        }
-    }
-}
-
-fn repo_file(root: &Path, name: &str) -> Result<RepoFile> {
-    let path = root.join(name);
-    match std::fs::symlink_metadata(&path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(RepoFile::Absent),
-        Err(error) => Err(OpError::Failed(format!(
-            "{name} could not be read: {error}"
-        ))),
-        Ok(meta) if meta.file_type().is_symlink() => Ok(RepoFile::Link),
-        Ok(meta) if meta.is_file() => Ok(RepoFile::File(path)),
-        Ok(_) => Ok(RepoFile::Absent),
-    }
-}
-
 fn link_notice(name: &str) -> Vec<String> {
     vec![format!("{name} is a link, so kagan did not run it.")]
 }
@@ -371,22 +424,24 @@ pub(crate) fn run_script(
     variables: &[(OsString, OsString)],
 ) -> Result<()> {
     let shell = shell_from(kg_process::user_path().as_deref(), name)?;
-    let log = StderrFile::create();
-    let stderr = std::fs::File::create(&log.path)?;
+    let mut log = StderrFile::create()
+        .map_err(|error| OpError::Failed(format!("{name} could not start: {error}")))?;
+    let stderr = log
+        .stdio()
+        .map_err(|error| OpError::Failed(format!("{name} could not start: {error}")))?;
     let mut command = std::process::Command::new(shell);
     command
         .current_dir(root)
         .envs(variables.iter().map(|(name, value)| (name, value)))
         .arg(script);
-    let mut process =
-        kg_process::Process::spawn(command, Stdio::null(), Stdio::null(), Stdio::from(stderr))
-            .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    OpError::Failed(format!("sh is not on PATH, so {name} did not run."))
-                } else {
-                    OpError::Failed(format!("{name} could not start: {error}"))
-                }
-            })?;
+    let mut process = kg_process::Process::spawn(command, Stdio::null(), Stdio::null(), stderr)
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                OpError::Failed(format!("sh is not on PATH, so {name} did not run."))
+            } else {
+                OpError::Failed(format!("{name} could not start: {error}"))
+            }
+        })?;
     match wait_child(&mut process, limit) {
         Wait::TimedOut => Err(OpError::Failed(timeout_message(name, limit))),
         Wait::Failed(error) => Err(OpError::Failed(format!("{name} could not finish: {error}"))),
@@ -444,22 +499,27 @@ fn script_error(name: &str, status: std::process::ExitStatus, stderr: &str) -> O
 }
 
 struct StderrFile {
-    path: PathBuf,
+    file: std::fs::File,
 }
 
 impl StderrFile {
-    fn create() -> Self {
-        let n = LOGS.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("kg-script-{}-{n}.err", std::process::id()));
-        Self { path }
+    fn create() -> std::io::Result<Self> {
+        Ok(Self {
+            file: tempfile::tempfile()?,
+        })
     }
 
-    fn text(&self) -> String {
-        let Ok(mut file) = std::fs::File::open(&self.path) else {
+    fn stdio(&self) -> std::io::Result<Stdio> {
+        Ok(Stdio::from(self.file.try_clone()?))
+    }
+
+    fn text(&mut self) -> String {
+        use std::io::{Read as _, Seek as _};
+        if self.file.rewind().is_err() {
             return String::new();
-        };
+        }
         let mut bytes = [0_u8; 512];
-        let read = file.read(&mut bytes).unwrap_or(0);
+        let read = self.file.read(&mut bytes).unwrap_or(0);
         let text = String::from_utf8_lossy(&bytes[..read]);
         let trimmed = text.trim();
         let mut out: String = trimmed.chars().take(200).collect();
@@ -467,13 +527,6 @@ impl StderrFile {
             out.push('…');
         }
         out
-    }
-}
-
-impl Drop for StderrFile {
-    fn drop(&mut self) {
-        // A temp file left behind is harmless.
-        let _ = std::fs::remove_file(&self.path);
     }
 }
 

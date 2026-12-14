@@ -295,6 +295,7 @@ pub(crate) fn extend(
     let module = context_functions(module.declarations(declarations), plugin);
     let panels = plugin.clone();
     let toasts = plugin.clone();
+    let pastes = plugin.clone();
     let comments = plugin.clone();
     let images = plugin.clone();
     let urls = plugin.clone();
@@ -309,7 +310,9 @@ pub(crate) fn extend(
         .async_function("addComment", move |arguments| {
             add_comment(&comments, arguments)
         })
-        .async_function("pasteIntoThread", paste_into_thread)
+        .async_function("pasteIntoThread", move |arguments| {
+            paste_into_thread(&pastes, arguments)
+        })
         .function("writeClipboardPng", move |arguments| {
             crate::clipboard::write(&images, arguments)
         })
@@ -402,6 +405,7 @@ fn prompt(
 }
 
 fn paste_into_thread(
+    plugin: &PluginId,
     arguments: &HostArguments,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let id = ThreadId(arguments.string(0)?.to_owned());
@@ -409,10 +413,25 @@ fn paste_into_thread(
     if text.is_empty() {
         return Err(HostError::new("paste needs text"));
     }
+    if text.len() > kg_domain::TEXT_MAX {
+        return Err(HostError::new(format!(
+            "text is over {} MiB",
+            kg_domain::TEXT_MAX >> 20
+        )));
+    }
+    if text.contains(&['\r', '\n'][..]) {
+        return Err(HostError::new(
+            "paste needs one line of text, without Enter",
+        ));
+    }
+    let plugin = plugin.clone();
     let pasted = with_app(|cx| {
-        if Workspace::global(cx).read(cx).thread(&id).is_none() {
-            return Err(HostError::new("thread does not exist"));
+        let allowed = crate::PluginHost::try_global(cx)
+            .is_some_and(|host| host.read(cx).allows_threads(&plugin));
+        if !allowed {
+            return Err(HostError::new("pasteIntoThread needs the threads area"));
         }
+        crate::threads::shown_thread(&id, cx)?;
         let task = Workspace::dispatch(
             Op::Thread(ThreadOp::Paste {
                 id,

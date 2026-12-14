@@ -283,11 +283,51 @@ fn an_icon_is_valid_only_as_a_small_safe_svg_file() {
 
     for (name, contents) in [
         ("script.svg", "<svg><script>alert(1)</script></svg>"),
+        (
+            "namespaced.svg",
+            "<svg><evil:script xmlns:evil=\"x\">alert(1)</evil:script></svg>",
+        ),
         ("foreign.svg", "<svg><foreignObject>x</foreignObject></svg>"),
+        (
+            "image.svg",
+            "<svg><image href=\"https://example.com/x.png\"/></svg>",
+        ),
+        (
+            "feimage.svg",
+            "<svg><filter><feImage href=\"/x.png\"/></filter></svg>",
+        ),
         ("handler.svg", "<svg onload=\"alert(1)\"></svg>"),
         ("handler-space.svg", "<svg onload =\"x\"></svg>"),
+        (
+            "handler-ns.svg",
+            "<svg><g evil:onclick=\"x\" xmlns:evil=\"y\"/></svg>",
+        ),
         ("js.svg", "<svg><a href=\"javascript:alert(1)\">x</a></svg>"),
         ("data.svg", "<svg><image href=\"data:text/html,x\"/></svg>"),
+        (
+            "external-use.svg",
+            "<svg><use href=\"https://example.com/x.svg#y\"/></svg>",
+        ),
+        (
+            "doctype.svg",
+            "<!DOCTYPE svg [<!ENTITY x \"y\">]><svg>&x;</svg>",
+        ),
+        (
+            "import.svg",
+            "<svg><style>@import url(https://example.com/x.css);</style></svg>",
+        ),
+        (
+            "import-comment.svg",
+            "<svg><style>@im/**/port u/**/rl(https://example.com/x.css);</style></svg>",
+        ),
+        (
+            "import-escape.svg",
+            "<svg><style>@\\69mport u\\72l(https://example.com/x.css);</style></svg>",
+        ),
+        (
+            "style-escape.svg",
+            "<svg><rect style=\"fill: u\\72l(https://example.com/x.png)\"/></svg>",
+        ),
         ("nosvg.svg", "<div></div>"),
         ("empty.svg", ""),
     ] {
@@ -312,6 +352,59 @@ fn an_icon_is_valid_only_as_a_small_safe_svg_file() {
     let text = dir.path().join("icon.txt");
     std::fs::write(&text, "<svg></svg>").unwrap();
     assert!(crate::host::saved_program::validate_icon(&text).is_err());
+}
+
+#[test]
+fn an_icon_keeps_internal_references_and_refuses_bombs() {
+    use std::fmt::Write as _;
+    let dir = tempfile::tempdir().unwrap();
+    for (name, contents) in [
+        (
+            "internal-use.svg",
+            "<svg><defs><circle id=\"a\"/></defs><use href=\"#a\"/></svg>",
+        ),
+        (
+            "fragment-fill.svg",
+            "<svg><defs><linearGradient id=\"a\"/></defs><rect fill=\"url(#a)\"/></svg>",
+        ),
+        (
+            "import-fragment.svg",
+            "<svg><style>.a { fill: url(#a); }</style></svg>",
+        ),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, contents).unwrap();
+        assert!(
+            crate::host::saved_program::validate_icon(&path).is_ok(),
+            "{name} is refused"
+        );
+    }
+    let many = dir.path().join("many.svg");
+    std::fs::write(&many, format!("<svg>{}</svg>", "<rect/>".repeat(6000))).unwrap();
+    assert!(crate::host::saved_program::validate_icon(&many).is_err());
+    let uses = dir.path().join("uses.svg");
+    std::fs::write(
+        &uses,
+        format!(
+            "<svg><circle id=\"a\"/>{}</svg>",
+            "<use href=\"#a\"/>".repeat(201)
+        ),
+    )
+    .unwrap();
+    assert!(crate::host::saved_program::validate_icon(&uses).is_err());
+    let mut chain = String::from("<svg><circle id=\"leaf\"/>");
+    for index in 0..17 {
+        let next = if index == 16 {
+            "leaf".to_owned()
+        } else {
+            format!("u{}", index + 1)
+        };
+        let _ = write!(chain, "<use id=\"u{index}\" href=\"#{next}\"/>");
+    }
+    chain.push_str("</svg>");
+    let deep = dir.path().join("deep.svg");
+    std::fs::write(&deep, &chain).unwrap();
+    assert!(crate::host::saved_program::validate_icon(&deep).is_err());
 
     let missing = dir.path().join("missing.svg");
     assert!(crate::host::saved_program::validate_icon(&missing).is_err());

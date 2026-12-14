@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -151,6 +153,8 @@ async fn prepare(
     cx.background_spawn(async move {
         preview::sweep(&exe, &data_dir, &keep)?;
         std::fs::create_dir_all(&folder)?;
+        #[cfg(unix)]
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
         if interactive_approvals {
             seed_preview_interactive(&preview_data, &plugin)
         } else {

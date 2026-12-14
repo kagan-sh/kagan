@@ -29,7 +29,7 @@ pub(super) fn held(
     owner: WeakEntity<ScriptView>,
     id: &str,
     url: &str,
-    hosts: &[String],
+    grants: &[kg_plugins::ViewGrant],
     store: Option<[u8; 16]>,
     page: Option<Entity<crate::web_page::WebPage>>,
     note: Option<String>,
@@ -43,7 +43,7 @@ pub(super) fn held(
         note,
         meta: PageMeta {
             url: url.to_owned(),
-            hosts: hosts.to_vec(),
+            grants: grants.to_vec(),
             store,
             page,
         },

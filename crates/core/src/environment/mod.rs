@@ -462,6 +462,12 @@ fn provision(
             let branches = crate::host::git::branch_list(project)?;
             if let Some(base) = environment.base_branch.as_deref() {
                 // A branch, or a commit when HEAD is detached.
+                if !kg_domain::valid_branch(base) {
+                    return Err(OpError::Invalid(format!(
+                        "base {base} is not a branch or commit in this repository"
+                    ))
+                    .into());
+                }
                 let known = branches.names.iter().any(|name| name == base)
                     || crate::host::git::git(
                         project,
@@ -469,11 +475,12 @@ fn provision(
                             "rev-parse",
                             "--verify",
                             "--quiet",
+                            "--end-of-options",
                             &format!("{base}^{{commit}}"),
                         ],
                     )
                     .is_ok();
-                if !kg_domain::valid_branch(base) || !known {
+                if !known {
                     return Err(OpError::Invalid(format!(
                         "base {base} is not a branch or commit in this repository"
                     ))

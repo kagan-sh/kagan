@@ -2664,6 +2664,92 @@ async fn socket_risky_mode_change_requires_person_approval(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+async fn socket_run_with_risky_options_requires_person_approval(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_run_risky"], &[]);
+    agent.answering(
+        "new",
+        &modes("default", &[("default", "Manual"), ("yolo", "YOLO")]),
+    );
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.options = vec![OptionChoice {
+        id: "mode".into(),
+        value: "yolo".into(),
+    }];
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let running = cx.update(|cx| {
+        Workspace::dispatch_for(
+            Op::Thread(ThreadOp::Run(run)),
+            Some(crate::Requester::new(gone)),
+            cx,
+        )
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let id = loop {
+        cx.run_until_parked();
+        let OpResult::Threads(threads) = op(
+            Op::Thread(ThreadOp::List {
+                project_id: None,
+                archived: None,
+                limit: None,
+                before: None,
+            }),
+            cx,
+        )
+        .await
+        .unwrap() else {
+            panic!("threads")
+        };
+        if let Some(thread) = threads.first() {
+            break thread.id.clone();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the run never started a thread"
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    let asked = loop {
+        cx.run_until_parked();
+        let OpResult::Interactions(asked) =
+            op(Op::Thread(ThreadOp::Interactions { id: id.clone() }), cx)
+                .await
+                .unwrap()
+        else {
+            panic!("interactions")
+        };
+        if !asked.is_empty() {
+            break asked;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no approval was raised for the risky mode"
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    assert_eq!(asked.len(), 1);
+    cx.update(|cx| {
+        Workspace::answer(
+            &id,
+            asked[0].id.clone(),
+            kg_domain::InteractionOption::APPROVE.into(),
+            cx,
+        )
+    })
+    .await
+    .unwrap();
+    drive(&running, cx);
+    running.await.unwrap();
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn a_session_answer_with_config_options_writes_them_as_options(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_config"], &[]);

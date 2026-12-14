@@ -255,18 +255,21 @@ fn fetch(host: &str) -> Fetch {
 }
 
 #[test]
-fn a_remote_host_is_shown_as_declared() {
-    assert_eq!(fetch("example.com").view_host().unwrap(), "example.com");
+fn a_remote_grant_is_https_on_443() {
+    let grant = fetch("example.com").view_grant().unwrap();
+    assert_eq!(grant.scheme, super::fetch::ViewScheme::Https);
+    assert_eq!(grant.host, "example.com");
+    assert_eq!(grant.port, 443);
 }
 
 #[test]
-fn a_loopback_host_is_shown_without_its_scheme_and_port() {
-    assert_eq!(
-        fetch("http://127.0.0.1:8080").view_host().unwrap(),
-        "127.0.0.1"
-    );
-    assert_eq!(
-        fetch("http://LOCALHOST:8080").view_host().unwrap(),
-        "localhost"
-    );
+fn a_loopback_grant_is_http_on_its_port() {
+    let grant = fetch("http://127.0.0.1:8080").view_grant().unwrap();
+    assert_eq!(grant.scheme, super::fetch::ViewScheme::Http);
+    assert_eq!(grant.host, "127.0.0.1");
+    assert_eq!(grant.port, 8080);
+    let grant = fetch("http://LOCALHOST:8080").view_grant().unwrap();
+    assert_eq!(grant.scheme, super::fetch::ViewScheme::Http);
+    assert_eq!(grant.host, "localhost");
+    assert_eq!(grant.port, 8080);
 }

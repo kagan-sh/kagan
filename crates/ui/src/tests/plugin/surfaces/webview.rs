@@ -93,14 +93,22 @@ pub(in crate::tests) fn install_webview(data: &Path) {
         ]),
         false,
     );
-    spec["powers"]["fetch"] = json!([{ "host": "files.example", "methods": ["GET"] }]);
+    spec["powers"]["fetch"] = json!([
+        { "host": "files.example", "methods": ["GET"] },
+        { "host": "http://127.0.0.1:1", "methods": ["GET"] }
+    ]);
     write_plugin(data, "webview", WEB, &spec, WEB_SOURCE);
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     store
         .set_plugin_approved(
             &PluginId(WEB.into()),
             &json!({
-                "powers": { "fetch": [{ "host": "files.example", "methods": ["GET"] }] }
+                "powers": {
+                    "fetch": [
+                        { "host": "files.example", "methods": ["GET"] },
+                        { "host": "http://127.0.0.1:1", "methods": ["GET"] }
+                    ]
+                }
             }),
         )
         .unwrap();
@@ -203,16 +211,18 @@ fn a_plugin_right_panel_mounts_a_web_view(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn right_panel_padding_follows_each_published_root(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
+        let mut spec = manifest(
+            WEB,
+            "Changing page",
+            json!([{"id": "page", "title": "Page", "view": "Page", "placement": "right"}]),
+            false,
+        );
+        spec["powers"]["fetch"] = json!([{ "host": "http://127.0.0.1:1", "methods": ["GET"] }]);
         write_plugin(
             data,
             "changing-webview",
             WEB,
-            &manifest(
-                WEB,
-                "Changing page",
-                json!([{"id": "page", "title": "Page", "view": "Page", "placement": "right"}]),
-                false,
-            ),
+            &spec,
             r#"import { View } from "gpui-kit";
 import { KgButton, WebView } from "gpui-component";
 import { context, onContextChanged } from "kagan/host";
@@ -233,6 +243,17 @@ export class Page extends View {
 }
 "#,
         );
+        let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+        store
+            .set_plugin_approved(
+                &PluginId(WEB.into()),
+                &json!({
+                    "powers": {
+                        "fetch": [{ "host": "http://127.0.0.1:1", "methods": ["GET"] }]
+                    }
+                }),
+            )
+            .unwrap();
     });
     wide(cx, window);
     open_surface(cx, WEB, "page").unwrap();

@@ -125,29 +125,19 @@ fn a_reply_page_never_runs_a_script_and_the_preview_press_does() {
 }
 
 #[test]
-fn a_full_document_keeps_its_own_head_and_body() {
+fn a_full_document_keeps_its_doctype() {
     let page = concat!(
-        "<!-- written by an agent -->\n<!doctype html>\n<html lang=\"en\"><head>",
+        "<!doctype html><html lang=\"en\"><head>",
         "<title>Mock</title>",
         "<style>body{display:grid;background:#101418}</style></head>",
         "<body><main><h1>Hello</h1></main></body></html>"
     );
     let html = document(":root{--bg:#fff}", page, Scripts::Inert);
-    assert_eq!(
-        html.matches("<html").count(),
-        1,
-        "the page is not wrapped again"
-    );
-    assert_eq!(
-        html.matches("<!doctype").count(),
-        1,
-        "its doctype stays single"
+    assert!(
+        html.starts_with("<!doctype html><meta http-equiv="),
+        "kagan's entries go just after the doctype: {html}"
     );
     assert!(html.contains("<title>Mock</title>"), "{html}");
-    assert!(
-        html.find("<title>").expect("a title") < html.find("<body>").expect("a body"),
-        "the page's head stays in the head: {html}"
-    );
     assert!(
         html.find(&policy(Scripts::Inert)).expect("the policy")
             < html.find("<style>body").expect("its own style"),
@@ -158,6 +148,24 @@ fn a_full_document_keeps_its_own_head_and_body() {
         "inline CSS is allowed"
     );
     assert!(html.contains("<main><h1>Hello</h1></main>"), "{html}");
+}
+
+#[test]
+fn a_leading_comment_is_wrapped_so_it_cannot_swallow_the_policy() {
+    let page = concat!(
+        "<!-- written by an agent -->\n<!doctype html><html><head>",
+        "<style>body{color:#eee}</style></head><body><p>x</p></body></html>"
+    );
+    let html = document(":root{--bg:#fff}", page, Scripts::Inert);
+    assert!(
+        html.starts_with("<!DOCTYPE html><html><head><meta http-equiv="),
+        "a comment keeps the fence a fragment: {html}"
+    );
+    assert!(
+        html.find(&policy(Scripts::Inert)).expect("the policy")
+            < html.find("<!--").expect("the comment"),
+        "the policy precedes author markup: {html}"
+    );
 }
 
 #[test]
@@ -191,15 +199,20 @@ fn a_comment_never_swallows_kagans_head_entries() {
 }
 
 #[test]
-fn a_quoted_attribute_keeps_its_tag_together() {
+fn an_html_tag_without_a_doctype_is_wrapped() {
     let page = concat!(
         "<html data-note=\"a > b\"><head><title>t</title></head>",
         "<body><p>x</p></body></html>"
     );
     let html = document(":root{--bg:#fff}", page, Scripts::Inert);
     assert!(
-        html.starts_with("<html data-note=\"a > b\"><meta http-equiv="),
-        "kagan's entries go after the tag's own `>`, not one inside an attribute: {html}"
+        html.starts_with("<!DOCTYPE html><html><head><meta http-equiv="),
+        "only a leading doctype keeps its page: {html}"
+    );
+    assert!(
+        html.find(&policy(Scripts::Inert)).expect("the policy")
+            < html.find("<html data-note").expect("the page"),
+        "the policy precedes author markup: {html}"
     );
 }
 
@@ -219,6 +232,65 @@ fn a_fragment_is_wrapped_in_a_document_kagan_builds() {
     let html = document(":root{--bg:#fff}", "<p>hi</p>", Scripts::Inert);
     assert!(html.starts_with("<!DOCTYPE html><html><head><meta http-equiv="));
     assert!(html.contains("</head><body><p>hi</p></body></html>"));
+}
+
+#[test]
+fn abrupt_comment_closes_never_precede_the_policy() {
+    for page in [
+        "<!--><script>alert(1)</script>",
+        "<!---><script>alert(1)</script>",
+        "<!--><!doctype html><script>alert(1)</script>",
+        "--!><script>alert(1)</script>",
+        "<!doctype \"a>b\"><script>alert(1)</script>",
+        "<!--><script>alert(1)</script><!-- foo --><!doctype html><html><head><title>t</title></head><body><p>x</p></body></html>",
+        "<!---><script>alert(1)</script><!-- foo --><p>x</p>",
+    ] {
+        let html = document(":root{--bg:#fff}", page, Scripts::Inert);
+        let policy_at = html.find(&policy(Scripts::Inert)).expect("the policy");
+        let script = html.find("<script").expect("author markup");
+        assert!(
+            policy_at < script,
+            "the policy precedes author markup for {page:?}: {html}"
+        );
+        assert!(
+            html.starts_with("<!DOCTYPE html><html><head><meta http-equiv=")
+                || html.starts_with("<!doctype"),
+            "abrupt closes stay inside the wrapped body: {html}"
+        );
+    }
+}
+
+#[test]
+fn only_ascii_whitespace_is_skipped_before_the_doctype() {
+    for page in [
+        "\u{a0}<!doctype html><script>alert(1)</script>",
+        "\x0b<!doctype html><script>alert(1)</script>",
+        "\u{3000}<!doctype html><script>alert(1)</script>",
+        "\u{feff}<!doctype html><script>alert(1)</script>",
+    ] {
+        let html = document(":root{--bg:#fff}", page, Scripts::Inert);
+        assert!(
+            html.starts_with("<!DOCTYPE html><html><head><meta http-equiv="),
+            "non-ASCII whitespace keeps the fence a fragment for {page:?}: {html}"
+        );
+        let policy_at = html.find(&policy(Scripts::Inert)).expect("the policy");
+        let script = html.find("<script").expect("author markup");
+        assert!(
+            policy_at < script,
+            "the policy precedes author markup for {page:?}: {html}"
+        );
+    }
+    let page = "<!DoCtYpE html><script>alert(1)</script>";
+    let html = document(":root{--bg:#fff}", page, Scripts::Inert);
+    assert!(
+        html.starts_with("<!DoCtYpE html><meta http-equiv="),
+        "a mixed-case doctype keeps its page: {html}"
+    );
+    let policy_at = html.find(&policy(Scripts::Inert)).expect("the policy");
+    assert!(
+        policy_at < html.find("<script").expect("author markup"),
+        "the policy precedes author markup: {html}"
+    );
 }
 
 #[test]

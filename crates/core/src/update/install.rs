@@ -1,10 +1,10 @@
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use kg_domain::InstallKind;
 
-/// The copy of kagan that runs, and where it lives on disk.
+/// The copy of kagan that runs, and where it lives on disk. `staged` is the staging folder before `prepare`, the random file or folder after.
 #[derive(Clone, Debug, Default)]
 pub struct Target {
     pub(crate) install: InstallKind,
@@ -62,10 +62,9 @@ impl Target {
             _ => (InstallKind::Other, exe.to_path_buf()),
         };
         let staged = if install == InstallKind::Installer {
-            std::env::temp_dir().join("kagan-update-setup.exe")
+            updates_dir()
         } else {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            path.with_file_name(format!(".{name}.update"))
+            path.parent().map_or_else(PathBuf::new, Path::to_path_buf)
         };
         Self {
             install,
@@ -75,18 +74,56 @@ impl Target {
     }
 
     pub(super) fn clean(&self) {
-        if matches!(self.install, InstallKind::App | InstallKind::AppImage) {
-            remove(&self.staged);
+        if let Some(dir) = self.staging_parent() {
+            sweep(&dir);
         }
     }
 
-    pub(super) fn prepare(&self) -> io::Result<()> {
-        remove(&self.staged);
+    fn staging_parent(&self) -> Option<PathBuf> {
+        match self.install {
+            InstallKind::Installer => Some(updates_dir()),
+            InstallKind::App | InstallKind::AppImage => self.path.parent().map(Path::to_path_buf),
+            InstallKind::Homebrew | InstallKind::Other => None,
+        }
+    }
+
+    pub(super) fn prepare(&mut self) -> io::Result<()> {
+        if self.install == InstallKind::Installer {
+            let Some(parent) = self.staging_parent() else {
+                return Err(io::Error::other(
+                    "this copy of kagan is updated outside kagan",
+                ));
+            };
+            ensure_private_dir(&parent).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("kagan cannot write {} ({error})", parent.display()),
+                )
+            })?;
+            sweep(&parent);
+            self.staged = parent;
+            return Ok(());
+        }
         let made = match self.install {
-            InstallKind::App => std::fs::create_dir_all(&self.staged),
-            InstallKind::AppImage => std::fs::File::create(&self.staged).map(drop),
-            InstallKind::Installer => Ok(()),
-            InstallKind::Homebrew | InstallKind::Other => {
+            InstallKind::App | InstallKind::AppImage => {
+                let Some(parent) = self.staging_parent() else {
+                    return Err(io::Error::other(
+                        "this copy of kagan is updated outside kagan",
+                    ));
+                };
+                sweep(&parent);
+                let mut staging = tempfile::Builder::new();
+                staging.prefix(".kagan-update-");
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt as _;
+                    staging.permissions(std::fs::Permissions::from_mode(0o700));
+                }
+                staging.tempdir_in(&parent).map(|dir| {
+                    self.staged = dir.keep();
+                })
+            }
+            _ => {
                 return Err(io::Error::other(
                     "this copy of kagan is updated outside kagan",
                 ));
@@ -103,26 +140,56 @@ impl Target {
         })
     }
 
-    pub(super) fn stage(&self, bytes: &[u8]) -> io::Result<PathBuf> {
-        match self.install {
+    pub(super) fn stage(&mut self, bytes: &[u8]) -> io::Result<PathBuf> {
+        let staged = match self.install {
             InstallKind::App => {
                 unpack(bytes, &self.staged)?;
                 std::fs::read_dir(&self.staged)?
                     .filter_map(std::result::Result::ok)
                     .map(|entry| entry.path())
                     .find(|path| path.extension().is_some_and(|ext| ext == "app"))
-                    .ok_or_else(|| io::Error::other("the download holds no .app"))
+                    .ok_or_else(|| io::Error::other("the download holds no .app"))?
             }
-            InstallKind::AppImage | InstallKind::Installer => {
-                std::fs::write(&self.staged, bytes)?;
+            InstallKind::AppImage => {
+                let name = self
+                    .path
+                    .file_name()
+                    .ok_or_else(|| io::Error::other("the update has no file name"))?;
+                let dest = self.staged.join(name);
+                let mut open = std::fs::OpenOptions::new();
+                open.write(true).create_new(true);
                 #[cfg(unix)]
-                executable(&self.staged)?;
-                Ok(self.staged.clone())
+                {
+                    use std::os::unix::fs::OpenOptionsExt as _;
+                    open.mode(0o700);
+                }
+                open.open(&dest)?.write_all(bytes)?;
+                dest
             }
-            InstallKind::Homebrew | InstallKind::Other => Err(io::Error::other(
-                "this copy of kagan is updated outside kagan",
-            )),
-        }
+            InstallKind::Installer => {
+                let mut file = tempfile::Builder::new()
+                    .prefix(".kagan-update-")
+                    .suffix(".exe")
+                    .tempfile_in(&self.staged)
+                    .map_err(|error| {
+                        let folder = self.staged.display();
+                        io::Error::new(
+                            error.kind(),
+                            format!("kagan cannot write {folder} ({error})"),
+                        )
+                    })?;
+                file.write_all(bytes)?;
+                let (_, path) = file.keep().map_err(|error| error.error)?;
+                path
+            }
+            InstallKind::Homebrew | InstallKind::Other => {
+                return Err(io::Error::other(
+                    "this copy of kagan is updated outside kagan",
+                ));
+            }
+        };
+        self.staged = staged;
+        Ok(self.staged.clone())
     }
 
     // Puts `staged` in place of this copy in one step. The copy it replaced is left where
@@ -141,19 +208,7 @@ impl Target {
                 return windows_setup(&self.staged, true).spawn().map(drop);
             }
             // `open` starts the bundle as Finder would, and passes on only the `--env` it is given.
-            InstallKind::App => {
-                let mut command = waiting(r#"exec open -n "$@""#);
-                command.arg(&self.path);
-                for (name, value) in std::env::vars_os() {
-                    if name.to_string_lossy().starts_with("KG_") {
-                        let mut pair = name;
-                        pair.push("=");
-                        pair.push(value);
-                        command.arg("--env").arg(pair);
-                    }
-                }
-                command
-            }
+            InstallKind::App => reopen(&self.path),
             _ => {
                 let mut command = waiting(r#"exec "$@""#);
                 command.arg(&self.path);
@@ -176,20 +231,34 @@ fn waiting(then: &str) -> Command {
     command
         .arg("-c")
         .arg(format!(
-            r#"pid=$1; shift; while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done; {then}"#
+            r#"pid=$1; shift; while kill -0 "$pid" 2>/dev/null; do /bin/sleep 0.1; done; {then}"#
         ))
         .arg("sh")
         .arg(std::process::id().to_string());
     command
 }
 
-// The Windows setup cannot replace a kg.exe that is still running, so a waiter runs it after this
-// process has ended. `/R` opens kagan again. The waiter gets its inputs from the environment, so no
-// path is quoted into the script, and no `KG_` variable reaches kagan's own children.
+fn reopen(bundle: &Path) -> Command {
+    let mut command = waiting(r#"exec /usr/bin/open -n "$@""#);
+    command.arg(bundle);
+    for (name, value) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("KG_") {
+            let mut pair = name;
+            pair.push("=");
+            pair.push(value);
+            command.arg("--env").arg(pair);
+        }
+    }
+    command
+}
+
+// The Windows setup cannot replace a kg.exe that is still running, so a waiter runs it after
+// this process has ended. The waiter gets its inputs from the environment, so no `KG_` variable
+// reaches kagan's own children.
 const WINDOWS_WAIT: &str = "Wait-Process -Id $env:KAGAN_UPDATE_PID -Timeout 120 -ErrorAction SilentlyContinue; Start-Process -FilePath $env:KAGAN_UPDATE_SETUP -ArgumentList $env:KAGAN_UPDATE_ARGS";
 
 fn windows_setup(setup: &Path, restart: bool) -> Command {
-    let mut command = Command::new("powershell.exe");
+    let mut command = Command::new(powershell());
     command
         .args([
             "-NoProfile",
@@ -209,6 +278,20 @@ fn windows_setup(setup: &Path, restart: bool) -> Command {
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
     command
+}
+
+// PowerShell outside `PATH`: a writable folder early in `PATH` must not supply the waiter.
+fn powershell() -> PathBuf {
+    const FALLBACK: &str = r"C:\Windows";
+    let root = std::env::var_os("SystemRoot")
+        .filter(|root| !root.is_empty())
+        .map(PathBuf::from)
+        .filter(|root| root.is_absolute());
+    root.unwrap_or_else(|| PathBuf::from(FALLBACK))
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe")
 }
 
 fn bundle(exe: &Path) -> Option<PathBuf> {
@@ -234,13 +317,82 @@ fn cask(app: &Path, brew: &[PathBuf]) -> bool {
     })
 }
 
-fn remove(path: &Path) {
-    // Best-effort cleanup: a leftover file is harmless and the install already finished.
-    let _ = if path.is_dir() {
-        std::fs::remove_dir_all(path)
-    } else {
-        std::fs::remove_file(path)
+// The Windows installer stages in a private kagan-owned folder, never in shared `%TEMP%`.
+fn updates_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .filter(|value| !value.is_empty())
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join("kagan")
+        .join("updates")
+}
+
+#[cfg(unix)]
+fn ensure_private_dir(dir: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn ensure_private_dir(dir: &Path) -> io::Result<()> {
+    match std::fs::symlink_metadata(dir) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the updates folder is not private",
+            ));
+        }
+        Ok(_) => {}
+    }
+    std::fs::create_dir_all(dir)
+}
+
+fn sweep(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
     };
+    for entry in entries.filter_map(Result::ok) {
+        if !entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".kagan-update-")
+        {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if kind.is_dir() {
+            #[cfg(unix)]
+            if !owned_dir(&path) {
+                continue;
+            }
+            let _ = std::fs::remove_dir_all(&path);
+        } else if kind.is_file() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+// A folder staging leftovers are swept from may be shared: never follow a planted link.
+#[cfg(unix)]
+fn owned_dir(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+
+    // SAFETY: geteuid only reads this process's credential and cannot fail.
+    let owner = unsafe { libc::geteuid() };
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_dir() && meta.uid() == owner)
 }
 
 #[cfg(target_os = "macos")]
@@ -272,154 +424,6 @@ fn swap(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::Error::other("an .app update needs macOS"))
 }
 
-#[cfg(unix)]
-fn executable(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn posix(path: &str) -> PathBuf {
-        PathBuf::from(path)
-    }
-
-    #[test]
-    fn a_mac_app_is_replaced_in_place() {
-        let exe = posix("/Applications/kagan.app/Contents/MacOS/kg");
-        let target = Target::find("macos", &exe, None, None, &[]);
-        assert_eq!(target.install, InstallKind::App);
-        assert_eq!(target.path, posix("/Applications/kagan.app"));
-        assert_eq!(target.staged, posix("/Applications/.kagan.app.update"));
-    }
-
-    #[test]
-    fn a_cask_app_counts_as_homebrew() {
-        let exe = posix("/opt/homebrew/Caskroom/kagan/kagan.app/Contents/MacOS/kg");
-        let target = Target::find("macos", &exe, None, None, &[posix("/opt/homebrew")]);
-        assert_eq!(target.install, InstallKind::Homebrew);
-    }
-
-    #[test]
-    fn an_executable_outside_a_bundle_is_other() {
-        let exe = posix("/usr/local/bin/kg");
-        let target = Target::find("macos", &exe, None, None, &[]);
-        assert_eq!(target.install, InstallKind::Other);
-        assert_eq!(target.path, exe);
-    }
-
-    #[test]
-    fn a_windows_copy_with_an_uninstaller_is_installer() {
-        let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("kg.exe");
-        std::fs::write(dir.path().join("uninstall.exe"), "").unwrap();
-        let target = Target::find("windows", &exe, None, None, &[]);
-        assert_eq!(target.install, InstallKind::Installer);
-        assert_eq!(
-            target.staged,
-            std::env::temp_dir().join("kagan-update-setup.exe")
-        );
-    }
-
-    #[test]
-    fn a_windows_copy_without_an_uninstaller_is_other() {
-        let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("kg.exe");
-        let target = Target::find("windows", &exe, None, None, &[]);
-        assert_eq!(target.install, InstallKind::Other);
-    }
-
-    #[test]
-    fn an_appimage_counts_only_while_the_runtime_mounted_it() {
-        let image = posix("/home/person/kagan.AppImage");
-        let mounted = posix("/tmp/.mount_kagan");
-        let inside = mounted.join("usr/bin/kg");
-        let target = Target::find("linux", &inside, Some(image.clone()), Some(&mounted), &[]);
-        assert_eq!(target.install, InstallKind::AppImage);
-        assert_eq!(target.path, image);
-        assert_eq!(target.staged, posix("/home/person/.kagan.AppImage.update"));
-
-        let outside = posix("/usr/bin/kg");
-        let target = Target::find("linux", &outside, Some(image), Some(&mounted), &[]);
-        assert_eq!(target.install, InstallKind::Other);
-    }
-
-    fn env_of(command: &Command, name: &str) -> Option<String> {
-        command
-            .get_envs()
-            .find(|(key, _)| *key == name)
-            .and_then(|(_, value)| value)
-            .map(|value| value.to_string_lossy().into_owned())
-    }
-
-    #[test]
-    fn the_waiter_is_powershell_and_gets_the_pid_and_setup_path_exactly() {
-        let setup = posix("C:/kagan dir/it's/kagan-update-setup.exe");
-        let command = windows_setup(&setup, true);
-        assert_eq!(command.get_program(), "powershell.exe");
-        assert_eq!(
-            env_of(&command, "KAGAN_UPDATE_PID"),
-            Some(std::process::id().to_string())
-        );
-        assert_eq!(
-            env_of(&command, "KAGAN_UPDATE_SETUP"),
-            Some(setup.to_string_lossy().into_owned())
-        );
-    }
-
-    #[test]
-    fn a_restart_passes_r_and_an_install_at_quit_does_not() {
-        let setup = posix("C:/kagan/kagan-update-setup.exe");
-        assert_eq!(
-            env_of(&windows_setup(&setup, true), "KAGAN_UPDATE_ARGS").as_deref(),
-            Some("/P /R")
-        );
-        assert_eq!(
-            env_of(&windows_setup(&setup, false), "KAGAN_UPDATE_ARGS").as_deref(),
-            Some("/P")
-        );
-    }
-
-    // Off Windows there is no PowerShell, so a waiter fails with NotFound. The old direct start of
-    // the setup fails with PermissionDenied, because the setup is not executable. The error kind
-    // tells the two apart, so these fail if `replace` or `relaunch` starts the setup directly.
-    #[cfg(not(windows))]
-    fn installer_target(dir: &tempfile::TempDir) -> (Target, PathBuf) {
-        let staged = dir.path().join("kagan-update-setup.exe");
-        std::fs::write(&staged, "not a program").unwrap();
-        let target = Target {
-            install: InstallKind::Installer,
-            path: dir.path().join("kg.exe"),
-            staged: staged.clone(),
-        };
-        (target, staged)
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn replace_starts_the_waiter_not_the_setup() {
-        let dir = tempfile::tempdir().unwrap();
-        let (target, staged) = installer_target(&dir);
-        let error = target.replace(&staged).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::NotFound);
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn relaunch_starts_the_waiter_not_the_setup() {
-        let dir = tempfile::tempdir().unwrap();
-        let (target, _) = installer_target(&dir);
-        let error = target.relaunch().unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::NotFound);
-    }
-
-    #[test]
-    fn another_os_is_other() {
-        let exe = posix("/opt/kagan/kg");
-        let target = Target::find("freebsd", &exe, None, None, &[]);
-        assert_eq!(target.install, InstallKind::Other);
-        assert_eq!(target.path, exe);
-    }
-}
+#[path = "install_test.rs"]
+mod tests;

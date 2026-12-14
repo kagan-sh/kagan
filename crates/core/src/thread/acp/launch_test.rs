@@ -6,11 +6,21 @@ fn repo_with_worktree() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let linked = git.join("worktrees").join("wt");
     std::fs::create_dir_all(&linked).unwrap();
     std::fs::write(linked.join("commondir"), "../..\n").unwrap();
+    std::fs::write(linked.join("HEAD"), "ref: refs/heads/wt\n").unwrap();
+    for entry in ["objects", "refs"] {
+        std::fs::create_dir_all(git.join(entry)).unwrap();
+    }
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
     let folder = root.path().join("wt");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(
         folder.join(".git"),
         format!("gitdir: {}\n", linked.display()),
+    )
+    .unwrap();
+    std::fs::write(
+        linked.join("gitdir"),
+        format!("{}\n", folder.join(".git").display()),
     )
     .unwrap();
     let common = dunce::canonicalize(&git).unwrap();
@@ -77,7 +87,7 @@ fn a_personal_add_dir_is_not_repeated() {
 }
 
 #[test]
-fn a_gitdir_without_commondir_mounts_the_gitdir() {
+fn a_bare_gitdir_without_a_back_reference_mounts_nothing() {
     let root = tempfile::tempdir().unwrap();
     let gitdir = root
         .path()
@@ -86,6 +96,7 @@ fn a_gitdir_without_commondir_mounts_the_gitdir() {
         .join("worktrees")
         .join("wt");
     std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(gitdir.join("HEAD"), "ref: refs/heads/wt\n").unwrap();
     let folder = root.path().join("wt");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(
@@ -93,18 +104,7 @@ fn a_gitdir_without_commondir_mounts_the_gitdir() {
         format!("gitdir: {}\n", gitdir.display()),
     )
     .unwrap();
-    let mounted = dunce::canonicalize(&gitdir).unwrap();
-    assert_eq!(worktree_common_dir(&folder), Some(mounted.clone()));
-    let mut args = vec![OsString::from("acp")];
-    mount_worktree_git_dir("agy", &folder, &mut args);
-    assert_eq!(
-        args,
-        vec![
-            OsString::from("acp"),
-            OsString::from("--add-dir"),
-            mounted.into_os_string(),
-        ]
-    );
+    assert_eq!(worktree_common_dir(&folder), None);
 }
 
 #[test]
@@ -114,9 +114,19 @@ fn a_relative_gitdir_resolves_against_the_folder() {
     let linked = git.join("worktrees").join("wt");
     std::fs::create_dir_all(&linked).unwrap();
     std::fs::write(linked.join("commondir"), "../..\n").unwrap();
+    std::fs::write(linked.join("HEAD"), "ref: refs/heads/wt\n").unwrap();
+    for entry in ["objects", "refs"] {
+        std::fs::create_dir_all(git.join(entry)).unwrap();
+    }
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
     let folder = root.path().join("wt");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join(".git"), "gitdir: ../repo/.git/worktrees/wt\n").unwrap();
+    std::fs::write(
+        linked.join("gitdir"),
+        format!("{}\n", folder.join(".git").display()),
+    )
+    .unwrap();
     assert_eq!(
         worktree_common_dir(&folder),
         Some(dunce::canonicalize(&git).unwrap())
@@ -143,6 +153,11 @@ fn an_absolute_commondir_is_used() {
     let git = root.path().join("repo").join(".git");
     let linked = git.join("worktrees").join("wt");
     std::fs::create_dir_all(&linked).unwrap();
+    for entry in ["objects", "refs"] {
+        std::fs::create_dir_all(git.join(entry)).unwrap();
+    }
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(linked.join("HEAD"), "ref: refs/heads/wt\n").unwrap();
     std::fs::write(linked.join("commondir"), format!("{}\n", git.display())).unwrap();
     let folder = root.path().join("wt");
     std::fs::create_dir_all(&folder).unwrap();
@@ -151,10 +166,100 @@ fn an_absolute_commondir_is_used() {
         format!("gitdir: {}\n", linked.display()),
     )
     .unwrap();
+    std::fs::write(
+        linked.join("gitdir"),
+        format!("{}\n", folder.join(".git").display()),
+    )
+    .unwrap();
     assert_eq!(
         worktree_common_dir(&folder),
         Some(dunce::canonicalize(&git).unwrap())
     );
+}
+
+#[test]
+fn a_named_common_dir_without_a_back_reference_mounts_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let git = root.path().join("repo").join(".git");
+    std::fs::create_dir_all(&git).unwrap();
+    for entry in ["objects", "refs"] {
+        std::fs::create_dir_all(git.join(entry)).unwrap();
+    }
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    let folder = root.path().join("wt");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+    assert_eq!(worktree_common_dir(&folder), None);
+}
+
+#[test]
+fn a_dotgit_pointing_at_a_plain_folder_mounts_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let plain = root.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    let folder = root.path().join("wt");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".git"),
+        format!("gitdir: {}\n", plain.display()),
+    )
+    .unwrap();
+    assert_eq!(worktree_common_dir(&folder), None);
+    let mut args = vec![OsString::from("acp")];
+    mount_worktree_git_dir("agy", &folder, &mut args);
+    assert_eq!(args, vec![OsString::from("acp")]);
+}
+
+#[test]
+fn a_common_dir_without_objects_mounts_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let git = root.path().join("repo").join(".git");
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    let folder = root.path().join("wt");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+    assert_eq!(worktree_common_dir(&folder), None);
+}
+
+#[test]
+fn a_separate_common_dir_mounts_only_with_a_back_reference() {
+    let root = tempfile::tempdir().unwrap();
+    let common = root.path().join("separate");
+    for entry in ["objects", "refs", "worktrees/wt"] {
+        std::fs::create_dir_all(common.join(entry)).unwrap();
+    }
+    std::fs::write(common.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    let folder = root.path().join("wt");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".git"),
+        format!("gitdir: {}\n", common.display()),
+    )
+    .unwrap();
+    assert_eq!(worktree_common_dir(&folder), None);
+    std::fs::write(
+        common.join("worktrees").join("wt").join("gitdir"),
+        format!("{}\n", folder.join(".git").display()),
+    )
+    .unwrap();
+    assert_eq!(
+        worktree_common_dir(&folder),
+        Some(dunce::canonicalize(&common).unwrap())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_dotgit_mounts_nothing() {
+    let (_root, folder, _common) = repo_with_worktree();
+    let target = folder.join(".git");
+    let text = std::fs::read_to_string(&target).unwrap();
+    std::fs::remove_file(&target).unwrap();
+    let link = folder.join("real-git");
+    std::fs::write(&link, text).unwrap();
+    std::os::unix::fs::symlink(&link, &target).unwrap();
+    assert_eq!(worktree_common_dir(&folder), None);
 }
 
 #[test]

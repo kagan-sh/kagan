@@ -1363,6 +1363,128 @@ fn process_run_times_out(cx: &mut TestAppContext) {
     assert!(error.contains("timed out"), "{error}");
 }
 
+const HOST_FORWARD: &str = r#"
+import { View } from "gpui-kit";
+import { next, reply } from "kagan/jobs";
+import { pasteIntoThread } from "kagan/host";
+
+
+const modules = { host: { pasteIntoThread } };
+export default class Plugin extends View {
+  init(_props, cx) {
+    cx.spawn(async () => {
+      for (;;) {
+        const job = await next();
+        try {
+          const { module, call, args } = job.input;
+          const value = await modules[module][call](...args);
+          reply(job.id, { text: JSON.stringify(value ?? null) });
+        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
+      }
+    });
+  }
+  render() { return "forward"; }
+}
+"#;
+
+const HOST_THREADS_FORWARD: &str = r#"
+import { View } from "gpui-kit";
+import { next, reply } from "kagan/jobs";
+import { pasteIntoThread } from "kagan/host";
+import * as threads from "kagan/threads";
+
+
+const modules = { host: { pasteIntoThread }, threads };
+export default class Plugin extends View {
+  init(_props, cx) {
+    cx.spawn(async () => {
+      for (;;) {
+        const job = await next();
+        try {
+          const { module, call, args } = job.input;
+          const value = await modules[module][call](...args);
+          reply(job.id, { text: JSON.stringify(value ?? null) });
+        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
+      }
+    });
+  }
+  render() { return "forward"; }
+}
+"#;
+
+fn host_forwarding(cx: &mut TestAppContext, areas: &[&str], script: &str) -> tempfile::TempDir {
+    let plugin = probe_plugin(areas, script);
+    let mut value = sample_manifest();
+    value["powers"] = json!({ "areas": areas });
+    value["tools"].as_array_mut().unwrap().push(json!({
+        "name": "probe", "description": "Forward a host call",
+        "input": "schemas/any.json", "scope": "all"
+    }));
+    write_plugin(plugin.path(), &value);
+    std::fs::write(plugin.path().join("main.js"), script).unwrap();
+    open(cx, &[installed(plugin.path())]);
+    plugin
+}
+
+#[gpui_kit::test]
+fn paste_into_thread_needs_the_threads_area(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let _plugin = host_forwarding(cx, &[], HOST_FORWARD);
+    let refused = forward(cx, "host", "pasteIntoThread", &json!([THREAD, "hello"])).unwrap_err();
+    assert!(refused.contains("threads area"), "{refused}");
+}
+
+#[gpui_kit::test]
+fn paste_into_thread_takes_one_line_on_a_shown_thread(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let _plugin = host_forwarding(cx, &["threads"], HOST_THREADS_FORWARD);
+    let multiline =
+        forward(cx, "host", "pasteIntoThread", &json!([THREAD, "one\ntwo"])).unwrap_err();
+    assert!(multiline.contains("one line"), "{multiline}");
+    let carriage =
+        forward(cx, "host", "pasteIntoThread", &json!([THREAD, "one\rtwo"])).unwrap_err();
+    assert!(carriage.contains("one line"), "{carriage}");
+    let empty = forward(cx, "host", "pasteIntoThread", &json!([THREAD, ""])).unwrap_err();
+    assert!(empty.contains("paste needs text"), "{empty}");
+    let over = "x".repeat(kg_domain::TEXT_MAX + 1);
+    let capped = forward(cx, "host", "pasteIntoThread", &json!([THREAD, over])).unwrap_err();
+    assert!(capped.contains("over 1 MiB"), "{capped}");
+    let missing = forward(
+        cx,
+        "host",
+        "pasteIntoThread",
+        &json!(["thr_missing", "hello"]),
+    )
+    .unwrap_err();
+    assert!(missing.contains("not in kagan's thread list"), "{missing}");
+    let (program, _) = shell();
+    let hidden = forward(
+        cx,
+        "threads",
+        "spawn",
+        &json!([{
+            "projectId": "prj_test",
+            "program": program,
+            "environment": { "kind": "project-default" },
+            "visibility": "hidden",
+        }]),
+    )
+    .unwrap();
+    let hidden_id = hidden["id"].as_str().unwrap();
+    let hidden_paste =
+        forward(cx, "host", "pasteIntoThread", &json!([hidden_id, "hello"])).unwrap_err();
+    assert!(
+        hidden_paste.contains("not in kagan's thread list"),
+        "{hidden_paste}"
+    );
+    run(cx, Op::Thread(ThreadOp::Archive { id: thread() })).unwrap();
+    let archived = forward(cx, "host", "pasteIntoThread", &json!([THREAD, "hello"])).unwrap_err();
+    assert!(
+        archived.contains("not in kagan's thread list"),
+        "{archived}"
+    );
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn unloading_a_plugin_ends_its_running_command_and_kills_the_process_tree(cx: &mut TestAppContext) {

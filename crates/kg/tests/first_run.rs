@@ -6,17 +6,21 @@
 // Every test here drives `kg` over a unix socket, so the file is unix-only.
 #![cfg(unix)]
 
+#[cfg(unix)]
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
+#[cfg(unix)]
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 #[test]
 fn documented_first_run_commands_run() {
     let dir = tempfile::tempdir().unwrap();
+    private(dir.path());
     let data = dir.path().join("data");
-    let socket = PathBuf::from(format!("/tmp/kg-first-run-{}.sock", std::process::id()));
+    let socket = dir.path().join("kg.sock");
     let _ = std::fs::remove_file(&socket);
     let log = dir.path().join("server.log");
     let home = data.parent().unwrap();
@@ -68,8 +72,9 @@ fn documented_first_run_commands_run() {
 #[test]
 fn offscreen_app_answers_ui_commands_and_captures_its_window() {
     let dir = tempfile::tempdir().unwrap();
+    private(dir.path());
     let data = dir.path().join("data");
-    let socket = PathBuf::from(format!("/tmp/kg-offscreen-{}.sock", std::process::id()));
+    let socket = dir.path().join("kg.sock");
     let _ = std::fs::remove_file(&socket);
     let log = dir.path().join("server.log");
     let home = data.parent().unwrap();
@@ -131,10 +136,12 @@ fn offscreen_app_answers_ui_commands_and_captures_its_window() {
     assert!(colours >= 64, "the capture has only {colours} colours");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_app_keeps_its_data_in_home_kagan_without_kg_data_dir() {
     let home = tempfile::tempdir().unwrap();
-    let socket = PathBuf::from(format!("/tmp/kg-home-{}.sock", std::process::id()));
+    private(home.path());
+    let socket = home.path().join("kg.sock");
     let _ = std::fs::remove_file(&socket);
     let log = home.path().join("server.log");
     let status = ["kg".to_owned(), "status".into(), "--json".into()];
@@ -201,6 +208,13 @@ fn distinct_colours(path: &Path) -> usize {
         .map(|pixel| pixel.0)
         .collect::<std::collections::HashSet<[u8; 4]>>()
         .len()
+}
+
+#[cfg(unix)]
+fn private(dir: &Path) {
+    // A named socket only opens in a folder no other user can enter.
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 #[cfg(unix)]

@@ -263,6 +263,19 @@ pub(crate) async fn remove_folder(
     // A variables file that cannot be read must not block a removal, so the teardown runs without them.
     let variables =
         crate::host::variables::for_project(&data_dir, &environment.project_id).unwrap_or_default();
+    let consent = {
+        let key = script::consent_key(&environment.project_id);
+        match this.update(cx, |workspace, _| workspace.database.clone()) {
+            Ok(database) => database
+                .call(move |store| store.setting(&key))
+                .await
+                .ok()
+                .flatten()
+                .and_then(|value| serde_json::from_value(value).ok()),
+            Err(_) => None,
+        }
+    };
+    let base = environment.base_branch.clone();
     let (outcome, notices) = cx
         .background_executor()
         .spawn(async move {
@@ -273,7 +286,9 @@ pub(crate) async fn remove_folder(
                 }
                 Provider::Worktree if path.exists() => {
                     // A teardown failure still attempts removal, and never with --force.
-                    if let Ok(found) = script::teardown(&path, &variables) {
+                    if let Ok(found) =
+                        script::teardown(&path, base.as_deref(), consent.as_ref(), &variables)
+                    {
                         notices = found;
                     }
                     if registered(&project, &path) {

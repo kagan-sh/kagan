@@ -226,6 +226,61 @@ async fn a_claude_thread_gets_kagan_flags_env_and_skills(cx: &mut TestAppContext
 
 #[cfg(unix)]
 #[gpui_kit::test]
+async fn a_thread_scrubs_stale_kagan_variables(cx: &mut TestAppContext) {
+    let _stale = StaleEnv::with_stale(&[
+        ("KG_ENVIRONMENT_ID", "stale"),
+        ("KG_DATA_DIR", "/stale"),
+        ("KG_NO_START", "1"),
+    ]);
+    let fixture = Fixture::new(cx).await;
+    let run = fixture.dir.path().join("scrub");
+    let (id, _reap) = started(&fixture, &claude_line(&run), cx).await;
+    let (_, env) = ran(&run);
+    assert!(!env.contains_key("KG_DATA_DIR"), "stale KG_DATA_DIR leaks");
+    assert!(!env.contains_key("KG_NO_START"), "stale KG_NO_START leaks");
+    let environment = thread(&id, cx).await.environment_id.expect("environment").0;
+    assert_eq!(env["KG_ENVIRONMENT_ID"], environment);
+}
+
+#[cfg(unix)]
+struct StaleEnv(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+#[cfg(unix)]
+impl StaleEnv {
+    fn with_stale(variables: &[(&'static str, &str)]) -> Self {
+        let previous = variables
+            .iter()
+            .map(|(key, _)| (*key, std::env::var_os(key)))
+            .collect::<Vec<_>>();
+        // SAFETY: nextest runs each test in its own process, so this test owns these
+        // process-global variables while the guard is alive and restores them on drop.
+        unsafe {
+            for (key, value) in variables {
+                std::env::set_var(key, value);
+            }
+        }
+        Self(previous)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for StaleEnv {
+    fn drop(&mut self) {
+        // SAFETY: nextest runs each test in its own process, so nothing else reads these
+        // variables while the guard restores them.
+        unsafe {
+            for (key, previous) in self.0.drain(..) {
+                match previous {
+                    Some(value) => std::env::set_var(key, value),
+                    None => std::env::remove_var(key),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 async fn a_claude_thread_reads_the_note_once_and_a_codex_thread_reads_it_in_the_server(
     cx: &mut TestAppContext,
 ) {

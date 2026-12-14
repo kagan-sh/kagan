@@ -215,7 +215,6 @@ struct ThreadAskInput {
     options: Vec<ThreadAskOption>,
     #[serde(default)]
     other: bool,
-    thread_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -256,10 +255,6 @@ fn thread_ask_tool() -> AgentTool {
                     "type": "boolean",
                     "default": false,
                     "description": "Allow a free-text \"Other\" answer"
-                },
-                "thread_id": {
-                    "type": "string",
-                    "description": "Defaults to the MCP server's --thread ID"
                 }
             },
             "required": ["title", "options"],
@@ -284,10 +279,7 @@ fn call_thread_ask(
     if input.options.len() < 2 {
         return Ok(("thread_ask requires at least two options".into(), true));
     }
-    let target = input
-        .thread_id
-        .filter(|id| !id.trim().is_empty())
-        .map_or_else(|| thread.clone(), ThreadId);
+    let target = thread.clone();
     let options = input
         .options
         .into_iter()

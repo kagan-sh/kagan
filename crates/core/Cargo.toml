@@ -22,6 +22,7 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 hex.workspace = true
 minisign-verify = "=0.3.2"
 reqwest = { package = "gpui-pre-reqwest", version = "=0.12.15", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+roxmltree.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -31,6 +32,7 @@ thiserror.workspace = true
 uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
+libc.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -38,7 +40,6 @@ windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 flate2 = "=1.1.11"
-libc.workspace = true
 tar = { version = "=0.4.46", default-features = false }
 
 [features]

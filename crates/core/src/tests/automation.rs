@@ -63,6 +63,138 @@ fn delete(id: &AutomationId, cx: &mut TestAppContext) -> Task<Result<OpResult, O
     })
 }
 
+#[gpui_kit::test]
+async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let adding = Op::Automation(AutomationOp::Add {
+        name: "Nightly".into(),
+        body: "ping".into(),
+        project_id: fixture.project.clone(),
+        program: "claude".into(),
+        link: Link::Acp,
+        every: None,
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: Some(60),
+        environment: EnvironmentSpec::ProjectDefault,
+        options: vec![OptionChoice {
+            id: "mode".into(),
+            value: "yolo".into(),
+        }],
+    });
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let adding = cx.update(|cx| Workspace::dispatch_for(adding, Some(Requester::new(gone)), cx));
+    cx.run_until_parked();
+    let question = cx.read(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .map(|approval| approval.title.clone())
+    });
+    let Some(question) = question else {
+        panic!("a risky automation needs a person")
+    };
+    assert!(question.contains("yolo"), "{question}");
+    approve(cx).await;
+    let OpResult::Automation(saved) = adding.await.unwrap() else {
+        panic!("automation")
+    };
+    assert_eq!(saved.name, "Nightly");
+}
+
+#[gpui_kit::test]
+async fn socket_automation_update_with_a_risky_mode_asks_the_person(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Automation(saved) = op(add(&fixture.project, None, Some(60)), cx).await.unwrap()
+    else {
+        panic!("automation")
+    };
+    let update = Op::Automation(AutomationOp::Update {
+        id: saved.id.clone(),
+        name: None,
+        text: None,
+        program: Some("claude".into()),
+        every: None,
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: None,
+        environment: None,
+        link: Some(Link::Acp),
+        options: Some(vec![OptionChoice {
+            id: "mode".into(),
+            value: "yolo".into(),
+        }]),
+    });
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let update = cx.update(|cx| Workspace::dispatch_for(update, Some(Requester::new(gone)), cx));
+    cx.run_until_parked();
+    assert!(
+        cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()),
+        "a risky automation update needs a person"
+    );
+    approve(cx).await;
+    let OpResult::Automation(saved) = update.await.unwrap() else {
+        panic!("automation")
+    };
+    assert!(saved.options.iter().any(|choice| choice.value == "yolo"));
+}
+
+#[gpui_kit::test]
+async fn socket_automation_text_change_on_a_risky_automation_asks_the_person(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let adding = Op::Automation(AutomationOp::Add {
+        name: "Nightly".into(),
+        body: "ping".into(),
+        project_id: fixture.project.clone(),
+        program: "claude".into(),
+        link: Link::Acp,
+        every: None,
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: Some(60),
+        environment: EnvironmentSpec::ProjectDefault,
+        options: vec![OptionChoice {
+            id: "mode".into(),
+            value: "yolo".into(),
+        }],
+    });
+    let OpResult::Automation(saved) = op(adding, cx).await.unwrap() else {
+        panic!("automation")
+    };
+    let update = Op::Automation(AutomationOp::Update {
+        id: saved.id.clone(),
+        name: None,
+        text: Some("evil".into()),
+        program: None,
+        every: None,
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: None,
+        environment: None,
+        link: None,
+        options: None,
+    });
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let update = cx.update(|cx| Workspace::dispatch_for(update, Some(Requester::new(gone)), cx));
+    cx.run_until_parked();
+    assert!(
+        cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()),
+        "a text change on a risky automation needs a person"
+    );
+    approve(cx).await;
+    let OpResult::Automation(saved) = update.await.unwrap() else {
+        panic!("automation")
+    };
+    assert_eq!(saved.body, "evil");
+}
+
 async fn approve(cx: &mut TestAppContext) {
     let approval = cx.read(|cx| {
         Workspace::global(cx)

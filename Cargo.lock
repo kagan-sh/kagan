@@ -6020,6 +6020,7 @@ dependencies = [
  "minisign",
  "minisign-verify",
  "proptest",
+ "roxmltree 0.21.2",
  "rusqlite",
  "rustix",
  "semver",

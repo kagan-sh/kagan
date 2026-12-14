@@ -19,6 +19,9 @@ REVIEWED = {
     "KAGAN_FETCH_SOURCE": "a test starts itself again as a child with this set",
     "KAGAN_LOCALE_TEST": "a test starts itself again as a child with this set",
     "KG_SOCKET": "saved before a test sets it, then restored",
+    "KG_ENVIRONMENT_ID": "saved before a test sets it, then restored",
+    "KG_DATA_DIR": "saved before a test sets it, then restored",
+    "KG_NO_START": "saved before a test sets it, then restored",
     "KG_UPDATE_CLI": "the developer's switch that rewrites book/src/cli.md",
     "KG_UPDATE_KEYS": "the developer's switch that rewrites book/src/keys.md",
 }

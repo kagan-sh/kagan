@@ -146,10 +146,15 @@ fn private_data_folder(data_dir: &Path) -> Result<()> {
         .mode(0o700)
         .create(data_dir)
         .with_context(|| format!("cannot create {}", data_dir.display()))?;
-    let owner = std::fs::metadata(data_dir)
-        .with_context(|| format!("cannot read {}", data_dir.display()))?
-        .uid();
-    if owner != socket::effective_uid() {
+    let meta = std::fs::symlink_metadata(data_dir)
+        .with_context(|| format!("cannot read {}", data_dir.display()))?;
+    if meta.file_type().is_symlink() {
+        anyhow::bail!(
+            "the data folder {} is a link, not a folder",
+            data_dir.display()
+        );
+    }
+    if !meta.is_dir() || meta.uid() != socket::effective_uid() {
         anyhow::bail!(
             "the data folder {} belongs to another user",
             data_dir.display()

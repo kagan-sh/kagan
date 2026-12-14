@@ -3,6 +3,7 @@ use std::time::Duration;
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, OpError, OptionChoice, ThreadId, ThreadOption, ThreadStatus};
 
+use crate::Requester;
 use crate::Workspace;
 use crate::WorkspaceEvent;
 use crate::host::database::Result;
@@ -23,6 +24,7 @@ pub(crate) async fn choose(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     wanted: &[OptionChoice],
+    requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let mut offered = match offered(this, id, cx).await {
@@ -82,7 +84,8 @@ pub(crate) async fn choose(
         if current {
             continue;
         }
-        if let Err(error) = super::acp::option(this, id, &choice.id, &choice.value, None, cx).await
+        if let Err(error) =
+            super::acp::option(this, id, &choice.id, &choice.value, requester.clone(), cx).await
         {
             return failed(this, id, error, cx).await;
         }

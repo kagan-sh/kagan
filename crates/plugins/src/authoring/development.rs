@@ -164,17 +164,24 @@ pub(crate) fn plugin_scripts(root: &Path) -> Result<Vec<PathBuf>> {
     let mut folders = vec![root.to_path_buf()];
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(&folder)? {
-            let path = entry?.path();
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+            if file_type.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
             let name = path
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
-            if path.is_dir() {
+            if file_type.is_dir() {
                 if !name.starts_with('.') && name != "node_modules" {
                     folders.push(path);
                 }
-            } else if path.extension().is_some_and(|extension| extension == "js") {
+            } else if file_type.is_file()
+                && path.extension().is_some_and(|extension| extension == "js")
+            {
                 scripts.push(path);
             }
         }

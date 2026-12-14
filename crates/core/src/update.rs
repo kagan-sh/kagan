@@ -93,7 +93,11 @@ impl Updater {
             Self {
                 version: current(),
                 target,
-                endpoint: std::env::var("KG_UPDATE_URL").unwrap_or_else(|_| MANIFEST.into()),
+                endpoint: if cfg!(any(test, debug_assertions)) {
+                    std::env::var("KG_UPDATE_URL").unwrap_or_else(|_| MANIFEST.into())
+                } else {
+                    MANIFEST.into()
+                },
                 key: KEY.into(),
                 state: UpdateState::Unchecked,
                 asset: None,
@@ -216,21 +220,23 @@ impl Updater {
             cx,
         );
         let key = self.key.clone();
-        let target = self.target.clone();
+        let mut target = self.target.clone();
         let work = cx.background_spawn(async move {
             target
                 .prepare()
                 .map_err(|error| UpdateError::Step(error.to_string()))?;
             let bytes = get(&asset.url)?;
             verify(&bytes, &asset.signature, &key)?;
-            target
+            let staged = target
                 .stage(&bytes)
-                .map_err(|error| UpdateError::Step(error.to_string()))
+                .map_err(|error| UpdateError::Step(error.to_string()))?;
+            Ok::<_, UpdateError>((target, staged))
         });
         cx.spawn(async move |this, cx| {
             let staged = work.await;
             this.update(cx, |this, cx| match staged {
-                Ok(path) => {
+                Ok((target, path)) => {
+                    this.target = target;
                     this.staged = Some(path);
                     this.set(
                         UpdateState::Ready {
@@ -383,10 +389,11 @@ fn verify(bytes: &[u8], signature: &str, key: &str) -> std::result::Result<(), U
         .map_err(|_| UpdateError::Mismatch)
 }
 
-// HTTPS, or plain HTTP to this machine for tests and local proof. Everything read is signed.
+// HTTPS, or plain HTTP to this machine in test builds only. Everything read is signed.
 fn allowed(url: &reqwest::Url) -> bool {
     url.scheme() == "https"
-        || (url.scheme() == "http"
+        || (cfg!(any(test, debug_assertions))
+            && url.scheme() == "http"
             && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")))
 }
 
@@ -453,4 +460,27 @@ fn manifest(url: &str, key: &str) -> std::result::Result<Manifest, UpdateError> 
     verify(&bytes, &String::from_utf8_lossy(&signature), key)
         .map_err(|_| UpdateError::ListSignature)?;
     serde_json::from_slice(&bytes).map_err(|error| UpdateError::List(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_http_loopback_is_test_only() {
+        assert!(MANIFEST.starts_with("https://"));
+        for loopback in [
+            "http://127.0.0.1/update.json",
+            "http://[::1]:8080/update.json",
+        ] {
+            assert_eq!(
+                allowed(&reqwest::Url::parse(loopback).unwrap()),
+                cfg!(any(test, debug_assertions)),
+                "loopback HTTP must stay test-only: {loopback}"
+            );
+        }
+        assert!(!allowed(
+            &reqwest::Url::parse("http://example.com/update.json").unwrap()
+        ));
+    }
 }

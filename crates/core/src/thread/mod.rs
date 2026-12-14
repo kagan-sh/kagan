@@ -87,6 +87,7 @@ pub(crate) fn blocking(
 pub(crate) fn run_with_options(
     workspace: &Entity<Workspace>,
     run: Box<RunOp>,
+    requester: Option<Requester>,
     cx: &mut App,
 ) -> Task<Result<OpResult>> {
     let options = run.options.clone();
@@ -99,7 +100,7 @@ pub(crate) fn run_with_options(
                 let result = result?;
                 if let Some(id) = &thread {
                     if !options.is_empty() {
-                        choose_options(&this, id, &options, cx).await?;
+                        choose_options(&this, id, &options, requester, cx).await?;
                     }
                     if let Some(text) = &prompt {
                         acp::prompt(&this, id, text, Vec::new(), cx).await?;

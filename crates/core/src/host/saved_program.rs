@@ -155,64 +155,142 @@ fn read_icon_bytes(canonical: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+const SVG_ELEMENT_MAX: usize = 5000;
+const SVG_USE_MAX: usize = 200;
+const SVG_USE_DEPTH_MAX: usize = 16;
+
 fn check_svg(text: &str) -> Result<()> {
-    let mut rest = text.trim_start();
-    loop {
-        let lower = rest.to_ascii_lowercase();
-        if lower.starts_with("<?xml") {
-            let Some(end) = rest.find("?>") else {
-                return Err(OpError::Invalid("icon is not valid SVG".into()));
-            };
-            rest = rest[end + 2..].trim_start();
-        } else if rest.starts_with("<!--") {
-            let Some(end) = rest.find("-->") else {
-                return Err(OpError::Invalid("icon is not valid SVG".into()));
-            };
-            rest = rest[end + 3..].trim_start();
-        } else {
-            break;
-        }
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("<!doctype") || lower.contains("<!entity") {
+        return Err(OpError::Invalid("icon is not safe SVG".into()));
     }
-    let lower = rest.to_ascii_lowercase();
-    if !lower.starts_with("<svg") || !lower.contains("</svg>") {
+    let document = roxmltree::Document::parse(text)
+        .map_err(|_| OpError::Invalid("icon is not valid SVG".into()))?;
+    if !document
+        .root_element()
+        .tag_name()
+        .name()
+        .eq_ignore_ascii_case("svg")
+    {
         return Err(OpError::Invalid("icon is not valid SVG".into()));
     }
-    if lower.contains("<script")
-        || lower.contains("<foreignobject")
-        || lower.contains("javascript:")
-        || lower.contains("data:text/html")
-        || has_inline_handler(&lower)
-    {
+    let mut elements = 0;
+    let mut uses = 0;
+    for node in document.descendants().filter(roxmltree::Node::is_element) {
+        elements += 1;
+        if elements > SVG_ELEMENT_MAX {
+            return Err(OpError::Invalid("icon is not safe SVG".into()));
+        }
+        let name = node.tag_name().name().to_ascii_lowercase();
+        if matches!(
+            name.as_str(),
+            "script" | "foreignobject" | "image" | "feimage"
+        ) {
+            return Err(OpError::Invalid("icon is not safe SVG".into()));
+        }
+        if name == "use" {
+            uses += 1;
+            if uses > SVG_USE_MAX {
+                return Err(OpError::Invalid("icon is not safe SVG".into()));
+            }
+        }
+        if name == "style" {
+            let raw: String = node.children().filter_map(|child| child.text()).collect();
+            let style = css_text(&raw)?;
+            if style.to_ascii_lowercase().contains("@import") {
+                return Err(OpError::Invalid("icon is not safe SVG".into()));
+            }
+            check_urls(&style)?;
+        }
+        for attribute in node.attributes() {
+            check_attribute(attribute)?;
+        }
+    }
+    check_use_depth(&document)
+}
+
+fn css_text(text: &str) -> Result<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("*/") else {
+            return Err(OpError::Invalid("icon is not safe SVG".into()));
+        };
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    if out.contains('\\') {
         return Err(OpError::Invalid("icon is not safe SVG".into()));
+    }
+    Ok(out)
+}
+
+fn check_use_depth(document: &roxmltree::Document<'_>) -> Result<()> {
+    use std::collections::HashMap;
+    let mut ids: HashMap<&str, roxmltree::Node<'_, '_>> = HashMap::new();
+    for node in document.descendants().filter(roxmltree::Node::is_element) {
+        if let Some(id) = node.attributes().find(|attribute| attribute.name() == "id") {
+            ids.insert(id.value(), node);
+        }
+    }
+    for node in document.descendants().filter(roxmltree::Node::is_element) {
+        if !node.tag_name().name().eq_ignore_ascii_case("use") {
+            continue;
+        }
+        let mut target = node
+            .attributes()
+            .find(|attribute| attribute.name() == "href")
+            .map(|attribute| attribute.value());
+        let mut depth = 0;
+        while let Some(fragment) = target.and_then(|href| href.strip_prefix('#')) {
+            depth += 1;
+            if depth > SVG_USE_DEPTH_MAX {
+                return Err(OpError::Invalid("icon is not safe SVG".into()));
+            }
+            target = ids.get(fragment).and_then(|next| {
+                next.tag_name()
+                    .name()
+                    .eq_ignore_ascii_case("use")
+                    .then(|| {
+                        next.attributes()
+                            .find(|attribute| attribute.name() == "href")
+                            .map(|attribute| attribute.value())
+                    })
+                    .flatten()
+            });
+        }
     }
     Ok(())
 }
 
-fn has_inline_handler(lower: &str) -> bool {
-    let bytes = lower.as_bytes();
-    let mut i = 0;
-    while i + 2 < bytes.len() {
-        let boundary = bytes[i] == b'<'
-            || bytes[i] == b'/'
-            || bytes[i].is_ascii_whitespace()
-            || bytes[i] == b'"'
-            || bytes[i] == b'\'';
-        if boundary && bytes[i + 1] == b'o' && bytes[i + 2] == b'n' {
-            let mut j = i + 3;
-            let start = j;
-            while j < bytes.len() && bytes[j].is_ascii_lowercase() {
-                j += 1;
-            }
-            if j > start {
-                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-                if j < bytes.len() && bytes[j] == b'=' {
-                    return true;
-                }
-            }
-        }
-        i += 1;
+fn check_attribute(attribute: roxmltree::Attribute<'_, '_>) -> Result<()> {
+    let name = attribute.name().to_ascii_lowercase();
+    if name.starts_with("on") {
+        return Err(OpError::Invalid("icon is not safe SVG".into()));
     }
-    false
+    let value = css_text(attribute.value())?;
+    if name == "href" && !value.trim_start().starts_with('#') {
+        return Err(OpError::Invalid("icon is not safe SVG".into()));
+    }
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("javascript:") || lower.contains("data:text/html") {
+        return Err(OpError::Invalid("icon is not safe SVG".into()));
+    }
+    check_urls(&value)
+}
+
+fn check_urls(value: &str) -> Result<()> {
+    let mut rest = value.to_ascii_lowercase();
+    while let Some(start) = rest.find("url(") {
+        let target = rest[start + 4..]
+            .trim_start()
+            .trim_start_matches(['\'', '"']);
+        if !target.starts_with('#') {
+            return Err(OpError::Invalid("icon is not safe SVG".into()));
+        }
+        rest = rest[start + 4..].to_owned();
+    }
+    Ok(())
 }
