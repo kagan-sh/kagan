@@ -14,7 +14,7 @@ export interface Project { id: string; kind: "standard" | "personal"; name: stri
 export interface Environment { id: string; projectId: string; path: string; status: "creating" | "provisioning" | "ready" | "error" | "destroyed"; provider: "project" | "worktree" | "personal"; branch: string | null; baseBranch: string | null; retireAt: number | null; error?: string }
 export interface Sidebar { projects: Project[]; sections: { id: string; name: string }[]; threads: Thread[] }
 export type EnvironmentSpec = { kind: "project-default" } | { kind: "reuse"; environmentId: string } | { kind: "worktree"; baseBranch?: string; branch?: string } | { kind: "personal" };
-export interface Spawn { projectId: string; program: string; title?: string; environment: EnvironmentSpec; visibility?: "visible" | "hidden"; parentThreadId?: string; lifecycleOwnerThreadId?: string; metadata?: unknown }
+export interface Spawn { projectId: string; program: string; link?: "terminal" | "acp"; title?: string; environment: EnvironmentSpec; visibility?: "visible" | "hidden"; parentThreadId?: string; lifecycleOwnerThreadId?: string; quiet?: boolean; options?: Record<string, string>; prompt?: string; metadata?: unknown }
 export type DiffScope = "uncommitted" | "branch" | "commit";
 export interface DiffFile { path: string; oldPath: string | null; added: number; removed: number; binary: boolean; status: "added" | "modified" | "deleted" | "renamed" }
 export interface Changes { files: DiffFile[]; added: number; removed: number; base: string | null; repository: boolean }
@@ -25,6 +25,8 @@ export function get(id: string): Promise<Thread>;
 export function list(options?: { projectId?: string; archived?: boolean; limit?: number; before?: number }): Promise<Thread[]>;
 export function spawn(options: Spawn): Promise<Thread>;
 export function stop(id: string): Promise<void>;
+/** Run a stopped thread's program again in its folder, like `kg thread start-again`. */
+export function startAgain(id: string): Promise<Thread>;
 /** Types `text` into the running program and presses Enter. At most 1 MiB. */
 export function send(id: string, text: string): Promise<void>;
 /** The program's kept scrollback as plain text, at most 256 KiB. */

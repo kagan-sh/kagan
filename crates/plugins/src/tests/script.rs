@@ -48,6 +48,13 @@ fn check_accepts_the_host_exports_and_ignores_a_mention_in_text() {
 }
 
 #[test]
+fn check_accepts_the_threads_spawn_fields_and_start_again() {
+    accepted(
+        "import * as threads from \"kagan/threads\";\nexport default class Plugin { init() { threads.spawn({ projectId: \"prj_1\", program: \"sh\", link: \"acp\", options: { model: \"opus\" }, prompt: \"hi\", quiet: true, environment: { kind: \"project-default\" } }); threads.startAgain(\"thr_1\"); } }",
+    );
+}
+
+#[test]
 fn check_refuses_a_component_state_built_with_the_base_options_object() {
     let textarea = checked(
         "import { TextareaState } from \"gpui-component\";\nexport default class Plugin { init() { this.note = TextareaState.new({ rows: 4, placeholder: \"Note\" }); } }",

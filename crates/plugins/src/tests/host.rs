@@ -4,7 +4,7 @@ use gpui_kit::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
     ConfigOp, EnvironmentSpec, KeymapOp, Op, OpError, OpResult, PluginId, PluginOp, ProjectId, Run,
-    ThreadOp, ThreadStatus,
+    ThreadId, ThreadOp, ThreadStatus,
 };
 use serde_json::{Value, json};
 
@@ -1197,6 +1197,123 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
     assert!(text.contains(marker), "output missing {marker}: {text:?}");
     let missing = forward(cx, "threads", "output", &json!(["thr_missing"])).unwrap_err();
     assert!(missing.contains("not found"), "{missing}");
+}
+
+fn spawn(cx: &mut TestAppContext, program: &str, extra: &Value) -> Result<Value, String> {
+    let mut options = json!({
+        "projectId": "prj_test",
+        "program": program,
+        "environment": { "kind": "project-default" },
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        options[key] = value.clone();
+    }
+    forward(cx, "threads", "spawn", &json!([options]))
+}
+
+fn spawn_refusal_matches_cli(
+    cx: &mut TestAppContext,
+    program: &str,
+    extra: &Value,
+    link: kg_domain::Link,
+    options: Vec<kg_domain::OptionChoice>,
+    prompt: Option<String>,
+) {
+    let refused = spawn(cx, program, extra).unwrap_err();
+    let expected = run(
+        cx,
+        Op::Thread(ThreadOp::Run(Box::new(kg_domain::Run {
+            link,
+            project_id: ProjectId("prj_test".into()),
+            program: program.to_owned(),
+            title: None,
+            environment: EnvironmentSpec::ProjectDefault,
+            visibility: None,
+            parent_thread_id: None,
+            quiet: false,
+            lifecycle_owner_thread_id: None,
+            options,
+            prompt,
+            prompt_file: None,
+            metadata: None,
+        }))),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(refused.contains(&expected), "{refused} vs {expected}");
+}
+
+#[gpui_kit::test]
+fn spawn_and_start_again_match_the_command_line(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let plugin = probe_plugin(&["threads"], THREADS_FORWARD);
+    open(cx, &[installed(plugin.path())]);
+
+    let program = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
+    // Each refusal is the command line's own: the same op dispatched directly says the same.
+    spawn_refusal_matches_cli(
+        cx,
+        program,
+        &json!({ "prompt": "hi" }),
+        kg_domain::Link::Terminal,
+        Vec::new(),
+        Some("hi".into()),
+    );
+    spawn_refusal_matches_cli(
+        cx,
+        program,
+        &json!({ "link": "acp", "prompt": "x".repeat(1024 * 1024 + 1) }),
+        kg_domain::Link::Acp,
+        Vec::new(),
+        Some("x".repeat(1024 * 1024 + 1)),
+    );
+    spawn_refusal_matches_cli(
+        cx,
+        program,
+        &json!({ "options": { "model": "opus" } }),
+        kg_domain::Link::Terminal,
+        vec![kg_domain::OptionChoice {
+            id: "model".into(),
+            value: "opus".into(),
+        }],
+        None,
+    );
+    spawn_refusal_matches_cli(
+        cx,
+        program,
+        &json!({ "link": "acp", "options": { "model": "" } }),
+        kg_domain::Link::Acp,
+        vec![kg_domain::OptionChoice {
+            id: "model".into(),
+            value: String::new(),
+        }],
+        None,
+    );
+    let started = spawn(cx, program, &json!({})).unwrap();
+    let id = started["id"].as_str().unwrap().to_owned();
+    let expected = run(
+        cx,
+        Op::Thread(ThreadOp::StartAgain {
+            id: ThreadId(id.clone()),
+        }),
+    )
+    .unwrap_err()
+    .to_string();
+    let refused = forward(cx, "threads", "startAgain", &json!([id])).unwrap_err();
+    assert!(refused.contains(&expected), "{refused} vs {expected}");
+    forward(cx, "threads", "stop", &json!([id])).unwrap();
+    for _ in 0..400 {
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(5));
+        let shown = forward(cx, "threads", "get", &json!([id])).unwrap();
+        if shown["status"] == "idle" {
+            break;
+        }
+    }
+    let again = forward(cx, "threads", "startAgain", &json!([id])).unwrap();
+    assert_eq!(again["id"], id);
+    forward(cx, "threads", "stop", &json!([id])).unwrap();
 }
 
 #[gpui_kit::test]
