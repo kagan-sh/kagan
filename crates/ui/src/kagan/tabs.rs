@@ -511,6 +511,7 @@ pub(super) fn tab(
         Some(count) => format!("{title}, {count} waiting").into(),
         None => title.clone(),
     };
+    let trailing = close.as_ref().map_or(SpaceStep::Sm, |_| SpaceStep::Xs);
     let close = close.map(|(close_id, close)| {
         let name = format!("Close {title}");
         control(
@@ -530,7 +531,8 @@ pub(super) fn tab(
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
         .h(px(crate::theme::row_height(cx)))
-        .px(px(space(SpaceStep::Sm, cx)))
+        .pl(px(space(SpaceStep::Sm, cx)))
+        .pr(px(space(trailing, cx)))
         .rounded(px(radius(cx)))
         .when(selected, |face| face.bg(cx.theme().secondary))
         .when(!selected, move |face| {

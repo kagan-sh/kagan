@@ -3,7 +3,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, TerminalOp, ThreadId, ThreadOp};
 use serde_json::json;
 
-use crate::kagan::screen_read::{shown_tab, tab_focused, tab_grid, tab_numbers};
+use crate::kagan::screen_read::{right_tab, shown_tab, tab_focused, tab_grid, tab_numbers};
 use crate::kagan::{CloseTerminal, Kagan, NewTerminal, NextTerminal, PreviousTerminal};
 use crate::tests::kagan::{
     bounds_of, click, focused_of, open, open_panel_menu, open_settings, present, run_shell,
@@ -397,7 +397,35 @@ fn the_close_button_sits_inside_its_tab_pill(cx: &mut TestAppContext) {
     let tab = bounds_of(cx, window, "right-tab-terminal-1");
     let close = bounds_of(cx, window, "right-tab-close-terminal-1");
     assert!(
-        close.left() >= tab.left() && close.right() <= tab.right(),
+        close.left() >= tab.left()
+            && close.right() <= tab.right()
+            && close.top() >= tab.top()
+            && close.bottom() <= tab.bottom(),
         "the close sits inside its tab pill"
     );
+}
+
+// Closing a tab the person has not chosen leaves the chosen tab alone: without the
+// stop on the close click, the click would record the closing tab as selected.
+#[gpui_kit::test]
+fn closing_an_unselected_tab_keeps_the_selected_tab(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    let (kagan, _) = shown(cx, window);
+    // A wide drawer draws the Browser beside Details, so its close stays clickable
+    // while another tab holds the selection.
+    set_preference(cx, "main.right-width", json!(470.));
+    add(cx, window, "right-add-browser");
+    wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-browser"));
+    click(cx, window, "right-tab-all");
+    click(cx, window, "right-tab-all-details");
+    wait_until(cx, |cx| {
+        selected_of(cx, window, "details-header") == Some(true)
+    });
+    assert!(present(cx, window, "right-tab-close-browser"));
+    click(cx, window, "right-tab-close-browser");
+    cx.run_until_parked();
+    assert!(!present(cx, window, "right-tab-browser"));
+    assert!(!present(cx, window, "browser"));
+    assert_eq!(selected_of(cx, window, "details-header"), Some(true));
+    assert_eq!(cx.update(|cx| right_tab(kagan.read(cx))), "Some(Details)");
 }
