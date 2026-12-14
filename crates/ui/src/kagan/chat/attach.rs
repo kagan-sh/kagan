@@ -680,13 +680,20 @@ impl ChatView {
             }
         }
         if paths.is_empty() && images.is_empty() {
-            if let [only] = strings.as_slice()
-                && let Some(id) = super::refs::parse_thread_ref(&only.text)
-                && super::refs::exists(&id, cx)
-            {
-                self.push_thread_ref(id, cx);
-                window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
-                cx.stop_propagation();
+            if let [only] = strings.as_slice() {
+                if let Some(id) = super::refs::parse_thread_ref(&only.text)
+                    && super::refs::exists(&id, cx)
+                {
+                    self.push_thread_ref(id, cx);
+                    window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                let pasted = parse_pasted_paths(&only.text);
+                if !pasted.is_empty() {
+                    self.attach_paths(pasted, window, cx);
+                    cx.stop_propagation();
+                }
             }
             return;
         }
@@ -851,6 +858,58 @@ fn extension(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
+fn parse_pasted_paths(text: &str) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for raw in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let Some(path) = parse_one_pasted_path(raw) else {
+            return Vec::new();
+        };
+        paths.push(path);
+    }
+    paths
+}
+
+fn parse_one_pasted_path(raw: &str) -> Option<PathBuf> {
+    if raw.starts_with("file://") {
+        let path = url::Url::parse(raw).ok()?.to_file_path().ok()?;
+        return path.is_file().then_some(path);
+    }
+    let unquoted = raw
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+        .or_else(|| raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')))
+        .unwrap_or(raw);
+    let candidate = PathBuf::from(unquoted);
+    if candidate.is_absolute() && candidate.is_file() {
+        return Some(candidate);
+    }
+    #[cfg(unix)]
+    if unquoted.contains('\\') {
+        let unescaped = unescape_posix_path(unquoted);
+        let candidate = PathBuf::from(unescaped);
+        if candidate.is_absolute() && candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn unescape_posix_path(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\'
+            && let Some(next) = chars.next()
+        {
+            out.push(next);
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -872,5 +931,28 @@ mod tests {
             panic!("a text file is a file attachment");
         };
         assert_eq!(Path::new(&uri), std::path::absolute(&file).unwrap());
+    }
+
+    #[test]
+    fn pasted_local_file_paths_attach_and_plain_text_stays_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let spaced = dir.path().join("Screenshot 2026.png");
+        let second = dir.path().join("notes.txt");
+        std::fs::write(&spaced, b"png").unwrap();
+        std::fs::write(&second, b"hi").unwrap();
+
+        assert_eq!(
+            parse_pasted_paths(&spaced.to_string_lossy()),
+            vec![spaced.clone()]
+        );
+        assert_eq!(
+            parse_pasted_paths(&format!("'{}'\n\"{}\"", spaced.display(), second.display())),
+            vec![spaced.clone(), second.clone()]
+        );
+        let url = url::Url::from_file_path(&spaced).unwrap();
+        assert_eq!(parse_pasted_paths(url.as_str()), vec![spaced.clone()]);
+        assert!(parse_pasted_paths("just some prose").is_empty());
+        assert!(parse_pasted_paths(&format!("{}\nnot a path", spaced.display())).is_empty());
+        assert!(parse_pasted_paths(&dir.path().to_string_lossy()).is_empty());
     }
 }

@@ -621,6 +621,8 @@ pub(super) fn value_line(
         cx.theme().foreground
     };
     let mut line = h_flex()
+        .min_w_0()
+        .w_full()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
         .child(

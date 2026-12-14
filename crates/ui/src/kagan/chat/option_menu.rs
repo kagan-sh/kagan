@@ -30,6 +30,13 @@ use crate::ui_registry::Facts;
 const SEARCH: &str = "Search models";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ProviderTab {
+    pub(super) command: String,
+    pub(super) label: String,
+    pub(super) current: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ModelEntry {
     pub(super) provider: String,
     pub(super) provider_label: String,
@@ -48,6 +55,45 @@ fn keeps(entry: &ModelEntry, needle: &str) -> bool {
                     .as_deref()
                     .is_some_and(|description| description.to_lowercase().contains(needle))
         })
+}
+
+fn keeps_for(active: &str) -> impl Fn(&ModelEntry, &str) -> bool + '_ {
+    move |entry, needle| {
+        if needle.is_empty() {
+            entry.provider == active
+        } else {
+            keeps(entry, needle)
+        }
+    }
+}
+
+fn build_providers(
+    stem: &str,
+    label: &str,
+    model: Option<&ThreadOption>,
+    catalog: Option<&[ProviderCatalog]>,
+) -> Vec<ProviderTab> {
+    let mut tabs = Vec::new();
+    if model.is_some() || !stem.is_empty() {
+        tabs.push(ProviderTab {
+            command: stem.into(),
+            label: label.into(),
+            current: true,
+        });
+    }
+    if let Some(catalog) = catalog {
+        for provider in catalog {
+            if provider.command == stem {
+                continue;
+            }
+            tabs.push(ProviderTab {
+                command: provider.command.clone(),
+                label: provider.label.clone(),
+                current: false,
+            });
+        }
+    }
+    tabs
 }
 
 fn build_entries(
@@ -108,6 +154,8 @@ pub(super) struct Menu {
     card: SearchCard<ModelEntry>,
     stem: String,
     label: String,
+    providers: Vec<ProviderTab>,
+    active_provider: String,
 }
 
 impl Menu {
@@ -124,16 +172,33 @@ impl Menu {
             .iter()
             .find(|option| option.is(mode::MODEL))
             .cloned();
+        let providers = build_providers(&stem, &label, model.as_ref(), catalog);
+        let active_provider = handoff
+            .map(|h| h.provider.clone())
+            .filter(|p| providers.iter().any(|tab| tab.command == *p))
+            .unwrap_or_else(|| {
+                if model.is_some() {
+                    stem.clone()
+                } else {
+                    providers
+                        .iter()
+                        .find(|tab| !tab.current)
+                        .map_or_else(|| stem.clone(), |tab| tab.command.clone())
+                }
+            });
         let mut card = SearchCard::new(SEARCH, window, cx, |this, event, _, cx| {
             if matches!(event, InputEvent::Change)
                 && let Some(ActivePopover::Option(menu)) = &mut this.popover
             {
-                menu.card.apply_query(keeps, cx);
+                let active = menu.active_provider.clone();
+                menu.card.apply_query(keeps_for(&active), cx);
                 cx.notify();
             }
         });
-        card.search
-            .set_all(build_entries(&stem, &label, model.as_ref(), catalog), keeps);
+        card.search.set_all(
+            build_entries(&stem, &label, model.as_ref(), catalog),
+            keeps_for(&active_provider),
+        );
         if let Some(handoff) = handoff {
             card.search.cursor = card
                 .search
@@ -165,6 +230,8 @@ impl Menu {
             card,
             stem,
             label,
+            providers,
+            active_provider,
         }
     }
 }
@@ -554,6 +621,118 @@ fn section(
         .into_any_element()
 }
 
+fn provider_mark(provider: &str, label: &str, color: gpui_kit::Hsla, cx: &App) -> AnyElement {
+    let slot = px(fixed::MARK_SLOT);
+    if let Some(path) = crate::kagan::picker::mark::command_mark(provider) {
+        return gpui_kit::svg()
+            .path(path)
+            .size(slot)
+            .text_color(color)
+            .into_any_element();
+    }
+    if let Some(bytes) =
+        Workspace::try_global(cx).and_then(|w| w.read(cx).saved_icon_for_line(provider))
+    {
+        return Icon::default()
+            .data(bytes.as_ref())
+            .with_size(slot)
+            .text_color(color)
+            .into_any_element();
+    }
+    let letter = label
+        .chars()
+        .next()
+        .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().to_string());
+    div()
+        .size(slot)
+        .rounded(px(radius(cx)))
+        .bg(cx.theme().border)
+        .flex()
+        .items_center()
+        .justify_center()
+        .type_caption(cx)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .text_color(color)
+        .child(letter)
+        .into_any_element()
+}
+
+fn provider_tabs(
+    menu: &Menu,
+    weak: &WeakEntity<ChatView>,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
+    let border = cx.theme().border;
+    let fg = cx.theme().foreground;
+    let muted = cx.theme().muted_foreground;
+    let hover_bg = cx.theme().list_hover;
+    let active_tab = menu.active_provider.as_str();
+    let r = radius(cx) / 2.;
+    h_flex()
+        .id("chat-option-providers")
+        .w_full()
+        .flex_shrink_0()
+        .px(px(space(SpaceStep::Xs, cx)))
+        .pt(px(space(SpaceStep::Xs, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .border_b_1()
+        .border_color(border)
+        .overflow_x_hidden()
+        .children(menu.providers.iter().map(|tab| {
+            let active = tab.command == active_tab;
+            let id = format!("chat-option-provider-{}", tab.command);
+            let focus =
+                crate::kagan::tab_stop(window, cx, ElementId::Name(format!("{id}-focus").into()));
+            let command = tab.command.clone();
+            let tip = if tab.current {
+                tab.label.clone()
+            } else {
+                format!("{} · Handoff", tab.label)
+            };
+            let picked = weak.clone();
+            let color = if active { fg } else { muted };
+            let button =
+                interactive_chip(ElementId::Name(format!("{id}-button").into()), &focus, cx)
+                    .relative()
+                    .h(px(design::ROW_ONE_LINE))
+                    .px(px(space(SpaceStep::Sm, cx)))
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .when(!active, |b| b.hover(move |b| b.bg(hover_bg).rounded(px(r))))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .on_click(move |_, window, cx| {
+                        _ = picked.update(cx, |this, cx| {
+                            this.select_provider_tab(command.clone(), window, cx);
+                        });
+                    })
+                    .child(provider_mark(&tab.command, &tab.label, color, cx))
+                    .when(active, |b| {
+                        b.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom_0()
+                                .h(px(design::FOCUS_WIDTH))
+                                .bg(fg),
+                        )
+                    });
+            reported(
+                id,
+                Facts {
+                    role: Role::Tab,
+                    selected: Some(active),
+                    focus: Some(focus),
+                    ..Facts::button(tab.label.clone())
+                },
+                button,
+            )
+        }))
+        .into_any_element()
+}
+
 pub(super) fn card(
     menu: &Menu,
     options: &[ThreadOption],
@@ -562,15 +741,31 @@ pub(super) fn card(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
+    let has_models = menu.model.is_some() || !menu.card.search.all.is_empty();
+    let searching = !menu.card.search.query.is_empty();
+    let viewing_current = menu.active_provider == menu.stem;
+    let border = cx.theme().border;
+    let mut outer = v_flex().w_full().max_h(px(geo::OPTION_CARD_MAX));
+    if has_models {
+        if menu.providers.len() > 1 {
+            outer = outer.child(provider_tabs(menu, weak, window, cx));
+        }
+        outer = outer.child(
+            div()
+                .flex_shrink_0()
+                .border_b_1()
+                .border_color(border)
+                .child(search(menu, weak, cx)),
+        );
+    }
     let mut content = v_flex().id("chat-option-body").overflow_y_scrollbar();
-    if menu.model.is_some() || !menu.card.search.all.is_empty() {
+    if has_models {
         let name = menu
             .model
             .as_ref()
             .map_or("Model", |model| model.name.as_str());
         content = content
-            .child(search(menu, weak, cx))
-            .when(!menu.card.search.query.is_empty(), |body| {
+            .when(searching, |body| {
                 let text = format!(
                     "{} of {}",
                     menu.card.search.matches.len(),
@@ -578,17 +773,40 @@ pub(super) fn card(
                 );
                 body.child(count_line("chat-option-count", "Matches", text, cx))
             })
-            .child(title(name, "chat-model-title", cx))
+            .child(if !searching && !viewing_current {
+                let label = menu
+                    .providers
+                    .iter()
+                    .find(|tab| tab.command == menu.active_provider)
+                    .map_or_else(|| menu.active_provider.clone(), |tab| tab.label.clone());
+                provider_header(&menu.active_provider, &label, cx)
+            } else {
+                title(name, "chat-model-title", cx)
+            })
             .child(model_list(menu, menu.model.as_ref(), handoff, weak, cx));
     }
-    if handoff.is_none() {
-        for option in options.iter().filter(|option| {
-            !option.is_mode() && !option.is(mode::MODEL) && option.current().is_some()
-        }) {
-            content = match mode::switch(option) {
-                Some(ends) => content.child(toggle_row(option, &ends, weak, window, cx)),
-                None => content.child(section(option, weak, window, cx)),
+    if handoff.is_none() && viewing_current && !searching {
+        let secondary: Vec<_> = options
+            .iter()
+            .filter(|option| {
+                !option.is_mode() && !option.is(mode::MODEL) && option.current().is_some()
+            })
+            .collect();
+        for (idx, option) in secondary.into_iter().enumerate() {
+            let row_el = match mode::switch(option) {
+                Some(ends) => div()
+                    .border_t_1()
+                    .border_color(border)
+                    .child(toggle_row(option, &ends, weak, window, cx))
+                    .into_any_element(),
+                None => div()
+                    .when(idx == 0 && has_models, |d| {
+                        d.border_t_1().border_color(border)
+                    })
+                    .child(section(option, weak, window, cx))
+                    .into_any_element(),
             };
+            content = content.child(row_el);
         }
     }
     let column = place(window);
@@ -599,7 +817,7 @@ pub(super) fn card(
     )
     .max_h(px(geo::OPTION_CARD_MAX))
     .overflow_hidden()
-    .child(content)
+    .child(outer.child(content))
     .ui_container()
     .into_any_element()
 }
@@ -611,6 +829,7 @@ fn model_list(
     weak: &WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
+    let searching = !menu.card.search.query.is_empty();
     let rows: Vec<AnyElement> = if menu.card.search.matches.is_empty() {
         vec![design::popover::empty_row(
             "chat-option-empty",
@@ -622,7 +841,7 @@ fn model_list(
         let mut rows = Vec::new();
         let mut grouped: Option<&str> = None;
         for (index, entry) in menu.card.search.matches.iter().enumerate() {
-            if !entry.current_provider && grouped != Some(entry.provider.as_str()) {
+            if searching && !entry.current_provider && grouped != Some(entry.provider.as_str()) {
                 grouped = Some(entry.provider.as_str());
                 rows.push(group_title(entry, cx));
             }
@@ -684,26 +903,22 @@ fn search(menu: &Menu, weak: &WeakEntity<ChatView>, cx: &Context<ChatView>) -> A
         .into_any_element()
 }
 
-fn group_title(entry: &ModelEntry, cx: &App) -> AnyElement {
+fn provider_header(provider: &str, label: &str, cx: &App) -> AnyElement {
     h_flex()
-        .id(SharedString::from(format!(
-            "chat-option-group-{}",
-            entry.provider
-        )))
-        .ui_observe_as(Facts::label(
-            format!("{} models", entry.provider_label),
-            entry.provider_label.clone(),
-        ))
+        .id(SharedString::from(format!("chat-option-group-{provider}")))
+        .ui_observe_as(Facts::label(format!("{label} models"), label.to_owned()))
         .px(px(space(SpaceStep::Sm, cx)))
-        .pt(px(space(SpaceStep::Xs, cx)))
+        .pt(px(space(SpaceStep::Sm, cx)))
+        .pb(px(space(SpaceStep::Xs, cx)))
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(super::handoff::mark(&entry.provider, cx))
+        .child(provider_mark(provider, label, cx.theme().foreground, cx))
         .child(
             div()
                 .type_caption(cx)
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(cx.theme().foreground)
-                .child(entry.provider_label.clone()),
+                .child(label.to_owned()),
         )
         .child(
             div()
@@ -712,6 +927,10 @@ fn group_title(entry: &ModelEntry, cx: &App) -> AnyElement {
                 .child("Handoff"),
         )
         .into_any_element()
+}
+
+fn group_title(entry: &ModelEntry, cx: &App) -> AnyElement {
+    provider_header(&entry.provider, &entry.provider_label, cx)
 }
 
 fn entry_parts(
@@ -879,11 +1098,92 @@ impl ChatView {
         cx.notify();
     }
 
+    fn select_provider_tab(
+        &mut self,
+        provider: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ActivePopover::Option(menu)) = &mut self.popover else {
+            return;
+        };
+        if menu.active_provider == provider && menu.card.search.query.is_empty() {
+            return;
+        }
+        menu.active_provider = provider;
+        if !menu.card.search.query.is_empty() {
+            menu.card.search.query.clear();
+            menu.card.input.update(cx, |input, cx| {
+                input.set_value("", window, cx);
+            });
+        }
+        let active = menu.active_provider.clone();
+        menu.card.search.filter(keeps_for(&active));
+        if let Some(handoff) = &self.handoff
+            && handoff.provider == active
+        {
+            menu.card.search.cursor = menu
+                .card
+                .search
+                .matches
+                .iter()
+                .position(|entry| {
+                    !entry.current_provider
+                        && entry.provider == handoff.provider
+                        && entry.value.as_ref().map(|v| v.value.clone())
+                            == handoff.model.as_ref().map(|m| m.value.clone())
+                })
+                .unwrap_or(0);
+        } else if let Some(model) = &menu.model
+            && active == menu.stem
+        {
+            menu.card.search.cursor = menu
+                .card
+                .search
+                .matches
+                .iter()
+                .position(|entry| {
+                    entry.current_provider
+                        && entry.value.as_ref().is_some_and(|v| v.value == model.value)
+                })
+                .unwrap_or(0);
+        }
+        menu.card.scroll.scroll_to_item(menu.card.search.cursor);
+        menu.card.focus(window, cx);
+        cx.notify();
+    }
+
     fn merge_catalog(&mut self, cx: &mut Context<Self>) {
         let Some(ActivePopover::Option(menu)) = &mut self.popover else {
             return;
         };
         let selected = menu.card.search.selected().cloned();
+        menu.providers = build_providers(
+            &menu.stem,
+            &menu.label,
+            menu.model.as_ref(),
+            self.acp_catalog.as_deref(),
+        );
+        if !menu
+            .providers
+            .iter()
+            .any(|tab| tab.command == menu.active_provider)
+            || (menu.active_provider == menu.stem && menu.model.is_none())
+        {
+            if let Some(handoff) = &self.handoff
+                && menu
+                    .providers
+                    .iter()
+                    .any(|tab| tab.command == handoff.provider)
+            {
+                menu.active_provider = handoff.provider.clone();
+            } else if menu.model.is_none()
+                && let Some(first) = menu.providers.iter().find(|tab| !tab.current)
+            {
+                menu.active_provider = first.command.clone();
+            }
+        }
+        let active = menu.active_provider.clone();
         menu.card.search.set_all(
             build_entries(
                 &menu.stem,
@@ -891,7 +1191,7 @@ impl ChatView {
                 menu.model.as_ref(),
                 self.acp_catalog.as_deref(),
             ),
-            keeps,
+            keeps_for(&active),
         );
         if let Some(selected) = selected
             && let Some(at) = menu

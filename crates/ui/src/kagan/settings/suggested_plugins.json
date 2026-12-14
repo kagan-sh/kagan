@@ -18,8 +18,15 @@
       "id": "dev.kagan.vscodium",
       "name": "VSCodium",
       "description": "An editor panel beside a thread.",
-      "source": "git:https://github.com/kagan-sh/vscodium@ae983566b70212d390b1a2a1e2ebdeeadaa65803",
-      "kagan": "0.1.0"
+      "source": "git:https://github.com/kagan-sh/vscodium@v0.6.0",
+      "kagan": "0.24.0"
+    },
+    {
+      "id": "dev.kagan.acp-registry",
+      "name": "ACP Registry",
+      "description": "Browse and install ACP agents from the registry.",
+      "source": "git:https://github.com/kagan-sh/acp-registry@v0.1.0",
+      "kagan": "0.24.0"
     },
     {
       "id": "dev.kagan.browser-automation",

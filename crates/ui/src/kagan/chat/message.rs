@@ -175,6 +175,7 @@ pub(super) fn message_view(
             place: Chip::of(available, ending),
             user,
             focused,
+            menu: menu.clone(),
         },
         cx,
     );
@@ -385,6 +386,7 @@ struct Hover {
     place: Chip,
     user: bool,
     focused: bool,
+    menu: Menu,
 }
 
 fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
@@ -394,6 +396,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
         place,
         user,
         focused,
+        menu,
     } = hover;
     let surface = if user {
         cx.theme().secondary
@@ -417,6 +420,42 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
     if place == Chip::Overlay {
         chip = chip.child(fade(id, surface, cx));
     }
+    let edit_button = menu.edit.then(|| {
+        let chat = menu.chat.clone();
+        let seq = menu.seq;
+        control(
+            format!("chat-edit-{id}"),
+            Facts::button("Edit and rerun"),
+            IconButton::new(
+                format!("chat-edit-{id}-button"),
+                gpui_kit::assets::IconName::Pencil,
+                "Edit and rerun",
+            )
+            .tooltip("Edit and rerun…")
+            .skip_tab()
+            .on_click(move |_, window, cx| {
+                _ = chat.update(cx, |this, cx| this.start_sent_here(seq, window, cx));
+            }),
+        )
+    });
+    let fork_button = menu.cont.then(|| {
+        let chat = menu.chat.clone();
+        let seq = menu.seq;
+        control(
+            format!("chat-fork-{id}"),
+            Facts::button("Continue in a new thread"),
+            IconButton::new(
+                format!("chat-fork-{id}-button"),
+                gpui_kit::assets::IconName::GitBranch,
+                "Continue in a new thread",
+            )
+            .tooltip("Continue in a new thread")
+            .skip_tab()
+            .on_click(move |_, window, cx| {
+                _ = chat.update(cx, |this, cx| this.continue_from(seq, window, cx));
+            }),
+        )
+    });
     chip.when(!focused, gpui_kit::Styled::invisible)
         .group_hover("chat-message", gpui_kit::Styled::visible)
         .child(
@@ -425,6 +464,8 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
                 .text_color(cx.theme().muted_foreground)
                 .child(clock(at)),
         )
+        .children(edit_button)
+        .children(fork_button)
         .child(control(
             format!("chat-copy-{id}"),
             Facts::button("Copy"),

@@ -130,9 +130,9 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_list_has_five_plugins_with_readable_minimums() {
+    fn the_shipped_list_has_six_plugins_with_readable_minimums() {
         let plugins = list();
-        assert_eq!(plugins.len(), 5);
+        assert_eq!(plugins.len(), 6);
         for plugin in plugins {
             assert!(plugin.id.starts_with("dev.kagan."), "{}", plugin.id);
             assert!(

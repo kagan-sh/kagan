@@ -25,19 +25,30 @@ pub(crate) async fn personal_folders(database: &Database, id: ThreadId) -> Resul
         .await
 }
 
-/// Names each folder and what is in it, for the Delete question.
+const NAMED_FOLDERS: usize = 3;
+
+/// Names up to three folders and what is in them, for the Delete question.
 pub(crate) async fn describe(folders: &[Retirement], cx: &mut AsyncApp) -> String {
+    let total = folders.len();
     let paths: Vec<PathBuf> = folders
         .iter()
+        .take(NAMED_FOLDERS)
         .map(|folder| folder.environment.path.clone())
         .collect();
     cx.background_executor()
         .spawn(async move {
-            paths
+            let shown = paths
                 .iter()
                 .map(|path| format!("{} ({})", path.display(), contents(path)))
                 .collect::<Vec<_>>()
-                .join("; ")
+                .join("; ");
+            let rest = total.saturating_sub(paths.len());
+            if rest == 0 {
+                shown
+            } else {
+                let word = if rest == 1 { "folder" } else { "folders" };
+                format!("{shown} and {rest} more personal {word}")
+            }
         })
         .await
 }
