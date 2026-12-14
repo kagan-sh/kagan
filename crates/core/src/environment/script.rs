@@ -352,16 +352,14 @@ fn working_object(root: &Path, name: &str) -> Result<Option<Object>> {
 }
 
 fn hash_file(path: &Path) -> Result<String> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let text = crate::host::git::git(
-        parent,
-        &[
-            "hash-object",
-            "--no-filters",
-            "--",
-            &path.display().to_string(),
-        ],
-    )?;
+    let dir = if path.is_absolute() {
+        std::env::temp_dir()
+    } else {
+        path.parent()
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf()
+    };
+    let text = crate::host::git::git(&dir, &["hash-object", "--", &path.display().to_string()])?;
     Ok(text.trim().to_owned())
 }
 
