@@ -25,7 +25,7 @@
       "id": "dev.kagan.acp-registry",
       "name": "ACP Registry",
       "description": "Browse and install ACP agents from the registry.",
-      "source": "git:https://github.com/kagan-sh/acp-registry@v0.1.1",
+      "source": "git:https://github.com/kagan-sh/acp-registry@v0.1.2",
       "kagan": "0.24.0"
     },
     {
