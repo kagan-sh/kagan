@@ -238,7 +238,7 @@ pub(super) fn agents(
     group
 }
 
-// The default program lives on the project's own page (decision 221); this row is the door the
+// The default program lives on the project's own page; this row is the door the
 // Settings search leads to, and it names the project it opens.
 pub(super) fn program_group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Option<Group> {
     let project = kagan

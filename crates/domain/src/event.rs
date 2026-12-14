@@ -107,7 +107,7 @@ pub enum EventKind {
         before_seq: u64,
     },
     /// The person answered a pending interaction. `option` is the choice; `title` is the request.
-    /// `fields` holds values from an ask form when the question declared them (decision 144), and
+    /// `fields` holds values from an ask form when the question declared them, and
     /// `text` the words shown for the choice: the option's label, or the text typed under Other.
     Answered {
         title: String,

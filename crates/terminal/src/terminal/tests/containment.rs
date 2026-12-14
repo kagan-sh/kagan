@@ -179,7 +179,7 @@ fn a_failed_job_is_kept_as_unavailable_and_stop_still_ends_the_program() {
     drop(reap);
 }
 
-// Three 1 MiB submits to a program that never reads, under the 4 MiB input cap (decision 252). Each must settle before finish runs, and
+// Three 1 MiB submits to a program that never reads, under the 4 MiB input cap. Each must settle before finish runs, and
 // finish must settle afterwards, so a blocked writer shows up as a timeout here.
 #[test]
 fn finish_settles_large_submits_to_a_program_that_never_reads() {

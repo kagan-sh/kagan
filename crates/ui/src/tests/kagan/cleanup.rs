@@ -323,7 +323,7 @@ fn escape_on_an_archived_row_closes_the_page(cx: &mut TestAppContext) {
     );
 }
 
-// A row Tab reaches below the fold is scrolled whole into the list's viewport (decision 445).
+// A row Tab reaches below the fold is scrolled whole into the list's viewport.
 #[gpui_kit::test]
 fn tab_onto_an_archived_row_below_the_fold_scrolls_it_into_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -510,7 +510,7 @@ fn tab_reaches_the_delete_and_escape_leaves_the_threads_alone(cx: &mut TestAppCo
     assert_eq!(
         approvals_waiting(cx),
         1,
-        "a question waits until the person answers it (decision 13)"
+        "a question waits until the person answers it"
     );
     answer(cx, "decline");
     wait_until(cx, |cx| approvals_waiting(cx) == 0);

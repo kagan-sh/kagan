@@ -1,5 +1,4 @@
-// The two things a chat puts in its session where a terminal line carries them in its flags
-// (decision 303).
+// The two things a chat puts in its session where a terminal line carries them in its flags.
 
 use std::path::Path;
 

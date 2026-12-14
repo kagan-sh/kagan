@@ -188,7 +188,7 @@ jobs:
             echo "$file -> target/packager/$name"
           done
       # The only step that holds the update key; nothing here builds or runs crate code.
-      # kagan checks these .sig files before it updates (decision 116).
+      # kagan checks these .sig files before it updates.
       - name: Sign the update files
         shell: bash
         env:
@@ -385,7 +385,7 @@ jobs:
           xcrun stapler staple "$dmg"
           xcrun stapler validate "$dmg"
       # The only step that holds the update key; nothing here builds or runs crate code.
-      # kagan checks these .sig files before it updates (decision 116).
+      # kagan checks these .sig files before it updates.
       - name: Sign the update files
         env:
           VERSION: ${{ needs.tag.outputs.version }}
@@ -412,7 +412,7 @@ jobs:
           echo "signed $archive"
       - name: Size budget
         env:
-          # 288 MiB for the universal kg, both CPUs: ~265 MiB with thin LTO, grammars, and reqwest (decision 376).
+          # 288 MiB for the universal kg, both CPUs: ~265 MiB with thin LTO, grammars, and reqwest.
           BUDGET: 301989888
         run: |
           set -eu
@@ -449,8 +449,7 @@ jobs:
           TAG: ${{ needs.tag.outputs.tag }}
         run: |
           set -euo pipefail
-          # kagan reads releases/latest/download/update.json and checks update.json.sig first
-          # (decisions 113 and 116).
+          # kagan reads releases/latest/download/update.json and checks update.json.sig first.
           shopt -s nullglob
           asset() {
             local files

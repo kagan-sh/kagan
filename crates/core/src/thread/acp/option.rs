@@ -152,7 +152,7 @@ pub(crate) async fn last_options(
 }
 
 // What a fresh session takes from the agent's last one: the model, the effort, and any
-// non-risky mode (decision 321).
+// non-risky mode.
 const CARRIED: [&str; 2] = ["model", "thought_level"];
 
 fn mode_is_risky(options: &[ThreadOption], value: &str) -> bool {

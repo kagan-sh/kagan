@@ -57,7 +57,7 @@ pub(super) fn tab_body(
             .when(!page, gpui_kit::Styled::p_3)
             .when(page, gpui_kit::Styled::overflow_hidden)
             // A web page is native and takes the mouse the window never sees, so it starts 8 points
-            // inside the drawer, clear of the seam's divider band (decision 266).
+            // inside the drawer, clear of the seam's divider band.
             .when(slot.web.is_some(), |body| {
                 body.pl(gpui_kit::px(crate::design::fixed::PAGE_INSET))
             })

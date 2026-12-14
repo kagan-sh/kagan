@@ -140,7 +140,7 @@ _Avoid_: Prompt, dialog
 Stored text the person can send. It has a title, a body, and a starred flag. It is not a question waiting for an answer.
 
 **Saved program**:
-A program line the person saved under a short name, such as "Claude, careful" for `claude --model claude-opus-5-5 --effort high`. It can be pinned, renamed, and deleted. Starting a thread from it runs its whole line [decision 240].
+A program line the person saved under a short name, such as "Claude, careful" for `claude --model claude-opus-5-5 --effort high`. It can be pinned, renamed, and deleted. Starting a thread from it runs its whole line.
 _Avoid_: Preset, profile, alias
 
 ## Agents and extensions
@@ -167,25 +167,25 @@ _Avoid_: Extension, add-on
 
 **Plugin index**:
 A JSON list of plugins a team publishes, by name, with each one's git source. Search reads it; install by name still asks a person.
-_Avoid_: Marketplace (the decision-3 goal, not the file), catalog, store, registry
+_Avoid_: Marketplace (the old index goal, not the file), catalog, store, registry
 
 **Schedule**:
 A plugin's timer. Kagan runs one of its jobs every so many minutes while kagan is open, loading the plugin for the run if needed. Not a cron expression, and not a process that keeps running.
 _Avoid_: cron job, cron, background job, service
 
 **Automation**:
-A named text, a program line, and a time, that starts a thread in one project. The time is every N minutes, every day or every weekday at a local clock time, a five-field cron expression, or once at a time. Each run starts a thread in a chosen environment, with the program line and the agent options it names, and sends the text once the program is running. The history lists the last ten threads a run started. A paused automation does not start another thread. A thread it already started is left alone. It does not run while kagan is quit [decision 236] [decision 355].
+A named text, a program line, and a time, that starts a thread in one project. The time is every N minutes, every day or every weekday at a local clock time, a five-field cron expression, or once at a time. Each run starts a thread in a chosen environment, with the program line and the agent options it names, and sends the text once the program is running. The history lists the last ten threads a run started. A paused automation does not start another thread. A thread it already started is left alone. It does not run while kagan is quit.
 _Avoid_: schedule, background job
 
 **Skill**:
 A packaged set of instructions an agent can load for one kind of task.
 
 **Agent rules**:
-Text a thread's program is told when it starts: the global rules, and the project's rules after them. The file and the command keep the name `instructions`: `<dataDir>/instructions.md`, `<project>/.kagan/instructions.md`, and `kg instructions`. Everything else says "agent rules". Each file holds at most 16 KiB [decision 211].
+Text a thread's program is told when it starts: the global rules, and the project's rules after them. The file and the command keep the name `instructions`: `<dataDir>/instructions.md`, `<project>/.kagan/instructions.md`, and `kg instructions`. Everything else says "agent rules". Each file holds at most 16 KiB.
 _Avoid_: custom instructions, standing instructions
 
 **Agent integration**:
-What kagan adds to a thread's program so it knows it runs inside kagan: the `KG_*` variables and `kg` on `PATH` for every program. For `claude` and `codex`, the `kg mcp` server, and a fixed note in its instructions for `codex`; a `claude` thread reads that note on its own system prompt, so the server's instructions carry it only where that channel is missing (agent integration off, a subcommand line, or a chat whose agent advertises no system prompt). A chat thread gets the same two things in its session where its program has a place for them: a `claude` chat carries `Task` and `Agent` in `_meta.claudeCode.options.disallowedTools`, appends the note to its system prompt, and offers the composed skills as a local plugin in `_meta.claudeCode.options.plugins` [decision 303] [decision 446]. The pinned `codex` adapter has no session option for its multi-agent tools, so a `codex` chat keeps the MCP server's note and nothing more. `claude` also gets `--disallowed-tools Task,Agent`. `codex` also gets `--disable multi_agent` and `--disable multi_agent_v2`. For `claude`, the composed skills as a plugin at `<dataDir>/agent/catalogs/<hash>`, named by `--plugin-dir` on a terminal line and by the session's `_meta.claudeCode.options.plugins` on a chat's. For `codex`, the composed skills linked into the thread folder at `.agents/skills`; for `opencode`, at `.opencode/skills`; for `kimi`, `--skills-dir` for each existing native root and the composed root. For `pi`, `--skill <catalog>/skills` and `--append-system-prompt` of `<dataDir>/agent/threads/<id>/note.txt`. The note says a helper is another kagan thread and names Task and Agent as the wrong tool, and says a page, chart, diagram or mockup goes inline in the reply as a `prototype` fence from `kg-prototype`. `<dataDir>/instructions.md` is appended to the note, capped at 4096 bytes [decision 172]. The composed tree is immutable per content hash and holds kagan's resolved skills (bundled, plugin, user, project). Plugins that declare `instruct` may append text to that note for the current start only. For `claude` and `codex`, what lets Start again resume the thread's conversation. For `claude`, nothing is added to a line that names a subcommand. For `kimi`, `opencode`, and `pi`, nothing is added to a line that names a subcommand. Archiving or deleting a thread removes its agent files. The links in the thread folder stay, and each one has its own `.git/info/exclude` line. The person can turn the extra arguments off with the `agent-integration` preference, and the chat's session options with it.
+What kagan adds to a thread's program so it knows it runs inside kagan: the `KG_*` variables and `kg` on `PATH` for every program. For `claude` and `codex`, the `kg mcp` server, and a fixed note in its instructions for `codex`; a `claude` thread reads that note on its own system prompt, so the server's instructions carry it only where that channel is missing (agent integration off, a subcommand line, or a chat whose agent advertises no system prompt). A chat thread gets the same two things in its session where its program has a place for them: a `claude` chat carries `Task` and `Agent` in `_meta.claudeCode.options.disallowedTools`, appends the note to its system prompt, and offers the composed skills as a local plugin in `_meta.claudeCode.options.plugins`. The pinned `codex` adapter has no session option for its multi-agent tools, so a `codex` chat keeps the MCP server's note and nothing more. `claude` also gets `--disallowed-tools Task,Agent`. `codex` also gets `--disable multi_agent` and `--disable multi_agent_v2`. For `claude`, the composed skills as a plugin at `<dataDir>/agent/catalogs/<hash>`, named by `--plugin-dir` on a terminal line and by the session's `_meta.claudeCode.options.plugins` on a chat's. For `codex`, the composed skills linked into the thread folder at `.agents/skills`; for `opencode`, at `.opencode/skills`; for `kimi`, `--skills-dir` for each existing native root and the composed root. For `pi`, `--skill <catalog>/skills` and `--append-system-prompt` of `<dataDir>/agent/threads/<id>/note.txt`. The note says a helper is another kagan thread and names Task and Agent as the wrong tool, and says a page, chart, diagram or mockup goes inline in the reply as a `prototype` fence from `kg-prototype`. `<dataDir>/instructions.md` is appended to the note, capped at 4096 bytes. The composed tree is immutable per content hash and holds kagan's resolved skills (bundled, plugin, user, project). Plugins that declare `instruct` may append text to that note for the current start only. For `claude` and `codex`, what lets Start again resume the thread's conversation. For `claude`, nothing is added to a line that names a subcommand. For `kimi`, `opencode`, and `pi`, nothing is added to a line that names a subcommand. Archiving or deleting a thread removes its agent files. The links in the thread folder stay, and each one has its own `.git/info/exclude` line. The person can turn the extra arguments off with the `agent-integration` preference, and the chat's session options with it.
 _Avoid_: Injection, agent setup, wrapper
 
 **Conversation**:
@@ -217,7 +217,7 @@ A titled block a plugin declares, or one of Questions, Changes, Details and Prev
 _Avoid_: Pane, dock
 
 **Plugin preview**:
-A hidden kagan that runs one local plugin beside the person's own, started with `kg plugin preview start` and approved once by the person (decision 274). It is not the Preview tab above.
+A hidden kagan that runs one local plugin beside the person's own, started with `kg plugin preview start` and approved once by the person. It is not the Preview tab above.
 
 **Page**:
 A plugin panel placed in the center. The host draws its title and Close. The thread's terminal stays, and Close shows it again.

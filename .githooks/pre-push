@@ -80,8 +80,6 @@ typos --config .config/typos.toml
 
 echo "pre-push: glossary" >&2
 sh scripts/glossary-check.sh
-echo "pre-push: decision numbers" >&2
-sh scripts/decisions-check.sh
 echo "pre-push: leftover experiments" >&2
 sh scripts/leftover-check.sh
 echo "pre-push: test env reads" >&2

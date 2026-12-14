@@ -615,7 +615,7 @@ mod tests {
             expected.map(|(key, value)| (key.to_owned(), value.to_owned()))
         );
         // The app's own data folder and socket left the allowlist: a grant names powers,
-        // not the host's private files (decision 384).
+        // not the host's private files.
         for (key, _) in &kept {
             assert!(
                 !key.to_ascii_uppercase().starts_with("KG_"),

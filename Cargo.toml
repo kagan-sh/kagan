@@ -24,11 +24,11 @@ clap = { version = "=4.6.10", features = ["derive", "env"] }
 dunce = "=1.0.5"
 futures = "=0.3.34"
 # SQL is left out: tree-sitter-sequel requires cc 1.2, and this build already
-# uses cc 1.10. Cargo will not keep both (decision 173).
+# uses cc 1.10. Cargo will not keep both.
 gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "1c0c29afcfd051a4ac7fa2c4e26d8e7a6aa724ff", default-features = false, features = [
     # The engine is named here, not in `kg-ui`, because every crate that builds the kit needs one
     # (`cargo t -p kg-core` builds the kit on its own). `gpui-pre` and `web-threads` stay off:
-    # kagan runs GPUI Fast and never builds wasm (decision 376).
+    # kagan runs GPUI Fast and never builds wasm.
     "gpui-fast",
     "windows-manifest-provided-by-host",
     "assets",
@@ -123,8 +123,8 @@ disallowed_types = "deny"
 [workspace.metadata.bin]
 cargo-nextest = { version = "=0.9.151", locked = true }
 
-# The Browser's web view. Camera and microphone are refused, and Windows hosts the page in a composition visual (decision 131).
-# A lost DirectX device is logged and the window stays, and a panic in the window procedure does not abort the process (decisions 166 and 168).
+# The Browser's web view. Camera and microphone are refused, and Windows hosts the page in a composition visual.
+# A lost DirectX device is logged and the window stays, and a panic in the window procedure does not abort the process.
 [patch.crates-io]
 lb-wry = { git = "https://github.com/kagan-sh/wry", rev = "831d9a8beaaeb9fa8d2047e788f1b48b3bf3032b" }
 gpui-macros = { git = "https://github.com/kagan-sh/gpui-kit", rev = "1c0c29afcfd051a4ac7fa2c4e26d8e7a6aa724ff" }
@@ -157,7 +157,7 @@ debug = "none"
 
 [profile.release]
 # Thin LTO parallelizes link-time optimization across cores, cutting release build time ~2-3x
-# over fat LTO (amends decision 376). `strip` stays, and release keeps no debug info.
+# over fat LTO. `strip` stays, and release keeps no debug info.
 lto = "thin"
 strip = "symbols"
 

@@ -1,6 +1,6 @@
 # Borrowed rules
 
-Gates for behavior taken from claude, codex, or alacritty. Decisions 49, 50, and 52 say why. This table names the file, when to read the row again, and the test that goes red if the workaround is removed first. No loader and no runtime. Change the row in the same change as the code.
+Gates for behavior taken from claude, codex, or alacritty. This table names the file, when to read the row again, and the test that goes red if the workaround is removed first. No loader and no runtime. Change the row in the same change as the code.
 
 | Quirk | File | Re-check | Test |
 |---|---|---|---|
