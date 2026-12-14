@@ -4,7 +4,8 @@ use kg_domain::{Op, ThreadOp};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    click, open, open_panel_menu, present, repo_thread, run_shell, shows, value_of, wait_until,
+    bounds_of, click, open, open_panel_menu, present, repo_thread, run_shell, shows, value_of,
+    wait_until,
 };
 
 fn with_sh(cx: &mut TestAppContext) {
@@ -75,6 +76,46 @@ fn an_image_preview_shows_its_size_and_caption(cx: &mut TestAppContext) {
         Some("1×1 · PNG 70 B")
     );
     assert_eq!(value_of(cx, window, "preview-size"), Some("70 B".into()));
+}
+
+#[gpui_kit::test]
+fn a_high_resolution_image_fits_the_preview_viewport(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (thread, repo) = repo_thread(cx, window, data.path());
+    let large = image::RgbaImage::from_pixel(2000, 3000, image::Rgba([32, 64, 128, 255]));
+    image::DynamicImage::ImageRgba8(large)
+        .save_with_format(repo.join("large.png"), image::ImageFormat::Png)
+        .unwrap();
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(600.), gpui_kit::px(500.)),
+    );
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.show_preview(Some(thread.clone()), "large.png".into(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "preview-image"));
+    for _ in 0..3 {
+        cx.update_window(window, |_, window, cx| {
+            crate::ui_dispatch::render_frame(window, cx);
+        })
+        .unwrap();
+    }
+    let image = bounds_of(cx, window, "preview-image");
+    let height = image.size.height.as_f32();
+    assert!(
+        height > 0. && height < 500.,
+        "preview-image height {height} escapes the 500px viewport"
+    );
+    let caption = bounds_of(cx, window, "preview-image-caption");
+    let bottom = caption.origin.y.as_f32() + caption.size.height.as_f32();
+    assert!(
+        bottom <= 500.,
+        "preview-image-caption bottom {bottom} escapes the 500px viewport"
+    );
 }
 
 #[gpui_kit::test]

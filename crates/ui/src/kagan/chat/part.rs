@@ -1,4 +1,8 @@
-use std::{collections::BTreeMap, rc::Rc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use kg_domain::{
     Attachment, Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadCommand,
@@ -13,11 +17,24 @@ use crate::design::prose;
 use diff::DiffBody;
 pub(in crate::kagan::chat) use messages::MessageMark;
 
+const SETTLE_ROWS: usize = 32;
+
 // id is the seq of the first event the row came from, so it is stable across appends.
 #[derive(Clone, Debug)]
 pub(super) struct Row {
     pub(super) id: u64,
     pub(super) kind: RowKind,
+}
+
+fn settles(row: &Row, id: u64) -> bool {
+    if row.id == id && matches!(&row.kind, RowKind::Work(_) | RowKind::Thought(_)) {
+        return true;
+    }
+    match &row.kind {
+        RowKind::Turn(turn) => turn.members.iter().any(|member| settles(member, id)),
+        RowKind::Bundle(members) => members.iter().any(|member| settles(member, id)),
+        _ => false,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -200,6 +217,7 @@ pub(super) struct Transcript {
     pub(super) commands_seq: Option<u64>,
     pub(super) last_outcome: Option<TurnOutcome>,
     open: BTreeMap<RowKey, bool>,
+    settling: BTreeMap<u64, Instant>,
     last_seq: Option<u64>,
     // The rows the live turn's streams are still writing, by their kind and message id: several
     // streams of one turn arrive interleaved, so a chunk joins its own row wherever the others put
@@ -235,7 +253,32 @@ impl Transcript {
         for event in events {
             self.absorb(event);
         }
+        self.settling.clear();
         self.seed_offered(options, commands);
+    }
+
+    pub(super) fn absorb_live(&mut self, event: &Event, now: Instant) -> Fold {
+        let fold = self.absorb(event);
+        if let Fold::Dirty(from) = fold
+            && matches!(&event.kind, EventKind::Tool(_) | EventKind::Thought { .. })
+            && self.rows[from..].iter().any(|row| settles(row, event.seq))
+        {
+            self.settling
+                .retain(|_, at| now.saturating_duration_since(*at) < crate::design::motion::SETTLE);
+            if self.settling.len() >= SETTLE_ROWS
+                && let Some(oldest) = self.settling.keys().next().copied()
+            {
+                self.settling.remove(&oldest);
+            }
+            self.settling.insert(event.seq, now);
+        }
+        fold
+    }
+
+    pub(super) fn settling(&self, id: u64, now: Instant) -> bool {
+        self.settling
+            .get(&id)
+            .is_some_and(|at| now.saturating_duration_since(*at) < crate::design::motion::SETTLE)
     }
 
     pub(super) fn seed_offered(
