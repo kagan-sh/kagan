@@ -30,6 +30,9 @@ markdown = "=1.0.0"
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+# The Browser tab backs its view with a persistent WebContext, which touches GTK before
+# gpui-webview's own setup runs, so the guard below initializes it first (same crate gpui-webview uses).
+gtk = "=0.18.2"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 raw-window-handle.workspace = true

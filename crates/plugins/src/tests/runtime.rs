@@ -81,6 +81,10 @@ fn scaffold_and_types_match_the_running_shell() {
     assert!(host.contains("export function setStatus"));
     assert!(host.contains("declare module \"kagan/process\""));
     assert!(host.contains("declare module \"kagan/browser\""));
+    assert!(host.contains("link?: \"terminal\" | \"acp\""));
+    assert!(host.contains("options?: Record<string, string>"));
+    assert!(host.contains("prompt?: string"));
+    assert!(host.contains("export function startAgain(id: string): Promise<Thread>"));
     assert!(host.contains("export function open(threadId: string, url: string): Promise<View>"));
     assert!(host.contains("declare module \"kagan/downloads\""));
     assert!(host.contains("export function download(url: string, dest: string"));

@@ -325,6 +325,8 @@ fn open_browser_view(
         .data_dir()
         .to_owned();
     let storage = browser_profile_dir(&data);
+    #[cfg(target_os = "linux")]
+    ensure_browser_display(window)?;
     #[cfg(not(target_os = "macos"))]
     std::fs::create_dir_all(&storage).map_err(|error| failure(&error.to_string()))?;
     let mut context = wry::WebContext::new(Some(storage));
@@ -335,6 +337,27 @@ fn open_browser_view(
     #[cfg(target_os = "linux")]
     restrain(&view, cx);
     Ok(cx.new(|_| view))
+}
+
+#[cfg(target_os = "linux")]
+fn ensure_browser_display(window: &Window) -> Result<(), String> {
+    match wry::raw_window_handle::HasWindowHandle::window_handle(window)
+        .map_err(|error| failure(&error.to_string()))?
+        .as_raw()
+    {
+        wry::raw_window_handle::RawWindowHandle::Xcb(_)
+        | wry::raw_window_handle::RawWindowHandle::Xlib(_) => {}
+        _ => {
+            return Err(failure(
+                "WebView on Linux requires an X11 window; start the application where DISPLAY is set",
+            ));
+        }
+    }
+    if !gtk::is_initialized_main_thread() {
+        gtk::gdk::set_allowed_backends("x11");
+        gtk::init().map_err(|error| failure(&error.to_string()))?;
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
