@@ -11658,3 +11658,81 @@ fn paste_action_in_focused_prompt_attaches_local_file_and_keeps_plain_text(
         "plain text must still fall through to InputState::paste"
     );
 }
+
+#[gpui_kit::test]
+fn reduce_motion_keeps_live_busy_labels_and_rows_static(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let at = now(cx);
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at,
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    assert!(
+        label(cx, window, "chat-work-1").contains("busy"),
+        "the live work row keeps its accessible busy word"
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at,
+            kind: EventKind::Thought {
+                text: String::new(),
+                message_id: None,
+            },
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-thought-2"));
+    assert!(
+        label(cx, window, "chat-thought-2").contains("Thinking…"),
+        "the busy thought row keeps its static label"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_live_busy_row_animates_without_notifying_the_chat(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    let repaints = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let seen = repaints.clone();
+    let _watch = cx.update(|cx| {
+        cx.observe(&chat, move |_, _| {
+            seen.set(seen.get() + 1);
+        })
+    });
+    let at = now(cx);
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at,
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    cx.run_until_parked();
+    assert!(
+        crate::theme::working_seal_phase().is_some(),
+        "the live busy row draws the shared working seal"
+    );
+    let before = repaints.get();
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    assert_eq!(
+        repaints.get(),
+        before,
+        "animation frames notified the chat view"
+    );
+}

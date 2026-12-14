@@ -18,7 +18,7 @@ mod page;
 pub(crate) mod popover;
 mod port;
 mod row;
-mod seal;
+pub(crate) mod seal;
 mod segmented;
 
 pub(crate) use button::{Button, Height, quiet, quiet_as};

@@ -61,6 +61,7 @@ pub(super) struct Face {
     // A body hangs off one 1 px rail under its own header. A row already inside a fold draws no
     // second rail, so the transcript never stacks rails level after level.
     pub(super) rail: bool,
+    pub(super) settle: bool,
     // The points the row sits in from the transcript's row width, so its title is cut to the room
     // this row really has.
     pub(super) indent: f32,
@@ -178,24 +179,32 @@ pub(super) fn face(
     };
     let body = face.body.take();
     let rail = face.rail;
+    let tone = face.tone;
+    let key = face.key;
+    let settle = face.settle;
     let line = line(face, &focus, toggle, weak, window, cx);
-    div()
-        .child(line)
-        .when_some(body, |row, body| {
-            row.child(
-                div()
-                    .pt(px(space(SpaceStep::Xs, cx)))
-                    .when(rail, |body| {
-                        body.ml(px(geo::RAIL_MARGIN))
-                            .pl(px(geo::RAIL_PAD))
-                            .border_l_1()
-                            .border_color(cx.theme().border)
-                    })
-                    .when(!rail, |body| body.pl(px(geo::NESTED_PAD)))
-                    .child(body),
-            )
+    let row = div().child(line).when_some(body, |row, body| {
+        let body = div()
+            .pt(px(space(SpaceStep::Xs, cx)))
+            .when(rail, |body| {
+                body.ml(px(geo::RAIL_MARGIN)).pl(px(geo::RAIL_PAD))
+            })
+            .when(!rail, |body| body.pl(px(geo::NESTED_PAD)))
+            .child(body);
+        row.child(if rail && tone == Tone::Busy {
+            crate::design::seal::rail_body(node(key, "rail"), body, Tone::Busy.color(cx), cx)
+        } else {
+            body.when(rail, |body| {
+                body.border_l_1().border_color(cx.theme().border)
+            })
+            .into_any_element()
         })
-        .into_any_element()
+    });
+    if settle {
+        crate::design::seal::settle_row(node(key, "settle"), row, cx)
+    } else {
+        row.into_any_element()
+    }
 }
 
 fn line(
@@ -266,7 +275,10 @@ fn lead(face: &Face, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
     let muted = cx.theme().muted_foreground;
     let glyph = match (face.tone, face.fold.open()) {
         (_, true) => chevron(true, cx),
-        (Tone::Waiting | Tone::Busy | Tone::Failed, false) => face.tone.mark(cx),
+        (Tone::Busy, false) => {
+            crate::design::seal::working_rim_sized(fixed::MARK_SLOT - 2., Tone::Busy.color(cx), cx)
+        }
+        (Tone::Waiting | Tone::Failed, false) => face.tone.mark(cx),
         _ => Icon::new(face.icon)
             .xsmall()
             .text_color(muted)
@@ -363,6 +375,11 @@ fn content(
     if let Some(label) = face.label.clone() {
         // The label is what the row is, so it keeps its whole width: `kind::label` bounds the name
         // it may carry, and the title is the one part that gives way.
+        let text = if face.tone == Tone::Busy {
+            crate::design::seal::busy_label(label, Tone::Busy.color(cx), cx.theme().foreground, cx)
+        } else {
+            label.into_any_element()
+        };
         line = line.child(
             div()
                 .flex_none()
@@ -370,7 +387,7 @@ fn content(
                 .font_weight(face.weight)
                 .whitespace_nowrap()
                 .text_color(label_color)
-                .child(label),
+                .child(text),
         );
     }
     if let Some(text) = face.title {

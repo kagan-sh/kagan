@@ -55,6 +55,11 @@ pub(super) fn row_element(
         .read_with(cx, ChatView::running)
         .unwrap_or(false)
         .then(|| kg_core::Workspace::global(cx).read(cx).clock_now(cx));
+    let at = cx.background_executor().now();
+    let settle = matches!(&row.kind, RowKind::Work(_) | RowKind::Thought(_))
+        && weak
+            .read_with(cx, |this, _| this.transcript.settling(row.id, at))
+            .unwrap_or(false);
     let frame = Frame {
         open,
         live,
@@ -118,8 +123,8 @@ pub(super) fn row_element(
                 cx,
             )
         }
-        RowKind::Thought(thought) => thought_row(row, thought, frame, weak, window, cx),
-        RowKind::Work(tool) => work_row(row, tool, frame, weak, window, cx),
+        RowKind::Thought(thought) => thought_row(row, thought, frame, settle, weak, window, cx),
+        RowKind::Work(tool) => work_row(row, tool, frame, settle, weak, window, cx),
         RowKind::Bundle(members) => bundle_row(row, members, frame, weak, window, cx),
         RowKind::Notice(text) => super::notice_view(row.id, text, cx),
         RowKind::Turn(turn) => turn_row(row, turn, frame, weak, window, cx),
@@ -130,6 +135,7 @@ pub(super) fn work_row(
     row: &Row,
     tool: &ToolRow,
     frame: Frame,
+    settle: bool,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
@@ -175,6 +181,7 @@ pub(super) fn work_row(
             state: state_of(tone),
             weight: FontWeight::NORMAL,
             rail: frame.rail,
+            settle,
             indent: frame.indent,
             body,
         },
@@ -230,6 +237,7 @@ pub(super) fn thought_row(
     row: &Row,
     thought: &ThoughtRow,
     frame: Frame,
+    settle: bool,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
@@ -267,6 +275,7 @@ pub(super) fn thought_row(
             state: state_of(tone),
             weight: FontWeight::NORMAL,
             rail: frame.rail,
+            settle,
             indent: frame.indent,
             body,
         },
@@ -340,6 +349,7 @@ pub(super) fn bundle_row(
             state: None,
             weight: FontWeight::NORMAL,
             rail: frame.rail,
+            settle: false,
             indent: frame.indent,
             body: inner,
         },
@@ -475,6 +485,7 @@ pub(super) fn turn_row(
             state: if live { None } else { state_of(tone) },
             weight: FontWeight::MEDIUM,
             rail: true,
+            settle: false,
             indent: frame.indent,
             body,
         },
