@@ -366,6 +366,64 @@ async fn acp_send_reaches_the_agent_like_input(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn send_records_the_user_seq_when_the_agent_answer_lands_first(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_seq_race"], &[turn(&["hi"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    let db = fixture.dir.path().join("kagan.sqlite3");
+    let workspace = fixture.workspace.clone();
+    let raced = std::rc::Rc::new(std::cell::Cell::new(false));
+    let _subscription = cx.update({
+        let raced = raced.clone();
+        let thread = id.clone();
+        move |cx| {
+            cx.subscribe(&workspace, move |_, event: &crate::WorkspaceEvent, _| {
+                if let crate::WorkspaceEvent::Event { event, .. } = event
+                    && event.thread_id == thread
+                    && matches!(
+                        &event.kind,
+                        EventKind::Message {
+                            role: Role::User,
+                            ..
+                        }
+                    )
+                    && !raced.get()
+                {
+                    raced.set(true);
+                    let mut store = kg_store::Store::open(&db).unwrap();
+                    store
+                        .append_events(
+                            &thread,
+                            Timestamp(event.at.0 + 1),
+                            vec![EventKind::Message {
+                                role: Role::Agent,
+                                text: "early".into(),
+                                message_id: None,
+                                attachments: Vec::new(),
+                            }],
+                        )
+                        .unwrap();
+                }
+            })
+        }
+    });
+    op(
+        Op::Thread(ThreadOp::Send {
+            id: id.clone(),
+            text: Some("hi".into()),
+            file: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert!(agent_said(&kinds).contains("hi"), "{kinds:?}");
+    assert_eq!(users(&kinds), ["hi"]);
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
 async fn the_agents_commands_arrive_whole(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_commands"], &[]);
