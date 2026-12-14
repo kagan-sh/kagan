@@ -220,12 +220,20 @@ impl Transcript {
     // Rebuilds the rows from the whole log held, keeping the rows the person opened.
     pub(super) fn fold_from(&mut self, events: &[Event]) {
         let open = std::mem::take(&mut self.open);
+        let options = std::mem::take(&mut self.options);
+        let commands = std::mem::take(&mut self.commands);
         *self = Self {
             open,
             ..Self::default()
         };
         for event in events {
             self.absorb(event);
+        }
+        if self.options.is_empty() {
+            self.options = options;
+        }
+        if self.commands.is_empty() {
+            self.commands = commands;
         }
     }
 

@@ -5200,6 +5200,29 @@ fn the_one_chip_names_the_model_and_its_effort(cx: &mut TestAppContext) {
     );
 }
 
+// A thread longer than one page keeps its picker: the options event fell off the newest page,
+// yet the chips read the latest the agent offered.
+#[gpui_kit::test]
+fn a_long_thread_keeps_its_model_chip(cx: &mut TestAppContext) {
+    let mut events = vec![offers(vec![
+        mode("default", &[("default", "Manual"), ("plan", "Plan")]),
+        model("opus", &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")]),
+        effort("high", &[("low", "Low"), ("high", "High")]),
+    ])];
+    events.extend(turns(150));
+    let (_kagan, window, _data) = show_running_chat(cx, events);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-301"));
+    assert!(
+        shows(cx, window, "chat-option-mode") && shows(cx, window, "chat-model-chip"),
+        "the newest page holds no options event, yet the chips read thread-global state"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-model-chip").as_deref(),
+        Some("Opus 5.5 High"),
+        "the chip shows the model and, after it, the effort"
+    );
+}
+
 #[gpui_kit::test]
 fn an_unknown_group_gets_its_own_section_in_the_popover(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(

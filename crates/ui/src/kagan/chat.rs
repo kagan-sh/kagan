@@ -18,7 +18,7 @@ use gpui_kit::{
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
     EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, ProviderCatalog,
-    ThreadId, ThreadOp, program_label,
+    ThreadCommand, ThreadId, ThreadOp, ThreadOption, program_label,
 };
 
 use handoff::Handoff;
@@ -108,6 +108,8 @@ enum Above {
 struct Page {
     events: Vec<Event>,
     above: Above,
+    options: Vec<ThreadOption>,
+    commands: Vec<ThreadCommand>,
 }
 
 // A block can hold a heredoc, so its lines get more room than a row's two blocks need.
@@ -554,6 +556,12 @@ impl ChatView {
                     this.events
                         .extend(pending.into_iter().filter(|event| event.seq > last));
                     this.transcript.fold_from(&this.events);
+                    if this.transcript.options.is_empty() {
+                        this.transcript.options = page.options;
+                    }
+                    if this.transcript.commands.is_empty() {
+                        this.transcript.commands = page.commands;
+                    }
                 } else {
                     // A load that fails still ends the wait: the live events behind it are drawn,
                     // and the box says why the log is missing.
@@ -684,6 +692,8 @@ impl ChatView {
             self.older_task = None;
             self.message_focus.clear();
             self.transcript.fold_from(&[]);
+            self.transcript.options.clear();
+            self.transcript.commands.clear();
             self.load(cx);
             self.sync(cx);
             cx.notify();
@@ -1329,9 +1339,22 @@ fn read_page(
         },
         cx,
     );
+    let offered = before.is_none().then(|| {
+        (
+            read_offered(thread, "options", cx),
+            read_offered(thread, "commands", cx),
+        )
+    });
     let id = thread.clone();
     cx.spawn(async move |cx| {
         let newest = events_of(newest.await)?;
+        let (options, commands) = match offered {
+            Some((options_read, commands_read)) => (
+                latest_options(events_of(options_read.await)?),
+                latest_commands(events_of(commands_read.await)?),
+            ),
+            None => (Vec::new(), Vec::new()),
+        };
         let older = newest.len() == EVENTS_PAGE as usize;
         let above = if older { Above::More } else { Above::End };
         let Some(oldest) = newest
@@ -1341,15 +1364,27 @@ fn read_page(
             return Ok(Page {
                 events: Vec::new(),
                 above,
+                options,
+                commands,
             });
         };
         let (oldest_seq, starts_turn) = oldest;
         let mut events: Vec<Event> = newest.into_iter().rev().collect();
         if starts_turn {
-            return Ok(Page { events, above });
+            return Ok(Page {
+                events,
+                above,
+                options,
+                commands,
+            });
         }
         let Some(start) = cx.update(|cx| turn_start(&id, oldest_seq, cx)).await? else {
-            return Ok(Page { events, above });
+            return Ok(Page {
+                events,
+                above,
+                options,
+                commands,
+            });
         };
         let gap = cx.update(|cx| {
             read_log(
@@ -1371,8 +1406,53 @@ fn read_page(
             gap.append(&mut events);
             events = gap;
         }
-        Ok(Page { events, above })
+        Ok(Page {
+            events,
+            above,
+            options,
+            commands,
+        })
     })
+}
+
+fn read_offered(
+    thread: &ThreadId,
+    kind: &'static str,
+    cx: &mut App,
+) -> gpui_kit::Task<Result<OpResult, OpError>> {
+    read_log(
+        thread,
+        Log {
+            after: None,
+            before: None,
+            limit: 1,
+            order: Order::Desc,
+            kind: Some(kind),
+        },
+        cx,
+    )
+}
+
+fn latest_options(events: Vec<Event>) -> Vec<ThreadOption> {
+    events
+        .into_iter()
+        .rev()
+        .find_map(|event| match event.kind {
+            EventKind::Options { options } => Some(options),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn latest_commands(events: Vec<Event>) -> Vec<ThreadCommand> {
+    events
+        .into_iter()
+        .rev()
+        .find_map(|event| match event.kind {
+            EventKind::Commands { commands } => Some(commands),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 // The seq of the newest turn's start above a seq, so a page can begin where the turn it holds part
