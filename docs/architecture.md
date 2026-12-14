@@ -101,12 +101,12 @@ Load-bearing "why" rules that stay true when the code around them changes.
 - Archive and worktree removal share one 10-second grace. Both deadlines persist across restarts; archive stops the run but never deletes files.
 - Only folders kagan created are ever removed, and a personal folder only by Delete after the person approves it. The readiness check and the removal are one commit. A dirty worktree is never force-removed: the removal is refused, the reason is stored and shown, and Remove again runs only while that error stands.
 - A restart starts again any thread that was still running; a thread left stopping is marked failed ("kagan quit while the program was running"). A settled screen is kept (10,000 lines, one replay of at most 4 MiB); a screen from a program that was still running is not.
-- Quitting ends programs. Closing the last window quits on Windows and Linux; macOS keeps running and a Dock click reopens it. Close only removes the window and leaves programs running.
+- Quitting ends programs. On macOS, closing the window leaves programs running and a Dock click reopens it; on Windows and Linux, closing the last window quits.
 
 ### ACP and terminal
 
 - The host owns every thread terminal. Clients never see raw output: they ask for a grid, send keys and sizes, and hear screen events at most about 30 times a second. A read never waits on the pty; scroll, selection and paste edits wait in a queue the reader applies before its next parse.
-- Writes are bounded: 4 MiB of unhanded input per program, 1 MiB per message, 10,000 lines and 2,000,000 cells of history. The cursor is not painted after the program ends.
+- Writes are bounded: 4 MiB of queued input per program, 1 MiB per message, 10,000 lines and 2,000,000 cells of history. The cursor is not painted after the program ends.
 - A thread is either terminal (pty, the default) or ACP chat (no pty). One prompt runs at a time; while a chat reply runs, sends wait in a 32-deep persisted queue and drain oldest-first. Steer sends one row now and cancels the running turn.
 - Turns come from the title spinner (busy versus plain), not from program output. Exit or Stop ends an open turn; stopping a thread that is still starting leaves it idle.
 - Edit and continue prefer the agent's native fork where a fork point exists. Where none exists they fall back to a fresh session: the stored log keeps a rewind or a copied history plus a notice, and only the wire carries a bounded summary of visible turns. Folder, options and held messages are unchanged.

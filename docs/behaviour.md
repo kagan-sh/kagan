@@ -2,7 +2,7 @@
 
 What each `Op` does, one rule per line, for a reader who has the `Op` signatures and not the implementation. If this file and a test disagree, the test is right and this file has a bug.
 
-Sources, in order: [CONTEXT], [decision N], [book:page], [docs:file], [op/] (the `crates/domain/src/op/` modules), [event.rs], [record.rs]. Help text is the CLI contract in [book:cli].
+Sources, in order: [CONTEXT], [book:page], [docs:file], [op/] (the `crates/domain/src/op/` modules), [event.rs], [record.rs]. Help text is the CLI contract in [book:cli].
 
 A missing id is `not-found`. A bad argument is `invalid`. A pinned setup script that changed before Start is `setup-changed`. A keymap chord another action holds is `conflict`, and names that action. A write past a program's input budget is `full`. Every other refusal is `failed` [op/]. An `Op` request uses the kebab-case name and camelCase fields, like the `OpResult` reply.
 
