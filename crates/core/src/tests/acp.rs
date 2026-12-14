@@ -2744,6 +2744,7 @@ async fn socket_run_with_risky_options_requires_person_approval(cx: &mut TestApp
     })
     .await
     .unwrap();
+    drive(&running, cx);
     running.await.unwrap();
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
