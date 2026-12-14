@@ -346,10 +346,16 @@ fn image_body(
             div()
                 .id("preview-image")
                 .ui_container()
+                .flex_1()
+                .min_h_0()
                 .w_full()
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .justify_center()
                 .child(
                     img(ImageSource::Image(image))
-                        .w_full()
+                        .size_full()
                         .object_fit(ObjectFit::ScaleDown),
                 )
                 .into_any_element()
@@ -370,6 +376,7 @@ fn image_body(
                     value: Some(caption.clone().into()),
                     ..Facts::button("Image size")
                 })
+                .flex_none()
                 .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(caption),
