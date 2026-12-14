@@ -146,6 +146,32 @@ fn working_rim(color: Hsla, cx: &App) -> AnyElement {
     frame(working_rim_sized(SEAL, color, cx))
 }
 
+pub(crate) fn lunar_seal(size: f32, color: Hsla, cx: &App) -> AnyElement {
+    let core = div().size(px(4.)).rounded_full().bg(color);
+    let core = if cx.reduce_motion() {
+        core.opacity(0.75).into_any_element()
+    } else {
+        let breathe = Animation::new(SEAL_TURN).repeat_synced();
+        core.with_animation("seal-core", breathe, |core, delta| {
+            core.opacity(super::motion::seal_core_alpha(delta))
+        })
+        .into_any_element()
+    };
+    div()
+        .relative()
+        .size(px(size))
+        .flex_none()
+        .rounded_full()
+        .border_1()
+        .border_color(color.opacity(0.22))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(frame(working_rim_sized(size, color, cx)))
+        .child(core)
+        .into_any_element()
+}
+
 fn frame(rim: AnyElement) -> AnyElement {
     div()
         .absolute()

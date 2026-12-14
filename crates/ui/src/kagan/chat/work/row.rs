@@ -182,8 +182,13 @@ pub(super) fn face(
     let tone = face.tone;
     let key = face.key;
     let settle = face.settle;
+    let on_rail = (face.indent - body_indent(true)).abs() < f32::EPSILON;
     let line = line(face, &focus, toggle, weak, window, cx);
-    let row = div().child(line).when_some(body, |row, body| {
+    let mut row = div().relative().child(line);
+    if on_rail {
+        row = row.child(meridian_node(node(key, "node"), tone, cx));
+    }
+    let row = row.when_some(body, |row, body| {
         let body = div()
             .pt(px(space(SpaceStep::Xs, cx)))
             .when(rail, |body| {
@@ -276,7 +281,7 @@ fn lead(face: &Face, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
     let glyph = match (face.tone, face.fold.open()) {
         (_, true) => chevron(true, cx),
         (Tone::Busy, false) => {
-            crate::design::seal::working_rim_sized(geo::SEAL_MARK, Tone::Busy.color(cx), cx)
+            crate::design::seal::lunar_seal(geo::SEAL_MARK, Tone::Busy.color(cx), cx)
         }
         (Tone::Waiting | Tone::Failed, false) => face.tone.mark(cx),
         _ => Icon::new(face.icon)
@@ -328,6 +333,40 @@ fn node(key: RowKey, part: &str) -> ElementId {
     }
 }
 
+fn meridian_node(id: ElementId, tone: Tone, cx: &App) -> AnyElement {
+    let dot = match tone {
+        Tone::Failed => div()
+            .size(px(6.))
+            .rounded_full()
+            .bg(tone.color(cx))
+            .into_any_element(),
+        Tone::Busy => crate::design::motion::node_glow(
+            id,
+            div().size(px(6.)).rounded_full().bg(tone.color(cx)),
+            tone.color(cx),
+            cx,
+        ),
+        _ => div()
+            .size(px(6.))
+            .rounded_full()
+            .bg(cx.theme().background)
+            .border_1()
+            .border_color(cx.theme().muted_foreground.opacity(0.5))
+            .into_any_element(),
+    };
+    div()
+        .absolute()
+        .left(px(-(geo::RAIL_PAD + 3.5)))
+        .top_0()
+        .w(px(6.))
+        .h(px(row_height(cx)))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(dot)
+        .into_any_element()
+}
+
 pub(crate) fn chevron(open: bool, cx: &App) -> AnyElement {
     Icon::new(if open {
         IconName::ChevronDown
@@ -376,7 +415,13 @@ fn content(
         // The label is what the row is, so it keeps its whole width: `kind::label` bounds the name
         // it may carry, and the title is the one part that gives way.
         let text = if face.tone == Tone::Busy {
-            crate::design::motion::busy_label(label, label_color, cx.theme().foreground, cx)
+            crate::design::motion::busy_label(
+                node(face.key, "label-sheen"),
+                label,
+                label_color,
+                cx.theme().foreground,
+                cx,
+            )
         } else {
             label.into_any_element()
         };
@@ -391,6 +436,17 @@ fn content(
         );
     }
     if let Some(text) = face.title {
+        let text = if face.tone == Tone::Busy {
+            crate::design::motion::busy_label(
+                node(face.key, "title-sheen"),
+                text,
+                muted,
+                cx.theme().foreground,
+                cx,
+            )
+        } else {
+            text.into_any_element()
+        };
         let title = div()
             .id(node(face.key, "title"))
             .ui_container()

@@ -2,28 +2,38 @@ use std::ops::Range;
 use std::time::Duration;
 
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, HighlightStyle, Hsla,
+    Animation, AnimationExt as _, AnyElement, App, BoxShadow, Div, ElementId, HighlightStyle, Hsla,
     IntoElement, Styled as _, StyledText, px,
 };
 
 use super::seal::SEAL_TURN;
 
-const EMBER_SWEEP: Duration = Duration::from_millis(2200);
-const EMBER_MIX: f32 = 0.18;
-const SHEEN_BAND: f32 = 0.35;
+const EMBER_SWEEP: Duration = Duration::from_millis(1900);
+const SHEEN_BAND: f32 = 0.38;
 const SETTLE_LIFT: f32 = 3.;
 const RAIL_QUIET: f32 = 0.32;
 const RAIL_PEAK: f32 = 0.55;
 const RAIL_STILL: f32 = 0.45;
+const CORE_QUIET: f32 = 0.42;
+const CORE_PEAK: f32 = 0.95;
+const NODE_GLOW_QUIET: f32 = 0.18;
+const NODE_GLOW_PEAK: f32 = 0.5;
+const NODE_GLOW_STILL: f32 = 0.32;
 pub(crate) const SETTLE: Duration = Duration::from_millis(150);
 
-pub(crate) fn busy_label(label: String, base: Hsla, ink: Hsla, cx: &App) -> AnyElement {
+pub(crate) fn busy_label(
+    id: ElementId,
+    label: String,
+    base: Hsla,
+    ink: Hsla,
+    cx: &App,
+) -> AnyElement {
     if cx.reduce_motion() {
         return label.into_any_element();
     }
     let sweep = Animation::new(EMBER_SWEEP).repeat_synced();
     StyledText::new(label.clone())
-        .with_animation("ember-sheen", sweep, move |_, delta| {
+        .with_animation(id, sweep, move |_, delta| {
             StyledText::new(label.clone())
                 .with_highlights(ember_highlights(&label, base, ink, delta))
         })
@@ -39,8 +49,9 @@ pub(crate) fn sheen_weight(index: usize, count: usize, delta: f32) -> f32 {
         .unwrap_or(u16::MAX)
         .min(count.saturating_sub(1));
     let pos = (f32::from(index) + 0.5) / f32::from(count);
-    let sweep = delta.clamp(0., 1.) * 1.7 - SHEEN_BAND;
-    ((SHEEN_BAND - (pos - sweep).abs()) / SHEEN_BAND).clamp(0., 1.)
+    let sweep = delta.clamp(0., 1.) * (1. + 2. * SHEEN_BAND) - SHEEN_BAND;
+    let reach = (1. - (pos - sweep).abs() / SHEEN_BAND).clamp(0., 1.);
+    0.5 - 0.5 * (reach * std::f32::consts::PI).cos()
 }
 
 pub(crate) fn ember_highlights(
@@ -58,7 +69,10 @@ pub(crate) fn ember_highlights(
             (
                 start..start + ch.len_utf8(),
                 HighlightStyle {
-                    color: Some(base.blend(ink.opacity(weight * EMBER_MIX))),
+                    color: Some(
+                        base.opacity(0.55 + 0.45 * weight)
+                            .blend(ink.opacity(weight * 0.72)),
+                    ),
                     ..HighlightStyle::default()
                 },
             )
@@ -69,6 +83,30 @@ pub(crate) fn ember_highlights(
 pub(crate) fn rail_alpha(delta: f32) -> f32 {
     let breath = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
     RAIL_QUIET + (RAIL_PEAK - RAIL_QUIET) * breath
+}
+
+pub(crate) fn seal_core_alpha(delta: f32) -> f32 {
+    let breath = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+    CORE_QUIET + (CORE_PEAK - CORE_QUIET) * breath
+}
+
+pub(crate) fn node_glow_alpha(delta: f32) -> f32 {
+    let breath = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+    NODE_GLOW_QUIET + (NODE_GLOW_PEAK - NODE_GLOW_QUIET) * breath
+}
+
+pub(crate) fn node_glow(id: ElementId, node: Div, color: Hsla, cx: &App) -> AnyElement {
+    let glow = move |alpha: f32| {
+        vec![BoxShadow::new(px(0.), px(0.), color.opacity(alpha)).blur_radius(px(4.))]
+    };
+    if cx.reduce_motion() {
+        return node.shadow(glow(NODE_GLOW_STILL)).into_any_element();
+    }
+    let breathe = Animation::new(SEAL_TURN).repeat_synced();
+    node.with_animation(id, breathe, move |node, delta| {
+        node.shadow(glow(node_glow_alpha(delta)))
+    })
+    .into_any_element()
 }
 
 pub(crate) fn rail_body(id: ElementId, body: Div, color: Hsla, cx: &App) -> AnyElement {
