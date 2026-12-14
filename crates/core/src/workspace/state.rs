@@ -208,7 +208,7 @@ impl Workspace {
         at: kg_domain::Timestamp,
         kinds: Vec<kg_domain::EventKind>,
         cx: &mut AsyncApp,
-    ) -> Result<Vec<kg_domain::Event>> {
+    ) -> Result<Vec<u64>> {
         let database = crate::workspace::database(this, cx)?;
         let started = kinds
             .iter()
@@ -230,7 +230,7 @@ impl Workspace {
                 Ok((project_id, events))
             })
             .await?;
-        let written = events.clone();
+        let seqs: Vec<u64> = events.iter().map(|event| event.seq).collect();
         this.update(cx, |workspace, cx| {
             // A thread's own clock is its log's, so a watcher reading `updatedAt` sees a stall.
             if let Some(thread) = workspace.threads.get(&thread_id) {
@@ -270,7 +270,7 @@ impl Workspace {
             cx.notify();
         })
         .map_err(closed)?;
-        Ok(written)
+        Ok(seqs)
     }
 }
 

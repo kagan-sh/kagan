@@ -1348,15 +1348,10 @@ async fn send_turn(
         EventKind::TurnStarted,
     ];
     let at = crate::workspace::time(this, cx)?;
-    let written = Workspace::events_at(this, id.clone(), at, kinds, cx).await?;
-    let seq = written
-        .into_iter()
-        .find_map(|event| match event.kind {
-            EventKind::Message {
-                role: Role::User, ..
-            } => Some(event.seq),
-            _ => None,
-        })
+    let seqs = Workspace::events_at(this, id.clone(), at, kinds, cx).await?;
+    let seq = seqs
+        .first()
+        .copied()
         .ok_or_else(|| OpError::Failed("the message was not written".into()))?;
     let mut pending = None;
     this.update(cx, |workspace, _| {
