@@ -17,6 +17,8 @@ use crate::design::prose;
 use diff::DiffBody;
 pub(in crate::kagan::chat) use messages::MessageMark;
 
+const SETTLE_ROWS: usize = 32;
+
 // id is the seq of the first event the row came from, so it is stable across appends.
 #[derive(Clone, Debug)]
 pub(super) struct Row {
@@ -257,12 +259,13 @@ impl Transcript {
 
     pub(super) fn absorb_live(&mut self, event: &Event, now: Instant) -> Fold {
         let fold = self.absorb(event);
-        let fresh = matches!(&event.kind, EventKind::Tool(_) | EventKind::Thought { .. })
-            && self.rows.iter().any(|row| settles(row, event.seq));
-        if fresh {
+        if let Fold::Dirty(from) = fold
+            && matches!(&event.kind, EventKind::Tool(_) | EventKind::Thought { .. })
+            && self.rows[from..].iter().any(|row| settles(row, event.seq))
+        {
             self.settling
-                .retain(|_, at| now.saturating_duration_since(*at) < crate::design::seal::SETTLE);
-            if self.settling.len() >= crate::design::seal::SETTLE_ROWS
+                .retain(|_, at| now.saturating_duration_since(*at) < crate::design::motion::SETTLE);
+            if self.settling.len() >= SETTLE_ROWS
                 && let Some(oldest) = self.settling.keys().next().copied()
             {
                 self.settling.remove(&oldest);
@@ -275,7 +278,7 @@ impl Transcript {
     pub(super) fn settling(&self, id: u64, now: Instant) -> bool {
         self.settling
             .get(&id)
-            .is_some_and(|at| now.saturating_duration_since(*at) < crate::design::seal::SETTLE)
+            .is_some_and(|at| now.saturating_duration_since(*at) < crate::design::motion::SETTLE)
     }
 
     pub(super) fn seed_offered(

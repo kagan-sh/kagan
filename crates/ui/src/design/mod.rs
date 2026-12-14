@@ -12,6 +12,7 @@ mod field;
 pub(crate) mod geometry;
 mod icon_button;
 pub(crate) mod keycap;
+pub(crate) mod motion;
 pub(crate) mod note;
 pub(crate) mod overlay;
 mod page;

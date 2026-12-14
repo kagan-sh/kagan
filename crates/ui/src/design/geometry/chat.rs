@@ -7,6 +7,7 @@ pub(crate) const CODE_BLOCK_TOP: f32 = 36.;
 
 // The row's 16-point leading slot.
 pub(crate) const ROW_LEAD: f32 = 16.;
+pub(crate) const SEAL_MARK: f32 = 14.;
 // A rail body's 10-point left margin and 13-point left padding beside its 1-point border.
 pub(crate) const RAIL_MARGIN: f32 = 10.;
 pub(crate) const RAIL_PAD: f32 = 13.;

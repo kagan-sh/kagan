@@ -192,7 +192,7 @@ pub(super) fn face(
             .when(!rail, |body| body.pl(px(geo::NESTED_PAD)))
             .child(body);
         row.child(if rail && tone == Tone::Busy {
-            crate::design::seal::rail_body(node(key, "rail"), body, Tone::Busy.color(cx), cx)
+            crate::design::motion::rail_body(node(key, "rail"), body, Tone::Busy.color(cx), cx)
         } else {
             body.when(rail, |body| {
                 body.border_l_1().border_color(cx.theme().border)
@@ -201,7 +201,7 @@ pub(super) fn face(
         })
     });
     if settle {
-        crate::design::seal::settle_row(node(key, "settle"), row, cx)
+        crate::design::motion::settle_row(node(key, "settle"), row, cx)
     } else {
         row.into_any_element()
     }
@@ -276,7 +276,7 @@ fn lead(face: &Face, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
     let glyph = match (face.tone, face.fold.open()) {
         (_, true) => chevron(true, cx),
         (Tone::Busy, false) => {
-            crate::design::seal::working_rim_sized(fixed::MARK_SLOT - 2., Tone::Busy.color(cx), cx)
+            crate::design::seal::working_rim_sized(geo::SEAL_MARK, Tone::Busy.color(cx), cx)
         }
         (Tone::Waiting | Tone::Failed, false) => face.tone.mark(cx),
         _ => Icon::new(face.icon)
@@ -376,7 +376,7 @@ fn content(
         // The label is what the row is, so it keeps its whole width: `kind::label` bounds the name
         // it may carry, and the title is the one part that gives way.
         let text = if face.tone == Tone::Busy {
-            crate::design::seal::busy_label(label, Tone::Busy.color(cx), cx.theme().foreground, cx)
+            crate::design::motion::busy_label(label, label_color, cx.theme().foreground, cx)
         } else {
             label.into_any_element()
         };

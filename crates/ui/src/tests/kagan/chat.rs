@@ -11678,6 +11678,11 @@ fn reduce_motion_keeps_live_busy_labels_and_rows_static(cx: &mut TestAppContext)
         label(cx, window, "chat-work-1").contains("busy"),
         "the live work row keeps its accessible busy word"
     );
+    #[cfg(unix)]
+    assert!(
+        crate::theme::working_seal_phase().is_none(),
+        "reduce motion must leave the busy seal static"
+    );
     emit(
         cx,
         Event {

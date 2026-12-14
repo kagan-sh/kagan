@@ -1748,3 +1748,91 @@ fn a_newer_seed_applies_when_the_fold_found_nothing() {
     assert_eq!(transcript.options, vec![model_offered("opus")]);
     assert_eq!(transcript.commands, vec![compact_offered()]);
 }
+
+#[test]
+fn fold_from_clears_live_settling() {
+    let mut transcript = Transcript::default();
+    let now = Instant::now();
+    let running = call(1, "t1", ToolKind::Execute, ToolStatus::InProgress, None);
+    transcript.absorb_live(&running, now);
+    assert!(transcript.settling(1, now));
+    transcript.fold_from(&[running]);
+    assert!(
+        !transcript.settling(1, now),
+        "a refold must not replay a live settle"
+    );
+}
+
+#[test]
+fn live_settling_expires_after_the_settle_window() {
+    let mut transcript = Transcript::default();
+    let now = Instant::now();
+    transcript.absorb_live(
+        &call(1, "t1", ToolKind::Execute, ToolStatus::InProgress, None),
+        now,
+    );
+    assert!(transcript.settling(1, now));
+    assert!(transcript.settling(1, now + Duration::from_millis(149)));
+    assert!(!transcript.settling(1, now + Duration::from_millis(150)));
+}
+
+#[test]
+fn live_settling_keeps_only_the_newest_rows() {
+    let mut transcript = Transcript::default();
+    let now = Instant::now();
+    let last = u64::try_from(SETTLE_ROWS).unwrap() + 1;
+    for seq in 1..=last {
+        transcript.absorb_live(
+            &call(
+                seq,
+                &format!("call-{seq}"),
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                None,
+            ),
+            now,
+        );
+    }
+    assert!(
+        !transcript.settling(1, now),
+        "the oldest settle is evicted at the cap"
+    );
+    assert!(transcript.settling(2, now));
+    assert!(transcript.settling(last, now));
+}
+
+#[test]
+fn streaming_updates_do_not_re_trigger_settle() {
+    let mut transcript = Transcript::default();
+    let now = Instant::now();
+    let thought = |seq: u64, text: &str| {
+        event(
+            seq,
+            EventKind::Thought {
+                text: text.into(),
+                message_id: Some("m1".into()),
+            },
+        )
+    };
+    transcript.absorb_live(&thought(1, "one"), now);
+    assert!(transcript.settling(1, now));
+    transcript.absorb_live(&thought(2, " two"), now + Duration::from_millis(100));
+    assert!(transcript.settling(1, now));
+    assert!(
+        !transcript.settling(2, now),
+        "a streamed thought chunk must not settle the row again"
+    );
+    let mut transcript = Transcript::default();
+    transcript.absorb_live(
+        &call(1, "t1", ToolKind::Execute, ToolStatus::InProgress, None),
+        now,
+    );
+    transcript.absorb_live(
+        &call(2, "t1", ToolKind::Execute, ToolStatus::Completed, None),
+        now + Duration::from_millis(100),
+    );
+    assert!(
+        !transcript.settling(2, now),
+        "a tool status update must not settle the row again"
+    );
+}
