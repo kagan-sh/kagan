@@ -1674,3 +1674,77 @@ fn a_mark_with_no_words_is_named_by_its_attachment() {
         "2 files"
     );
 }
+
+fn model_offered(value: &str) -> ThreadOption {
+    ThreadOption {
+        id: "model".into(),
+        name: "Model".into(),
+        category: Some("model".into()),
+        description: None,
+        value: value.into(),
+        values: Vec::new(),
+    }
+}
+
+fn compact_offered() -> ThreadCommand {
+    ThreadCommand {
+        name: "compact".into(),
+        description: "Summarise the conversation".into(),
+        hint: None,
+    }
+}
+
+fn offered_event(seq: u64, options: Vec<ThreadOption>) -> Event {
+    event(seq, EventKind::Options { options })
+}
+
+fn commanded_event(seq: u64, commands: Vec<ThreadCommand>) -> Event {
+    event(seq, EventKind::Commands { commands })
+}
+
+#[test]
+fn an_older_seed_never_overwrites_a_newer_clear() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&offered_event(1, vec![model_offered("opus")]));
+    transcript.absorb(&offered_event(2, Vec::new()));
+    transcript.absorb(&commanded_event(3, vec![compact_offered()]));
+    transcript.absorb(&commanded_event(4, Vec::new()));
+    assert!(transcript.options.is_empty());
+    assert!(transcript.commands.is_empty());
+    transcript.seed_offered(
+        Some((1, vec![model_offered("opus")])),
+        Some((3, vec![compact_offered()])),
+    );
+    assert!(
+        transcript.options.is_empty(),
+        "the older options seed must not overwrite the newer clear"
+    );
+    assert!(
+        transcript.commands.is_empty(),
+        "the older commands seed must not overwrite the newer clear"
+    );
+    transcript.fold_from(&[
+        offered_event(1, vec![model_offered("opus")]),
+        commanded_event(3, vec![compact_offered()]),
+    ]);
+    assert!(
+        transcript.options.is_empty(),
+        "the refold over the older events must not resurrect the model"
+    );
+    assert!(
+        transcript.commands.is_empty(),
+        "the refold over the older events must not resurrect the commands"
+    );
+}
+
+#[test]
+fn a_newer_seed_applies_when_the_fold_found_nothing() {
+    let mut transcript = Transcript::default();
+    transcript.fold_from(&[tool(1, ToolKind::Read, ToolStatus::Completed)]);
+    transcript.seed_offered(
+        Some((1, vec![model_offered("opus")])),
+        Some((1, vec![compact_offered()])),
+    );
+    assert_eq!(transcript.options, vec![model_offered("opus")]);
+    assert_eq!(transcript.commands, vec![compact_offered()]);
+}

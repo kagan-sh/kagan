@@ -5224,6 +5224,55 @@ fn a_long_thread_keeps_its_model_chip(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_long_thread_keeps_its_command_list(cx: &mut TestAppContext) {
+    let mut events = vec![commands()];
+    events.extend(turns(150));
+    let (_kagan, window, _data) = show_running_chat(cx, events);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-301"));
+    ui(
+        cx,
+        UiOp::Type {
+            text: "/".into(),
+            window: 0,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    assert!(
+        shows(cx, window, "chat-command-row-review"),
+        "the newest page holds no commands event, yet the list reads thread-global state"
+    );
+}
+
+#[gpui_kit::test]
+fn an_explicit_empty_options_clear_is_not_resurrected(cx: &mut TestAppContext) {
+    let mut events = vec![offers(vec![model(
+        "opus",
+        &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")],
+    )])];
+    events.extend(turns(150));
+    let (kagan, window, _data) = show_running_chat(cx, events);
+    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 302,
+            at: Timestamp(2),
+            kind: EventKind::Options {
+                options: Vec::new(),
+            },
+        },
+    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-model-chip"));
+    scroll_back_to(cx, &kagan, window, 300);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    assert!(
+        !shows(cx, window, "chat-model-chip"),
+        "the scroll over the older options event must not resurrect the chip"
+    );
+}
+
+#[gpui_kit::test]
 fn an_unknown_group_gets_its_own_section_in_the_popover(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
         cx,

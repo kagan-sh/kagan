@@ -108,8 +108,8 @@ enum Above {
 struct Page {
     events: Vec<Event>,
     above: Above,
-    options: Vec<ThreadOption>,
-    commands: Vec<ThreadCommand>,
+    options: Option<(u64, Vec<ThreadOption>)>,
+    commands: Option<(u64, Vec<ThreadCommand>)>,
 }
 
 // A block can hold a heredoc, so its lines get more room than a row's two blocks need.
@@ -556,12 +556,8 @@ impl ChatView {
                     this.events
                         .extend(pending.into_iter().filter(|event| event.seq > last));
                     this.transcript.fold_from(&this.events);
-                    if this.transcript.options.is_empty() {
-                        this.transcript.options = page.options;
-                    }
-                    if this.transcript.commands.is_empty() {
-                        this.transcript.commands = page.commands;
-                    }
+                    this.transcript.seed_offered(page.options, page.commands);
+                    this.refresh_commands();
                 } else {
                     // A load that fails still ends the wait: the live events behind it are drawn,
                     // and the box says why the log is missing.
@@ -693,7 +689,9 @@ impl ChatView {
             self.message_focus.clear();
             self.transcript.fold_from(&[]);
             self.transcript.options.clear();
+            self.transcript.options_seq = None;
             self.transcript.commands.clear();
+            self.transcript.commands_seq = None;
             self.load(cx);
             self.sync(cx);
             cx.notify();
@@ -1353,7 +1351,7 @@ fn read_page(
                 latest_options(events_of(options_read.await)?),
                 latest_commands(events_of(commands_read.await)?),
             ),
-            None => (Vec::new(), Vec::new()),
+            None => (None, None),
         };
         let older = newest.len() == EVENTS_PAGE as usize;
         let above = if older { Above::More } else { Above::End };
@@ -1433,26 +1431,18 @@ fn read_offered(
     )
 }
 
-fn latest_options(events: Vec<Event>) -> Vec<ThreadOption> {
-    events
-        .into_iter()
-        .rev()
-        .find_map(|event| match event.kind {
-            EventKind::Options { options } => Some(options),
-            _ => None,
-        })
-        .unwrap_or_default()
+fn latest_options(events: Vec<Event>) -> Option<(u64, Vec<ThreadOption>)> {
+    events.into_iter().find_map(|event| match event.kind {
+        EventKind::Options { options } => Some((event.seq, options)),
+        _ => None,
+    })
 }
 
-fn latest_commands(events: Vec<Event>) -> Vec<ThreadCommand> {
-    events
-        .into_iter()
-        .rev()
-        .find_map(|event| match event.kind {
-            EventKind::Commands { commands } => Some(commands),
-            _ => None,
-        })
-        .unwrap_or_default()
+fn latest_commands(events: Vec<Event>) -> Option<(u64, Vec<ThreadCommand>)> {
+    events.into_iter().find_map(|event| match event.kind {
+        EventKind::Commands { commands } => Some((event.seq, commands)),
+        _ => None,
+    })
 }
 
 // The seq of the newest turn's start above a seq, so a page can begin where the turn it holds part
