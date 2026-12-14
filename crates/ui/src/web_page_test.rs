@@ -27,6 +27,35 @@ fn a_missing_runtime_names_the_download() {
 }
 
 #[test]
+fn browser_profile_is_stable_inside_data() {
+    let data = tempfile::tempdir().expect("temp data");
+    let first = browser_profile_dir(data.path());
+    let second = browser_profile_dir(data.path());
+    assert_eq!(
+        first, second,
+        "the browser keeps one profile across restarts"
+    );
+    assert!(first.starts_with(data.path()));
+    assert_eq!(
+        first.file_name().and_then(|name| name.to_str()),
+        Some("browser-profile")
+    );
+}
+
+#[test]
+fn browser_profile_is_persistent_while_pages_are_temporary() {
+    let data = tempfile::tempdir().expect("temp data");
+    let profile = browser_profile_dir(data.path());
+    let first = page_dir(data.path()).expect("page dir");
+    let second = page_dir(data.path()).expect("page dir");
+    assert_ne!(first, second, "each page gets its own temporary folder");
+    assert_ne!(profile, first);
+    assert_ne!(profile, second);
+    let _ = std::fs::remove_dir_all(first);
+    let _ = std::fs::remove_dir_all(second);
+}
+
+#[test]
 fn webview_files_stay_inside_kagan_data() {
     let data = tempfile::tempdir().expect("temp data");
     let stale = data.path().join("page-stale");

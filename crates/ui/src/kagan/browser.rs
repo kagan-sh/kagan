@@ -96,7 +96,7 @@ impl Browser {
         let url = url.as_str().to_owned();
         #[cfg(target_os = "linux")]
         let again = url.clone();
-        let page = crate::web_page::open(window, cx, move |builder| {
+        let page = crate::web_page::open_browser(window, cx, move |builder| {
             builder
                 .with_url(&url)
                 .with_navigation_handler(|target| is_web(&target))
@@ -413,6 +413,7 @@ impl Kagan {
                             .text_color(cx.theme().muted_foreground)
                             .child(format!("Driven by {thread}")),
                     )
+                    .child(self.clear_button(cx))
                     .child(self.external_button(cx)),
             )
             // The address keeps a line of its own under the name, with the one control that gives

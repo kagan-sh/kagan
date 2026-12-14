@@ -262,6 +262,23 @@ fn the_browser_tab_asks_for_an_address(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_browser_toolbar_offers_to_clear_browser_data(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    shown(cx, window);
+    add(cx, window, "right-add-browser");
+    assert!(present(cx, window, "browser-clear"));
+    assert_eq!(
+        crate::tests::kagan::label(cx, window, "browser-clear"),
+        "Clear browser data"
+    );
+    assert_eq!(
+        crate::tests::kagan::hint_of(cx, window, "browser-clear").as_deref(),
+        Some("Clear browser data")
+    );
+    assert_eq!(disabled_of(cx, window, "browser-clear"), Some(true));
+}
+
+#[gpui_kit::test]
 fn the_browser_bar_goes_back_forward_reloads_and_opens_outside(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     shown(cx, window);

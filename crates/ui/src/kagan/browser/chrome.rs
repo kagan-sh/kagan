@@ -36,6 +36,7 @@ impl Kagan {
             .gap(px(space(SpaceStep::Xs, cx)))
             .child(self.browser_nav(cx))
             .child(div().flex_1().min_w_0().child(field))
+            .child(self.clear_button(cx))
             .child(self.external_button(cx))
             .into_any_element()
     }
@@ -79,6 +80,30 @@ impl Kagan {
                 disabled: off,
                 hint: Some("Open in external browser".into()),
                 ..Facts::button("Open in external browser")
+            },
+            button,
+        )
+        .into_any_element()
+    }
+
+    pub(super) fn clear_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let off = self.browser.page.is_none();
+        let mut button = crate::design::IconButton::new(
+            "browser-clear-button",
+            IconName::Trash,
+            "Clear browser data",
+        )
+        .tooltip("Clear browser data")
+        .on_click(cx.listener(|this, _, _, cx| this.clear_browser_data(cx)));
+        if off {
+            button = button.disabled("No browsing data to clear");
+        }
+        control(
+            "browser-clear",
+            Facts {
+                disabled: off,
+                hint: Some("Clear browser data".into()),
+                ..Facts::button("Clear browser data")
             },
             button,
         )
@@ -209,6 +234,25 @@ impl Kagan {
         if let Some(url) = self.external_url(cx) {
             cx.open_url(url.as_str());
         }
+    }
+
+    fn clear_browser_data(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = self.browser.page.clone() else {
+            return;
+        };
+        match page.read(cx).clear_data(cx) {
+            Ok(()) => {
+                let _ = page.read(cx).reload(cx);
+                self.show_toast(
+                    super::super::toast::Toast::said("Browser data cleared.".to_owned()),
+                    cx,
+                );
+            }
+            Err(error) => {
+                self.browser.note = Some(error);
+            }
+        }
+        cx.notify();
     }
 
     pub(super) fn live_url(&self, cx: &App) -> String {
