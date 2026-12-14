@@ -618,6 +618,15 @@ impl ChatView {
             .is_some_and(|thread| thread.read(cx).record().link == Link::Acp)
     }
 
+    fn is_fork_session(&self, cx: &App) -> bool {
+        Workspace::global(cx)
+            .read(cx)
+            .thread(&self.thread)
+            .is_some_and(|thread| {
+                matches!(thread.read(cx).forks(), kg_domain::Forks::Session { .. })
+            })
+    }
+
     fn thread_busy(&self, cx: &App) -> bool {
         Workspace::global(cx)
             .read(cx)
@@ -636,9 +645,6 @@ impl ChatView {
         if role != kg_domain::Role::User || self.archived(cx) || !self.is_acp_thread(cx) {
             return false;
         }
-        if self.has_fork_point(seq, cx) {
-            return true;
-        }
         self.transcript
             .messages
             .iter()
@@ -656,8 +662,8 @@ impl ChatView {
             .filter(|message| message.key > seq && message.role == kg_domain::Role::User)
             .map(|message| message.key)
             .min()?;
-        if self.has_fork_point(next, cx) {
-            return Some(next);
+        if !self.has_fork_point(next, cx) && self.is_fork_session(cx) {
+            return None;
         }
         Some(next)
     }

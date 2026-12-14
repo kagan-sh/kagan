@@ -5076,7 +5076,77 @@ async fn edit_sent_without_fork_points_rewinds_and_starts_a_fresh_session_seeded
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
         &["ses_plain_edit"],
-        &[turn(&["first"], "end_turn"), turn(&["second"], "end_turn")],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["second"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+        ],
+    );
+    std::fs::write(agent.path("modes"), "record_prompt\n").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    send(&id, "two", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    assert_eq!(forks_of(&fixture, &id), Forks::None);
+    let edit = user_rows(&id, cx).await[1].0;
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "two edited".into(),
+            }),
+            cx,
+        )
+    });
+    drive(&editing, cx);
+    editing.await.unwrap();
+    wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    assert!(
+        !agent.path("fork").exists(),
+        "a fallback edit opens a fresh session instead of forking"
+    );
+    let rows = user_rows(&id, cx).await;
+    assert_eq!(
+        rows.iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["one", "two edited"]
+    );
+    let prompt: Value =
+        serde_json::from_str(&std::fs::read_to_string(agent.path("prompt.json")).unwrap()).unwrap();
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    let wire = blocks[0]["text"].as_str().unwrap_or_default();
+    assert!(
+        wire.contains("Earlier conversation"),
+        "the fresh session is seeded with the turns before the edit: {blocks:?}"
+    );
+    assert!(
+        wire.contains("You: one") && wire.contains("Agent: first"),
+        "the seed replays turn 1 on the wire: {blocks:?}"
+    );
+    assert!(
+        wire.contains("rewound"),
+        "the rewind note rides the wire: {blocks:?}"
+    );
+    assert_eq!(
+        rows.last().unwrap().1,
+        "two edited",
+        "the transcript stores only the edited text"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui_kit::test]
+async fn edit_sent_without_history_seeds_no_header_but_still_rewinds(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_plain_first"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+        ],
     );
     std::fs::write(agent.path("modes"), "record_prompt\n").unwrap();
     let id = started(&fixture, &agent, cx).await;
@@ -5096,38 +5166,25 @@ async fn edit_sent_without_fork_points_rewinds_and_starts_a_fresh_session_seeded
     });
     drive(&editing, cx);
     editing.await.unwrap();
-    wait_for(&id, |kinds| agent_said(kinds).contains("second"), cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    let prompt: Value =
+        serde_json::from_str(&std::fs::read_to_string(agent.path("prompt.json")).unwrap()).unwrap();
+    let blocks = prompt["params"]["prompt"].as_array().unwrap();
+    let wire = blocks[0]["text"].as_str().unwrap_or_default();
     assert!(
-        !agent.path("fork").exists(),
-        "a fallback edit opens a fresh session instead of forking"
+        !wire.contains("Earlier conversation"),
+        "no turns before the first message means no header: {blocks:?}"
+    );
+    assert!(
+        wire.contains("rewound"),
+        "the rewind note still rides the wire: {blocks:?}"
     );
     let rows = user_rows(&id, cx).await;
     assert_eq!(
         rows.iter()
             .map(|(_, text)| text.as_str())
             .collect::<Vec<_>>(),
-        ["one edited"]
-    );
-    let prompt: Value =
-        serde_json::from_str(&std::fs::read_to_string(agent.path("prompt.json")).unwrap()).unwrap();
-    let blocks = prompt["params"]["prompt"].as_array().unwrap();
-    assert!(
-        blocks[0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("Earlier conversation"),
-        "the fresh session is seeded with the turns before the edit: {blocks:?}"
-    );
-    assert!(
-        blocks[0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("rewound"),
-        "the rewind note rides the wire: {blocks:?}"
-    );
-    assert_eq!(
-        rows.last().unwrap().1,
-        "one edited",
+        ["one edited"],
         "the transcript stores only the edited text"
     );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();

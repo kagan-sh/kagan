@@ -61,49 +61,82 @@ async fn fallback_history(
 ) -> Result<Option<String>> {
     let database = crate::workspace::database(this, cx)?;
     let lookup = id.clone();
-    let events = database
+    let latest_notice = database
         .call(move |store| {
             store.events(
                 &lookup,
                 kg_store::SeqRange::ALL,
-                None,
-                kg_domain::Order::Asc,
-                None,
+                Some(1),
+                kg_domain::Order::Desc,
+                Some("notice"),
             )
         })
-        .await?;
-    let Some(notice) = events.iter().find(|event| match &event.kind {
+        .await?
+        .into_iter()
+        .next();
+    let mut notices = latest_notice.into_iter().collect::<Vec<_>>();
+    if !notices.iter().any(|event| match &event.kind {
         EventKind::Notice { text, .. } => super::fork::is_fallback_notice(text),
         _ => false,
+    }) {
+        let lookup = id.clone();
+        notices = database
+            .call(move |store| {
+                store.events(
+                    &lookup,
+                    kg_store::SeqRange::ALL,
+                    Some(32),
+                    kg_domain::Order::Desc,
+                    Some("notice"),
+                )
+            })
+            .await?;
+    }
+    let Some(marker) = notices.iter().find_map(|event| match &event.kind {
+        EventKind::Notice { text, .. } if super::fork::is_fallback_notice(text) => Some(event.seq),
+        _ => None,
     }) else {
         return Ok(None);
     };
-    let notice_seq = notice.seq;
-    if events.iter().any(|event| match &event.kind {
-        EventKind::Message {
-            role: Role::User, ..
-        } => event.seq > notice_seq,
-        _ => false,
-    }) {
-        return Ok(None);
-    }
-    let prior: Vec<kg_domain::Event> = events
-        .into_iter()
-        .filter(|event| {
-            event.seq < notice_seq
-                && matches!(
-                    &event.kind,
-                    EventKind::Message {
-                        role: Role::User | Role::Agent,
-                        ..
-                    }
-                )
+    let notice_seq = marker;
+    let lookup = id.clone();
+    let latest_message = database
+        .call(move |store| {
+            store.events(
+                &lookup,
+                kg_store::SeqRange::ALL,
+                Some(1),
+                kg_domain::Order::Desc,
+                Some("message"),
+            )
         })
-        .collect();
-    if prior.is_empty() {
+        .await?
+        .into_iter()
+        .next();
+    if latest_message.is_some_and(|message| message.seq > notice_seq) {
         return Ok(None);
     }
-    Ok(Some(super::fork::bounded_history(prior)))
+    let lookup = id.clone();
+    let mut prior = database
+        .call(move |store| {
+            store.events(
+                &lookup,
+                kg_store::SeqRange {
+                    after: None,
+                    before: Some(notice_seq),
+                },
+                Some(20),
+                kg_domain::Order::Desc,
+                Some("message"),
+            )
+        })
+        .await?;
+    prior.reverse();
+    let history = super::fork::bounded_history(prior);
+    if history.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(history))
 }
 
 pub(crate) enum Open {
@@ -799,6 +832,7 @@ async fn session_opened(
             session,
             restored: &restored,
             options: &options,
+            seeded: edit.as_ref().is_some_and(|edit| edit.cursor.is_none()),
         },
         cx,
     )
@@ -1058,6 +1092,7 @@ struct Named<'a> {
     session: String,
     restored: &'a Restored,
     options: &'a [kg_domain::ThreadOption],
+    seeded: bool,
 }
 
 async fn named(
@@ -1072,6 +1107,7 @@ async fn named(
         session,
         restored,
         options,
+        seeded,
     } = opened;
     let thread = crate::thread::thread(this, id, cx)?;
     Workspace::events_at(this, id.clone(), at, vec![EventKind::Started], cx).await?;
@@ -1132,7 +1168,7 @@ async fn named(
     }
     match restored {
         Restored::Loaded | Restored::Forked => Ok(()),
-        Restored::New if !again => Ok(()),
+        Restored::New if !again || seeded => Ok(()),
         Restored::New => notice(this, id, NOT_RESTORED, cx).await,
         Restored::Refused(error) => {
             let text = format!(
