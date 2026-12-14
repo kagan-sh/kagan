@@ -6130,6 +6130,7 @@ dependencies = [
  "gpui-kit",
  "gpui-shell",
  "gpui-webview",
+ "gtk",
  "image",
  "jiff 1.1.1",
  "kg-core",

@@ -27,6 +27,35 @@ fn a_missing_runtime_names_the_download() {
 }
 
 #[test]
+fn browser_profile_is_stable_inside_data() {
+    let data = tempfile::tempdir().expect("temp data");
+    let first = browser_profile_dir(data.path());
+    let second = browser_profile_dir(data.path());
+    assert_eq!(
+        first, second,
+        "the browser keeps one profile across restarts"
+    );
+    assert!(first.starts_with(data.path()));
+    assert_eq!(
+        first.file_name().and_then(|name| name.to_str()),
+        Some("browser-profile")
+    );
+}
+
+#[test]
+fn browser_profile_is_persistent_while_pages_are_temporary() {
+    let data = tempfile::tempdir().expect("temp data");
+    let profile = browser_profile_dir(data.path());
+    let first = page_dir(data.path()).expect("page dir");
+    let second = page_dir(data.path()).expect("page dir");
+    assert_ne!(first, second, "each page gets its own temporary folder");
+    assert_ne!(profile, first);
+    assert_ne!(profile, second);
+    let _ = std::fs::remove_dir_all(first);
+    let _ = std::fs::remove_dir_all(second);
+}
+
+#[test]
 fn webview_files_stay_inside_kagan_data() {
     let data = tempfile::tempdir().expect("temp data");
     let stale = data.path().join("page-stale");
@@ -43,6 +72,25 @@ fn webview_files_stay_inside_kagan_data() {
     assert!(
         !stale.exists(),
         "abandoned page dirs are removed on restart"
+    );
+    let _ = std::fs::remove_dir_all(path);
+}
+
+#[test]
+fn sweeping_page_dirs_keeps_the_browser_profile() {
+    let data = tempfile::tempdir().expect("temp data");
+    let stale = data.path().join("page-stale");
+    std::fs::create_dir_all(&stale).expect("stale page dir");
+    let profile = browser_profile_dir(data.path());
+    std::fs::create_dir_all(&profile).expect("browser profile dir");
+    std::fs::write(profile.join("Cookies"), b"jar").expect("sentinel");
+    SWEPT.store(false, std::sync::atomic::Ordering::SeqCst);
+    let path = page_dir(data.path()).expect("page dir");
+    assert!(!stale.exists(), "abandoned page dirs are swept");
+    assert_eq!(
+        std::fs::read(profile.join("Cookies")).expect("sentinel read"),
+        b"jar",
+        "sweeping keeps the persistent browser profile intact"
     );
     let _ = std::fs::remove_dir_all(path);
 }
