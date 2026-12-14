@@ -65,7 +65,7 @@ fn web_origin_blob_and_blank_frames_may_navigate() {
     for url in [
         "https://example.com/doc",
         "http://localhost:3000",
-        "blob:https://coach.uat.apm-bl.com/6a1b2c3d-4e5f-6789-abcd-ef0123456789",
+        "blob:https://example.com/6a1b2c3d-4e5f-6789-abcd-ef0123456789",
         "blob:http://127.0.0.1:8080/abc",
         "about:blank",
         "about:srcdoc",
@@ -79,6 +79,8 @@ fn other_navigations_are_blocked() {
     for url in [
         "file:///etc/passwd",
         "blob:file:///etc/passwd",
+        "blob:FILE:///etc/passwd",
+        "BLOB:file:///etc/passwd",
         "blob:null/1234",
         "blob:javascript:alert(1)",
         "javascript:alert(1)",

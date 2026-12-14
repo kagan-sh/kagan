@@ -275,7 +275,7 @@ pub(super) fn is_web(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
 }
 
-pub(super) fn may_navigate(url: &str) -> bool {
+fn may_navigate(url: &str) -> bool {
     is_web(url)
         || url.strip_prefix("blob:").is_some_and(is_web)
         || matches!(url, "about:blank" | "about:srcdoc")
