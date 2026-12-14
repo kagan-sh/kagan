@@ -69,11 +69,11 @@ pub(in crate::kagan) fn foot(
         .flex_shrink_0()
         .w_full()
         .gap(px(space(SpaceStep::Xs, cx)))
+        .child(hairline("sidebar-hairline", cx))
+        .child(rooms(sidebar, count, window, cx))
         .when_some(activity, |foot, activity| {
             foot.child(div().w_full().min_w_0().child(activity))
         })
-        .child(hairline("sidebar-hairline", cx))
-        .child(rooms(sidebar, count, window, cx))
         .child(hairline("sidebar-util-hairline", cx))
         .child(util_bar(sidebar, usage, window, cx))
         .on_children_prepainted(move |bounds, window, cx| {

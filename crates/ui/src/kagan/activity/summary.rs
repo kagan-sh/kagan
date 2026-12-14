@@ -1,6 +1,7 @@
+use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     Anchor, AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, Styled as _, div, px,
@@ -66,16 +67,7 @@ impl Kagan {
         {
             return None;
         }
-        let has_lines = update.is_some() || install.is_some();
         let has_extra = !plugins.is_empty() || !hidden.is_empty();
-        let lines = has_lines.then(|| {
-            h_flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(pages::ACTIVITY_GAP))
-                .children(update)
-                .children(install)
-        });
         let extra = has_extra.then(|| {
             h_flex()
                 .flex_wrap()
@@ -98,7 +90,8 @@ impl Kagan {
                 .text_color(cx.theme().muted_foreground)
                 .children(pending)
                 .children(head)
-                .children(lines)
+                .children(update)
+                .children(install)
                 .children(extra)
                 .into_any_element(),
         )
@@ -203,30 +196,71 @@ impl Kagan {
 
 fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
     let (label, progress) = {
-        let updater = Updater::global(cx);
-        let updater = updater.read(cx);
+        let updater = Updater::global(cx).read(cx);
         match updater.state() {
             UpdateState::Available { version, .. } => {
                 let shown = update::hidden(cx).as_deref() != Some(version.as_str());
-                (shown.then_some("Update available"), None)
+                (shown.then(|| format!("Update to v{version}")), None)
             }
-            UpdateState::Ready { .. } => (Some("Update ready"), None),
+            UpdateState::Ready { version, .. } => (Some(format!("Restart for v{version}")), None),
             state => (None, update::progress_sentence(state)),
         }
     };
+    let pad = px(space(SpaceStep::Sm, cx));
     if let Some(text) = progress {
         return Some(
-            div()
+            h_flex()
                 .id("activity-update")
                 .ui_container()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(text)
+                .w_full()
+                .h(px(design::ROW_ONE_LINE))
+                .px(pad)
+                .gap(pad)
+                .items_center()
+                .child(
+                    Icon::new(IconName::RotateCw)
+                        .small()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .type_caption(cx)
+                        .text_ellipsis()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(text),
+                )
                 .into_any_element(),
         );
     }
     label.map(|label| {
-        design::Button::secondary("activity-update", label)
+        let on_primary = cx.theme().primary_foreground;
+        let content = h_flex()
+            .w_full()
+            .items_center()
+            .gap(pad)
+            .child(Icon::new(IconName::RotateCw).small().text_color(on_primary))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .type_body(cx)
+                    .text_ellipsis()
+                    .text_color(on_primary)
+                    .child(label.clone()),
+            )
+            .child(
+                Icon::new(IconName::ChevronDown)
+                    .xsmall()
+                    .text_color(on_primary),
+            )
+            .into_any_element();
+        design::Button::primary("activity-update", label)
+            .fill()
+            .height(design::Height::Row)
+            .pad_x(SpaceStep::Sm)
+            .content(content)
             .tooltip("Update options")
             .focus(focus)
             .menu(|menu, _, cx| update::menu_items(menu, cx))
