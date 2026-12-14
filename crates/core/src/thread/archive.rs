@@ -460,7 +460,7 @@ async fn append_folders(text: &mut String, archived: &Archived, cx: &mut AsyncAp
     );
 }
 
-// Whether deleting the tree at `root` would leave a worktree whose removal was refused: decision 28
+// Whether deleting the tree at `root` would leave a worktree whose removal was refused
 // refuses that delete until Remove again, and its folder still holds the uncommitted work.
 fn refused(store: &kg_store::Store, root: &ThreadId) -> kg_store::Result<bool> {
     for id in store.owned_threads(root)? {

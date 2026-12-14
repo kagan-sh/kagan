@@ -26,7 +26,7 @@ pub use thread::Seed;
 
 use crate::{Error, Result};
 
-// Marks a file this schema made, so a pre-release file is never mistaken for one (decision 106).
+// Marks a file this schema made, so a pre-release file is never mistaken for one.
 pub(crate) const APPLICATION_ID: i32 = 0x6b67_6e31;
 
 // `Guarded` skips its SQL when `column` already exists: a conflicting build may have added it.

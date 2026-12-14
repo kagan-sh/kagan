@@ -199,7 +199,7 @@ impl PluginHost {
         self.mount_async(id, export, Mount::Interactive, window, cx)
     }
 
-    /// Mounts the plugin's `ui.overlay` view so that it may only paint (decision 100). A view that
+    /// Mounts the plugin's `ui.overlay` view so that it may only paint. A view that
     /// asks for input, focus, a popup or the window fails for good, with the reason as its
     /// build error.
     ///

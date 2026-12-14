@@ -152,7 +152,7 @@ pub struct Workspace {
     pub(crate) cli: PathBuf,
     /// Where this app listens for `kg`; every process it starts gets it as `KG_SOCKET`.
     pub(crate) socket: Option<std::ffi::OsString>,
-    /// Whether this data folder is a preview's, which `seed_preview` made (decision 274).
+    /// Whether this data folder is a preview's, which `seed_preview` made.
     pub(crate) preview: PreviewMode,
     pub(crate) projects: BTreeMap<ProjectId, Entity<Project>>,
     pub(crate) preparing_projects: BTreeMap<ProjectId, usize>,

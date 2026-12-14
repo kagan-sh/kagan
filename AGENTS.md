@@ -47,12 +47,11 @@ Make the choice that improves the experience of the person, a developer and an a
 - A test reads a `KG_*` or `KAGAN_*` variable only when it sets it itself; `scripts/test-env-check.sh` fails a direct read.
 - A test matches an error by its typed kind, never by another crate's message text.
 
-## Docs, decisions and the size budget
+## Docs and the size budget
 
 - A `feat` or `fix` that changes kg-core or kg-domain code says the new behaviour in `docs/behaviour.md`; `scripts/behaviour-check.sh` fails it otherwise, unless the body says `Behaviour: unchanged, <why>`. Other PR types are review.
-- A non-obvious design choice gets an entry in `docs/decisions.md` that says why; `scripts/decisions-check.sh` checks the numbers, the references and "Superseded by N".
-- When `main` moves, your entry's number can belong to another entry and the check still passes: renumber your entries and every reference after each merge.
-- `scripts/size-budget.sh` enforces the line ceilings in `.config/size-budget.txt`. A PR over the ceiling raises it to its count and adds `Cost: product Rust went from main's N to M (+K).` to its decision; a PR under it leaves the file alone.
+- A non-obvious architectural invariant belongs in `docs/architecture.md` under `## Design invariants`, grouped by area.
+- `scripts/size-budget.sh` enforces the line ceilings in `.config/size-budget.txt`. A PR over the ceiling raises it to its count and adds `Cost: product Rust went from main's N to M (+K).` to its PR body; a PR under it leaves the file alone.
 
 ## Attribution
 

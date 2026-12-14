@@ -527,7 +527,7 @@ impl ChatView {
     }
 
     // A chat shown again keeps its fold and starts where a fresh one did: at its newest row, with
-    // the draft waiting rather than as an undo step (decision 294). A first page that failed is
+    // the draft waiting rather than as an undo step. A first page that failed is
     // read again, because the view is kept and nothing else would read it.
     pub(crate) fn reshown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let restored = restore_draft(&self.thread, &self.prompt, window, cx);

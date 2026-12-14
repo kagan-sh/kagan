@@ -75,7 +75,7 @@ fn escape_on_the_skill_list_leaves_the_page_and_gives_the_keyboard_back(cx: &mut
 }
 
 // Opening a skill puts the keyboard on the page's first control, and Tab reports each of its own
-// controls in turn, so no stop on the page is unnamed (decision 324).
+// controls in turn, so no stop on the page is unnamed.
 #[gpui_kit::test]
 fn a_skill_page_lands_on_its_back_link_and_reports_each_control(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);

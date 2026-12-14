@@ -42,8 +42,7 @@ fn introduction() -> &'static str {
 }
 
 // Whether the `kg mcp` server's instructions carry the note: a `claude` thread reads it in its
-// own system prompt, so the server keeps it only where that channel is missing (decision 303's
-// fallback: agent integration off, a subcommand line, or an adapter with no system prompt).
+// own system prompt, so the server keeps it only where that channel is missing.
 pub(crate) fn note_in_mcp(provider: &str, link: Link, note_in_session: bool) -> bool {
     let Ok((name, args)) = kg_domain::split_program(provider) else {
         return true;

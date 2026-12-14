@@ -112,8 +112,6 @@ jobs:
       - run: typos --config .config/typos.toml
       - name: Glossary
         run: sh scripts/glossary-check.sh
-      - name: Decision numbers
-        run: sh scripts/decisions-check.sh
       - name: Leftover experiments
         run: sh scripts/leftover-check.sh
       - name: Test env reads

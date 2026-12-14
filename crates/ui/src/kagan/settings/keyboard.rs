@@ -199,7 +199,7 @@ fn plugin_groups(
                     title: command.title.clone(),
                     keys,
                     // A plugin's manifest key is not on the contribution, so a saved key counts as
-                    // a change, as decision 415 says.
+                    // a change.
                     changed: command.source == KeySource::Saved,
                     fixed: None,
                     shadowed: Vec::new(),
@@ -338,8 +338,8 @@ fn shortcut_row(
     row.keywords = search_words(&shortcut.keys).into();
     row.title_tip = matches!(shortcut.target, KeymapAction::Plugin { .. })
         .then(|| SharedString::from(shortcut.title.clone()));
-    // The row's menu draws only while its keys hold the keyboard or the pointer is on the row, as
-    // decision 415 has it; the fixed slot still reserves its place, so the keys never move.
+    // The row's menu draws only while its keys hold the keyboard or the pointer is on the row;
+    // the fixed slot still reserves its place, so the keys never move.
     row.trailing = (line.reset || line.remove).then(|| {
         div()
             .id(ElementId::Name(

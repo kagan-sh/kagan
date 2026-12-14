@@ -9,7 +9,7 @@ pub const NOTIFY: &str = "notify";
 pub const PLUGIN_STATUS: &str = "plugin-status";
 pub const UPDATE_CHECK: &str = "update-check";
 pub const USAGE_LIMITS: &str = "usage-limits";
-/// On until a person saves a value (decision 272).
+/// On until a person saves a value.
 pub const USAGE_LIMITS_DEFAULT: bool = true;
 pub const BRANCH_PREFIX: &str = "branch-prefix";
 pub const TERMINAL_COPY_ON_SELECT: &str = "terminal-copy-on-select";
@@ -58,7 +58,7 @@ pub const LEFT_WIDTH: &str = "left-width";
 pub const RIGHT_WIDTH: &str = "right-width";
 pub const REVIEW_WRAP: &str = "review-wrap";
 pub const REVIEW_SPLIT: &str = "review-split";
-/// The widths, in pixels, a window's sidebars may be saved at (right max: decision 278).
+/// The widths, in pixels, a window's sidebars may be saved at.
 pub const LEFT_WIDTH_RANGE: (f32, f32) = (200., 420.);
 pub const RIGHT_WIDTH_RANGE: (f32, f32) = (240., 3840.);
 

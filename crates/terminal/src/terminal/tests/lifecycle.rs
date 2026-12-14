@@ -115,7 +115,7 @@ fn a_program_that_ends_is_exited() {
         assert!(Instant::now() < deadline, "the program never ended");
         thread::sleep(Duration::from_millis(20));
     }
-    // The exit can be seen before the last output is read (decision 46), so wait for the output.
+    // The exit can be seen before the last output is read, so wait for the output.
     assert!(wait_for(&terminal, "done").contains("done"));
     quit_within(terminal, Duration::from_secs(3));
     drop(reap);

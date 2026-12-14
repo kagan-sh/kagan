@@ -563,7 +563,7 @@ fn closing_settings_returns_to_the_skills_page_it_covered(cx: &mut TestAppContex
     );
 }
 
-// R15: the default program lives on the project's page (decision 221), so Settings search leads to
+// R15: the default program lives on the project's page, so Settings search leads to
 // the door that opens it, for the words a person would try.
 #[gpui_kit::test]
 fn the_settings_search_finds_the_program_door(cx: &mut TestAppContext) {

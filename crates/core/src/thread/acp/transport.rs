@@ -16,7 +16,7 @@ pub(super) const EXIT_GRACE: Duration = Duration::from_secs(2);
 const TAIL_LINES: usize = 20;
 const LINE_MAX: usize = TEXT_MAX;
 const TICK: Duration = Duration::from_millis(20);
-// Idle threads cost 4 wakes a second, not 50, so the first chunk after an idle prompt can wait 250 ms (decision 279).
+// Idle threads cost 4 wakes a second, not 50, so the first chunk after an idle prompt can wait 250 ms.
 const IDLE_TICK: Duration = Duration::from_millis(250);
 const BUSY: Duration = Duration::from_secs(1);
 const READ_BACKLOG: usize = 64;

@@ -138,7 +138,7 @@ impl Kagan {
         ThemeState::global(cx).update(cx, ThemeState::end_preview);
         self.stop_recording();
         // Close returns to the page Settings was opened from, not to the work it covered
-        // underneath (decision 59).
+        // underneath.
         if let Some(center) = self.settings.covered.take() {
             self.open_center(center, window, cx);
         } else {

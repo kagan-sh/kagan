@@ -2609,7 +2609,7 @@ fn each_project_header_after_the_first_sits_eight_points_below_the_one_before(
     );
 }
 
-// Decision 301: the chosen project is one fill across its row, its hover controls drawn on it,
+// The chosen project is one fill across its row, its hover controls drawn on it,
 // so it never reads as two pills glued together.
 #[gpui_kit::test]
 fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {

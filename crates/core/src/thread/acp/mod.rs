@@ -1220,7 +1220,7 @@ pub(super) async fn prompt(
     }
     if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
     {
-        // One prompt runs at a time: a message sent while it does waits its turn (decision 300).
+        // One prompt runs at a time: a message sent while it does waits its turn.
         return super::queue::send(this, id, text.to_owned(), attachments, cx).await;
     }
     let seeded = fallback_history(this, id, cx).await?;

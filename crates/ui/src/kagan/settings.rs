@@ -117,7 +117,7 @@ pub(super) struct SettingsState {
     pub(super) keyboard: Recorder,
     pub(super) advanced: bool,
     section: Category,
-    // The center Settings covered: Close puts it back (decision 59).
+    // The center Settings covered: Close puts it back.
     pub(super) covered: Option<crate::kagan::screen::Center>,
     pub(super) cursor: usize,
     pub(super) query: Entity<InputState>,

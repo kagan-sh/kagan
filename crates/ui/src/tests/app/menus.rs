@@ -377,7 +377,7 @@ fn quit_finishes_when_the_screen_save_never_completes(cx: &mut TestAppContext) {
 }
 
 #[cfg(target_os = "macos")]
-// Reopening in this process after the last window closes is macOS only: elsewhere that close quits kagan (decision 269).
+// Reopening in this process after the last window closes is macOS only: elsewhere that close quits kagan.
 #[gpui_kit::test]
 fn closing_the_window_during_the_question_asks_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -435,7 +435,7 @@ fn the_socket_quit_does_not_ask(cx: &mut TestAppContext) {
 }
 
 #[cfg(target_os = "macos")]
-// Reopening in this process after the last window closes is macOS only: elsewhere that close quits kagan (decision 269).
+// Reopening in this process after the last window closes is macOS only: elsewhere that close quits kagan.
 #[gpui_kit::test]
 fn closing_the_window_and_reopening_shows_it_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

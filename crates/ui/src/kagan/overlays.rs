@@ -13,7 +13,7 @@ use super::surface::mount_error;
 use super::{Kagan, Shown};
 use crate::ui_observe::UiObserveExt as _;
 
-// A plugin's paint-only view drawn over the center (decision 100).
+// A plugin's paint-only view drawn over the center.
 pub(super) struct Overlay {
     plugin: PluginId,
     activation: Option<u64>,

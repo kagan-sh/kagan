@@ -349,7 +349,7 @@ pub enum OptionRole {
     Destructive,
 }
 
-/// The longest text an ask field or answer holds, in characters. Decision 144.
+/// The longest text an ask field or answer holds, in characters.
 pub const ASK_TEXT_MAX_CHARS: usize = 4096;
 
 impl InteractionOption {
@@ -363,7 +363,7 @@ impl InteractionOption {
     pub const OTHER: &str = "other";
 }
 
-/// One host-drawn control on an ask. Decision 144.
+/// One host-drawn control on an ask.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AskField {

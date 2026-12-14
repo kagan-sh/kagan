@@ -470,7 +470,7 @@ fn yes_no() -> Vec<InteractionOption> {
     ]
 }
 
-/// Asks with fields written as JSON, so these tests state the wire shape from decision 144.
+/// Asks with fields written as JSON, so these tests state the wire shape.
 #[track_caller]
 fn ask_fields(
     cx: &mut TestAppContext,

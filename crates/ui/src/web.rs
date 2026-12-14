@@ -46,7 +46,7 @@ pub(crate) fn allows_navigation(plugin: &str, target: &str) -> bool {
 }
 
 // WebView2 serves `kagan-plugin://<id>/` as `http://kagan-plugin.<id>/`, and navigation reports
-// that form (decision 142). The protocol handler gets the original back.
+// that form. The protocol handler gets the original back.
 #[cfg(any(test, target_os = "windows"))]
 fn unwork(target: &str) -> std::borrow::Cow<'_, str> {
     use std::borrow::Cow;

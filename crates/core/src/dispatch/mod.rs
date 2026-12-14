@@ -110,7 +110,7 @@ pub(crate) async fn execute(
 }
 
 // A preview draws and drives a plugin's page; no other window does, so every page verb is
-// refused here before it reaches the window (decision 133's page keeps its own powers).
+// refused here before it reaches the window.
 async fn surface(
     this: &WeakEntity<Workspace>,
     op: SurfaceOp,

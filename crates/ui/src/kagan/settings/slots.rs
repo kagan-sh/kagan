@@ -78,7 +78,7 @@ fn slot_menu(
             );
             let pick = choice.clone();
             menu.item(item.on_click(move |_, _, cx| {
-                // Letting a plugin draw kagan's parts is a person's choice, as in decision 105.
+                // Letting a plugin draw kagan's parts is a person's choice.
                 if matches!(pick, SlotChoice::Plugin(_)) && crate::synthetic::refuse_for_person() {
                     return;
                 }

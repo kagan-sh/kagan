@@ -262,7 +262,7 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
     project!(p.ink => primary, primary_hover, primary_active);
     project!(p.bg => primary_foreground);
     // The one commit button per screen takes the theme's action fill and its `primaryForeground`
-    // label; the `primary` ink stays the switch's fill (decision 298).
+    // label; the `primary` ink stays the switch's fill.
     project!(p.action.unwrap_or(p.ink) => button_primary, button_primary_hover, button_primary_active);
     project!(p.primary_foreground => button_primary_foreground);
     project!(p.ink => ring, caret, link, link_hover, link_active, drag_border, drop_target,

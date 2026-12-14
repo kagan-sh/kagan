@@ -165,7 +165,7 @@ fn a_peer_from_this_user_passes_the_owner_check() {
     assert!(socket::peer_is_owner(&client));
 }
 
-// The data folder is kagan's own and its mode is the data folder's job (decision 365), so the
+// The data folder is kagan's own and its mode is the data folder's job, so the
 // default `<data folder>/kg.sock` must start whatever that folder's mode is, even through a link.
 #[cfg(unix)]
 #[test]
