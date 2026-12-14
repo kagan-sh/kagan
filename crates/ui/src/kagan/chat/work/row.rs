@@ -25,7 +25,7 @@ use crate::kagan::chat::kind::cut;
 use crate::kagan::controls::text_width;
 
 // The points a row's body sets its steps in from the row's own edge: the rail's 10-point margin,
-// its 1-point border and its 13-point padding, or a nested body's own 12-point padding.
+// its 1-point bar and its 13-point padding, or a nested body's own 12-point padding.
 pub(super) fn body_indent(rail: bool) -> f32 {
     if rail {
         geo::RAIL_MARGIN + 1. + geo::RAIL_PAD
@@ -193,21 +193,28 @@ pub(super) fn face(
         ));
     }
     let row = row.when_some(body, |row, body| {
-        let body = div()
+        let mut frame = div()
+            .relative()
             .pt(px(space(SpaceStep::Xs, cx)))
-            .when(rail, |body| {
-                body.ml(px(geo::RAIL_MARGIN)).pl(px(geo::RAIL_PAD))
+            .when(rail, |frame| {
+                frame.ml(px(geo::RAIL_MARGIN)).pl(px(geo::RAIL_PAD + 1.))
             })
-            .when(!rail, |body| body.pl(px(geo::NESTED_PAD)))
-            .child(body);
-        row.child(if rail && tone == Tone::Busy {
-            crate::design::motion::rail_body(node(key, "rail"), body, Tone::Busy.color(cx), cx)
-        } else {
-            body.when(rail, |body| {
-                body.border_l_1().border_color(cx.theme().border)
-            })
-            .into_any_element()
-        })
+            .when(!rail, |frame| frame.pl(px(geo::NESTED_PAD)));
+        if rail {
+            frame = frame.child(if tone == Tone::Busy {
+                crate::design::motion::rail_bar(node(key, "rail"), Tone::Busy.color(cx), cx)
+            } else {
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(fixed::HAIRLINE))
+                    .bg(cx.theme().border)
+                    .into_any_element()
+            });
+        }
+        row.child(frame.child(body))
     });
     if settle {
         crate::design::motion::settle_row(node(key, "settle"), row, cx)

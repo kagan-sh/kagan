@@ -115,18 +115,18 @@ pub(crate) fn node_glow(id: ElementId, node: Div, color: Hsla, cx: &App) -> AnyE
 pub(crate) fn meridian_node(id: ElementId, tone: Tone, cx: &App) -> AnyElement {
     let dot = match tone {
         Tone::Failed => div()
-            .size(px(6.))
+            .size(px(7.))
             .rounded_full()
             .bg(tone.color(cx))
             .into_any_element(),
         Tone::Busy => node_glow(
             id,
-            div().size(px(6.)).rounded_full().bg(tone.color(cx)),
+            div().size(px(7.)).rounded_full().bg(tone.color(cx)),
             tone.color(cx),
             cx,
         ),
         _ => div()
-            .size(px(6.))
+            .size(px(7.))
             .rounded_full()
             .bg(cx.theme().background)
             .border_1()
@@ -135,9 +135,9 @@ pub(crate) fn meridian_node(id: ElementId, tone: Tone, cx: &App) -> AnyElement {
     };
     div()
         .absolute()
-        .left(px(-(geo::RAIL_PAD + 3.5)))
+        .left(px(-(geo::RAIL_PAD + 4.)))
         .top_0()
-        .w(px(6.))
+        .w(px(7.))
         .h(px(row_height(cx)))
         .flex()
         .items_center()
@@ -146,16 +146,14 @@ pub(crate) fn meridian_node(id: ElementId, tone: Tone, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-pub(crate) fn rail_body(id: ElementId, body: Div, color: Hsla, cx: &App) -> AnyElement {
-    let body = body.border_l_1();
+pub(crate) fn rail_bar(id: ElementId, color: Hsla, cx: &App) -> AnyElement {
+    let bar = div().absolute().left_0().top_0().bottom_0().w(px(1.));
     if cx.reduce_motion() {
-        return body
-            .border_color(color.opacity(RAIL_STILL))
-            .into_any_element();
+        return bar.bg(color.opacity(RAIL_STILL)).into_any_element();
     }
     let breathe = Animation::new(SEAL_TURN).repeat_synced();
-    body.with_animation(id, breathe, move |body, delta| {
-        body.border_color(color.opacity(rail_alpha(delta)))
+    bar.with_animation(id, breathe, move |bar, delta| {
+        bar.bg(color.opacity(rail_alpha(delta)))
     })
     .into_any_element()
 }
