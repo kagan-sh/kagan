@@ -1,6 +1,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::Textarea;
+use gpui_kit::component::input::{Paste, Textarea};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
@@ -366,6 +366,7 @@ fn boxed(
         .border_color(border)
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
+        .capture_action(cx.listener(|this, _: &Paste, window, cx| this.paste_files(window, cx)))
         .capture_key_down(
             cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
                 if event.keystroke.key.eq_ignore_ascii_case("v")
