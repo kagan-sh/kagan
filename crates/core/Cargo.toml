@@ -32,6 +32,7 @@ thiserror.workspace = true
 uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
+libc.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -39,7 +40,6 @@ windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 flate2 = "=1.1.11"
-libc.workspace = true
 tar = { version = "=0.4.46", default-features = false }
 
 [features]
