@@ -86,6 +86,9 @@ fn read_stderr(child: &mut Child) -> String {
 }
 
 fn first_app(dir: &Path) -> (App, PathBuf) {
+    // A named socket only opens in a folder no other user can enter.
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     let data = dir.join("data");
     let app = kg(&data, &dir.join("first.sock"))
         .arg("--offscreen")

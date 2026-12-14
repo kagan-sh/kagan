@@ -7,10 +7,11 @@ use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
 use crate::index;
-use crate::manifest::{Grant, Setting};
+use crate::manifest::{Area, Grant, Setting};
 use crate::{PluginStatus, PluginTheme, SET};
 
 use super::PluginHost;
+use crate::manifest::ViewGrant;
 
 impl PluginHost {
     pub fn settings(&self, id: &PluginId) -> Vec<(String, Setting, Value)> {
@@ -74,6 +75,13 @@ impl PluginHost {
         self.active
             .get(id)
             .is_some_and(|active| active.grant.powers.open_url)
+    }
+
+    #[must_use]
+    pub fn allows_threads(&self, id: &PluginId) -> bool {
+        self.active
+            .get(id)
+            .is_some_and(|active| active.grant.powers.areas.contains(&Area::Threads))
     }
 
     #[must_use]
@@ -188,7 +196,7 @@ impl PluginHost {
     pub fn view_fetch(
         &self,
         id: gpui_kit::EntityId,
-    ) -> Option<(WeakEntity<ScriptView>, PluginId, Vec<String>)> {
+    ) -> Option<(WeakEntity<ScriptView>, PluginId, Vec<ViewGrant>)> {
         for (plugin, active) in &self.active {
             let Some(loaded) = &active.loaded else {
                 continue;
@@ -203,14 +211,14 @@ impl PluginHost {
                     .cloned()
             };
             if let Some(view) = view {
-                let hosts = active
+                let grants = active
                     .grant
                     .powers
                     .fetch
                     .iter()
-                    .filter_map(|fetch| fetch.view_host().ok())
+                    .filter_map(|fetch| fetch.view_grant().ok())
                     .collect();
-                return Some((view, plugin.clone(), hosts));
+                return Some((view, plugin.clone(), grants));
             }
         }
         None
@@ -256,16 +264,16 @@ impl PluginHost {
         self.active.get(id).map(|active| active.root.clone())
     }
 
-    /// Hosts this plugin's `powers.fetch` names.
+    /// Grants this plugin's `powers.fetch` names.
     #[must_use]
-    pub fn fetch_hosts(&self, id: &PluginId) -> Vec<String> {
+    pub fn fetch_hosts(&self, id: &PluginId) -> Vec<ViewGrant> {
         self.active.get(id).map_or_default(|active| {
             active
                 .grant
                 .powers
                 .fetch
                 .iter()
-                .map(|fetch| fetch.host.clone())
+                .filter_map(|fetch| fetch.view_grant().ok())
                 .collect()
         })
     }

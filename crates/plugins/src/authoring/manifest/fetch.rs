@@ -108,15 +108,46 @@ pub(crate) enum FetchKind {
     Loopback { host: String, port: u16 },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewScheme {
+    Http,
+    Https,
+}
+
+impl ViewScheme {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Https => "https",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewGrant {
+    pub scheme: ViewScheme,
+    pub host: String,
+    pub port: u16,
+}
+
 impl Fetch {
     pub(crate) fn kind(&self) -> Result<FetchKind, FetchError> {
         parse_fetch_host(&self.host)
     }
 
-    pub(crate) fn view_host(&self) -> Result<String, FetchError> {
+    pub(crate) fn view_grant(&self) -> Result<ViewGrant, FetchError> {
         match self.kind()? {
-            FetchKind::Remote => Ok(self.host.clone()),
-            FetchKind::Loopback { host, .. } => Ok(host),
+            FetchKind::Remote => Ok(ViewGrant {
+                scheme: ViewScheme::Https,
+                host: self.host.to_ascii_lowercase(),
+                port: 443,
+            }),
+            FetchKind::Loopback { host, port } => Ok(ViewGrant {
+                scheme: ViewScheme::Http,
+                host,
+                port,
+            }),
         }
     }
 
@@ -269,7 +300,7 @@ pub(crate) const MAX_ALLOW_ENV: usize = 16;
 
 pub(crate) fn is_forbidden_child_env(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
-    ["LD_", "DYLD_", "KG_", "KAGAN_", "XDG_"]
+    ["LD_", "DYLD_", "KG_", "KAGAN_", "XDG_", "GIT_"]
         .iter()
         .any(|prefix| upper.starts_with(prefix))
         || matches!(
@@ -294,13 +325,23 @@ pub(crate) fn is_forbidden_child_env(name: &str) -> bool {
                 | "PYTHONPATH"
                 | "PYTHONHOME"
                 | "RUBYOPT"
+                | "RUBYLIB"
                 | "PERL5OPT"
                 | "PERL5LIB"
+                | "PERL5DB"
                 | "JAVA_TOOL_OPTIONS"
                 | "_JAVA_OPTIONS"
                 | "CLASSPATH"
                 | "DOTNET_STARTUP_HOOKS"
                 | "ELECTRON_RUN_AS_NODE"
+                | "RUSTC_WRAPPER"
+                | "CARGO_BUILD_RUSTC_WRAPPER"
+                | "SSH_ASKPASS"
+                | "EDITOR"
+                | "VISUAL"
+                | "PAGER"
+                | "LESSOPEN"
+                | "LESSCLOSE"
                 | "HOME"
                 | "USERPROFILE"
                 | "APPDATA"
@@ -328,11 +369,15 @@ fn env_name_ok(name: &str) -> bool {
 }
 
 pub(crate) fn is_ip_literal(host: &str) -> bool {
-    host.trim_start_matches('[')
+    let bare = host
+        .trim_start_matches('[')
         .trim_end_matches(']')
-        .trim_end_matches('.')
-        .parse::<std::net::IpAddr>()
-        .is_ok()
+        .trim_end_matches('.');
+    bare.parse::<std::net::IpAddr>().is_ok()
+        || matches!(
+            url::Host::parse(bare),
+            Ok(url::Host::Ipv4(_) | url::Host::Ipv6(_))
+        )
 }
 
 pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Error> {

@@ -41,6 +41,14 @@ pub(crate) async fn read(database: Database, id: ThreadId, cx: &mut AsyncApp) ->
     }))
 }
 
+fn safe_range(name: &str) -> Option<String> {
+    (!name.starts_with('-')).then(|| format!("{name}...HEAD"))
+}
+
+#[cfg(test)]
+#[path = "details_test.rs"]
+mod tests;
+
 fn git_details(root: &Path, hint: Option<&str>) -> Option<GitDetails> {
     if !is_repository(root) {
         return None;
@@ -48,8 +56,19 @@ fn git_details(root: &Path, hint: Option<&str>) -> Option<GitDetails> {
     let base = crate::diff::resolve_base(root, None, hint)
         .ok()
         .and_then(|name| {
-            let range = format!("{name}...HEAD");
-            let counts = git(root, &["rev-list", "--left-right", "--count", &range, "--"]).ok()?;
+            let range = safe_range(&name)?;
+            let counts = git(
+                root,
+                &[
+                    "rev-list",
+                    "--left-right",
+                    "--count",
+                    "--end-of-options",
+                    &range,
+                    "--",
+                ],
+            )
+            .ok()?;
             let mut counts = counts.split_whitespace().map(str::parse::<u32>);
             let (Some(Ok(behind)), Some(Ok(ahead))) = (counts.next(), counts.next()) else {
                 return None;

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
-use kg_plugins::{PageFileError, SCHEME};
+use kg_plugins::{PageFileError, SCHEME, ViewGrant, ViewScheme};
 
 use crate::theme::{Families, ThemeState};
 
@@ -66,16 +66,25 @@ fn unwork(target: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Borrowed(target)
 }
 
-// Only the page's own files load, plus fetch to the `powers.fetch` hosts.
-// A host that fails `host_token` is left out.
-pub(crate) fn csp(hosts: &[String]) -> String {
+// Only the page's own files load, plus fetch to the `powers.fetch` grants: remote grants
+// stay `https`, and a loopback grant stays `http` on its approved port.
+pub(crate) fn csp(grants: &[ViewGrant]) -> String {
     let mut connect = String::from("'self'");
-    for host in hosts {
-        if host_token(host) {
-            connect.push_str(" https://");
-            connect.push_str(host);
-            connect.push_str(" http://");
-            connect.push_str(host);
+    for grant in grants {
+        if !host_token(&grant.host) {
+            continue;
+        }
+        match grant.scheme {
+            ViewScheme::Https => {
+                connect.push_str(" https://");
+                connect.push_str(&grant.host);
+            }
+            ViewScheme::Http => {
+                connect.push_str(" http://");
+                connect.push_str(&grant.host);
+                connect.push(':');
+                connect.push_str(&grant.port.to_string());
+            }
         }
     }
     format!(
@@ -210,10 +219,10 @@ pub(crate) fn serve(
     plugin: &str,
     method: &str,
     target: &str,
-    hosts: &[String],
+    grants: &[ViewGrant],
     theme: &str,
 ) -> Served {
-    let csp = csp(hosts);
+    let csp = csp(grants);
     let refuse = |status| Served {
         status,
         mime: "text/plain; charset=utf-8",

@@ -894,6 +894,9 @@ fn send(asked: &PendingInteraction, cx: &mut App) {
 }
 
 fn dismiss(asked: &PendingInteraction, failed: &super::question::Failed, cx: &mut App) {
+    if crate::synthetic::refuse_for_person() {
+        return;
+    }
     let cancelled = Workspace::cancel_question(&asked.thread_id, asked.id.clone(), cx);
     let failed = Rc::clone(failed);
     cx.spawn(async move |cx| {

@@ -78,7 +78,13 @@ fn run(
 ) -> std::result::Result<kg_process::Captured, ToolError> {
     let program = program("git", cwd).ok_or(ToolError::Missing)?;
     let mut command = Command::new(program);
-    command.current_dir(cwd).args(args);
+    command.current_dir(cwd).args([
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "protocol.ext.allow=never",
+    ]);
+    command.args(args);
     command.env("GIT_TERMINAL_PROMPT", "0");
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
@@ -435,5 +441,28 @@ mod tests {
         assert!(!valid_branch("-force"));
         assert!(!valid_branch("head"));
         assert!(!valid_branch("HEAD"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_disables_config_execution() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("git");
+        std::fs::write(&script, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        super::set_program(dir.path(), "git", Some(script));
+        let output = super::git(dir.path(), &["status"]).unwrap();
+        super::set_program(dir.path(), "git", None);
+        assert_eq!(
+            output.lines().collect::<Vec<_>>(),
+            [
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "protocol.ext.allow=never",
+                "status"
+            ]
+        );
     }
 }

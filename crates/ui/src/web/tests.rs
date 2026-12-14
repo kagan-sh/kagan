@@ -166,13 +166,54 @@ fn a_windows_page_keeps_the_plugin_origin_through_webview2() {
 
 #[test]
 fn fetch_hosts_are_only_a_connect_source() {
-    let policy = csp(&["files.example".into(), "not a host".into()]);
-    assert!(policy.contains("connect-src 'self' https://files.example http://files.example"));
+    use kg_plugins::{ViewGrant, ViewScheme};
+    let grants = [
+        ViewGrant {
+            scheme: ViewScheme::Https,
+            host: "files.example".into(),
+            port: 443,
+        },
+        ViewGrant {
+            scheme: ViewScheme::Https,
+            host: "not a host".into(),
+            port: 443,
+        },
+        ViewGrant {
+            scheme: ViewScheme::Http,
+            host: "127.0.0.1".into(),
+            port: 8080,
+        },
+    ];
+    let policy = csp(&grants);
+    assert!(policy.contains("connect-src 'self' https://files.example http://127.0.0.1:8080"));
+    assert!(!policy.contains("http://files.example"));
+    assert!(!policy.contains("https://127.0.0.1"));
     assert!(!policy.contains("not a host"));
     assert!(!policy.contains("example.com "));
     assert!(policy.contains("script-src 'self'"));
     assert!(policy.contains("default-src 'none'"));
     assert!(!allows_navigation(PLUGIN, "https://files.example/draw"));
+}
+
+#[test]
+fn ipc_only_accepts_the_plugin_origin() {
+    assert!(allows_navigation(
+        PLUGIN,
+        "kagan-plugin://dev.kagan.page/ui/index.html"
+    ));
+    for foreign in [
+        "https://dev.kagan.page/ui/index.html",
+        "http://dev.kagan.page/ui/index.html",
+        "kagan-plugin://dev.other.page/ui/index.html",
+        "kagan-plugin://dev.kagan.page.evil.com/ui/index.html",
+        "kagan-plugin://dev.kagan.page:8080/ui/index.html",
+        "javascript:alert(1)",
+    ] {
+        assert!(
+            !allows_navigation(PLUGIN, foreign),
+            "{foreign} must not reach the page bridge"
+        );
+    }
 }
 
 #[test]

@@ -86,6 +86,20 @@ pub struct Terminal {
     fail_write: Arc<AtomicBool>,
 }
 
+#[cfg(unix)]
+fn wait_fds(
+    fd: Option<std::os::unix::io::RawFd>,
+) -> io::Result<(
+    Option<std::os::unix::io::OwnedFd>,
+    Option<std::os::unix::io::OwnedFd>,
+)> {
+    let Some(fd) = fd else {
+        return Ok((None, None));
+    };
+    set_nonblocking(fd)?;
+    Ok((Some(dup_fd(fd)?), Some(dup_fd(fd)?)))
+}
+
 impl Terminal {
     /// # Errors
     ///
@@ -108,17 +122,14 @@ impl Terminal {
         // checked send that filled the buffer, instead of hanging in write_all.
         // Each polling thread owns its own dup, because teardown closes the master before it joins the reader.
         #[cfg(unix)]
-        let (reader_wait, writer_wait) = match pair.master.as_raw_fd() {
-            Some(fd) => {
-                set_nonblocking(fd)?;
-                (Some(dup_fd(fd)?), Some(dup_fd(fd)?))
-            }
-            None => (None, None),
-        };
+        let (reader_wait, writer_wait) = wait_fds(pair.master.as_raw_fd())?;
         let mut command = CommandBuilder::new(launch.program);
         command.args(launch.args);
         if let Some(cwd) = launch.cwd {
             command.cwd(cwd);
+        }
+        for key in ["KG_ENVIRONMENT_ID", "KG_DATA_DIR", "KG_NO_START"] {
+            command.env_remove(key);
         }
         for (key, value) in launch.env {
             command.env(key, value);

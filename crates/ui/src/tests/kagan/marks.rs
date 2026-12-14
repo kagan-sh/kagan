@@ -251,6 +251,53 @@ fn a_dismissed_question_stops_needing_you(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui_kit::test]
+fn a_synthetic_dismiss_leaves_the_question_open(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let mark = format!("thread-mark-{}", id.0);
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
+    let _asking = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Keep going?".into(),
+                options: vec![
+                    InteractionOption {
+                        id: "yes".into(),
+                        label: "Yes".into(),
+                        description: None,
+                        role: None,
+                    },
+                    InteractionOption {
+                        id: "no".into(),
+                        label: "No".into(),
+                        description: None,
+                        role: None,
+                    },
+                ],
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    });
+    wait_for_mark(cx, window, &mark, "needs you");
+    let question = pending(cx, &id).into_iter().next().expect("question");
+    let cancel = format!("ask-cancel-{}", question.id.0);
+    {
+        let _armed = crate::synthetic::arm();
+        click(cx, window, &cancel);
+        assert!(crate::synthetic::take_person_blocked());
+    }
+    crate::synthetic::with_active(|| click(cx, window, &cancel));
+    assert!(crate::synthetic::take_person_blocked());
+    assert_eq!(pending(cx, &id).len(), 1);
+    click(cx, window, &cancel);
+    wait_until(cx, |cx| pending(cx, &id).is_empty());
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {

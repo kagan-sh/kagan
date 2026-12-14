@@ -29,6 +29,9 @@ pub(super) struct Transport {
 
 pub(super) fn spawn(launch: &Launch) -> Result<Process, AcpError> {
     let mut command = std::process::Command::new(&launch.program);
+    for key in ["KG_ENVIRONMENT_ID", "KG_DATA_DIR", "KG_NO_START"] {
+        command.env_remove(key);
+    }
     command.args(&launch.args).current_dir(&launch.cwd).envs(
         launch
             .env

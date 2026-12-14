@@ -387,10 +387,19 @@ async fn an_app_update_swaps_the_bundle_in_one_step(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read(&exe).unwrap(), b"old kagan\n");
     replace(cx).await.unwrap();
     assert_eq!(std::fs::read(&exe).unwrap(), b"new kagan\n");
-    let replaced = fixture
-        .dir
-        .path()
-        .join(".kagan.app.update/kagan.app/Contents/MacOS/kg");
+    let leftovers: Vec<_> = std::fs::read_dir(fixture.dir.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .starts_with(".kagan-update-")
+        })
+        .collect();
+    assert_eq!(leftovers.len(), 1, "{leftovers:?}");
+    let replaced = leftovers[0].join("kagan.app/Contents/MacOS/kg");
     assert_eq!(std::fs::read(replaced).unwrap(), b"old kagan\n");
 }
 

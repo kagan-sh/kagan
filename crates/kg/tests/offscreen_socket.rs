@@ -5,12 +5,15 @@
     reason = "a test stops at the first broken step"
 )]
 
+use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixListener;
 use std::process::Command;
 
 #[test]
 fn offscreen_refuses_a_socket_another_app_listens_on() {
     let dir = tempfile::tempdir().unwrap();
+    // A named socket only opens in a folder no other user can enter.
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let socket = dir.path().join("kg.sock");
     let _other_app = UnixListener::bind(&socket).unwrap();
 

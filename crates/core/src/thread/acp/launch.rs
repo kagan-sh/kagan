@@ -118,6 +118,9 @@ fn worktree_common_dir(folder: &Path) -> Option<PathBuf> {
     if !common.is_dir() || common.starts_with(&folder) {
         return None;
     }
+    if !crate::thread::gitdir::back_reference(&common, &folder) {
+        return None;
+    }
     Some(common)
 }
 

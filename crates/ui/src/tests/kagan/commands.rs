@@ -93,6 +93,7 @@ pub(in crate::tests) fn install_paster(data: &Path) {
         "kagan": ">=0.1.0",
         "entry": "main.js",
         "instructions": "Pastes into a thread.",
+        "powers": { "areas": ["threads"] },
         "commands": [
             { "id": "paste", "title": "Paste", "when": "thread" }
         ]
@@ -108,7 +109,7 @@ pub(in crate::tests) fn install_paster(data: &Path) {
             commit: None,
             enabled: true,
             approved: serde_json::json!({
-                "powers": {}, "downloads": {}, "folders": {}
+                "powers": { "areas": ["threads"] }, "folders": {}
             }),
             skills: Vec::new(),
             error: None,

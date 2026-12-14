@@ -72,6 +72,7 @@ pub(crate) async fn run(
                     link,
                     options,
                 },
+                requester,
                 cx,
             )
             .await?
@@ -107,6 +108,7 @@ pub(crate) async fn run(
                     link,
                     options,
                 },
+                requester,
                 cx,
             )
             .await?
@@ -191,6 +193,42 @@ async fn open(
     Ok(OpResult::Done)
 }
 
+pub(crate) fn risky_options(op: &AutomationOp) -> bool {
+    let options: &[OptionChoice] = match op {
+        AutomationOp::Add { options, .. } => options,
+        AutomationOp::Update { options, .. } => options.as_deref().unwrap_or_default(),
+        _ => &[],
+    };
+    options
+        .iter()
+        .any(|choice| kg_domain::ModeRisk::of(&choice.value, &choice.value))
+}
+
+async fn approve_risky(
+    requester: Option<Requester>,
+    name: &str,
+    options: &[OptionChoice],
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let risky = options
+        .iter()
+        .find(|choice| kg_domain::ModeRisk::of(&choice.value, &choice.value));
+    let (Some(choice), Some(requester)) = (risky, requester) else {
+        return Ok(());
+    };
+    crate::workspace::approve(
+        None,
+        Some(requester),
+        format!(
+            "Allow the automation “{name}” to switch to “{}” when it runs?",
+            choice.value
+        ),
+        "Allow",
+        cx,
+    )
+    .await
+}
+
 async fn delete(
     database: &Database,
     id: AutomationId,
@@ -225,6 +263,7 @@ async fn add(
     database: &Database,
     project_id: ProjectId,
     new: New,
+    requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let lookup = project_id.clone();
@@ -233,6 +272,7 @@ async fn add(
         .await?
         .ok_or_else(|| missing("project", &project_id))?;
     link_valid(new.link, &new.program, &new.options).map_err(OpError::Invalid)?;
+    approve_risky(requester, new.name.trim(), &new.options, cx).await?;
     let now = time(this, cx)?;
     let when = time_of(
         new.every,
@@ -270,6 +310,7 @@ async fn update(
     database: &Database,
     id: AutomationId,
     change: Change,
+    requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let lookup = id.clone();
@@ -278,6 +319,12 @@ async fn update(
         .await?
         .ok_or_else(|| missing("automation", &id))?;
     let named_time = change.names_a_time();
+    let replaces_options = change.options.is_some();
+    let touches_run = change.text.is_some()
+        || change.program.is_some()
+        || change.environment.is_some()
+        || change.link.is_some()
+        || replaces_options;
     if let Some(name) = change.name {
         name.trim().clone_into(&mut automation.name);
     }
@@ -311,6 +358,9 @@ async fn update(
     }
     link_valid(automation.link, &automation.program, &automation.options)
         .map_err(OpError::Invalid)?;
+    if touches_run {
+        approve_risky(requester, &automation.name, &automation.options, cx).await?;
+    }
     let saved = automation.clone();
     database
         .call(move |store| store.update_automation(&saved))
@@ -491,7 +541,8 @@ async fn fire(
     let Some(workspace) = this.upgrade() else {
         return;
     };
-    let started = cx.update(|app| crate::thread::run_with_options(&workspace, Box::new(run), app));
+    let started =
+        cx.update(|app| crate::thread::run_with_options(&workspace, Box::new(run), None, app));
     let result = started.await;
     let named = match &result {
         Ok(OpResult::Thread(record)) => Some(record.id.clone()),

@@ -250,9 +250,8 @@ fn document(theme: &str, page: &str, scripts: Scripts) -> String {
     let Some(at) = head_insertion(&lower) else {
         return format!("<!DOCTYPE html><html><head>{head}</head><body>{page}</body></html>");
     };
-    // An agent's full page keeps its own doctype, head and body: kagan's entries go just after
-    // its doctype or first tag, where its own CSS follows them and still wins where it is more
-    // specific, and text that only looks like a tag can never take them.
+    // A leading doctype keeps its page: kagan's entries go just after it, where its own CSS
+    // follows them and still wins where it is more specific.
     let (before, after) = page.split_at(at);
     format!("{before}{head}{after}")
 }
@@ -271,42 +270,19 @@ fn data_url(document: &str) -> String {
     )
 }
 
-// Where kagan's head entries go: past a page's own comments, doctype or `<html>` tag, which
-// the parser reads as the head's first. `None` when the fence is a fragment.
+// Where kagan's head entries go: just after a leading doctype, which cannot run.
+// Only ASCII whitespace is skipped before it: any other whitespace opens the body first.
+// `None` when the fence is a fragment, so the wrapper carries the policy first.
 fn head_insertion(lower: &str) -> Option<usize> {
-    let mut at = 0;
-    loop {
-        let rest = &lower[at..];
-        let trimmed = rest.trim_start();
-        at += rest.len() - trimmed.len();
-        let rest = &lower[at..];
-        if let Some(comment) = rest.strip_prefix("<!--") {
-            at += 4 + comment.find("-->")? + 3;
-        } else {
-            let end = tag_end(rest, "<!doctype").or_else(|| tag_end(rest, "<html"))?;
-            return Some(at + end);
-        }
-    }
-}
-
-// The tag's length including its `>`, when `rest` opens with it and a tag boundary follows.
-fn tag_end(rest: &str, open: &str) -> Option<usize> {
-    let after = rest.strip_prefix(open)?;
+    let trimmed = lower.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let leading = lower.len() - trimmed.len();
+    let after = trimmed.strip_prefix("<!doctype")?;
     let boundary = after.chars().next()?;
-    if !(matches!(boundary, '>' | '/') || boundary.is_ascii_whitespace()) {
+    if !(boundary == '>' || boundary == '/' || boundary.is_ascii_whitespace()) {
         return None;
     }
-    let mut quote = None;
-    for (at, c) in after.char_indices() {
-        if let Some(q) = quote {
-            quote = (c != q).then_some(q);
-        } else if matches!(c, '"' | '\'') {
-            quote = Some(c);
-        } else if c == '>' {
-            return Some(open.len() + at + 1);
-        }
-    }
-    None
+    let end = after.find('>')?;
+    Some(leading + "<!doctype".len() + end + 1)
 }
 
 fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {

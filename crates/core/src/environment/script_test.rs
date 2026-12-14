@@ -131,3 +131,50 @@ fn file_mode_keeps_the_executable_bit() {
     let meta = std::fs::metadata(&path).unwrap();
     assert_eq!(file_mode(&meta), "100755");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_dash_rev_is_never_resolved() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("git");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ntouch '{}'\nexit 1\n",
+            dir.path().join("invoked").display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::host::git::set_program(dir.path(), "git", Some(script));
+    assert!(pinned_setup(dir.path(), "--all").is_none());
+    crate::host::git::set_program(dir.path(), "git", None);
+    assert!(
+        !dir.path().join("invoked").exists(),
+        "a leading dash must not reach git"
+    );
+}
+
+#[test]
+fn hashed_bytes_match_git() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("blob.bin");
+    std::fs::write(&file, "payload\n").unwrap();
+    let output = std::process::Command::new("git")
+        .args(["hash-object", "--"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let want = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(hash_bytes(b"payload\n").unwrap(), want.trim());
+}
+
+#[test]
+fn stderr_is_kept_without_a_named_file() {
+    use std::io::Write as _;
+    let mut log = StderrFile::create().unwrap();
+    log.file.write_all(b"boom").unwrap();
+    assert_eq!(log.text(), "boom");
+}

@@ -32,7 +32,7 @@ pub(crate) fn fills_panel(view: &Entity<ScriptView>, cx: &App) -> bool {
     })
 }
 
-pub(super) fn allowed(url: &str, hosts: &[String]) -> Result<(), &'static str> {
+pub(super) fn allowed(url: &str, grants: &[kg_plugins::ViewGrant]) -> Result<(), &'static str> {
     let parsed = url::Url::parse(url).map_err(|_| REFUSED_SCHEME)?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(REFUSED_SCHEME);
@@ -40,12 +40,12 @@ pub(super) fn allowed(url: &str, hosts: &[String]) -> Result<(), &'static str> {
     let Some(host) = parsed.host_str() else {
         return Err(REFUSED_SCHEME);
     };
-    if host.eq_ignore_ascii_case("127.0.0.1")
-        || host.eq_ignore_ascii_case("localhost")
-        || hosts
-            .iter()
-            .any(|granted| granted.eq_ignore_ascii_case(host))
-    {
+    let port = parsed.port_or_known_default().ok_or(REFUSED_HOST)?;
+    if grants.iter().any(|grant| {
+        grant.scheme.as_str() == parsed.scheme()
+            && grant.host.eq_ignore_ascii_case(host)
+            && grant.port == port
+    }) {
         Ok(())
     } else {
         Err(REFUSED_HOST)
@@ -194,11 +194,11 @@ enum Gate {
     Open,
 }
 
-fn gate(url: &str, hosts: &[String]) -> Gate {
+fn gate(url: &str, grants: &[kg_plugins::ViewGrant]) -> Gate {
     if url.is_empty() {
         return Gate::Empty;
     }
-    if let Err(reason) = allowed(url, hosts) {
+    if let Err(reason) = allowed(url, grants) {
         return Gate::Note(reason);
     }
     Gate::Open
@@ -207,7 +207,7 @@ fn gate(url: &str, hosts: &[String]) -> Gate {
 fn place(id: &str, url: &str, store: bool, window: &mut Window, cx: &mut App) -> Shown {
     let fetched = kg_plugins::PluginHost::try_global(cx)
         .and_then(|host| host.read(cx).view_fetch(window.current_view()));
-    let Some((owner, plugin, hosts)) = fetched else {
+    let Some((owner, plugin, grants)) = fetched else {
         return loose(id, url, window, cx);
     };
     #[cfg(target_os = "macos")]
@@ -229,7 +229,7 @@ fn place(id: &str, url: &str, store: bool, window: &mut Window, cx: &mut App) ->
         let _ = (store, &plugin);
         None
     };
-    owned(&owner, id, url, &hosts, keep, window, cx)
+    owned(&owner, id, url, &grants, keep, window, cx)
 }
 
 fn loose(id: &str, url: &str, window: &mut Window, cx: &mut App) -> Shown {
@@ -255,13 +255,13 @@ fn owned(
     owner: &WeakEntity<ScriptView>,
     id: &str,
     url: &str,
-    hosts: &[String],
+    grants: &[kg_plugins::ViewGrant],
     keep: Option<Kept>,
     window: &mut Window,
     cx: &mut App,
 ) -> Shown {
     let index = find(cx, owner.entity_id(), id);
-    match gate(url, hosts) {
+    match gate(url, grants) {
         Gate::Empty => {
             if let Some(index) = index {
                 crate::web_page::conceal_global_at::<PageKey, PageMeta>(cx, index);
@@ -294,7 +294,7 @@ fn owned(
                         owner: owner.clone(),
                         id,
                         url,
-                        hosts,
+                        grants,
                         store,
                         index,
                     },
@@ -317,7 +317,7 @@ struct Open<'a> {
     owner: WeakEntity<ScriptView>,
     id: &'a str,
     url: &'a str,
-    hosts: &'a [String],
+    grants: &'a [kg_plugins::ViewGrant],
     store: Option<[u8; 16]>,
     index: Option<usize>,
 }
@@ -348,22 +348,22 @@ fn open_owned(open: Open<'_>, window: &mut Window, cx: &mut App) -> Shown {
         owner,
         id,
         url,
-        hosts,
+        grants,
         store,
         index,
     } = open;
     if let Some(index) = index {
-        let (saved_url, saved_hosts, saved_store, note, page) = {
+        let (saved_url, saved_grants, saved_store, note, page) = {
             let slot = &cx.default_global::<Pages>().pages[index];
             (
                 slot.meta.url.clone(),
-                slot.meta.hosts.clone(),
+                slot.meta.grants.clone(),
                 slot.meta.store,
                 slot.note.clone(),
                 slot.meta.page.clone(),
             )
         };
-        if saved_url == url && saved_hosts == hosts && saved_store == store {
+        if saved_url == url && saved_grants == grants && saved_store == store {
             if let Some(page) = page {
                 let view = page.read(cx).view().clone();
                 crate::web_page::reveal_view(&view, cx);
@@ -372,7 +372,7 @@ fn open_owned(open: Open<'_>, window: &mut Window, cx: &mut App) -> Shown {
             if note.is_some() {
                 return Shown { note, page: None };
             }
-        } else if saved_hosts == hosts
+        } else if saved_grants == grants
             && saved_store == store
             && let Some(page) = page.clone()
         {
@@ -389,9 +389,9 @@ fn open_owned(open: Open<'_>, window: &mut Window, cx: &mut App) -> Shown {
             slot.meta.page = None;
         }
     }
-    match build(url, hosts, store, window, cx) {
+    match build(url, grants, store, window, cx) {
         Ok(page) => {
-            let mut slot = held(owner, id, url, hosts, store, Some(page.clone()), None);
+            let mut slot = held(owner, id, url, grants, store, Some(page.clone()), None);
             slot.view = Some(page.read(cx).view().clone());
             cx.default_global::<Pages>().save(index, slot);
             page_shown(page)
@@ -400,7 +400,7 @@ fn open_owned(open: Open<'_>, window: &mut Window, cx: &mut App) -> Shown {
             let note = Some(message.clone());
             cx.default_global::<Pages>().save(
                 index,
-                held(owner, id, url, hosts, store, None, note.clone()),
+                held(owner, id, url, grants, store, None, note.clone()),
             );
             Shown { note, page: None }
         }
@@ -409,17 +409,17 @@ fn open_owned(open: Open<'_>, window: &mut Window, cx: &mut App) -> Shown {
 
 fn build(
     url: &str,
-    hosts: &[String],
+    grants: &[kg_plugins::ViewGrant],
     store: Option<[u8; 16]>,
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Entity<crate::web_page::WebPage>, String> {
-    let hosts = hosts.to_vec();
+    let grants = grants.to_vec();
     let url = url.to_owned();
     crate::web_page::open(window, cx, move |builder| {
         crate::web_page::with_store(builder, store)
             .with_url(&url)
-            .with_navigation_handler(move |target| allowed(&target, &hosts).is_ok())
+            .with_navigation_handler(move |target| allowed(&target, &grants).is_ok())
     })
 }
 
@@ -438,7 +438,7 @@ impl Eq for PageKey {}
 
 pub(super) struct PageMeta {
     pub(super) url: String,
-    pub(super) hosts: Vec<String>,
+    pub(super) grants: Vec<kg_plugins::ViewGrant>,
     pub(super) store: Option<[u8; 16]>,
     pub(super) page: Option<Entity<crate::web_page::WebPage>>,
 }

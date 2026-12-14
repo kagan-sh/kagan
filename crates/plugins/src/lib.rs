@@ -34,7 +34,7 @@ pub use contributions::{Contributions, Follows, PanelContribution, Placement, St
 pub(crate) use host::{Discovered, PluginHostGlobal, discover};
 pub use host::{MountError, PluginHost, init};
 pub use index::shown;
-pub use manifest::{AgentChoice, Setting};
+pub use manifest::{AgentChoice, Setting, ViewGrant, ViewScheme};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
 pub use ui_host::{HostContext, HostUi, HostUiEvent, ReviewComment, ToastAction};
 pub use watchdog::PluginStatus;

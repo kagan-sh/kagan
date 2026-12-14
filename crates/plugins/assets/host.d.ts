@@ -10,7 +10,7 @@ export function openUrl(url: string): Promise<void>;
 export function toast(message: string, action?: { label: string; command: string }): Promise<void>;
 /** Adds a note to the review on screen, when this plugin draws it. kagan's footer sends or discards it. */
 export function addComment(comment: { path: string; side?: 'old' | 'new'; start: number; end: number; text: string }): Promise<void>;
-/** Pastes text into a thread's program terminal, without pressing Enter. At most 1 MiB. */
+/** Pastes one line of text into a shown thread's program terminal, without pressing Enter. At most 1 MiB. Needs the `threads` area. */
 export function pasteIntoThread(threadId: string, text: string): Promise<void>;
 /** Writes a PNG to the clipboard. `pngBase64` is standard base64, at most 8 MiB decoded. Needs `powers.clipboard.write`. On Linux it fails: png clipboard is not available on this platform. */
 export function writeClipboardPng(pngBase64: string): void;

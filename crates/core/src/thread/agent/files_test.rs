@@ -275,6 +275,10 @@ fn git_exclude_follows_a_gitdir_file_and_skips_a_folder_without_git() {
     let dir = tempfile::tempdir().unwrap();
     let real = dir.path().join("real");
     std::fs::create_dir_all(real.join("info")).unwrap();
+    for entry in ["objects", "refs"] {
+        std::fs::create_dir_all(real.join(entry)).unwrap();
+    }
+    std::fs::write(real.join("HEAD"), "ref: refs/heads/main\n").unwrap();
     let tree = dir.path().join("tree");
     std::fs::create_dir_all(&tree).unwrap();
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", real.display())).unwrap();

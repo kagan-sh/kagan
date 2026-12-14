@@ -56,6 +56,8 @@ struct RunOptions {
 }
 
 const MAX_ENV_VALUE: usize = 4096;
+pub(crate) const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_TIMEOUT: Duration = Duration::from_secs(600);
 
 fn parse<T: serde::de::DeserializeOwned + Default>(args: &HostArguments) -> Result<T, HostError> {
     args.get(2).map_or_else(
@@ -66,6 +68,16 @@ fn parse<T: serde::de::DeserializeOwned + Default>(args: &HostArguments) -> Resu
 
 fn error(error: impl std::fmt::Display) -> HostError {
     HostError::new(error.to_string())
+}
+
+fn capped_timeout(timeout_ms: Option<f64>) -> Result<Duration, HostError> {
+    let timeout = timeout_ms.map_or_else(
+        || Ok(Duration::from_mins(1)),
+        |ms| Duration::try_from_secs_f64(ms / 1000.0),
+    );
+    timeout
+        .map(|timeout| timeout.min(MAX_TIMEOUT))
+        .map_err(error)
 }
 
 fn env_key(key: &OsStr) -> String {
@@ -80,28 +92,29 @@ fn env_allowed(key: &OsStr) -> bool {
     let key = env_key(key);
     matches!(
         key.as_str(),
-        "HOME"
-            | "USERPROFILE"
-            | "APPDATA"
-            | "LOCALAPPDATA"
-            | "SSH_AUTH_SOCK"
-            | "LANG"
-            | "TERM"
-            | "PATH"
+        "HOME" | "USERPROFILE" | "APPDATA" | "LOCALAPPDATA" | "LANG" | "TERM" | "PATH"
     ) || key.starts_with("XDG_")
-        || key.starts_with("GH_")
+}
+
+fn is_kagan_env(key: &OsStr) -> bool {
+    let upper = key.to_string_lossy().to_ascii_uppercase();
+    upper.starts_with("KG_") || upper.starts_with("KAGAN_")
+}
+
+fn leaks_token(key: &OsStr) -> bool {
+    let key = env_key(key);
+    key == "SSH_AUTH_SOCK" || key.starts_with("GH_")
 }
 
 fn filtered_env(
     vars: impl Iterator<Item = (OsString, OsString)>,
     inherit: bool,
+    from_data: bool,
 ) -> Vec<(OsString, OsString)> {
-    vars.filter(|(key, _)| inherit || env_allowed(key))
-        .collect()
-}
-
-fn environment(inherit: bool) -> Vec<(OsString, OsString)> {
-    filtered_env(std::env::vars_os(), inherit)
+    vars.filter(|(key, _)| {
+        !is_kagan_env(key) && (inherit || env_allowed(key)) && (!from_data || !leaks_token(key))
+    })
+    .collect()
 }
 
 fn command(
@@ -113,7 +126,10 @@ fn command(
     extra: Vec<(OsString, OsString)>,
 ) -> Result<Command, HostError> {
     let path = kg_process::user_path().and_then(|path| absolute_only(&path));
-    let mut env = with_path(environment(inherit), path.as_deref());
+    let mut env = with_path(
+        filtered_env(std::env::vars_os(), inherit, from_data),
+        path.as_deref(),
+    );
     env.extend(extra);
     let program = if from_data {
         program.to_owned()
@@ -149,8 +165,8 @@ fn with_path(
 
 async fn pipes(
     mut stdin: impl AsyncWrite + Unpin,
-    mut stdout: impl AsyncRead + Unpin,
-    mut stderr: impl AsyncRead + Unpin,
+    stdout: impl AsyncRead + Unpin,
+    stderr: impl AsyncRead + Unpin,
     status: impl Future<Output = Result<ExitStatus, HostError>>,
     input: Option<String>,
 ) -> Result<serde_json::Value, HostError> {
@@ -163,12 +179,26 @@ async fn pipes(
     };
     let out = async {
         let mut bytes = Vec::new();
-        stdout.read_to_end(&mut bytes).await.map_err(error)?;
+        stdout
+            .take(MAX_OUTPUT_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(error)?;
+        if bytes.len() > MAX_OUTPUT_BYTES {
+            return Err(HostError::new("process output is over 8 MiB"));
+        }
         Ok::<_, HostError>(bytes)
     };
     let err = async {
         let mut bytes = Vec::new();
-        stderr.read_to_end(&mut bytes).await.map_err(error)?;
+        stderr
+            .take(MAX_OUTPUT_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(error)?;
+        if bytes.len() > MAX_OUTPUT_BYTES {
+            return Err(HostError::new("process output is over 8 MiB"));
+        }
         Ok::<_, HostError>(bytes)
     };
     let ((), stdout, stderr, status) = futures::try_join!(input, out, err, status)?;
@@ -179,8 +209,7 @@ async fn pipes(
     }))
 }
 
-// A granted program runs in the plugin's own folder or in a folder kagan lists, never in a folder
-// the plugin made up: the program has the person's files, so its starting point is kagan's choice.
+// A granted program runs in the plugin's folder or a project folder, never in one the plugin made up.
 fn allowed_folder(
     cx: &gpui_kit::App,
     cwd: &Path,
@@ -277,8 +306,7 @@ struct Call {
     timeout: Duration,
 }
 
-// What the plugin asked to run, checked against its grant: a program it may run, in a folder
-// kagan allows, with the environment and time its grant names.
+// The plugin's run request, checked against its grant.
 fn call(
     arguments: &HostArguments,
     granted: &[Program],
@@ -335,13 +363,7 @@ fn call(
             extra.push((OsString::from(key), OsString::from(value)));
         }
     }
-    let timeout = options
-        .timeout_ms
-        .map_or_else(
-            || Ok(Duration::from_mins(1)),
-            |ms| Duration::try_from_secs_f64(ms / 1000.0),
-        )
-        .map_err(error)?;
+    let timeout = capped_timeout(options.timeout_ms)?;
     Ok(Call {
         program,
         from_data,
@@ -476,22 +498,24 @@ mod tests {
 
     #[test]
     fn a_plugin_program_gets_no_host_socket_or_data_folder() {
-        for name in ["KG_DATA_DIR", "KG_SOCKET"] {
+        for name in ["KG_DATA_DIR", "KG_SOCKET", "KAGAN_STATE", "kg_thread_id"] {
             assert!(!env_allowed(std::ffi::OsStr::new(name)), "{name}");
+            assert!(is_kagan_env(std::ffi::OsStr::new(name)), "{name}");
         }
         let vars = [
             (OsString::from("KG_DATA_DIR"), OsString::from("/data")),
+            (OsString::from("KAGAN_STATE"), OsString::from("state")),
             (OsString::from("HOME"), OsString::from("/home")),
         ];
         assert_eq!(
-            filtered_env(vars.iter().cloned(), false),
+            filtered_env(vars.iter().cloned(), false, false),
             [(OsString::from("HOME"), OsString::from("/home"))],
             "the allowlist keeps HOME and drops the host's own names"
         );
         assert_eq!(
-            filtered_env(vars.iter().cloned(), true).len(),
-            2,
-            "env: inherit keeps the full environment"
+            filtered_env(vars.iter().cloned(), true, false),
+            [(OsString::from("HOME"), OsString::from("/home"))],
+            "env inherit still drops the host's own names"
         );
     }
 
@@ -535,6 +559,10 @@ mod tests {
 
     #[test]
     fn allowlist_keeps_env_key_case_exact_except_on_windows() {
+        for name in ["SSH_AUTH_SOCK", "GH_TOKEN", "GH_ENTERPRISE_TOKEN"] {
+            assert!(!env_allowed(std::ffi::OsStr::new(name)), "{name}");
+            assert!(leaks_token(std::ffi::OsStr::new(name)), "{name}");
+        }
         let vars = [
             ("HOME", "home"),
             ("Home", "folded"),
@@ -548,6 +576,7 @@ mod tests {
             ("kg_socket", "folded-socket"),
             ("GH_TOKEN", "gh"),
             ("gh_token", "folded-gh"),
+            ("SSH_AUTH_SOCK", "sock"),
             ("SECRET", "no"),
         ]
         .into_iter()
@@ -557,7 +586,7 @@ mod tests {
                 std::ffi::OsString::from(value),
             )
         });
-        let kept: Vec<_> = filtered_env(vars, false)
+        let kept: Vec<_> = filtered_env(vars, false, false)
             .into_iter()
             .map(|(key, value)| {
                 (
@@ -574,15 +603,12 @@ mod tests {
             ("Path", "folded-path"),
             ("XDG_RUNTIME_DIR", "xdg"),
             ("xdg_runtime_dir", "folded-xdg"),
-            ("GH_TOKEN", "gh"),
-            ("gh_token", "folded-gh"),
         ];
         #[cfg(not(windows))]
         let expected = [
             ("HOME", "home"),
             ("PATH", "path"),
             ("XDG_RUNTIME_DIR", "xdg"),
-            ("GH_TOKEN", "gh"),
         ];
         assert_eq!(
             kept,
@@ -596,5 +622,75 @@ mod tests {
                 "the allowlist kept {key}"
             );
         }
+    }
+
+    #[test]
+    fn a_timeout_is_capped_at_ten_minutes() {
+        assert_eq!(
+            capped_timeout(None).unwrap(),
+            Duration::from_secs(60),
+            "no timeout still waits a minute"
+        );
+        assert_eq!(
+            capped_timeout(Some(1000.0)).unwrap(),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            capped_timeout(Some(3_600_000.0)).unwrap(),
+            MAX_TIMEOUT,
+            "an hour is capped at ten minutes"
+        );
+        assert!(capped_timeout(Some(f64::NAN)).is_err());
+        assert!(capped_timeout(Some(-1.0)).is_err());
+    }
+
+    #[test]
+    fn output_over_eight_mib_is_refused() {
+        use futures::io::Cursor;
+        #[cfg(unix)]
+        use std::os::unix::process::ExitStatusExt as _;
+        #[cfg(windows)]
+        use std::os::windows::process::ExitStatusExt as _;
+
+        let run = |stdout: Vec<u8>, stderr: Vec<u8>| {
+            futures::executor::block_on(pipes(
+                Cursor::new(Vec::new()),
+                Cursor::new(stdout),
+                Cursor::new(stderr),
+                futures::future::ready(Ok(ExitStatus::from_raw(0))),
+                None,
+            ))
+        };
+        run(vec![b'x'; 1024], vec![b'y'; 1024]).unwrap();
+        run(vec![b'x'; MAX_OUTPUT_BYTES], vec![b'y'; MAX_OUTPUT_BYTES]).unwrap();
+        for (stdout, stderr) in [
+            (vec![b'x'; MAX_OUTPUT_BYTES + 1], Vec::new()),
+            (Vec::new(), vec![b'y'; MAX_OUTPUT_BYTES + 1]),
+        ] {
+            let error = run(stdout, stderr).unwrap_err().to_string();
+            assert!(error.contains("8 MiB"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_data_binary_never_sees_host_tokens() {
+        let vars = [
+            (OsString::from("GH_TOKEN"), OsString::from("secret")),
+            (OsString::from("SSH_AUTH_SOCK"), OsString::from("/sock")),
+            (OsString::from("KG_SOCKET"), OsString::from("/sock")),
+            (OsString::from("HOME"), OsString::from("/home")),
+        ];
+        let host = filtered_env(vars.iter().cloned(), true, false);
+        for token in ["GH_TOKEN", "SSH_AUTH_SOCK"] {
+            assert!(
+                host.iter().any(|(key, _)| key == OsStr::new(token)),
+                "a host program keeps {token}: {host:?}"
+            );
+        }
+        assert_eq!(
+            filtered_env(vars.iter().cloned(), true, true),
+            [(OsString::from("HOME"), OsString::from("/home"))],
+            "a data binary drops tokens and host names"
+        );
     }
 }

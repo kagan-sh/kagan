@@ -15,10 +15,9 @@ pub(super) async fn files(database: Database, id: ThreadId, cx: &mut AsyncApp) -
 }
 
 fn paths(root: &Path) -> Vec<PathBuf> {
-    let Ok(output) = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args([
+    let Ok(stdout) = crate::host::git::git_bytes(
+        root,
+        &[
             "-c",
             "core.quotepath=false",
             "ls-files",
@@ -26,16 +25,12 @@ fn paths(root: &Path) -> Vec<PathBuf> {
             "--cached",
             "--others",
             "--exclude-standard",
-        ])
-        .output()
-    else {
+        ],
+        None,
+    ) else {
         return Vec::new();
     };
-    if !output.status.success() {
-        return Vec::new();
-    }
-    let mut paths: Vec<PathBuf> = output
-        .stdout
+    let mut paths: Vec<PathBuf> = stdout
         .split(|byte| *byte == 0)
         .filter(|path| !path.is_empty())
         .filter_map(|path| std::str::from_utf8(path).ok().map(PathBuf::from))

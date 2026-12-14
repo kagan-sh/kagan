@@ -95,6 +95,76 @@ fn a_socket_folder_under_the_data_folder_must_be_private() {
     assert!(error.to_string().contains("not private"), "{error}");
 }
 
+// A named socket outside the data folder gets the same privacy check: the folder check must
+// not depend on the socket sitting under `KG_DATA_DIR`.
+#[cfg(unix)]
+#[test]
+fn a_custom_socket_outside_the_data_folder_must_be_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let run = dir.path().join("run");
+    std::fs::create_dir(&run).unwrap();
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _data = set_env("KG_DATA_DIR", dir.path().join("elsewhere").as_os_str());
+    let _socket = set_env("KG_SOCKET", run.join("kg.sock").as_os_str());
+
+    let error = socket::open(run.join("kg.sock").as_os_str()).unwrap_err();
+    assert!(error.to_string().contains("not private"), "{error}");
+
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        socket::open(run.join("kg.sock").as_os_str())
+            .unwrap()
+            .is_some(),
+        "a private folder still opens"
+    );
+}
+
+// A link in place of the socket folder is refused before the mode is tightened.
+#[cfg(unix)]
+#[test]
+fn a_linked_socket_folder_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let error = socket::location_in(&link).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+}
+
+// A folder owned by someone else is refused instead of followed and tightened.
+#[cfg(unix)]
+#[test]
+fn a_foreign_socket_folder_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let foreign = dir.path().join("foreign");
+    std::fs::create_dir(&foreign).unwrap();
+    if chown_away(&foreign) {
+        let error = socket::location_in(&foreign).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        let _ = chown_back(&foreign);
+    }
+}
+
+// The connecting peer runs as this user: the credential the accept loop checks.
+#[cfg(unix)]
+#[test]
+fn a_peer_from_this_user_passes_the_owner_check() {
+    use interprocess::local_socket::traits::{Stream as _, StreamCommon as _};
+
+    let (_dir, name) = test_name("peer-owner");
+    let listener = socket::bind(name.borrow()).unwrap().unwrap();
+    socket::serve(listener, |_, _, _| Ok(OpResult::Done));
+    let client = interprocess::local_socket::Stream::connect(name.borrow()).unwrap();
+    assert_eq!(
+        client.peer_creds().unwrap().euid(),
+        Some(socket::effective_uid())
+    );
+    assert!(socket::peer_is_owner(&client));
+}
+
 // The data folder is kagan's own and its mode is the data folder's job (decision 365), so the
 // default `<data folder>/kg.sock` must start whatever that folder's mode is, even through a link.
 #[cfg(unix)]
@@ -134,8 +204,11 @@ fn a_socket_beside_the_data_folder_is_not_refused_for_the_data_folder() {
 #[cfg(unix)]
 #[test]
 fn a_bare_socket_name_replaces_a_stale_socket() {
+    use std::os::unix::fs::PermissionsExt;
+
     let _cwd = Cwd::stay();
     let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     std::env::set_current_dir(dir.path()).unwrap();
     let _socket = set_env("KG_SOCKET", std::ffi::OsStr::new("kg.sock"));
     drop(std::os::unix::net::UnixListener::bind("kg.sock").unwrap());
@@ -158,6 +231,29 @@ fn a_bare_socket_name_replaces_a_stale_socket() {
             .unwrap()
             .call(&Op::Sidebar),
         Ok(OpResult::Done)
+    );
+}
+
+// A bare `KG_SOCKET=kg.sock` still answers to the working folder's privacy.
+#[cfg(unix)]
+#[test]
+fn a_bare_socket_name_checks_the_working_folder() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _cwd = Cwd::stay();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+    let _socket = set_env("KG_SOCKET", std::ffi::OsStr::new("kg.sock"));
+    let error = socket::open(std::ffi::OsStr::new("kg.sock")).unwrap_err();
+    assert!(error.to_string().contains("not private"), "{error}");
+
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        socket::open(std::ffi::OsStr::new("kg.sock"))
+            .unwrap()
+            .is_some(),
+        "a private folder still opens"
     );
 }
 

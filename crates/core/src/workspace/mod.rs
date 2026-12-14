@@ -9,8 +9,8 @@ use gpui_kit::{
     WeakEntity,
 };
 use kg_domain::{
-    EnvironmentId, Event, Op, OpError, OpResult, PendingInteractionId, PluginKeymap, PluginOp,
-    ProjectId, Run, ThreadId,
+    AutomationOp, EnvironmentId, Event, Op, OpError, OpResult, PendingInteractionId, PluginKeymap,
+    PluginOp, ProjectId, Run, ThreadId,
 };
 use serde_json::Value;
 
@@ -521,7 +521,16 @@ impl Workspace {
                 archived,
             }) => crate::thread::search(&workspace, &text, limit, archived, cx),
             Op::Thread(kg_domain::ThreadOp::Run(run)) => {
-                crate::thread::run_with_options(&workspace, run, cx)
+                crate::thread::run_with_options(&workspace, run, requester, cx)
+            }
+            Op::Automation(op @ (AutomationOp::Add { .. } | AutomationOp::Update { .. }))
+                if requester.is_some()
+                    && (matches!(op, AutomationOp::Update { .. })
+                        || crate::automation::risky_options(&op)) =>
+            {
+                detached(cx, async move |cx| {
+                    crate::dispatch::execute(&this, Op::Automation(op), requester, cx).await
+                })
             }
             op if crate::dispatch::serialized(&op) => {
                 let submitted = workspace.read(cx).submit(Request::Op(op));

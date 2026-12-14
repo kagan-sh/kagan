@@ -204,7 +204,7 @@ fn mcp_advertises_thread_ask_with_schema() {
     );
     assert_eq!(schema["properties"]["other"]["type"], "boolean");
     assert_eq!(schema["properties"]["other"]["default"], false);
-    assert_eq!(schema["properties"]["thread_id"]["type"], "string");
+    assert!(schema["properties"]["thread_id"].is_null());
 }
 
 #[test]
@@ -269,7 +269,7 @@ fn mcp_dispatches_thread_ask_and_returns_chosen_option() {
 }
 
 #[test]
-fn mcp_thread_ask_handles_override_cancel_and_empty_options() {
+fn mcp_thread_ask_stays_on_the_bound_thread() {
     let requests = [
         json!({
             "jsonrpc": "2.0",
@@ -324,7 +324,7 @@ fn mcp_thread_ask_handles_override_cancel_and_empty_options() {
         &mut output,
         |op| match op {
             Op::Thread(ThreadOp::Ask { id, .. }) => {
-                assert_eq!(id, ThreadId("thr_override".into()));
+                assert_eq!(id, ThreadId("thr_1".into()));
                 Ok(OpResult::Answered {
                     option: InteractionOption::CANCEL.into(),
                     text: String::new(),
