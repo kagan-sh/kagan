@@ -10936,6 +10936,13 @@ fn open_handoff_menu(cx: &mut TestAppContext, window: AnyWindowHandle) {
 }
 
 #[cfg(unix)]
+fn select_handoff_provider(cx: &mut TestAppContext, window: AnyWindowHandle, provider: &str) {
+    let tab = format!("chat-option-provider-{provider}");
+    wait_until(cx, |cx| shows(cx, window, &tab));
+    click(cx, window, &tab);
+}
+
+#[cfg(unix)]
 #[gpui_kit::test]
 fn handoff_picker_groups_providers_and_searches_them(cx: &mut TestAppContext) {
     let (_kagan, window, _data, _id) = show_handoff_chat(
@@ -10944,22 +10951,31 @@ fn handoff_picker_groups_providers_and_searches_them(cx: &mut TestAppContext) {
         vec![model("gpt", &[("gpt", "Gpt 4")])],
     );
     open_handoff_menu(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-gpt"));
+    wait_until(cx, |cx| shows(cx, window, "chat-option-provider-codex"));
     assert!(
         shows(cx, window, "chat-option-row-model-opus")
-            && shows(cx, window, "chat-option-row-model-sonnet"),
-        "the current provider's models come first"
+            && shows(cx, window, "chat-option-row-model-sonnet")
+            && !shows(cx, window, "chat-option-row-codex-gpt")
+            && !shows(cx, window, "chat-option-row-opencode-default"),
+        "opening on the current provider shows only its models"
     );
-    assert!(
-        shows(cx, window, "chat-option-row-opencode-default"),
-        "a never-run installed provider offers its default model"
-    );
+    select_handoff_provider(cx, window, "codex");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-gpt"));
     assert!(
         shows(cx, window, "chat-option-group-codex")
-            && shows(cx, window, "chat-option-group-opencode")
-            && !shows(cx, window, "chat-option-group-claude"),
-        "external providers are grouped under their own headers"
+            && !shows(cx, window, "chat-option-row-model-opus"),
+        "picking another provider tab shows its models under a handoff header"
     );
+    select_handoff_provider(cx, window, "opencode");
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-row-opencode-default")
+    });
+    assert!(
+        shows(cx, window, "chat-option-group-opencode"),
+        "a never-run installed provider offers its default model"
+    );
+    select_handoff_provider(cx, window, "claude");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
     cx.simulate_input(window, "gpt");
     cx.run_until_parked();
     wait_until(cx, |cx| {
@@ -11042,6 +11058,7 @@ fn the_fork_chords_hint_when_nothing_qualifies(cx: &mut TestAppContext) {
 fn picking_an_external_model_enters_handoff_with_a_seeded_prefix(cx: &mut TestAppContext) {
     let (_kagan, window, _data, _id) = show_handoff_chat(cx, &["claude", "codex"], Vec::new());
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "codex");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
     click(cx, window, "chat-option-row-codex-default");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
@@ -11080,6 +11097,7 @@ fn handoff_keeps_a_typed_draft_instead_of_seeding(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "codex");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
     click(cx, window, "chat-option-row-codex-default");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
@@ -11095,6 +11113,7 @@ fn handoff_keeps_a_typed_draft_instead_of_seeding(cx: &mut TestAppContext) {
 fn handoff_exits_through_dismiss_pill_and_current_pick(cx: &mut TestAppContext) {
     let (_kagan, window, _data, _id) = show_handoff_chat(cx, &["claude", "codex"], Vec::new());
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "codex");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
     click(cx, window, "chat-option-row-codex-default");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
@@ -11112,6 +11131,7 @@ fn handoff_exits_through_dismiss_pill_and_current_pick(cx: &mut TestAppContext) 
     );
 
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "codex");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
     click(cx, window, "chat-option-row-codex-default");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
@@ -11123,10 +11143,12 @@ fn handoff_exits_through_dismiss_pill_and_current_pick(cx: &mut TestAppContext) 
     );
 
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "codex");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
     click(cx, window, "chat-option-row-codex-default");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "claude");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-sonnet"));
     click(cx, window, "chat-option-row-model-sonnet");
     wait_until(cx, |cx| !shows(cx, window, "chat-handoff-bar"));
@@ -11142,6 +11164,7 @@ fn handoff_submit_starts_a_new_thread_and_selects_it(cx: &mut TestAppContext) {
     let (kagan, window, data, id) = show_handoff_chat(cx, &["claude", "opencode"], Vec::new());
     let _ = &data;
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "opencode");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-row-opencode-default")
     });
@@ -11220,6 +11243,7 @@ fn handoff_submit_starts_a_new_thread_and_selects_it(cx: &mut TestAppContext) {
 fn handoff_submit_failure_keeps_state_and_shows_a_note(cx: &mut TestAppContext) {
     let (_kagan, window, _data, _id) = show_handoff_chat(cx, &["claude", "codex"], Vec::new());
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "codex");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
     click(cx, window, "chat-option-row-codex-default");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-submit"));
@@ -11262,6 +11286,7 @@ fn stopped_thread_keeps_chip_and_hands_off_through_submit(cx: &mut TestAppContex
         "a stopped thread still opens the picker"
     );
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "opencode");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-row-opencode-default")
     });
@@ -11280,6 +11305,7 @@ fn stopped_thread_keeps_chip_and_hands_off_through_submit(cx: &mut TestAppContex
         "dismissing returns the stopped box to read-only"
     );
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "opencode");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-row-opencode-default")
     });
@@ -11307,6 +11333,7 @@ fn switching_handoff_target_keeps_typed_text(cx: &mut TestAppContext) {
     let (kagan, window, _data, _id) =
         show_handoff_chat(cx, &["claude", "codex", "opencode"], Vec::new());
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "codex");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
     click(cx, window, "chat-option-row-codex-default");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
@@ -11321,6 +11348,7 @@ fn switching_handoff_target_keeps_typed_text(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "opencode");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-row-opencode-default")
     });
@@ -11340,6 +11368,7 @@ fn switching_handoff_target_keeps_typed_text(cx: &mut TestAppContext) {
 fn reopening_picker_in_handoff_checks_only_the_target(cx: &mut TestAppContext) {
     let (_kagan, window, _data, _id) = show_handoff_chat(cx, &["claude", "codex"], Vec::new());
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "codex");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
     click(cx, window, "chat-option-row-codex-default");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
@@ -11350,6 +11379,8 @@ fn reopening_picker_in_handoff_checks_only_the_target(cx: &mut TestAppContext) {
         Some(true),
         "the handoff target stays checked"
     );
+    select_handoff_provider(cx, window, "claude");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
     assert_eq!(
         selected_of(cx, window, "chat-option-row-model-opus"),
         Some(false),
@@ -11370,6 +11401,7 @@ fn handoff_submit_with_cached_non_default_model_forwards_option(cx: &mut TestApp
         vec![model("coder", &[("coder", "Coder")])],
     );
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "opencode");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-opencode-coder"));
     click(cx, window, "chat-option-row-opencode-coder");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
@@ -11397,6 +11429,7 @@ fn handoff_submit_with_cached_non_default_model_forwards_option(cx: &mut TestApp
 fn handoff_secondary_enter_matches_submit(cx: &mut TestAppContext) {
     let (kagan, window, _data, id) = show_handoff_chat(cx, &["claude", "opencode"], Vec::new());
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "opencode");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-row-opencode-default")
     });
@@ -11469,6 +11502,7 @@ fn handoff_submit_succeeds_on_a_moved_thread(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, "opencode");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-row-opencode-default")
     });
