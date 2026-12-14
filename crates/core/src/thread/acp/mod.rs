@@ -46,6 +46,66 @@ const NOT_RESTORED: &str =
     "This is a new chat with the agent; the earlier conversation is not restored.";
 const REWOUND: &str = "This conversation was rewound to before this message; files the removed replies changed are still in the folder.";
 
+fn edit_lead(edit: &Edit) -> String {
+    if edit.history.trim().is_empty() {
+        REWOUND.to_owned()
+    } else {
+        format!("{}\n\n{REWOUND}", edit.history.trim())
+    }
+}
+
+async fn fallback_history(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    cx: &mut AsyncApp,
+) -> Result<Option<String>> {
+    let database = crate::workspace::database(this, cx)?;
+    let lookup = id.clone();
+    let events = database
+        .call(move |store| {
+            store.events(
+                &lookup,
+                kg_store::SeqRange::ALL,
+                None,
+                kg_domain::Order::Asc,
+                None,
+            )
+        })
+        .await?;
+    let Some(notice) = events.iter().find(|event| match &event.kind {
+        EventKind::Notice { text, .. } => super::fork::is_fallback_notice(text),
+        _ => false,
+    }) else {
+        return Ok(None);
+    };
+    let notice_seq = notice.seq;
+    if events.iter().any(|event| match &event.kind {
+        EventKind::Message {
+            role: Role::User, ..
+        } => event.seq > notice_seq,
+        _ => false,
+    }) {
+        return Ok(None);
+    }
+    let prior: Vec<kg_domain::Event> = events
+        .into_iter()
+        .filter(|event| {
+            event.seq < notice_seq
+                && matches!(
+                    &event.kind,
+                    EventKind::Message {
+                        role: Role::User | Role::Agent,
+                        ..
+                    }
+                )
+        })
+        .collect();
+    if prior.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(super::fork::bounded_history(prior)))
+}
+
 pub(crate) enum Open {
     Stored,
     Edit(Edit),
@@ -59,7 +119,8 @@ pub(crate) enum EditOutcome {
 
 pub(crate) struct Edit {
     pub(crate) source: Conversation,
-    pub(crate) cursor: Cursor,
+    pub(crate) cursor: Option<Cursor>,
+    pub(crate) history: String,
     pub(crate) seq: u64,
     pub(crate) text: String,
     pub(crate) attachments: Vec<Attachment>,
@@ -122,9 +183,12 @@ pub(super) async fn start(
             None,
         ),
         Open::Edit(edit) => (
-            Opening::Fork {
-                source: edit.source.clone(),
-                cursor: Some(edit.cursor.clone()),
+            match &edit.cursor {
+                Some(cursor) => Opening::Fork {
+                    source: edit.source.clone(),
+                    cursor: Some(cursor.clone()),
+                },
+                None => Opening::New,
             },
             Some(edit),
         ),
@@ -709,9 +773,7 @@ async fn session_opened(
                 })
         })
         .map_err(closed)?;
-    if matches!(opened.restored, Restored::Forked)
-        && let Some(edit) = &edit
-    {
+    if let Some(edit) = &edit {
         Workspace::events(
             this,
             id.clone(),
@@ -761,12 +823,13 @@ async fn session_opened(
         super::queue::drain(this, id, cx).await;
         return Ok(());
     };
+    let lead = edit_lead(&edit);
     let result = send_turn(
         this,
         id,
         &edit.text,
         edit.attachments,
-        Some(REWOUND),
+        Some(&lead),
         true,
         cx,
     )
@@ -1124,7 +1187,11 @@ pub(super) async fn prompt(
         // One prompt runs at a time: a message sent while it does waits its turn (decision 300).
         return super::queue::send(this, id, text.to_owned(), attachments, cx).await;
     }
-    send_turn(this, id, text, attachments, None, false, cx).await
+    let seeded = fallback_history(this, id, cx).await?;
+    match seeded {
+        Some(history) => send_turn(this, id, text, attachments, Some(&history), false, cx).await,
+        None => send_turn(this, id, text, attachments, None, false, cx).await,
+    }
 }
 
 #[expect(

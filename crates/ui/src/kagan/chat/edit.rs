@@ -7,7 +7,7 @@ use gpui_kit::{
     div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{Attachment, EventKind, Op, OpResult, Role, ThreadOp};
+use kg_domain::{Attachment, EventKind, Link, Op, OpResult, Role, ThreadOp};
 
 use super::ChatView;
 use crate::design::note::ComposerNote;
@@ -611,13 +611,11 @@ impl ChatView {
         }
     }
 
-    fn forks_session(&self, cx: &App) -> bool {
+    fn is_acp_thread(&self, cx: &App) -> bool {
         Workspace::global(cx)
             .read(cx)
             .thread(&self.thread)
-            .is_some_and(|thread| {
-                matches!(thread.read(cx).forks(), kg_domain::Forks::Session { .. })
-            })
+            .is_some_and(|thread| thread.read(cx).record().link == Link::Acp)
     }
 
     fn thread_busy(&self, cx: &App) -> bool {
@@ -635,14 +633,20 @@ impl ChatView {
     }
 
     pub(super) fn can_edit(&self, seq: u64, role: kg_domain::Role, cx: &App) -> bool {
-        if role != kg_domain::Role::User || self.archived(cx) {
+        if role != kg_domain::Role::User || self.archived(cx) || !self.is_acp_thread(cx) {
             return false;
         }
-        self.has_fork_point(seq, cx)
+        if self.has_fork_point(seq, cx) {
+            return true;
+        }
+        self.transcript
+            .messages
+            .iter()
+            .any(|message| message.key == seq && message.role == kg_domain::Role::User)
     }
 
     pub(super) fn continue_after(&self, seq: u64, cx: &App) -> Option<u64> {
-        if self.archived(cx) || !self.forks_session(cx) {
+        if self.archived(cx) || !self.is_acp_thread(cx) {
             return None;
         }
         let next = self
@@ -652,11 +656,14 @@ impl ChatView {
             .filter(|message| message.key > seq && message.role == kg_domain::Role::User)
             .map(|message| message.key)
             .min()?;
-        self.has_fork_point(next, cx).then_some(next)
+        if self.has_fork_point(next, cx) {
+            return Some(next);
+        }
+        Some(next)
     }
 
     pub(super) fn can_continue_here(&self, seq: u64, cx: &App) -> bool {
-        if self.archived(cx) || !self.forks_session(cx) {
+        if self.archived(cx) || !self.is_acp_thread(cx) {
             return false;
         }
         if self.continue_after(seq, cx).is_some() {

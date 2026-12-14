@@ -9982,7 +9982,7 @@ fn pretend_forks(cx: &mut TestAppContext, id: &ThreadId, before: &[u64]) {
 }
 
 #[gpui_kit::test]
-fn message_menu_offers_edit_only_where_a_fork_point_exists(cx: &mut TestAppContext) {
+fn message_menu_offers_edit_on_user_messages_without_fork_points(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(
         cx,
         vec![
@@ -10006,8 +10006,6 @@ fn message_menu_offers_edit_only_where_a_fork_point_exists(cx: &mut TestAppConte
             },
         ],
     );
-    let id = ThreadId("thr_chat".into());
-    pretend_forks(cx, &id, &[1]);
     wait_until(cx, |cx| shows(cx, window, "chat-message-3"));
     right_click(cx, window, "chat-message-1");
     wait_until(cx, |cx| shows(cx, window, "chat-message-1-edit"));
@@ -10015,11 +10013,7 @@ fn message_menu_offers_edit_only_where_a_fork_point_exists(cx: &mut TestAppConte
     press_key(cx, window, "escape");
     cx.run_until_parked();
     right_click(cx, window, "chat-message-3");
-    wait_until(cx, |cx| shows(cx, window, "chat-message-3-copy"));
-    assert!(
-        !shows(cx, window, "chat-message-3-edit"),
-        "the person's message without a fork point has no edit item"
-    );
+    wait_until(cx, |cx| shows(cx, window, "chat-message-3-edit"));
     press_key(cx, window, "escape");
     cx.run_until_parked();
     right_click(cx, window, "chat-message-2");
@@ -10047,6 +10041,24 @@ fn message_menu_offers_continue_on_a_reply_and_not_while_busy(cx: &mut TestAppCo
         !shows(cx, window, "chat-message-2-continue"),
         "a reply that is still running offers no continue"
     );
+}
+
+#[gpui_kit::test]
+fn non_fork_capable_thread_shows_edit_and_fork_hover(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    focus_message(cx, window, 1);
+    wait_until(cx, |cx| shows(cx, window, "chat-edit-1"));
+    focus_message(cx, window, 2);
+    wait_until(cx, |cx| shows(cx, window, "chat-fork-2"));
+}
+
+#[gpui_kit::test]
+fn message_menu_offers_continue_without_fork_points(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    right_click(cx, window, "chat-message-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2-continue"));
 }
 
 #[gpui_kit::test]
@@ -10133,7 +10145,7 @@ fn a_failed_edit_keeps_the_editor_and_its_note(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "edit-rerun-confirm"));
     click(cx, window, "edit-rerun-confirm");
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-note").is_some_and(|note| note.contains("cannot fork"))
+        value_of(cx, window, "chat-note").is_some_and(|note| note.contains("could not edit"))
     });
     assert_eq!(
         label(cx, window, "chat-note"),
@@ -11039,8 +11051,8 @@ fn continue_opens_the_new_thread_with_its_prompt_focused(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn the_fork_chords_hint_when_nothing_qualifies(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat(cx);
-    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    let (_kagan, window, _data) = show_chat_with(cx, Vec::new());
+    wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
     click(cx, window, "chat-prompt");
     wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
     cx.dispatch_action(window, EditMessage);

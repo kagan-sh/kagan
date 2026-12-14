@@ -1,6 +1,6 @@
 use gpui_kit::{AsyncApp, WeakEntity};
 use kg_domain::{
-    EnvironmentSpec, EventKind, ForkSource, Link, NoticeSeverity, OpError, OpResult, Role,
+    EnvironmentSpec, Event, EventKind, ForkSource, Link, NoticeSeverity, OpError, OpResult, Role,
     ThreadId, ThreadStatus,
 };
 
@@ -10,6 +10,74 @@ use crate::{Requester, Workspace};
 
 use super::acp::{Edit, EditOutcome, Open};
 use super::queue;
+
+pub(crate) const FALLBACK_CONTINUE_SUFFIX: &str =
+    " This is a fresh session; the earlier conversation is replayed from the transcript.";
+
+pub(crate) fn is_fallback_notice(text: &str) -> bool {
+    text.contains("fresh session")
+}
+
+const HISTORY_MAX_MESSAGES: usize = 20;
+const HISTORY_MAX_CHARS: usize = 8000;
+
+pub(crate) fn bounded_history(events: Vec<Event>) -> String {
+    let mut rows: Vec<(String, String)> = Vec::new();
+    for event in events {
+        if let EventKind::Message { role, text, .. } = event.kind {
+            let who = match role {
+                Role::User => "You",
+                Role::Agent => "Agent",
+            };
+            let mut line = text.trim().to_owned();
+            if line.len() > 1000 {
+                line.truncate(1000);
+            }
+            if !line.is_empty() {
+                rows.push((who.to_owned(), line));
+            }
+        }
+    }
+    if rows.len() > HISTORY_MAX_MESSAGES {
+        rows.drain(..rows.len() - HISTORY_MAX_MESSAGES);
+    }
+    let mut out = String::from("Earlier conversation (most recent last):\n");
+    for (who, line) in rows {
+        let entry = format!("{who}: {line}\n");
+        if out.len() + entry.len() > HISTORY_MAX_CHARS {
+            break;
+        }
+        out.push_str(&entry);
+    }
+    out
+}
+
+pub(crate) async fn history_before(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    before: u64,
+    cx: &mut AsyncApp,
+) -> Result<String> {
+    let database = crate::workspace::database(this, cx)?;
+    let lookup = id.clone();
+    let events = database
+        .call(move |store| {
+            store.events(
+                &lookup,
+                kg_store::SeqRange {
+                    after: None,
+                    before: Some(before),
+                },
+                None,
+                kg_domain::Order::Desc,
+                Some("message"),
+            )
+        })
+        .await?;
+    let mut events = events;
+    events.reverse();
+    Ok(bounded_history(events))
+}
 
 pub(crate) async fn edit_sent(
     this: &WeakEntity<Workspace>,
@@ -62,6 +130,10 @@ pub(crate) async fn edit_sent(
         validated = edit_target(this, &id, seq, &text, cx).await?;
     }
     let (conversation, cursor, seq, attachments) = validated;
+    let history = match &cursor {
+        Some(_) => String::new(),
+        None => history_before(this, &id, seq, cx).await?,
+    };
     super::queue::hold_for_edit(this, &id, cx)?;
     let was_running = thread.read_with(cx, |thread, _| thread.running());
     if was_running && let Err(error) = super::halt::stop(this, &thread, cx).await {
@@ -76,6 +148,7 @@ pub(crate) async fn edit_sent(
     let edit = Edit {
         source: conversation,
         cursor,
+        history,
         seq,
         text,
         attachments,
@@ -113,7 +186,7 @@ async fn edit_target(
     cx: &mut AsyncApp,
 ) -> Result<(
     kg_domain::Conversation,
-    kg_domain::Cursor,
+    Option<kg_domain::Cursor>,
     u64,
     Vec<kg_domain::Attachment>,
 )> {
@@ -157,8 +230,7 @@ async fn edit_target(
     let lookup = id.clone();
     let cursor = database
         .call(move |store| store.fork_cursor(&lookup, seq))
-        .await?
-        .ok_or_else(|| OpError::Invalid("this agent cannot fork before that message".into()))?;
+        .await?;
     if text.trim().is_empty() && attachments.is_empty() {
         return Err(OpError::Invalid(
             "the edited message needs text or a file".into(),
@@ -259,9 +331,18 @@ async fn fork_start(
             let cursor = database
                 .call(move |store| store.fork_cursor(&lookup, next))
                 .await?;
-            Some(cursor.ok_or_else(|| {
-                OpError::Invalid("this agent cannot fork before that message".into())
-            })?)
+            if let Some(cursor) = cursor {
+                Some(cursor)
+            } else {
+                let forks =
+                    super::thread(this, id, cx)?.read_with(cx, |thread, _| thread.forks().clone());
+                if matches!(forks, kg_domain::Forks::Session { .. }) {
+                    return Err(OpError::Invalid(
+                        "this agent cannot fork before that message".into(),
+                    ));
+                }
+                None
+            }
         }
         None => None,
     };
@@ -287,14 +368,7 @@ pub(crate) async fn continue_in_new(
             "restore the thread before continuing it".into(),
         ));
     }
-    if !matches!(
-        thread.read_with(cx, |thread, _| thread.forks().clone()),
-        kg_domain::Forks::Session { .. }
-    ) {
-        return Err(OpError::Invalid(
-            "this agent cannot fork this conversation".into(),
-        ));
-    }
+    let forks = thread.read_with(cx, |thread, _| thread.forks().clone());
     let (conversation, next, cursor) = fork_start(this, &id, after, cx).await?;
     if next.is_none() {
         let open = thread.read_with(cx, |thread, _| thread.turn.open());
@@ -332,6 +406,7 @@ pub(crate) async fn continue_in_new(
     let mut prepared = super::run::prepare(this, run, cx).await?;
     prepared.environment = crate::environment::Prepared::Inherit(environment);
     prepared.title_locked = name.1;
+    let fallback = cursor.is_none() && matches!(forks, kg_domain::Forks::None);
     prepared.seed = Some(kg_store::Seed {
         from: id.clone(),
         before: next,
@@ -343,10 +418,17 @@ pub(crate) async fn continue_in_new(
     });
     prepared.seed_notice = Some(EventKind::Notice {
         severity: NoticeSeverity::Info,
-        text: format!(
-            "Continued from \u{201c}{}\u{201d}. Both threads work in the same folder.",
-            record.title
-        ),
+        text: if fallback {
+            format!(
+                "Continued from \u{201c}{}\u{201d}. Both threads work in the same folder.{}",
+                record.title, FALLBACK_CONTINUE_SUFFIX
+            )
+        } else {
+            format!(
+                "Continued from \u{201c}{}\u{201d}. Both threads work in the same folder.",
+                record.title
+            )
+        },
     });
     super::run::commit(this, prepared, cx).await
 }
