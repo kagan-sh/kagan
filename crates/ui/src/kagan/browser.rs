@@ -99,7 +99,7 @@ impl Browser {
         let page = crate::web_page::open_browser(window, cx, move |builder| {
             builder
                 .with_url(&url)
-                .with_navigation_handler(|target| is_web(&target))
+                .with_navigation_handler(|target| may_navigate(&target))
         })?;
         #[cfg(target_os = "linux")]
         {
@@ -273,6 +273,12 @@ fn ask(first: u64, requests: u64, committed: bool, in_flight: bool) -> Retry {
 
 pub(super) fn is_web(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+}
+
+fn may_navigate(url: &str) -> bool {
+    is_web(url)
+        || url.strip_prefix("blob:").is_some_and(is_web)
+        || matches!(url, "about:blank" | "about:srcdoc")
 }
 
 pub(super) fn secure(typed: &str) -> bool {
