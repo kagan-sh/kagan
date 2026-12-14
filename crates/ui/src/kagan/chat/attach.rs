@@ -669,9 +669,7 @@ impl ChatView {
         let Some(clipboard) = cx.read_from_clipboard() else {
             return;
         };
-        let mut paths = Vec::new();
-        let mut images = Vec::new();
-        let mut strings = Vec::new();
+        let (mut paths, mut images, mut strings) = (Vec::new(), Vec::new(), Vec::new());
         for entry in clipboard.entries {
             match entry {
                 ClipboardEntry::ExternalPaths(files) => paths.extend(files.paths().iter().cloned()),

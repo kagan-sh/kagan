@@ -678,7 +678,7 @@ fn provider_tabs(
         .gap(px(space(SpaceStep::Xs, cx)))
         .border_b_1()
         .border_color(border)
-        .overflow_x_hidden()
+        .overflow_x_scroll()
         .children(menu.providers.iter().map(|tab| {
             let active = tab.command == active_tab;
             let id = format!("chat-option-provider-{}", tab.command);

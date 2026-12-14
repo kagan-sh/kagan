@@ -11531,3 +11531,46 @@ fn handoff_submit_succeeds_on_a_moved_thread(cx: &mut TestAppContext) {
         cx.read(|cx| kagan.read(cx).shown_thread(cx)) == Some(next.id.clone())
     });
 }
+
+#[gpui_kit::test]
+fn paste_action_in_focused_prompt_attaches_local_file_and_keeps_plain_text(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_thread(data.path(), Vec::new());
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&id, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    let file = data.path().join("pasted-note.txt");
+    std::fs::write(&file, "hello").unwrap();
+
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.update(|cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            file.to_string_lossy().into_owned(),
+        ));
+    });
+    cx.dispatch_action(window, gpui_kit::component::input::Paste);
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "chat-attach-item-0"),
+        "Paste action while chat-prompt is focused must attach the local file"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some(""),
+        "attached path must not also paste into the prompt text"
+    );
+
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("plain text".into())));
+    cx.dispatch_action(window, gpui_kit::component::input::Paste);
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("plain text"),
+        "plain text must still fall through to InputState::paste"
+    );
+}
