@@ -12,13 +12,14 @@ mod field;
 pub(crate) mod geometry;
 mod icon_button;
 pub(crate) mod keycap;
+pub(crate) mod motion;
 pub(crate) mod note;
 pub(crate) mod overlay;
 mod page;
 pub(crate) mod popover;
 mod port;
 mod row;
-mod seal;
+pub(crate) mod seal;
 mod segmented;
 
 pub(crate) use button::{Button, Height, quiet, quiet_as};

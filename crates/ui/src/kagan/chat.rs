@@ -702,7 +702,10 @@ impl ChatView {
             return;
         }
         self.events.push(event.clone());
-        if let part::Fold::Dirty(from) = self.transcript.absorb(event) {
+        let fold = self
+            .transcript
+            .absorb_live(event, cx.background_executor().now());
+        if let part::Fold::Dirty(from) = fold {
             self.sync(cx);
             let count = self.scroller.read(cx).item_count();
             let _ = self.scroller.update(cx, |state, cx| {

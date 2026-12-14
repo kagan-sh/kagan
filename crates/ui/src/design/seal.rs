@@ -15,6 +15,7 @@ use crate::ui_observe::UiObserveExt as _;
 
 const SEAL: f32 = 16.;
 const GLYPH: f32 = 10.;
+pub(crate) const SEAL_TURN: Duration = Duration::from_secs(3);
 
 /// What a thread runs, as its seal draws it.
 #[derive(Clone)]
@@ -124,23 +125,51 @@ fn rim(path: &'static str, color: Hsla) -> AnyElement {
 }
 
 // The working rim turns like a moon phase. Under reduce motion it stays where it was drawn.
-fn working_rim(color: Hsla, cx: &App) -> AnyElement {
+pub(crate) fn working_rim_sized(size: f32, color: Hsla, cx: &App) -> AnyElement {
     let icon = Icon::empty()
         .path(SEAL_WORKING)
-        .with_size(px(SEAL))
+        .with_size(px(size))
         .text_color(color);
     if cx.reduce_motion() {
-        return frame(icon.into_any_element());
+        return icon.into_any_element();
     }
-    let turn = Animation::new(Duration::from_secs(3)).repeat_synced();
-    let icon = icon
-        .with_animation("seal-turn", turn, |icon, delta| {
-            #[cfg(test)]
-            crate::theme::drew_working_seal(delta);
-            icon.transform(Transformation::rotate(percentage(delta)))
+    let turn = Animation::new(SEAL_TURN).repeat_synced();
+    icon.with_animation("seal-turn", turn, |icon, delta| {
+        #[cfg(test)]
+        crate::theme::drew_working_seal(delta);
+        icon.transform(Transformation::rotate(percentage(delta)))
+    })
+    .into_any_element()
+}
+
+fn working_rim(color: Hsla, cx: &App) -> AnyElement {
+    frame(working_rim_sized(SEAL, color, cx))
+}
+
+pub(crate) fn lunar_seal(size: f32, color: Hsla, cx: &App) -> AnyElement {
+    let core = div().size(px(4.)).rounded_full().bg(color);
+    let core = if cx.reduce_motion() {
+        core.opacity(0.75).into_any_element()
+    } else {
+        let breathe = Animation::new(SEAL_TURN).repeat_synced();
+        core.with_animation("seal-core", breathe, |core, delta| {
+            core.opacity(super::motion::seal_core_alpha(delta))
         })
-        .into_any_element();
-    frame(icon)
+        .into_any_element()
+    };
+    div()
+        .relative()
+        .size(px(size))
+        .flex_none()
+        .rounded_full()
+        .border_1()
+        .border_color(color.opacity(0.22))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(frame(working_rim_sized(size, color, cx)))
+        .child(core)
+        .into_any_element()
 }
 
 fn frame(rim: AnyElement) -> AnyElement {
