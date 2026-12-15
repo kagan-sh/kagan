@@ -2,6 +2,7 @@ mod app;
 mod cli;
 #[cfg(target_os = "macos")]
 mod icon;
+mod local_socket;
 mod mcp;
 mod out;
 #[cfg(windows)]

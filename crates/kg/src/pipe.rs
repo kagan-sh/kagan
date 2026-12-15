@@ -1,8 +1,5 @@
 use std::{io, ptr};
 
-use interprocess::os::windows::security_descriptor::{
-    AsSecurityDescriptorExt as _, BorrowedSecurityDescriptor, SecurityDescriptor,
-};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, LocalFree, SetHandleInformation},
     Security::{
@@ -15,9 +12,27 @@ use windows_sys::Win32::{
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
 
+#[derive(Debug)]
+pub(crate) struct SecurityDescriptor(PSECURITY_DESCRIPTOR);
+
+// SAFETY: the descriptor is an immutable allocation from Win32, freed only on drop.
+unsafe impl Send for SecurityDescriptor {}
+
+impl SecurityDescriptor {
+    pub(crate) fn as_ptr(&self) -> PSECURITY_DESCRIPTOR {
+        self.0
+    }
+}
+
+impl Drop for SecurityDescriptor {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` came from ConvertStringSecurityDescriptorToSecurityDescriptorW and is freed once here.
+        unsafe { LocalFree(self.0) };
+    }
+}
+
 /// Clears the inherit flag on this process's std handles, so a child started next does not hold
-/// the caller's pipes open. Rust's `Command` always passes handles on, so the child would
-/// otherwise keep a caller's stdout pipe open until the child exits.
+/// the caller's pipes open even when Rust's `Command` passes handles on.
 pub(crate) fn stop_inheriting_std_handles() {
     use std::os::windows::io::AsRawHandle;
 
@@ -37,26 +52,20 @@ pub(crate) fn current_user_only() -> io::Result<SecurityDescriptor> {
         .encode_utf16()
         .chain([0])
         .collect();
+    let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
     // SAFETY: sddl is NUL-terminated; sd is written on success.
-    let sd = unsafe {
-        let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
-        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl.as_ptr(),
             SDDL_REVISION_1,
             &raw mut sd,
             ptr::null_mut(),
-        ) == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        sd
-    };
-    // SAFETY: sd is a valid descriptor from ConvertStringSecurityDescriptorToSecurityDescriptorW.
-    unsafe {
-        let descriptor = BorrowedSecurityDescriptor::from_ptr(sd).to_owned_sd();
-        LocalFree(sd);
-        descriptor
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
     }
+    Ok(SecurityDescriptor(sd))
 }
 
 fn current_user_sid() -> io::Result<String> {
