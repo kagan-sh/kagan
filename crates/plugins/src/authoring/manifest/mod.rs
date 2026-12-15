@@ -33,7 +33,7 @@ pub(crate) enum Error {
     #[error("{0}")]
     Json(#[from] serde_json::Error),
     #[error("{0}")]
-    Version(#[from] semver::Error),
+    Version(#[from] kg_domain::semver::Error),
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]
@@ -221,9 +221,9 @@ impl Manifest {
     }
 
     fn check_kagan(&self) -> Result<(), Error> {
-        let requires = semver::VersionReq::parse(&self.kagan)
+        let requires = kg_domain::semver::VersionReq::parse(&self.kagan)
             .map_err(|error| Error::Invalid(format!("kagan {:?}: {error}", self.kagan)))?;
-        let running = semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
+        let running = kg_domain::semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
         if !requires.matches(&running) {
             return Err(Error::Invalid(format!(
                 "needs kagan {requires}; this is {running}"

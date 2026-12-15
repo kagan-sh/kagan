@@ -59,7 +59,7 @@ pub(super) fn materialize(data_dir: &Path, files: &[(&str, &str, &str)]) -> Resu
     }
     let folder = data_dir.join("agent/bundled");
     sweep(&folder);
-    let stable = folder.join(hex::encode(hash.finalize()));
+    let stable = folder.join(kg_domain::hex::encode(&hash.finalize()));
     if stable.is_dir() && intact(&stable, files) {
         return Ok(stable);
     }

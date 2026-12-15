@@ -98,8 +98,8 @@ pub const KAGAN_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Whether `running` is at least `minimum`. `None` when either is not a semantic version.
 #[must_use]
 pub fn kagan_at_least(minimum: &str, running: &str) -> Option<bool> {
-    let minimum = semver::Version::parse(minimum).ok()?;
-    let running = semver::Version::parse(running).ok()?;
+    let minimum = kg_domain::semver::Version::parse(minimum).ok()?;
+    let running = kg_domain::semver::Version::parse(running).ok()?;
     Some(running >= minimum)
 }
 

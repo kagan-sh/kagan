@@ -225,7 +225,7 @@ fn hash_tree(root: &Path) -> std::io::Result<String> {
     }
     let mut hash = Sha256::new();
     visit(root, root, &mut hash)?;
-    Ok(hex::encode(hash.finalize()))
+    Ok(kg_domain::hex::encode(&hash.finalize()))
 }
 
 fn page_event(op: &SkillOp) -> Option<WorkspaceEvent> {

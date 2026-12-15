@@ -38,36 +38,5 @@ fn png_bytes(size: usize) -> Vec<u8> {
 }
 
 fn encode(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    fn piece(packed: u32, shift: u32) -> char {
-        let index = usize::try_from((packed >> shift) & 63).unwrap_or(0);
-        char::from(TABLE[index])
-    }
-    let mut out = String::new();
-    let mut index = 0;
-    while index + 3 <= bytes.len() {
-        let packed = (u32::from(bytes[index]) << 16)
-            | (u32::from(bytes[index + 1]) << 8)
-            | u32::from(bytes[index + 2]);
-        out.push(piece(packed, 18));
-        out.push(piece(packed, 12));
-        out.push(piece(packed, 6));
-        out.push(piece(packed, 0));
-        index += 3;
-    }
-    let rest = bytes.len() - index;
-    if rest == 1 {
-        let packed = u32::from(bytes[index]) << 16;
-        out.push(piece(packed, 18));
-        out.push(piece(packed, 12));
-        out.push('=');
-        out.push('=');
-    } else if rest == 2 {
-        let packed = (u32::from(bytes[index]) << 16) | (u32::from(bytes[index + 1]) << 8);
-        out.push(piece(packed, 18));
-        out.push(piece(packed, 12));
-        out.push(piece(packed, 6));
-        out.push('=');
-    }
-    out
+    kg_domain::base64::encode(bytes)
 }

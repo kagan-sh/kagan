@@ -317,13 +317,8 @@ pub(crate) fn page_url(plugin: &str, file: &str) -> Result<String, String> {
 fn request_path(target: &str) -> Option<String> {
     let rest = target.split_once("://")?.1;
     let encoded = rest.split_once('/')?.1.split(['?', '#']).next()?;
-    if !percent_ok(encoded) {
-        return None;
-    }
-    let decoded = percent_encoding::percent_decode_str(encoded)
-        .decode_utf8()
-        .ok()?;
-    let path = decoded.as_ref();
+    let decoded = percent_decode(encoded)?;
+    let path = decoded.as_str();
     if path.is_empty()
         || path.contains('\\')
         || path.contains('\0')
@@ -338,23 +333,47 @@ fn request_path(target: &str) -> Option<String> {
     Some(path.to_owned())
 }
 
-fn percent_ok(encoded: &str) -> bool {
+fn percent_decode(encoded: &str) -> Option<String> {
     let bytes = encoded.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] != b'%' {
+        if bytes[index] == b'%' {
+            let high = hex_digit(*bytes.get(index + 1)?)?;
+            let low = hex_digit(*bytes.get(index + 2)?)?;
+            out.push((high << 4) | low);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
             index += 1;
-            continue;
         }
-        if index + 2 >= bytes.len()
-            || !bytes[index + 1].is_ascii_hexdigit()
-            || !bytes[index + 2].is_ascii_hexdigit()
-        {
-            return false;
-        }
-        index += 3;
     }
-    true
+    String::from_utf8(out).ok()
+}
+
+#[cfg(test)]
+fn percent_encode_non_alphanumeric(text: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() {
+            out.push(char::from(byte));
+        } else {
+            out.push('%');
+            out.push(char::from(HEX[usize::from(byte >> 4)]));
+            out.push(char::from(HEX[usize::from(byte & 0x0f)]));
+        }
+    }
+    out
+}
+
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }
 
 // The message goes in as a string literal, so its quotes cannot break the script.

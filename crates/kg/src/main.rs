@@ -7,6 +7,7 @@ mod out;
 #[cfg(windows)]
 mod pipe;
 mod preview;
+mod prompt;
 mod socket;
 #[cfg(test)]
 mod tests;

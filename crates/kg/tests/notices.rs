@@ -36,5 +36,5 @@ fn third_party_notices_match_the_lock_and_the_packager() {
 
 fn lock_hash(path: &Path) -> String {
     use sha2::{Digest as _, Sha256};
-    hex::encode(Sha256::digest(std::fs::read(path).unwrap()))
+    kg_domain::hex::encode(&Sha256::digest(std::fs::read(path).unwrap()))
 }
