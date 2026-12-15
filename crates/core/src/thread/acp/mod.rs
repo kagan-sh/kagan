@@ -27,7 +27,9 @@ mod map;
 mod mention;
 mod option;
 mod permission;
+mod proto;
 mod transport;
+mod wire;
 
 #[cfg(test)]
 #[path = "acp_test.rs"]
@@ -1302,9 +1304,7 @@ async fn send_turn(
     if let Some(lead) = lead {
         blocks.insert(
             0,
-            agent_client_protocol::v1::schema::ContentBlock::Text(
-                agent_client_protocol::v1::schema::TextContent::new(lead.to_owned()),
-            ),
+            wire::ContentBlock::Text(wire::TextContent::new(lead.to_owned())),
         );
     }
     blocks.extend(mentions.iter().map(mention::Mention::block));
@@ -1312,7 +1312,7 @@ async fn send_turn(
     if let Some(note) = mention::prompt_note(&mentions) {
         let mut done = false;
         for block in &mut blocks {
-            if let agent_client_protocol::v1::schema::ContentBlock::Text(text_block) = block {
+            if let wire::ContentBlock::Text(text_block) = block {
                 text_block.text.push_str("\n\n");
                 text_block.text.push_str(&note);
                 done = true;
@@ -1320,9 +1320,7 @@ async fn send_turn(
             }
         }
         if !done {
-            blocks.push(agent_client_protocol::v1::schema::ContentBlock::Text(
-                agent_client_protocol::v1::schema::TextContent::new(note),
-            ));
+            blocks.push(wire::ContentBlock::Text(wire::TextContent::new(note)));
         }
     }
     send(this, id, AcpCommand::Prompt(blocks), cx)?;

@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use agent_client_protocol::v1::schema::{ContentBlock, Meta, SystemPrompt, TextContent};
 use serde_json::json;
 
+use super::wire::{ContentBlock, Meta, SystemPrompt, TextContent};
 use crate::thread::run::AcpForwardedOptions;
 
 // The note appended to the agent's own instructions, while it advertises the protocol's system

@@ -12,7 +12,6 @@ kg-store.workspace = true
 kg-terminal.workspace = true
 gpui-kit.workspace = true
 async-channel.workspace = true
-agent-client-protocol = { version = "=5.8.0", default-features = false, features = ["unstable_session_fork", "unstable_session_cursors"] }
 url.workspace = true
 jiff = "=1.1.1"
 dunce.workspace = true

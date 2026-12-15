@@ -1,7 +1,8 @@
 use std::path::{Component, Path};
 
-use agent_client_protocol::v1::schema::{ContentBlock, ResourceLink};
 use kg_domain::{MentionOf, ThreadId};
+
+use super::wire::{ContentBlock, ResourceLink};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Target {

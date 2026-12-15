@@ -1,7 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use agent_client_protocol::v1::schema::{EnvVariable, McpServer, McpServerStdio};
 use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{OpError, ThreadId};
 
@@ -13,6 +12,7 @@ use crate::thread::terminal::utf8_locale;
 use crate::workspace::closed;
 
 use super::client::{Launch, Opening, Session};
+use super::wire::{EnvVariable, McpServerStdio};
 
 pub(super) async fn launch(
     this: &WeakEntity<Workspace>,
@@ -83,7 +83,7 @@ pub(super) async fn launch(
     })
 }
 
-fn mcp_servers(id: &ThreadId, cli: &Path, socket: Option<&OsStr>) -> Vec<McpServer> {
+fn mcp_servers(id: &ThreadId, cli: &Path, socket: Option<&OsStr>) -> Vec<McpServerStdio> {
     let mut server = McpServerStdio::new("kagan", cli).args(vec![
         "mcp".to_owned(),
         "--thread".to_owned(),
@@ -95,7 +95,7 @@ fn mcp_servers(id: &ThreadId, cli: &Path, socket: Option<&OsStr>) -> Vec<McpServ
             socket.to_string_lossy(),
         )]);
     }
-    vec![McpServer::Stdio(server)]
+    vec![server]
 }
 
 fn mount_worktree_git_dir(line: &str, folder: &Path, args: &mut Vec<OsString>) {
