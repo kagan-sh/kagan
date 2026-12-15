@@ -273,7 +273,7 @@ pub(crate) struct Discovered {
 
 pub(crate) struct Schema {
     pub(crate) value: Value,
-    pub(crate) validator: jsonschema::Validator,
+    pub(crate) validator: crate::schema::Validator,
 }
 
 pub(crate) struct Loaded {

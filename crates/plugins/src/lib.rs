@@ -7,6 +7,7 @@ mod call;
 mod install;
 mod runtime;
 mod schedule;
+mod schema;
 
 pub(crate) use authoring::{contributions, development, manifest, share};
 pub(crate) use install::{index, source};
