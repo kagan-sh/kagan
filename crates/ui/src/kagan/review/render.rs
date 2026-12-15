@@ -99,6 +99,7 @@ impl Kagan {
             .child(self.review_summary(window, cx))
             .child(match replaced {
                 Some(body) => h_flex()
+                    .items_stretch()
                     .flex_1()
                     .min_h_0()
                     .child(Self::review_keys(review, body)),

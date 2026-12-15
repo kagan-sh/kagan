@@ -74,6 +74,7 @@ impl RawWebView {
             custom_protocol,
             new_window_handler,
             page_load_handler,
+            termination_handler: _,
         } = builder;
         let protocol = custom_protocol.as_ref().map(|(name, _)| name.clone());
         let env = create_environment(data_directory.as_deref())?;

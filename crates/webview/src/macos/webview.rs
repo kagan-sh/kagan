@@ -65,6 +65,7 @@ impl RawWebView {
             custom_protocol,
             new_window_handler,
             page_load_handler,
+            termination_handler,
         } = builder;
 
         let version = NSProcessInfo::processInfo().operatingSystemVersion();
@@ -105,6 +106,7 @@ impl RawWebView {
             mtm,
             navigation_handler,
             page_load_handler,
+            termination_handler,
             Rc::clone(&pending_scripts),
         );
         let ui_delegate = KaganUIDelegate::new(mtm, file_dialog, new_window_handler);

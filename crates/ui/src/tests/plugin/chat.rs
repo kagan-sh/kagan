@@ -17,8 +17,8 @@ use crate::tests::kagan::{
 use kg_plugins::HostUi;
 
 const SWAP: &str = "dev.test.chat";
-const CHAT: &str = "thr_chat";
-const SHELL: &str = "thr_shell";
+pub(super) const CHAT: &str = "thr_chat";
+pub(super) const SHELL: &str = "thr_shell";
 const OTHER: &str = "thr_other";
 
 const BODY: &str = "return div()
@@ -99,7 +99,7 @@ export class Transcript extends View {{
     )
 }
 
-fn seed(path: &Path) {
+pub(super) fn seed(path: &Path) {
     let mut store = kg_store::Store::open(path.join("kagan.sqlite3")).unwrap();
     let record = |id: &str, link| Thread {
         id: ThreadId(id.into()),
