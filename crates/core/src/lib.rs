@@ -6,6 +6,7 @@ mod dispatch;
 mod end;
 mod environment;
 mod host;
+mod http;
 mod instructions;
 mod plugin_folder;
 mod preview;

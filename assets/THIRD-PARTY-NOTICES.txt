@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 65ae030b077826a79e6ffc14a34b92e6f2473b5723cc3c11e6c163512f19b4aa
+cargo-lock 19e1b739af6da5189921a75fae281e2321efaf8bddf03eaef12155c491054fd2
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -2410,13 +2410,11 @@ windows-numerics 0.101.0
 windows-numerics 0.2.0
 windows-numerics 0.3.1
 windows-reference 0.101.0
-windows-registry 0.4.0
 windows-registry 0.6.1
 windows-result 0.101.0
 windows-result 0.3.4
 windows-result 0.4.1
 windows-strings 0.101.0
-windows-strings 0.3.1
 windows-strings 0.4.2
 windows-strings 0.5.1
 windows-sys 0.101.0
@@ -5594,7 +5592,6 @@ limitations under the License.
 
 ================================================================================
 Apache-2.0
-gpui-pre-reqwest 0.12.15
 reqwest 0.12.28
 
                               Apache License
@@ -8642,7 +8639,6 @@ rustix-linux-procfs 0.1.1
 rustix-openpty 0.2.0
 rustix 1.1.6
 rustls-native-certs 0.8.5
-rustls-pemfile 2.2.0
 rustls 0.23.46
 rusty-fork 0.3.1
 scoped-tls 1.0.1
