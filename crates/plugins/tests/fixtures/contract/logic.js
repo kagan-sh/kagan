@@ -34,7 +34,13 @@ function requireNewSurface() {
   for (const name of ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "queueMicrotask"]) {
     if (typeof globalThis[name] !== "function") throw new Error(`missing required global ${name}`);
   }
+  const arch = typeof os.arch === "function" ? os.arch() : null;
+  if (typeof arch !== "string" || arch.length === 0) throw new Error("missing required os.arch");
   if (typeof os.tmpdir !== "function") throw new Error("missing required os.tmpdir");
+  const tmpdir = os.tmpdir();
+  if (typeof tmpdir !== "string" || tmpdir.length === 0) {
+    throw new Error("missing required os.tmpdir");
+  }
   if (typeof process.arch !== "string" || process.arch.length === 0) {
     throw new Error("missing required process.arch");
   }
@@ -220,6 +226,7 @@ async function runtimeProbe(job, cx) {
   await attempt(() => host.log("info", "contract log"));
   return {
     pluginId: host.pluginId(),
+    legacy,
     settings: host.settings(),
     path: {
       join: path.join("a", "b"),
@@ -338,6 +345,7 @@ async function fsProbe(input) {
       isFile: info.isFile(),
       isDirectory: info.isDirectory(),
       size: info.size,
+      mtimeMs: info.mtimeMs,
     };
   });
   results.mkdir = await attempt(() =>
@@ -396,7 +404,10 @@ async function downloadsProbe() {
       download("https://example.test/contract.bin", "../escape.bin", { sha256: "0".repeat(64) }),
     ),
     invalidSha: await attempt(() =>
-      download("https://example.test/contract.bin", "contract.bin", { sha256: "bad" }),
+      download("https://example.test/contract.bin", "contract.bin", {
+        sha256: "bad",
+        maxBytes: 1024,
+      }),
     ),
   };
 }

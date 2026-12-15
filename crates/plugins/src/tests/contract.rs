@@ -1,5 +1,5 @@
 use std::io::{Read as _, Write as _};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -134,6 +134,7 @@ fn caller_plugin() -> TempDir {
 struct TestServer {
     port: u16,
     requests: Arc<Mutex<Vec<String>>>,
+    failure: Arc<Mutex<Option<String>>>,
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
@@ -144,26 +145,56 @@ impl TestServer {
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
         let requests = Arc::new(Mutex::new(Vec::new()));
+        let failure = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
         let thread_requests = requests.clone();
+        let thread_failure = failure.clone();
         let thread_stop = stop.clone();
         let handle = std::thread::spawn(move || {
             while !thread_stop.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                        let deadline = Instant::now() + Duration::from_secs(5);
                         let mut request = Vec::new();
                         let mut buffer = [0u8; 1024];
+                        let mut complete = false;
                         loop {
                             match stream.read(&mut buffer) {
-                                Ok(0) | Err(_) => break,
+                                Ok(0) => break,
                                 Ok(read) => {
                                     request.extend_from_slice(&buffer[..read]);
                                     if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                                        complete = true;
                                         break;
                                     }
                                 }
+                                Err(error)
+                                    if matches!(
+                                        error.kind(),
+                                        std::io::ErrorKind::WouldBlock
+                                            | std::io::ErrorKind::TimedOut
+                                            | std::io::ErrorKind::Interrupted
+                                    ) =>
+                                {
+                                    if Instant::now() >= deadline {
+                                        break;
+                                    }
+                                }
+                                Err(_) => break,
                             }
+                        }
+                        if !complete {
+                            let message = format!(
+                                "test server accepted an incomplete request ({} bytes): {:?}",
+                                request.len(),
+                                String::from_utf8_lossy(&request)
+                            );
+                            let mut failure = thread_failure.lock().unwrap();
+                            if failure.is_none() {
+                                *failure = Some(message);
+                            }
+                            continue;
                         }
                         thread_requests
                             .lock()
@@ -185,12 +216,17 @@ impl TestServer {
         Self {
             port,
             requests,
+            failure,
             stop,
             handle: Some(handle),
         }
     }
 
     fn requests(&self) -> Vec<String> {
+        let failure = self.failure.lock().unwrap().clone();
+        if let Some(failure) = failure {
+            panic!("{failure}");
+        }
         self.requests.lock().unwrap().clone()
     }
 }
@@ -202,6 +238,45 @@ impl Drop for TestServer {
             let _ = handle.join();
         }
     }
+}
+
+#[test]
+fn test_server_records_an_incomplete_request_as_a_failure() {
+    let server = TestServer::start("contract-ok");
+    let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\n").unwrap();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    for _ in 0..1000 {
+        if let Some(failure) = server.failure.lock().unwrap().clone() {
+            assert!(
+                failure.contains("incomplete request"),
+                "unexpected failure: {failure}"
+            );
+            assert!(server.requests.lock().unwrap().is_empty());
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("the test server did not record the incomplete request");
+}
+
+#[test]
+fn test_server_waits_past_a_read_timeout_for_the_rest_of_the_request() {
+    let server = TestServer::start("contract-ok");
+    let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\n").unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    stream.write_all(b"X-Contract: request\r\n\r\n").unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(response.contains("contract-ok"), "{response}");
+    let sent = server.requests();
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent[0].to_ascii_lowercase().contains("x-contract: request"),
+        "{}",
+        sent[0]
+    );
 }
 
 fn open_contract(cx: &mut TestAppContext, fixture: Fixture, with_caller: bool) -> Opened {
@@ -390,8 +465,20 @@ fn the_standard_path_and_os_helpers_work(cx: &mut TestAppContext) {
     let os = &runtime["os"];
     assert!(os["platform"].as_str().is_some_and(|p| !p.is_empty()));
     assert!(os["homedir"].as_str().is_some_and(|p| !p.is_empty()));
-    assert!(os["tmpdir"].is_null() || os["tmpdir"].as_str().is_some_and(|p| !p.is_empty()));
-    assert!(os["arch"].is_null() || os["arch"].as_str().is_some_and(|p| !p.is_empty()));
+    let legacy = runtime["legacy"].as_bool().expect("legacy flag");
+    if legacy {
+        assert!(os["tmpdir"].is_null() || os["tmpdir"].as_str().is_some_and(|p| !p.is_empty()));
+        assert!(os["arch"].is_null() || os["arch"].as_str().is_some_and(|p| !p.is_empty()));
+    } else {
+        assert!(
+            os["tmpdir"].as_str().is_some_and(|p| !p.is_empty()),
+            "new host must provide os.tmpdir: {runtime}"
+        );
+        assert!(
+            os["arch"].as_str().is_some_and(|p| !p.is_empty()),
+            "new host must provide os.arch: {runtime}"
+        );
+    }
     assert!(matches!(os["eol"].as_str(), Some("\n" | "\r\n")));
 }
 
@@ -724,9 +811,13 @@ fn filesystem_access_is_confined_to_the_grants(cx: &mut TestAppContext) {
     assert_eq!(results["existsBefore"]["value"], false);
     assert_eq!(results["existsAfter"]["value"], true);
     assert_eq!(results["readFile"]["value"], "written");
-    assert_eq!(
-        results["stat"]["value"],
-        json!({ "isFile": true, "isDirectory": false, "size": 7 })
+    let stat = &results["stat"]["value"];
+    assert_eq!(stat["isFile"], true);
+    assert_eq!(stat["isDirectory"], false);
+    assert_eq!(stat["size"], 7);
+    assert!(
+        stat["mtimeMs"].as_f64().is_some_and(|mtime| mtime > 0.0),
+        "fs.stat mtimeMs must be a positive number: {stat}"
     );
     assert_eq!(results["readRenamed"]["value"], "written");
     assert_eq!(results["readRoot"]["value"], "from-read-root");
@@ -789,6 +880,12 @@ fn the_downloads_surface_is_registered_and_checks_its_input(cx: &mut TestAppCont
     let downloads = tool(cx, "downloads", Value::Null);
     assert_error(&downloads, "invalidDestination");
     assert_error(&downloads, "invalidSha");
+    assert!(
+        downloads["invalidSha"]["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("64 hex") && !error.contains("maxBytes")),
+        "download options with maxBytes must reach sha256 validation: {downloads}"
+    );
 }
 
 #[gpui_kit::test]
