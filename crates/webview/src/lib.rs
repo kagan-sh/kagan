@@ -2,6 +2,38 @@ extern crate gpui_kit as gpui;
 
 use std::{fmt, path::PathBuf};
 
+macro_rules! forward_raw_methods {
+    () => {
+        pub(crate) fn eval(
+            &self,
+            script: &str,
+            callback: Option<Box<dyn FnOnce(String) + Send>>,
+        ) -> Result<(), Error> {
+            self.raw.eval(script, callback)
+        }
+
+        pub(crate) fn url(&self) -> String {
+            self.raw.url()
+        }
+
+        pub(crate) fn reload(&self) -> Result<(), Error> {
+            self.raw.reload()
+        }
+
+        pub(crate) fn go_back(&self) -> Result<(), Error> {
+            self.raw.go_back()
+        }
+
+        pub(crate) fn go_forward(&self) -> Result<(), Error> {
+            self.raw.go_forward()
+        }
+
+        pub(crate) fn clear_all_browsing_data(&self) -> Result<(), Error> {
+            self.raw.clear_all_browsing_data()
+        }
+    };
+}
+
 mod view;
 
 mod composition;

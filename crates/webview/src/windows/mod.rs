@@ -41,6 +41,8 @@ pub(crate) struct Platform {
 }
 
 impl Platform {
+    forward_raw_methods!();
+
     pub(crate) fn build(
         builder: WebViewBuilder,
         _focus_handle: gpui::FocusHandle,
@@ -109,40 +111,12 @@ impl Platform {
         }
     }
 
-    pub(crate) fn eval(
-        &self,
-        script: &str,
-        callback: Option<Box<dyn FnOnce(String) + Send>>,
-    ) -> Result<(), Error> {
-        self.raw.eval(script, callback)
-    }
-
-    pub(crate) fn url(&self) -> String {
-        self.raw.url()
-    }
-
     pub(crate) fn set_theme(&self, theme: Theme) -> Result<(), Error> {
         self.raw.set_theme(theme)
     }
 
     pub(crate) fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
         self.raw.set_zoom(zoom)
-    }
-
-    pub(crate) fn reload(&self) -> Result<(), Error> {
-        self.raw.reload()
-    }
-
-    pub(crate) fn go_back(&self) -> Result<(), Error> {
-        self.raw.go_back()
-    }
-
-    pub(crate) fn go_forward(&self) -> Result<(), Error> {
-        self.raw.go_forward()
-    }
-
-    pub(crate) fn clear_all_browsing_data(&self) -> Result<(), Error> {
-        self.raw.clear_all_browsing_data()
     }
 
     pub(crate) fn set_visible(&self, visible: bool) -> Result<(), Error> {
