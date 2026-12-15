@@ -150,10 +150,44 @@ jobs:
       - if: needs.scope.outputs.skip != 'true'
         env:
           npm_config_ignore_scripts: "true"
-        run: npx --yes jscpd@5.4.0 --config .config/jscpd.json
+        run: npx --yes "jscpd@$(tr -d '[:space:]' < scripts/jscpd-version)" --config .config/jscpd.json
       - if: needs.scope.outputs.skip != 'true'
         name: Size budget
-        run: sh scripts/size-budget.sh
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            sh scripts/size-budget.sh --base "origin/$BASE_REF"
+          else
+            sh scripts/size-budget.sh
+          fi
+      - if: needs.scope.outputs.skip != 'true'
+        name: Size budget base probe
+        run: |
+          set -eu
+          probe=$(mktemp -d)
+          trap 'rm -rf -- "${probe:?}"' EXIT
+          mkdir -p "$probe/scripts" "$probe/.config" "$probe/crates/a/src"
+          cp scripts/size-budget.sh "$probe/scripts/"
+          printf '%s\n' 'target 10' 'allow_expect 0' > "$probe/.config/size-budget.txt"
+          printf 'fn a() {}\n' > "$probe/crates/a/src/lib.rs"
+          cd "$probe"
+          git init -q -b main
+          git config user.email t@example.com
+          git config user.name t
+          git config commit.gpgsign false
+          git add -A
+          git commit -q -m base
+          sh scripts/size-budget.sh --base main | grep -qx 'size-budget: base 1, now 1 (+0)'
+          printf 'fn b() {}\n' >> crates/a/src/lib.rs
+          out=$(sh scripts/size-budget.sh --base main)
+          printf '%s\n' "$out" | grep -qx 'size-budget: base 1, now 2 (+1)'
+          printf '%s\n' "$out" | grep -qx "Cost: product Rust went from main's 1 to 2 (+1)."
+          mkdir -p crates/a/tests
+          printf 'fn t() {}\n' > crates/a/src/tests.rs
+          printf 'fn t() {}\n' > crates/a/src/foo_test.rs
+          printf 'fn t() {}\n' > crates/a/tests/helper.rs
+          sh scripts/size-budget.sh --base main | grep -qx 'size-budget: base 1, now 2 (+1)'
       - if: needs.scope.outputs.skip != 'true'
         run: rustup toolchain install --profile minimal
       - if: needs.scope.outputs.skip != 'true'
@@ -186,23 +220,23 @@ jobs:
       - name: Comment rules
         run: ast-grep test -c .config/sgconfig.yml --skip-snapshot-tests
       - name: Comment check
-        run: sh scripts/comment-check.sh
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            sh scripts/comment-check.sh --base "origin/$BASE_REF"
+          else
+            sh scripts/comment-check.sh
+          fi
       - name: Comment ratchet probe
         run: |
           set -eu
           probe=$(mktemp -d)
           trap 'rm -rf -- "${probe:?}"' EXIT
-          mkdir -p "$probe/scripts" "$probe/.config" "$probe/crates/a/src" "$probe/tmp"
+          mkdir -p "$probe/scripts" "$probe/.config" "$probe/crates/a/src"
           cp scripts/comment-check.sh scripts/ast-grep-version "$probe/scripts/"
           cp .config/sgconfig.yml "$probe/.config/"
           cp -R .config/ast-grep "$probe/.config/"
-          awk '
-            /^      - name: Comment baseline does not rise$/ { step = 1; next }
-            step && /^        run: \|$/ { run = 1; next }
-            step && (/^      - / || /^  [a-z]/) { exit }
-            run && /^          / { print substr($0, 11) }
-          ' .github/workflows/ci.yml > "$probe/rise.sh"
-          [ -s "$probe/rise.sh" ]
           cd "$probe"
           git init -q -b main
           git config user.email t@example.com
@@ -217,7 +251,6 @@ jobs:
           git add -A
           sh scripts/comment-check.sh --staged
           git commit -q -m base
-          git update-ref refs/remotes/origin/main HEAD
           printf '// one\n// two\nfn a() {}\n' > crates/a/src/lib.rs
           git add -A
           if sh scripts/comment-check.sh --staged; then echo "probe: a staged count above the baseline passed"; exit 1; fi
@@ -234,30 +267,13 @@ jobs:
           if sh scripts/comment-check.sh --staged; then echo "probe: trailing ast-grep-ignore passed"; exit 1; fi
           printf 'fn zero() {}\n' > crates/a/src/zero.rs
           git add -A
-          BASE_REF=main RUNNER_TEMP="$probe/tmp" sh -eu "$probe/rise.sh"
+          sh scripts/comment-check.sh --base main
           printf 'crates/a/src/lib.rs 1\ncrates/a/src/new.rs 1\n' > .config/comment-baseline.txt
-          BASE_REF=main RUNNER_TEMP="$probe/tmp" sh -eu "$probe/rise.sh"
+          sh scripts/comment-check.sh --base main
           printf 'crates/a/src/lib.rs 2\n' > .config/comment-baseline.txt
-          if BASE_REF=main RUNNER_TEMP="$probe/tmp" sh -eu "$probe/rise.sh"; then echo "probe: a raised baseline passed"; exit 1; fi
+          if sh scripts/comment-check.sh --base main; then echo "probe: a raised baseline passed"; exit 1; fi
           printf 'crates/a/src/lib.rs 1\ncrates/a/src/zero.rs 1\n' > .config/comment-baseline.txt
-          if BASE_REF=main RUNNER_TEMP="$probe/tmp" sh -eu "$probe/rise.sh"; then echo "probe: an existing 0-comment file rose in the baseline"; exit 1; fi
-      - name: Comment baseline does not rise
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          git rev-parse --verify "origin/$BASE_REF" >/dev/null
-          if ! git cat-file -e "origin/$BASE_REF:.config/comment-baseline.txt" 2>/dev/null; then
-            echo "comment-check: origin/$BASE_REF has no baseline yet; nothing to compare"
-            exit 0
-          fi
-          git show "origin/$BASE_REF:.config/comment-baseline.txt" > "$RUNNER_TEMP/base.txt"
-          git ls-tree -r --name-only "origin/$BASE_REF" -- crates > "$RUNNER_TEMP/base-files.txt"
-          awk 'FILENAME == ARGV[1] { base[$1] = $2; next }
-            FILENAME == ARGV[2] { existed[$0] = 1; next }
-            ($1 in base) && $2 + 0 > base[$1] + 0 { print "comment-check: " $1 " rose from " base[$1] " to " $2; bad = 1 }
-            !($1 in base) && ($1 in existed) && $2 + 0 > 0 { print "comment-check: " $1 " rose from 0 to " $2; bad = 1 }
-            END { exit bad + 0 }' "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/base-files.txt" .config/comment-baseline.txt
+          if sh scripts/comment-check.sh --base main; then echo "probe: an existing 0-comment file rose in the baseline"; exit 1; fi
 
   linux-clippy:
     needs: scope

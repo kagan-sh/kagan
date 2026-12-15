@@ -40,11 +40,6 @@ fi
 # A rewritten main shares no history with the old one; diff the trees then.
 from=$(git merge-base "$base" HEAD) || from=$base
 
-files=$(git diff --name-only "$from" HEAD)
-scope=$(printf '%s\n' "$files" | sh scripts/ci-changes.sh)
-skip=0
-printf '%s\n' "$scope" | grep -qx skip && skip=1 || true
-
 fail_attribution() {
   sha=$1
   msg=$(mktemp)
@@ -65,41 +60,4 @@ for sha in $(git rev-list "$base..HEAD"); do
   fail_attribution "$sha"
 done
 
-want=$(tr -d '[:space:]' < scripts/typos-version)
-if ! command -v typos >/dev/null 2>&1; then
-  echo "pre-push: need typos $want: cargo install typos-cli --version $want --locked" >&2
-  exit 1
-fi
-have=$(typos --version 2>/dev/null | awk '{ print $NF }') || have=
-if [ "$have" != "$want" ]; then
-  echo "pre-push: need typos $want, found ${have:-none}: cargo install typos-cli --version $want --locked" >&2
-  exit 1
-fi
-echo "pre-push: typos" >&2
-typos --config .config/typos.toml
-
-echo "pre-push: glossary" >&2
-sh scripts/glossary-check.sh
-echo "pre-push: leftover experiments" >&2
-sh scripts/leftover-check.sh
-echo "pre-push: test env reads" >&2
-sh scripts/test-env-check.sh
-
-if [ "$skip" -eq 1 ]; then
-  echo "pre-push: docs-only diff; rust checks left to match CI" >&2
-  exit 0
-fi
-
-echo "pre-push: size budget" >&2
-sh scripts/size-budget.sh
-echo "pre-push: crate boundaries" >&2
-sh scripts/crate-boundaries.sh
-echo "pre-push: third-party notices" >&2
-sh scripts/notices-check.sh
-echo "pre-push: view colors" >&2
-sh scripts/view-colors.sh
-echo "pre-push: windows cfg" >&2
-python3 -I scripts/wincheck.py . "$from"
-
-echo "pre-push: fmt" >&2
-cargo fmt --check
+exec sh scripts/ready.sh --no-jscpd --base "$from"
