@@ -13,13 +13,13 @@ use gpui_kit::{
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramOp, ProviderCatalog, ThreadOption, ThreadOptionValue};
 
-use super::composer::{PopoverTrigger, interactive_chip};
+use super::composer::interactive_chip;
 use super::handoff::Handoff;
 use super::mode;
 use super::{ActivePopover, ChatView};
 use crate::design::{
     self, SpaceStep, choice::ChoiceExt as _, control_height, fixed, geometry::composer as geo,
-    radius, space,
+    popover::PopoverTrigger, radius, space,
 };
 use crate::kagan::controls::reported;
 use crate::kagan::search::{CardAction, SearchCard};
