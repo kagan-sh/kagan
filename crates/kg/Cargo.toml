@@ -12,7 +12,6 @@ futures.workspace = true
 clap.workspace = true
 gpui-kit.workspace = true
 gpui-shell.workspace = true
-interprocess.workspace = true
 kg-domain.workspace = true
 kg-core.workspace = true
 kg-plugins.workspace = true

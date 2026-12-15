@@ -1,6 +1,6 @@
-use interprocess::local_socket::Name;
 use kg_domain::{Op, OpError, OpResult, ThreadId, ThreadOp};
 
+use crate::local_socket::{Name, Stream};
 use crate::socket::{self, Client};
 
 fn test_seq() -> u64 {
@@ -20,12 +20,12 @@ fn test_name(label: &str) -> (tempfile::TempDir, Name<'static>) {
     #[cfg(unix)]
     let name = socket::name(&socket::location_in(dir.path()).unwrap()).unwrap();
     #[cfg(windows)]
-    let name = {
-        use interprocess::local_socket::{GenericNamespaced, ToNsName};
-        std::ffi::OsString::from(format!("kg-{label}-{}-{}", std::process::id(), test_seq()))
-            .to_ns_name::<GenericNamespaced>()
-            .unwrap()
-    };
+    let name = socket::name(&std::ffi::OsString::from(format!(
+        "kg-{label}-{}-{}",
+        std::process::id(),
+        test_seq()
+    )))
+    .unwrap();
     (dir, name)
 }
 
@@ -152,12 +152,10 @@ fn a_foreign_socket_folder_is_refused() {
 #[cfg(unix)]
 #[test]
 fn a_peer_from_this_user_passes_the_owner_check() {
-    use interprocess::local_socket::traits::{Stream as _, StreamCommon as _};
-
     let (_dir, name) = test_name("peer-owner");
     let listener = socket::bind(name.borrow()).unwrap().unwrap();
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
-    let client = interprocess::local_socket::Stream::connect(name.borrow()).unwrap();
+    let client = Stream::connect(name.borrow()).unwrap();
     assert_eq!(
         client.peer_creds().unwrap().euid(),
         Some(socket::effective_uid())
@@ -284,8 +282,6 @@ fn a_client_that_leaves_closes_its_requester_while_the_op_waits() {
     use std::io::Write as _;
     use std::sync::mpsc;
 
-    use interprocess::local_socket::traits::Stream as _;
-
     let (_dir, name) = test_name("requester-gone");
     let listener = socket::bind(name.borrow()).unwrap().unwrap();
     let (started, waiting) = mpsc::channel();
@@ -295,7 +291,7 @@ fn a_client_that_leaves_closes_its_requester_while_the_op_waits() {
         ended.send(requester.recv_blocking().is_err()).unwrap();
         Ok(OpResult::Done)
     });
-    let mut stream = interprocess::local_socket::Stream::connect(name).unwrap();
+    let mut stream = Stream::connect(name).unwrap();
     let mut line = serde_json::to_vec(&Op::Sidebar).unwrap();
     line.push(b'\n');
     stream.write_all(&line).unwrap();
@@ -705,12 +701,7 @@ fn a_request_line_over_the_cap_is_refused_and_the_connection_closes() {
     let (_dir, name) = test_name("long-line");
     let listener = socket::bind(name.borrow()).unwrap().unwrap();
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
-    let stream = Arc::new(
-        <interprocess::local_socket::Stream as interprocess::local_socket::traits::Stream>::connect(
-            name.borrow(),
-        )
-        .unwrap(),
-    );
+    let stream = Arc::new(Stream::connect(name.borrow()).unwrap());
     let writing = Arc::clone(&stream);
     std::thread::spawn(move || {
         // Exactly the cap plus one byte, with no newline: the server must read all of it.
