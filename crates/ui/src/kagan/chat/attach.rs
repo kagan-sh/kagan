@@ -17,8 +17,9 @@ use gpui_kit::{
 };
 use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
 
-use super::composer::{PopoverTrigger, Shown, interactive_chip};
+use super::composer::{Shown, interactive_chip};
 use super::{ChatView, ComposerMenu, PickComposerRow};
+use crate::design::popover::PopoverTrigger;
 use crate::design::{
     self, SpaceStep, control_height, fixed, geometry::composer as geo, note::ComposerNote, radius,
     space,

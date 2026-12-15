@@ -120,6 +120,7 @@ impl Kagan {
         self.start.branch_focus = Some(cx.focus_handle().tab_stop(true));
         self.start.segments_focus = Some(cx.focus_handle().tab_stop(false));
         self.start.form_focus = Some(cx.focus_handle().tab_stop(false));
+        self.start.project_focus = Some(cx.focus_handle().tab_stop(true));
         self.toasts.watch(window, cx);
         self.load_settings(cx);
         self.activity

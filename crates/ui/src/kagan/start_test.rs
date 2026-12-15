@@ -11,6 +11,16 @@ fn a_folder_is_busy_only_when_a_thread_runs_in_it() {
 }
 
 #[test]
+fn following_another_project_closes_its_setup_script() {
+    let mut state = StartState {
+        setup_open: true,
+        ..Default::default()
+    };
+    state.follow_project();
+    assert!(!state.setup_open);
+}
+
+#[test]
 fn reset_returns_the_screen_to_its_initial_state() {
     let mut state = StartState {
         reuse: Some(Reuse {
