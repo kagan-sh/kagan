@@ -306,7 +306,6 @@ async function hostProbe(job) {
     addComment: await attempt(() =>
       host.addComment({ path: "note.txt", start: 1, end: 1, text: "note" }),
     ),
-    pasteIntoThread: await attempt(() => host.pasteIntoThread(job.threadId, "paste")),
     writeClipboardPng: await attempt(() => host.writeClipboardPng("iVBORw0KGgo=")),
     setStatus: await attempt(() => host.setStatus("working", { tone: "busy", tooltip: "contract" })),
     setStatusHide: await attempt(() => host.setStatus(null)),

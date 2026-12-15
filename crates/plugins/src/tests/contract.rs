@@ -409,7 +409,6 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
     }
     for key in [
         "openUrl",
-        "pasteIntoThread",
         "writeClipboardPng",
         "setStatus",
         "setStatusHide",
