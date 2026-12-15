@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 
-use gpui_kit::{AppContext as _, AsyncApp, Context, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, Context, WeakEntity};
 use kg_domain::{EnvironmentStatus, ExtraTerminal, OpError, OpResult, TerminalOp, ThreadId};
 use kg_terminal::{Launch, Terminal, View};
 

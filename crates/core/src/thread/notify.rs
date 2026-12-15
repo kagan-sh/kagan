@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use gpui_kit::Context;
+use gpui::Context;
 use kg_domain::{
     Event, EventKind, Link, NotifyReason, OpResult, ThreadId, TurnOutcome, WaitOutcome,
 };

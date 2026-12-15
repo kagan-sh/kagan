@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
 use kg_domain::semver::Version;
 use kg_domain::{InstallKind, OpError, OpResult, UpdateOp, UpdateState, UpdateStatus};
 use minisign_verify::{PublicKey, Signature};
@@ -336,7 +336,7 @@ async fn automatic_on(database: &Database) -> bool {
         .unwrap_or(false)
 }
 
-async fn automatic(this: gpui_kit::WeakEntity<Updater>, database: Database, cx: &mut AsyncApp) {
+async fn automatic(this: gpui::WeakEntity<Updater>, database: Database, cx: &mut AsyncApp) {
     loop {
         let on = automatic_on(&database).await;
         let now = cx.background_executor().now();

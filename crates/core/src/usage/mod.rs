@@ -6,7 +6,7 @@ mod http;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{OpResult, UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageView, prefs};
 
 use crate::Workspace;
@@ -222,7 +222,7 @@ pub(super) fn as_time(value: &serde_json::Value) -> Option<i64> {
 
 #[cfg(any(test, feature = "test"))]
 pub fn use_codex_source(
-    cx: &mut gpui_kit::App,
+    cx: &mut gpui::App,
     codex_home: Option<std::path::PathBuf>,
     codex_url: String,
 ) {
@@ -234,13 +234,13 @@ pub fn use_codex_source(
 
 /// Where the Claude Code CLI is searched for: a PATH, or `None` for no PATH.
 #[cfg(any(test, feature = "test"))]
-pub fn use_claude_path(cx: &mut gpui_kit::App, path: Option<std::ffi::OsString>) {
+pub fn use_claude_path(cx: &mut gpui::App, path: Option<std::ffi::OsString>) {
     let workspace = Workspace::global(cx);
     workspace.update(cx, |workspace, _| workspace.usage.use_claude_path(path));
 }
 
 #[cfg(any(test, feature = "test"))]
-pub fn use_claude_timeout(cx: &mut gpui_kit::App, timeout: Duration) {
+pub fn use_claude_timeout(cx: &mut gpui::App, timeout: Duration) {
     let workspace = Workspace::global(cx);
     workspace.update(cx, |workspace, _| {
         workspace.usage.use_claude_timeout(timeout);
@@ -248,14 +248,14 @@ pub fn use_claude_timeout(cx: &mut gpui_kit::App, timeout: Duration) {
 }
 
 #[cfg(any(test, feature = "test"))]
-pub fn use_codex_timeout(cx: &mut gpui_kit::App, timeout: Duration) {
+pub fn use_codex_timeout(cx: &mut gpui::App, timeout: Duration) {
     let workspace = Workspace::global(cx);
     workspace.update(cx, |workspace, _| workspace.usage.use_timeout(timeout));
 }
 
 #[cfg(any(test, feature = "test"))]
 pub fn use_agy_path(
-    cx: &mut gpui_kit::App,
+    cx: &mut gpui::App,
     path: Option<std::ffi::OsString>,
     home: Option<std::path::PathBuf>,
 ) {
@@ -264,13 +264,13 @@ pub fn use_agy_path(
 }
 
 #[cfg(any(test, feature = "test"))]
-pub fn use_agy_timeout(cx: &mut gpui_kit::App, timeout: Duration) {
+pub fn use_agy_timeout(cx: &mut gpui::App, timeout: Duration) {
     let workspace = Workspace::global(cx);
     workspace.update(cx, |workspace, _| workspace.usage.use_agy_timeout(timeout));
 }
 
 #[cfg(any(test, feature = "test"))]
-pub fn advance_usage_clock(cx: &mut gpui_kit::App, by: Duration) {
+pub fn advance_usage_clock(cx: &mut gpui::App, by: Duration) {
     let workspace = Workspace::global(cx);
     workspace.update(cx, |workspace, _| workspace.usage.advance(by));
 }

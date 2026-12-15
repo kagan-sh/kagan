@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{
     EnvironmentId, Event, InteractionOption, OpError, OpResult, ProjectId, Thread, ThreadId,
     Timestamp, prefs,
@@ -688,7 +688,7 @@ fn size(bytes: u64) -> String {
 pub(crate) fn forget_deleted(
     workspace: &mut Workspace,
     deleted: Vec<(kg_domain::Event, kg_domain::ProjectId)>,
-    cx: &mut gpui_kit::Context<Workspace>,
+    cx: &mut gpui::Context<Workspace>,
 ) {
     for (event, project_id) in deleted {
         take_thread_replies(workspace, &event.thread_id);

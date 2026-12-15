@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     Environment, EnvironmentProvider as Provider, EnvironmentStatus, OpError, ThreadId,
 };

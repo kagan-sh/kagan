@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui_kit::{App, Task};
+use gpui::{App, Task};
 use kg_domain::{Op, OpError};
 
 use crate::host::database::Result;

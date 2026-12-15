@@ -1,9 +1,9 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{Op, SkillOp};
 
 use super::{Fixture, op};
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_new_skill_needs_a_plain_name_outside_the_kg_prefix(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let new = |name: &str| {

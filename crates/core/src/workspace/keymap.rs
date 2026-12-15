@@ -1,4 +1,4 @@
-use gpui_kit::Context;
+use gpui::Context;
 use kg_domain::Keymap;
 
 use super::{Workspace, WorkspaceEvent};

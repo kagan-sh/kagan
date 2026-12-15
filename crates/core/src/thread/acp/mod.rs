@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AppContext as _, AsyncApp, Entity, Task, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     Attachment, Conversation, Cursor, EventKind, ForkSource, Link, NoticeSeverity, OpError,
     OpResult, Role, ThreadId, ThreadStatus,

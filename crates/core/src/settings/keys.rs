@@ -1,4 +1,4 @@
-use gpui_kit::{InvalidKeystrokeError, Keystroke, OperatingSystem};
+use gpui::{InvalidKeystrokeError, Keystroke, OperatingSystem};
 use kg_domain::{KeyPlatform, expand_secondary};
 
 /// This host's input conventions, as GPUI names them.

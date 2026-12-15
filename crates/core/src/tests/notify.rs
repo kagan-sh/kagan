@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
 use crate::Workspace;
@@ -77,7 +77,7 @@ async fn sent_to(parent: &ThreadId, cx: &mut TestAppContext) -> Vec<String> {
     Vec::new()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_finished_turn_is_typed_into_an_idle_parent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
@@ -95,7 +95,7 @@ async fn a_finished_turn_is_typed_into_an_idle_parent(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_busy_parent_gets_one_message_for_two_children(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let flag = fixture.dir.path().join("parent-done");
@@ -124,7 +124,7 @@ async fn a_busy_parent_gets_one_message_for_two_children(cx: &mut TestAppContext
     assert!(sent[0].contains(&second_id.to_string()), "{}", sent[0]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_quiet_child_sends_nothing_and_its_sibling_still_does(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
@@ -139,7 +139,7 @@ async fn a_quiet_child_sends_nothing_and_its_sibling_still_does(cx: &mut TestApp
     assert!(!sent[0].contains(&quiet_id.to_string()), "{}", sent[0]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_stop_sends_nothing_and_a_sibling_finish_still_does(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
@@ -169,7 +169,7 @@ async fn a_stop_sends_nothing_and_a_sibling_finish_still_does(cx: &mut TestAppCo
     assert!(!sent[0].contains(&stopped_id.to_string()), "{}", sent[0]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_parent_that_has_ended_gets_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(ended) = op(fixture.run(r#"/bin/sh -c "exit 0""#), cx).await.unwrap()
@@ -190,7 +190,7 @@ async fn a_parent_that_has_ended_gets_nothing(cx: &mut TestAppContext) {
     assert!(sent_text(&ended_events).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_question_from_a_child_is_typed_as_needs_you(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
@@ -248,7 +248,7 @@ fn wait_until_idle(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) {
     panic!("the parent did not end its turn");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_line_waits_while_the_person_has_an_unsent_draft(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let flag = fixture.dir.path().join("parent-done");
@@ -270,7 +270,7 @@ async fn a_line_waits_while_the_person_has_an_unsent_draft(cx: &mut TestAppConte
     assert!(sent[0].contains(&child_id.to_string()), "{}", sent[0]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn enter_ends_the_wait_for_a_draft(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let flag = fixture.dir.path().join("parent-done");
@@ -291,7 +291,7 @@ async fn enter_ends_the_wait_for_a_draft(cx: &mut TestAppContext) {
     assert!(sent[0].contains(&child_id.to_string()), "{}", sent[0]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_paste_counts_as_a_draft_too(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let flag = fixture.dir.path().join("parent-done");
@@ -323,7 +323,7 @@ async fn a_paste_counts_as_a_draft_too(cx: &mut TestAppContext) {
     assert!(sent[0].contains(&child_id.to_string()), "{}", sent[0]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_wait_on_the_child_drops_the_line_it_already_told_the_parent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let flag = fixture.dir.path().join("parent-done");
@@ -347,7 +347,7 @@ async fn a_wait_on_the_child_drops_the_line_it_already_told_the_parent(cx: &mut 
     assert!(sent.is_empty(), "{sent:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_wait_for_the_child_exit_drops_the_line_it_already_told_the_parent(
     cx: &mut TestAppContext,
 ) {
@@ -376,7 +376,7 @@ async fn a_wait_for_the_child_exit_drops_the_line_it_already_told_the_parent(
     assert!(sent.is_empty(), "{sent:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_child_title_names_it_in_plain_words_only(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
@@ -409,7 +409,7 @@ async fn a_child_title_names_it_in_plain_words_only(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_child_end_under_a_parent_with_no_run_adds_no_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
@@ -458,7 +458,7 @@ fn an_exit_or_a_failure_is_a_report_to_the_parent() {
     assert!(!reports_end(&event(EventKind::Idle)));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_second_line_waits_out_the_settle_time(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
@@ -506,7 +506,7 @@ async fn a_second_line_waits_out_the_settle_time(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_busy_parent_is_not_told_while_its_turn_is_open_or_busy(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_program = script(

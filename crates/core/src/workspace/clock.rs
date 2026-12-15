@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui_kit::{App, AsyncApp, WeakEntity};
+use gpui::{App, AsyncApp, WeakEntity};
 use kg_domain::OpError;
 
 use crate::host::database::{Database, Result};

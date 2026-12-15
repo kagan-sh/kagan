@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{Conversation, ThreadId};
 
 use crate::Workspace;

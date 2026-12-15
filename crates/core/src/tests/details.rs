@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
 use super::{Fixture, commit, git_in, op, started};
@@ -13,7 +13,7 @@ async fn details(id: &ThreadId, cx: &mut TestAppContext) -> ThreadDetails {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_folder_without_git_shows_only_the_folder_and_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -27,7 +27,7 @@ async fn a_folder_without_git_shows_only_the_folder_and_program(cx: &mut TestApp
     assert_eq!(read.git, None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_branch_shows_its_base_counts_and_last_commits(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path();
@@ -56,7 +56,7 @@ async fn a_branch_shows_its_base_counts_and_last_commits(cx: &mut TestAppContext
     assert!(git.commits.iter().all(|c| c.rev.len() < 40));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_missing_thread_is_not_found(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let missing = op(

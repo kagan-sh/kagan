@@ -1,4 +1,4 @@
-use gpui_kit::{App, AppContext as _, AsyncApp, Task, WeakEntity};
+use gpui::{App, AppContext as _, AsyncApp, Task, WeakEntity};
 use kg_domain::ThreadId;
 use kg_store::ScreenRow;
 

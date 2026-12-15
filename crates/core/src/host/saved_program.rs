@@ -1,7 +1,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::AsyncApp;
+use gpui::AsyncApp;
 use kg_domain::{OpError, OpResult, SAVED_ICON_MAX_BYTES, SavedProgram, saved_name, split_program};
 
 use crate::Requester;

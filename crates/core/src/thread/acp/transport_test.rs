@@ -30,8 +30,8 @@ fn a_line_longer_than_kagan_keeps_is_cut_and_the_next_one_still_arrives() {
     );
 }
 
-#[gpui_kit::test]
-async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut gpui::TestAppContext) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, mpsc};
 
@@ -62,8 +62,8 @@ async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut gpui_kit
 // The fake agent is a test binary, so libtest prints its own summary on the same stdout the
 // protocol uses, and under load those lines are read while the process is ending. An answer to
 // one is a write to a closed pipe, and the failed write came back as the agent's failure.
-#[gpui_kit::test]
-async fn a_line_the_agent_prints_for_itself_is_not_a_frame(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+async fn a_line_the_agent_prints_for_itself_is_not_a_frame(cx: &mut gpui::TestAppContext) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, mpsc};
 

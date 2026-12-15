@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use gpui_kit::{App, AsyncApp, Entity, Task, WeakEntity};
+use gpui::{App, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     EVENTS_PAGE, EventKind, OpError, OpResult, Order, ThreadId, ThreadStatus, ToolOutcome,
     WaitOutcome,

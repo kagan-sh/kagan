@@ -1,6 +1,6 @@
 use super::{Fixture, op};
 use crate::PluginRequest;
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{Op, OpError, OpResult, PluginCommand, PluginId, Skill, SkillOp};
 use std::path::Path;
 use std::rc::Rc;
@@ -32,7 +32,7 @@ async fn listed(fixture: &Fixture, cx: &mut TestAppContext) -> Vec<Skill> {
     skills
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_bundled_skill_lists_files_that_exist_on_disk(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Files(files) = op(
@@ -54,7 +54,7 @@ async fn a_bundled_skill_lists_files_that_exist_on_disk(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn plugin_commands_become_a_generated_skill(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     assert!(
@@ -64,20 +64,18 @@ async fn plugin_commands_become_a_generated_skill(cx: &mut TestAppContext) {
             .all(|skill| skill.name != "kg-plugin-commands")
     );
     fixture.workspace.update(cx, |workspace, _| {
-        workspace.plugins = Some(Rc::new(
-            |request: PluginRequest, _cx: &mut gpui_kit::App| {
-                let result = match request {
-                    PluginRequest::Commands => OpResult::PluginCommands(vec![PluginCommand {
-                        plugin: PluginId("dev.test.probe".into()),
-                        group: "probe".into(),
-                        command: "hang".into(),
-                        usage: Some("hang <seconds>".into()),
-                    }]),
-                    _ => OpResult::Warnings(Vec::new()),
-                };
-                gpui_kit::Task::ready(Ok(result))
-            },
-        ));
+        workspace.plugins = Some(Rc::new(|request: PluginRequest, _cx: &mut gpui::App| {
+            let result = match request {
+                PluginRequest::Commands => OpResult::PluginCommands(vec![PluginCommand {
+                    plugin: PluginId("dev.test.probe".into()),
+                    group: "probe".into(),
+                    command: "hang".into(),
+                    usage: Some("hang <seconds>".into()),
+                }]),
+                _ => OpResult::Warnings(Vec::new()),
+            };
+            gpui::Task::ready(Ok(result))
+        }));
     });
     let OpResult::Skill { body, .. } = op(
         Op::Skill(SkillOp::Show {
@@ -96,7 +94,7 @@ async fn plugin_commands_become_a_generated_skill(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_split_skill_lists_the_reference_files_it_names(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Files(files) = op(
@@ -119,7 +117,7 @@ async fn a_split_skill_lists_the_reference_files_it_names(cx: &mut TestAppContex
     assert!(files.iter().all(|file| file.exists()), "{files:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn skills_outside_the_four_sources_are_not_read(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let outside = tempfile::tempdir().unwrap();
@@ -165,7 +163,7 @@ async fn update(
     .await
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn update_replaces_a_user_skill_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     write_skill(&fixture.dir.path().join("skills"), "mine");
@@ -178,7 +176,7 @@ async fn update_replaces_a_user_skill_text(cx: &mut TestAppContext) {
     assert_eq!(written, text);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn update_refuses_a_plugin_skill(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -195,7 +193,7 @@ async fn update_refuses_a_plugin_skill(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn remove_refuses_a_plugin_skill(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     install_plugin(fixture.dir.path(), true);
@@ -217,7 +215,7 @@ async fn remove_refuses_a_plugin_skill(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn update_refuses_a_file_changed_since_it_was_read(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     write_skill(&fixture.dir.path().join("skills"), "mine");
@@ -266,7 +264,7 @@ fn link_skill(fixture: &Fixture) -> std::path::PathBuf {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_linked_skill_folder_is_not_listed_or_touched(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let link = link_skill(&fixture);
@@ -298,7 +296,7 @@ async fn a_linked_skill_folder_is_not_listed_or_touched(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn update_refuses_text_with_another_name(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     write_skill(&fixture.dir.path().join("skills"), "mine");
@@ -314,7 +312,7 @@ async fn update_refuses_text_with_another_name(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn open_asks_the_window_for_the_skills_page(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let asked = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -334,7 +332,7 @@ async fn open_asks_the_window_for_the_skills_page(cx: &mut TestAppContext) {
     assert_eq!(asked.get(), 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_new_skill_starts_from_the_template_it_names(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(

@@ -1,7 +1,7 @@
 use std::io::Read as _;
 use std::path::Path;
 
-use gpui_kit::{AppContext as _, AsyncApp};
+use gpui::{AppContext as _, AsyncApp};
 use kg_domain::{
     OpError, OpResult, PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp,
 };
