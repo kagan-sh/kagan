@@ -156,14 +156,13 @@ impl TestServer {
                         let mut buffer = [0u8; 1024];
                         loop {
                             match stream.read(&mut buffer) {
-                                Ok(0) => break,
+                                Ok(0) | Err(_) => break,
                                 Ok(read) => {
                                     request.extend_from_slice(&buffer[..read]);
                                     if request.windows(4).any(|window| window == b"\r\n\r\n") {
                                         break;
                                     }
                                 }
-                                Err(_) => break,
                             }
                         }
                         thread_requests
@@ -288,37 +287,27 @@ fn command_op(command: &str) -> Op {
     })
 }
 
-#[gpui_kit::test]
-fn the_fixture_checks_and_its_runtime_identity_works(cx: &mut TestAppContext) {
-    let fixture = materialize(free_port());
-    assert_eq!(
-        super::check_plugin(&fixture.root).unwrap(),
-        Vec::<String>::new()
-    );
-    let opened = open_contract(cx, fixture, false);
-    let runtime = tool(cx, "runtime", Value::Null);
-    assert_eq!(runtime["pluginId"], CONTRACT);
-    assert_eq!(runtime["settings"], json!({ "greeting": "hello" }));
-    assert_eq!(runtime["env"], json!([]));
-    assert_eq!(runtime["crypto"]["length"], 16);
-    let bytes = runtime["crypto"]["bytes"].as_array().unwrap();
-    assert_eq!(bytes.len(), 16);
+fn assert_byte_list(value: &Value, len: usize) {
+    let bytes = value.as_array().unwrap();
+    assert_eq!(bytes.len(), len);
     for byte in bytes {
         assert!(byte.as_u64().is_some_and(|byte| byte <= 255));
     }
+}
+
+fn non_empty(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| !text.is_empty())
+}
+
+fn assert_crypto_and_encoding(runtime: &Value) {
+    assert_eq!(runtime["crypto"]["length"], 16);
+    assert_byte_list(&runtime["crypto"]["bytes"], 16);
+    assert_byte_list(&runtime["crypto"]["randomValues"], 16);
     let uuid = runtime["crypto"]["uuid"].as_str().unwrap();
     let uuid_again = runtime["crypto"]["uuidAgain"].as_str().unwrap();
     assert_eq!(uuid.len(), 36, "{runtime}");
     assert_eq!(uuid_again.len(), 36, "{runtime}");
     assert_ne!(uuid, uuid_again, "{runtime}");
-    let random_values = runtime["crypto"]["randomValues"].as_array().unwrap();
-    assert_eq!(random_values.len(), 16);
-    assert!(
-        random_values
-            .iter()
-            .all(|byte| byte.as_u64().is_some_and(|byte| byte <= 255)),
-        "{runtime}"
-    );
     let random_hex = runtime["crypto"]["randomHex"].as_str().unwrap();
     assert_eq!(random_hex.len(), 16, "{runtime}");
     assert!(
@@ -334,6 +323,9 @@ fn the_fixture_checks_and_its_runtime_identity_works(cx: &mut TestAppContext) {
     assert_eq!(runtime["encoding"]["bytes"], json!([104, 195, 169]));
     assert_eq!(runtime["encoding"]["text"], "hé");
     assert_eq!(runtime["encoding"]["fatalRejected"], true);
+}
+
+fn assert_timers_and_url(runtime: &Value) {
     assert_eq!(runtime["url"]["hostname"], "example.test");
     assert_eq!(runtime["url"]["pathname"], "/a");
     assert_eq!(runtime["url"]["param"], "1");
@@ -344,12 +336,20 @@ fn the_fixture_checks_and_its_runtime_identity_works(cx: &mut TestAppContext) {
     assert_eq!(runtime["ticksAfterStop"], 2);
     assert_eq!(runtime["microtaskOrder"], json!(["sync", "microtask"]));
     assert_eq!(runtime["consoleReady"], true);
+}
+
+fn assert_runtime_probe(runtime: &Value, opened: &Opened) {
+    assert_eq!(runtime["pluginId"], CONTRACT);
+    assert_eq!(runtime["settings"], json!({ "greeting": "hello" }));
+    assert_eq!(runtime["env"], json!([]));
+    assert_crypto_and_encoding(runtime);
+    assert_timers_and_url(runtime);
     assert_eq!(runtime["threadOnScreen"], false);
     assert!(runtime["context"].is_object(), "{runtime}");
     assert!(runtime["theme"].is_object(), "{runtime}");
     let process = &runtime["process"];
-    assert!(process["platform"].as_str().is_some_and(|p| !p.is_empty()));
-    assert!(process["arch"].as_str().is_some_and(|p| !p.is_empty()));
+    assert!(non_empty(&process["platform"]));
+    assert!(non_empty(&process["arch"]));
     assert_eq!(
         std::fs::canonicalize(process["dataDir"].as_str().unwrap()).unwrap(),
         std::fs::canonicalize(opened.plugin_data()).unwrap()
@@ -360,6 +360,18 @@ fn the_fixture_checks_and_its_runtime_identity_works(cx: &mut TestAppContext) {
     ))
     .unwrap();
     assert!(log.contains("contract log"), "{log}");
+}
+
+#[gpui_kit::test]
+fn the_fixture_checks_and_its_runtime_identity_works(cx: &mut TestAppContext) {
+    let fixture = materialize(free_port());
+    assert_eq!(
+        super::check_plugin(&fixture.root).unwrap(),
+        Vec::<String>::new()
+    );
+    let opened = open_contract(cx, fixture, false);
+    let runtime = tool(cx, "runtime", Value::Null);
+    assert_runtime_probe(&runtime, &opened);
 }
 
 #[gpui_kit::test]
