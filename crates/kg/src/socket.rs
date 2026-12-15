@@ -151,6 +151,12 @@ pub(crate) fn location() -> io::Result<std::ffi::OsString> {
 
 #[cfg(windows)]
 pub(crate) fn name(location: &std::ffi::OsStr) -> io::Result<Name<'static>> {
+    if location.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the socket name is empty",
+        ));
+    }
     Ok(Name::from_os(location))
 }
 
