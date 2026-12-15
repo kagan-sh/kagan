@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use agent_client_protocol::v1::schema::{
-    ContentBlock, EmbeddedResource, EmbeddedResourceResource, ImageContent, ResourceLink,
-    TextContent, TextResourceContents,
-};
 use kg_domain::{ATTACHMENT_MAX_BYTES, Attachment, ThreadId};
 
 use super::client::FileSupport;
+use super::wire::{
+    ContentBlock, EmbeddedResource, EmbeddedResourceResource, ImageContent, ResourceLink,
+    TextContent, TextResourceContents,
+};
 
 pub(super) struct Prepared {
     pub(super) blocks: Vec<ContentBlock>,

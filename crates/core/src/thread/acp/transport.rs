@@ -5,12 +5,12 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use agent_client_protocol::{Channel, TransportFrame};
 use gpui_kit::BackgroundExecutor;
 use kg_domain::TEXT_MAX;
 use kg_process::Process;
 
 use super::client::{AcpError, Launch};
+use super::proto::{self, Message};
 
 pub(super) const EXIT_GRACE: Duration = Duration::from_secs(2);
 const TAIL_LINES: usize = 20;
@@ -23,8 +23,9 @@ const READ_BACKLOG: usize = 64;
 
 pub(super) struct Transport {
     pub(super) lines: std::sync::mpsc::Receiver<String>,
-    pub(super) frames: futures::channel::mpsc::UnboundedSender<TransportFrame>,
-    pub(super) channel: Channel,
+    pub(super) frames: futures::channel::mpsc::UnboundedSender<Message>,
+    pub(super) inbound: futures::channel::mpsc::UnboundedReceiver<Message>,
+    pub(super) outbound: futures::channel::mpsc::UnboundedSender<Message>,
 }
 
 pub(super) fn spawn(launch: &Launch) -> Result<Process, AcpError> {
@@ -140,13 +141,14 @@ pub(super) fn carry(
             let _ = lines.send(line);
         });
     })?;
-    let (frames, inbound) = futures::channel::mpsc::unbounded::<TransportFrame>();
-    let (outbound, written) = futures::channel::mpsc::unbounded::<TransportFrame>();
+    let (frames, inbound) = futures::channel::mpsc::unbounded::<Message>();
+    let (outbound, written) = futures::channel::mpsc::unbounded::<Message>();
     worker("kg-acp-write", move || write_frames(input, written))?;
     Ok(Transport {
         lines: read,
         frames,
-        channel: Channel::new(inbound, outbound),
+        inbound,
+        outbound,
     })
 }
 
@@ -219,11 +221,11 @@ fn text(line: &[u8]) -> String {
 
 fn write_frames(
     mut input: impl Input,
-    mut written: futures::channel::mpsc::UnboundedReceiver<TransportFrame>,
+    mut written: futures::channel::mpsc::UnboundedReceiver<Message>,
 ) {
     use futures::StreamExt as _;
-    while let Some(frame) = futures::executor::block_on(written.next()) {
-        let Ok(mut line) = frame.to_json() else {
+    while let Some(message) = futures::executor::block_on(written.next()) {
+        let Some(mut line) = message.to_json() else {
             continue;
         };
         line.push('\n');
@@ -303,7 +305,7 @@ fn pipes(
 
 pub(super) async fn pump(
     lines: std::sync::mpsc::Receiver<String>,
-    frames: futures::channel::mpsc::UnboundedSender<TransportFrame>,
+    frames: futures::channel::mpsc::UnboundedSender<Message>,
     connection: impl Future<Output = Result<(), AcpError>>,
     executor: &BackgroundExecutor,
 ) -> Result<(), AcpError> {
@@ -319,10 +321,8 @@ pub(super) async fn pump(
                     // test harness's summary as it ends. It is not asking anything, so there is
                     // nothing to answer, and an answer would be a write to a pipe the ending
                     // agent may have closed: that failed write is then reported as its failure.
-                    if let TransportFrame::Single(message) = TransportFrame::parse_json(&line)
-                        && frames
-                            .unbounded_send(TransportFrame::Single(message))
-                            .is_err()
+                    if let Some(message) = proto::parse(&line)
+                        && frames.unbounded_send(message).is_err()
                     {
                         return Ok(());
                     }

@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 500d244ee0407fbea690f17cfc5a79d23fe0d15ed4bb2f82dfc83f884d67c87d
+cargo-lock 907b736a9aaab35ece59a29b49e4d73e9c7bbfe81b977da3f6fd95e9dfeea3f0
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -8916,8 +8916,6 @@ scopeguard 1.2.0
 secret-service 5.2.0
 security-framework-sys 2.17.0
 security-framework 3.7.0
-serde_with 3.25.0
-serde_with_macros 3.25.0
 shellexpand 3.1.2
 signal-hook-registry 1.4.8
 signal-hook 0.4.6
@@ -8948,7 +8946,6 @@ unicode-id 0.3.7
 unicode-segmentation 1.13.3
 unicode-vo 0.1.0
 unicode-width 0.2.3
-unicode-xid 0.2.6
 url 2.5.9
 uuid 1.29.3
 version_check 0.9.5
@@ -14256,9 +14253,6 @@ accesskit_consumer 0.38.0
 accesskit_macos 0.26.3
 accesskit_unix 0.22.1
 accesskit_windows 0.34.0
-agent-client-protocol-derive 5.8.0
-agent-client-protocol-schema 1.24.0
-agent-client-protocol 5.8.0
 allocator-api2 0.2.21
 anyhow 1.0.105
 arraydeque 0.5.1
@@ -14283,7 +14277,6 @@ gpui-fast-d3d11 0.1.22
 gpui-fast-scheduler 0.1.22
 granit-parser 1.3.0
 half 2.7.1
-ident_case 1.0.1
 image-webp 0.2.4
 image 0.25.10
 inventory 0.3.25
@@ -17864,35 +17857,6 @@ imagesize 0.15.0
 MIT License
 
 Copyright (c) 2017 Maiddog
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-================================================================================
-MIT
-darling 0.24.1
-darling_core 0.24.1
-darling_macro 0.24.1
-
-MIT License
-
-Copyright (c) 2017 Ted Driggs
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
