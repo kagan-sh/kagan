@@ -31,15 +31,7 @@ pub(super) fn scan_code(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
             line_start = false;
             continue;
         }
-        if rust && starts(text, i, "//") {
-            let end = line_end(text, i);
-            emit(out, base, i, end, "comment");
-            i = end;
-            continue;
-        }
-        if rust && starts(text, i, "/*") {
-            let end = nested_block_comment_end(text, i, "/*", "*/");
-            emit(out, base, i, end, "comment");
+        if rust && let Some(end) = rust_comment(text, i, base, out) {
             i = end;
             continue;
         }
@@ -49,57 +41,13 @@ pub(super) fn scan_code(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
             line_start = false;
             continue;
         }
-        if rust && (starts(text, i, "#[") || starts(text, i, "#![")) {
-            let bracket = if starts(text, i, "#![") { i + 2 } else { i + 1 };
-            let end = attribute_end(text, bracket);
-            emit(out, base, i, end, "attribute");
+        if rust && let Some(end) = rust_prefix(text, i, base, out, &mut expect, &mut after_dot) {
             i = end;
             line_start = false;
             continue;
         }
-        if rust
-            && matches!(b, b'r' | b'b')
-            && let Some(end) = rust_raw_string_end(text, i)
-        {
-            emit(out, base, i, end, "string");
+        if let Some(end) = sigil(spec, text, i, base, out, &mut after_dot) {
             i = end;
-            expect = Expect::None;
-            after_dot = false;
-            line_start = false;
-            continue;
-        }
-        if rust && b == b'\'' {
-            if let Some(end) = rust_char_end(text, i) {
-                emit(out, base, i, end, "string");
-                i = end;
-            } else {
-                let end = ident_end(text, i + 1).max(i + 1);
-                emit(out, base, i, end, "variable.special");
-                i = end;
-            }
-            expect = Expect::None;
-            after_dot = false;
-            line_start = false;
-            continue;
-        }
-        if b == b'@' && spec.features.has(Features::ATTRIBUTES) {
-            let end = ident_end(text, i + 1);
-            if end > i + 1 {
-                emit(out, base, i, end, "attribute");
-                i = end;
-                after_dot = false;
-                line_start = false;
-                continue;
-            }
-        }
-        if b == b'$'
-            && spec.features.has(Features::DOLLAR_VARS)
-            && byte(text, i + 1).is_some_and(is_ident_start)
-        {
-            let end = ident_end(text, i + 1);
-            emit(out, base, i, end, "variable.special");
-            i = end;
-            after_dot = false;
             line_start = false;
             continue;
         }
@@ -152,6 +100,88 @@ pub(super) fn scan_code(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
         i = step(text, i);
         line_start = false;
     }
+}
+
+fn sigil(
+    spec: &Spec,
+    text: &str,
+    i: usize,
+    base: usize,
+    out: &mut Vec<Token>,
+    after_dot: &mut bool,
+) -> Option<usize> {
+    let b = byte(text, i).unwrap_or(0);
+    if b == b'@' && spec.features.has(Features::ATTRIBUTES) {
+        let end = ident_end(text, i + 1);
+        if end > i + 1 {
+            emit(out, base, i, end, "attribute");
+            *after_dot = false;
+            return Some(end);
+        }
+    }
+    if b == b'$'
+        && spec.features.has(Features::DOLLAR_VARS)
+        && byte(text, i + 1).is_some_and(is_ident_start)
+    {
+        let end = ident_end(text, i + 1);
+        emit(out, base, i, end, "variable.special");
+        *after_dot = false;
+        return Some(end);
+    }
+    None
+}
+
+fn rust_comment(text: &str, i: usize, base: usize, out: &mut Vec<Token>) -> Option<usize> {
+    if starts(text, i, "//") {
+        let end = line_end(text, i);
+        emit(out, base, i, end, "comment");
+        return Some(end);
+    }
+    if starts(text, i, "/*") {
+        let end = nested_block_comment_end(text, i, "/*", "*/");
+        emit(out, base, i, end, "comment");
+        return Some(end);
+    }
+    None
+}
+
+fn rust_prefix(
+    text: &str,
+    i: usize,
+    base: usize,
+    out: &mut Vec<Token>,
+    expect: &mut Expect,
+    after_dot: &mut bool,
+) -> Option<usize> {
+    if starts(text, i, "#[") || starts(text, i, "#![") {
+        let bracket = if starts(text, i, "#![") { i + 2 } else { i + 1 };
+        let end = attribute_end(text, bracket);
+        emit(out, base, i, end, "attribute");
+        return Some(end);
+    }
+    let b = byte(text, i).unwrap_or(0);
+    if matches!(b, b'r' | b'b')
+        && let Some(end) = rust_raw_string_end(text, i)
+    {
+        emit(out, base, i, end, "string");
+        *expect = Expect::None;
+        *after_dot = false;
+        return Some(end);
+    }
+    if b == b'\'' {
+        let end = if let Some(end) = rust_char_end(text, i) {
+            emit(out, base, i, end, "string");
+            end
+        } else {
+            let end = ident_end(text, i + 1).max(i + 1);
+            emit(out, base, i, end, "variable.special");
+            end
+        };
+        *expect = Expect::None;
+        *after_dot = false;
+        return Some(end);
+    }
+    None
 }
 
 fn rust_raw_string_end(text: &str, start: usize) -> Option<usize> {

@@ -282,6 +282,30 @@ pub(crate) fn scan_yaml(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
     }
 }
 
+fn toml_header(text: &str, i: usize, base: usize, out: &mut Vec<Token>) -> usize {
+    let bytes = text.as_bytes();
+    let double = byte(text, i + 1) == Some(b'[');
+    let open_len = if double { 2 } else { 1 };
+    let name_start = i + open_len;
+    let mut j = name_start;
+    while j < bytes.len() && bytes[j] != b']' && bytes[j] != b'\n' {
+        j += 1;
+    }
+    emit(out, base, i, name_start, "punctuation.bracket");
+    let name_end = trim_end_range(bytes, name_start, j);
+    if name_end > name_start {
+        emit(out, base, name_start, name_end, "property");
+    }
+    let mut close_end = j;
+    while close_end < bytes.len() && close_end < j + open_len && bytes[close_end] == b']' {
+        close_end += 1;
+    }
+    if close_end > j {
+        emit(out, base, j, close_end, "punctuation.bracket");
+    }
+    close_end
+}
+
 pub(crate) fn scan_toml(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token>) {
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -305,26 +329,7 @@ pub(crate) fn scan_toml(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
             continue;
         }
         if line_start && b == b'[' {
-            let double = byte(text, i + 1) == Some(b'[');
-            let open_len = if double { 2 } else { 1 };
-            let name_start = i + open_len;
-            let mut j = name_start;
-            while j < bytes.len() && bytes[j] != b']' && bytes[j] != b'\n' {
-                j += 1;
-            }
-            emit(out, base, i, name_start, "punctuation.bracket");
-            let name_end = trim_end_range(bytes, name_start, j);
-            if name_end > name_start {
-                emit(out, base, name_start, name_end, "property");
-            }
-            let mut close_end = j;
-            while close_end < bytes.len() && close_end < j + open_len && bytes[close_end] == b']' {
-                close_end += 1;
-            }
-            if close_end > j {
-                emit(out, base, j, close_end, "punctuation.bracket");
-            }
-            i = close_end;
+            i = toml_header(text, i, base, out);
             line_start = false;
             continue;
         }
