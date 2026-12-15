@@ -4,6 +4,20 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Number, Value};
 
 const MAX_DEPTH: usize = 32;
+const UNSUPPORTED_KEYWORDS: [&str; 12] = [
+    "pattern",
+    "patternProperties",
+    "$ref",
+    "$dynamicRef",
+    "if",
+    "then",
+    "else",
+    "prefixItems",
+    "contains",
+    "propertyNames",
+    "dependentRequired",
+    "dependentSchemas",
+];
 
 #[derive(Debug)]
 pub(crate) struct Validator {
@@ -28,7 +42,7 @@ struct ObjectSchema {
     maximum: Option<Number>,
     exclusive_minimum: Option<Number>,
     exclusive_maximum: Option<Number>,
-    multiple_of: Option<f64>,
+    multiple_of: Option<Number>,
     items: Option<Box<Node>>,
     min_items: Option<usize>,
     max_items: Option<usize>,
@@ -90,7 +104,15 @@ fn compile_node(schema: &Value, depth: usize) -> Result<Node, String> {
     match schema {
         Value::Bool(true) => Ok(Node::Allow),
         Value::Bool(false) => Ok(Node::Deny),
-        Value::Object(fields) => Ok(Node::Object(Box::new(compile_object(fields, depth)?))),
+        Value::Object(fields) => {
+            if let Some(keyword) = fields
+                .keys()
+                .find(|key| UNSUPPORTED_KEYWORDS.contains(&key.as_str()))
+            {
+                return Err(format!("unsupported schema keyword {keyword:?}"));
+            }
+            Ok(Node::Object(Box::new(compile_object(fields, depth)?)))
+        }
         _ => Err("schema must be a boolean or a JSON object".into()),
     }
 }
@@ -188,18 +210,20 @@ fn optional_number(fields: &Map<String, Value>, keyword: &str) -> Result<Option<
     })
 }
 
-fn optional_multiple_of(fields: &Map<String, Value>) -> Result<Option<f64>, String> {
+fn optional_multiple_of(fields: &Map<String, Value>) -> Result<Option<Number>, String> {
     let Some(value) = fields.get("multipleOf") else {
         return Ok(None);
     };
     let Value::Number(number) = value else {
         return Err("multipleOf must be a positive finite number".into());
     };
-    let divisor = number
+    let valid = number
         .as_f64()
-        .filter(|value| value.is_finite() && *value > 0.0)
-        .ok_or_else(|| "multipleOf must be a positive finite number".to_owned())?;
-    Ok(Some(divisor))
+        .is_some_and(|value| value.is_finite() && value > 0.0);
+    if !valid {
+        return Err("multipleOf must be a positive finite number".into());
+    }
+    Ok(Some(number.clone()))
 }
 
 fn optional_schema(
@@ -353,6 +377,9 @@ fn validate_string(schema: &ObjectSchema, instance: &Value, path: &str) -> Resul
     let Value::String(text) = instance else {
         return Ok(());
     };
+    if schema.min_length.is_none() && schema.max_length.is_none() {
+        return Ok(());
+    }
     let length = text.chars().count();
     if let Some(min) = schema.min_length
         && length < min
@@ -391,17 +418,34 @@ fn validate_number(schema: &ObjectSchema, instance: &Value, path: &str) -> Resul
     {
         return Err(format!("{path}: number is not below the exclusive maximum"));
     }
-    if let Some(divisor) = schema.multiple_of {
-        let Some(value) = number.as_f64() else {
-            return Err(format!("{path}: number is not a multiple of {divisor}"));
-        };
-        let quotient = value / divisor;
-        let nearest = quotient.round();
-        if !quotient.is_finite() || (quotient - nearest).abs() > 1e-9 * nearest.abs().max(1.0) {
-            return Err(format!("{path}: number is not a multiple of {divisor}"));
-        }
+    if let Some(divisor) = &schema.multiple_of
+        && !is_multiple_of(number, divisor)
+    {
+        return Err(format!("{path}: number is not a multiple of {divisor}"));
     }
     Ok(())
+}
+
+fn is_multiple_of(value: &Number, divisor: &Number) -> bool {
+    if let (Some(value), Some(divisor)) = (value.as_u64(), divisor.as_u64()) {
+        return divisor != 0 && value % divisor == 0;
+    }
+    if let (Some(value), Some(divisor)) = (value.as_i64(), divisor.as_i64()) {
+        return divisor != 0 && value % divisor == 0;
+    }
+    let (Some(value), Some(divisor)) = (value.as_f64(), divisor.as_f64()) else {
+        return false;
+    };
+    if !value.is_finite() || !divisor.is_finite() || divisor <= 0.0 {
+        return false;
+    }
+    let quotient = value / divisor;
+    if !quotient.is_finite() {
+        return false;
+    }
+    let nearest = quotient.round();
+    let tolerance = (f64::EPSILON * 8.0 * quotient.abs().max(1.0)).min(0.25);
+    (quotient - nearest).abs() <= tolerance
 }
 
 fn cmp_numbers(left: &Number, right: &Number) -> Ordering {

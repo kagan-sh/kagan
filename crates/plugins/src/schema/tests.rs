@@ -127,6 +127,22 @@ fn numbers_check_bounds_and_multiples() {
 }
 
 #[test]
+fn multiple_of_handles_large_values_and_floats_exactly() {
+    let twos = json!({ "multipleOf": 2 });
+    assert!(!accepts(&twos, json!(1_000_000_001)));
+    assert!(accepts(&twos, json!(1_000_000_000)));
+
+    let ones = json!({ "multipleOf": 1 });
+    assert!(!accepts(&ones, json!(1_000_000_000.5)));
+
+    let cents = json!({ "multipleOf": 0.01 });
+    assert!(!accepts(&cents, json!(5_000_000.005)));
+
+    let tenths = json!({ "multipleOf": 0.1 });
+    assert!(accepts(&tenths, json!(0.3)));
+}
+
+#[test]
 fn arrays_check_items_counts_and_uniqueness() {
     let schema = json!({
         "type": "array",
@@ -264,6 +280,39 @@ fn invalid_schemas_fail_to_compile() {
         assert!(!compiles(&schema), "should not compile: {schema}");
         assert!(Validator::compile(&schema).is_err(), "{schema}");
     }
+}
+
+#[test]
+fn unsupported_validation_keywords_fail_to_compile() {
+    for keyword in [
+        "pattern",
+        "patternProperties",
+        "$ref",
+        "$dynamicRef",
+        "if",
+        "then",
+        "else",
+        "prefixItems",
+        "contains",
+        "propertyNames",
+        "dependentRequired",
+        "dependentSchemas",
+    ] {
+        let mut fields = serde_json::Map::new();
+        fields.insert(keyword.to_owned(), Value::Bool(true));
+        let error = Validator::compile(&Value::Object(fields)).unwrap_err();
+        assert!(error.contains("unsupported"), "{keyword}: {error}");
+        assert!(error.contains(keyword), "{keyword}: {error}");
+    }
+
+    let annotations = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Title",
+        "description": "Description",
+        "default": 1,
+        "examples": [1]
+    });
+    assert!(compiles(&annotations));
 }
 
 #[test]
