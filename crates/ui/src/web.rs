@@ -120,10 +120,51 @@ pub(crate) fn mime(path: &str) -> &'static str {
 pub(crate) fn theme_css(cx: &gpui_kit::App) -> String {
     let state = ThemeState::global(cx);
     let state = state.read(cx);
-    stylesheet(
-        &tokens(&state.palette, &state.look(), &state.families()),
-        scheme(state.mode),
-    )
+    stylesheet(&state_tokens(state), scheme(state.mode))
+}
+
+fn state_tokens(state: &ThemeState) -> Vec<(&'static str, String)> {
+    tokens(&state.palette, &state.look(), &state.families())
+}
+
+pub(crate) fn workbench_theme(cx: &gpui_kit::App) -> kg_plugins::WorkbenchTheme {
+    let state = ThemeState::global(cx);
+    workbench_theme_of(state.read(cx))
+}
+
+pub(crate) fn workbench_theme_of(state: &ThemeState) -> kg_plugins::WorkbenchTheme {
+    kg_plugins::WorkbenchTheme {
+        id: state.theme_id().to_owned(),
+        mode: scheme(state.mode).to_owned(),
+        colors: workbench_colors(&state.palette),
+        css_vars: state_tokens(state)
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect(),
+    }
+}
+
+fn workbench_colors(palette: &kg_domain::Palette) -> kg_plugins::WorkbenchColors {
+    kg_plugins::WorkbenchColors {
+        bg: palette.bg.hex(),
+        surface: palette.surface.hex(),
+        sidebar: palette.surface.hex(),
+        raised: palette.raised.hex(),
+        hover: palette.hover.unwrap_or(palette.raised).hex(),
+        ink: palette.ink.hex(),
+        muted: palette.muted.hex(),
+        line: palette.line.hex(),
+        accent: palette.accent.hex(),
+        action: palette.action.unwrap_or(palette.ink).hex(),
+        action_ink: palette.bg.hex(),
+        focus: palette.ink.hex(),
+        needs: palette.needs.hex(),
+        working: palette.working.hex(),
+        failed: palette.failed.hex(),
+        added: palette.added().hex(),
+        selection: palette.selection().hex(),
+        input: palette.input().hex(),
+    }
 }
 
 fn stylesheet(tokens: &[(&'static str, String)], scheme: &str) -> String {
@@ -156,29 +197,28 @@ fn tokens(
     look: &kg_domain::Look,
     families: &Families,
 ) -> Vec<(&'static str, String)> {
-    let hover = palette.hover.unwrap_or(palette.raised);
+    let colors = workbench_colors(palette);
     let px = |value: u16| format!("{value}px");
     let mut tokens: Vec<(&'static str, String)> = [
-        ("--bg", palette.bg),
-        ("--surface", palette.surface),
-        ("--raised", palette.raised),
-        ("--hover", hover),
-        ("--ink", palette.ink),
-        ("--muted", palette.muted),
-        ("--line", palette.line),
-        ("--accent", palette.accent),
-        ("--action", palette.action.unwrap_or(palette.ink)),
-        ("--action-ink", palette.bg),
-        ("--focus", palette.ink),
-        ("--needs", palette.needs),
-        ("--failed", palette.failed),
-        ("--added", palette.added()),
-        ("--working", palette.working),
-        ("--selection", palette.selection()),
-        ("--input", palette.input()),
+        ("--bg", colors.bg),
+        ("--surface", colors.surface),
+        ("--raised", colors.raised),
+        ("--hover", colors.hover),
+        ("--ink", colors.ink),
+        ("--muted", colors.muted),
+        ("--line", colors.line),
+        ("--accent", colors.accent),
+        ("--action", colors.action),
+        ("--action-ink", colors.action_ink),
+        ("--focus", colors.focus),
+        ("--needs", colors.needs),
+        ("--failed", colors.failed),
+        ("--added", colors.added),
+        ("--working", colors.working),
+        ("--selection", colors.selection),
+        ("--input", colors.input),
     ]
     .into_iter()
-    .map(|(name, color)| (name, color.hex()))
     .collect();
     tokens.extend([
         ("--space-xs", px(look.space.xs)),
@@ -331,10 +371,7 @@ pub(crate) const BRIDGE: &str = r#"(function(){function post(message){var text;t
 pub(crate) fn theme_refresh(cx: &gpui_kit::App) -> String {
     let state = ThemeState::global(cx);
     let state = state.read(cx);
-    refresh(
-        &tokens(&state.palette, &state.look(), &state.families()),
-        scheme(state.mode),
-    )
+    refresh(&state_tokens(state), scheme(state.mode))
 }
 
 fn refresh(tokens: &[(&'static str, String)], scheme: &str) -> String {

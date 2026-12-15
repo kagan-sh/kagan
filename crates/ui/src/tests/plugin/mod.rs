@@ -3,6 +3,7 @@ mod drag;
 pub(super) mod panels;
 mod replace;
 mod surfaces;
+mod theme;
 mod thread_chat;
 
 #[cfg(unix)]
