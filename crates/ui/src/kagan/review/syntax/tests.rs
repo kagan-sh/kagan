@@ -815,34 +815,77 @@ fn toml_malformed_table_headers_stay_on_char_boundaries() {
     assert_eq!(token_at(&tokens, source, "é"), "variable");
 }
 
-fn assert_bounded(language: &str, source: &str) {
-    let started = Instant::now();
-    assert_valid_tokens(language, source);
-    let elapsed = started.elapsed();
+const MAX_LINEAR_RATIO: f64 = 6.0;
+const SCALING_TRIALS: u32 = 5;
+
+fn min_tokenize_time(language: &str, source: &str) -> Duration {
+    (0..SCALING_TRIALS)
+        .map(|_| {
+            let started = Instant::now();
+            let tokens = tokenizer::highlight(language, source);
+            let elapsed = started.elapsed();
+            std::hint::black_box(tokens);
+            elapsed
+        })
+        .min()
+        .unwrap_or(Duration::ZERO)
+}
+
+fn assert_linear_scaling(language: &str, small: &str, large: &str) {
+    assert_valid_tokens(language, small);
+    assert_valid_tokens(language, large);
+    let small_time = min_tokenize_time(language, small);
+    let large_time = min_tokenize_time(language, large);
+    let ratio = large_time.as_nanos() as f64 / small_time.as_nanos().max(1) as f64;
     assert!(
-        elapsed < Duration::from_secs(1),
-        "{language}: {} bytes took {elapsed:?}",
-        source.len()
+        ratio < MAX_LINEAR_RATIO,
+        "{language}: {} bytes took {small_time:?}, {} bytes took {large_time:?} (ratio {ratio:.1})",
+        small.len(),
+        large.len()
     );
+}
+
+fn distinct_unmatched_backticks(runs: usize) -> String {
+    let mut source = String::new();
+    for length in 1..=runs {
+        if length > 1 {
+            source.push(' ');
+        }
+        for _ in 0..length {
+            source.push('`');
+        }
+    }
+    source
 }
 
 #[test]
 fn unbalanced_html_entities_stay_linear() {
-    let source = format!("<p>{}</p>", "&".repeat(300_000));
-    assert_bounded("html", &source);
+    let small = format!("<p>{}</p>", "&".repeat(100_000));
+    let large = format!("<p>{}</p>", "&".repeat(400_000));
+    assert_linear_scaling("html", &small, &large);
 }
 
 #[test]
 fn unclosed_markdown_links_stay_linear() {
-    assert_bounded("markdown", &"[".repeat(300_000));
-    assert_bounded("markdown", &"[a](x".repeat(100_000));
-    assert_bounded("markdown", &"` `` ``` ".repeat(10_000));
+    assert_linear_scaling("markdown", &"[".repeat(100_000), &"[".repeat(400_000));
+    assert_linear_scaling(
+        "markdown",
+        &"[a](x".repeat(50_000),
+        &"[a](x".repeat(200_000),
+    );
+}
+
+#[test]
+fn unclosed_markdown_backticks_stay_linear() {
+    let small = distinct_unmatched_backticks(700);
+    let large = distinct_unmatched_backticks(1400);
+    assert_linear_scaling("markdown", &small, &large);
 }
 
 #[test]
 fn unclosed_make_variables_stay_within_their_line() {
-    let source = "x: $(x\n".repeat(30_000);
-    assert_bounded("make", &source);
+    let line = format!("x: $(unclosed {}\n", "a".repeat(228));
+    assert_linear_scaling("make", &line.repeat(500), &line.repeat(2000));
 }
 
 #[test]
