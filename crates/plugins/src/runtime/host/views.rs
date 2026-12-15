@@ -232,9 +232,6 @@ impl PluginHost {
         window: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) -> Task<std::result::Result<Entity<ScriptView>, MountError>> {
-        if self.is_loaded_usable(id) {
-            return Task::ready(self.mount_now(id, export, mount, window, cx));
-        }
         let id = id.clone();
         let export = export.to_owned();
         let load = self.load(&id, cx);

@@ -97,6 +97,37 @@ fn a_plugin_with_only_a_settings_view_gets_a_page(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_loaded_plugin_mounts_its_settings_view_when_settings_opens(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
+    cx.run_until_parked();
+    let id = PluginId(VIEW.into());
+    let host = cx.update(|cx| kg_plugins::PluginHost::global(cx));
+    let load = cx.update(|cx| host.update(cx, |host, cx| host.ensure_loaded(&id, cx)));
+    if let Some(load) = load {
+        cx.foreground_executor().block_test(load).unwrap();
+    }
+    cx.run_until_parked();
+    assert!(
+        cx.update(|cx| host.read(cx).generation(&id).is_some()),
+        "the plugin is loaded before Settings opens"
+    );
+
+    open_settings(cx, window);
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).settings_view_mounted(&id)) || shows(cx, window, "note")
+    });
+    assert!(
+        cx.update(|cx| kagan.read(cx).settings_view_mounted(&id)),
+        "the view mounts for an already loaded plugin"
+    );
+    assert!(
+        !shows(cx, window, "note"),
+        "no mount error note: {}",
+        crate::tests::kagan::label(cx, window, "note")
+    );
+}
+
+#[gpui_kit::test]
 fn the_installed_switch_disables_and_enables_a_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
