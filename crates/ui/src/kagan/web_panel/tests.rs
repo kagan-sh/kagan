@@ -1,17 +1,14 @@
 use crate::ui_observe::UiObserveExt as _;
-#[cfg(target_os = "macos")]
-use gpui_kit::App;
 use gpui_kit::{
-    AppContext as _, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _,
+    App, AppContext as _, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Styled as _,
 };
-#[cfg(target_os = "macos")]
 use kg_domain::PluginId;
-#[cfg(target_os = "macos")]
 use kg_plugins::PluginHost;
 
 #[cfg(target_os = "macos")]
-use super::native::{Pages, SlotHeld, SlotMeta, find, save};
-#[cfg(target_os = "macos")]
+use super::native::{Pages, find};
+use super::native::{SlotHeld, SlotMeta, save};
 use super::page_watch;
 
 // Puts a raw IPC body on the page channel. The drain, not this helper, checks the generation.
@@ -62,8 +59,21 @@ pub(crate) fn mark_stale(slot: &str, cx: &mut App) -> bool {
     true
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) fn testing_page(plugin: &PluginId, panel: &str, slot: &str, shown: bool, cx: &mut App) {
+pub(crate) fn fake_page(plugin: &PluginId, _panel: &str, file: &str, slot: &str, cx: &mut App) {
+    let generation = PluginHost::try_global(cx)
+        .and_then(|host| host.read(cx).generation(plugin))
+        .unwrap_or(1);
+    super::native::register_fake_page(slot, generation, file, cx);
+}
+
+pub(crate) fn testing_page(
+    plugin: &PluginId,
+    panel: &str,
+    file: &str,
+    slot: &str,
+    shown: bool,
+    cx: &mut App,
+) {
     super::forget(slot, cx);
     let generation = PluginHost::try_global(cx)
         .and_then(|host| host.read(cx).generation(plugin))
@@ -89,7 +99,7 @@ pub(crate) fn testing_page(plugin: &PluginId, panel: &str, slot: &str, shown: bo
             meta: SlotMeta {
                 plugin: plugin.clone(),
                 panel: panel.to_owned(),
-                file: "ui/index.html".to_owned(),
+                file: file.to_owned(),
                 generation,
                 theme: crate::web::ThemeCss::new(String::new()),
                 _drain: drain,
@@ -185,7 +195,9 @@ fn a_surface_verb_finds_the_panel_it_names(cx: &mut gpui_kit::TestAppContext) {
             "the web panel is not open; open it with kg surface open".into()
         ))
     );
-    cx.update(|cx| super::testing_page(&plugin, "board", "surface-board", true, cx));
+    cx.update(|cx| {
+        super::testing_page(&plugin, "board", "ui/index.html", "surface-board", true, cx);
+    });
     assert_eq!(
         page(&plugin, "board", cx),
         Err(OpError::Failed("the web panel has no page".into()))

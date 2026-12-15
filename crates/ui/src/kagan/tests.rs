@@ -12,9 +12,8 @@ pub(crate) use super::tabs::{
     CloseTerminal, NewTerminal, NextTerminal, OpenLocalLink, PreviousTerminal,
 };
 #[cfg(target_os = "macos")]
-pub(crate) use super::web_panel::{
-    deliver as post, forget, inject, mark_stale, queue_page, testing_page,
-};
+pub(crate) use super::web_panel::{deliver as post, forget, inject, mark_stale, queue_page};
+pub(crate) use super::web_panel::{fake_page, testing_page};
 pub(crate) use super::window::{open, window_options};
 
 impl Kagan {

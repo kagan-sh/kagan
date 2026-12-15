@@ -1,10 +1,10 @@
 use gpui_kit::{AnyElement, App, Entity, Window};
-use kg_domain::PluginId;
+use kg_domain::{PluginId, Slot as HostSlot};
 use kg_plugins::{PluginHost, SCHEME};
 
 use super::{page_watch, sentence};
 use crate::kagan::surface::Slot;
-use crate::kagan::{Kagan, right, screen};
+use crate::kagan::{Kagan, Shown as CenterShown, right, screen};
 use crate::web::{self, BRIDGE};
 use crate::web_page::{SyncAction, WebViewPool, reveal_view, sync_global_visibility};
 
@@ -221,14 +221,13 @@ fn place(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -> Shown {
     };
     let (root, grants, generation) = {
         let host = host.read(cx);
+        let Some(generation) = host.generation(&slot.plugin) else {
+            return noted("the plugin is not loaded");
+        };
         let Some(root) = host.plugin_root(&slot.plugin) else {
             return noted("the plugin is not loaded");
         };
-        (
-            root,
-            host.fetch_hosts(&slot.plugin),
-            host.generation(&slot.plugin).unwrap_or(0),
-        )
+        (root, host.fetch_hosts(&slot.plugin), generation)
     };
     open_page(slot, file, &root, &grants, generation, window, cx)
 }
@@ -249,6 +248,13 @@ fn open_page(
     window: &mut Window,
     cx: &mut App,
 ) -> Shown {
+    #[cfg(test)]
+    if fake_hit(&slot.id, generation, file, cx) {
+        return Shown {
+            note: None,
+            page: None,
+        };
+    }
     if let Some(index) = find(cx, &slot.id) {
         let same = {
             let held = &cx.default_global::<Pages>().pages[index];
@@ -454,7 +460,61 @@ fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
         let drawn = !full && kagan.screen.page().is_some_and(|shown| shown.id == page.id);
         open.push((page.id.clone(), drawn));
     }
+    for (slot, drawn) in [
+        (HostSlot::Threads, left),
+        (
+            HostSlot::Review,
+            !full && matches!(kagan.screen.current(), screen::Center::Review(_)),
+        ),
+        (
+            HostSlot::Chat,
+            !full
+                && matches!(
+                    kagan.screen.current(),
+                    screen::Center::Work(CenterShown::Chat(_))
+                ),
+        ),
+    ] {
+        if let Some(mounted) = kagan.slots.replaced.mounted.get(&slot)
+            && mounted.web.is_some()
+        {
+            open.push((mounted.id.clone(), drawn));
+        }
+    }
     open
+}
+
+pub(super) fn failure(slot: &str, cx: &App) -> Option<String> {
+    let pages = cx.try_global::<Pages>()?;
+    let held = pages.pages.iter().find(|page| page.key == slot)?;
+    if held.view.is_some() {
+        return None;
+    }
+    held.note.clone()
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct FakePages(Vec<(String, u64, String)>);
+
+#[cfg(test)]
+impl gpui_kit::Global for FakePages {}
+
+#[cfg(test)]
+pub(super) fn register_fake_page(slot: &str, generation: u64, file: &str, cx: &mut App) {
+    cx.default_global::<FakePages>()
+        .0
+        .push((slot.to_owned(), generation, file.to_owned()));
+}
+
+#[cfg(test)]
+fn fake_hit(slot: &str, generation: u64, file: &str, cx: &App) -> bool {
+    cx.try_global::<FakePages>().is_some_and(|pages| {
+        pages
+            .0
+            .iter()
+            .any(|(key, version, path)| key == slot && *version == generation && path == file)
+    })
 }
 
 fn refresh_theme(cx: &mut App, index: usize) {
@@ -498,7 +558,7 @@ pub(super) fn find(cx: &App, slot: &str) -> Option<usize> {
         .position(|page| page.key == slot)
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 pub(super) fn save(cx: &mut App, slot: SlotHeld) {
     cx.default_global::<Pages>().save(None, slot);
 }

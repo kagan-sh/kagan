@@ -13,7 +13,7 @@ use kg_domain::{DiffNote, DiffScope, Link, Op, PluginId, PluginOp, Slot, SlotCho
 use kg_plugins::{HostUi, PluginHost, ReviewComment};
 use serde_json::json;
 
-use super::{Kagan, surface};
+use super::{Kagan, surface, web_panel};
 use crate::ui_observe::UiObserveExt as _;
 
 actions!(kagan, [UseBuiltInSidebar, UseBuiltInReview, UseBuiltInChat]);
@@ -120,11 +120,11 @@ impl Kagan {
         for slot in Slot::ALL {
             // A chat's body is replaced only while a chat is the thread on screen.
             let Some(plugin) = self.slots.replaced.chosen.get(&slot).cloned() else {
-                self.slots.replaced.mounted.remove(&slot);
+                self.take_mounted(slot, cx);
                 continue;
             };
             if slot == Slot::Chat && !self.chat_shown(cx) {
-                self.slots.replaced.mounted.remove(&slot);
+                self.take_mounted(slot, cx);
                 continue;
             }
             if let Err(reason) = self.fill(slot, &plugin, window, cx) {
@@ -201,12 +201,17 @@ impl Kagan {
         self.note = Some(format!("{line} ({plugin})").into());
     }
 
+    fn take_mounted(&mut self, slot: Slot, cx: &mut App) -> Option<surface::Slot> {
+        let mounted = self.slots.replaced.mounted.remove(&slot)?;
+        if mounted.web.is_some() {
+            web_panel::forget(&mounted.id, cx);
+        }
+        Some(mounted)
+    }
+
     fn empty(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
         let held = self
-            .slots
-            .replaced
-            .mounted
-            .remove(&slot)
+            .take_mounted(slot, cx)
             .is_some_and(|mounted| mounted.focus.contains_focused(window, cx));
         self.slots.replaced.epoch += 1;
         let op = Op::Plugin(PluginOp::Use {
@@ -284,14 +289,27 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let mounted = self.slots.replaced.mounted.get(&slot)?;
-        let view = mounted.view.clone()?;
-        let state = view.read(cx);
-        if state.is_dirty() || state.snapshot().is_none() || built(state).is_err() {
-            let kagan = cx.entity().downgrade();
-            window.defer(cx, move |window, cx| {
-                _ = kagan.update(cx, |this, cx| this.check_built(slot, window, cx));
-            });
-        }
+        let content = if let Some(view) = mounted.view.clone() {
+            let state = view.read(cx);
+            if state.is_dirty() || state.snapshot().is_none() || built(state).is_err() {
+                let kagan = cx.entity().downgrade();
+                window.defer(cx, move |window, cx| {
+                    _ = kagan.update(cx, |this, cx| this.check_built(slot, window, cx));
+                });
+            }
+            view.into_any_element()
+        } else if mounted.web.is_some() {
+            let content = web_panel::body(mounted, window, cx);
+            if web_panel::failed(&mounted.id, cx).is_some() {
+                let kagan = cx.entity().downgrade();
+                window.defer(cx, move |window, cx| {
+                    _ = kagan.update(cx, |this, cx| this.check_page(slot, window, cx));
+                });
+            }
+            content
+        } else {
+            return None;
+        };
         Some(
             div()
                 .id(ElementId::Name(frame_id(slot).into()))
@@ -302,9 +320,30 @@ impl Kagan {
                 .min_w_0()
                 .overflow_hidden()
                 .track_focus(&mounted.focus)
-                .child(view)
+                .child(content)
                 .into_any_element(),
         )
+    }
+
+    fn check_page(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .slots
+            .replaced
+            .mounted
+            .get(&slot)
+            .filter(|mounted| mounted.web.is_some())
+            .map(|mounted| mounted.id.clone())
+        else {
+            return;
+        };
+        if let Some(reason) = web_panel::failed(&id, cx) {
+            self.fall_back(
+                slot,
+                &Lost::Page(first_line(&reason).to_owned()),
+                window,
+                cx,
+            );
+        }
     }
 
     fn check_built(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
@@ -415,6 +454,7 @@ enum Lost {
     Unoffered,
     Stopped(String),
     Unloaded(String),
+    Page(String),
     Threw(String),
     Floats(&'static str),
     Nested,
@@ -426,6 +466,7 @@ impl std::fmt::Display for Lost {
             Self::Unoffered => write!(f, "the plugin is off, removed, or no longer offers it"),
             Self::Stopped(error) => write!(f, "the plugin stopped: {error}"),
             Self::Unloaded(error) => write!(f, "its view did not load: {error}"),
+            Self::Page(error) => write!(f, "its page did not load: {error}"),
             Self::Threw(error) => write!(f, "its view threw: {error}"),
             Self::Floats(name) => write!(
                 f,

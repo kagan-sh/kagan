@@ -9,7 +9,7 @@
   "powers": { "areas": ["threads"] },
   "ui": {
     "panels": [
-      { "id": "list", "title": "Plain list", "view": "List", "placement": "left", "replaces": "threads" }
+      { "id": "list", "title": "Plain list", "web": "ui/index.html", "placement": "left", "replaces": "threads" }
     ]
   }
 }

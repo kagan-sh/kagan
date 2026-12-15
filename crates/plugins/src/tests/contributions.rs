@@ -113,6 +113,17 @@ fn a_replacement_panel_names_one_slot_in_its_own_place() {
         ]))
         .is_ok()
     );
+    std::fs::create_dir_all(plugin.path().join("ui")).unwrap();
+    std::fs::write(plugin.path().join("ui/list.html"), "<p>list</p>").unwrap();
+    std::fs::write(plugin.path().join("ui/chat.html"), "<p>chat</p>").unwrap();
+    assert!(
+        panels(json!([
+            { "id": "list", "title": "List", "web": "ui/list.html", "placement": "left", "replaces": "threads" },
+            { "id": "chat", "title": "Chat", "web": "ui/chat.html", "placement": "center", "replaces": "chat" }
+        ]))
+        .is_ok(),
+        "a web panel may replace a host slot"
+    );
     for (declared, message) in [
         (
             json!([{ "id": "list", "title": "List", "view": "List", "placement": "center", "replaces": "threads" }]),

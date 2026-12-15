@@ -23,6 +23,10 @@ pub(super) fn body(slot: &Slot, window: &mut Window, cx: &mut App) -> AnyElement
 
 pub(crate) use native::{clear, deliver, drop_plugin, forget, repaint, sync};
 
+pub(crate) fn failed(slot: &str, cx: &App) -> Option<String> {
+    native::failure(slot, cx)
+}
+
 fn frame(id: &str, title: &str, content: AnyElement) -> AnyElement {
     div()
         .id(ElementId::Name(format!("web-panel-{id}").into()))
@@ -71,5 +75,7 @@ fn sentence(id: &str, note: &str, fill: bool, cx: &App) -> AnyElement {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub(crate) use tests::{fake_page, testing_page};
 #[cfg(all(test, target_os = "macos"))]
-pub(crate) use tests::{inject, mark_stale, queue_page, testing_page};
+pub(crate) use tests::{inject, mark_stale, queue_page};
