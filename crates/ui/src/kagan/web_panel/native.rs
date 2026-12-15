@@ -25,11 +25,11 @@ pub(super) struct SlotMeta {
 
 struct Shown {
     note: Option<String>,
-    page: Option<Entity<gpui_webview::WebView>>,
+    page: Option<Entity<kg_webview::WebView>>,
 }
 
 struct Built {
-    view: Entity<gpui_webview::WebView>,
+    view: Entity<kg_webview::WebView>,
     theme: web::ThemeCss,
     drain: gpui_kit::Task<()>,
     ipc: async_channel::Sender<String>,
@@ -108,7 +108,7 @@ pub(crate) fn page(
     plugin: &PluginId,
     panel: &str,
     cx: &App,
-) -> Result<Entity<gpui_webview::WebView>, kg_domain::OpError> {
+) -> Result<Entity<kg_webview::WebView>, kg_domain::OpError> {
     use kg_domain::OpError;
     let held = cx
         .try_global::<Pages>()
@@ -355,10 +355,10 @@ fn build(
             .with_url(&url)
             .with_navigation_handler(move |target| web::allows_navigation(&navigation, &target))
             .with_file_dialog(false)
-            .with_drag_drop_handler(|_| true)
+            .with_drag_drop(false)
             .with_initialization_script(BRIDGE)
-            .with_ipc_handler(move |request: wry::http::Request<String>| {
-                if !web::allows_navigation(&ipc_plugin, &request.uri().to_string()) {
+            .with_ipc_handler(move |request: kg_webview::IpcRequest| {
+                if !web::allows_navigation(&ipc_plugin, request.uri()) {
                     return;
                 }
                 let body = request.into_body();
@@ -374,13 +374,13 @@ fn build(
                     );
                 }
             })
-            .with_custom_protocol(SCHEME.to_owned(), move |_id, request| {
+            .with_custom_protocol(SCHEME.to_owned(), move |request| {
                 let css = served_theme.get();
                 let served = web::serve(
                     &root,
                     &protocol_plugin,
-                    request.method().as_str(),
-                    &request.uri().to_string(),
+                    request.method(),
+                    request.uri(),
                     &grants,
                     &css,
                 );
@@ -416,16 +416,16 @@ fn store_for(slot: &Slot, cx: &App) -> Result<(Option<[u8; 16]>, Option<String>)
     Ok((Some(store), None))
 }
 
-fn http_response(
-    served: crate::web::Served,
-) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> {
-    wry::http::Response::builder()
-        .status(served.status)
-        .header(wry::http::header::CONTENT_TYPE, served.mime)
-        .header(wry::http::header::CONTENT_SECURITY_POLICY, served.csp)
-        .header(wry::http::header::CACHE_CONTROL, "no-store")
-        .body(std::borrow::Cow::Owned(served.body))
-        .unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Owned(Vec::new())))
+fn http_response(served: crate::web::Served) -> kg_webview::Response {
+    kg_webview::Response::new(
+        served.status,
+        vec![
+            ("Content-Type".to_owned(), served.mime.to_owned()),
+            ("Content-Security-Policy".to_owned(), served.csp),
+            ("Cache-Control".to_owned(), "no-store".to_owned()),
+        ],
+        served.body,
+    )
 }
 
 fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
@@ -475,10 +475,10 @@ fn refresh_theme_with(cx: &mut App, index: usize, css: &str) {
     }
 }
 
-fn paint_theme(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
+fn paint_theme(view: &Entity<kg_webview::WebView>, cx: &mut App) {
     let native = match crate::theme::ThemeState::global(cx).read(cx).mode {
-        gpui_kit::component::ThemeMode::Light => wry::Theme::Light,
-        gpui_kit::component::ThemeMode::Dark => wry::Theme::Dark,
+        gpui_kit::component::ThemeMode::Light => kg_webview::Theme::Light,
+        gpui_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
     };
     let script = web::theme_refresh(cx);
     view.update(cx, |view, _| {

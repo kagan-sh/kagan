@@ -20,9 +20,11 @@ kg ──► ui ──► plugins ──► core ──► store ──► domai
  │      │        │          ├──► process
  │      │        │          └──► domain
  │      │        ├──► process
- │      │        └──► domain
+ │      │        ├──► domain
+ │      │        └──► webview
  │      ├──► core
- │      └──► domain
+ │      ├──► domain
+ │      └──► webview
  ├──► core
  ├──► plugins
  ├──► process
@@ -59,7 +61,7 @@ Built-in thread commands include `stop` and `archive`. A thread's work is the pr
 Pinned in the workspace `Cargo.toml`, and upgraded on purpose:
 
 - `gpui-kit` and `gpui-shell` come from one git rev of `kagan-sh/gpui-kit`, on a `kagan/upstream-sync-<date>` branch: upstream `longbridge/gpui-kit` with kagan's shell commits on top.
-- The workspace turns on `gpui-kit`'s and `gpui-shell`'s `gpui-fast` feature and `crates/ui` adds `gpui-kit`'s `offscreen`, so the window runs on GPUI Fast on macOS, Windows and Linux. `gpui-shell` keeps only its `quickjs` and `components` features beside the engine: its `webview` feature stays off. A plugin `WebView` loads one page through `gpui-webview` directly, the same path as the Browser tab. A web panel serves the plugin folder on `kagan-plugin://` through `gpui-webview`. There is no general plugin browser and no address bar.
+- The workspace turns on `gpui-kit`'s and `gpui-shell`'s `gpui-fast` feature and `crates/ui` adds `gpui-kit`'s `offscreen`, so the window runs on GPUI Fast on macOS, Windows and Linux. `gpui-shell` keeps only its `quickjs` and `components` features beside the engine: its `webview` feature stays off. A plugin `WebView` loads one page through `kg-webview` directly, the same path as the Browser tab. A web panel serves the plugin folder on `kagan-plugin://` through `kg-webview`; `kg-webview` owns the macOS `WKWebView`, Linux WebKitGTK and Windows WebView2 backends and depends on no other kagan crate. There is no general plugin browser and no address bar.
 - That rev uses `gpui-pre` =0.3.15 for its upstream parts, and GPUI Fast (`gpui-fast` 0.1.20) when the `gpui-fast` feature is on, which it is on macOS, Windows and Linux. It needs Rust 1.100 (`rust-toolchain.toml`): `gpui-pre` 0.3.15 trims doc comments with `str::trim_prefix`, which is stable from 1.100. Crates reach it through `gpui-kit`.
 
 `gpui_shell::components::registry()` returns gpui-component's catalog unfrozen; kagan adds its own components and freezes it. `ShellRuntime::mount_exported_view` mounts a named exported view of a loaded application under the policy captured when that application's default export was mounted. That view is not a root: only the default export releases the generation, so closing a panel drops the view and leaves the plugin running. The view's `capturing` field and `dispatch_key_down` let the shell read capture and deliver a key without focus.
@@ -125,7 +127,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 
 ### UI and WebView
 
-- The window runs on GPUI Fast on macOS, Windows and Linux. The shell keeps only its engine, QuickJS and components features; its webview feature stays off, so every page below goes through `gpui-webview` directly.
+- The window runs on GPUI Fast on macOS, Windows and Linux. The shell keeps only its engine, QuickJS and components features; its webview feature stays off, so every page below goes through `kg-webview` directly.
 - The Browser is one page owned by the UI and driven through `UiJob::Browser`; core only forwards. Its profile is persistent inside the data folder with clear-browsing-data support, so logins survive tab closes and restarts.
 - Plugin pages stay isolated from that profile: `WebView` and web panels run private by default with a per-plugin store, serve the plugin folder on `kagan-plugin://`, carry no address bar, and open no popups, downloads or pickers.
 - A plugin WebView or web panel opens only an allowed grant: scheme, case-insensitive host and effective port must match exactly, remote grants stay on HTTPS and loopback grants on HTTP to their own port, and the panel policy never downgrades to plaintext.

@@ -299,7 +299,7 @@ pub(super) async fn evaluate(
 
 // The same wait and reply for any web view: the Browser's page, or a plugin web panel's.
 pub(crate) async fn evaluate_view(
-    view: &Entity<gpui_webview::WebView>,
+    view: &Entity<kg_webview::WebView>,
     script: &str,
     handle: gpui_kit::AnyWindowHandle,
     wait: Duration,

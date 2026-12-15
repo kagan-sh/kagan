@@ -16,7 +16,6 @@ GPUI = frozenset(
         "gpui-base",
         "gpui-component",
         "gpui-shell",
-        "gpui-webview",
         "gpui-fast",
         "gpui-pre",
     }
@@ -25,14 +24,15 @@ GPUI = frozenset(
 # Direct kg-* edges. The diagram in docs/architecture.md draws this table; review keeps them in step.
 EXPECTED = {
     "kg": {"kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-ui"},
-    "kg-ui": {"kg-core", "kg-domain", "kg-plugins"},
-    "kg-plugins": {"kg-core", "kg-domain", "kg-process"},
+    "kg-ui": {"kg-core", "kg-domain", "kg-plugins", "kg-webview"},
+    "kg-plugins": {"kg-core", "kg-domain", "kg-process", "kg-webview"},
     "kg-script": set(),
     "kg-core": {"kg-domain", "kg-process", "kg-store", "kg-terminal"},
     "kg-store": {"kg-domain"},
     "kg-domain": set(),
     "kg-process": set(),
     "kg-terminal": {"kg-process"},
+    "kg-webview": set(),
 }
 
 WORKSPACE = set(EXPECTED)
