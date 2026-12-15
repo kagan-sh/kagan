@@ -1,7 +1,6 @@
 mod install;
 
 use std::collections::HashMap;
-use std::io::Read as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -45,8 +44,6 @@ enum UpdateError {
     Signature,
     #[error("the update's signature does not match kagan's key")]
     Mismatch,
-    #[error("{0}")]
-    Client(String),
     #[error("bad link {url}: {reason}")]
     Link { url: String, reason: String },
     #[error("kagan updates only over HTTPS, not {0}")]
@@ -388,64 +385,54 @@ fn verify(bytes: &[u8], signature: &str, key: &str) -> std::result::Result<(), U
 }
 
 // HTTPS, or plain HTTP to this machine in test builds only. Everything read is signed.
-fn allowed(url: &reqwest::Url) -> bool {
+fn allowed(url: &url::Url) -> bool {
     url.scheme() == "https"
         || (cfg!(any(test, debug_assertions))
             && url.scheme() == "http"
             && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")))
 }
 
-fn client() -> std::result::Result<reqwest::blocking::Client, UpdateError> {
-    reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() > 10 {
-                attempt.error("too many redirects")
-            } else if allowed(attempt.url()) {
-                attempt.follow()
-            } else {
-                attempt.error("an update link left HTTPS")
-            }
-        }))
-        .user_agent(concat!("kagan/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(600))
-        .build()
-        .map_err(|error| UpdateError::Client(error.to_string()))
-}
-
 fn get(url: &str) -> std::result::Result<Vec<u8>, UpdateError> {
-    let parsed = reqwest::Url::parse(url).map_err(|error| UpdateError::Link {
+    let parsed = url::Url::parse(url).map_err(|error| UpdateError::Link {
         url: url.to_owned(),
         reason: error.to_string(),
     })?;
     if !allowed(&parsed) {
         return Err(UpdateError::Insecure(url.to_owned()));
     }
-    let response = client()?
-        .get(parsed)
-        .send()
-        .and_then(reqwest::blocking::Response::error_for_status)
-        .map_err(|error| UpdateError::Reach {
+    let response = crate::http::get(
+        &parsed,
+        &crate::http::Request {
+            headers: &[],
+            timeout: Duration::from_secs(600),
+            connect_timeout: Duration::from_secs(15),
+            limit: LIMIT,
+            redirects: crate::http::Redirects::Follow { max: 10, allowed },
+        },
+    )
+    .map_err(|error| match error {
+        crate::http::HttpError::Body(reason) => UpdateError::Download {
             url: url.to_owned(),
-            reason: error.to_string(),
-        })?;
+            reason,
+        },
+        other => UpdateError::Reach {
+            url: url.to_owned(),
+            reason: other.to_string(),
+        },
+    })?;
+    if !(200..300).contains(&response.status) {
+        return Err(UpdateError::Reach {
+            url: url.to_owned(),
+            reason: format!("HTTP status {}", response.status),
+        });
+    }
     let too_big = || UpdateError::TooBig {
         url: url.to_owned(),
     };
-    if response
-        .content_length()
-        .is_some_and(|length| length > LIMIT)
-    {
+    if response.content_length.is_some_and(|length| length > LIMIT) {
         return Err(too_big());
     }
-    let mut bytes = Vec::new();
-    response
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| UpdateError::Download {
-            url: url.to_owned(),
-            reason: error.to_string(),
-        })?;
+    let bytes = response.body;
     if bytes.len() as u64 > LIMIT {
         return Err(too_big());
     }
@@ -472,13 +459,13 @@ mod tests {
             "http://[::1]:8080/update.json",
         ] {
             assert_eq!(
-                allowed(&reqwest::Url::parse(loopback).unwrap()),
+                allowed(&url::Url::parse(loopback).unwrap()),
                 cfg!(any(test, debug_assertions)),
                 "loopback HTTP must stay test-only: {loopback}"
             );
         }
         assert!(!allowed(
-            &reqwest::Url::parse("http://example.com/update.json").unwrap()
+            &url::Url::parse("http://example.com/update.json").unwrap()
         ));
     }
 }
