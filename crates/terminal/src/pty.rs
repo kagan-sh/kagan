@@ -149,16 +149,6 @@ mod unix {
         Ok(())
     }
 
-    fn max_open_fd() -> RawFd {
-        std::fs::read_dir("/dev/fd").map_or(2, |entries| {
-            entries
-                .filter_map(|entry| entry.ok()?.file_name().into_string().ok()?.parse().ok())
-                .filter(|fd: &RawFd| *fd > 2)
-                .max()
-                .unwrap_or(2)
-        })
-    }
-
     impl MasterPty {
         pub(crate) fn try_clone_reader(&self) -> io::Result<Box<dyn Read + Send>> {
             Ok(Box::new(File::from(self.fd.try_clone()?)))
@@ -198,10 +188,13 @@ mod unix {
     }
 
     impl SlavePty {
+        #[allow(
+            clippy::cast_lossless,
+            reason = "TIOCSCTTY is c_uint on macOS while ioctl takes c_ulong"
+        )]
         pub(crate) fn spawn_command(&self, builder: CommandBuilder) -> io::Result<Child> {
             let mut command = builder.into_command();
             let slave_fd = self.fd.as_raw_fd();
-            let close_limit = max_open_fd().max(slave_fd).saturating_add(1).max(3);
             // SAFETY: pre_exec runs between fork and exec, and the closure calls only
             // async-signal-safe libc functions on fds owned by this spawn.
             unsafe {
@@ -216,7 +209,11 @@ mod unix {
                     ] {
                         libc::signal(signo, libc::SIG_DFL);
                     }
-                    let empty: libc::sigset_t = std::mem::zeroed();
+                    let mut empty = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+                    if libc::sigemptyset(empty.as_mut_ptr()) == -1 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    let empty = empty.assume_init();
                     if libc::sigprocmask(libc::SIG_SETMASK, &raw const empty, std::ptr::null_mut())
                         == -1
                     {
@@ -225,7 +222,7 @@ mod unix {
                     if libc::setsid() == -1 {
                         return Err(io::Error::last_os_error());
                     }
-                    if libc::ioctl(slave_fd, libc::TIOCSCTTY.into(), 0) == -1 {
+                    if libc::ioctl(slave_fd, libc::TIOCSCTTY as _, 0) == -1 {
                         return Err(io::Error::last_os_error());
                     }
                     for target in 0..=2 {
@@ -233,8 +230,10 @@ mod unix {
                             return Err(io::Error::last_os_error());
                         }
                     }
-                    for fd in 3..close_limit {
-                        libc::close(fd);
+                    if slave_fd > 2 {
+                        libc::close(slave_fd);
+                    } else if libc::fcntl(slave_fd, libc::F_SETFD, 0) == -1 {
+                        return Err(io::Error::last_os_error());
                     }
                     Ok(())
                 });
@@ -273,8 +272,7 @@ mod windows {
 
     use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, S_OK, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Console::{
-        COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, PSEUDOCONSOLE_INHERIT_CURSOR,
-        ResizePseudoConsole,
+        COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole,
     };
     use windows_sys::Win32::System::Pipes::CreatePipe;
     use windows_sys::Win32::System::Threading::{
@@ -286,9 +284,6 @@ mod windows {
     };
 
     use super::{CommandBuilder, PtyPair, PtySize};
-
-    const PSEUDOCONSOLE_RESIZE_QUIRK: u32 = 0x2;
-    const PSEUDOCONSOLE_WIN32_INPUT_MODE: u32 = 0x4;
 
     pub(crate) struct MasterPty {
         con: HPCON,
@@ -311,7 +306,7 @@ mod windows {
     impl AttributeList {
         fn new(con: HPCON) -> io::Result<Self> {
             let mut bytes = 0_usize;
-            // SAFETY: a null list with zero attributes only queries the required byte size.
+            // SAFETY: a null list with one attribute only queries the required byte size.
             unsafe {
                 InitializeProcThreadAttributeList(ptr::null_mut(), 1, 0, &raw mut bytes);
             }
@@ -366,9 +361,7 @@ mod windows {
                 size,
                 input_read.as_raw_handle(),
                 output_write.as_raw_handle(),
-                PSEUDOCONSOLE_INHERIT_CURSOR
-                    | PSEUDOCONSOLE_RESIZE_QUIRK
-                    | PSEUDOCONSOLE_WIN32_INPUT_MODE,
+                0,
                 &raw mut con,
             )
         };
@@ -426,7 +419,10 @@ mod windows {
         Ok(line)
     }
 
-    fn environment_block(env_remove: &[OsString], env: &[(OsString, OsString)]) -> Vec<u16> {
+    fn environment_block(
+        env_remove: &[OsString],
+        env: &[(OsString, OsString)],
+    ) -> io::Result<Vec<u16>> {
         let mut envs: BTreeMap<String, (OsString, OsString)> = std::env::vars_os()
             .map(|(key, value)| (env_key(&key), (key, value)))
             .collect();
@@ -438,16 +434,30 @@ mod windows {
         }
         let mut block = Vec::new();
         for (_, (key, value)) in envs {
-            block.extend(key.encode_wide());
+            let key_units: Vec<u16> = key.encode_wide().collect();
+            let value_units: Vec<u16> = value.encode_wide().collect();
+            if key_units.contains(&0) || key_units.contains(&u16::from(b'=')) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "environment key contains a null or '='",
+                ));
+            }
+            if value_units.contains(&0) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "environment value contains a null",
+                ));
+            }
+            block.extend(key_units);
             block.push(u16::from(b'='));
-            block.extend(value.encode_wide());
+            block.extend(value_units);
             block.push(0);
         }
         if block.is_empty() {
             block.push(0);
         }
         block.push(0);
-        block
+        Ok(block)
     }
 
     fn cwd_wide(cwd: Option<&PathBuf>) -> io::Result<Option<Vec<u16>>> {
@@ -463,7 +473,7 @@ mod windows {
     }
 
     fn env_key(key: &OsStr) -> String {
-        key.to_string_lossy().to_lowercase()
+        key.to_string_lossy().to_uppercase()
     }
 
     fn wide_nul(value: &OsStr) -> io::Result<Vec<u16>> {
@@ -567,7 +577,7 @@ mod windows {
                 env,
             } = builder;
             let mut command_line = command_line(&program, &args)?;
-            let environment = environment_block(&env_remove, &env);
+            let environment = environment_block(&env_remove, &env)?;
             let cwd = cwd_wide(cwd.as_ref())?;
             let mut attributes = AttributeList::new(self.con)?;
             // SAFETY: STARTUPINFOEXW and PROCESS_INFORMATION are plain data valid when zeroed.
