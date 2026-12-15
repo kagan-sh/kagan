@@ -12,9 +12,11 @@ use std::{
 
 use async_channel::Receiver;
 
-use interprocess::local_socket::{Listener, ListenerOptions, Name, Stream, prelude::*};
 use kg_domain::{Op, OpError, OpResult};
 use serde::Deserialize;
+
+pub(crate) use crate::local_socket::bind;
+use crate::local_socket::{Listener, Name, Stream};
 
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -122,8 +124,6 @@ pub(crate) fn location_in(dir: &std::path::Path) -> io::Result<std::ffi::OsStrin
 
 #[cfg(unix)]
 pub(crate) fn name(location: &std::ffi::OsStr) -> io::Result<Name<'static>> {
-    use interprocess::local_socket::{GenericFilePath, ToFsName};
-
     if location.len() > SOCKET_PATH_MAX {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -133,9 +133,7 @@ pub(crate) fn name(location: &std::ffi::OsStr) -> io::Result<Name<'static>> {
             ),
         ));
     }
-    std::path::Path::new(location)
-        .to_path_buf()
-        .to_fs_name::<GenericFilePath>()
+    Ok(Name::from_os(location))
 }
 
 #[cfg(windows)]
@@ -153,9 +151,7 @@ pub(crate) fn location() -> io::Result<std::ffi::OsString> {
 
 #[cfg(windows)]
 pub(crate) fn name(location: &std::ffi::OsStr) -> io::Result<Name<'static>> {
-    use interprocess::local_socket::{GenericNamespaced, ToNsName};
-
-    location.to_os_string().to_ns_name::<GenericNamespaced>()
+    Ok(Name::from_os(location))
 }
 
 /// Checks a `/tmp/kagan-<id>` folder before a client connects to it.
@@ -353,19 +349,6 @@ impl Drop for Umask {
         // SAFETY: restores the mask that the matching constructor replaced.
         unsafe { libc::umask(self.0) };
     }
-}
-
-pub(crate) fn bind(name: Name<'_>) -> io::Result<Option<Listener>> {
-    if Stream::connect(name.borrow()).is_ok() {
-        return Ok(None);
-    }
-    let options = ListenerOptions::new().name(name).try_overwrite(false);
-    #[cfg(windows)]
-    let options = interprocess::os::windows::local_socket::ListenerOptionsExt::security_descriptor(
-        options,
-        crate::pipe::current_user_only()?,
-    );
-    options.create_sync().map(Some)
 }
 
 #[derive(Deserialize)]

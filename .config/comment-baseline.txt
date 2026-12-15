@@ -125,6 +125,7 @@ crates/kg/build.rs 4
 crates/kg/src/app.rs 18
 crates/kg/src/cli.rs 15
 crates/kg/src/icon.rs 5
+crates/kg/src/local_socket.rs 9
 crates/kg/src/main.rs 15
 crates/kg/src/mcp.rs 3
 crates/kg/src/pipe.rs 13
