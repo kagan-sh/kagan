@@ -479,7 +479,7 @@ fn a_closed_web_panel_gets_no_page_job(cx: &mut TestAppContext) {
     let (_kagan, _window, _data, seen) = open_life(cx);
     let plugin = PluginId(LIFE.into());
     cx.update(|cx| {
-        crate::kagan::testing_page(&plugin, "board", &life_slot(), true, cx);
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &life_slot(), true, cx);
         assert!(crate::kagan::inject(
             &plugin,
             "board",
@@ -503,7 +503,7 @@ fn a_reloaded_web_panel_gets_no_queued_page_job(cx: &mut TestAppContext) {
     let (_kagan, _window, _data, seen) = open_life(cx);
     cx.update(|cx| {
         let plugin = PluginId(LIFE.into());
-        crate::kagan::testing_page(&plugin, "board", &life_slot(), true, cx);
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &life_slot(), true, cx);
         assert!(crate::kagan::inject(
             &plugin,
             "board",
@@ -532,7 +532,7 @@ fn a_closed_window_gets_no_page_job(cx: &mut TestAppContext) {
     let (kagan, window, _data, seen) = open_life(cx);
     cx.update(|cx| {
         let plugin = PluginId(LIFE.into());
-        crate::kagan::testing_page(&plugin, "board", &life_slot(), true, cx);
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &life_slot(), true, cx);
         assert!(crate::kagan::inject(
             &plugin,
             "board",
@@ -553,7 +553,7 @@ fn a_page_job_queued_before_close_does_not_reach_the_reopened_panel(cx: &mut Tes
     let (_kagan, _window, _data, seen) = open_life(cx);
     let plugin = PluginId(LIFE.into());
     cx.update(|cx| {
-        crate::kagan::testing_page(&plugin, "board", &life_slot(), true, cx);
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &life_slot(), true, cx);
         assert!(crate::kagan::queue_page(
             &plugin,
             "board",
@@ -563,7 +563,7 @@ fn a_page_job_queued_before_close_does_not_reach_the_reopened_panel(cx: &mut Tes
         crate::kagan::forget(&life_slot(), cx);
     });
     cx.update(|cx| {
-        crate::kagan::testing_page(&plugin, "board", &life_slot(), true, cx);
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &life_slot(), true, cx);
         assert!(crate::kagan::queue_page(
             &plugin,
             "board",
@@ -587,8 +587,8 @@ fn a_hidden_web_panel_refuses_post(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open_with_plugins_then(cx, |_| {});
     let plugin = PluginId(HIDE.into());
     cx.update(|cx| {
-        crate::kagan::testing_page(&plugin, "board", "board", false, cx);
-        crate::kagan::testing_page(&plugin, "notes", "notes", true, cx);
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", "board", false, cx);
+        crate::kagan::testing_page(&plugin, "notes", "ui/index.html", "notes", true, cx);
     });
     let hidden = cx.update(|cx| crate::kagan::post(&plugin, "board", r#"{"hi":1}"#, cx));
     let error = hidden.unwrap_err();

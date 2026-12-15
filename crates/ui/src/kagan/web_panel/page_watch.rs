@@ -4,10 +4,10 @@ use gpui_kit::App;
 use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
-use super::native::Pages;
+use super::native::{Pages, SlotMeta};
 
 pub(super) fn watch(
-    receiver: async_channel::Receiver<String>,
+    receiver: async_channel::Receiver<Result<String, String>>,
     plugin: PluginId,
     panel: String,
     generation: u64,
@@ -15,7 +15,7 @@ pub(super) fn watch(
     cx: &mut App,
 ) -> gpui_kit::Task<()> {
     cx.spawn(async move |cx| {
-        while let Ok(raw) = receiver.recv().await {
+        while let Ok(message) = receiver.recv().await {
             let plugin = plugin.clone();
             let panel = panel.clone();
             let alive = alive.clone();
@@ -23,16 +23,40 @@ pub(super) fn watch(
                 if !live(&plugin, &panel, generation, cx) {
                     return;
                 }
-                if let Some(host) = PluginHost::try_global(cx) {
-                    host.update(cx, |host, cx| {
-                        if let Err(error) = host.deliver_page(&plugin, &panel, &raw, alive, cx) {
-                            eprintln!("kg: the page message was not delivered: {error}");
+                match message {
+                    Ok(raw) => {
+                        if let Some(host) = PluginHost::try_global(cx) {
+                            host.update(cx, |host, cx| {
+                                if let Err(error) =
+                                    host.deliver_page(&plugin, &panel, &raw, alive, cx)
+                                {
+                                    eprintln!("kg: the page message was not delivered: {error}");
+                                }
+                            });
                         }
-                    });
+                    }
+                    Err(reason) => failed(&plugin, &panel, generation, reason, cx),
                 }
             });
         }
     })
+}
+
+fn failed(plugin: &PluginId, panel: &str, generation: u64, reason: String, cx: &mut App) {
+    let Some(index) = cx.try_global::<Pages>().and_then(|pages| {
+        pages.pages.iter().position(|page| {
+            page.meta.plugin == *plugin
+                && page.meta.panel == panel
+                && page.meta.generation == generation
+        })
+    }) else {
+        return;
+    };
+    crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
+    let held = &mut cx.default_global::<Pages>().pages[index];
+    held.view = None;
+    held.note = Some(reason);
+    cx.refresh_windows();
 }
 
 pub(super) fn drop_stale(cx: &mut App) {
@@ -47,8 +71,14 @@ pub(super) fn drop_stale(cx: &mut App) {
         found
             .into_iter()
             .filter_map(|(index, plugin, generation)| {
-                let current =
-                    PluginHost::try_global(cx).and_then(|host| host.read(cx).generation(&plugin));
+                let current = PluginHost::try_global(cx).and_then(|host| {
+                    let host = host.read(cx);
+                    match host.generation(&plugin) {
+                        Some(generation) => Some(generation),
+                        None if host.is_loading(&plugin) => host.load_generation(&plugin),
+                        None => None,
+                    }
+                });
                 (current != Some(generation)).then_some(index)
             })
             .collect()

@@ -199,6 +199,7 @@ fn mouse_button_script(view: &KaganWebView, event: &NSEvent, down: bool, back: b
 pub(super) struct KaganNavigationDelegateIvars {
     pub(super) navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
     pub(super) page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
+    pub(super) termination_handler: Option<Box<dyn Fn()>>,
     pub(super) pending_scripts: Rc<RefCell<Option<Vec<String>>>>,
 }
 
@@ -281,6 +282,13 @@ define_class!(
                 handler(PageLoadEvent::Finished, url);
             }
         }
+
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn web_content_process_did_terminate(&self, _webview: &WKWebView) {
+            if let Some(handler) = &self.ivars().termination_handler {
+                handler();
+            }
+        }
     }
 );
 
@@ -289,11 +297,13 @@ impl KaganNavigationDelegate {
         mtm: MainThreadMarker,
         navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
         page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
+        termination_handler: Option<Box<dyn Fn()>>,
         pending_scripts: Rc<RefCell<Option<Vec<String>>>>,
     ) -> Retained<Self> {
         let delegate = mtm.alloc::<Self>().set_ivars(KaganNavigationDelegateIvars {
             navigation_handler,
             page_load_handler,
+            termination_handler,
             pending_scripts,
         });
         // SAFETY: NSObject initialization on the main thread.

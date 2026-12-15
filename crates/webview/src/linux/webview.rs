@@ -77,6 +77,7 @@ impl RawWebView {
             custom_protocol,
             new_window_handler,
             page_load_handler,
+            termination_handler: _,
         } = builder;
         let (display, xdisplay) = display_and_xdisplay()?;
         let x11_window = create_container(xdisplay, parent.window());

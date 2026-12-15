@@ -55,8 +55,6 @@ pub(crate) enum Error {
     BlankId(String),
     #[error("panel {0} uses a view, so store belongs on WebView.store(true)")]
     StoreOnView(String),
-    #[error("panel {0} is a web panel, so it cannot replace a host slot")]
-    WebReplaces(String),
     #[error("panel {0} needs a view or a web page, and not both")]
     Body(String),
     #[error("web {0:?} must be an .html file inside the plugin")]
@@ -221,12 +219,7 @@ fn check_body(panel: &PanelContribution) -> Result<(), Error> {
             }
             check_view(view)
         }
-        (None, Some(web)) => {
-            if panel.replaces.is_some() {
-                return Err(Error::WebReplaces(panel.id.clone()));
-            }
-            check_web(web)
-        }
+        (None, Some(web)) => check_web(web),
         _ => Err(Error::Body(panel.id.clone())),
     }
 }

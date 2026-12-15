@@ -1,6 +1,7 @@
 mod browser;
 mod call;
 mod chat;
+mod contract;
 mod contributions;
 mod diagnostics;
 mod files;

@@ -1,22 +1,15 @@
 use crate::ui_observe::UiObserveExt as _;
-#[cfg(target_os = "macos")]
-use gpui_kit::App;
 use gpui_kit::{
-    AppContext as _, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _,
+    App, AppContext as _, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Styled as _,
 };
-#[cfg(target_os = "macos")]
 use kg_domain::PluginId;
-#[cfg(target_os = "macos")]
 use kg_plugins::PluginHost;
 
-#[cfg(target_os = "macos")]
 use super::native::{Pages, SlotHeld, SlotMeta, find, save};
-#[cfg(target_os = "macos")]
 use super::page_watch;
 
-// Puts a raw IPC body on the page channel. The drain, not this helper, checks the generation.
-#[cfg(target_os = "macos")]
-pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> bool {
+fn send_to_page(plugin: &PluginId, panel: &str, message: Result<String, String>, cx: &App) -> bool {
     let Some(page) = cx.try_global::<Pages>().and_then(|pages| {
         pages
             .pages
@@ -25,7 +18,55 @@ pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> boo
     }) else {
         return false;
     };
-    page.meta.ipc.try_send(raw.to_owned()).is_ok()
+    page.meta.ipc.try_send(message).is_ok()
+}
+
+// Puts a raw IPC body on the page channel. The drain, not this helper, checks the generation.
+#[cfg(unix)]
+pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> bool {
+    send_to_page(plugin, panel, Ok(raw.to_owned()), cx)
+}
+
+pub(crate) fn page_failed(plugin: &PluginId, panel: &str, cx: &App) -> bool {
+    send_to_page(plugin, panel, Err("the page stopped".into()), cx)
+}
+
+pub(crate) fn serve_page(plugin: &PluginId, panel: &str, cx: &mut App) -> bool {
+    let Some((file, theme, sender)) = cx.try_global::<Pages>().and_then(|pages| {
+        pages
+            .pages
+            .iter()
+            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
+            .map(|page| {
+                (
+                    page.meta.file.clone(),
+                    page.meta.theme.clone(),
+                    page.meta.ipc.clone(),
+                )
+            })
+    }) else {
+        return false;
+    };
+    let Some(host) = PluginHost::try_global(cx) else {
+        return false;
+    };
+    let Some(root) = host.read(cx).plugin_root(plugin) else {
+        return false;
+    };
+    let grants = host.read(cx).fetch_hosts(plugin);
+    let Ok(url) = crate::web::page_url(&plugin.0, &file) else {
+        return false;
+    };
+    let protocol = super::native::PageProtocol {
+        root,
+        plugin: plugin.0.clone(),
+        grants,
+        theme,
+        url: url.clone(),
+        sender,
+    };
+    let _ = protocol.respond("GET", &url);
+    true
 }
 
 // Queues a page job with the open page's lifetime token, as the IPC drain does after its checks.
@@ -62,15 +103,25 @@ pub(crate) fn mark_stale(slot: &str, cx: &mut App) -> bool {
     true
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) fn testing_page(plugin: &PluginId, panel: &str, slot: &str, shown: bool, cx: &mut App) {
+pub(crate) fn page_held(slot: &str, cx: &App) -> bool {
+    find(cx, slot).is_some()
+}
+
+pub(crate) fn testing_page(
+    plugin: &PluginId,
+    panel: &str,
+    file: &str,
+    slot: &str,
+    shown: bool,
+    cx: &mut App,
+) {
     super::forget(slot, cx);
     let generation = PluginHost::try_global(cx)
         .and_then(|host| host.read(cx).generation(plugin))
         .unwrap_or(1);
     let life = std::sync::Arc::new(());
     let alive = std::sync::Arc::downgrade(&life);
-    let (sender, receiver) = async_channel::bounded(32);
+    let (sender, receiver) = async_channel::bounded::<Result<String, String>>(32);
     let ipc = sender.clone();
     let drain = page_watch::watch(
         receiver,
@@ -89,7 +140,7 @@ pub(crate) fn testing_page(plugin: &PluginId, panel: &str, slot: &str, shown: bo
             meta: SlotMeta {
                 plugin: plugin.clone(),
                 panel: panel.to_owned(),
-                file: "ui/index.html".to_owned(),
+                file: file.to_owned(),
                 generation,
                 theme: crate::web::ThemeCss::new(String::new()),
                 _drain: drain,
@@ -185,7 +236,9 @@ fn a_surface_verb_finds_the_panel_it_names(cx: &mut gpui_kit::TestAppContext) {
             "the web panel is not open; open it with kg surface open".into()
         ))
     );
-    cx.update(|cx| super::testing_page(&plugin, "board", "surface-board", true, cx));
+    cx.update(|cx| {
+        super::testing_page(&plugin, "board", "ui/index.html", "surface-board", true, cx);
+    });
     assert_eq!(
         page(&plugin, "board", cx),
         Err(OpError::Failed("the web panel has no page".into()))

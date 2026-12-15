@@ -202,6 +202,7 @@ pub struct WebViewBuilder {
     custom_protocol: Option<CustomProtocol>,
     new_window_handler: Option<Box<dyn Fn(String) -> NewWindowResponse>>,
     page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
+    termination_handler: Option<Box<dyn Fn()>>,
 }
 
 impl Default for WebViewBuilder {
@@ -229,6 +230,7 @@ impl WebViewBuilder {
             custom_protocol: None,
             new_window_handler: None,
             page_load_handler: None,
+            termination_handler: None,
         }
     }
 
@@ -328,6 +330,12 @@ impl WebViewBuilder {
         handler: impl Fn(PageLoadEvent, String) + 'static,
     ) -> Self {
         self.page_load_handler = Some(Box::new(handler));
+        self
+    }
+
+    #[must_use]
+    pub fn with_termination_handler(mut self, handler: impl Fn() + 'static) -> Self {
+        self.termination_handler = Some(Box::new(handler));
         self
     }
 }

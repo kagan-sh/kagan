@@ -23,6 +23,10 @@ pub(super) fn body(slot: &Slot, window: &mut Window, cx: &mut App) -> AnyElement
 
 pub(crate) use native::{clear, deliver, drop_plugin, forget, repaint, sync};
 
+pub(crate) fn failed(slot: &str, cx: &App) -> Option<String> {
+    native::failure(slot, cx)
+}
+
 fn frame(id: &str, title: &str, content: AnyElement) -> AnyElement {
     div()
         .id(ElementId::Name(format!("web-panel-{id}").into()))
@@ -43,6 +47,14 @@ fn frame(id: &str, title: &str, content: AnyElement) -> AnyElement {
 }
 
 fn sentence(id: &str, note: &str, fill: bool, cx: &App) -> AnyElement {
+    sentence_with(id, note, fill, true, cx)
+}
+
+pub(super) fn loading(id: &str, cx: &App) -> AnyElement {
+    sentence_with(id, "Loading…", true, false, cx)
+}
+
+fn sentence_with(id: &str, note: &str, fill: bool, danger: bool, cx: &App) -> AnyElement {
     div()
         .w_full()
         .when(fill, gpui_kit::Styled::h_full)
@@ -62,7 +74,11 @@ fn sentence(id: &str, note: &str, fill: bool, cx: &App) -> AnyElement {
                     hint: None,
                 })
                 .type_caption(cx)
-                .text_color(cx.theme().danger)
+                .text_color(if danger {
+                    cx.theme().danger
+                } else {
+                    cx.theme().muted_foreground
+                })
                 .child(SharedString::from(note.to_owned())),
         )
         .into_any_element()
@@ -71,5 +87,9 @@ fn sentence(id: &str, note: &str, fill: bool, cx: &App) -> AnyElement {
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(test, unix))]
+pub(crate) use tests::inject;
 #[cfg(all(test, target_os = "macos"))]
-pub(crate) use tests::{inject, mark_stale, queue_page, testing_page};
+pub(crate) use tests::{mark_stale, queue_page};
+#[cfg(test)]
+pub(crate) use tests::{page_failed, page_held, serve_page, testing_page};

@@ -82,6 +82,8 @@ pub(in crate::kagan) fn mount(
                         cx,
                     );
                 });
+            } else {
+                let _ = weak.update(cx, |_, cx| cx.notify());
             }
         })
     } else {
