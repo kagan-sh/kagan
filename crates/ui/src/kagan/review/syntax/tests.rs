@@ -815,7 +815,7 @@ fn toml_malformed_table_headers_stay_on_char_boundaries() {
     assert_eq!(token_at(&tokens, source, "é"), "variable");
 }
 
-const MAX_LINEAR_RATIO: f64 = 6.0;
+const MAX_LINEAR_RATIO: u128 = 6;
 const SCALING_TRIALS: u32 = 5;
 
 fn min_tokenize_time(language: &str, source: &str) -> Duration {
@@ -836,12 +836,16 @@ fn assert_linear_scaling(language: &str, small: &str, large: &str) {
     assert_valid_tokens(language, large);
     let small_time = min_tokenize_time(language, small);
     let large_time = min_tokenize_time(language, large);
-    let ratio = large_time.as_nanos() as f64 / small_time.as_nanos().max(1) as f64;
+    let small_ns = small_time.as_nanos().max(1);
+    let large_ns = large_time.as_nanos();
+    let ratio = large_ns.saturating_mul(10) / small_ns;
     assert!(
-        ratio < MAX_LINEAR_RATIO,
-        "{language}: {} bytes took {small_time:?}, {} bytes took {large_time:?} (ratio {ratio:.1})",
+        large_ns < small_ns.saturating_mul(MAX_LINEAR_RATIO),
+        "{language}: {} bytes took {small_time:?}, {} bytes took {large_time:?} (ratio {}.{}x, limit {MAX_LINEAR_RATIO}x)",
         small.len(),
-        large.len()
+        large.len(),
+        ratio / 10,
+        ratio % 10
     );
 }
 
