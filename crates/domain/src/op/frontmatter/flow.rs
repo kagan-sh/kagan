@@ -2,15 +2,30 @@ use serde_json::{Map, Value};
 
 use super::{insert, parse_double_quoted, parse_plain_scalar, parse_single_quoted};
 
-pub(super) fn parse_value(text: &str, start: usize) -> Result<(Value, usize), String> {
+const MAX_DEPTH: usize = 128;
+
+fn check_depth(depth: usize) -> Result<(), String> {
+    if depth > MAX_DEPTH {
+        Err("frontmatter nesting is too deep".into())
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn parse_value(
+    text: &str,
+    start: usize,
+    depth: usize,
+) -> Result<(Value, usize), String> {
+    check_depth(depth)?;
     let at = skip_spaces(text, start);
     let first = text[at..]
         .chars()
         .next()
         .ok_or("unexpected end of flow value")?;
     match first {
-        '[' => parse_flow_sequence(text, at),
-        '{' => parse_flow_mapping(text, at),
+        '[' => parse_flow_sequence(text, at, depth),
+        '{' => parse_flow_mapping(text, at, depth),
         '\'' => {
             let (value, end) = parse_single_quoted(&text[at..])?;
             Ok((Value::String(value), at + end))
@@ -39,14 +54,15 @@ fn flow_plain_end(text: &str, start: usize) -> usize {
     at
 }
 
-fn parse_flow_sequence(text: &str, start: usize) -> Result<(Value, usize), String> {
+fn parse_flow_sequence(text: &str, start: usize, depth: usize) -> Result<(Value, usize), String> {
+    check_depth(depth)?;
     let mut items = Vec::new();
     let mut at = skip_spaces(text, start + 1);
     if text[at..].starts_with(']') {
         return Ok((Value::Array(items), at + 1));
     }
     loop {
-        let (value, end) = parse_value(text, at)?;
+        let (value, end) = parse_value(text, at, depth + 1)?;
         items.push(value);
         at = skip_spaces(text, end);
         match text[at..].chars().next() {
@@ -62,7 +78,8 @@ fn parse_flow_sequence(text: &str, start: usize) -> Result<(Value, usize), Strin
     }
 }
 
-fn parse_flow_mapping(text: &str, start: usize) -> Result<(Value, usize), String> {
+fn parse_flow_mapping(text: &str, start: usize, depth: usize) -> Result<(Value, usize), String> {
+    check_depth(depth)?;
     let mut map = Map::new();
     let mut at = skip_spaces(text, start + 1);
     if text[at..].starts_with('}') {
@@ -90,7 +107,7 @@ fn parse_flow_mapping(text: &str, start: usize) -> Result<(Value, usize), String
             return Err("expected ':' in flow mapping".into());
         }
         at = skip_spaces(text, at + 1);
-        let (value, end) = parse_value(text, at)?;
+        let (value, end) = parse_value(text, at, depth + 1)?;
         insert(&mut map, key, value)?;
         at = skip_spaces(text, end);
         match text[at..].chars().next() {

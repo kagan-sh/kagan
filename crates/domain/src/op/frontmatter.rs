@@ -2,6 +2,8 @@ use serde_json::{Map, Number, Value};
 
 mod flow;
 
+const MAX_DEPTH: usize = 128;
+
 pub(super) fn parse(input: &str) -> Result<Value, String> {
     let input = input.strip_suffix('\n').unwrap_or(input);
     let lines: Vec<&str> = input.split('\n').collect();
@@ -11,7 +13,7 @@ pub(super) fn parse(input: &str) -> Result<Value, String> {
         return Ok(Value::Null);
     }
     let (indent, _) = line_info(parser.lines[parser.pos])?;
-    let value = parser.parse_block(indent)?;
+    let value = parser.parse_block(indent, 0)?;
     parser.skip_ignored();
     if parser.pos < parser.lines.len() {
         return Err("unexpected trailing content".into());
@@ -37,37 +39,39 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_block(&mut self, indent: usize) -> Result<Value, String> {
+    fn parse_block(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
+        check_depth(depth)?;
         let line = self.lines.get(self.pos).ok_or("unexpected end of input")?;
         let (at, content) = line_info(line)?;
         if at != indent {
             return Err("bad indentation".into());
         }
         if is_seq_item(content) {
-            return self.parse_sequence(indent);
+            return self.parse_sequence(indent, depth);
         }
         if split_key_value(content)?.is_some() {
-            return self.parse_mapping(indent);
+            return self.parse_mapping(indent, depth);
         }
         self.pos += 1;
         parse_inline(content)
     }
 
-    fn parse_mapping(&mut self, indent: usize) -> Result<Value, String> {
+    fn parse_mapping(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
         let line = self.lines[self.pos];
         let (_, content) = line_info(line)?;
         let (key, rest) = split_key_value(content)?.ok_or("expected a mapping entry")?;
         self.pos += 1;
         let mut map = Map::new();
-        let value = self.parse_mapping_value(indent, rest)?;
+        let value = self.parse_mapping_value(indent, rest, depth)?;
         insert(&mut map, key, value)?;
-        self.parse_mapping_tail(indent, map)
+        self.parse_mapping_tail(indent, map, depth)
     }
 
     fn parse_mapping_tail(
         &mut self,
         indent: usize,
         mut map: Map<String, Value>,
+        depth: usize,
     ) -> Result<Value, String> {
         loop {
             self.skip_ignored();
@@ -83,13 +87,19 @@ impl Parser<'_> {
             }
             let (key, rest) = split_key_value(content)?.ok_or("expected a mapping entry")?;
             self.pos += 1;
-            let value = self.parse_mapping_value(indent, rest)?;
+            let value = self.parse_mapping_value(indent, rest, depth)?;
             insert(&mut map, key, value)?;
         }
         Ok(Value::Object(map))
     }
 
-    fn parse_mapping_value(&mut self, indent: usize, rest: &str) -> Result<Value, String> {
+    fn parse_mapping_value(
+        &mut self,
+        indent: usize,
+        rest: &str,
+        depth: usize,
+    ) -> Result<Value, String> {
+        check_depth(depth)?;
         let rest = rest.trim_start_matches([' ', '\t']);
         if rest.is_empty() || rest.starts_with('#') {
             self.skip_ignored();
@@ -98,10 +108,10 @@ impl Parser<'_> {
             };
             let (at, content) = line_info(line)?;
             if at > indent {
-                return self.parse_block(at);
+                return self.parse_block(at, depth + 1);
             }
             if at == indent && is_seq_item(content) {
-                return self.parse_sequence(indent);
+                return self.parse_sequence(indent, depth);
             }
             return Ok(Value::Null);
         }
@@ -185,7 +195,7 @@ impl Parser<'_> {
         Ok(Value::String(chomped))
     }
 
-    fn parse_sequence(&mut self, indent: usize) -> Result<Value, String> {
+    fn parse_sequence(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
         let mut items = Vec::new();
         loop {
             self.skip_ignored();
@@ -206,14 +216,14 @@ impl Parser<'_> {
             let column = indent + (content.len() - after.len());
             self.pos += 1;
             let value = if after.is_empty() || after.starts_with('#') {
-                self.parse_nested_value(indent)?
+                self.parse_nested_value(indent, depth)?
             } else if after.starts_with('|') || after.starts_with('>') {
                 self.parse_block_scalar(indent, after)?
             } else if let Some((key, rest)) = split_key_value(after)? {
                 let mut map = Map::new();
-                let value = self.parse_mapping_value(column, rest)?;
+                let value = self.parse_mapping_value(column, rest, depth)?;
                 insert(&mut map, key, value)?;
-                self.parse_mapping_tail(column, map)?
+                self.parse_mapping_tail(column, map, depth)?
             } else {
                 parse_inline(after)?
             };
@@ -222,17 +232,26 @@ impl Parser<'_> {
         Ok(Value::Array(items))
     }
 
-    fn parse_nested_value(&mut self, indent: usize) -> Result<Value, String> {
+    fn parse_nested_value(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
+        check_depth(depth)?;
         self.skip_ignored();
         let Some(line) = self.lines.get(self.pos) else {
             return Ok(Value::Null);
         };
         let (at, _) = line_info(line)?;
         if at > indent {
-            self.parse_block(at)
+            self.parse_block(at, depth + 1)
         } else {
             Ok(Value::Null)
         }
+    }
+}
+
+fn check_depth(depth: usize) -> Result<(), String> {
+    if depth > MAX_DEPTH {
+        Err("frontmatter nesting is too deep".into())
+    } else {
+        Ok(())
     }
 }
 
@@ -252,6 +271,9 @@ fn is_seq_item(content: &str) -> bool {
 }
 
 fn split_key_value(content: &str) -> Result<Option<(String, &str)>, String> {
+    if content.starts_with(['[', '{']) {
+        return Ok(None);
+    }
     if content.starts_with('\'') || content.starts_with('"') {
         let (key, end) = if content.starts_with('\'') {
             parse_single_quoted(content)?
@@ -265,6 +287,9 @@ fn split_key_value(content: &str) -> Result<Option<(String, &str)>, String> {
         return Ok(Some((key, rest)));
     }
     for (index, byte) in content.bytes().enumerate() {
+        if byte == b'#' && (index == 0 || matches!(content.as_bytes()[index - 1], b' ' | b'\t')) {
+            break;
+        }
         if byte != b':' {
             continue;
         }
@@ -309,7 +334,7 @@ fn parse_inline(rest: &str) -> Result<Value, String> {
             Ok(Value::String(value))
         }
         b'[' | b'{' => {
-            let (value, end) = flow::parse_value(text, 0)?;
+            let (value, end) = flow::parse_value(text, 0, 0)?;
             ensure_trailing(&text[end..])?;
             Ok(value)
         }

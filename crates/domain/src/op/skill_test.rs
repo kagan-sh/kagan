@@ -57,6 +57,42 @@ fn frontmatter_parses_sequences_and_scalars() {
 }
 
 #[test]
+fn frontmatter_parses_flow_collections_and_sequence_comments() {
+    let value = parse("{name: demo, description: hi}").expect("flow mapping");
+    assert_eq!(value["name"], json!("demo"));
+    assert_eq!(value["description"], json!("hi"));
+    let (skill, _) = Skill::parse(
+        "demo",
+        "---\n{name: demo, description: Flow}\n---\nBody",
+        SkillSource::User,
+        None,
+    )
+    .expect("a flow skill");
+    assert_eq!(skill.description, "Flow");
+    let value =
+        parse("items:\n  - {a: 1, b: 2}\n  - [\"a: b\"]\n  - foo # note: bar\n").expect("sequence");
+    assert_eq!(value["items"], json!([{"a": 1, "b": 2}, ["a: b"], "foo"]));
+}
+
+#[test]
+fn frontmatter_refuses_deep_nesting() {
+    let flow = format!("x: {}1{}", "[".repeat(200), "]".repeat(200));
+    assert!(parse(&flow).is_err());
+    let flow_map = format!("x: {}1{}", "{a: ".repeat(200), "}".repeat(200));
+    assert!(parse(&flow_map).is_err());
+    let ok = format!("x: {}1{}", "[".repeat(50), "]".repeat(50));
+    assert!(parse(&ok).is_ok());
+    let mut block = String::new();
+    for depth in 0..140 {
+        block.push_str(&" ".repeat(depth * 2));
+        block.push_str("x:\n");
+    }
+    block.push_str(&" ".repeat(280));
+    block.push_str("value\n");
+    assert!(parse(&block).is_err());
+}
+
+#[test]
 fn frontmatter_refuses_malformed_yaml() {
     for text in [
         "name: demo\nname: other\n",
