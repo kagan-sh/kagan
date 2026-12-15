@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use base64::Engine as _;
 use gpui_kit::TestAppContext;
 use kg_domain::{InstallKind, Op, OpError, OpResult, PreferenceOp, UpdateOp, UpdateState};
 use serde_json::json;
@@ -33,7 +32,7 @@ impl Signer {
 
     fn sign(&self, bytes: &[u8]) -> String {
         let signature = minisign::sign(None, &self.secret, bytes, None, None).unwrap();
-        base64::engine::general_purpose::STANDARD.encode(signature.to_string())
+        kg_domain::base64::encode(signature.to_string().as_bytes())
     }
 }
 

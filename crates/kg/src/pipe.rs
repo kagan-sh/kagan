@@ -1,12 +1,16 @@
 use std::{io, ptr};
 
-use interprocess::os::windows::security_descriptor::SecurityDescriptor;
-use widestring::{U16CStr, U16CString};
+use interprocess::os::windows::security_descriptor::{
+    AsSecurityDescriptorExt as _, BorrowedSecurityDescriptor, SecurityDescriptor,
+};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, LocalFree, SetHandleInformation},
     Security::{
-        Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER,
-        TokenUser,
+        Authorization::{
+            ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+            SDDL_REVISION_1,
+        },
+        GetTokenInformation, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
@@ -23,16 +27,36 @@ pub(crate) fn stop_inheriting_std_handles() {
         io::stderr().as_raw_handle(),
     ];
     for handle in handles {
-        // SAFETY: a std handle is owned by the process; clearing its inherit flag changes nothing
-        // else. A handle that is not there (no console) makes the call fail, and that is fine.
+        // SAFETY: a std handle belongs to the process; clearing its inherit flag changes nothing else.
         unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
     }
 }
 
 pub(crate) fn current_user_only() -> io::Result<SecurityDescriptor> {
-    let sddl = U16CString::from_str(format!("D:P(A;;GA;;;{})", current_user_sid()?))
-        .map_err(io::Error::other)?;
-    SecurityDescriptor::deserialize(&sddl)
+    let sddl: Vec<u16> = format!("D:P(A;;GA;;;{})", current_user_sid()?)
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SAFETY: sddl is NUL-terminated; sd is written on success.
+    let sd = unsafe {
+        let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &raw mut sd,
+            ptr::null_mut(),
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        sd
+    };
+    // SAFETY: sd is a valid descriptor from ConvertStringSecurityDescriptorToSecurityDescriptorW.
+    unsafe {
+        let descriptor = BorrowedSecurityDescriptor::from_ptr(sd).to_owned_sd();
+        LocalFree(sd);
+        descriptor
+    }
 }
 
 fn current_user_sid() -> io::Result<String> {
@@ -44,7 +68,6 @@ fn current_user_sid() -> io::Result<String> {
     let mut len = 0u32;
     // SAFETY: a null buffer of length 0 only asks for the needed length.
     unsafe { GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &raw mut len) };
-    // u64 cells keep the buffer aligned for TOKEN_USER.
     let mut buffer = vec![0u64; (len as usize).div_ceil(8)];
     // SAFETY: `buffer` holds at least `len` bytes.
     let filled = unsafe {
@@ -70,7 +93,11 @@ fn current_user_sid() -> io::Result<String> {
     }
     // SAFETY: `text` is a NUL-terminated string from ConvertSidToStringSidW, freed with LocalFree.
     let sid = unsafe {
-        let sid = U16CStr::from_ptr_str(text).to_string_lossy();
+        let mut len = 0;
+        while *text.add(len) != 0 {
+            len += 1;
+        }
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
         LocalFree(text.cast());
         sid
     };

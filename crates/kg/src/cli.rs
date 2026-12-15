@@ -302,7 +302,9 @@ fn take_value(op: Op) -> Result<Op, OpError> {
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
         take_value_with(op, |key| {
-            Ok(rpassword::prompt_password(format!("{key} (not shown): "))?)
+            Ok(crate::prompt::prompt_password(format!(
+                "{key} (not shown): "
+            ))?)
         })
     } else {
         take_value_with(op, |_| {

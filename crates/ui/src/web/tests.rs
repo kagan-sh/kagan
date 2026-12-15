@@ -1,4 +1,7 @@
-use super::{allows_navigation, csp, mime, page_event, page_url, refresh, serve, stylesheet};
+use super::{
+    allows_navigation, csp, mime, page_event, page_url, percent_decode,
+    percent_encode_non_alphanumeric, refresh, serve, stylesheet,
+};
 use crate::theme::Families;
 #[cfg(target_os = "macos")]
 use crate::web_page::durable_store;
@@ -375,7 +378,7 @@ fn page_paths_round_trip_through_the_url() {
 
     let traversal = format!(
         "kagan-plugin://{PLUGIN}/{}",
-        percent_encoding::utf8_percent_encode("../secret.html", percent_encoding::NON_ALPHANUMERIC)
+        percent_encode_non_alphanumeric("../secret.html")
     );
     assert_eq!(
         serve(root.path(), PLUGIN, "GET", &traversal, &[], "").status,
@@ -564,4 +567,17 @@ fn a_long_chip_stays_inside_the_row() {
     ] {
         assert!(chip.contains(want), ".kagan-chip lacks {want}: {chip}");
     }
+}
+
+#[test]
+fn percent_encoding_round_trips_and_refuses_bad_input() {
+    assert_eq!(
+        percent_encode_non_alphanumeric("../a b?c/é"),
+        "%2E%2E%2Fa%20b%3Fc%2F%C3%A9"
+    );
+    assert_eq!(percent_decode("%2e%2E%2fa%20b"), Some("../a b".into()));
+    assert_eq!(percent_decode("plain"), Some("plain".into()));
+    assert_eq!(percent_decode("%zz"), None);
+    assert_eq!(percent_decode("%2"), None);
+    assert_eq!(percent_decode("%ff"), None);
 }

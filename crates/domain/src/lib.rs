@@ -1,9 +1,11 @@
 //! IDs, records, statuses, the `Op` the CLI and window share, and the theme file format. No GPUI.
 
+pub mod base64;
 mod cron;
 mod diff;
 mod event;
 mod fork;
+pub mod hex;
 mod id;
 mod notify;
 mod op;
@@ -12,6 +14,7 @@ mod preview;
 mod program;
 mod queue;
 mod record;
+pub mod semver;
 #[cfg(test)]
 mod tests;
 mod text;
