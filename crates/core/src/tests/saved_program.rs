@@ -418,6 +418,77 @@ fn an_icon_keeps_internal_references_and_refuses_bombs() {
     );
 }
 
+#[test]
+fn an_icon_xml_parser_refuses_entities_malformed_documents_and_deep_nesting() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = [
+        (
+            "entities.svg",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"&quot;1&quot;\"/>&amp;</svg>",
+        ),
+        (
+            "cdata.svg",
+            "<svg><style><![CDATA[.a { fill: url(#a); }]]></style></svg>",
+        ),
+        (
+            "misc.svg",
+            "<?xml version=\"1.0\"?><!-- a --><svg><!-- b --><rect/></svg><!-- c -->",
+        ),
+        (
+            "namespaced.svg",
+            "<svg xmlns:svg=\"http://www.w3.org/2000/svg\"><svg:rect svg:fill=\"url(#a)\"/></svg>",
+        ),
+    ];
+    for (name, contents) in good {
+        let path = dir.path().join(name);
+        std::fs::write(&path, contents).unwrap();
+        assert!(
+            crate::host::saved_program::validate_icon(&path).is_ok(),
+            "{name} should be accepted"
+        );
+    }
+    let many = format!("<svg>{}</svg>", "<g>".repeat(300)) + &"</g>".repeat(300);
+    let bad = [
+        ("mismatch.svg", "<svg><g></svg></g>".to_owned()),
+        ("duplicate.svg", "<svg a=\"1\" a=\"2\"></svg>".to_owned()),
+        (
+            "duplicate-ns.svg",
+            "<svg xmlns:a=\"u\" xmlns:b=\"u\" a:x=\"1\" b:x=\"2\"></svg>".to_owned(),
+        ),
+        ("unknown-prefix.svg", "<svg><evil:rect/></svg>".to_owned()),
+        ("unclosed-comment.svg", "<svg><!-- x </svg>".to_owned()),
+        ("unclosed-cdata.svg", "<svg><![CDATA[x</svg>".to_owned()),
+        ("bad-comment.svg", "<svg><!-- a -- b --></svg>".to_owned()),
+        ("bad-entity.svg", "<svg>&unknown;</svg>".to_owned()),
+        ("bad-entity2.svg", "<svg a=\"&missing;\"/>".to_owned()),
+        ("bad-tag.svg", "<svg><g/></svg><svg/>".to_owned()),
+        ("bad-attr.svg", "<svg a=\"1\"b=\"2\"/>".to_owned()),
+        ("doctype2.svg", "<!DOCTYPE svg><svg/>".to_owned()),
+        ("entity2.svg", "<!ENTITY x \"y\"><svg/>".to_owned()),
+        ("too-deep.svg", many),
+        (
+            "style-entity.svg",
+            "<svg><style>&#x40;import url(https://x);</style></svg>".to_owned(),
+        ),
+        (
+            "handler-entity.svg",
+            "<svg><a href=\"&#106;avascript:alert(1)\"/></svg>".to_owned(),
+        ),
+        (
+            "cdata-import.svg",
+            "<svg><style><![CDATA[@import url(https://x);]]></style></svg>".to_owned(),
+        ),
+    ];
+    for (name, contents) in bad {
+        let path = dir.path().join(name);
+        std::fs::write(&path, contents).unwrap();
+        assert!(
+            crate::host::saved_program::validate_icon(&path).is_err(),
+            "{name} should be refused"
+        );
+    }
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 async fn a_saved_acp_program_runs_over_acp_and_a_plain_unknown_line_does_not(

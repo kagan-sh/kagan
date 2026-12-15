@@ -6,6 +6,7 @@ mod diagnostics;
 mod diff;
 mod env;
 mod environment;
+mod frontmatter;
 mod guide;
 mod index;
 mod instructions;
@@ -19,6 +20,8 @@ mod saved_prompt;
 mod section;
 mod settings;
 mod skill;
+#[cfg(test)]
+mod skill_test;
 mod surface;
 mod terminal;
 mod theme;
