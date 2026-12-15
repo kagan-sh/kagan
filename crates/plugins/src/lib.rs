@@ -37,7 +37,9 @@ pub use host::{MountError, PluginHost, init};
 pub use index::shown;
 pub use manifest::{AgentChoice, Setting, ViewGrant, ViewScheme};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
-pub use ui_host::{HostContext, HostUi, HostUiEvent, ReviewComment, ToastAction};
+pub use ui_host::{
+    HostContext, HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchColors, WorkbenchTheme,
+};
 pub use watchdog::PluginStatus;
 pub use web_store::keep_store;
 #[cfg(target_os = "macos")]

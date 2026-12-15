@@ -419,6 +419,10 @@ impl ThemeState {
             .map_or_else(|| self.applied.clone(), |(_, file)| file.clone());
         self.palette = palette(&shown, self.mode).clone();
         apply(&shown, self.mode, &self.families(), cx);
+        if let Some(ui) = kg_plugins::HostUi::global(cx) {
+            let theme = crate::web::workbench_theme_of(self);
+            ui.update(cx, |ui, cx| ui.set_theme(theme, cx));
+        }
         cx.notify();
     }
 
@@ -478,6 +482,13 @@ impl ThemeState {
 
     pub(crate) fn applied_name(&self) -> &str {
         &self.applied.name
+    }
+
+    pub(crate) fn theme_id(&self) -> &str {
+        self.preview.as_ref().map_or(
+            self.applied_id.as_deref().unwrap_or(DEFAULT_THEME),
+            |(id, _)| id,
+        )
     }
 
     fn copy(&self, id: &str, from: Option<&str>) -> Result<ThemeFile, OpError> {
