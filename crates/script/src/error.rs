@@ -12,6 +12,8 @@ pub enum ScriptError {
     #[error("{}", module_message(.specifier))]
     Module { specifier: String },
     #[error("{message}")]
+    Config { message: String },
+    #[error("{message}")]
     Thrown {
         message: String,
         stack: Option<String>,

@@ -1,3 +1,8 @@
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "rquickjs callbacks receive their arguments by value"
+)]
+
 mod crypto;
 mod encoding;
 mod path;
@@ -6,12 +11,12 @@ mod url;
 use std::rc::Rc;
 
 use rquickjs::{
-    Ctx, Exception, Object, Result as JsResult, Value as JsValue,
+    Array, Ctx, Exception, Function, Object, Persistent, Result as JsResult, Value as JsValue,
     function::{Func, Rest},
 };
 
 use crate::{
-    host::{HostModules, LogLevel},
+    host::{GlobalBinding, HostModules, HostState, HostTarget, LogLevel},
     timers::{self, SharedTimers},
     value::{Argument, Bridged, Printable},
 };
@@ -64,8 +69,8 @@ pub(crate) fn module_source(name: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn install(ctx: &Ctx<'_>, hosts: &Rc<HostModules>) -> JsResult<SharedTimers> {
-    install_values(ctx, hosts)?;
+pub(crate) fn install(ctx: &Ctx<'_>, state: Rc<HostState>) -> JsResult<SharedTimers> {
+    install_values(ctx, &state)?;
     install_os(ctx)?;
     encoding::install(ctx)?;
     path::install(ctx)?;
@@ -76,21 +81,22 @@ pub(crate) fn install(ctx: &Ctx<'_>, hosts: &Rc<HostModules>) -> JsResult<Shared
     ctx.globals()
         .set("queueMicrotask", Func::from(queue_microtask))?;
     ctx.eval::<(), _>(PRELUDE)?;
+    install_globals(ctx, state.hosts())?;
     Ok(timers)
 }
 
-fn install_values(ctx: &Ctx<'_>, hosts: &Rc<HostModules>) -> JsResult<()> {
+fn install_values(ctx: &Ctx<'_>, state: &Rc<HostState>) -> JsResult<()> {
     let globals = ctx.globals();
     globals.set("__kg_platform", std::env::consts::OS)?;
     globals.set("__kg_arch", std::env::consts::ARCH)?;
-    let data_dir = match hosts.data_path() {
+    let data_dir = match state.hosts().data_path() {
         Some(path) => {
             rquickjs::String::from_str(ctx.clone(), &path.to_string_lossy())?.into_value()
         }
         None => JsValue::new_undefined(ctx.clone()),
     };
     globals.set("__kg_data_dir", data_dir)?;
-    let log_hosts = hosts.clone();
+    let log_hosts = state.clone();
     globals.set(
         "__kg_log",
         Func::from(
@@ -106,49 +112,72 @@ fn install_values(ctx: &Ctx<'_>, hosts: &Rc<HostModules>) -> JsResult<()> {
                     3 => LogLevel::Error,
                     _ => LogLevel::Info,
                 };
-                log_hosts.emit_log(level, &line);
+                log_hosts.hosts().emit_log(level, &line);
             },
         ),
     )?;
-    let call_hosts = hosts.clone();
+    let sync_state = state.clone();
     globals.set(
-        "__kg_host_call",
+        "__kg_sync_call",
         Func::from(
             move |ctx: Ctx<'_>,
-                  module: String,
+                  kind: u8,
+                  owner: String,
                   function: String,
                   args: Rest<Argument>|
                   -> JsResult<Bridged> {
+                let target = HostTarget::from_parts(kind, owner, function);
                 let arguments = crate::Args::new(args.0.into_iter().map(|argument| argument.0));
-                match call_hosts.call(&module, &function, arguments) {
+                match sync_state.call_sync(&target, arguments) {
                     Ok(value) => Ok(Bridged(value)),
                     Err(error) => Err(Exception::throw_message(
                         &ctx,
-                        &format!("`{module}.{function}`: {error}"),
+                        &format!("{}: {error}", target.label()),
                     )),
                 }
             },
         ),
     )?;
-    let async_hosts = hosts.clone();
+    let async_state = state.clone();
     globals.set(
-        "__kg_host_async_start",
+        "__kg_async_start",
         Func::from(
             move |ctx: Ctx<'_>,
-                  module: String,
+                  kind: u8,
+                  owner: String,
                   function: String,
+                  resolve: Persistent<Function<'static>>,
+                  reject: Persistent<Function<'static>>,
                   args: Rest<Argument>|
-                  -> JsResult<String> {
+                  -> JsResult<()> {
+                let target = HostTarget::from_parts(kind, owner, function);
                 let arguments = crate::Args::new(args.0.into_iter().map(|argument| argument.0));
-                async_hosts
-                    .call_async(&module, &function, arguments)
-                    .map(crate::host::CallId::key)
-                    .map_err(|error| {
-                        Exception::throw_message(&ctx, &format!("`{module}.{function}`: {error}"))
-                    })
+                async_state.start_async(&ctx, &target, arguments, resolve, reject)
             },
         ),
     )?;
+    Ok(())
+}
+
+fn install_globals(ctx: &Ctx<'_>, hosts: &HostModules) -> JsResult<()> {
+    let define_function: Function = ctx.globals().get("__kg_define_global_function")?;
+    let define_object: Function = ctx.globals().get("__kg_define_global_object")?;
+    for (name, binding) in hosts.globals() {
+        match binding {
+            GlobalBinding::Function(_) => define_function.call::<_, ()>((name, false))?,
+            GlobalBinding::AsyncFunction(_) => define_function.call::<_, ()>((name, true))?,
+            GlobalBinding::Object(global) => {
+                let methods = Array::new(ctx.clone())?;
+                for (index, (method, is_async)) in global.methods().into_iter().enumerate() {
+                    let pair = Array::new(ctx.clone())?;
+                    pair.set(0, method)?;
+                    pair.set(1, is_async)?;
+                    methods.set(index, pair)?;
+                }
+                define_object.call::<_, ()>((name, methods))?;
+            }
+        }
+    }
     Ok(())
 }
 

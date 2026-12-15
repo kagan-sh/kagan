@@ -1,26 +1,24 @@
 use std::{
     cell::RefCell,
     path::Path,
-    ptr,
     rc::Rc,
     time::{Duration, Instant},
 };
 
 use rquickjs::{
-    Context, Ctx, Error as JsError, Exception, Function, Module, Object, Runtime, Value as JsValue,
+    Context, Ctx, Error as JsError, Exception, Function, Module, Runtime, Value as JsValue,
 };
 
 use crate::{
     ScriptError,
     budget::{self, SharedBudget},
     builtins,
-    host::{CallId, HostModules},
+    host::{HostError, HostModules, HostState},
     resolver::{self, ScriptLoader},
+    response::{Reply, Response},
     timers::SharedTimers,
-    value::{Value, into_js},
+    value::Value,
 };
-
-const MAX_JOBS_PER_RUN: usize = 1024;
 
 /// Time, memory and stack limits for one script.
 #[derive(Clone, Copy, Debug)]
@@ -49,7 +47,14 @@ pub struct Script {
     budget: SharedBudget,
     timers: SharedTimers,
     module_error: Rc<RefCell<Option<String>>>,
+    state: Rc<HostState>,
     limits: Limits,
+}
+
+impl Drop for Script {
+    fn drop(&mut self) {
+        self.state.clear();
+    }
 }
 
 impl Script {
@@ -74,7 +79,12 @@ impl Script {
             });
         }
         let entry_relative = resolver::resolve_entry(&root, entry)?;
+        let source =
+            resolver::read_module(&root, &entry_relative).map_err(|_| ScriptError::Module {
+                specifier: entry.to_owned(),
+            })?;
         let hosts = Rc::new(modules);
+        let state = HostState::new(hosts.clone());
         let runtime = Runtime::new().map_err(|error| ScriptError::Thrown {
             message: error.to_string(),
             stack: None,
@@ -88,15 +98,15 @@ impl Script {
             stack: None,
         })?;
         let module_error = Rc::new(RefCell::new(None));
-        let loader = ScriptLoader::new(root.clone(), hosts.clone(), module_error.clone());
+        let loader = ScriptLoader::new(root.clone(), hosts, module_error.clone());
         runtime.set_loader(loader.clone(), loader);
 
         budget::arm(&budget, limits.load);
         let installed = context.with(|ctx| {
-            builtins::install(&ctx, &hosts).map_err(|error| {
+            builtins::install(&ctx, state.clone()).map_err(|error| {
                 budget::classify(
                     &ctx,
-                    error,
+                    &error,
                     budget::interrupted(&budget),
                     module_error.borrow_mut().take(),
                 )
@@ -109,10 +119,6 @@ impl Script {
         }
         let timers = installed?;
 
-        let source =
-            std::fs::read(root.join(&entry_relative)).map_err(|_| ScriptError::Module {
-                specifier: entry.to_owned(),
-            })?;
         let entry_name = format!("file:{entry_relative}");
         budget::arm(&budget, limits.load);
         let evaluated = context.with(|ctx| {
@@ -121,7 +127,7 @@ impl Script {
                 .map_err(|error| {
                     budget::classify(
                         &ctx,
-                        error,
+                        &error,
                         budget::interrupted(&budget),
                         module_error.borrow_mut().take(),
                     )
@@ -131,7 +137,7 @@ impl Script {
             {
                 return Err(budget::classify(
                     &ctx,
-                    JsError::Exception,
+                    &JsError::Exception,
                     budget::interrupted(&budget),
                     module_error.borrow_mut().take(),
                 ));
@@ -151,40 +157,55 @@ impl Script {
             budget,
             timers,
             module_error,
+            state,
             limits,
         })
     }
 
-    /// Resolves or rejects one pending asynchronous host call.
+    /// Resolves or rejects one pending asynchronous host call with a plain value.
     ///
     /// # Errors
     ///
     /// Returns the typed reason converting or settling the promise failed.
     pub fn resolve(
         &mut self,
-        call: CallId,
-        result: Result<Value, String>,
+        call: crate::CallId,
+        result: Result<Value, HostError>,
     ) -> Result<(), ScriptError> {
+        self.settle(call, result.map(Reply::Value))
+    }
+
+    /// Resolves or rejects one pending asynchronous host call with a response-like object.
+    ///
+    /// # Errors
+    ///
+    /// Returns the typed reason converting or settling the promise failed.
+    pub fn resolve_response(
+        &mut self,
+        call: crate::CallId,
+        result: Result<Response, HostError>,
+    ) -> Result<(), ScriptError> {
+        self.settle(call, result.map(Reply::Response))
+    }
+
+    fn settle(
+        &mut self,
+        call: crate::CallId,
+        result: Result<Reply, HostError>,
+    ) -> Result<(), ScriptError> {
+        let Some(pending) = self.state.take_pending(call) else {
+            return Ok(());
+        };
         self.with_slice(|ctx| {
-            let calls: Object = ctx.globals().get("__kg_calls")?;
-            let key = call.key();
-            let entry: JsValue = calls.get(&key)?;
-            if entry.is_undefined() {
-                return Ok(());
-            }
-            calls.remove(&key)?;
-            let holder = entry.into_array().ok_or_else(|| {
-                Exception::throw_message(ctx, "pending call entry is not an array")
-            })?;
-            let resolve: Function = holder.get(0)?;
-            let reject: Function = holder.get(1)?;
+            let resolve = pending.resolve.restore(ctx)?;
+            let reject = pending.reject.restore(ctx)?;
             match result {
-                Ok(value) => {
-                    let value = into_js(ctx, value)?;
+                Ok(reply) => {
+                    let value = reply.into_js(ctx)?;
                     resolve.call::<_, ()>((value,))?;
                 }
-                Err(message) => {
-                    let exception = Exception::from_message(ctx.clone(), &message)?;
+                Err(error) => {
+                    let exception = Exception::from_message(ctx.clone(), error.message())?;
                     let value = exception.into_object().into_value();
                     reject.call::<_, ()>((value,))?;
                 }
@@ -193,44 +214,29 @@ impl Script {
         })
     }
 
-    /// Runs queued promise jobs one synchronous slice at a time.
+    /// Runs queued promise jobs in one synchronous slice.
     ///
     /// # Errors
     ///
-    /// Returns the typed reason the next job threw or ran past its time budget.
+    /// Returns the typed reason the next job threw or the queue ran past its time budget.
     pub fn run_pending(&mut self) -> Result<(), ScriptError> {
-        for _ in 0..MAX_JOBS_PER_RUN {
-            budget::arm(&self.budget, self.limits.slice);
-            let step = self.context.with(|ctx| {
-                // SAFETY: `ctx` is live and Context::with holds the runtime lock.
-                let runtime = unsafe { rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr()) };
-                let mut failed_ctx: *mut rquickjs::qjs::JSContext = ptr::null_mut();
-                // SAFETY: the runtime is live and the out-pointer is valid for the call.
-                let code =
-                    unsafe { rquickjs::qjs::JS_ExecutePendingJob(runtime, &raw mut failed_ctx) };
-                match code {
-                    0 => Ok(false),
-                    1 => Ok(true),
-                    _ => Err(budget::classify(
-                        &ctx,
-                        JsError::Exception,
-                        budget::interrupted(&self.budget),
-                        self.module_error.borrow_mut().take(),
-                    )),
-                }
-            });
-            let interrupted = budget::disarm(&self.budget);
-            let _ = self.module_error.borrow_mut().take();
-            if interrupted {
-                return Err(ScriptError::Budget);
-            }
-            match step {
-                Ok(true) => {}
-                Ok(false) => return Ok(()),
-                Err(error) => return Err(error),
-            }
+        budget::arm(&self.budget, self.limits.slice);
+        let result = self.context.with(|ctx| {
+            ctx.drain_jobs().map_err(|error| {
+                budget::classify_job(
+                    &ctx,
+                    &error,
+                    budget::interrupted(&self.budget),
+                    self.module_error.borrow_mut().take(),
+                )
+            })
+        });
+        let interrupted = budget::disarm(&self.budget);
+        let _ = self.module_error.borrow_mut().take();
+        if interrupted {
+            return Err(ScriptError::Budget);
         }
-        Ok(())
+        result
     }
 
     /// The next time a timer is due, if any timer is pending.
@@ -239,7 +245,7 @@ impl Script {
         self.timers.borrow().values().map(|entry| entry.due).min()
     }
 
-    /// Runs every timer due at or before `now`.
+    /// Runs every timer due at or before `now` in one synchronous burst slice.
     ///
     /// # Errors
     ///
@@ -247,11 +253,12 @@ impl Script {
     pub fn fire_timers(&mut self, now: Instant) -> Result<(), ScriptError> {
         let due = self.due_timers(now);
         let mut first_error = None;
+        budget::arm(&self.budget, self.limits.slice);
         for id in due {
             let Some(repeat) = self.timers.borrow().get(&id).map(|entry| entry.repeat) else {
                 continue;
             };
-            let result = self.with_slice(|ctx| {
+            let result = self.with_armed_slice(|ctx| {
                 let run: Function = ctx.globals().get("__kg_timer_run")?;
                 run.call::<_, ()>((f64::from(id), repeat.is_some()))
             });
@@ -266,11 +273,21 @@ impl Script {
                     }
                 }
             }
-            if let Err(error) = result
-                && first_error.is_none()
-            {
-                first_error = Some(error);
+            if let Err(error) = result {
+                if matches!(error, ScriptError::Budget) {
+                    let _ = budget::disarm(&self.budget);
+                    let _ = self.module_error.borrow_mut().take();
+                    return Err(error);
+                }
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
             }
+        }
+        let interrupted = budget::disarm(&self.budget);
+        let _ = self.module_error.borrow_mut().take();
+        if interrupted {
+            return Err(ScriptError::Budget);
         }
         first_error.map_or(Ok(()), Err)
     }
@@ -286,20 +303,27 @@ impl Script {
         due.into_iter().map(|(_, id)| id).collect()
     }
 
+    fn with_armed_slice<T>(
+        &self,
+        body: impl for<'js> FnOnce(&Ctx<'js>) -> rquickjs::Result<T>,
+    ) -> Result<T, ScriptError> {
+        self.context.with(|ctx| match body(&ctx) {
+            Ok(value) => Ok(value),
+            Err(error) => Err(budget::classify(
+                &ctx,
+                &error,
+                budget::interrupted(&self.budget),
+                self.module_error.borrow_mut().take(),
+            )),
+        })
+    }
+
     fn with_slice<T>(
         &self,
         body: impl for<'js> FnOnce(&Ctx<'js>) -> rquickjs::Result<T>,
     ) -> Result<T, ScriptError> {
         budget::arm(&self.budget, self.limits.slice);
-        let result = self.context.with(|ctx| match body(&ctx) {
-            Ok(value) => Ok(value),
-            Err(error) => Err(budget::classify(
-                &ctx,
-                error,
-                budget::interrupted(&self.budget),
-                self.module_error.borrow_mut().take(),
-            )),
-        });
+        let result = self.with_armed_slice(body);
         let interrupted = budget::disarm(&self.budget);
         let _ = self.module_error.borrow_mut().take();
         if interrupted {

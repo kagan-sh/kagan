@@ -1,4 +1,24 @@
-globalThis.__kg_calls = Object.create(null);
+const __kg_property_getter = (prototype, name) => {
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
+  if (!descriptor || typeof descriptor.get !== "function") {
+    throw new Error(`missing built-in ${name} getter`);
+  }
+  return descriptor.get;
+};
+const __kg_typed_array_prototype = Object.getPrototypeOf(Uint8Array.prototype);
+Object.defineProperty(globalThis, "__kg_view_getters", {
+  value: Object.freeze({
+    typedArrayBuffer: __kg_property_getter(__kg_typed_array_prototype, "buffer"),
+    typedArrayByteOffset: __kg_property_getter(__kg_typed_array_prototype, "byteOffset"),
+    typedArrayByteLength: __kg_property_getter(__kg_typed_array_prototype, "byteLength"),
+    dataViewBuffer: __kg_property_getter(DataView.prototype, "buffer"),
+    dataViewByteOffset: __kg_property_getter(DataView.prototype, "byteOffset"),
+    dataViewByteLength: __kg_property_getter(DataView.prototype, "byteLength"),
+  }),
+  writable: false,
+  configurable: false,
+  enumerable: false,
+});
 
 const __kg_timers = Object.create(null);
 let __kg_next_timer = 0;
@@ -37,11 +57,29 @@ globalThis.__kg_timer_run = function __kg_timer_run(id, repeat) {
   entry.fn(...entry.args);
 };
 
-globalThis.__kg_async_call = function __kg_async_call(moduleName, functionName, args) {
+globalThis.__kg_async_call = function __kg_async_call(kind, owner, functionName, args) {
   return new Promise((resolve, reject) => {
-    const key = __kg_host_async_start(moduleName, functionName, ...args);
-    __kg_calls[key] = [resolve, reject];
+    __kg_async_start(kind, owner, functionName, resolve, reject, ...args);
   });
+};
+
+globalThis.__kg_define_global_function = function __kg_define_global_function(name, isAsync) {
+  if (isAsync) {
+    globalThis[name] = (...args) => __kg_async_call(1, name, "", args);
+  } else {
+    globalThis[name] = (...args) => __kg_sync_call(1, name, "", ...args);
+  }
+};
+
+globalThis.__kg_define_global_object = function __kg_define_global_object(name, methods) {
+  const object = {};
+  for (const [methodName, isAsync] of methods) {
+    object[methodName] = isAsync
+      ? (...args) => __kg_async_call(2, name, methodName, args)
+      : (...args) => __kg_sync_call(2, name, methodName, ...args);
+  }
+  Object.freeze(object);
+  globalThis[name] = object;
 };
 
 globalThis.console = {

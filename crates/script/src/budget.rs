@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rquickjs::{Ctx, Error as JsError, Runtime, Value as JsValue};
+use rquickjs::{Ctx, Error as JsError, JobError, Runtime, Value as JsValue};
 
 use crate::ScriptError;
 
@@ -53,7 +53,7 @@ pub(crate) fn interrupted(budget: &SharedBudget) -> bool {
 
 pub(crate) fn classify(
     ctx: &Ctx<'_>,
-    error: JsError,
+    error: &JsError,
     interrupted: bool,
     module_error: Option<String>,
 ) -> ScriptError {
@@ -88,6 +88,37 @@ pub(crate) fn classify(
             message: error.to_string(),
             stack: None,
         }
+    }
+}
+
+pub(crate) fn classify_job(
+    ctx: &Ctx<'_>,
+    error: &JobError,
+    interrupted: bool,
+    module_error: Option<String>,
+) -> ScriptError {
+    if interrupted {
+        return ScriptError::Budget;
+    }
+    if let Some(specifier) = module_error {
+        return ScriptError::Module { specifier };
+    }
+    let thrown = match error.clone().into_value(ctx) {
+        Ok(thrown) => thrown,
+        Err(error) => {
+            return ScriptError::Thrown {
+                message: error.to_string(),
+                stack: None,
+            };
+        }
+    };
+    let (message, stack) = describe_thrown(ctx, &thrown);
+    if is_out_of_memory(&message) || (message == "null" && heap_nearly_full(ctx)) {
+        ScriptError::Memory
+    } else if is_stack_overflow(&message, stack.as_deref()) {
+        ScriptError::Stack
+    } else {
+        ScriptError::Thrown { message, stack }
     }
 }
 

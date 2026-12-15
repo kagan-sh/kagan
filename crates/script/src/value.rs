@@ -2,6 +2,8 @@ use rquickjs::{
     Array, Ctx, Exception, FromJs, IntoJs, Object, Result as JsResult, Value as JsValue,
 };
 
+use crate::HostError;
+
 const MAX_DEPTH: usize = 16;
 const MAX_ARRAY_ITEMS: usize = 10_000;
 
@@ -221,14 +223,14 @@ impl Args {
     ///
     /// # Errors
     ///
-    /// Returns a message naming the missing position.
-    pub fn value(&self, index: usize) -> Result<&Value, String> {
+    /// Returns a host error naming the missing position.
+    pub fn value(&self, index: usize) -> Result<&Value, HostError> {
         self.values.get(index).ok_or_else(|| {
-            format!(
+            HostError::new(format!(
                 "argument {} is missing; {} were passed",
                 index + 1,
                 self.values.len()
-            )
+            ))
         })
     }
 
@@ -236,8 +238,8 @@ impl Args {
     ///
     /// # Errors
     ///
-    /// Returns a message when the argument is missing or not a string.
-    pub fn string(&self, index: usize) -> Result<&str, String> {
+    /// Returns a host error when the argument is missing or not a string.
+    pub fn string(&self, index: usize) -> Result<&str, HostError> {
         let value = self.value(index)?;
         value
             .as_str()
@@ -248,8 +250,8 @@ impl Args {
     ///
     /// # Errors
     ///
-    /// Returns a message when the argument is missing or not a number.
-    pub fn number(&self, index: usize) -> Result<f64, String> {
+    /// Returns a host error when the argument is missing or not a number.
+    pub fn number(&self, index: usize) -> Result<f64, HostError> {
         let value = self.value(index)?;
         value
             .as_number()
@@ -260,26 +262,29 @@ impl Args {
     ///
     /// # Errors
     ///
-    /// Returns a message when the argument is missing, not an integer or outside the `i64` range.
-    pub fn integer(&self, index: usize) -> Result<i64, String> {
+    /// Returns a host error when the argument is missing, not an integer or outside the `i64` range.
+    pub fn integer(&self, index: usize) -> Result<i64, HostError> {
         let number = self.number(index)?;
         if number.fract() != 0. {
-            return Err(format!(
+            return Err(HostError::new(format!(
                 "argument {} must be a whole number, got {number}",
                 index + 1
-            ));
+            )));
         }
-        format!("{number:.0}")
-            .parse::<i64>()
-            .map_err(|_| format!("argument {} is outside the integer range", index + 1))
+        format!("{number:.0}").parse::<i64>().map_err(|_| {
+            HostError::new(format!(
+                "argument {} is outside the integer range",
+                index + 1
+            ))
+        })
     }
 
     /// The argument at `index` as a boolean.
     ///
     /// # Errors
     ///
-    /// Returns a message when the argument is missing or not a boolean.
-    pub fn boolean(&self, index: usize) -> Result<bool, String> {
+    /// Returns a host error when the argument is missing or not a boolean.
+    pub fn boolean(&self, index: usize) -> Result<bool, HostError> {
         let value = self.value(index)?;
         value
             .as_bool()
@@ -287,15 +292,15 @@ impl Args {
     }
 }
 
-fn mistyped(index: usize, expected: &str, got: &Value) -> String {
-    format!(
+fn mistyped(index: usize, expected: &str, got: &Value) -> HostError {
+    HostError::new(format!(
         "argument {} must be {expected}, got {}",
         index + 1,
         got.describe()
-    )
+    ))
 }
 
-pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: JsValue<'js>, depth: usize) -> JsResult<Value> {
+pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: &JsValue<'js>, depth: usize) -> JsResult<Value> {
     if depth > MAX_DEPTH {
         return Err(Exception::throw_type(
             ctx,
@@ -341,7 +346,8 @@ pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: JsValue<'js>, depth: usize) ->
             .try_reserve_exact(length)
             .map_err(|_| Exception::throw_range(ctx, "host array could not be reserved"))?;
         for index in 0..length {
-            values.push(from_js(ctx, array.get(index)?, depth + 1)?);
+            let item = array.get(index)?;
+            values.push(from_js(ctx, &item, depth + 1)?);
         }
         return Ok(Value::Array(values));
     }
@@ -355,7 +361,7 @@ pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: JsValue<'js>, depth: usize) ->
         let mut fields = Vec::new();
         for entry in object.props::<String, JsValue>() {
             let (key, value) = entry?;
-            fields.push((key, from_js(ctx, value, depth + 1)?));
+            fields.push((key, from_js(ctx, &value, depth + 1)?));
         }
         return Ok(Value::Object(fields));
     }
@@ -392,7 +398,7 @@ pub(crate) struct Argument(pub Value);
 
 impl<'js> FromJs<'js> for Argument {
     fn from_js(ctx: &Ctx<'js>, value: JsValue<'js>) -> JsResult<Self> {
-        Ok(Self(from_js(ctx, value, 0)?))
+        Ok(Self(from_js(ctx, &value, 0)?))
     }
 }
 

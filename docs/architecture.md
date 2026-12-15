@@ -15,7 +15,7 @@ GPUI's own executors only (`cx.spawn` on the foreground, `cx.background_spawn` f
 Normal dependencies (dev-dependencies omitted). `cargo metadata` is the check. `kg-script` is a leaf with no kagan edges, beside `domain`.
 
 ```text
-kg ──► ui ──► plugins ──► core ──► store ──► domain
+kg ──► ui ──► plugins ──► core ──► store ──► domain     kg-script (leaf, no kg edges)
  │      │        │          ├──► terminal ──► process
  │      │        │          ├──► process
  │      │        │          └──► domain

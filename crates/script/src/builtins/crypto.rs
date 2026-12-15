@@ -1,3 +1,8 @@
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "rquickjs callbacks receive their arguments by value"
+)]
+
 use std::fmt::Write as _;
 
 use rquickjs::{

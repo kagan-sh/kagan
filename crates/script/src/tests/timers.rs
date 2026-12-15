@@ -62,3 +62,29 @@ const handle = setInterval(() => {
     assert_eq!(&*records.borrow(), &["tick:1", "tick:2"]);
     assert!(script.next_timer().is_none());
 }
+
+#[test]
+fn dropping_a_script_with_pending_timers_and_jobs_runs_nothing() {
+    let (probe, records) = Probe::new();
+    let calls = super::support::CallLog::default();
+    let source = r#"
+import { next } from "jobs";
+import { record } from "probe";
+setTimeout(() => record("timer"), 0);
+Promise.resolve().then(() => record("job"));
+queueMicrotask(() => record("micro"));
+next().then(() => record("call"));
+"#;
+    let (_root, script) = load(
+        &[("main.js", source)],
+        probe
+            .modules()
+            .module(super::support::job_module(calls.clone())),
+        limits(),
+    )
+    .expect("load");
+    assert_eq!(calls.take().len(), 1, "the async call is pending");
+    assert!(script.next_timer().is_some());
+    drop(script);
+    assert!(records.borrow().is_empty());
+}

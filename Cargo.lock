@@ -5759,12 +5759,14 @@ name = "kg-script"
 version = "0.24.0"
 dependencies = [
  "getrandom 0.4.3",
+ "libc",
  "rquickjs",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "url",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

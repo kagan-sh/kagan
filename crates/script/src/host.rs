@@ -1,31 +1,55 @@
 use std::{
+    cell::{Cell, RefCell},
     collections::BTreeMap,
+    fmt,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::atomic::{AtomicU64, Ordering},
 };
+
+use rquickjs::{Ctx, Exception, Function, Persistent, Result as JsResult};
 
 use crate::{Args, Value};
 
 /// Identifies one pending asynchronous host call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CallId(u64);
 
-impl CallId {
-    #[must_use]
-    pub fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+/// A host function or global registration said no.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostError {
+    message: String,
+}
+
+impl HostError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
     }
 
-    pub(crate) fn key(self) -> String {
-        self.0.to_string()
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
     }
 }
 
-impl Default for CallId {
-    fn default() -> Self {
-        Self::new()
+impl fmt::Display for HostError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for HostError {}
+
+impl From<String> for HostError {
+    fn from(message: String) -> Self {
+        Self::new(message)
+    }
+}
+
+impl From<&str> for HostError {
+    fn from(message: &str) -> Self {
+        Self::new(message)
     }
 }
 
@@ -51,23 +75,58 @@ impl LogLevel {
 }
 
 type LogSink = Rc<dyn Fn(LogLevel, &str)>;
-type SyncFn = Rc<dyn Fn(Args) -> Result<Value, String>>;
-type AsyncFn = Rc<dyn Fn(Args) -> Result<CallId, String>>;
+type SyncFn = Rc<dyn Fn(Args) -> Result<Value, HostError>>;
+type AsyncFn = Rc<dyn Fn(Args, CallId) -> Result<(), HostError>>;
+
+#[derive(Clone, Default)]
+struct FunctionTable {
+    functions: BTreeMap<String, SyncFn>,
+    async_functions: BTreeMap<String, AsyncFn>,
+}
+
+impl FunctionTable {
+    fn function(&mut self, name: String, body: SyncFn) {
+        self.async_functions.remove(&name);
+        self.functions.insert(name, body);
+    }
+
+    fn async_function(&mut self, name: String, body: AsyncFn) {
+        self.functions.remove(&name);
+        self.async_functions.insert(name, body);
+    }
+
+    fn names(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = self
+            .functions
+            .keys()
+            .chain(self.async_functions.keys())
+            .map(String::as_str)
+            .collect();
+        names.sort_unstable();
+        names
+    }
+
+    fn sync_declarations(&self) -> impl Iterator<Item = &str> {
+        self.functions.keys().map(String::as_str)
+    }
+
+    fn async_declarations(&self) -> impl Iterator<Item = &str> {
+        self.async_functions.keys().map(String::as_str)
+    }
+}
 
 /// One named set of host functions a script may import.
 #[derive(Clone)]
 pub struct HostModule {
     name: String,
-    functions: BTreeMap<String, SyncFn>,
-    async_functions: BTreeMap<String, AsyncFn>,
+    functions: FunctionTable,
 }
 
 impl HostModule {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
-            functions: BTreeMap::new(),
-            async_functions: BTreeMap::new(),
+            functions: FunctionTable::default(),
         }
     }
 
@@ -81,72 +140,108 @@ impl HostModule {
     pub fn function(
         mut self,
         name: impl Into<String>,
-        body: impl Fn(Args) -> Result<Value, String> + 'static,
+        body: impl Fn(Args) -> Result<Value, HostError> + 'static,
     ) -> Self {
-        let name = name.into();
-        self.async_functions.remove(&name);
-        self.functions.insert(name, Rc::new(body));
+        self.functions.function(name.into(), Rc::new(body));
         self
     }
 
     /// Registers an asynchronous host function.
     ///
-    /// The script gets a promise. The closure returns the [`CallId`] the embedder later resolves through
-    /// [`Script::resolve`](crate::Script::resolve).
+    /// The script gets a promise. The closure receives the [`CallId`] the embedder later settles
+    /// through [`Script::resolve`](crate::Script::resolve) or
+    /// [`Script::resolve_response`](crate::Script::resolve_response).
     #[must_use]
     pub fn async_function(
         mut self,
         name: impl Into<String>,
-        body: impl Fn(Args) -> Result<CallId, String> + 'static,
+        body: impl Fn(Args, CallId) -> Result<(), HostError> + 'static,
     ) -> Self {
-        let name = name.into();
-        self.functions.remove(&name);
-        self.async_functions.insert(name, Rc::new(body));
+        self.functions.async_function(name.into(), Rc::new(body));
         self
     }
 
     pub(crate) fn function_names(&self) -> Vec<&str> {
-        let mut names: Vec<&str> = self
-            .functions
-            .keys()
-            .chain(self.async_functions.keys())
-            .map(String::as_str)
-            .collect();
-        names.sort_unstable();
-        names
+        self.functions.names()
     }
 
     pub(crate) fn sync_declarations(&self) -> impl Iterator<Item = &str> {
-        self.functions.keys().map(String::as_str)
+        self.functions.sync_declarations()
     }
 
     pub(crate) fn async_declarations(&self) -> impl Iterator<Item = &str> {
-        self.async_functions.keys().map(String::as_str)
-    }
-
-    pub(crate) fn call(&self, function: &str, args: Args) -> Result<Value, String> {
-        let body = self
-            .functions
-            .get(function)
-            .ok_or_else(|| format!("HostModule `{}` has no function `{function}`", self.name))?;
-        body(args)
-    }
-
-    pub(crate) fn call_async(&self, function: &str, args: Args) -> Result<CallId, String> {
-        let body = self.async_functions.get(function).ok_or_else(|| {
-            format!(
-                "HostModule `{}` has no async function `{function}`",
-                self.name
-            )
-        })?;
-        body(args)
+        self.functions.async_declarations()
     }
 }
 
-/// The host modules, log sink and data directory a script is loaded with.
+/// One named global object, such as `localStorage`, whose methods are host functions.
+#[derive(Clone)]
+pub struct HostGlobal {
+    name: String,
+    functions: FunctionTable,
+}
+
+impl HostGlobal {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            functions: FunctionTable::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    #[must_use]
+    pub fn function(
+        mut self,
+        name: impl Into<String>,
+        body: impl Fn(Args) -> Result<Value, HostError> + 'static,
+    ) -> Self {
+        self.functions.function(name.into(), Rc::new(body));
+        self
+    }
+
+    #[must_use]
+    pub fn async_function(
+        mut self,
+        name: impl Into<String>,
+        body: impl Fn(Args, CallId) -> Result<(), HostError> + 'static,
+    ) -> Self {
+        self.functions.async_function(name.into(), Rc::new(body));
+        self
+    }
+
+    pub(crate) fn function_names(&self) -> Vec<&str> {
+        self.functions.names()
+    }
+
+    pub(crate) fn methods(&self) -> Vec<(&str, bool)> {
+        let mut methods: Vec<(&str, bool)> = self
+            .functions
+            .sync_declarations()
+            .map(|name| (name, false))
+            .chain(self.functions.async_declarations().map(|name| (name, true)))
+            .collect();
+        methods.sort_unstable_by_key(|(name, _)| *name);
+        methods
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum GlobalBinding {
+    Function(SyncFn),
+    AsyncFunction(AsyncFn),
+    Object(HostGlobal),
+}
+
+/// The host modules, globals, log sink and data directory a script is loaded with.
 #[derive(Default)]
 pub struct HostModules {
     modules: BTreeMap<String, HostModule>,
+    globals: BTreeMap<String, GlobalBinding>,
     log: Option<LogSink>,
     data_dir: Option<PathBuf>,
 }
@@ -160,6 +255,38 @@ impl HostModules {
     #[must_use]
     pub fn module(mut self, module: HostModule) -> Self {
         self.modules.insert(module.name.clone(), module);
+        self
+    }
+
+    /// Installs a synchronous function on `globalThis`.
+    #[must_use]
+    pub fn global_function(
+        mut self,
+        name: impl Into<String>,
+        body: impl Fn(Args) -> Result<Value, HostError> + 'static,
+    ) -> Self {
+        self.globals
+            .insert(name.into(), GlobalBinding::Function(Rc::new(body)));
+        self
+    }
+
+    /// Installs an asynchronous function on `globalThis`, such as `fetch`.
+    #[must_use]
+    pub fn global_async_function(
+        mut self,
+        name: impl Into<String>,
+        body: impl Fn(Args, CallId) -> Result<(), HostError> + 'static,
+    ) -> Self {
+        self.globals
+            .insert(name.into(), GlobalBinding::AsyncFunction(Rc::new(body)));
+        self
+    }
+
+    /// Installs one named global object whose methods are host functions.
+    #[must_use]
+    pub fn global_object(mut self, global: HostGlobal) -> Self {
+        self.globals
+            .insert(global.name.clone(), GlobalBinding::Object(global));
         self
     }
 
@@ -187,6 +314,12 @@ impl HostModules {
         self.modules.keys().map(String::as_str)
     }
 
+    pub(crate) fn globals(&self) -> impl Iterator<Item = (&str, &GlobalBinding)> {
+        self.globals
+            .iter()
+            .map(|(name, binding)| (name.as_str(), binding))
+    }
+
     pub(crate) fn emit_log(&self, level: LogLevel, message: &str) {
         if let Some(sink) = &self.log {
             sink(level, message);
@@ -196,26 +329,192 @@ impl HostModules {
     pub(crate) fn data_path(&self) -> Option<&Path> {
         self.data_dir.as_deref()
     }
+}
 
-    pub(crate) fn call(&self, module: &str, function: &str, args: Args) -> Result<Value, String> {
-        let found = self
-            .modules
-            .get(module)
-            .ok_or_else(|| format!("HostModule `{module}` is not registered"))?;
-        found.call(function, args)
+pub(crate) enum HostTarget {
+    Module { module: String, function: String },
+    Global { name: String },
+    GlobalMethod { object: String, method: String },
+}
+
+impl HostTarget {
+    pub(crate) fn from_parts(kind: u8, owner: String, function: String) -> Self {
+        match kind {
+            0 => Self::Module {
+                module: owner,
+                function,
+            },
+            1 => Self::Global { name: owner },
+            _ => Self::GlobalMethod {
+                object: owner,
+                method: function,
+            },
+        }
     }
 
-    pub(crate) fn call_async(
+    pub(crate) fn label(&self) -> String {
+        match self {
+            Self::Module { module, function } => format!("`{module}.{function}`"),
+            Self::Global { name } => format!("`{name}`"),
+            Self::GlobalMethod { object, method } => format!("`{object}.{method}`"),
+        }
+    }
+}
+
+pub(crate) struct PendingCall {
+    pub(crate) resolve: Persistent<Function<'static>>,
+    pub(crate) reject: Persistent<Function<'static>>,
+}
+
+const MAX_PENDING_CALLS: usize = 1024;
+
+pub(crate) struct HostState {
+    hosts: Rc<HostModules>,
+    next_call: Cell<u64>,
+    pending: RefCell<BTreeMap<CallId, PendingCall>>,
+}
+
+impl HostState {
+    pub(crate) fn new(hosts: Rc<HostModules>) -> Rc<Self> {
+        Rc::new(Self {
+            hosts,
+            next_call: Cell::new(0),
+            pending: RefCell::new(BTreeMap::new()),
+        })
+    }
+
+    pub(crate) fn hosts(&self) -> &HostModules {
+        &self.hosts
+    }
+
+    pub(crate) fn call_sync(&self, target: &HostTarget, args: Args) -> Result<Value, HostError> {
+        let body = self.sync_body(target)?;
+        body(args)
+    }
+
+    pub(crate) fn start_async(
         &self,
-        module: &str,
-        function: &str,
+        ctx: &Ctx<'_>,
+        target: &HostTarget,
         args: Args,
-    ) -> Result<CallId, String> {
-        let found = self
-            .modules
-            .get(module)
-            .ok_or_else(|| format!("HostModule `{module}` is not registered"))?;
-        found.call_async(function, args)
+        resolve: Persistent<Function<'static>>,
+        reject: Persistent<Function<'static>>,
+    ) -> JsResult<()> {
+        let label = target.label();
+        if self.pending.borrow().len() >= MAX_PENDING_CALLS {
+            return Err(Exception::throw_message(
+                ctx,
+                &format!(
+                    "{label} exceeded the per-script outstanding host call limit of {MAX_PENDING_CALLS}"
+                ),
+            ));
+        }
+        let body = self
+            .async_body(target)
+            .map_err(|error| Exception::throw_message(ctx, &format!("{label}: {error}")))?;
+        let call = self.next_call();
+        body(args, call)
+            .map_err(|error| Exception::throw_message(ctx, &format!("{label}: {error}")))?;
+        self.pending
+            .borrow_mut()
+            .insert(call, PendingCall { resolve, reject });
+        Ok(())
+    }
+
+    pub(crate) fn take_pending(&self, call: CallId) -> Option<PendingCall> {
+        self.pending.borrow_mut().remove(&call)
+    }
+
+    pub(crate) fn clear(&self) {
+        self.pending.borrow_mut().clear();
+    }
+
+    fn next_call(&self) -> CallId {
+        let next = self.next_call.get() + 1;
+        self.next_call.set(next);
+        CallId(next)
+    }
+
+    fn sync_body(&self, target: &HostTarget) -> Result<SyncFn, HostError> {
+        match target {
+            HostTarget::Module { module, function } => {
+                let found = self.hosts.modules.get(module).ok_or_else(|| {
+                    HostError::new(format!("HostModule `{module}` is not registered"))
+                })?;
+                found
+                    .functions
+                    .functions
+                    .get(function)
+                    .cloned()
+                    .ok_or_else(|| {
+                        HostError::new(format!(
+                            "HostModule `{}` has no function `{function}`",
+                            found.name
+                        ))
+                    })
+            }
+            HostTarget::Global { name } => match self.hosts.globals.get(name) {
+                Some(GlobalBinding::Function(body)) => Ok(body.clone()),
+                Some(_) => Err(HostError::new(format!("global `{name}` is not a function"))),
+                None => Err(HostError::new(format!("global `{name}` is not registered"))),
+            },
+            HostTarget::GlobalMethod { object, method } => match self.hosts.globals.get(object) {
+                Some(GlobalBinding::Object(global)) => global
+                    .functions
+                    .functions
+                    .get(method)
+                    .cloned()
+                    .ok_or_else(|| {
+                        HostError::new(format!("global `{object}` has no function `{method}`"))
+                    }),
+                _ => Err(HostError::new(format!(
+                    "global `{object}` is not an object"
+                ))),
+            },
+        }
+    }
+
+    fn async_body(&self, target: &HostTarget) -> Result<AsyncFn, HostError> {
+        match target {
+            HostTarget::Module { module, function } => {
+                let found = self.hosts.modules.get(module).ok_or_else(|| {
+                    HostError::new(format!("HostModule `{module}` is not registered"))
+                })?;
+                found
+                    .functions
+                    .async_functions
+                    .get(function)
+                    .cloned()
+                    .ok_or_else(|| {
+                        HostError::new(format!(
+                            "HostModule `{}` has no async function `{function}`",
+                            found.name
+                        ))
+                    })
+            }
+            HostTarget::Global { name } => match self.hosts.globals.get(name) {
+                Some(GlobalBinding::AsyncFunction(body)) => Ok(body.clone()),
+                Some(_) => Err(HostError::new(format!(
+                    "global `{name}` is not an async function"
+                ))),
+                None => Err(HostError::new(format!("global `{name}` is not registered"))),
+            },
+            HostTarget::GlobalMethod { object, method } => match self.hosts.globals.get(object) {
+                Some(GlobalBinding::Object(global)) => global
+                    .functions
+                    .async_functions
+                    .get(method)
+                    .cloned()
+                    .ok_or_else(|| {
+                        HostError::new(format!(
+                            "global `{object}` has no async function `{method}`"
+                        ))
+                    }),
+                _ => Err(HostError::new(format!(
+                    "global `{object}` is not an object"
+                ))),
+            },
+        }
     }
 }
 

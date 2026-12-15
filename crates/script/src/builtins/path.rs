@@ -1,3 +1,8 @@
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "rquickjs callbacks receive their arguments by value"
+)]
+
 use rquickjs::{
     Ctx, Object, Result as JsResult, Value as JsValue,
     function::{Func, Opt, Rest},

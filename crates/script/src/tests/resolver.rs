@@ -225,7 +225,7 @@ fn host_modules_cannot_shadow_builtins_or_refused_names() {
         let modules = HostModules::new().module(HostModule::new(name));
         let result = load(&[("main.js", "")], modules, limits());
         assert!(
-            matches!(result, Err(ScriptError::Thrown { .. })),
+            matches!(result, Err(ScriptError::Config { .. })),
             "{name} must be refused at load: {:?}",
             result.err().map(|error| error.to_string())
         );
@@ -236,7 +236,7 @@ fn host_modules_cannot_shadow_builtins_or_refused_names() {
 fn host_module_functions_must_be_identifiers() {
     let bad = HostModule::new("host").function("not-valid", |_| Ok(Value::Null));
     let result = load(&[("main.js", "")], HostModules::new().module(bad), limits());
-    assert!(matches!(result, Err(ScriptError::Thrown { .. })));
+    assert!(matches!(result, Err(ScriptError::Config { .. })));
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn host_module_names_are_restricted_to_specifier_characters() {
             limits(),
         );
         assert!(
-            matches!(result, Err(ScriptError::Thrown { .. })),
+            matches!(result, Err(ScriptError::Config { .. })),
             "{name} must be refused"
         );
     }
@@ -321,4 +321,70 @@ fn console_errors_route_to_the_embedder_sink() {
     assert_eq!(captured[1], (LogLevel::Info, "l 2".into()));
     assert_eq!(captured[2], (LogLevel::Warn, "w".into()));
     assert_eq!(captured[3], (LogLevel::Error, "e".into()));
+}
+
+#[test]
+fn an_oversized_entry_or_module_is_refused() {
+    let root = write_root(&[("main.js", "export const x = 1;")]);
+    let oversized =
+        " ".repeat(usize::try_from(crate::resolver::MAX_MODULE_BYTES).expect("fits") + 1);
+    fs::write(root.path().join("main.js"), &oversized).expect("write oversized entry");
+    let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
+        .err()
+        .expect("an oversized entry is refused");
+    assert!(
+        matches!(&error, ScriptError::Module { specifier } if specifier == "main.js"),
+        "{error:?}"
+    );
+    fs::write(root.path().join("main.js"), "import \"./big.js\";").expect("write entry");
+    fs::write(root.path().join("big.js"), &oversized).expect("write oversized module");
+    let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
+        .err()
+        .expect("an oversized module is refused");
+    assert!(
+        matches!(&error, ScriptError::Module { specifier } if specifier == "big.js"),
+        "{error:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_and_intermediate_symlinks_are_refused() {
+    let outside = write_root(&[("secret.js", "export const secret = true;")]);
+    let root = write_root(&[
+        ("main.js", "export const x = 1;"),
+        ("real/mod.js", "export const mod = true;"),
+    ]);
+    symlink(outside.path(), root.path().join("linked")).expect("outside directory symlink");
+    fs::write(
+        root.path().join("main.js"),
+        "import \"./linked/secret.js\";",
+    )
+    .expect("write escape import");
+    let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
+        .err()
+        .expect("directory symlink refused");
+    assert!(
+        matches!(&error, ScriptError::Module { specifier } if specifier == "./linked/secret.js"),
+        "{error:?}"
+    );
+    symlink(root.path().join("real"), root.path().join("alias")).expect("intermediate symlink");
+    fs::write(root.path().join("main.js"), "import \"./alias/mod.js\";")
+        .expect("write intermediate import");
+    let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
+        .err()
+        .expect("intermediate symlink refused");
+    assert!(
+        matches!(&error, ScriptError::Module { specifier } if specifier == "./alias/mod.js"),
+        "{error:?}"
+    );
+    let error =
+        super::support::load_at(root.path(), "linked/main.js", HostModules::new(), limits())
+            .err()
+            .expect("entry through a directory symlink refused");
+    assert!(
+        matches!(&error, ScriptError::Module { specifier } if specifier == "linked/main.js"),
+        "{error:?}"
+    );
+    drop(outside);
 }

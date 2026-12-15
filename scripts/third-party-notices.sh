@@ -58,7 +58,7 @@ notice=$(dirname "$stdlib")/NOTICE
   cat assets/agents/Primer-MIT.txt
   echo
   echo "--------------------------------------------------------------------------------"
-  echo "kg-script: ported gpui-shell tests, rquickjs and QuickJS-ng licenses"
+  echo "kg-script: ported gpui-shell tests"
   echo "--------------------------------------------------------------------------------"
   cat crates/script/NOTICE
   echo

@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::{CallId, HostModule, Value};
+use crate::{HostModule, Value};
 
 use super::support::{CallLog, Probe, limits, load};
 
@@ -53,11 +53,10 @@ fn javascript_awaits_an_asynchronous_host_function() {
     let (probe, records) = Probe::new();
     let calls = CallLog::default();
     let call_log = calls.clone();
-    let host = HostModule::new("slow").async_function("call", move |args| {
+    let host = HostModule::new("slow").async_function("call", move |args, call| {
         let _value = args.number(0)?;
-        let id = CallId::new();
-        call_log.push(id);
-        Ok(id)
+        call_log.push(call);
+        Ok(())
     });
     let (_root, mut script) = load(
         &[(
@@ -88,17 +87,67 @@ call(0).then((value) => record(`answer:${value}`), (error) => record(`refused:${
 }
 
 #[test]
-fn resolving_an_unknown_call_is_ignored() {
-    let (probe, _records) = Probe::new();
+fn resolving_a_call_twice_ignores_the_second_result() {
+    let (probe, records) = Probe::new();
+    let calls = CallLog::default();
     let (_root, mut script) = load(
-        &[("main.js", "export const x = 1;")],
-        probe.modules(),
+        &[(
+            "main.js",
+            r#"
+import { next } from "jobs";
+import { record } from "probe";
+next().then((value) => record(`settled:${value}`));
+"#,
+        )],
+        probe
+            .modules()
+            .module(super::support::job_module(calls.clone())),
         limits(),
     )
     .expect("load");
+    let ids = calls.take();
+    assert_eq!(ids.len(), 1);
     script
-        .resolve(CallId::new(), Ok(Value::Null))
-        .expect("unknown id is ignored");
+        .resolve(ids[0], Ok(Value::from("first")))
+        .expect("first resolve");
+    script
+        .resolve(ids[0], Ok(Value::from("second")))
+        .expect("second resolve is ignored");
+    script.run_pending().expect("run continuations");
+    assert_eq!(&*records.borrow(), &["settled:first"]);
+}
+
+#[test]
+fn resolving_after_a_rejection_is_ignored() {
+    let (probe, records) = Probe::new();
+    let calls = CallLog::default();
+    let (_root, mut script) = load(
+        &[(
+            "main.js",
+            r#"
+import { next } from "jobs";
+import { record } from "probe";
+next().then(
+  (value) => record(`settled:${value}`),
+  (error) => record(`rejected:${error.message}`),
+);
+"#,
+        )],
+        probe
+            .modules()
+            .module(super::support::job_module(calls.clone())),
+        limits(),
+    )
+    .expect("load");
+    let ids = calls.take();
+    script
+        .resolve(ids[0], Err("first refused".into()))
+        .expect("reject");
+    script
+        .resolve(ids[0], Ok(Value::from("late")))
+        .expect("resolve after reject is ignored");
+    script.run_pending().expect("run continuations");
+    assert_eq!(&*records.borrow(), &["rejected:first refused"]);
 }
 
 #[test]
@@ -123,7 +172,7 @@ record("cancelled");
 #[test]
 fn an_async_host_validation_error_rejects_the_promise() {
     let (probe, records) = Probe::new();
-    let host = HostModule::new("slow").async_function("call", |args| {
+    let host = HostModule::new("slow").async_function("call", |args, _call| {
         let _ = args.string(0)?;
         Err("validation stopped".into())
     });

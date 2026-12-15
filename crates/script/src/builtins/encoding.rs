@@ -1,3 +1,9 @@
+#![expect(
+    clippy::needless_pass_by_value,
+    clippy::fn_params_excessive_bools,
+    reason = "rquickjs callbacks receive owned arguments and TextDecoder.decode takes its flags positionally"
+)]
+
 use rquickjs::{
     ArrayBuffer, Ctx, Exception, FromJs, Function, Object, Result as JsResult, TypedArray,
     Value as JsValue,
@@ -160,20 +166,49 @@ pub(super) fn bytes_from_value<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> JsRe
         // SAFETY: no JavaScript runs between borrowing and copying the bytes.
         return Ok(unsafe { buffer.as_bytes() }.unwrap_or_default().to_vec());
     }
-    let array_buffer: Object = ctx.globals().get("ArrayBuffer")?;
-    let is_view: Function = array_buffer.get("isView")?;
-    if !is_view.call::<_, bool>((value.clone(),))? {
+    let raw = value.as_raw();
+    // SAFETY: the query only reads the value's class and runs no script.
+    let is_data_view = unsafe { rquickjs::qjs::JS_IsDataView(raw) };
+    // SAFETY: the query only reads the value's class and runs no script.
+    let is_typed_array = unsafe { rquickjs::qjs::JS_GetTypedArrayType(raw) } >= 0;
+    if !is_data_view && !is_typed_array {
         return Err(not_buffer());
     }
-    let view = value.into_object().ok_or_else(not_buffer)?;
-    let buffer = ArrayBuffer::from_value(view.get("buffer")?).ok_or_else(not_buffer)?;
-    let offset: usize = view.get("byteOffset")?;
-    let length: usize = view.get("byteLength")?;
-    // SAFETY: all JavaScript property reads finished above; only slice and copy the bytes.
-    Ok(unsafe { buffer.as_bytes() }
-        .and_then(|bytes| bytes.get(offset..offset + length))
-        .unwrap_or_default()
-        .to_vec())
+    let getters: Object = ctx.globals().get("__kg_view_getters")?;
+    let (buffer_key, offset_key, length_key) = if is_data_view {
+        ("dataViewBuffer", "dataViewByteOffset", "dataViewByteLength")
+    } else {
+        (
+            "typedArrayBuffer",
+            "typedArrayByteOffset",
+            "typedArrayByteLength",
+        )
+    };
+    let get_buffer: Function = getters.get(buffer_key)?;
+    let buffer_value: JsValue = get_buffer.call::<_, JsValue>((This(value.clone()),))?;
+    let buffer = ArrayBuffer::from_value(buffer_value).ok_or_else(not_buffer)?;
+    let get_offset: Function = getters.get(offset_key)?;
+    let offset: f64 = get_offset.call::<_, f64>((This(value.clone()),))?;
+    let get_length: Function = getters.get(length_key)?;
+    let length: f64 = get_length.call::<_, f64>((This(value.clone()),))?;
+    let buffer_len = buffer.len();
+    let offset = view_index(offset, buffer_len).ok_or_else(not_buffer)?;
+    let length = view_index(length, buffer_len).ok_or_else(not_buffer)?;
+    // SAFETY: all getters finished above; only slice and copy the bytes.
+    let bytes = unsafe { buffer.as_bytes() }.ok_or_else(not_buffer)?;
+    let end = offset
+        .checked_add(length)
+        .filter(|end| *end <= bytes.len())
+        .ok_or_else(not_buffer)?;
+    Ok(bytes[offset..end].to_vec())
+}
+
+fn view_index(value: f64, len: usize) -> Option<usize> {
+    if !value.is_finite() || value < 0.0 || value.fract() != 0.0 {
+        return None;
+    }
+    let index = format!("{value:.0}").parse::<usize>().ok()?;
+    (index <= len).then_some(index)
 }
 
 pub(super) fn usv_string<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> JsResult<String> {

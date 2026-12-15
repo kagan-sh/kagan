@@ -2,6 +2,7 @@ use std::{
     cell::RefCell,
     fmt::Write as _,
     fs,
+    io::Read as _,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -15,12 +16,29 @@ use rquickjs::{
 use crate::{
     ScriptError, builtins,
     error::module_message,
-    host::{HostModules, is_identifier},
+    host::{GlobalBinding, HostModules, is_identifier},
 };
 
-const MAX_MODULE_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_MODULE_BYTES: u64 = 8 * 1024 * 1024;
 const BUILTIN_MODULES: &[&str] = &["console", "crypto", "os", "path", "process"];
 const REFUSED_MODULES: &[&str] = &["buffer", "zlib", "net", "url", "websocket"];
+const RESERVED_GLOBALS: &[&str] = &[
+    "console",
+    "crypto",
+    "os",
+    "path",
+    "process",
+    "URL",
+    "URLSearchParams",
+    "TextEncoder",
+    "TextDecoder",
+    "setTimeout",
+    "setInterval",
+    "clearTimeout",
+    "clearInterval",
+    "queueMicrotask",
+    "globalThis",
+];
 
 pub(crate) fn validate_host_modules(hosts: &HostModules) -> Result<(), ScriptError> {
     for name in hosts.module_names() {
@@ -34,30 +52,42 @@ pub(crate) fn validate_host_modules(hosts: &HostModules) -> Result<(), ScriptErr
             || is_builtin(name)
             || is_refused(name)
         {
-            return Err(reserved_module_error(name));
+            return Err(config_error(format!(
+                "`{name}` cannot be registered as a host module"
+            )));
         }
-        let module = hosts
-            .find_module(name)
-            .ok_or_else(|| reserved_module_error(name))?;
+        let module = hosts.find_module(name).ok_or_else(|| {
+            config_error(format!("`{name}` cannot be registered as a host module"))
+        })?;
         for function in module.function_names() {
             if !is_identifier(function) {
-                return Err(ScriptError::Thrown {
-                    message: format!(
-                        "HostModule `{name}` registered `{function}`, which is not a JavaScript identifier"
-                    ),
-                    stack: None,
-                });
+                return Err(config_error(format!(
+                    "HostModule `{name}` registered `{function}`, which is not a JavaScript identifier"
+                )));
+            }
+        }
+    }
+    for (name, binding) in hosts.globals() {
+        if !is_identifier(name) || name.starts_with("__kg_") || RESERVED_GLOBALS.contains(&name) {
+            return Err(config_error(format!(
+                "`{name}` cannot be registered as a host global"
+            )));
+        }
+        if let GlobalBinding::Object(global) = binding {
+            for function in global.function_names() {
+                if !is_identifier(function) {
+                    return Err(config_error(format!(
+                        "HostGlobal `{name}` registered `{function}`, which is not a JavaScript identifier"
+                    )));
+                }
             }
         }
     }
     Ok(())
 }
 
-fn reserved_module_error(name: &str) -> ScriptError {
-    ScriptError::Thrown {
-        message: format!("`{name}` cannot be registered as a host module"),
-        stack: None,
-    }
+fn config_error(message: String) -> ScriptError {
+    ScriptError::Config { message }
 }
 
 fn is_builtin(name: &str) -> bool {
@@ -142,6 +172,135 @@ fn file_exists_in_root(root: &Path, components: &[String]) -> Result<bool, Strin
         return Err("outside the plugin root".into());
     }
     Ok(true)
+}
+
+fn read_capped(mut file: fs::File) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(MAX_MODULE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if u64::try_from(bytes.len()).is_ok_and(|len| len > MAX_MODULE_BYTES) {
+        return Err(format!("module is larger than {MAX_MODULE_BYTES} bytes"));
+    }
+    Ok(bytes)
+}
+
+#[cfg(unix)]
+pub(crate) fn read_module(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
+    use std::{
+        ffi::CString,
+        os::{
+            fd::{AsRawFd, FromRawFd, OwnedFd},
+            unix::ffi::OsStrExt,
+        },
+    };
+
+    let root_path =
+        CString::new(root.as_os_str().as_bytes()).map_err(|_| "invalid root".to_owned())?;
+    // SAFETY: `root_path` is a valid NUL-terminated path and the flags need no mode argument.
+    let fd = unsafe {
+        libc::open(
+            root_path.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    // SAFETY: `fd` was just returned by `open` and is owned here.
+    let mut directory = unsafe { OwnedFd::from_raw_fd(fd) };
+    let components: Vec<&str> = relative
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
+    let (last, parents) = components
+        .split_last()
+        .ok_or_else(|| "module path is empty".to_owned())?;
+    for component in parents {
+        let name = CString::new(*component).map_err(|_| "invalid module path".to_owned())?;
+        // SAFETY: `name` is a valid NUL-terminated single component and `directory` is an open directory.
+        let fd = unsafe {
+            libc::openat(
+                directory.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        // SAFETY: `fd` was just returned by `openat` and is owned here.
+        directory = unsafe { OwnedFd::from_raw_fd(fd) };
+    }
+    let name = CString::new(*last).map_err(|_| "invalid module path".to_owned())?;
+    // SAFETY: `name` is a valid NUL-terminated single component and `directory` is an open directory.
+    let fd = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    // SAFETY: `fd` was just returned by `openat` and is owned here.
+    let file = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_file() {
+        return Err("module is not a file".into());
+    }
+    read_capped(file)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn read_module(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
+    let components: Vec<&str> = relative
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
+    let (last, parents) = components
+        .split_last()
+        .ok_or_else(|| "module path is empty".to_owned())?;
+    let mut current = root.to_path_buf();
+    for component in parents {
+        current.push(component);
+        let metadata = fs::symlink_metadata(&current).map_err(|error| error.to_string())?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err("not a directory inside the plugin root".into());
+        }
+    }
+    current.push(last);
+    let metadata = fs::symlink_metadata(&current).map_err(|error| error.to_string())?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("module is not a file".into());
+    }
+    let file = open_no_follow(&current).map_err(|error| error.to_string())?;
+    read_capped(file)
+}
+
+#[cfg(not(unix))]
+fn open_no_follow(path: &Path) -> std::io::Result<fs::File> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        };
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "opening files without following links is unsupported on this platform",
+        ))
+    }
 }
 
 fn base_directory(base: &str) -> Result<Vec<String>, ()> {
@@ -238,30 +397,20 @@ impl Loader for ScriptLoader {
             for function in module.sync_declarations() {
                 let _ = writeln!(
                     source,
-                    "export const {function} = (...args) => __kg_host_call({host:?}, {function:?}, ...args);"
+                    "export const {function} = (...args) => __kg_sync_call(0, {host:?}, {function:?}, ...args);"
                 );
             }
             for function in module.async_declarations() {
                 let _ = writeln!(
                     source,
-                    "export const {function} = (...args) => __kg_async_call({host:?}, {function:?}, args);"
+                    "export const {function} = (...args) => __kg_async_call(0, {host:?}, {function:?}, args);"
                 );
             }
             return Module::declare(ctx.clone(), name, source);
         }
         if let Some(relative) = name.strip_prefix("file:") {
-            let path = self.root.join(relative);
-            let size = fs::metadata(&path)
-                .map_err(|_| self.fail(relative, module_message(relative)))?
-                .len();
-            if size > MAX_MODULE_BYTES {
-                return Err(self.fail(
-                    relative,
-                    format!("module `{relative}` is larger than {MAX_MODULE_BYTES} bytes"),
-                ));
-            }
-            let source =
-                fs::read(&path).map_err(|_| self.fail(relative, module_message(relative)))?;
+            let source = read_module(&self.root, relative)
+                .map_err(|message| self.fail(relative, message))?;
             return Module::declare(ctx.clone(), name, source);
         }
         Err(self.fail(name, module_message(name)))

@@ -56,10 +56,9 @@ impl CallLog {
 }
 
 pub(super) fn job_module(calls: CallLog) -> HostModule {
-    HostModule::new("jobs").async_function("next", move |_args| {
-        let id = CallId::new();
-        calls.push(id);
-        Ok(id)
+    HostModule::new("jobs").async_function("next", move |_args, call| {
+        calls.push(call);
+        Ok(())
     })
 }
 
