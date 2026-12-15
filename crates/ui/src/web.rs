@@ -133,8 +133,19 @@ pub(crate) fn workbench_theme(cx: &gpui_kit::App) -> kg_plugins::WorkbenchTheme 
 }
 
 pub(crate) fn workbench_theme_of(state: &ThemeState) -> kg_plugins::WorkbenchTheme {
-    let palette = &state.palette;
-    let colors = kg_plugins::WorkbenchColors {
+    kg_plugins::WorkbenchTheme {
+        id: state.theme_id().to_owned(),
+        mode: scheme(state.mode).to_owned(),
+        colors: workbench_colors(&state.palette),
+        css_vars: state_tokens(state)
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect(),
+    }
+}
+
+fn workbench_colors(palette: &kg_domain::Palette) -> kg_plugins::WorkbenchColors {
+    kg_plugins::WorkbenchColors {
         bg: palette.bg.hex(),
         surface: palette.surface.hex(),
         sidebar: palette.surface.hex(),
@@ -153,15 +164,6 @@ pub(crate) fn workbench_theme_of(state: &ThemeState) -> kg_plugins::WorkbenchThe
         added: palette.added().hex(),
         selection: palette.selection().hex(),
         input: palette.input().hex(),
-    };
-    kg_plugins::WorkbenchTheme {
-        id: state.theme_id().to_owned(),
-        mode: scheme(state.mode).to_owned(),
-        colors,
-        css_vars: state_tokens(state)
-            .into_iter()
-            .map(|(name, value)| (name.to_owned(), value))
-            .collect(),
     }
 }
 
@@ -195,29 +197,28 @@ fn tokens(
     look: &kg_domain::Look,
     families: &Families,
 ) -> Vec<(&'static str, String)> {
-    let hover = palette.hover.unwrap_or(palette.raised);
+    let colors = workbench_colors(palette);
     let px = |value: u16| format!("{value}px");
     let mut tokens: Vec<(&'static str, String)> = [
-        ("--bg", palette.bg),
-        ("--surface", palette.surface),
-        ("--raised", palette.raised),
-        ("--hover", hover),
-        ("--ink", palette.ink),
-        ("--muted", palette.muted),
-        ("--line", palette.line),
-        ("--accent", palette.accent),
-        ("--action", palette.action.unwrap_or(palette.ink)),
-        ("--action-ink", palette.bg),
-        ("--focus", palette.ink),
-        ("--needs", palette.needs),
-        ("--failed", palette.failed),
-        ("--added", palette.added()),
-        ("--working", palette.working),
-        ("--selection", palette.selection()),
-        ("--input", palette.input()),
+        ("--bg", colors.bg),
+        ("--surface", colors.surface),
+        ("--raised", colors.raised),
+        ("--hover", colors.hover),
+        ("--ink", colors.ink),
+        ("--muted", colors.muted),
+        ("--line", colors.line),
+        ("--accent", colors.accent),
+        ("--action", colors.action),
+        ("--action-ink", colors.action_ink),
+        ("--focus", colors.focus),
+        ("--needs", colors.needs),
+        ("--failed", colors.failed),
+        ("--added", colors.added),
+        ("--working", colors.working),
+        ("--selection", colors.selection),
+        ("--input", colors.input),
     ]
     .into_iter()
-    .map(|(name, color)| (name, color.hex()))
     .collect();
     tokens.extend([
         ("--space-xs", px(look.space.xs)),

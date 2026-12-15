@@ -77,8 +77,23 @@ fn switching_theme_updates_the_native_tokens_and_wakes_context_waiters(cx: &mut 
     assert_eq!(stored.colors.action_ink, "#22262f");
     let css = cx.update(|cx| crate::web::theme_css(cx));
     assert_eq!(stored.css_vars, css_vars(&css));
-    assert!(
-        receiver.try_recv().is_ok(),
-        "a theme change wakes onContextChanged"
+    let woken = receiver
+        .try_recv()
+        .expect("a theme change wakes onContextChanged");
+    assert_eq!(
+        woken.get("theme").and_then(|value| value.as_str()),
+        Some("dark")
     );
+}
+
+#[gpui_kit::test]
+fn starting_plugins_seeds_the_host_theme_without_a_window(cx: &mut TestAppContext) {
+    let _ = crate::tests::kagan::host_then(cx, |_| {});
+    cx.update(crate::plugins_ready);
+    let theme = cx
+        .update(|cx| HostUi::global(cx).and_then(|ui| ui.read(cx).workbench_theme().cloned()))
+        .expect("the HostUi carries the live theme before a window opens");
+    assert!(!theme.id.is_empty());
+    assert!(!theme.colors.bg.is_empty());
+    assert!(!theme.css_vars.is_empty());
 }

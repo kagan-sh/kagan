@@ -256,12 +256,13 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
                         .detach();
                     }
                 });
-                (open_window, kg_plugins::init(cx, components))
+                let plugins = kg_plugins::init(cx, components);
+                kg_ui::plugins_ready(cx);
+                (open_window, plugins)
             });
             if let Err(error) = plugins.await {
                 eprintln!("kg: plugins: {error}");
             }
-            cx.update(kg_ui::plugins_ready);
             while let Ok((op, requester, reply)) = incoming.recv().await {
                 let task =
                     cx.update(|cx| kg_core::Workspace::dispatch_for(op, Some(requester), cx));

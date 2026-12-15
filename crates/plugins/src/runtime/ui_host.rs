@@ -199,6 +199,9 @@ impl HostUi {
         if self.theme.as_ref() == Some(&theme) {
             return;
         }
+        for context in self.windows.values_mut() {
+            context.theme.clone_from(&theme.mode);
+        }
         self.theme = Some(theme);
         self.changed();
         cx.notify();
@@ -288,7 +291,13 @@ impl HostUi {
             .front
             .and_then(|id| self.windows.get(&id).map(|context| (id, context)))
         else {
-            return to_host(serde_json::json!({"focused":false,"theme":"light"}));
+            return to_host(serde_json::json!({
+                "focused": false,
+                "theme": self
+                    .theme
+                    .as_ref()
+                    .map_or("light", |theme| theme.mode.as_str()),
+            }));
         };
         let mut value = serde_json::to_value(context).unwrap_or(Value::Null);
         if let Some(object) = value.as_object_mut() {

@@ -72,6 +72,10 @@ pub fn init(cx: &mut App) {
 /// Installs plugin command bindings. Call once `kg_plugins::init` has made the host global, so
 /// plugin commands work before the first window opens.
 pub fn plugins_ready(cx: &mut App) {
+    if let Some(ui) = kg_plugins::HostUi::global(cx) {
+        let theme = web::workbench_theme(cx);
+        ui.update(cx, |ui, cx| ui.set_theme(theme, cx));
+    }
     plugins::init(cx);
 }
 
