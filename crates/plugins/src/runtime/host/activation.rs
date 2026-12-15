@@ -52,8 +52,7 @@ pub(crate) fn discover(root: &Path, data_dir: &Path) -> Result<Discovered> {
             if value["type"] != "object" {
                 return Err(invalid("the schema must have type object".into()));
             }
-            let validator =
-                jsonschema::validator_for(&value).map_err(|error| invalid(error.to_string()))?;
+            let validator = crate::schema::Validator::compile(&value).map_err(invalid)?;
             Ok(Schema { value, validator })
         })
         .collect::<Result<_>>()?;

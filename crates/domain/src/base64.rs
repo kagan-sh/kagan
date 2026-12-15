@@ -69,16 +69,9 @@ fn decode_with(text: &str, url_safe: bool, padded: bool) -> Result<Vec<u8>, Deco
         if bytes.len() > pad && bytes[bytes.len() - 1 - pad] == b'=' {
             return Err(DecodeError);
         }
-        if !bytes.len().is_multiple_of(4) {
-            return Err(DecodeError);
-        }
     }
     let data = &bytes[..bytes.len() - pad];
-    if padded {
-        if !bytes.len().is_multiple_of(4) {
-            return Err(DecodeError);
-        }
-    } else if data.len() != bytes.len() {
+    if padded && !bytes.len().is_multiple_of(4) {
         return Err(DecodeError);
     }
     let (chunks, rest) = data.as_chunks::<4>();

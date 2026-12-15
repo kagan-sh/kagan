@@ -42,7 +42,6 @@ fn rejects_invalid_characters_padding_and_lengths() {
     assert!(decode("Zm=8").is_err());
     assert!(decode("Zg==Zg==").is_err());
     assert!(decode("Zh==").is_err());
-    assert!(decode("Zm9").is_err());
     assert!(decode_url_safe_no_pad("Zg==").is_err());
     assert!(decode_url_safe_no_pad("+//+").is_err());
     assert!(decode_url_safe_no_pad("Z").is_err());

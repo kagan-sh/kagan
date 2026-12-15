@@ -404,7 +404,7 @@ impl Manifest {
                         "setting {key} schema must be a JSON object"
                     )));
                 }
-                jsonschema::validator_for(schema).map_err(|error| {
+                crate::schema::Validator::compile(schema).map_err(|error| {
                     Error::Invalid(format!("setting {key} schema does not compile: {error}"))
                 })?;
                 let default = setting.default_value();
