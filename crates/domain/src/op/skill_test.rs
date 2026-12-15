@@ -90,6 +90,12 @@ fn frontmatter_refuses_deep_nesting() {
     block.push_str(&" ".repeat(280));
     block.push_str("value\n");
     assert!(parse(&block).is_err());
+    let mut sequence = String::new();
+    for depth in 0..200 {
+        sequence.push_str(&" ".repeat(depth * 2));
+        sequence.push_str("- x:\n");
+    }
+    assert!(parse(&sequence).is_err());
 }
 
 #[test]

@@ -111,7 +111,7 @@ impl Parser<'_> {
                 return self.parse_block(at, depth + 1);
             }
             if at == indent && is_seq_item(content) {
-                return self.parse_sequence(indent, depth);
+                return self.parse_sequence(indent, depth + 1);
             }
             return Ok(Value::Null);
         }
@@ -196,6 +196,7 @@ impl Parser<'_> {
     }
 
     fn parse_sequence(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
+        check_depth(depth)?;
         let mut items = Vec::new();
         loop {
             self.skip_ignored();
@@ -221,9 +222,9 @@ impl Parser<'_> {
                 self.parse_block_scalar(indent, after)?
             } else if let Some((key, rest)) = split_key_value(after)? {
                 let mut map = Map::new();
-                let value = self.parse_mapping_value(column, rest, depth)?;
+                let value = self.parse_mapping_value(column, rest, depth + 1)?;
                 insert(&mut map, key, value)?;
-                self.parse_mapping_tail(column, map, depth)?
+                self.parse_mapping_tail(column, map, depth + 1)?
             } else {
                 parse_inline(after)?
             };
