@@ -158,7 +158,7 @@ pub(crate) struct Prototypes {
 impl gpui_kit::Global for Prototypes {}
 
 struct Placed {
-    view: Option<Entity<gpui_webview::WebView>>,
+    view: Option<Entity<kg_webview::WebView>>,
     note: Option<String>,
     source: bool,
     open: FocusHandle,
@@ -558,7 +558,7 @@ fn build(
     _: &str,
     _: &mut Window,
     _: &mut App,
-) -> (Option<Entity<gpui_webview::WebView>>, Option<String>) {
+) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
     (None, None)
 }
 
@@ -567,7 +567,7 @@ fn build(
     document: &str,
     window: &mut Window,
     cx: &mut App,
-) -> (Option<Entity<gpui_webview::WebView>>, Option<String>) {
+) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
     let html = document.to_owned();
     let own = html.clone();
     match crate::web_page::open_view(window, cx, move |builder| {
@@ -576,7 +576,7 @@ fn build(
             .with_html(html)
             .with_navigation_handler(move |target| is_own_load(&target, &own))
             .with_file_dialog(false)
-            .with_drag_drop_handler(|_| true)
+            .with_drag_drop(false)
     }) {
         Ok(view) => (Some(view), None),
         Err(error) => (None, Some(crate::web_page::failure(&error))),

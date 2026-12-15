@@ -12,8 +12,7 @@ kg-plugins.workspace = true
 # GPUI Fast draws menus and dialogs over the native page on every desktop.
 gpui-kit = { workspace = true, features = ["offscreen"] }
 gpui-shell.workspace = true
-gpui-webview.workspace = true
-wry.workspace = true
+kg-webview.workspace = true
 async-channel.workspace = true
 serde_json.workspace = true
 serde.workspace = true
@@ -26,10 +25,6 @@ markdown = "=1.0.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
-webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
-# The Browser tab backs its view with a persistent WebContext, which touches GTK before
-# gpui-webview's own setup runs, so the guard below initializes it first (same crate gpui-webview uses).
-gtk = "=0.18.2"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 raw-window-handle.workspace = true
@@ -44,7 +39,6 @@ objc2-app-kit = { workspace = true, features = ["NSApplication", "NSDockTile", "
 tempfile.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 windows = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_WindowsAndMessaging"] }
-gpui-webview = { workspace = true, features = ["windows-composition"] }
 
 [dev-dependencies]
 kg-core = { workspace = true, features = ["test"] }

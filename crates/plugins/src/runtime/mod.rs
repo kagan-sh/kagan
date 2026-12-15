@@ -11,6 +11,12 @@ pub(crate) mod host;
 pub(crate) mod jobs;
 #[cfg(not(any(test, feature = "test")))]
 pub(crate) mod keychain;
+#[cfg(all(target_os = "macos", any(test, feature = "test")))]
+use apple_native_keyring_store as _;
+#[cfg(all(windows, any(test, feature = "test")))]
+use windows_native_keyring_store as _;
+#[cfg(all(unix, not(target_os = "macos"), any(test, feature = "test")))]
+use zbus_secret_service_keyring_store as _;
 pub mod keys;
 pub(crate) mod log;
 pub(crate) mod ops;

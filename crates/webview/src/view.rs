@@ -1,0 +1,338 @@
+use std::cell::Cell;
+
+use gpui::{
+    App, Bounds, ContentMask, DismissEvent, Element, ElementId, Entity, EventEmitter, FocusHandle,
+    Focusable, GlobalElementId, Hitbox, HitboxBehavior, InteractiveElement, IntoElement, LayoutId,
+    ParentElement as _, Pixels, Render, Size, Style, Styled as _, Window, canvas, div,
+};
+
+use crate::{Error, Platform, Theme, WebViewBuilder};
+
+pub struct WebView {
+    focus_handle: FocusHandle,
+    platform: Platform,
+    visible: Cell<bool>,
+    bounds: Bounds<Pixels>,
+    zoom: Cell<f64>,
+    geometry_failed: Cell<bool>,
+}
+
+impl WebView {
+    /// Builds a page in the window.
+    ///
+    /// # Errors
+    /// The platform web engine rejected the page.
+    pub fn build(
+        builder: WebViewBuilder,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<Self, Error> {
+        let focus_handle = cx.focus_handle();
+        let platform = Platform::build(builder, focus_handle.clone(), window, cx)?;
+        Ok(Self {
+            focus_handle,
+            platform,
+            visible: Cell::new(true),
+            bounds: Bounds::default(),
+            zoom: Cell::new(1.0),
+            geometry_failed: Cell::new(false),
+        })
+    }
+
+    pub fn load_url(&mut self, url: &str) {
+        self.platform.load_url(url);
+    }
+
+    pub fn load_html(&mut self, html: &str) {
+        self.platform.load_html(html);
+    }
+
+    /// Runs a script in the page.
+    ///
+    /// # Errors
+    /// The platform web engine could not run the script.
+    pub fn evaluate_script(&mut self, script: &str) -> Result<(), Error> {
+        self.platform.eval(script, None)
+    }
+
+    /// Runs a script and sends its JSON result to the callback.
+    ///
+    /// # Errors
+    /// The platform web engine could not run the script.
+    pub fn evaluate_script_with_callback(
+        &self,
+        script: &str,
+        callback: impl FnOnce(String) + Send + 'static,
+    ) -> Result<(), Error> {
+        self.platform.eval(script, Some(Box::new(callback)))
+    }
+
+    #[must_use]
+    pub fn url(&self) -> String {
+        self.platform.url()
+    }
+
+    /// Sets the page colour scheme.
+    ///
+    /// # Errors
+    /// The platform web engine could not change the theme.
+    pub fn set_theme(&self, theme: Theme) -> Result<(), Error> {
+        #[cfg(target_os = "linux")]
+        return crate::linux::set_theme(theme);
+        #[cfg(not(target_os = "linux"))]
+        self.platform.set_theme(theme)
+    }
+
+    /// Sets the page zoom factor.
+    ///
+    /// # Errors
+    /// The platform web engine could not change the zoom.
+    pub fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
+        self.zoom.set(zoom);
+        self.platform.set_zoom(zoom)
+    }
+
+    #[must_use]
+    pub fn zoom(&self) -> f64 {
+        self.zoom.get()
+    }
+
+    /// Gives the page keyboard focus.
+    ///
+    /// # Errors
+    /// The platform web engine could not focus the page.
+    pub fn focus(&self) -> Result<(), Error> {
+        self.platform.focus()
+    }
+
+    /// Moves back in the page history.
+    ///
+    /// # Errors
+    /// The platform web engine could not move.
+    pub fn back(&mut self) -> Result<(), Error> {
+        self.platform.go_back()
+    }
+
+    /// Moves forward in the page history.
+    ///
+    /// # Errors
+    /// The platform web engine could not move.
+    pub fn forward(&mut self) -> Result<(), Error> {
+        self.platform.go_forward()
+    }
+
+    /// Reloads the page.
+    ///
+    /// # Errors
+    /// The platform web engine could not reload the page.
+    pub fn reload(&self) -> Result<(), Error> {
+        self.platform.reload()
+    }
+
+    /// Clears the page's browsing data.
+    ///
+    /// # Errors
+    /// The platform web engine could not clear the data.
+    pub fn clear_all_browsing_data(&self) -> Result<(), Error> {
+        self.platform.clear_all_browsing_data()
+    }
+
+    pub fn show(&mut self) {
+        let _ = self.set_visible(true);
+    }
+
+    pub fn hide(&mut self) {
+        let _ = self.set_visible(false);
+    }
+
+    #[must_use]
+    pub fn visible(&self) -> bool {
+        self.visible.get()
+    }
+
+    #[must_use]
+    pub fn bounds(&self) -> Bounds<Pixels> {
+        self.bounds
+    }
+
+    #[must_use]
+    pub fn is_loading(&self) -> bool {
+        self.platform.is_loading()
+    }
+
+    /// Turns off script dialogs.
+    ///
+    /// # Errors
+    /// The platform web engine could not change the dialog setting.
+    #[cfg(target_os = "windows")]
+    pub fn quiet_dialogs(&self) -> Result<(), Error> {
+        self.platform.quiet_dialogs()
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn remove_user_data_when_closed(&mut self, path: std::path::PathBuf) {
+        self.platform.remove_user_data_when_closed(path);
+    }
+
+    fn set_visible(&self, visible: bool) -> Result<(), Error> {
+        let focus_result = if !visible && self.visible.get() {
+            self.platform.release_keyboard()
+        } else {
+            Ok(())
+        };
+        self.platform.set_visible(visible)?;
+        self.visible.set(visible);
+        focus_result
+    }
+
+    fn render_element(
+        &mut self,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl IntoElement {
+        let view = cx.entity();
+
+        let root = div().track_focus(&self.focus_handle);
+        #[cfg(target_os = "macos")]
+        let root = root
+            .on_action(cx.listener(|this, _: &gpui::base::input::Cut, _, _| {
+                this.platform.perform_edit_command(objc2::sel!(cut:));
+            }))
+            .on_action(cx.listener(|this, _: &gpui::base::input::Copy, _, _| {
+                this.platform.perform_edit_command(objc2::sel!(copy:));
+            }))
+            .on_action(cx.listener(|this, _: &gpui::base::input::Paste, _, _| {
+                this.platform.perform_edit_command(objc2::sel!(paste:));
+            }))
+            .on_action(cx.listener(|this, _: &gpui::base::input::SelectAll, _, _| {
+                this.platform.perform_edit_command(objc2::sel!(selectAll:));
+            }));
+
+        root.size_full()
+            .child({
+                let view = cx.entity();
+                canvas(
+                    move |bounds, _, cx| view.update(cx, |this, _| this.bounds = bounds),
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .size_full()
+            })
+            .child(WebViewElement::new(view, window, cx))
+    }
+}
+
+impl Focusable for WebView {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl EventEmitter<DismissEvent> for WebView {}
+
+impl Render for WebView {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        self.render_element(window, cx)
+    }
+}
+
+pub struct WebViewElement {
+    parent: Entity<WebView>,
+}
+
+impl WebViewElement {
+    pub fn new(parent: Entity<WebView>, _window: &mut Window, _cx: &mut App) -> Self {
+        Self { parent }
+    }
+}
+
+impl Element for WebViewElement {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<Hitbox>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let style = Style {
+            size: Size::full(),
+            flex_shrink: 1.,
+            ..Default::default()
+        };
+        let id = window.request_layout(style, [], cx);
+        (id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _state: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        if !self.parent.read(cx).visible() {
+            return None;
+        }
+
+        let parent = self.parent.read(cx);
+        let scale = window.scale_factor();
+        parent.platform.prepare(bounds, scale, window);
+        let clip = window.surface_clip();
+        let visible = bounds.intersect(&clip);
+        if visible.is_empty() {
+            if !bounds.is_empty() {
+                let _ = parent.platform.set_geometry(bounds, bounds, scale);
+            }
+            let _ = parent.platform.set_visible(false);
+            return None;
+        }
+        if let Err(error) = parent.platform.set_geometry(bounds, visible, scale) {
+            if !parent.geometry_failed.replace(true) {
+                eprintln!("kg: WebView geometry update failed: {error}");
+            }
+            let _ = parent.platform.set_visible(false);
+            return None;
+        }
+        parent.geometry_failed.set(false);
+
+        let hitbox = window.insert_hitbox(visible, HitboxBehavior::BlockMouse);
+        parent.platform.after_geometry(visible, window);
+        Some(hitbox)
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _state: &mut Self::RequestLayoutState,
+        hitbox: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let parent = self.parent.read(cx);
+        if hitbox.is_some() {
+            parent.platform.paint(
+                hitbox.as_ref().map_or(bounds, |hitbox| hitbox.bounds),
+                window,
+            );
+        }
+        let bounds = hitbox.clone().map_or(bounds, |hitbox| hitbox.bounds);
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            parent.platform.on_mouse_down_outside(bounds, window);
+        });
+    }
+}
