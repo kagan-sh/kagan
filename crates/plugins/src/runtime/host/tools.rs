@@ -114,21 +114,13 @@ pub(super) async fn call_tool(
         .into_iter()
         .find(|(_, offered)| offered == name)
         .ok_or_else(not_offered)?;
-    let errors = host.read_with(cx, |host, _| {
+    let result = host.read_with(cx, |host, _| {
         let (_, schema) = host.active.get(&plugin)?.tool(name)?;
-        Some(
-            schema
-                .validator
-                .iter_errors(&input)
-                .map(|error| format!("{}: {error}", error.instance_path()))
-                .collect::<Vec<_>>(),
-        )
+        Some(schema.validator.validate(&input))
     });
-    let errors = errors.ok_or_else(not_offered)?;
-    if !errors.is_empty() {
+    if let Err(error) = result.ok_or_else(not_offered)? {
         return Err(OpError::Invalid(format!(
-            "input for {name} does not match its schema: {}",
-            errors.join("; ")
+            "input for {name} does not match its schema: {error}"
         )));
     }
     let job = Job::Tool {

@@ -127,7 +127,7 @@ impl Setting {
 /// `Some` for the first failure, or for a schema that does not compile; callers treat any `Some` as invalid.
 pub(crate) fn schema_failure(key: &str, setting: &Setting, value: &Value) -> Option<String> {
     let schema = setting.schema()?;
-    let validator = match jsonschema::validator_for(schema) {
+    let validator = match crate::schema::Validator::compile(schema) {
         Ok(validator) => validator,
         Err(error) => {
             return Some(format!(
@@ -136,7 +136,7 @@ pub(crate) fn schema_failure(key: &str, setting: &Setting, value: &Value) -> Opt
             ));
         }
     };
-    let failure = validator.iter_errors(value).next()?;
+    let failure = validator.validate(value).err()?;
     Some(format!(
         "setting {key} ({}) does not match its schema: {failure}",
         setting.title()
