@@ -12,12 +12,12 @@ use std::{
 
 #[cfg(windows)]
 use std::{
-    fs::File,
     os::windows::{
         ffi::OsStrExt,
-        io::{AsRawHandle, OwnedHandle},
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     ptr,
+    sync::Arc,
 };
 
 #[cfg(windows)]
@@ -26,18 +26,25 @@ use crate::pipe::SecurityDescriptor;
 #[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::{
-        ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED,
-        GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
+        CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_BUSY,
+        ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, FALSE, GENERIC_READ, GENERIC_WRITE, HANDLE,
+        INVALID_HANDLE_VALUE, TRUE,
     },
     Security::SECURITY_ATTRIBUTES,
     Storage::FileSystem::{
-        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
-        SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED,
+        FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FlushFileBuffers,
+        OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION,
+        SECURITY_SQOS_PRESENT, WriteFile,
     },
-    System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, NMPWAIT_WAIT_FOREVER,
-        PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
-        PIPE_WAIT, WaitNamedPipeW,
+    System::{
+        IO::{GetOverlappedResult, OVERLAPPED},
+        Pipes::{
+            ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, NMPWAIT_WAIT_FOREVER,
+            PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+            PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
+        },
+        Threading::CreateEventW,
     },
 };
 
@@ -84,7 +91,11 @@ pub(crate) fn bind(name: Name<'_>) -> io::Result<Option<Listener>> {
     let Name(name) = name;
     let path = pipe_path(&name)?;
     let security = crate::pipe::current_user_only()?;
-    let pending = create_instance(&path, &security)?;
+    let pending = create_instance(
+        &path,
+        &security,
+        OVERLAPPED_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+    )?;
     Ok(Some(Listener {
         path,
         security,
@@ -120,9 +131,9 @@ impl Listener {
 
     fn accept(&mut self) -> io::Result<Stream> {
         connect_named_pipe(&self.pending)?;
-        let next = create_instance(&self.path, &self.security)?;
+        let next = create_instance(&self.path, &self.security, OVERLAPPED_DUPLEX)?;
         let connected = std::mem::replace(&mut self.pending, next);
-        Ok(Stream(File::from(connected)))
+        Ok(Stream(Arc::new(connected)))
     }
 }
 
@@ -144,7 +155,7 @@ impl Stream {
 }
 
 #[cfg(windows)]
-pub(crate) struct Stream(File);
+pub(crate) struct Stream(Arc<OwnedHandle>);
 
 #[cfg(windows)]
 impl Stream {
@@ -160,14 +171,14 @@ impl Stream {
                     FILE_SHARE_READ | FILE_SHARE_WRITE,
                     ptr::null(),
                     OPEN_EXISTING,
-                    SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                    SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION | FILE_FLAG_OVERLAPPED,
                     ptr::null_mut(),
                 )
             };
             if handle != INVALID_HANDLE_VALUE && !handle.is_null() {
                 // SAFETY: CreateFileW returned a new handle owned by this stream.
                 let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
-                return Ok(Self(File::from(handle)));
+                return Ok(Self(Arc::new(handle)));
             }
             let error = io::Error::last_os_error();
             if !is_error(&error, ERROR_PIPE_BUSY) {
@@ -181,6 +192,7 @@ impl Stream {
     }
 }
 
+#[cfg(unix)]
 macro_rules! forward_stream {
     () => {
         impl Read for Stream {
@@ -224,7 +236,40 @@ macro_rules! forward_stream {
 forward_stream!();
 
 #[cfg(windows)]
-forward_stream!();
+impl Read for Stream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        read_pipe(self.0.as_ref(), buf)
+    }
+}
+
+#[cfg(windows)]
+impl Read for &Stream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        read_pipe(self.0.as_ref(), buf)
+    }
+}
+
+#[cfg(windows)]
+impl Write for Stream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        write_pipe(self.0.as_ref(), buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        flush_pipe(self.0.as_ref())
+    }
+}
+
+#[cfg(windows)]
+impl Write for &Stream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        write_pipe(self.0.as_ref(), buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        flush_pipe(self.0.as_ref())
+    }
+}
 
 #[cfg(unix)]
 pub(crate) struct PeerCreds(Option<u32>);
@@ -275,6 +320,9 @@ fn peer_uid(fd: std::os::fd::RawFd) -> io::Result<libc::uid_t> {
 }
 
 #[cfg(windows)]
+const OVERLAPPED_DUPLEX: FILE_FLAGS_AND_ATTRIBUTES = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
+
+#[cfg(windows)]
 fn pipe_path(name: &OsStr) -> io::Result<Vec<u16>> {
     if name.encode_wide().any(|unit| unit == 0) {
         return Err(io::Error::new(
@@ -289,18 +337,22 @@ fn pipe_path(name: &OsStr) -> io::Result<Vec<u16>> {
 }
 
 #[cfg(windows)]
-fn create_instance(path: &[u16], security: &SecurityDescriptor) -> io::Result<OwnedHandle> {
+fn create_instance(
+    path: &[u16],
+    security: &SecurityDescriptor,
+    open_mode: FILE_FLAGS_AND_ATTRIBUTES,
+) -> io::Result<OwnedHandle> {
     let attributes = SECURITY_ATTRIBUTES {
         nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>())
             .map_err(io::Error::other)?,
         lpSecurityDescriptor: security.as_ptr(),
         bInheritHandle: 0,
     };
-    // SAFETY: `path` is NUL-terminated and `security` outlives the call.
+    // SAFETY: `path` is NUL-terminated, `open_mode` is a pipe mode, and `security` outlives the call.
     let handle = unsafe {
         CreateNamedPipeW(
             path.as_ptr(),
-            PIPE_ACCESS_DUPLEX,
+            open_mode,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             PIPE_UNLIMITED_INSTANCES,
             0,
@@ -317,21 +369,163 @@ fn create_instance(path: &[u16], security: &SecurityDescriptor) -> io::Result<Ow
 }
 
 #[cfg(windows)]
+struct Event(HANDLE);
+
+#[cfg(windows)]
+impl Event {
+    fn new() -> io::Result<Self> {
+        // SAFETY: null attributes and name are allowed; a manual-reset event starts unsignalled.
+        let handle = unsafe { CreateEventW(ptr::null(), TRUE, FALSE, ptr::null()) };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(handle))
+    }
+
+    fn raw(&self) -> HANDLE {
+        self.0
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Event {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is an event handle owned here and closed once.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+#[cfg(windows)]
+fn overlapped() -> io::Result<(OVERLAPPED, Event)> {
+    let event = Event::new()?;
+    let overlapped = OVERLAPPED {
+        hEvent: event.raw(),
+        ..OVERLAPPED::default()
+    };
+    Ok((overlapped, event))
+}
+
+#[cfg(windows)]
+fn wait_operation(handle: HANDLE, overlapped: *const OVERLAPPED) -> io::Result<u32> {
+    let mut transferred = 0u32;
+    // SAFETY: `handle` is open and `overlapped` points to the pending operation on it.
+    if unsafe { GetOverlappedResult(handle, overlapped, &raw mut transferred, 1) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(transferred)
+}
+
+#[cfg(windows)]
+fn transfer_count(count: u32) -> io::Result<usize> {
+    usize::try_from(count).map_err(io::Error::other)
+}
+
+#[cfg(windows)]
+fn read_pipe(handle: &OwnedHandle, buf: &mut [u8]) -> io::Result<usize> {
+    if buf.is_empty() {
+        return Ok(0);
+    }
+    let len = u32::try_from(buf.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the read is too large"))?;
+    let raw = handle.as_raw_handle();
+    let (mut overlapped, _event) = overlapped()?;
+    let mut read = 0u32;
+    // SAFETY: `raw` is open, `buf` is valid for `len` bytes, and `overlapped` and `read` outlive the call.
+    let result = unsafe {
+        ReadFile(
+            raw,
+            buf.as_mut_ptr(),
+            len,
+            &raw mut read,
+            &raw mut overlapped,
+        )
+    };
+    if result != 0 {
+        return transfer_count(read);
+    }
+    let error = io::Error::last_os_error();
+    if is_error(&error, ERROR_IO_PENDING) {
+        return match wait_operation(raw, &raw const overlapped) {
+            Ok(read) => transfer_count(read),
+            Err(error) if is_error(&error, ERROR_BROKEN_PIPE) => Ok(0),
+            Err(error) => Err(error),
+        };
+    }
+    if is_error(&error, ERROR_BROKEN_PIPE) {
+        return Ok(0);
+    }
+    Err(error)
+}
+
+#[cfg(windows)]
+fn write_pipe(handle: &OwnedHandle, buf: &[u8]) -> io::Result<usize> {
+    if buf.is_empty() {
+        return Ok(0);
+    }
+    let len = u32::try_from(buf.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the write is too large"))?;
+    let raw = handle.as_raw_handle();
+    let (mut overlapped, _event) = overlapped()?;
+    let mut written = 0u32;
+    // SAFETY: `raw` is open, `buf` is valid for `len` bytes, and `overlapped` and `written` outlive the call.
+    let result = unsafe {
+        WriteFile(
+            raw,
+            buf.as_ptr(),
+            len,
+            &raw mut written,
+            &raw mut overlapped,
+        )
+    };
+    if result != 0 {
+        return transfer_count(written);
+    }
+    let error = io::Error::last_os_error();
+    if is_error(&error, ERROR_IO_PENDING) {
+        return transfer_count(wait_operation(raw, &raw const overlapped)?);
+    }
+    Err(error)
+}
+
+#[cfg(windows)]
+fn flush_pipe(handle: &OwnedHandle) -> io::Result<()> {
+    // SAFETY: `handle` is an open pipe handle owned by this stream.
+    if unsafe { FlushFileBuffers(handle.as_raw_handle()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
 fn connect_named_pipe(handle: &OwnedHandle) -> io::Result<()> {
+    let raw = handle.as_raw_handle();
     loop {
-        // SAFETY: `handle` is an open pipe instance owned by this listener.
-        if unsafe { ConnectNamedPipe(handle.as_raw_handle(), ptr::null_mut()) } != 0 {
+        let (mut overlapped, _event) = overlapped()?;
+        // SAFETY: `raw` is an open pipe instance and `overlapped` outlives the call.
+        let result = unsafe { ConnectNamedPipe(raw, &raw mut overlapped) };
+        if result != 0 {
             return Ok(());
         }
         let error = io::Error::last_os_error();
         if is_error(&error, ERROR_PIPE_CONNECTED) {
             return Ok(());
         }
-        if !is_error(&error, ERROR_NO_DATA) {
+        if is_error(&error, ERROR_IO_PENDING) {
+            if let Err(error) = wait_operation(raw, &raw const overlapped) {
+                if is_error(&error, ERROR_PIPE_CONNECTED) {
+                    return Ok(());
+                }
+                if !is_error(&error, ERROR_NO_DATA) {
+                    return Err(error);
+                }
+            } else {
+                return Ok(());
+            }
+        } else if !is_error(&error, ERROR_NO_DATA) {
             return Err(error);
         }
-        // SAFETY: `handle` is an open pipe instance owned by this listener.
-        if unsafe { DisconnectNamedPipe(handle.as_raw_handle()) } == 0 {
+        // SAFETY: `raw` is an open pipe instance owned by this listener.
+        if unsafe { DisconnectNamedPipe(raw) } == 0 {
             let reset = io::Error::last_os_error();
             if !is_error(&reset, ERROR_PIPE_NOT_CONNECTED) {
                 return Err(reset);
