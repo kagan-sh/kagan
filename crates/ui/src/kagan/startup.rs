@@ -38,7 +38,6 @@ impl Kagan {
                 _ = pending_weak.update(cx, |_, cx| cx.notify());
             }),
             Kagan::move_card_tab(cx),
-            Kagan::project_picker_tab(cx),
             cx.on_release(release_window),
         ]);
         let mut this = Self {

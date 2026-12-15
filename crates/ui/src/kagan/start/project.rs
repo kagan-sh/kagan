@@ -5,7 +5,7 @@ use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, SharedString, Styled as _, Subscription, WeakEntity, Window, div, px,
+    ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::ProjectId;
 
@@ -128,38 +128,24 @@ impl Kagan {
             }
             cx.stop_propagation();
         }))
+        .on_action(
+            cx.listener(|this, _: &crate::kagan::StartNextField, _, cx| {
+                this.project_picker_step(1, cx);
+                cx.stop_propagation();
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &crate::kagan::StartPreviousField, _, cx| {
+                this.project_picker_step(-1, cx);
+                cx.stop_propagation();
+            }),
+        )
         .on_mouse_down_out(cx.listener(|this, _, window, cx| {
             this.close_project_picker(window, cx);
         }))
         .child(project_picker::search_field(&picker.card.input, window, cx))
         .child(rows)
         .into_any_element()
-    }
-
-    pub(in crate::kagan) fn project_picker_tab(cx: &mut Context<Self>) -> Subscription {
-        let view = cx.entity().downgrade();
-        cx.intercept_keystrokes(move |event, _, cx| {
-            if event.keystroke.key.as_str() != "tab" {
-                return;
-            }
-            let stepped = view
-                .update(cx, |this, cx| {
-                    if this.start.project_picker.is_none() {
-                        return false;
-                    }
-                    let delta = if event.keystroke.modifiers.shift {
-                        -1
-                    } else {
-                        1
-                    };
-                    this.project_picker_step(delta, cx);
-                    true
-                })
-                .unwrap_or(false);
-            if stepped {
-                cx.stop_propagation();
-            }
-        })
     }
 
     pub(super) fn toggle_project_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
