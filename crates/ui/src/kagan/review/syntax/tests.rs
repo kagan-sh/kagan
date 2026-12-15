@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::hsla;
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffSide};
@@ -409,11 +411,16 @@ fn keyword_tables_are_sorted_for_binary_search() {
 
 #[test]
 fn every_language_accepts_arbitrary_utf8_prefixes_without_panicking() {
-    let sample = "fn é(t: 世界) -> \"🦀\\n\" {\n  // 注释\n  let x = 1; /* open\n";
+    let samples = [
+        "fn é(t: 世界) -> \"🦀\\n\" {\n  // 注释\n  let x = 1; /* open\n",
+        "<div café=\"1\">x</div>\n[[x\né",
+    ];
     for language in LANGUAGES {
-        assert_valid_tokens(language, sample);
-        for (index, _) in sample.char_indices() {
-            assert_valid_tokens(language, &sample[..index]);
+        for sample in samples {
+            assert_valid_tokens(language, sample);
+            for (index, _) in sample.char_indices() {
+                assert_valid_tokens(language, &sample[..index]);
+            }
         }
     }
 }
@@ -778,4 +785,72 @@ fn new_extensions_map_to_their_languages() {
     assert_eq!(language_of("script.zsh"), "bash");
     assert!(tokenizer::highlight("unknown", "fn main() {}").is_empty());
     assert!(tokenizer::highlight("rust", "").is_empty());
+}
+
+#[test]
+fn html_non_ascii_attribute_names_stay_on_char_boundaries() {
+    for language in ["html", "xml", "svg", "astro", "svelte", "erb", "ejs"] {
+        for source in ["<div café=\"1\">x</div>", "<div 世界=\"x\">", "<a é>"] {
+            assert_valid_tokens(language, source);
+        }
+        let source = "<div café=\"1\">";
+        let tokens = tokenizer::highlight(language, source);
+        let start = source.find("café").expect("attribute");
+        assert!(
+            tokens.iter().any(|(range, name)| *name == "attribute"
+                && range.start == start
+                && range.end == start + "café".len()),
+            "{language}: {tokens:?}"
+        );
+    }
+}
+
+#[test]
+fn toml_malformed_table_headers_stay_on_char_boundaries() {
+    for source in ["[[x\né", "[[a]é", "[x\né", "[[x]", "[[x]]\né"] {
+        assert_valid_tokens("toml", source);
+    }
+    let source = "[[x\né";
+    let tokens = tokenizer::highlight("toml", source);
+    assert_eq!(token_at(&tokens, source, "é"), "variable");
+}
+
+fn assert_bounded(language: &str, source: &str) {
+    let started = Instant::now();
+    assert_valid_tokens(language, source);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "{language}: {} bytes took {elapsed:?}",
+        source.len()
+    );
+}
+
+#[test]
+fn unbalanced_html_entities_stay_linear() {
+    let source = format!("<p>{}</p>", "&".repeat(300_000));
+    assert_bounded("html", &source);
+}
+
+#[test]
+fn unclosed_markdown_links_stay_linear() {
+    assert_bounded("markdown", &"[".repeat(300_000));
+    assert_bounded("markdown", &"[a](x".repeat(100_000));
+    assert_bounded("markdown", &"` `` ``` ".repeat(10_000));
+}
+
+#[test]
+fn unclosed_make_variables_stay_within_their_line() {
+    let source = "x: $(x\n".repeat(30_000);
+    assert_bounded("make", &source);
+}
+
+#[test]
+fn a_source_above_the_input_bound_is_not_tokenized() {
+    let source = "fn ".repeat(tokenizer::MAX_SOURCE / 3 + 1);
+    assert!(source.len() > tokenizer::MAX_SOURCE);
+    assert!(tokenizer::highlight("rust", &source).is_empty());
+    let line = "a".repeat(tokenizer::MAX_SOURCE + 1);
+    assert!(tokenizer::highlight("markdown", &line).is_empty());
+    assert!(!tokenizer::highlight("rust", "fn main() {}\n").is_empty());
 }

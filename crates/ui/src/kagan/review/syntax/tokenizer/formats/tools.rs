@@ -36,15 +36,15 @@ pub(crate) fn scan_diff(text: &str, base: usize, out: &mut Vec<Token>) {
     }
 }
 
-fn make_variable_end(text: &str, start: usize) -> usize {
+fn make_variable_end(text: &str, start: usize, end: usize) -> usize {
     let bytes = text.as_bytes();
     let Some(&next) = bytes.get(start + 1) else {
-        return start + 1;
+        return (start + 1).min(end);
     };
     if next == b'(' {
         let mut depth = 1usize;
         let mut i = start + 2;
-        while i < bytes.len() && depth > 0 {
+        while i < end && depth > 0 {
             if bytes[i] == b'(' {
                 depth += 1;
             } else if bytes[i] == b')' {
@@ -52,18 +52,18 @@ fn make_variable_end(text: &str, start: usize) -> usize {
             }
             i += 1;
         }
-        return i;
+        return i.min(end);
     }
     if next == b'{' {
         return text
-            .get(start + 2..)
+            .get(start + 2..end)
             .and_then(|rest| rest.find('}'))
-            .map_or(text.len(), |offset| start + 2 + offset + 1);
+            .map_or(end, |offset| start + 2 + offset + 1);
     }
     if is_ident_start(next) {
-        return ident_end(text, start + 1);
+        return ident_end(text, start + 1).min(end);
     }
-    start + 2
+    (start + 2).min(end)
 }
 
 fn scan_make_line(
@@ -125,9 +125,9 @@ fn scan_make_line(
             return;
         }
         if b == b'$' {
-            let v_end = make_variable_end(text, i);
-            emit(out, base, i, v_end.min(end), "variable.special");
-            i = v_end.min(end);
+            let v_end = make_variable_end(text, i, end);
+            emit(out, base, i, v_end, "variable.special");
+            i = v_end;
             continue;
         }
         if b == b'"' || b == b'\'' {

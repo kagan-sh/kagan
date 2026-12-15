@@ -108,7 +108,6 @@ fn spec_web(language: &str) -> Option<Spec> {
             types: RUST_TYPES,
             constants: TRUE_FALSE,
             number_token: "constant.builtin",
-            features: Features::ATTRIBUTES,
             ..Spec::default()
         },
         "javascript" | "jsx" => Spec {
@@ -116,7 +115,7 @@ fn spec_web(language: &str) -> Option<Spec> {
             keywords: JS_KEYWORDS,
             constants: JS_CONSTANTS,
             builtins: JS_BUILTINS,
-            features: Features::JSX,
+            features: Features::ATTRIBUTES.with(Features::JSX),
             ..Spec::default()
         },
         "typescript" => Spec {
@@ -125,6 +124,7 @@ fn spec_web(language: &str) -> Option<Spec> {
             types: TS_TYPES,
             constants: JS_CONSTANTS,
             builtins: TS_BUILTINS,
+            features: Features::ATTRIBUTES,
             ..Spec::default()
         },
         "tsx" => Spec {
@@ -133,7 +133,7 @@ fn spec_web(language: &str) -> Option<Spec> {
             types: TS_TYPES,
             constants: JS_CONSTANTS,
             builtins: TS_BUILTINS,
-            features: Features::JSX,
+            features: Features::ATTRIBUTES.with(Features::JSX),
             ..Spec::default()
         },
         "graphql" => Spec {

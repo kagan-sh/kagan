@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::super::{
     Token, byte, emit, is_ident_start, line_end, punctuation, quoted_end, scan_nested, starts, step,
 };
@@ -89,18 +91,40 @@ fn fence_language(info: &str) -> Option<&'static str> {
     })
 }
 
+#[derive(Default)]
+struct LinkState {
+    no_close: bool,
+    no_paren: bool,
+    skip_until: usize,
+}
+
 fn markdown_link(
     text: &str,
     start: usize,
     end: usize,
     base: usize,
     out: &mut Vec<Token>,
+    links: &mut LinkState,
 ) -> Option<usize> {
-    let close_label = text.get(start + 1..end)?.find(']')?;
+    let Some(close_label) = text.get(start + 1..end)?.find(']') else {
+        links.no_close = true;
+        return None;
+    };
     let label_end = start + 1 + close_label;
-    text.get(label_end + 1..end)?.strip_prefix('(')?;
+    let Some(rest) = text.get(label_end + 1..end) else {
+        links.skip_until = label_end + 1;
+        return None;
+    };
+    if !rest.starts_with('(') {
+        links.skip_until = label_end + 1;
+        return None;
+    }
     let open_uri = label_end + 1;
-    let close_uri = open_uri + 1 + text.get(open_uri + 1..end)?.find(')')?;
+    let Some(close_offset) = text.get(open_uri + 1..end).and_then(|rest| rest.find(')')) else {
+        links.no_paren = true;
+        return None;
+    };
+    let close_uri = open_uri + 1 + close_offset;
     emit(out, base, start, start + 1, "punctuation.bracket");
     emit(out, base, start + 1, label_end, "link_text");
     emit(out, base, label_end, label_end + 1, "punctuation.bracket");
@@ -110,8 +134,36 @@ fn markdown_link(
     Some(close_uri + 1)
 }
 
+fn backtick_closes(text: &str, start: usize, end: usize) -> HashMap<usize, usize> {
+    let bytes = text.as_bytes();
+    let mut runs = Vec::new();
+    let mut i = start;
+    while i < end {
+        if bytes[i] == b'`' {
+            let begin = i;
+            while i < end && bytes[i] == b'`' {
+                i += 1;
+            }
+            runs.push((begin, i - begin));
+        } else {
+            i += 1;
+        }
+    }
+    let mut last = HashMap::new();
+    let mut closes = HashMap::new();
+    for &(begin, length) in runs.iter().rev() {
+        if let Some(&close) = last.get(&length) {
+            closes.insert(begin, close);
+        }
+        last.insert(length, begin);
+    }
+    closes
+}
+
 fn markdown_inline(text: &str, start: usize, end: usize, base: usize, out: &mut Vec<Token>) {
     let bytes = text.as_bytes();
+    let backticks = backtick_closes(text, start, end);
+    let mut links = LinkState::default();
     let mut i = start;
     while i < end {
         let b = bytes[i];
@@ -126,24 +178,8 @@ fn markdown_inline(text: &str, start: usize, end: usize, base: usize, out: &mut 
             while i + run < end && bytes[i + run] == b'`' {
                 run += 1;
             }
-            let mut j = i + run;
-            let mut found = None;
-            while j < end {
-                if bytes[j] == b'`' {
-                    let mut close = 1;
-                    while j + close < end && bytes[j + close] == b'`' {
-                        close += 1;
-                    }
-                    if close == run {
-                        found = Some(j + close);
-                        break;
-                    }
-                    j += close;
-                } else {
-                    j += 1;
-                }
-            }
-            if let Some(close_end) = found {
+            if let Some(&close) = backticks.get(&i) {
+                let close_end = close + run;
                 emit(out, base, i, close_end, "string");
                 i = close_end;
             } else {
@@ -161,7 +197,10 @@ fn markdown_inline(text: &str, start: usize, end: usize, base: usize, out: &mut 
             continue;
         }
         if b == b'['
-            && let Some(next) = markdown_link(text, i, end, base, out)
+            && !links.no_close
+            && !links.no_paren
+            && i >= links.skip_until
+            && let Some(next) = markdown_link(text, i, end, base, out, &mut links)
         {
             i = next;
             continue;
@@ -323,13 +362,13 @@ fn scan_html_text(text: &str, start: usize, end: usize, base: usize, out: &mut V
     let bytes = text.as_bytes();
     let mut i = start;
     while i < end {
-        if bytes[i] == b'&'
-            && let Some(offset) = text.get(i..end).and_then(|rest| rest.find(';'))
-            && offset <= 12
-        {
-            emit(out, base, i, i + offset + 1, "string.special");
-            i += offset + 1;
-            continue;
+        if bytes[i] == b'&' {
+            let limit = (i + 13).min(end);
+            if let Some(j) = (i + 1..limit).find(|&j| bytes[j] == b';') {
+                emit(out, base, i, j + 1, "string.special");
+                i = j + 1;
+                continue;
+            }
         }
         i = step(text, i);
     }
@@ -379,12 +418,16 @@ fn html_attrs(text: &str, start: usize, base: usize, out: &mut Vec<Token>) -> (u
         }
         if is_ident_start(bytes[i]) || matches!(bytes[i], b'@' | b':' | b'.' | b'-' | b'#') {
             let begin = i;
-            i += 1;
-            while i < bytes.len()
-                && (bytes[i].is_ascii_alphanumeric()
-                    || matches!(bytes[i], b'-' | b'_' | b':' | b'.' | b'@' | b'#'))
-            {
-                i += 1;
+            while i < bytes.len() {
+                let c = bytes[i];
+                if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b':' | b'.' | b'@' | b'#')
+                {
+                    i += 1;
+                } else if c >= 0x80 {
+                    i = step(text, i);
+                } else {
+                    break;
+                }
             }
             emit(out, base, begin, i, "attribute");
             continue;

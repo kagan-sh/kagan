@@ -10,9 +10,13 @@ mod scripts;
 pub(super) type Token = (Range<usize>, &'static str);
 
 const MAX_DEPTH: u8 = 3;
+pub(super) const MAX_SOURCE: usize = 1 << 20;
 
 pub(super) fn highlight(language: &str, source: &str) -> Vec<Token> {
     let mut tokens = Vec::new();
+    if source.len() > MAX_SOURCE {
+        return tokens;
+    }
     if let Some(spec) = languages::spec(language) {
         scan(&spec, source, 0, &mut tokens, 0);
     }
@@ -24,15 +28,13 @@ fn scan(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token>, depth: u8) {
         return;
     }
     match spec.family {
-        Family::Code => code::scan_code(spec, text, base, out),
-        Family::Rust => code::scan_rust(spec, text, base, out),
-        Family::Js => js::scan_js(spec, text, base, out),
-        Family::Python => scripts::scan_python(spec, text, base, out),
-        Family::Shell => scripts::scan_shell(spec, text, base, out),
-        Family::Ruby => scripts::scan_ruby(spec, text, base, out),
-        Family::Elixir => scripts::scan_elixir(spec, text, base, out),
-        Family::Lua => scripts::scan_lua(spec, text, base, out),
-        Family::Sql => scripts::scan_sql(spec, text, base, out),
+        Family::Code | Family::Rust | Family::Js => code::scan_code(spec, text, base, out),
+        Family::Python
+        | Family::Shell
+        | Family::Ruby
+        | Family::Elixir
+        | Family::Lua
+        | Family::Sql => scripts::scan_script(spec, text, base, out),
         Family::Json => formats::scan_json(spec, text, base, out),
         Family::Yaml => formats::scan_yaml(spec, text, base, out),
         Family::Toml => formats::scan_toml(spec, text, base, out),

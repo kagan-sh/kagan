@@ -1,4 +1,5 @@
-use super::super::languages::{Features, Spec};
+use super::super::languages::{Family, Features, Spec};
+use super::js::{jsx_tag, looks_like_jsx};
 use super::{
     Expect, Token, byte, classify, comment_end, emit, ident_end, is_dot_token, is_ident_start,
     line_end, nested_block_comment_end, next_nonspace_byte, number_end, punctuation, quoted_end,
@@ -11,6 +12,7 @@ pub(super) fn scan_code(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
     let mut expect = Expect::None;
     let mut after_dot = false;
     let mut line_start = true;
+    let rust = spec.family == Family::Rust;
     while i < bytes.len() {
         let b = bytes[i];
         if b == b'\n' {
@@ -29,37 +31,53 @@ pub(super) fn scan_code(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
             line_start = false;
             continue;
         }
-        if let Some(end) = comment_end(spec, text, i) {
+        if rust && starts(text, i, "//") {
+            let end = line_end(text, i);
+            emit(out, base, i, end, "comment");
+            i = end;
+            continue;
+        }
+        if rust && starts(text, i, "/*") {
+            let end = nested_block_comment_end(text, i, "/*", "*/");
+            emit(out, base, i, end, "comment");
+            i = end;
+            continue;
+        }
+        if !rust && let Some(end) = comment_end(spec, text, i) {
             emit(out, base, i, end, "comment");
             i = end;
             line_start = false;
             continue;
         }
-        if b == b'"' || b == b'\'' {
-            let end = quoted_end(text, i, b, false);
-            emit(out, base, i, end, "string");
+        if rust && (starts(text, i, "#[") || starts(text, i, "#![")) {
+            let bracket = if starts(text, i, "#![") { i + 2 } else { i + 1 };
+            let end = attribute_end(text, bracket);
+            emit(out, base, i, end, "attribute");
             i = end;
-            expect = Expect::None;
-            after_dot = false;
             line_start = false;
             continue;
         }
-        if b == b'`' {
-            let end = quoted_end(text, i, b, true);
-            emit(out, base, i, end, "string");
-            i = end;
-            expect = Expect::None;
-            after_dot = false;
-            line_start = false;
-            continue;
-        }
-        if b == b'$'
-            && spec.features.has(Features::DOLLAR_VARS)
-            && byte(text, i + 1).is_some_and(is_ident_start)
+        if rust
+            && matches!(b, b'r' | b'b')
+            && let Some(end) = rust_raw_string_end(text, i)
         {
-            let end = ident_end(text, i + 1);
-            emit(out, base, i, end, "variable.special");
+            emit(out, base, i, end, "string");
             i = end;
+            expect = Expect::None;
+            after_dot = false;
+            line_start = false;
+            continue;
+        }
+        if rust && b == b'\'' {
+            if let Some(end) = rust_char_end(text, i) {
+                emit(out, base, i, end, "string");
+                i = end;
+            } else {
+                let end = ident_end(text, i + 1).max(i + 1);
+                emit(out, base, i, end, "variable.special");
+                i = end;
+            }
+            expect = Expect::None;
             after_dot = false;
             line_start = false;
             continue;
@@ -74,6 +92,33 @@ pub(super) fn scan_code(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
                 continue;
             }
         }
+        if b == b'$'
+            && spec.features.has(Features::DOLLAR_VARS)
+            && byte(text, i + 1).is_some_and(is_ident_start)
+        {
+            let end = ident_end(text, i + 1);
+            emit(out, base, i, end, "variable.special");
+            i = end;
+            after_dot = false;
+            line_start = false;
+            continue;
+        }
+        if b == b'"' || b == b'\'' || b == b'`' {
+            let end = quoted_end(text, i, b, rust || b == b'`');
+            emit(out, base, i, end, "string");
+            i = end;
+            expect = Expect::None;
+            after_dot = false;
+            line_start = false;
+            continue;
+        }
+        if b == b'<' && spec.features.has(Features::JSX) && looks_like_jsx(text, i) {
+            i = jsx_tag(text, i, base, out);
+            expect = Expect::None;
+            after_dot = false;
+            line_start = false;
+            continue;
+        }
         if b.is_ascii_digit() {
             let end = number_end(text, i);
             emit(out, base, i, end, spec.number_token);
@@ -86,7 +131,8 @@ pub(super) fn scan_code(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
         if is_ident_start(b) {
             let end = ident_end(text, i);
             let word = text.get(i..end).unwrap_or("");
-            let called = next_nonspace_byte(text, end) == Some(b'(');
+            let called = next_nonspace_byte(text, end) == Some(b'(')
+                || (rust && byte(text, end) == Some(b'!'));
             let (name, next_expect) = classify(spec, word, expect, after_dot, called);
             emit(out, base, i, end, name);
             expect = next_expect;
@@ -195,98 +241,4 @@ pub(super) fn attribute_end(text: &str, start: usize) -> usize {
         }
     }
     text.len()
-}
-
-pub(super) fn scan_rust(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token>) {
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    let mut expect = Expect::None;
-    let mut after_dot = false;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b.is_ascii_whitespace() {
-            i += 1;
-            continue;
-        }
-        if starts(text, i, "//") {
-            let end = line_end(text, i);
-            emit(out, base, i, end, "comment");
-            i = end;
-            continue;
-        }
-        if starts(text, i, "/*") {
-            let end = nested_block_comment_end(text, i, "/*", "*/");
-            emit(out, base, i, end, "comment");
-            i = end;
-            continue;
-        }
-        if starts(text, i, "#[") || starts(text, i, "#![") {
-            let bracket = if starts(text, i, "#![") { i + 2 } else { i + 1 };
-            let end = attribute_end(text, bracket);
-            emit(out, base, i, end, "attribute");
-            i = end;
-            continue;
-        }
-        if matches!(b, b'r' | b'b')
-            && let Some(end) = rust_raw_string_end(text, i)
-        {
-            emit(out, base, i, end, "string");
-            i = end;
-            expect = Expect::None;
-            after_dot = false;
-            continue;
-        }
-        if b == b'"' {
-            let end = quoted_end(text, i, b'"', true);
-            emit(out, base, i, end, "string");
-            i = end;
-            expect = Expect::None;
-            after_dot = false;
-            continue;
-        }
-        if b == b'\'' {
-            if let Some(end) = rust_char_end(text, i) {
-                emit(out, base, i, end, "string");
-                i = end;
-                expect = Expect::None;
-                after_dot = false;
-                continue;
-            }
-            let end = ident_end(text, i + 1);
-            let end = end.max(i + 1);
-            emit(out, base, i, end, "variable.special");
-            i = end;
-            expect = Expect::None;
-            after_dot = false;
-            continue;
-        }
-        if b.is_ascii_digit() {
-            let end = number_end(text, i);
-            emit(out, base, i, end, spec.number_token);
-            i = end;
-            expect = Expect::None;
-            after_dot = false;
-            continue;
-        }
-        if is_ident_start(b) {
-            let end = ident_end(text, i);
-            let word = text.get(i..end).unwrap_or("");
-            let called =
-                next_nonspace_byte(text, end) == Some(b'(') || byte(text, end) == Some(b'!');
-            let (name, next_expect) = classify(spec, word, expect, after_dot, called);
-            emit(out, base, i, end, name);
-            expect = next_expect;
-            after_dot = false;
-            i = end;
-            continue;
-        }
-        if let Some((name, end)) = punctuation(text, i, b) {
-            emit(out, base, i, end, name);
-            after_dot = is_dot_token(text, i, b);
-            expect = Expect::None;
-            i = end;
-            continue;
-        }
-        i = step(text, i);
-    }
 }

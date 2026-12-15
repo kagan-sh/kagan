@@ -317,8 +317,11 @@ pub(crate) fn scan_toml(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
             if name_end > name_start {
                 emit(out, base, name_start, name_end, "property");
             }
-            let close_end = (j + open_len).min(bytes.len());
-            if j < bytes.len() && bytes[j] == b']' {
+            let mut close_end = j;
+            while close_end < bytes.len() && close_end < j + open_len && bytes[close_end] == b']' {
+                close_end += 1;
+            }
+            if close_end > j {
                 emit(out, base, j, close_end, "punctuation.bracket");
             }
             i = close_end;
