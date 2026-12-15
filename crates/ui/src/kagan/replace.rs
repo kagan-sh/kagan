@@ -171,7 +171,12 @@ impl Kagan {
         };
         let mounted = surface::mount(&declared, false, window, cx, None);
         if let Some(error) = &mounted.error {
-            return Err(Lost::Unloaded(first_line(error).to_owned()));
+            let reason = first_line(error).to_owned();
+            return Err(if panel.web.is_some() {
+                Lost::Page(reason)
+            } else {
+                Lost::Unloaded(reason)
+            });
         }
         self.slots.replaced.mounted.insert(slot, mounted);
         Ok(())

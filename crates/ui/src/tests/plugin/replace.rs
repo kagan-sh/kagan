@@ -18,8 +18,8 @@ use crate::tests::kagan::repo_thread;
 #[cfg(unix)]
 use crate::tests::kagan::show_panels;
 use crate::tests::kagan::{
-    bounds_of, chord, click, label, open_settings, open_with_plugins_then, pending, plugin_log,
-    present, run_shell, shows, wait_until,
+    chord, click, label, open_settings, open_with_plugins_then, pending, plugin_log, present,
+    run_shell, shows, wait_until,
 };
 
 const SWAP: &str = "dev.test.swap";
@@ -340,11 +340,62 @@ fn preload(cx: &mut TestAppContext, plugin: &str) {
     cx.run_until_parked();
 }
 
-fn fake_page(cx: &mut TestAppContext, plugin: &str, panel: &str) {
+fn page_slot(plugin: &str, panel: &str) -> String {
+    format!("panel-{plugin}-{panel}")
+}
+
+fn mount_page(
+    cx: &mut TestAppContext,
+    kagan: &Entity<Kagan>,
+    window: AnyWindowHandle,
+    slot: Slot,
+    plugin: &str,
+    panel: &str,
+    file: &str,
+) {
     let id = PluginId(plugin.into());
-    let slot = format!("panel-{plugin}-{panel}");
-    let file = format!("ui/{panel}.html");
-    cx.update(|cx| crate::kagan::fake_page(&id, panel, &file, &slot, cx));
+    let key = page_slot(plugin, panel);
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            replace_read::choose(kagan, slot, id.clone(), window, cx);
+        });
+        crate::kagan::testing_page(&id, panel, file, &key, true, cx);
+        kagan.update(cx, |_, cx| cx.notify());
+    })
+    .unwrap();
+}
+
+fn choose_page(
+    cx: &mut TestAppContext,
+    kagan: &Entity<Kagan>,
+    window: AnyWindowHandle,
+    slot: Slot,
+    plugin: &str,
+    panel: &str,
+    file: &str,
+) {
+    mount_page(cx, kagan, window, slot, plugin, panel, file);
+    run(
+        cx,
+        Op::Preference(PreferenceOp::Set {
+            key: slot.preference().to_owned(),
+            value: json!(plugin),
+        }),
+    )
+    .unwrap();
+}
+
+fn page_held(cx: &mut TestAppContext, plugin: &str, panel: &str) -> bool {
+    let slot = page_slot(plugin, panel);
+    cx.update(|cx| crate::kagan::page_held(&slot, cx))
+}
+
+fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
 }
 
 fn opened(
@@ -776,7 +827,7 @@ fn the_bundled_examples_fill_both_slots(cx: &mut TestAppContext) {
     });
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
-    let (_thread, _repo) = repo_thread(cx, window, data.path());
+    let (thread, _repo) = repo_thread(cx, window, data.path());
     choose(cx, Slot::Review, "dev.kagan.plain-diff");
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
@@ -785,15 +836,33 @@ fn the_bundled_examples_fill_both_slots(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         cx.update(|cx| review_read::review_note_count(kagan.read(cx))) == 1
     });
-    choose(cx, Slot::Threads, "dev.kagan.plain-list");
-    back_to_built_in_of(
+    let other = run_shell(cx);
+    click(cx, window, &format!("thread-{}", other.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(other.clone())
+    });
+    preload(cx, "dev.kagan.plain-list");
+    choose_page(
         cx,
+        &kagan,
+        window,
         Slot::Threads,
         "dev.kagan.plain-list",
-        "its page did not load",
+        "list",
+        "ui/index.html",
     );
-    assert!(shows(cx, window, "project-prj_kagan"));
-    assert!(!filled(cx, &kagan, Slot::Threads));
+    draw(cx, window);
+    let frame = web_frame("dev.kagan.plain-list", "list");
+    wait_until(cx, |cx| shows(cx, window, &frame));
+    assert!(filled(cx, &kagan, Slot::Threads));
+    assert!(page_held(cx, "dev.kagan.plain-list", "list"));
+    assert!(shows(cx, window, "sidebar-new-thread"));
+    let plugin = PluginId("dev.kagan.plain-list".into());
+    let open = json!({"type": "open", "threadId": thread.0}).to_string();
+    assert!(cx.update(|cx| crate::kagan::inject(&plugin, "list", &open, cx)));
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(thread.clone())
+    });
 }
 
 #[cfg(unix)]
@@ -1203,17 +1272,30 @@ fn a_web_sidebar_fills_the_slot_and_keeps_the_hosts_chrome(cx: &mut TestAppConte
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     preload(cx, WEB);
-    fake_page(cx, WEB, "list");
     let thread = run_shell(cx);
-    choose(cx, Slot::Threads, WEB);
+    choose_page(
+        cx,
+        &kagan,
+        window,
+        Slot::Threads,
+        WEB,
+        "list",
+        "ui/list.html",
+    );
+    draw(cx, window);
     let frame = web_frame(WEB, "list");
     wait_until(cx, |cx| shows(cx, window, &frame));
     assert_eq!(label(cx, window, &frame), "Web panel");
     assert!(filled(cx, &kagan, Slot::Threads));
+    assert!(page_held(cx, WEB, "list"));
     assert!(!shows(cx, window, "project-prj_kagan"));
     assert!(!shows(cx, window, &format!("thread-{}", thread.0)));
     assert!(shows(cx, window, "sidebar-new-thread"));
     assert!(shows(cx, window, "automations-door"));
+    draw(cx, window);
+    assert!(shows(cx, window, &frame));
+    assert!(filled(cx, &kagan, Slot::Threads));
+    assert!(page_held(cx, WEB, "list"));
 
     let question = ask(cx, &thread);
     if shows(cx, window, "needs-you-header") {
@@ -1221,8 +1303,8 @@ fn a_web_sidebar_fills_the_slot_and_keeps_the_hosts_chrome(cx: &mut TestAppConte
     }
     let card = format!("ask-card-{}", question.id.0);
     wait_until(cx, |cx| shows(cx, window, &card));
-    let list = bounds_of(cx, window, "replaced-threads");
-    let real = bounds_of(cx, window, &card);
+    let list = bounds(cx, window, "replaced-threads");
+    let real = bounds(cx, window, &card);
     assert!(
         !list.intersects(&real),
         "the question {real:?} sits in {list:?}"
@@ -1251,16 +1333,39 @@ fn a_web_review_fills_the_slot_keeps_the_host_footer_and_receives_props(cx: &mut
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     preload(cx, WEB);
-    fake_page(cx, WEB, "diff");
     let (_thread, _repo) = repo_thread(cx, window, data.path());
-    choose(cx, Slot::Review, WEB);
+    choose_page(
+        cx,
+        &kagan,
+        window,
+        Slot::Review,
+        WEB,
+        "diff",
+        "ui/diff.html",
+    );
     click(cx, window, "change-notes.txt");
+    draw(cx, window);
     let frame = web_frame(WEB, "diff");
     wait_until(cx, |cx| shows(cx, window, &frame));
     assert_eq!(label(cx, window, &frame), "Web panel");
     assert!(filled(cx, &kagan, Slot::Review));
+    assert!(page_held(cx, WEB, "diff"));
     assert!(shows(cx, window, "review-discard"));
     assert!(!shows(cx, window, "comment-New-2"));
+    let frame_box = bounds(cx, window, &frame);
+    assert!(
+        frame_box.size.height > 100.,
+        "the review frame has no height: {frame_box:?}"
+    );
+    let footer = bounds(cx, window, "review-discard");
+    assert!(
+        footer.origin.y >= frame_box.origin.y + frame_box.size.height - 1.,
+        "the review footer {footer:?} is not below the frame {frame_box:?}"
+    );
+    draw(cx, window);
+    assert!(shows(cx, window, &frame));
+    assert!(filled(cx, &kagan, Slot::Review));
+    assert!(page_held(cx, WEB, "diff"));
     wait_until(cx, |_| {
         let text = std::fs::read_to_string(proof.borrow().as_path()).unwrap_or_default();
         text.contains("notes.txt")
@@ -1284,23 +1389,49 @@ fn a_web_chat_fills_only_while_a_chat_is_on_screen_and_keeps_the_prompt(cx: &mut
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     preload(cx, WEB);
-    fake_page(cx, WEB, "chat");
-    choose(cx, Slot::Chat, WEB);
     click(cx, window, &format!("thread-{CHAT}"));
+    choose_page(cx, &kagan, window, Slot::Chat, WEB, "chat", "ui/chat.html");
+    draw(cx, window);
     let frame = web_frame(WEB, "chat");
     wait_until(cx, |cx| shows(cx, window, &frame));
     assert!(filled(cx, &kagan, Slot::Chat));
+    assert!(page_held(cx, WEB, "chat"));
     assert!(shows(cx, window, "chat-prompt"));
     assert!(!shows(cx, window, "chat-transcript"));
+    let frame_box = bounds(cx, window, &frame);
+    assert!(
+        frame_box.size.height > 100.,
+        "the chat frame has no height: {frame_box:?}"
+    );
+    let prompt = bounds(cx, window, "chat-prompt");
+    assert!(
+        prompt.origin.y >= frame_box.origin.y + frame_box.size.height - 1.,
+        "the chat prompt {prompt:?} is not below the frame {frame_box:?}"
+    );
+    draw(cx, window);
+    assert!(shows(cx, window, &frame));
+    assert!(filled(cx, &kagan, Slot::Chat));
+    assert!(page_held(cx, WEB, "chat"));
 
     click(cx, window, &format!("thread-{SHELL}"));
     wait_until(cx, |cx| !shows(cx, window, &frame));
     assert!(!filled(cx, &kagan, Slot::Chat));
+    assert!(!page_held(cx, WEB, "chat"));
 
-    fake_page(cx, WEB, "chat");
-    click(cx, window, &format!("thread-{CHAT}"));
+    let id = PluginId(WEB.into());
+    let key = page_slot(WEB, "chat");
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.select(ThreadId(CHAT.into()), window, cx);
+        });
+        crate::kagan::testing_page(&id, "chat", "ui/chat.html", &key, true, cx);
+        kagan.update(cx, |_, cx| cx.notify());
+    })
+    .unwrap();
+    draw(cx, window);
     wait_until(cx, |cx| shows(cx, window, &frame));
     assert!(filled(cx, &kagan, Slot::Chat));
+    assert!(page_held(cx, WEB, "chat"));
     cx.simulate_keystrokes(window, &chord("UseBuiltInChat"));
     wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
     assert!(!filled(cx, &kagan, Slot::Chat));
@@ -1320,13 +1451,96 @@ fn a_web_replacement_whose_page_fails_to_load_gives_the_built_in_back(cx: &mut T
 }
 
 #[gpui_kit::test]
+fn a_web_replacement_whose_page_cannot_be_served_gives_the_built_in_back(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    preload(cx, WEB);
+    std::fs::remove_file(data.path().join("web-swap").join("ui").join("list.html")).unwrap();
+    choose(cx, Slot::Threads, WEB);
+    back_to_built_in_of(cx, Slot::Threads, WEB, "its page did not load");
+    let log = plugin_log(cx, WEB);
+    assert!(log.contains("the page could not be served (404)"), "{log}");
+    assert!(shows(cx, window, "project-prj_kagan"));
+    assert!(!filled(cx, &kagan, Slot::Threads));
+    assert!(!page_held(cx, WEB, "list"));
+    assert!(!shows(cx, window, &web_frame(WEB, "list")));
+}
+
+#[gpui_kit::test]
+fn a_cold_web_sidebar_opens_after_its_plugin_loads(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    mount_page(
+        cx,
+        &kagan,
+        window,
+        Slot::Threads,
+        WEB,
+        "list",
+        "ui/list.html",
+    );
+    draw(cx, window);
+    let frame = web_frame(WEB, "list");
+    let note = format!("{frame}-note");
+    wait_until(cx, |cx| {
+        shows(cx, window, &frame) && !shows(cx, window, &note)
+    });
+    assert_eq!(label(cx, window, &frame), "Web panel");
+    assert!(filled(cx, &kagan, Slot::Threads));
+    assert!(page_held(cx, WEB, "list"));
+    assert!(!shows(cx, window, "project-prj_kagan"));
+}
+
+#[gpui_kit::test]
+fn using_the_built_in_forgets_the_replaced_web_page(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    preload(cx, WEB);
+    choose_page(
+        cx,
+        &kagan,
+        window,
+        Slot::Threads,
+        WEB,
+        "list",
+        "ui/list.html",
+    );
+    draw(cx, window);
+    let frame = web_frame(WEB, "list");
+    wait_until(cx, |cx| shows(cx, window, &frame));
+    assert!(page_held(cx, WEB, "list"));
+    let slot = page_slot(WEB, "list");
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            replace_read::use_built_in(kagan, Slot::Threads, window, cx);
+        });
+        assert!(!crate::kagan::page_held(&slot, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(shows(cx, window, "project-prj_kagan"));
+    assert!(!filled(cx, &kagan, Slot::Threads));
+}
+
+#[gpui_kit::test]
 fn turning_a_web_replacement_off_gives_the_built_in_back(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     preload(cx, WEB);
-    fake_page(cx, WEB, "list");
-    choose(cx, Slot::Threads, WEB);
+    choose_page(
+        cx,
+        &kagan,
+        window,
+        Slot::Threads,
+        WEB,
+        "list",
+        "ui/list.html",
+    );
+    draw(cx, window);
     wait_until(cx, |cx| shows(cx, window, &web_frame(WEB, "list")));
     plugin_op(
         cx,

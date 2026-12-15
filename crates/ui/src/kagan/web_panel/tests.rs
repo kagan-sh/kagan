@@ -6,13 +6,11 @@ use gpui_kit::{
 use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
-#[cfg(target_os = "macos")]
-use super::native::{Pages, find};
-use super::native::{SlotHeld, SlotMeta, save};
+use super::native::{Pages, SlotHeld, SlotMeta, find, save};
 use super::page_watch;
 
 // Puts a raw IPC body on the page channel. The drain, not this helper, checks the generation.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> bool {
     let Some(page) = cx.try_global::<Pages>().and_then(|pages| {
         pages
@@ -22,7 +20,7 @@ pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> boo
     }) else {
         return false;
     };
-    page.meta.ipc.try_send(raw.to_owned()).is_ok()
+    page.meta.ipc.try_send(Ok(raw.to_owned())).is_ok()
 }
 
 // Queues a page job with the open page's lifetime token, as the IPC drain does after its checks.
@@ -59,11 +57,8 @@ pub(crate) fn mark_stale(slot: &str, cx: &mut App) -> bool {
     true
 }
 
-pub(crate) fn fake_page(plugin: &PluginId, _panel: &str, file: &str, slot: &str, cx: &mut App) {
-    let generation = PluginHost::try_global(cx)
-        .and_then(|host| host.read(cx).generation(plugin))
-        .unwrap_or(1);
-    super::native::register_fake_page(slot, generation, file, cx);
+pub(crate) fn page_held(slot: &str, cx: &App) -> bool {
+    find(cx, slot).is_some()
 }
 
 pub(crate) fn testing_page(
@@ -80,7 +75,7 @@ pub(crate) fn testing_page(
         .unwrap_or(1);
     let life = std::sync::Arc::new(());
     let alive = std::sync::Arc::downgrade(&life);
-    let (sender, receiver) = async_channel::bounded(32);
+    let (sender, receiver) = async_channel::bounded::<Result<String, String>>(32);
     let ipc = sender.clone();
     let drain = page_watch::watch(
         receiver,

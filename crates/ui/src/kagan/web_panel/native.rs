@@ -18,7 +18,7 @@ pub(super) struct SlotMeta {
     pub(super) generation: u64,
     pub(super) theme: web::ThemeCss,
     pub(super) _drain: gpui_kit::Task<()>,
-    pub(super) ipc: async_channel::Sender<String>,
+    pub(super) ipc: async_channel::Sender<Result<String, String>>,
     pub(super) life: std::sync::Arc<()>,
     pub(super) shown: Option<bool>,
 }
@@ -26,19 +26,23 @@ pub(super) struct SlotMeta {
 struct Shown {
     note: Option<String>,
     page: Option<Entity<gpui_webview::WebView>>,
+    loading: bool,
 }
 
 struct Built {
     view: Entity<gpui_webview::WebView>,
     theme: web::ThemeCss,
     drain: gpui_kit::Task<()>,
-    ipc: async_channel::Sender<String>,
+    ipc: async_channel::Sender<Result<String, String>>,
     life: std::sync::Arc<()>,
     note: Option<String>,
 }
 
 pub(super) fn body(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -> AnyElement {
     let shown = place(slot, file, window, cx);
+    if shown.loading {
+        return super::loading(&slot.id, cx);
+    }
     panel_body(
         &slot.id,
         shown.note.as_deref(),
@@ -222,7 +226,11 @@ fn place(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -> Shown {
     let (root, grants, generation) = {
         let host = host.read(cx);
         let Some(generation) = host.generation(&slot.plugin) else {
-            return noted("the plugin is not loaded");
+            return if host.is_loading(&slot.plugin) {
+                loading()
+            } else {
+                noted("the plugin is not loaded")
+            };
         };
         let Some(root) = host.plugin_root(&slot.plugin) else {
             return noted("the plugin is not loaded");
@@ -236,6 +244,15 @@ fn noted(reason: &str) -> Shown {
     Shown {
         note: Some(reason.to_owned()),
         page: None,
+        loading: false,
+    }
+}
+
+fn loading() -> Shown {
+    Shown {
+        note: None,
+        page: None,
+        loading: true,
     }
 }
 
@@ -248,13 +265,6 @@ fn open_page(
     window: &mut Window,
     cx: &mut App,
 ) -> Shown {
-    #[cfg(test)]
-    if fake_hit(&slot.id, generation, file, cx) {
-        return Shown {
-            note: None,
-            page: None,
-        };
-    }
     if let Some(index) = find(cx, &slot.id) {
         let same = {
             let held = &cx.default_global::<Pages>().pages[index];
@@ -267,7 +277,11 @@ fn open_page(
                 reveal_view(view, cx);
             }
             let note = cx.default_global::<Pages>().pages[index].note.clone();
-            return Shown { note, page: view };
+            return Shown {
+                note,
+                page: view,
+                loading: false,
+            };
         }
         crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
         cx.default_global::<Pages>().pages.remove(index);
@@ -298,6 +312,7 @@ fn open_page(
             Shown {
                 note,
                 page: Some(view),
+                loading: false,
             }
         }
         Err(message) => {
@@ -342,10 +357,16 @@ fn build(
     let plugin_id = slot.plugin.0.clone();
     let grants = grants.to_vec();
     let url = web::page_url(&plugin_id, file)?;
+    let served = web::serve(&root, &plugin_id, "HEAD", &url, &grants, &theme.get());
+    if served.status != 200 {
+        return Err(format!("the page could not be served ({})", served.status));
+    }
     let life = std::sync::Arc::new(());
     let alive = std::sync::Arc::downgrade(&life);
-    let (sender, receiver) = async_channel::bounded::<String>(32);
+    let (sender, receiver) = async_channel::bounded::<Result<String, String>>(32);
     let ipc = sender.clone();
+    #[cfg(target_os = "macos")]
+    let stopped = sender.clone();
     let plugin = slot.plugin.clone();
     let panel = slot.contribution.clone();
     let navigation = plugin_id.clone();
@@ -357,7 +378,7 @@ fn build(
     #[cfg(not(target_os = "macos"))]
     let (store, store_note) = (None, None);
     let view = crate::web_page::open_view(window, cx, move |builder| {
-        crate::web_page::with_store(builder, store)
+        let builder = crate::web_page::with_store(builder, store)
             .with_url(&url)
             .with_navigation_handler(move |target| web::allows_navigation(&navigation, &target))
             .with_file_dialog(false)
@@ -369,7 +390,7 @@ fn build(
                 }
                 let body = request.into_body();
                 if body.len() <= kg_plugins::MESSAGE_CAP {
-                    if let Err(error) = sender.try_send(body) {
+                    if let Err(error) = sender.try_send(Ok(body)) {
                         eprintln!("kg: the page message was not delivered: {error}");
                     }
                 } else {
@@ -391,7 +412,15 @@ fn build(
                     &css,
                 );
                 http_response(served)
+            });
+        #[cfg(target_os = "macos")]
+        let builder = {
+            use wry::WebViewBuilderExtDarwin as _;
+            builder.with_on_web_content_process_terminate_handler(move || {
+                let _ = stopped.try_send(Err("the page stopped".into()));
             })
+        };
+        builder
     })?;
     let drain = page_watch::watch(receiver, plugin, panel, generation, alive, cx);
     Ok(Built {
@@ -491,30 +520,6 @@ pub(super) fn failure(slot: &str, cx: &App) -> Option<String> {
         return None;
     }
     held.note.clone()
-}
-
-#[cfg(test)]
-#[derive(Default)]
-pub(crate) struct FakePages(Vec<(String, u64, String)>);
-
-#[cfg(test)]
-impl gpui_kit::Global for FakePages {}
-
-#[cfg(test)]
-pub(super) fn register_fake_page(slot: &str, generation: u64, file: &str, cx: &mut App) {
-    cx.default_global::<FakePages>()
-        .0
-        .push((slot.to_owned(), generation, file.to_owned()));
-}
-
-#[cfg(test)]
-fn fake_hit(slot: &str, generation: u64, file: &str, cx: &App) -> bool {
-    cx.try_global::<FakePages>().is_some_and(|pages| {
-        pages
-            .0
-            .iter()
-            .any(|(key, version, path)| key == slot && *version == generation && path == file)
-    })
 }
 
 fn refresh_theme(cx: &mut App, index: usize) {
