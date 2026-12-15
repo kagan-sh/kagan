@@ -138,6 +138,8 @@ impl SessionConfigBoolean {
 pub(crate) enum SessionConfigKind {
     Select(SessionConfigSelect),
     Boolean(SessionConfigBoolean),
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Deserialize, Debug, Clone)]

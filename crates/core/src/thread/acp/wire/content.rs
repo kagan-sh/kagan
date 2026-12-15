@@ -364,38 +364,23 @@ impl SetSessionModeRequest {
 }
 
 #[derive(Serialize, Debug)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub(crate) enum SessionConfigOptionValue {
-    ValueId { value: String },
-}
-
-impl SessionConfigOptionValue {
-    pub(crate) fn value_id(value: impl Into<String>) -> Self {
-        Self::ValueId {
-            value: value.into(),
-        }
-    }
-}
-
-#[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SetSessionConfigOptionRequest {
     pub(crate) session_id: String,
     pub(crate) config_id: String,
-    #[serde(flatten)]
-    pub(crate) value: SessionConfigOptionValue,
+    pub(crate) value: String,
 }
 
 impl SetSessionConfigOptionRequest {
     pub(crate) fn new(
         session_id: impl Into<String>,
         config_id: impl Into<String>,
-        value: SessionConfigOptionValue,
+        value: impl Into<String>,
     ) -> Self {
         Self {
             session_id: session_id.into(),
             config_id: config_id.into(),
-            value,
+            value: value.into(),
         }
     }
 }

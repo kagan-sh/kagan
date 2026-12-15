@@ -243,7 +243,8 @@ pub(crate) struct AvailableCommand {
 #[derive(Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AvailableCommandInput {
-    pub(crate) hint: String,
+    #[serde(default)]
+    pub(crate) hint: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

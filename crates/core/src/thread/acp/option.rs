@@ -4,8 +4,7 @@ use kg_domain::{EventKind, MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption
 use super::client::{AcpEvent, Active};
 use super::map;
 use super::wire::{
-    SessionConfigOption, SessionConfigOptionValue, SessionModeState, SetSessionConfigOptionRequest,
-    SetSessionModeRequest,
+    SessionConfigOption, SessionModeState, SetSessionConfigOptionRequest, SetSessionModeRequest,
 };
 use crate::Workspace;
 use crate::host::database::Result;
@@ -103,11 +102,7 @@ pub(super) async fn choose(
             .connection()
             .request_value(
                 "session/set_config_option",
-                SetSessionConfigOptionRequest::new(
-                    session_id,
-                    option.clone(),
-                    SessionConfigOptionValue::value_id(value.clone()),
-                ),
+                SetSessionConfigOptionRequest::new(session_id, option.clone(), value.clone()),
             )
             .await
             .map(|_| ())

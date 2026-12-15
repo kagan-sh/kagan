@@ -525,18 +525,26 @@ fn harvest(session: &mut Active<'_>) -> Replay {
     // The connection queues every replay update before it resolves the load response, so this sees them all.
     let mut replay = Replay::default();
     while let Ok(event) = session.events.try_recv() {
-        let SessionEvent::Notification(notification) = event else {
-            continue;
-        };
-        if let Some(chunk) = map::user_message(&notification.update) {
-            match replay.messages.last_mut() {
-                Some((last_id, text)) if last_id.is_some() && *last_id == chunk.message_id => {
-                    text.push_str(&chunk.text);
+        match event {
+            SessionEvent::Notification(notification) => {
+                if let Some(chunk) = map::user_message(&notification.update) {
+                    match replay.messages.last_mut() {
+                        Some((last_id, text))
+                            if last_id.is_some() && *last_id == chunk.message_id =>
+                        {
+                            text.push_str(&chunk.text);
+                        }
+                        _ => replay.messages.push((chunk.message_id, chunk.text)),
+                    }
+                } else if let Some(map::Update::Cursor(cursor)) = map::read(&notification.update) {
+                    replay.cursors.push(cursor);
                 }
-                _ => replay.messages.push((chunk.message_id, chunk.text)),
             }
-        } else if let Some(map::Update::Cursor(cursor)) = map::read(&notification.update) {
-            replay.cursors.push(cursor);
+            SessionEvent::Request(_, responder)
+            | SessionEvent::UnknownRequest { responder, .. } => {
+                let _ = responder.respond_error(RpcError::method_not_found());
+            }
+            SessionEvent::PromptResponse(_) => {}
         }
     }
     replay

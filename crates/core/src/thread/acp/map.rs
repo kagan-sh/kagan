@@ -103,7 +103,7 @@ fn command(command: &AvailableCommand) -> ThreadCommand {
     ThreadCommand {
         name: command.name.clone(),
         description: command.description.clone(),
-        hint: command.input.as_ref().map(|input| input.hint.clone()),
+        hint: command.input.as_ref().and_then(|input| input.hint.clone()),
     }
 }
 
