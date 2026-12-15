@@ -319,6 +319,14 @@ fn the_fixture_checks_and_its_runtime_identity_works(cx: &mut TestAppContext) {
             .all(|byte| byte.as_u64().is_some_and(|byte| byte <= 255)),
         "{runtime}"
     );
+    let random_hex = runtime["crypto"]["randomHex"].as_str().unwrap();
+    assert_eq!(random_hex.len(), 16, "{runtime}");
+    assert!(
+        random_hex
+            .chars()
+            .all(|character| character.is_ascii_hexdigit()),
+        "{runtime}"
+    );
     assert_eq!(
         runtime["crypto"]["sha256"],
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

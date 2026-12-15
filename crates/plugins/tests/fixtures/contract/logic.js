@@ -216,6 +216,7 @@ async function runtimeProbe(job, cx) {
   crypto.getRandomValues(randomValues);
   const sha256 = createHash("sha256").update("abc").digest("hex");
   const random = randomBytes(16);
+  const randomHex = randomBytes(8).toString("hex");
   await attempt(() => host.log("info", "contract log"));
   return {
     pluginId: host.pluginId(),
@@ -239,6 +240,7 @@ async function runtimeProbe(job, cx) {
     crypto: {
       length: random.length,
       bytes: Array.from(random),
+      randomHex,
       uuid,
       uuidAgain,
       randomValues: Array.from(randomValues),
@@ -362,10 +364,18 @@ async function fsProbe(input) {
 
 async function programsProbe() {
   checkExports(programs, ["list", "save", "remove"]);
+  const icons = path.join(process.dataDir, "icons");
+  await fs.mkdir(icons, { recursive: true });
+  await fs.writeFile(path.join(icons, "contract.svg"), "<svg></svg>");
   const results = {};
   results.list = await attempt(() => programs.list());
   results.save = await attempt(() =>
-    programs.save({ name: "Contract Agent", line: "contract-agent --acp", acp: true }),
+    programs.save({
+      name: "Contract Agent",
+      line: "contract-agent --acp",
+      acp: true,
+      icon: "icons/contract.svg",
+    }),
   );
   results.afterSave = await attempt(async () => {
     const list = await programs.list();
