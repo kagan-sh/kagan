@@ -1,0 +1,100 @@
+use std::{cell::RefCell, fs, path::Path, rc::Rc, time::Duration};
+
+use tempfile::TempDir;
+
+use crate::{CallId, HostModule, HostModules, Limits, Script, Value};
+
+pub(super) struct Probe {
+    module: HostModule,
+}
+
+impl Probe {
+    pub(super) fn new() -> (Self, Rc<RefCell<Vec<String>>>) {
+        let records = Rc::new(RefCell::new(Vec::new()));
+        let sink = records.clone();
+        let module = HostModule::new("probe").function("record", move |args| {
+            sink.borrow_mut().push(args.string(0)?.to_owned());
+            Ok(Value::Null)
+        });
+        (Self { module }, records)
+    }
+
+    pub(super) fn modules(&self) -> HostModules {
+        HostModules::new().module(self.module.clone())
+    }
+}
+
+pub(super) fn limits() -> Limits {
+    Limits::default()
+}
+
+pub(super) fn short_load() -> Limits {
+    Limits {
+        load: Duration::from_millis(30),
+        ..Limits::default()
+    }
+}
+
+pub(super) fn short_slice() -> Limits {
+    Limits {
+        slice: Duration::from_millis(30),
+        ..Limits::default()
+    }
+}
+
+#[derive(Default, Clone)]
+pub(super) struct CallLog(Rc<RefCell<Vec<CallId>>>);
+
+impl CallLog {
+    pub(super) fn push(&self, id: CallId) {
+        self.0.borrow_mut().push(id);
+    }
+
+    pub(super) fn take(&self) -> Vec<CallId> {
+        std::mem::take(&mut *self.0.borrow_mut())
+    }
+}
+
+pub(super) fn job_module(calls: CallLog) -> HostModule {
+    HostModule::new("jobs").async_function("next", move |_args| {
+        let id = CallId::new();
+        calls.push(id);
+        Ok(id)
+    })
+}
+
+pub(super) fn json(text: &str) -> Value {
+    let value: serde_json::Value = serde_json::from_str(text).expect("valid JSON fixture");
+    value.into()
+}
+
+pub(super) fn write_root(files: &[(&str, &str)]) -> TempDir {
+    let root = tempfile::tempdir().expect("temp root");
+    for (name, contents) in files {
+        let path = root.path().join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("parent folder");
+        }
+        fs::write(path, contents).expect("write fixture");
+    }
+    root
+}
+
+pub(super) fn load(
+    files: &[(&str, &str)],
+    modules: HostModules,
+    limits: Limits,
+) -> Result<(TempDir, Script), crate::ScriptError> {
+    let root = write_root(files);
+    let script = Script::load(root.path(), "main.js", modules, limits)?;
+    Ok((root, script))
+}
+
+pub(super) fn load_at(
+    root: &Path,
+    entry: &str,
+    modules: HostModules,
+    limits: Limits,
+) -> Result<Script, crate::ScriptError> {
+    Script::load(root, entry, modules, limits)
+}

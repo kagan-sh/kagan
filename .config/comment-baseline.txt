@@ -181,6 +181,13 @@ crates/process/src/lib.rs 1
 crates/process/src/path.rs 6
 crates/process/src/process.rs 16
 crates/process/src/tree.rs 10
+crates/script/src/budget.rs 1
+crates/script/src/builtins/encoding.rs 4
+crates/script/src/error.rs 1
+crates/script/src/host.rs 9
+crates/script/src/lib.rs 2
+crates/script/src/script.rs 25
+crates/script/src/value.rs 30
 crates/store/src/lib.rs 2
 crates/store/src/store.rs 28
 crates/store/src/store/automation.rs 5
@@ -399,5 +406,5 @@ crates/ui/src/ui_driver.rs 17
 crates/ui/src/ui_driver/windows.rs 13
 crates/ui/src/ui_observe.rs 2
 crates/ui/src/ui_registry.rs 13
-crates/ui/src/web_page.rs 19
 crates/ui/src/web.rs 14
+crates/ui/src/web_page.rs 19

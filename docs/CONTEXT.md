@@ -165,6 +165,10 @@ _Avoid_: Agent (for the program), backend, model
 A package installed from git that adds UI, commands, or skills. It starts a thread by naming a program. It never sees a model. Its data folder is under the app data as `plugins/<id>/data`; the script reads that path as `process.dataDir`.
 _Avoid_: Extension, add-on
 
+**Script host**:
+The crate that runs one plugin's JavaScript: one JavaScript VM per plugin, its module resolver inside the plugin folder, time, memory and stack budgets, timers, and the bridge to host modules. `kg-script` has no GPUI or kagan dependencies.
+_Avoid_: Plugin runtime, engine, sandbox
+
 **Plugin index**:
 A JSON list of plugins a team publishes, by name, with each one's git source. Search reads it; install by name still asks a person.
 _Avoid_: Marketplace (the old index goal, not the file), catalog, store, registry

@@ -1,0 +1,20 @@
+[package]
+name = "kg-script"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+getrandom = "=0.4.3"
+rquickjs = { version = "=0.15.0", default-features = false, features = ["loader"] }
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
