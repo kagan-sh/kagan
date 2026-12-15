@@ -85,9 +85,8 @@ fn empty_panels_do_not_open_from_the_button_or_shortcut(cx: &mut TestAppContext)
     }
 }
 
-// While the drawer is open the door is one control, and it is the drawer column's own top-right
-// control: 12 inside the column and 8 from the window's top, the insets the list's toggle keeps,
-// and the page header's last place is empty.
+// While the drawer is open the door is one control, at the window's top-right above the panel;
+// the page header keeps its end clear and no second door lives in the sidebar.
 #[gpui_kit::test]
 fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -99,16 +98,16 @@ fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
         "the drawer did not open"
     );
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
-        "the door is not in the page header"
+        shows(cx, window, "right-sidebar-toggle"),
+        "the door is not at the window's top-right"
     );
     assert!(
         !shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
         "a second door is in the right sidebar"
     );
     assert!(
-        shows_within(cx, window, "left-sidebar-toggle", "page-header"),
-        "the left toggle is not in the page header"
+        shows(cx, window, "left-sidebar-toggle"),
+        "the left toggle is not at the window's top-left"
     );
     assert!(
         !shows_within(cx, window, "left-sidebar-toggle", "sidebar-pane"),
@@ -134,13 +133,13 @@ fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
         "the door did not close"
     );
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
-        "the closed drawer left no door in the page header"
+        shows(cx, window, "right-sidebar-toggle"),
+        "the closed drawer left no door"
     );
 }
 
-// The door is a Tab stop in both of its places: the page header's last control while the drawer is
-// closed, and the drawer row's last control while it is open, where Escape still closes it.
+// The door is a Tab stop at the window's top-right whether the drawer is closed or open, where
+// Escape still closes it.
 #[gpui_kit::test]
 fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -156,8 +155,8 @@ fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert!(shows(cx, window, "right-sidebar"), "Enter opened no drawer");
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
-        "the door left the header"
+        shows(cx, window, "right-sidebar-toggle"),
+        "the door left the window"
     );
     cx.simulate_keystrokes(window, "shift-tab");
     cx.run_until_parked();
@@ -172,8 +171,97 @@ fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) 
         "Enter kept the drawer open"
     );
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
-        "the closed drawer left no door in the page header"
+        shows(cx, window, "right-sidebar-toggle"),
+        "the closed drawer left no door"
+    );
+}
+
+// The Panels door stays at the window's right edge whether the drawer is closed, open beside the
+// page, over a narrow page, or filling the window.
+#[gpui_kit::test]
+fn the_panels_door_stays_at_the_windows_right_edge(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_window_resize(window, size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    let inset = cx.update(|cx| {
+        crate::design::fixed::PAGE_INSET + crate::theme::space(crate::theme::SpaceStep::Md, cx)
+    });
+    let viewport = |cx: &mut TestAppContext, window: AnyWindowHandle| {
+        cx.update_window(window, |_, window, _| {
+            f32::from(window.viewport_size().width)
+        })
+        .unwrap()
+    };
+    let right_edge = |cx: &mut TestAppContext, window: AnyWindowHandle| {
+        let bounds = bounds_of(cx, window, "right-sidebar-toggle");
+        f32::from(bounds.origin.x + bounds.size.width)
+    };
+    let closed = right_edge(cx, window);
+    assert!(
+        (closed - (viewport(cx, window) - inset)).abs() < 1.,
+        "closed door ends {closed}, window ends {}",
+        viewport(cx, window)
+    );
+    show_panels(cx, window);
+    let open = right_edge(cx, window);
+    assert!(
+        (open - closed).abs() < 1.,
+        "open door ends {open}, closed ends {closed}"
+    );
+    let toggle = bounds_of(cx, window, "right-sidebar-toggle");
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-full")));
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-tab-more")));
+
+    cx.simulate_window_resize(window, size(px(1000.), px(800.)));
+    cx.run_until_parked();
+    if !shows(cx, window, "right-overlay-panel") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    assert!(shows(cx, window, "right-overlay-panel"));
+    let narrow = right_edge(cx, window);
+    assert!(
+        (narrow - (viewport(cx, window) - inset)).abs() < 1.,
+        "narrow door ends {narrow}, window ends {}",
+        viewport(cx, window)
+    );
+    let toggle = bounds_of(cx, window, "right-sidebar-toggle");
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-overlay-panel")));
+
+    cx.simulate_window_resize(window, size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    click(cx, window, "right-full");
+    wait_until(cx, |cx| !shows(cx, window, "center"));
+    let full = right_edge(cx, window);
+    assert!(
+        (full - (viewport(cx, window) - inset)).abs() < 1.,
+        "full-screen door ends {full}, window ends {}",
+        viewport(cx, window)
+    );
+    let toggle = bounds_of(cx, window, "right-sidebar-toggle");
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-full")));
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-tab-more")));
+}
+
+// The list's door stays at the window's left edge when the list opens and when it hides, clear of
+// the window's buttons on macOS.
+#[gpui_kit::test]
+fn the_list_door_stays_at_the_windows_left_edge(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_window_resize(window, size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    let shown = f32::from(bounds_of(cx, window, "left-sidebar-toggle").origin.x);
+    if cfg!(target_os = "macos") {
+        assert!(shown >= crate::design::fixed::TRAFFIC_LIGHT_INSET);
+    }
+    click(cx, window, "left-sidebar-toggle");
+    let hidden = f32::from(bounds_of(cx, window, "left-sidebar-toggle").origin.x);
+    assert!(
+        (hidden - shown).abs() < 1.,
+        "hidden list door starts {hidden}, shown list door starts {shown}"
     );
 }
 
@@ -598,12 +686,7 @@ fn the_tab_row_ends_with_the_more_gate_and_the_panels_door(cx: &mut TestAppConte
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     assert!(shows(cx, window, "right-tab-more"));
-    assert!(shows_within(
-        cx,
-        window,
-        "right-sidebar-toggle",
-        "page-header"
-    ));
+    assert!(shows(cx, window, "right-sidebar-toggle"));
     assert!(!present(cx, window, "right-tab-close"));
     assert!(
         col_x(cx, window, "right-tab-more") < col_x(cx, window, "right-full"),
@@ -2875,13 +2958,9 @@ fn a_narrow_window_still_covers_the_page_with_a_question(cx: &mut TestAppContext
         cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "page-drawer"), "the page was squeezed");
-    // The door stays in the header even when the narrow window draws the drawer as an overlay.
-    assert!(shows_within(
-        cx,
-        window,
-        "right-sidebar-toggle",
-        "page-header"
-    ));
+    // The door stays at the window's top-right even when the narrow window draws the drawer as an
+    // overlay.
+    assert!(shows(cx, window, "right-sidebar-toggle"));
     assert!(!shows_within(
         cx,
         window,
