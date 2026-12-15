@@ -22,6 +22,9 @@ use windows::Platform;
 
 pub use view::{WebView, WebViewElement};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     Io(String),

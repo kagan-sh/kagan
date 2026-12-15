@@ -548,11 +548,31 @@ impl KaganSchemeHandler {
     }
 }
 
+pub(crate) fn response_headers(response: &Response) -> Vec<(String, String)> {
+    let has = |name: &str| {
+        response
+            .headers
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case(name))
+    };
+    let mut headers = response.headers.clone();
+    if !has("Content-Length") {
+        headers.push(("Content-Length".to_owned(), response.body.len().to_string()));
+    }
+    if !has("Content-Type") {
+        headers.push((
+            "Content-Type".to_owned(),
+            "application/octet-stream".to_owned(),
+        ));
+    }
+    headers
+}
+
 fn respond(task: &ProtocolObject<dyn WKURLSchemeTask>, url: &NSURL, response: Response) {
     let headers = NSMutableDictionary::<NSString, NSString>::new();
-    for (name, value) in &response.headers {
-        let key = NSString::from_str(name);
-        let value = NSString::from_str(value);
+    for (name, value) in response_headers(&response) {
+        let key = NSString::from_str(&name);
+        let value = NSString::from_str(&value);
         headers.insert(&*key, &*value);
     }
     let status = isize::try_from(response.status).unwrap_or(500);

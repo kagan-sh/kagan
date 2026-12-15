@@ -290,7 +290,7 @@ pub(super) fn set_theme(theme: Theme) -> Result<(), Error> {
     Ok(())
 }
 
-fn logical_pixels(value: gpui::DevicePixels, gdk_scale: i64) -> i32 {
+pub(crate) fn logical_pixels(value: gpui::DevicePixels, gdk_scale: i64) -> i32 {
     let value = i64::from(value.0);
     let quotient = value.div_euclid(gdk_scale);
     let remainder = value.rem_euclid(gdk_scale);

@@ -32,7 +32,7 @@ use windows::{
 use crate::Error;
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum PageCursor {
+pub(crate) enum PageCursor {
     Style(CursorStyle),
     Custom(*mut std::ffi::c_void),
 }
@@ -75,11 +75,11 @@ pub(super) enum PagePointer {
     },
 }
 
-pub(super) fn page_owns_pointer_cursor(pointer_in_page: bool, layer_hovered: bool) -> bool {
+pub(crate) fn page_owns_pointer_cursor(pointer_in_page: bool, layer_hovered: bool) -> bool {
     pointer_in_page && layer_hovered
 }
 
-pub(super) fn layer_pointer_move(
+pub(crate) fn layer_pointer_move(
     hovered: bool,
     was_hovered: bool,
     capturing: bool,
@@ -87,11 +87,11 @@ pub(super) fn layer_pointer_move(
     (hovered || capturing, was_hovered && !hovered && !capturing)
 }
 
-pub(super) fn layer_pointer_down(hovered: bool) -> bool {
+pub(crate) fn layer_pointer_down(hovered: bool) -> bool {
     hovered
 }
 
-pub(super) fn layer_pointer_up(
+pub(crate) fn layer_pointer_up(
     hovered: bool,
     button_captured: bool,
     other_captured: bool,
@@ -120,7 +120,7 @@ pub(super) fn page_button(button: MouseButton) -> Option<PageButton> {
     }
 }
 
-pub(super) fn page_point(origin: Point<Pixels>, position: Point<Pixels>, scale: f32) -> (i32, i32) {
+pub(crate) fn page_point(origin: Point<Pixels>, position: Point<Pixels>, scale: f32) -> (i32, i32) {
     let point = position - origin;
     (
         rounded_i32(f64::from(point.x) * f64::from(scale)),
@@ -164,7 +164,7 @@ pub(super) fn wheel_scroll_amounts() -> (f64, f64) {
     (f64::from(lines.max(1)), f64::from(chars.max(1)))
 }
 
-pub(super) fn wheel_deltas(delta: ScrollDelta, scroll_lines: f64, scroll_chars: f64) -> (i32, i32) {
+pub(crate) fn wheel_deltas(delta: ScrollDelta, scroll_lines: f64, scroll_chars: f64) -> (i32, i32) {
     let (x, y) = match delta {
         ScrollDelta::Lines(point) => (f64::from(point.x), f64::from(point.y)),
         ScrollDelta::Pixels(point) => (f64::from(point.x) / 40.0, f64::from(point.y) / 40.0),
@@ -183,7 +183,7 @@ pub(super) fn set_cursor(cursor: Option<*mut std::ffi::c_void>) {
     }
 }
 
-pub(super) fn style_for(cursor: Option<*mut std::ffi::c_void>) -> Option<PageCursor> {
+pub(crate) fn style_for(cursor: Option<*mut std::ffi::c_void>) -> Option<PageCursor> {
     let raw = cursor?;
     // SAFETY: LoadCursorW with a system IDC returns a shared HCURSOR; pointer equality is stable.
     let system = |id| unsafe { LoadCursorW(None, id).ok().map(|cursor| cursor.0) };

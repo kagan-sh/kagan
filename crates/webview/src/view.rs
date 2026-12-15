@@ -246,6 +246,10 @@ impl WebViewElement {
     }
 }
 
+pub(crate) fn visible_bounds(bounds: Bounds<Pixels>, clip: Bounds<Pixels>) -> Bounds<Pixels> {
+    bounds.intersect(&clip)
+}
+
 impl Element for WebViewElement {
     type RequestLayoutState = ();
     type PrepaintState = Option<Hitbox>;
@@ -291,7 +295,7 @@ impl Element for WebViewElement {
         let scale = window.scale_factor();
         parent.platform.prepare(bounds, scale, window);
         let clip = window.surface_clip();
-        let visible = bounds.intersect(&clip);
+        let visible = visible_bounds(bounds, clip);
         if visible.is_empty() {
             if !bounds.is_empty() {
                 let _ = parent.platform.set_geometry(bounds, bounds, scale);

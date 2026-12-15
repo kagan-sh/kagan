@@ -3,8 +3,8 @@ use std::{cell::Cell, rc::Rc};
 use gpui::{App, Bounds, FocusHandle, MouseDownEvent, Pixels, Window};
 use objc2::runtime::Sel;
 
-mod composition;
-mod delegates;
+pub(crate) mod composition;
+pub(crate) mod delegates;
 mod webview;
 
 pub(crate) use webview::remove_data_store;

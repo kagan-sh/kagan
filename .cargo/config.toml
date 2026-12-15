@@ -7,8 +7,3 @@ MACOSX_DEPLOYMENT_TARGET = "11.0"
 [alias]
 t = "bin cargo-nextest run"
 
-# gpui-shell lists an optional gpui-webview path dependency, so Cargo resolves it even with
-# the shell's webview feature off. This stub keeps the real crate and its lb-wry dependency
-# out of the graph; kagan uses kg-webview instead.
-[patch."https://github.com/kagan-sh/gpui-kit"]
-gpui-webview = { path = "vendor/webview-compat" }

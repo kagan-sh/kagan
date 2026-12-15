@@ -71,17 +71,9 @@ impl NativeWebViewSurface {
         self.surface
             .platform_surface()
             .map_err(Error::io)?
-            .set_bounds(visible.to_device_pixels(scale))
+            .set_bounds(visible_device_bounds(visible, scale))
             .map_err(Error::io)?;
-        let offset = document.origin - visible.origin;
-        raw.set_frame(document_frame(
-            f64::from(offset.x),
-            f64::from(visible.size.height - offset.y),
-            NSSize::new(
-                f64::from(document.size.width),
-                f64::from(document.size.height),
-            ),
-        ));
+        raw.set_frame(document_rect(document, visible));
         Ok(())
     }
 
@@ -105,7 +97,26 @@ impl NativeWebViewSurface {
     }
 }
 
-pub(super) fn document_frame(left: f64, top: f64, mut size: NSSize) -> NSRect {
+pub(crate) fn visible_device_bounds(
+    visible: Bounds<Pixels>,
+    scale: f32,
+) -> Bounds<gpui::DevicePixels> {
+    visible.to_device_pixels(scale)
+}
+
+pub(crate) fn document_rect(document: Bounds<Pixels>, visible: Bounds<Pixels>) -> NSRect {
+    let offset = document.origin - visible.origin;
+    document_frame(
+        f64::from(offset.x),
+        f64::from(visible.size.height - offset.y),
+        NSSize::new(
+            f64::from(document.size.width),
+            f64::from(document.size.height),
+        ),
+    )
+}
+
+pub(crate) fn document_frame(left: f64, top: f64, mut size: NSSize) -> NSRect {
     size.width = size.width.ceil();
     size.height = size.height.ceil();
     NSRect::new(NSPoint::new(left, top - size.height), size)

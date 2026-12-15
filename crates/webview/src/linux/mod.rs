@@ -8,7 +8,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle, XlibWindowHandle};
 
 mod composition;
 mod keyboard;
-mod webview;
+pub(crate) mod webview;
 
 use composition::NativeWebViewSurface;
 use webview::RawWebView;

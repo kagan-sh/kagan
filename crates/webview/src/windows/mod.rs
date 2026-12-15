@@ -13,12 +13,8 @@ use gpui::{
 use raw_window_handle::RawWindowHandle;
 use windows::Win32::Foundation::HWND;
 
-mod pointer;
-mod webview;
-
-#[cfg(test)]
-#[path = "../tests.rs"]
-mod tests;
+pub(crate) mod pointer;
+pub(crate) mod webview;
 
 use pointer::{
     PageCursor, PagePointer, button_mask, layer_pointer_down, layer_pointer_move, layer_pointer_up,
@@ -371,7 +367,7 @@ impl Platform {
             surface
                 .platform_surface()
                 .map_err(Error::io)?
-                .set_bounds(bounds.to_device_pixels(scale))
+                .set_bounds(placed_bounds(bounds, scale))
                 .map_err(Error::io)?;
         }
         self.raw.set_bounds(bounds)
@@ -482,8 +478,20 @@ impl Platform {
 
 impl Drop for Platform {
     fn drop(&mut self) {
+        // WebView2 pumps its message loop from `SetIsVisible`, so hide the visual first.
+        if let Some(surface) = &self.surface
+            && let Ok(platform) = surface.platform_surface()
+        {
+            let _ = platform.set_visible(false);
+        }
+        let _ = self.raw.set_visible(false);
+        let _ = self.raw.focus_parent();
         self.release();
     }
+}
+
+pub(crate) fn placed_bounds(bounds: Bounds<Pixels>, scale: f32) -> Bounds<gpui::DevicePixels> {
+    bounds.to_device_pixels(scale)
 }
 
 fn raw_hwnd(window: &Window) -> Result<HWND, Error> {
@@ -492,7 +500,6 @@ fn raw_hwnd(window: &Window) -> Result<HWND, Error> {
     let RawWindowHandle::Win32(handle) = handle.as_raw() else {
         return Err(Error::UnsupportedWindowHandle);
     };
-    // SAFETY: the raw handle describes this UI thread's window.
     Ok(HWND(handle.hwnd.get() as _))
 }
 
