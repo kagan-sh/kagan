@@ -815,33 +815,44 @@ fn toml_malformed_table_headers_stay_on_char_boundaries() {
     assert_eq!(token_at(&tokens, source, "é"), "variable");
 }
 
-const MAX_LINEAR_RATIO: u128 = 6;
-const SCALING_TRIALS: u32 = 5;
+const SCALING_TRIALS: u32 = 8;
 
-fn min_tokenize_time(language: &str, source: &str) -> Duration {
-    (0..SCALING_TRIALS)
-        .map(|_| {
-            let started = Instant::now();
-            let tokens = tokenizer::highlight(language, source);
-            let elapsed = started.elapsed();
-            std::hint::black_box(tokens);
-            elapsed
-        })
-        .min()
-        .unwrap_or(Duration::ZERO)
+fn tokenize_once(language: &str, source: &str) -> Duration {
+    let started = Instant::now();
+    let tokens = tokenizer::highlight(language, source);
+    let elapsed = started.elapsed();
+    std::hint::black_box(tokens);
+    elapsed
+}
+
+fn interleaved_min_times(language: &str, small: &str, large: &str) -> (Duration, Duration) {
+    let mut small_min = Duration::MAX;
+    let mut large_min = Duration::MAX;
+    for _ in 0..SCALING_TRIALS {
+        small_min = small_min.min(tokenize_once(language, small));
+        large_min = large_min.min(tokenize_once(language, large));
+    }
+    (small_min, large_min)
 }
 
 fn assert_linear_scaling(language: &str, small: &str, large: &str) {
     assert_valid_tokens(language, small);
     assert_valid_tokens(language, large);
-    let small_time = min_tokenize_time(language, small);
-    let large_time = min_tokenize_time(language, large);
+    let size_ratio = large.len() as u128 / small.len() as u128;
+    assert!(
+        size_ratio >= 15,
+        "{language}: {} bytes vs {} bytes is only {size_ratio}x",
+        small.len(),
+        large.len()
+    );
+    let limit = size_ratio * 2;
+    let (small_time, large_time) = interleaved_min_times(language, small, large);
     let small_ns = small_time.as_nanos().max(1);
     let large_ns = large_time.as_nanos();
     let ratio = large_ns.saturating_mul(10) / small_ns;
     assert!(
-        large_ns < small_ns.saturating_mul(MAX_LINEAR_RATIO),
-        "{language}: {} bytes took {small_time:?}, {} bytes took {large_time:?} (ratio {}.{}x, limit {MAX_LINEAR_RATIO}x)",
+        large_ns < small_ns.saturating_mul(limit),
+        "{language}: {} bytes took {small_time:?}, {} bytes took {large_time:?} (ratio {}.{}x, limit {limit}x)",
         small.len(),
         large.len(),
         ratio / 10,
@@ -864,24 +875,24 @@ fn distinct_unmatched_backticks(runs: usize) -> String {
 
 #[test]
 fn unbalanced_html_entities_stay_linear() {
-    let small = format!("<p>{}</p>", "&".repeat(100_000));
+    let small = format!("<p>{}</p>", "&".repeat(25_000));
     let large = format!("<p>{}</p>", "&".repeat(400_000));
     assert_linear_scaling("html", &small, &large);
 }
 
 #[test]
 fn unclosed_markdown_links_stay_linear() {
-    assert_linear_scaling("markdown", &"[".repeat(100_000), &"[".repeat(400_000));
+    assert_linear_scaling("markdown", &"[".repeat(25_000), &"[".repeat(400_000));
     assert_linear_scaling(
         "markdown",
-        &"[a](x".repeat(50_000),
+        &"[a](x".repeat(12_500),
         &"[a](x".repeat(200_000),
     );
 }
 
 #[test]
 fn unclosed_markdown_backticks_stay_linear() {
-    let small = distinct_unmatched_backticks(700);
+    let small = distinct_unmatched_backticks(350);
     let large = distinct_unmatched_backticks(1400);
     assert_linear_scaling("markdown", &small, &large);
 }
@@ -889,7 +900,7 @@ fn unclosed_markdown_backticks_stay_linear() {
 #[test]
 fn unclosed_make_variables_stay_within_their_line() {
     let line = format!("x: $(unclosed {}\n", "a".repeat(228));
-    assert_linear_scaling("make", &line.repeat(500), &line.repeat(2000));
+    assert_linear_scaling("make", &line.repeat(125), &line.repeat(2000));
 }
 
 #[test]
