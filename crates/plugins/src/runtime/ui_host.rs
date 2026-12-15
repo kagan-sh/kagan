@@ -18,6 +18,38 @@ use crate::authoring::contributions::StatusContribution;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WorkbenchColors {
+    pub bg: String,
+    pub surface: String,
+    pub sidebar: String,
+    pub raised: String,
+    pub hover: String,
+    pub ink: String,
+    pub muted: String,
+    pub line: String,
+    pub accent: String,
+    pub action: String,
+    pub action_ink: String,
+    pub focus: String,
+    pub needs: String,
+    pub working: String,
+    pub failed: String,
+    pub added: String,
+    pub selection: String,
+    pub input: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbenchTheme {
+    pub id: String,
+    pub mode: String,
+    pub colors: WorkbenchColors,
+    pub css_vars: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HostContext {
     #[serde(skip_serializing_if = "Option::is_none")]
     thread_id: Option<ThreadId>,
@@ -90,6 +122,7 @@ pub struct HostUi {
     waiting: BTreeMap<PluginId, Vec<Sender<HostValue>>>,
     // Kept apart from `HostContext`, which `set_context` rebuilds on every change of the window.
     overlays: BTreeMap<WindowId, Size<Pixels>>,
+    theme: Option<WorkbenchTheme>,
 }
 
 struct HostUiGlobal(Entity<HostUi>);
@@ -103,6 +136,7 @@ impl HostUi {
             front: None,
             waiting: BTreeMap::new(),
             overlays: BTreeMap::new(),
+            theme: None,
         });
         cx.set_global(HostUiGlobal(ui));
     }
@@ -159,6 +193,21 @@ impl HostUi {
         }
         self.changed();
         cx.notify();
+    }
+
+    pub fn set_theme(&mut self, theme: WorkbenchTheme, cx: &mut Context<Self>) {
+        if self.theme.as_ref() == Some(&theme) {
+            return;
+        }
+        self.theme = Some(theme);
+        self.changed();
+        cx.notify();
+    }
+
+    #[cfg(any(test, feature = "test"))]
+    #[must_use]
+    pub fn workbench_theme(&self) -> Option<&WorkbenchTheme> {
+        self.theme.as_ref()
     }
 
     #[must_use]
@@ -547,6 +596,20 @@ fn context_functions(module: HostModule, plugin: &PluginId) -> HostModule {
         .function("context", {
             let plugin = plugin.clone();
             move |_| app(|ui, cx| Ok(ui.read(cx).context_for(&plugin)))
+        })
+        .function("theme", |_| {
+            app(|ui, cx| {
+                let theme = ui.read(cx).theme.clone().unwrap_or_else(|| WorkbenchTheme {
+                    mode: if cx.theme().is_dark() {
+                        "dark"
+                    } else {
+                        "light"
+                    }
+                    .into(),
+                    ..WorkbenchTheme::default()
+                });
+                Ok(to_host(serde_json::to_value(theme).unwrap_or(Value::Null)))
+            })
         })
         .function("threadOnScreen", |arguments| {
             let id = arguments.string(0)?;

@@ -950,9 +950,10 @@ const FORWARD: &str = r#"
 import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as process from "kagan/process";
+import * as host from "kagan/host";
 
 
-const modules = { process };
+const modules = { process, host };
 export default class Plugin extends View {
   init(_props, cx) {
     cx.spawn(async () => {

@@ -79,8 +79,10 @@ impl Kagan {
         });
         let handle = window.window_handle();
         let focused = window.is_window_active();
+        let theme = crate::web::workbench_theme(cx);
         host.update(cx, |host, cx| {
             host.set_context(handle, thread, project, focused, &follows, cx);
+            host.set_theme(theme, cx);
         });
     }
     pub(super) fn host_ui(

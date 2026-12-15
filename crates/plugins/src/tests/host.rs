@@ -855,6 +855,65 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn the_workbench_theme_reaches_scripts_and_only_wakes_on_change(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme as _;
+
+    let _plugin = forwarding(cx, json!({}));
+    let fallback = forward(cx, "host", "theme", &json!([])).unwrap();
+    let mode = cx.read(|cx| {
+        if cx.theme().is_dark() {
+            "dark"
+        } else {
+            "light"
+        }
+    });
+    assert_eq!(fallback["mode"], mode);
+    assert!(fallback["cssVars"].is_object());
+    let theme = crate::WorkbenchTheme {
+        id: "fjord".into(),
+        mode: "dark".into(),
+        colors: crate::WorkbenchColors {
+            bg: "#22262f".into(),
+            sidebar: "#1c1f27".into(),
+            ..crate::WorkbenchColors::default()
+        },
+        css_vars: [("--bg".to_owned(), "#22262f".to_owned())]
+            .into_iter()
+            .collect(),
+    };
+    let (sender, receiver) = async_channel::bounded(1);
+    cx.update(|cx| {
+        let ui = crate::HostUi::global(cx).unwrap();
+        ui.update(cx, |ui, cx| {
+            ui.push_waiter(PluginId(ID.into()), sender);
+            ui.set_theme(theme.clone(), cx);
+        });
+    });
+    assert!(
+        receiver.try_recv().is_ok(),
+        "a new theme must wake onContextChanged"
+    );
+    let got = forward(cx, "host", "theme", &json!([])).unwrap();
+    assert_eq!(got["id"], "fjord");
+    assert_eq!(got["mode"], "dark");
+    assert_eq!(got["colors"]["bg"], "#22262f");
+    assert_eq!(got["colors"]["sidebar"], "#1c1f27");
+    assert_eq!(got["cssVars"]["--bg"], "#22262f");
+    let (sender, receiver) = async_channel::bounded(1);
+    cx.update(|cx| {
+        let ui = crate::HostUi::global(cx).unwrap();
+        ui.update(cx, |ui, cx| {
+            ui.push_waiter(PluginId(ID.into()), sender);
+            ui.set_theme(theme, cx);
+        });
+    });
+    assert!(
+        receiver.try_recv().is_err(),
+        "an identical theme must not wake waiters"
+    );
+}
+
+#[gpui_kit::test]
 fn the_overlay_size_is_the_front_windows(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);

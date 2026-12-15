@@ -120,10 +120,49 @@ pub(crate) fn mime(path: &str) -> &'static str {
 pub(crate) fn theme_css(cx: &gpui_kit::App) -> String {
     let state = ThemeState::global(cx);
     let state = state.read(cx);
-    stylesheet(
-        &tokens(&state.palette, &state.look(), &state.families()),
-        scheme(state.mode),
-    )
+    stylesheet(&state_tokens(state), scheme(state.mode))
+}
+
+fn state_tokens(state: &ThemeState) -> Vec<(&'static str, String)> {
+    tokens(&state.palette, &state.look(), &state.families())
+}
+
+pub(crate) fn workbench_theme(cx: &gpui_kit::App) -> kg_plugins::WorkbenchTheme {
+    let state = ThemeState::global(cx);
+    workbench_theme_of(state.read(cx))
+}
+
+pub(crate) fn workbench_theme_of(state: &ThemeState) -> kg_plugins::WorkbenchTheme {
+    let palette = &state.palette;
+    let colors = kg_plugins::WorkbenchColors {
+        bg: palette.bg.hex(),
+        surface: palette.surface.hex(),
+        sidebar: palette.surface.hex(),
+        raised: palette.raised.hex(),
+        hover: palette.hover.unwrap_or(palette.raised).hex(),
+        ink: palette.ink.hex(),
+        muted: palette.muted.hex(),
+        line: palette.line.hex(),
+        accent: palette.accent.hex(),
+        action: palette.action.unwrap_or(palette.ink).hex(),
+        action_ink: palette.bg.hex(),
+        focus: palette.ink.hex(),
+        needs: palette.needs.hex(),
+        working: palette.working.hex(),
+        failed: palette.failed.hex(),
+        added: palette.added().hex(),
+        selection: palette.selection().hex(),
+        input: palette.input().hex(),
+    };
+    kg_plugins::WorkbenchTheme {
+        id: state.theme_id().to_owned(),
+        mode: scheme(state.mode).to_owned(),
+        colors,
+        css_vars: state_tokens(state)
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect(),
+    }
 }
 
 fn stylesheet(tokens: &[(&'static str, String)], scheme: &str) -> String {
@@ -331,10 +370,7 @@ pub(crate) const BRIDGE: &str = r#"(function(){function post(message){var text;t
 pub(crate) fn theme_refresh(cx: &gpui_kit::App) -> String {
     let state = ThemeState::global(cx);
     let state = state.read(cx);
-    refresh(
-        &tokens(&state.palette, &state.look(), &state.families()),
-        scheme(state.mode),
-    )
+    refresh(&state_tokens(state), scheme(state.mode))
 }
 
 fn refresh(tokens: &[(&'static str, String)], scheme: &str) -> String {

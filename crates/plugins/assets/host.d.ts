@@ -1,6 +1,12 @@
 /** `overlay` is the size in pixels of the front window's center, which a `ui.overlay` view covers. That view may only paint: boxes, text, images, svgs and paths with styles and motion; a handler, hover style, cursor, scroll area, other component or window call fails it. */
 export function context(): { threadId?: string; projectId?: string; focused: boolean; theme: 'light' | 'dark'; props?: unknown; overlay?: { width: number; height: number } };
 export function onContextChanged(): Promise<ReturnType<typeof context>>;
+/** The Workbench color roles as `#rrggbb` strings. */
+export interface WorkbenchColors { bg: string; surface: string; sidebar: string; raised: string; hover: string; ink: string; muted: string; line: string; accent: string; action: string; actionInk: string; focus: string; needs: string; working: string; failed: string; added: string; selection: string; input: string }
+/** The live Workbench theme. `cssVars` maps every CSS custom property served at `/__kagan/theme.css` to its exact value. */
+export interface WorkbenchTheme { id: string; mode: 'light' | 'dark'; colors: WorkbenchColors; cssVars: Record<string, string> }
+/** The live Workbench theme. On a theme change the host redraws mounted views and `onContextChanged()` resolves, so re-read it then. */
+export function theme(): WorkbenchTheme;
 export function threadOnScreen(threadId: string): boolean;
 export function openThread(threadId: string): Promise<void>;
 /** Shows a panel this plugin declares, placed left, center or right. Resolves when it is on screen. */
