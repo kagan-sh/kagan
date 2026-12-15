@@ -1802,6 +1802,72 @@ fn live_settling_keeps_only_the_newest_rows() {
 }
 
 #[test]
+fn a_diff_counts_added_and_deleted_lines_with_myers() {
+    let change = |old: Option<&str>, new: &str| ToolDiff {
+        path: "a.ts".into(),
+        old: old.map(str::to_owned),
+        new: new.into(),
+    };
+    let (empty_counts, empty_body) = diff::of(&[]);
+    assert_eq!(empty_counts, (0, 0));
+    assert!(empty_body.is_none());
+    let ((added, deleted), body) = diff::of(&[change(None, "a\nb\n")]);
+    assert_eq!((added, deleted), (2, 0));
+    assert!(
+        body.expect("body").files[0]
+            .lines
+            .iter()
+            .any(|line| line == "+a"),
+        "added lines are shown"
+    );
+    let ((added, deleted), _) = diff::of(&[change(Some("a\nb\nc"), "a\nx\nc")]);
+    assert_eq!((added, deleted), (1, 1));
+    let ((added, deleted), _) = diff::of(&[change(Some("a\r\nb"), "a\r\nc\r\n")]);
+    assert_eq!((added, deleted), (1, 1));
+    let ((added, deleted), _) = diff::of(&[change(Some("a\nb\nc\nd\ne\n"), "a\nc\nd\nx\ne\n")]);
+    assert_eq!((added, deleted), (1, 1));
+}
+
+#[test]
+fn a_huge_diff_falls_back_without_allocating_a_quadratic_trace() {
+    let old = "a\n".repeat(120_000);
+    let new = "b\n".repeat(120_000);
+    let ((added, deleted), body) = diff::of(&[ToolDiff {
+        path: "big.ts".into(),
+        old: Some(old),
+        new,
+    }]);
+    assert_eq!((added, deleted), (120_000, 120_000));
+    let body = body.expect("body");
+    assert_eq!(body.files[0].lines.len(), 120);
+    assert!(body.more);
+}
+
+#[test]
+fn a_diff_body_keeps_hunks_apart_with_context() {
+    use std::fmt::Write as _;
+    let mut old = String::new();
+    for line in 1..=20 {
+        writeln!(old, "line {line}").unwrap();
+    }
+    let new = old
+        .replace("line 2\n", "changed 2\n")
+        .replace("line 19\n", "changed 19\n");
+    let (_, body) = diff::of(&[ToolDiff {
+        path: "a.ts".into(),
+        old: Some(old),
+        new,
+    }]);
+    let body = body.expect("body");
+    let hunks = body.files[0]
+        .lines
+        .iter()
+        .filter(|line| line.starts_with("@@"))
+        .count();
+    assert_eq!(hunks, 2);
+}
+
+#[test]
 fn streaming_updates_do_not_re_trigger_settle() {
     let mut transcript = Transcript::default();
     let now = Instant::now();

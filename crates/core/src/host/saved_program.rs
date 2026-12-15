@@ -6,6 +6,7 @@ use kg_domain::{OpError, OpResult, SAVED_ICON_MAX_BYTES, SavedProgram, saved_nam
 
 use crate::Requester;
 use crate::host::database::{Database, Result};
+use crate::host::xml;
 use crate::workspace::missing;
 
 // Each change is one database call, so a name is never taken twice and a rename is all or nothing.
@@ -164,24 +165,19 @@ fn check_svg(text: &str) -> Result<()> {
     if lower.contains("<!doctype") || lower.contains("<!entity") {
         return Err(OpError::Invalid("icon is not safe SVG".into()));
     }
-    let document = roxmltree::Document::parse(text)
-        .map_err(|_| OpError::Invalid("icon is not valid SVG".into()))?;
-    if !document
-        .root_element()
-        .tag_name()
-        .name()
-        .eq_ignore_ascii_case("svg")
-    {
+    let document =
+        xml::parse(text).map_err(|()| OpError::Invalid("icon is not valid SVG".into()))?;
+    if !document.root.name().eq_ignore_ascii_case("svg") {
         return Err(OpError::Invalid("icon is not valid SVG".into()));
     }
     let mut elements = 0;
     let mut uses = 0;
-    for node in document.descendants().filter(roxmltree::Node::is_element) {
+    for node in document.elements() {
         elements += 1;
         if elements > SVG_ELEMENT_MAX {
             return Err(OpError::Invalid("icon is not safe SVG".into()));
         }
-        let name = node.tag_name().name().to_ascii_lowercase();
+        let name = node.name().to_ascii_lowercase();
         if matches!(
             name.as_str(),
             "script" | "foreignobject" | "image" | "feimage"
@@ -195,14 +191,14 @@ fn check_svg(text: &str) -> Result<()> {
             }
         }
         if name == "style" {
-            let raw: String = node.children().filter_map(|child| child.text()).collect();
+            let raw = node.text();
             let style = css_text(&raw)?;
             if style.to_ascii_lowercase().contains("@import") {
                 return Err(OpError::Invalid("icon is not safe SVG".into()));
             }
             check_urls(&style)?;
         }
-        for attribute in node.attributes() {
+        for attribute in &node.attributes {
             check_attribute(attribute)?;
         }
     }
@@ -227,22 +223,28 @@ fn css_text(text: &str) -> Result<String> {
     Ok(out)
 }
 
-fn check_use_depth(document: &roxmltree::Document<'_>) -> Result<()> {
+fn check_use_depth(document: &xml::Document<'_>) -> Result<()> {
     use std::collections::HashMap;
-    let mut ids: HashMap<&str, roxmltree::Node<'_, '_>> = HashMap::new();
-    for node in document.descendants().filter(roxmltree::Node::is_element) {
-        if let Some(id) = node.attributes().find(|attribute| attribute.name() == "id") {
-            ids.insert(id.value(), node);
+    let nodes = document.elements();
+    let mut ids: HashMap<&str, &xml::Element<'_>> = HashMap::new();
+    for node in &nodes {
+        if let Some(id) = node
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "id")
+        {
+            ids.insert(id.value.as_str(), *node);
         }
     }
-    for node in document.descendants().filter(roxmltree::Node::is_element) {
-        if !node.tag_name().name().eq_ignore_ascii_case("use") {
+    for node in &nodes {
+        if !node.name().eq_ignore_ascii_case("use") {
             continue;
         }
         let mut target = node
-            .attributes()
-            .find(|attribute| attribute.name() == "href")
-            .map(|attribute| attribute.value());
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "href")
+            .map(|attribute| attribute.value.as_str());
         let mut depth = 0;
         while let Some(fragment) = target.and_then(|href| href.strip_prefix('#')) {
             depth += 1;
@@ -250,13 +252,13 @@ fn check_use_depth(document: &roxmltree::Document<'_>) -> Result<()> {
                 return Err(OpError::Invalid("icon is not safe SVG".into()));
             }
             target = ids.get(fragment).and_then(|next| {
-                next.tag_name()
-                    .name()
+                next.name()
                     .eq_ignore_ascii_case("use")
                     .then(|| {
-                        next.attributes()
-                            .find(|attribute| attribute.name() == "href")
-                            .map(|attribute| attribute.value())
+                        next.attributes
+                            .iter()
+                            .find(|attribute| attribute.name == "href")
+                            .map(|attribute| attribute.value.as_str())
                     })
                     .flatten()
             });
@@ -265,12 +267,12 @@ fn check_use_depth(document: &roxmltree::Document<'_>) -> Result<()> {
     Ok(())
 }
 
-fn check_attribute(attribute: roxmltree::Attribute<'_, '_>) -> Result<()> {
-    let name = attribute.name().to_ascii_lowercase();
+fn check_attribute(attribute: &xml::Attribute<'_>) -> Result<()> {
+    let name = attribute.name.to_ascii_lowercase();
     if name.starts_with("on") {
         return Err(OpError::Invalid("icon is not safe SVG".into()));
     }
-    let value = css_text(attribute.value())?;
+    let value = css_text(&attribute.value)?;
     if name == "href" && !value.trim_start().starts_with('#') {
         return Err(OpError::Invalid("icon is not safe SVG".into()));
     }
