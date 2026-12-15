@@ -1,0 +1,56 @@
+{
+  "id": "dev.test.contract",
+  "name": "Contract",
+  "version": "1.0.0",
+  "kagan": ">=0.1.0",
+  "entry": "entry.js",
+  "instructions": "A logic-contract probe plugin.",
+  "instruct": true,
+  "powers": {
+    "areas": ["threads", "database", "process", "chat", "programs"],
+    "run": [
+      { "program": "sh", "allowEnv": ["CONTRACT_ENV"] },
+      { "program": "cmd", "allowEnv": ["CONTRACT_ENV"] }
+    ],
+    "fetch": [
+      { "host": "http://127.0.0.1:__PORT__", "methods": ["GET"] }
+    ],
+    "downloads": [
+      { "host": "example.test", "maxBytes": 1024 }
+    ],
+    "read": ["~/__READ__"]
+  },
+  "settings": {
+    "greeting": { "type": "string", "title": "Greeting", "default": "hello" }
+  },
+  "tools": [
+    {
+      "name": "contract",
+      "description": "Run a contract probe",
+      "input": "schemas/input.json",
+      "scope": "all"
+    }
+  ],
+  "cli": [
+    { "name": "contract", "commands": [{ "name": "run" }] }
+  ],
+  "commands": [
+    { "id": "ping", "title": "Ping", "when": "always" },
+    { "id": "loop", "title": "Loop", "when": "always" },
+    { "id": "timer-loop", "title": "Timer loop", "when": "always" },
+    { "id": "error", "title": "Error", "when": "always" }
+  ],
+  "events": ["thread.idle"],
+  "schedules": [{ "id": "tick", "every": 1 }],
+  "exports": ["echo"],
+  "ui": {
+    "panels": [
+      {
+        "id": "board",
+        "title": "Board",
+        "web": "ui/index.html",
+        "placement": "right"
+      }
+    ]
+  }
+}
