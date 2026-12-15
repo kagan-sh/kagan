@@ -6,3 +6,4 @@ MACOSX_DEPLOYMENT_TARGET = "11.0"
 
 [alias]
 t = "bin cargo-nextest run"
+

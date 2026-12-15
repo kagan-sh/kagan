@@ -29,7 +29,7 @@ url.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }
-wry.workspace = true
+kg-webview.workspace = true
 objc2-foundation = { workspace = true, features = ["NSProcessInfo"] }
 
 [target.'cfg(windows)'.dependencies]

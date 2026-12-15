@@ -1,0 +1,271 @@
+use gpui::{Bounds, point, px, size};
+
+use crate::view::visible_bounds;
+
+#[test]
+fn visible_bounds_clip_at_fractional_scale() {
+    let document = Bounds::new(point(px(0.5), px(0.5)), size(px(80.5), px(40.5)));
+    let visible = Bounds::new(point(px(10.5), px(0.5)), size(px(70.5), px(30.0)));
+    assert_eq!(visible_bounds(document, visible), visible);
+    assert_eq!(visible_bounds(document, document), document);
+    let empty = visible_bounds(
+        document,
+        Bounds::new(point(px(200.0), px(200.0)), size(px(10.0), px(10.0))),
+    );
+    assert!(empty.is_empty());
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use gpui::{Bounds, DevicePixels, point, px, size};
+    use objc2_foundation::NSSize;
+
+    use crate::Response;
+    use crate::macos::composition::{document_frame, document_rect, visible_device_bounds};
+    use crate::macos::delegates::response_headers;
+
+    #[test]
+    fn fractional_document_covers_the_clip_without_moving_its_top_edge() {
+        let frame = document_frame(-4.5, 145.5, NSSize::new(200.25, 140.5));
+        assert_eq!(frame.size, NSSize::new(201.0, 141.0));
+        assert_eq!(frame.origin.x, -4.5);
+        assert_eq!(frame.origin.y + frame.size.height, 145.5);
+    }
+
+    #[test]
+    fn retina_physical_bounds_keep_the_child_inside_its_container() {
+        let logical = Bounds::new(point(px(200.0), px(80.0)), size(px(640.0), px(480.0)));
+        let physical = visible_device_bounds(logical, 2.0);
+        assert_eq!(physical.origin, point(DevicePixels(400), DevicePixels(160)));
+        assert_eq!(physical.size, size(DevicePixels(1280), DevicePixels(960)));
+    }
+
+    #[test]
+    fn offscreen_logical_loading_bounds_do_not_shift_on_retina() {
+        let on_screen = Bounds::new(point(px(0.0), px(0.0)), size(px(640.0), px(480.0)));
+        let offscreen = Bounds::new(
+            point(px(-20000.0), px(-20000.0)),
+            size(px(640.0), px(480.0)),
+        );
+        assert_eq!(
+            document_rect(offscreen, offscreen),
+            document_rect(on_screen, on_screen)
+        );
+        let at_one = visible_device_bounds(offscreen, 1.0);
+        assert_eq!(
+            at_one.origin,
+            point(DevicePixels(-20000), DevicePixels(-20000))
+        );
+        assert_eq!(at_one.size, size(DevicePixels(640), DevicePixels(480)));
+        let at_two = visible_device_bounds(offscreen, 2.0);
+        assert_eq!(
+            at_two.origin,
+            point(DevicePixels(-40000), DevicePixels(-40000))
+        );
+        assert_eq!(at_two.size, size(DevicePixels(1280), DevicePixels(960)));
+    }
+
+    #[test]
+    fn plugin_protocol_headers_add_length_and_default_content_type() {
+        let response = Response::new(
+            200,
+            vec![("Content-Type".to_owned(), "text/html".to_owned())],
+            vec![1, 2, 3],
+        );
+        let headers = response_headers(&response);
+        assert!(headers.contains(&("Content-Length".to_owned(), "3".to_owned())));
+        assert_eq!(
+            headers
+                .iter()
+                .filter(|(key, _)| key.eq_ignore_ascii_case("Content-Type"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            headers
+                .iter()
+                .filter(|(key, _)| key.eq_ignore_ascii_case("Content-Length"))
+                .count(),
+            1
+        );
+
+        let defaulted = response_headers(&Response::new(
+            200,
+            vec![("Content-Length".to_owned(), "99".to_owned())],
+            vec![1, 2, 3],
+        ));
+        assert!(defaulted.contains(&(
+            "Content-Type".to_owned(),
+            "application/octet-stream".to_owned()
+        )));
+        assert!(defaulted.contains(&("Content-Length".to_owned(), "99".to_owned())));
+        assert_eq!(
+            defaulted
+                .iter()
+                .filter(|(key, _)| key.eq_ignore_ascii_case("Content-Length"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn plugin_protocol_headers_do_not_duplicate_existing_headers() {
+        let headers = response_headers(&Response::new(
+            200,
+            vec![
+                ("content-type".to_owned(), "text/css".to_owned()),
+                ("content-length".to_owned(), "7".to_owned()),
+            ],
+            vec![1, 2, 3],
+        ));
+        assert_eq!(headers.len(), 2);
+        assert!(headers.contains(&("content-type".to_owned(), "text/css".to_owned())));
+        assert!(headers.contains(&("content-length".to_owned(), "7".to_owned())));
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use gpui::DevicePixels;
+
+    use crate::linux::webview::logical_pixels;
+
+    #[test]
+    fn logical_pixels_rounds_device_pixels_for_gdk_scale() {
+        assert_eq!(logical_pixels(DevicePixels(0), 2), 0);
+        assert_eq!(logical_pixels(DevicePixels(1), 2), 1);
+        assert_eq!(logical_pixels(DevicePixels(2), 2), 1);
+        assert_eq!(logical_pixels(DevicePixels(3), 2), 2);
+        assert_eq!(logical_pixels(DevicePixels(5), 2), 3);
+        assert_eq!(logical_pixels(DevicePixels(4), 1), 4);
+        assert_eq!(logical_pixels(DevicePixels(-3), 2), -1);
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows {
+    use gpui::{Bounds, DevicePixels, point, px, size};
+
+    use crate::view::visible_bounds;
+    use crate::windows::placed_bounds;
+    use crate::windows::webview::{is_workaround_uri, reason, revert_uri, workaround_for_protocol};
+
+    #[test]
+    fn fractional_dpi_keeps_the_document_size_and_fully_visible_edge() {
+        let document = Bounds::new(point(px(0.5), px(0.5)), size(px(80.5), px(40.5)));
+        let visible = Bounds::new(point(px(10.5), px(0.5)), size(px(70.5), px(30.0)));
+        assert_eq!(visible_bounds(document, visible), visible);
+        assert_eq!(visible_bounds(document, document), document);
+        let placed = placed_bounds(document, 1.25);
+        assert_eq!(placed.origin, point(DevicePixels(1), DevicePixels(1)));
+        assert_eq!(placed.size, size(DevicePixels(101), DevicePixels(51)));
+        let placed_visible = placed_bounds(visible, 1.25);
+        assert_eq!(
+            placed_visible.origin,
+            point(DevicePixels(13), DevicePixels(1))
+        );
+        assert_eq!(
+            placed_visible.size,
+            size(DevicePixels(88), DevicePixels(38))
+        );
+    }
+
+    #[test]
+    fn protocol_uri_rewrite_round_trips_through_the_workaround_host() {
+        let uri = "kagan-plugin://my-plugin/page.html";
+        let rewritten = workaround_for_protocol(uri, Some("kagan-plugin"));
+        assert_eq!(rewritten, "http://kagan-plugin.my-plugin/page.html");
+        assert!(is_workaround_uri(&rewritten, "kagan-plugin"));
+        assert_eq!(revert_uri(&rewritten, "kagan-plugin"), uri);
+        assert!(!is_workaround_uri(uri, "kagan-plugin"));
+        assert_eq!(
+            workaround_for_protocol("https://example.com/a", Some("kagan-plugin")),
+            "https://example.com/a"
+        );
+        assert_eq!(workaround_for_protocol(uri, None), uri);
+    }
+
+    #[test]
+    fn status_reasons_match_canonical_phrases() {
+        assert_eq!(reason(200), "OK");
+        assert_eq!(reason(204), "No Content");
+        assert_eq!(reason(400), "Bad Request");
+        assert_eq!(reason(403), "Forbidden");
+        assert_eq!(reason(404), "Not Found");
+        assert_eq!(reason(405), "Method Not Allowed");
+        assert_eq!(reason(413), "Payload Too Large");
+        assert_eq!(reason(500), "Internal Server Error");
+        assert_eq!(reason(599), "OK");
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod pointer {
+    use gpui::{ScrollDelta, point, px};
+
+    use crate::windows::pointer::{
+        layer_pointer_down, layer_pointer_move, layer_pointer_up, page_owns_pointer_cursor,
+        page_point, style_for, wheel_deltas,
+    };
+
+    #[test]
+    fn page_cursor_yields_when_an_overlay_owns_the_pointer() {
+        assert!(page_owns_pointer_cursor(true, true));
+        assert!(!page_owns_pointer_cursor(true, false));
+        assert!(!page_owns_pointer_cursor(false, true));
+        assert!(!page_owns_pointer_cursor(false, false));
+    }
+
+    #[test]
+    fn layer_sends_leave_when_hover_ends_without_a_capture() {
+        assert_eq!(layer_pointer_move(false, true, false), (false, true));
+        assert_eq!(layer_pointer_move(false, true, true), (true, false));
+        assert_eq!(layer_pointer_move(true, false, false), (true, false));
+    }
+
+    #[test]
+    fn layer_keeps_a_drag_until_release_even_off_the_page() {
+        assert!(layer_pointer_down(true));
+        assert!(!layer_pointer_down(false));
+        assert_eq!(layer_pointer_up(false, true, false), (true, true));
+        assert_eq!(layer_pointer_up(false, true, true), (true, false));
+        assert_eq!(layer_pointer_up(true, false, false), (true, false));
+        assert_eq!(layer_pointer_up(false, false, false), (false, false));
+    }
+
+    #[test]
+    fn clearing_the_page_cursor_drops_the_style() {
+        assert!(style_for(None).is_none());
+    }
+
+    #[test]
+    fn a_line_away_keeps_the_win32_sign() {
+        assert_eq!(
+            wheel_deltas(ScrollDelta::Lines(point(0.0, 3.0)), 3.0, 3.0),
+            (0, 120)
+        );
+        assert_eq!(
+            wheel_deltas(ScrollDelta::Pixels(point(px(0.0), px(120.0))), 3.0, 3.0),
+            (0, 120)
+        );
+    }
+
+    #[test]
+    fn horizontal_wheel_undoes_gpui_sign() {
+        assert_eq!(
+            wheel_deltas(ScrollDelta::Lines(point(-3.0, 0.0)), 3.0, 3.0),
+            (120, 0)
+        );
+    }
+
+    #[test]
+    fn page_points_scale_with_the_monitor() {
+        let origin = point(px(10.0), px(20.0));
+        assert_eq!(page_point(origin, point(px(10.0), px(20.0)), 1.0), (0, 0));
+        assert_eq!(page_point(origin, point(px(60.0), px(70.0)), 1.5), (75, 75));
+        assert_eq!(
+            page_point(origin, point(px(60.0), px(70.0)), 2.0),
+            (100, 100)
+        );
+    }
+}
