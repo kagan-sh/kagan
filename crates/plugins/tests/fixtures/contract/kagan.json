@@ -7,10 +7,16 @@
   "instructions": "A logic-contract probe plugin.",
   "instruct": true,
   "powers": {
-    "areas": ["threads", "database", "process", "chat"],
-    "run": [{ "program": "sh" }, { "program": "cmd" }],
+    "areas": ["threads", "database", "process", "chat", "programs"],
+    "run": [
+      { "program": "sh", "allowEnv": ["CONTRACT_ENV"] },
+      { "program": "cmd", "allowEnv": ["CONTRACT_ENV"] }
+    ],
     "fetch": [
       { "host": "http://127.0.0.1:__PORT__", "methods": ["GET"] }
+    ],
+    "downloads": [
+      { "host": "example.test", "maxBytes": 1024 }
     ],
     "read": ["~/__READ__"]
   },
@@ -31,7 +37,8 @@
   "commands": [
     { "id": "ping", "title": "Ping", "when": "always" },
     { "id": "loop", "title": "Loop", "when": "always" },
-    { "id": "timer-loop", "title": "Timer loop", "when": "always" }
+    { "id": "timer-loop", "title": "Timer loop", "when": "always" },
+    { "id": "error", "title": "Error", "when": "always" }
   ],
   "events": ["thread.idle"],
   "schedules": [{ "id": "tick", "every": 1 }],

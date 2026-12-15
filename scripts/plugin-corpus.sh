@@ -1,7 +1,6 @@
 #!/bin/sh
 # Runs `kg plugin check` for each plugin root in an isolated app.
-# Roots come from the plugin list (`kg plugin list --json`, read without starting an app)
-# or from the given paths.
+# Roots come from the installed plugin records in the data folder or from the given paths.
 set -eu
 
 start=$PWD
@@ -33,6 +32,21 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+source_data=${KG_DATA_DIR:-}
+if [ -z "$source_data" ]; then
+  if [ -n "${HOME:-}" ]; then
+    source_data=$HOME/.kagan
+  elif [ -n "${USERPROFILE:-}" ]; then
+    source_data=$USERPROFILE/.kagan
+  fi
+fi
+
+KG_DATA_DIR=$tmp/data
+KG_SOCKET=$tmp/kg.sock
+KG_NO_START=1
+export KG_DATA_DIR KG_SOCKET KG_NO_START
+unset KG_THREAD_ID KG_PROJECT_ID KG_ENVIRONMENT_ID KG_CLI
+
 if [ $# -gt 0 ]; then
   : >"$roots"
   for path in "$@"; do
@@ -43,42 +57,40 @@ if [ $# -gt 0 ]; then
     printf '%s\n' "$path" >>"$roots"
   done
 else
-  if ! list=$(KG_NO_START=1 "$kg" plugin list --json 2>"$tmp/list.err"); then
-    echo "plugin-corpus: cannot read the plugin list; pass plugin paths or point at a running app" >&2
-    cat "$tmp/list.err" >&2
+  if [ -z "$source_data" ]; then
+    echo "plugin-corpus: cannot find the plugin records; pass plugin paths" >&2
     exit 1
   fi
-  if ! printf '%s\n' "$list" | python3 -c '
-import json
+  database=$source_data/kagan.sqlite3
+  if ! python3 - "$database" >"$roots" <<'PY'
+import pathlib
+import sqlite3
 import sys
+import urllib.parse
 
-data = json.load(sys.stdin)
-if isinstance(data, dict):
-    plugins = data.get("plugins")
-elif isinstance(data, list):
-    plugins = data
-else:
-    plugins = None
-if not isinstance(plugins, list):
-    error = data.get("error") if isinstance(data, dict) else None
-    if error:
-        print("plugin-corpus: " + str(error.get("message", error)), file=sys.stderr)
-    else:
-        print("plugin-corpus: the plugin list is not a list", file=sys.stderr)
+path = pathlib.Path(sys.argv[1])
+if not path.is_file():
+    print(f"plugin-corpus: no plugin records at {path}", file=sys.stderr)
     sys.exit(1)
-for plugin in plugins:
-    if isinstance(plugin, dict) and plugin.get("root"):
-        print(plugin["root"])
-' >"$roots"; then
+uri = "file:" + urllib.parse.quote(str(path), safe="/") + "?mode=ro"
+try:
+    connection = sqlite3.connect(uri, uri=True)
+    rows = connection.execute("SELECT root FROM plugins ORDER BY id").fetchall()
+except sqlite3.Error as error:
+    print(f"plugin-corpus: cannot read plugin records from {path}: {error}", file=sys.stderr)
+    sys.exit(1)
+for (root,) in rows:
+    print(root)
+PY
+  then
     exit 1
   fi
 fi
 
-KG_DATA_DIR=$tmp/data
-KG_SOCKET=$tmp/kg.sock
-KG_NO_START=1
-export KG_DATA_DIR KG_SOCKET KG_NO_START
-unset KG_THREAD_ID KG_PROJECT_ID KG_ENVIRONMENT_ID KG_CLI
+if [ ! -s "$roots" ]; then
+  echo "plugin-corpus: no plugin roots" >&2
+  exit 1
+fi
 
 "$kg" --headless >"$tmp/app.log" 2>&1 &
 app=$!
@@ -118,7 +130,8 @@ while IFS= read -r path; do
 done <"$roots"
 
 if [ "$count" -eq 0 ]; then
-  echo "plugin-corpus: no plugin roots"
+  echo "plugin-corpus: no plugin roots" >&2
+  exit 1
 fi
 if [ "$failed" -gt 0 ]; then
   exit 1

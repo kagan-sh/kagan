@@ -1,8 +1,9 @@
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::TestAppContext;
 use kg_core::Workspace;
@@ -109,8 +110,9 @@ fn caller_plugin() -> TempDir {
             "name": "Caller",
             "version": "1.0.0",
             "kagan": ">=0.1.0",
-            "entry": "main.js",
+            "entry": "entry.js",
             "powers": { "calls": [CONTRACT] },
+            "exports": ["echo"],
             "tools": [{
                 "name": "caller",
                 "description": "Call the contract plugin",
@@ -121,33 +123,86 @@ fn caller_plugin() -> TempDir {
         .to_string(),
     )
     .unwrap();
-    std::fs::write(
-        root.join("main.js"),
-        r#"
-import { View } from "gpui-kit";
-import { next, reply, fail } from "kagan/jobs";
-import { call } from "kagan/host";
-
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          const value = await call("dev.test.contract", "echo", job.input);
-          reply(job.id, { text: JSON.stringify(value) });
-        } catch (error) {
-          fail(job.id, String(error));
-        }
-      }
-    });
-  }
-  render() { return ""; }
-}
-"#,
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/contract-caller/entry.js"),
+        root.join("entry.js"),
     )
     .unwrap();
     dir
+}
+
+struct TestServer {
+    port: u16,
+    requests: Arc<Mutex<Vec<String>>>,
+    stop: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl TestServer {
+    fn start(body: &'static str) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_requests = requests.clone();
+        let thread_stop = stop.clone();
+        let handle = std::thread::spawn(move || {
+            while !thread_stop.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                        let mut request = Vec::new();
+                        let mut buffer = [0u8; 1024];
+                        loop {
+                            match stream.read(&mut buffer) {
+                                Ok(0) => break,
+                                Ok(read) => {
+                                    request.extend_from_slice(&buffer[..read]);
+                                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                                        break;
+                                    }
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                        thread_requests
+                            .lock()
+                            .unwrap()
+                            .push(String::from_utf8_lossy(&request).into_owned());
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nX-Contract: contract\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.write_all(response.as_bytes());
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            port,
+            requests,
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 fn open_contract(cx: &mut TestAppContext, fixture: Fixture, with_caller: bool) -> Opened {
@@ -251,18 +306,42 @@ fn the_fixture_checks_and_its_runtime_identity_works(cx: &mut TestAppContext) {
     for byte in bytes {
         assert!(byte.as_u64().is_some_and(|byte| byte <= 255));
     }
+    let uuid = runtime["crypto"]["uuid"].as_str().unwrap();
+    let uuid_again = runtime["crypto"]["uuidAgain"].as_str().unwrap();
+    assert_eq!(uuid.len(), 36, "{runtime}");
+    assert_eq!(uuid_again.len(), 36, "{runtime}");
+    assert_ne!(uuid, uuid_again, "{runtime}");
+    let random_values = runtime["crypto"]["randomValues"].as_array().unwrap();
+    assert_eq!(random_values.len(), 16);
+    assert!(
+        random_values
+            .iter()
+            .all(|byte| byte.as_u64().is_some_and(|byte| byte <= 255)),
+        "{runtime}"
+    );
+    assert_eq!(
+        runtime["crypto"]["sha256"],
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
     assert_eq!(runtime["encoding"]["bytes"], json!([104, 195, 169]));
     assert_eq!(runtime["encoding"]["text"], "hé");
+    assert_eq!(runtime["encoding"]["fatalRejected"], true);
     assert_eq!(runtime["url"]["hostname"], "example.test");
     assert_eq!(runtime["url"]["pathname"], "/a");
     assert_eq!(runtime["url"]["param"], "1");
     assert_eq!(runtime["url"]["params"], "2");
     assert_eq!(runtime["timer"], "fired");
+    assert_eq!(runtime["cancelledFired"], false);
+    assert_eq!(runtime["intervalTicks"], 2);
+    assert_eq!(runtime["ticksAfterStop"], 2);
+    assert_eq!(runtime["microtaskOrder"], json!(["sync", "microtask"]));
+    assert_eq!(runtime["consoleReady"], true);
     assert_eq!(runtime["threadOnScreen"], false);
     assert!(runtime["context"].is_object(), "{runtime}");
     assert!(runtime["theme"].is_object(), "{runtime}");
     let process = &runtime["process"];
     assert!(process["platform"].as_str().is_some_and(|p| !p.is_empty()));
+    assert!(process["arch"].as_str().is_some_and(|p| !p.is_empty()));
     assert_eq!(
         std::fs::canonicalize(process["dataDir"].as_str().unwrap()).unwrap(),
         std::fs::canonicalize(opened.plugin_data()).unwrap()
@@ -291,13 +370,15 @@ fn the_standard_path_and_os_helpers_work(cx: &mut TestAppContext) {
     let os = &runtime["os"];
     assert!(os["platform"].as_str().is_some_and(|p| !p.is_empty()));
     assert!(os["homedir"].as_str().is_some_and(|p| !p.is_empty()));
+    assert!(os["tmpdir"].is_null() || os["tmpdir"].as_str().is_some_and(|p| !p.is_empty()));
+    assert!(os["arch"].is_null() || os["arch"].as_str().is_some_and(|p| !p.is_empty()));
     assert!(matches!(os["eol"].as_str(), Some("\n" | "\r\n")));
 }
 
 #[gpui_kit::test]
 fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
-    let opened = open_contract(cx, fixture, false);
+    let opened = open_contract(cx, fixture, true);
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let labels = seen.clone();
     cx.update(|cx| {
@@ -331,6 +412,7 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
         "pasteIntoThread",
         "writeClipboardPng",
         "setStatus",
+        "setStatusHide",
         "call",
     ] {
         assert_error(&host, key);
@@ -362,6 +444,20 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
     assert_ne!(changed, Value::Null, "onContextChanged never resolved");
     assert!(changed.is_object(), "{changed}");
     assert!(!opened.data_dir.as_os_str().is_empty());
+}
+
+#[gpui_kit::test]
+fn the_status_surface_accepts_an_item_and_hides_it(cx: &mut TestAppContext) {
+    let fixture = materialize(free_port());
+    let manifest_path = fixture.root.join(crate::manifest::FILE);
+    let mut manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    manifest["ui"]["status"] = json!({ "title": "Contract", "command": "ping" });
+    std::fs::write(&manifest_path, manifest.to_string()).unwrap();
+    let _opened = open_contract(cx, fixture, false);
+    let status = tool(cx, "status", Value::Null);
+    assert_ok(&status, "set");
+    assert_ok(&status, "hide");
 }
 
 #[gpui_kit::test]
@@ -538,6 +634,19 @@ fn the_database_process_and_files_surfaces_work(cx: &mut TestAppContext) {
             .is_some_and(|text| text.contains("contract")),
         "{process}"
     );
+    let (program, args) = if cfg!(windows) {
+        ("cmd", vec!["/C", "echo %CONTRACT_ENV%"])
+    } else {
+        ("sh", vec!["-c", "printf '%s' \"$CONTRACT_ENV\""])
+    };
+    let env = tool(cx, "process", json!({ "program": program, "args": args }));
+    assert_ok(&env, "run");
+    assert!(
+        env["run"]["value"]["stdout"]
+            .as_str()
+            .is_some_and(|text| text.trim() == "contract-env"),
+        "{env}"
+    );
 
     let read_root = opened.fixture.read_root.display().to_string();
     let files = tool(cx, "files", json!({ "readRoot": read_root }));
@@ -578,7 +687,9 @@ fn filesystem_access_is_confined_to_the_grants(cx: &mut TestAppContext) {
         }),
     );
     for key in [
+        "existsBefore",
         "writeFile",
+        "existsAfter",
         "readFile",
         "stat",
         "mkdir",
@@ -591,6 +702,8 @@ fn filesystem_access_is_confined_to_the_grants(cx: &mut TestAppContext) {
     ] {
         assert_ok(&results, key);
     }
+    assert_eq!(results["existsBefore"]["value"], false);
+    assert_eq!(results["existsAfter"]["value"], true);
     assert_eq!(results["readFile"]["value"], "written");
     assert_eq!(
         results["stat"]["value"],
@@ -609,42 +722,96 @@ fn filesystem_access_is_confined_to_the_grants(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn fetch_is_granted_only_for_the_declared_loopback_port(cx: &mut TestAppContext) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let fixture = materialize(port);
-    let opened = open_contract(cx, fixture, false);
-    let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = Vec::new();
-        let mut buffer = [0u8; 1024];
-        loop {
-            let read = stream.read(&mut buffer).unwrap();
-            request.extend_from_slice(&buffer[..read]);
-            if read == 0 || request.windows(4).any(|window| window == b"\r\n\r\n") {
-                break;
-            }
+fn the_programs_surface_lists_saves_and_removes(cx: &mut TestAppContext) {
+    let fixture = materialize(free_port());
+    let _opened = open_contract(cx, fixture, false);
+    let receive = dispatched(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "contract".into(),
+            input: json!({ "probe": "programs" }),
+        }),
+    );
+    for _ in 0..4000 {
+        cx.run_until_parked();
+        if cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()) {
+            super::answer_standalone(cx, "approve");
         }
-        stream
-            .write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\ncontract-ok",
-            )
-            .unwrap();
-    });
+        if let Ok(result) = receive.try_recv() {
+            let result = result.unwrap();
+            let OpResult::ToolReply { text, is_error } = result else {
+                panic!("not a tool reply");
+            };
+            assert!(!is_error, "{text}");
+            let value: Value = serde_json::from_str(&text).unwrap();
+            assert_ok(&value, "list");
+            assert!(value["list"]["value"].is_array(), "{value}");
+            assert_ok(&value, "save");
+            assert_ok(&value, "afterSave");
+            assert_eq!(value["afterSave"]["value"]["label"], "Contract Agent");
+            assert_eq!(value["afterSave"]["value"]["source"], "saved");
+            assert_eq!(value["afterSave"]["value"]["acp"], true);
+            assert_ok(&value, "remove");
+            assert_ok(&value, "afterRemove");
+            assert_eq!(value["afterRemove"]["value"], false);
+            return;
+        }
+        cx.executor().advance_clock(Duration::from_millis(1));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("programs probe never answered");
+}
 
+#[gpui_kit::test]
+fn the_downloads_surface_is_registered_and_checks_its_input(cx: &mut TestAppContext) {
+    let fixture = materialize(free_port());
+    let _opened = open_contract(cx, fixture, false);
+    let downloads = tool(cx, "downloads", Value::Null);
+    assert_error(&downloads, "invalidDestination");
+    assert_error(&downloads, "invalidSha");
+}
+
+#[gpui_kit::test]
+fn fetch_is_granted_only_for_the_declared_loopback_port(cx: &mut TestAppContext) {
+    let granted = TestServer::start("contract-ok");
+    let other = TestServer::start("other-ok");
+    let ip = TestServer::start("ip-ok");
+    let fixture = materialize(granted.port);
+    let opened = open_contract(cx, fixture, false);
     let results = tool(
         cx,
         "fetch",
-        json!({ "granted": format!("http://127.0.0.1:{port}/contract") }),
+        json!({
+            "granted": format!("http://127.0.0.1:{}/contract", granted.port),
+            "other": format!("http://localhost:{}/contract", other.port),
+            "ip": format!("http://127.0.0.1:{}/contract", ip.port),
+        }),
     );
-    server.join().unwrap();
     assert_ok(&results, "granted");
+    let answer = &results["granted"]["value"];
+    assert_eq!(answer["status"], 200);
+    assert_eq!(answer["ok"], true);
+    assert_eq!(answer["text"], "contract-ok");
     assert_eq!(
-        results["granted"]["value"],
-        json!({ "status": 200, "ok": true, "text": "contract-ok" })
+        answer["bytes"],
+        json!("contract-ok".bytes().collect::<Vec<u8>>())
+    );
+    assert!(
+        answer["header"].is_null() || answer["header"] == "contract",
+        "{results}"
+    );
+    let sent = granted.requests();
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent[0].to_ascii_lowercase().contains("x-contract: request"),
+        "{}",
+        sent[0]
     );
     assert_error(&results, "other");
     assert_error(&results, "ip");
+    assert!(other.requests().is_empty(), "ungranted port was contacted");
+    assert!(ip.requests().is_empty(), "ip-literal port was contacted");
     assert!(!opened.data_dir.as_os_str().is_empty());
 }
 
@@ -660,6 +827,8 @@ fn local_storage_survives_a_reload(cx: &mut TestAppContext) {
     assert!(written["removed"].is_null(), "{written}");
     assert!(written["cleared"].is_null(), "{written}");
     assert_eq!(written["value"], "kept across reload");
+    assert_eq!(written["overValueRejected"], true, "{written}");
+    assert_eq!(written["filePresent"], true, "{written}");
     wait_for_file(cx, &opened.marker("storage"));
 
     run(
@@ -824,8 +993,14 @@ fn a_runaway_loop_at_load_fails_and_the_plugin_loads_next_time(cx: &mut TestAppC
     let original = std::fs::read_to_string(&entry).unwrap();
     std::fs::write(&entry, "for (;;) {}\n").unwrap();
     let _opened = open_contract(cx, fixture, false);
+    let started = Instant::now();
     let first = raw_tool(cx, json!({ "probe": "runtime" }));
+    let elapsed = started.elapsed();
     assert!(matches!(first, Err(OpError::Failed(_))), "{first:?}");
+    assert!(
+        elapsed >= Duration::from_secs(2),
+        "load failed in {elapsed:?}, before the load budget could interrupt the loop"
+    );
     std::fs::write(&entry, original).unwrap();
     let runtime = tool(cx, "runtime", Value::Null);
     assert_eq!(runtime["pluginId"], CONTRACT);
@@ -834,10 +1009,30 @@ fn a_runaway_loop_at_load_fails_and_the_plugin_loads_next_time(cx: &mut TestAppC
 #[gpui_kit::test]
 fn a_runaway_loop_in_a_job_fails_and_the_host_serves_the_next_job(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
-    let _opened = open_contract(cx, fixture, false);
+    let opened = open_contract(cx, fixture, false);
+    let generic = run(cx, command_op("error")).unwrap_err();
+    assert!(matches!(generic, OpError::Failed(_)), "{generic:?}");
+    assert!(
+        opened.marker("error-caught").is_file(),
+        "the generic control error was not catchable in script"
+    );
+    let started = Instant::now();
     let receive = dispatched(cx, command_op("loop"));
     let failed = settle_long(cx, &receive);
+    let elapsed = started.elapsed();
     assert!(matches!(failed, Err(OpError::Failed(_))), "{failed:?}");
+    assert!(
+        elapsed >= Duration::from_millis(300),
+        "loop failed in {elapsed:?}, before the slice budget could interrupt it"
+    );
+    assert!(
+        opened.marker("loop-started").is_file(),
+        "the loop job never ran"
+    );
+    assert!(
+        !opened.marker("loop-caught").exists(),
+        "the slice budget interruption was catchable in script"
+    );
     tool(cx, "runtime", Value::Null);
     assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
 }
@@ -845,10 +1040,24 @@ fn a_runaway_loop_in_a_job_fails_and_the_host_serves_the_next_job(cx: &mut TestA
 #[gpui_kit::test]
 fn a_runaway_loop_in_a_timer_fails_and_the_host_serves_the_next_job(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
-    let _opened = open_contract(cx, fixture, false);
+    let opened = open_contract(cx, fixture, false);
+    let started = Instant::now();
     let receive = dispatched(cx, command_op("timer-loop"));
     let failed = settle_long(cx, &receive);
+    let elapsed = started.elapsed();
     assert!(matches!(failed, Err(OpError::Failed(_))), "{failed:?}");
+    assert!(
+        elapsed >= Duration::from_millis(300),
+        "timer failed in {elapsed:?}, before the slice budget could interrupt it"
+    );
+    assert!(
+        opened.marker("timer-started").is_file(),
+        "the timer callback never ran"
+    );
+    assert!(
+        !opened.marker("timer-caught").exists(),
+        "the slice budget interruption was catchable in script"
+    );
     tool(cx, "runtime", Value::Null);
     assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
 }
