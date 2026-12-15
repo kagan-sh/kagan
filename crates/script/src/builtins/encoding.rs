@@ -44,7 +44,15 @@ pub(super) fn utf8_encode_into<'js>(
             "TextEncoder.encodeInto(source, destination) expects a Uint8Array destination",
         )
     })?;
-    let capacity = destination.len();
+    let getters: Object = ctx.globals().get("__kg_view_getters")?;
+    let get_length: Function = getters.get("typedArrayByteLength")?;
+    let length: f64 = get_length.call::<_, f64>((This(destination.clone()),))?;
+    let capacity = view_index(length, usize::MAX).ok_or_else(|| {
+        Exception::throw_type(
+            &ctx,
+            "TextEncoder.encodeInto(source, destination) expects a Uint8Array destination",
+        )
+    })?;
     let mut written = 0;
     let mut read = 0;
     for character in text.chars() {
@@ -56,7 +64,7 @@ pub(super) fn utf8_encode_into<'js>(
     }
     if written > 0 {
         let chunk = TypedArray::<u8>::new(ctx.clone(), &text.as_bytes()[..written])?;
-        let set: Function = destination.get("set")?;
+        let set: Function = getters.get("typedArraySet")?;
         set.call::<_, ()>((This(destination.clone()), chunk))?;
     }
     let result = Object::new(ctx)?;

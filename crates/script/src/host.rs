@@ -10,7 +10,7 @@ use rquickjs::{Ctx, Exception, Function, Persistent, Result as JsResult};
 
 use crate::{Args, Value};
 
-/// Identifies one pending asynchronous host call.
+/// Identifies one pending asynchronous host call; ids start at 1 in each [`Script`](crate::Script).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CallId(u64);
 

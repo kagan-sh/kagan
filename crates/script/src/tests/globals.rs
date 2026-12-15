@@ -164,6 +164,9 @@ fn invalid_global_registrations_are_config_errors() {
         HostModules::new()
             .global_object(HostGlobal::new("storage").function("bad-method", |_| Ok(Value::Null))),
         HostModules::new().global_function("__kg_hidden", |_| Ok(Value::Null)),
+        HostModules::new().global_function("Promise", |_| Ok(Value::Null)),
+        HostModules::new().global_function("Uint8Array", |_| Ok(Value::Null)),
+        HostModules::new().global_function("Object", |_| Ok(Value::Null)),
     ] {
         let root = write_root(&[("main.js", "")]);
         let result = super::support::load_at(root.path(), "main.js", modules, limits());
@@ -209,14 +212,58 @@ Promise.resolve().then(() => record(`limit:${rejected}:${limited}`));
 }
 
 #[test]
-fn a_tampered_global_call_table_does_not_settle_a_call() {
+fn a_failed_load_with_a_pending_async_call_returns_an_error() {
+    let calls = CallLog::default();
+    let source = r#"
+import { next } from "jobs";
+next();
+throw new Error("boom");
+"#;
+    let result = load(
+        &[("main.js", source)],
+        HostModules::new().module(super::support::job_module(calls)),
+        limits(),
+    );
+    match result {
+        Err(ScriptError::Thrown { message, .. }) => assert!(message.contains("boom"), "{message}"),
+        Err(other) => panic!("expected Thrown, got {other:?}"),
+        Ok(_) => panic!("the top-level throw was accepted"),
+    }
+}
+
+#[test]
+fn a_panicking_load_with_a_pending_async_call_unwinds_without_aborting() {
+    let calls = CallLog::default();
+    let boom = HostModule::new("boom").function("fail", |_| {
+        panic!("host callback panicked");
+    });
+    let source = r#"
+import { next } from "jobs";
+import { fail } from "boom";
+next();
+fail();
+"#;
+    let modules = HostModules::new()
+        .module(super::support::job_module(calls))
+        .module(boom);
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = load(&[("main.js", source)], modules, limits());
+    }))
+    .is_err();
+    assert!(panicked, "the host callback panic unwinds out of load");
+}
+
+#[test]
+fn a_tampered_async_bridge_does_not_redirect_or_settle_a_call() {
     let (probe, records) = Probe::new();
     let calls = CallLog::default();
     let source = r#"
 import { next } from "jobs";
 import { record } from "probe";
 next().then((value) => record(`resolved:${value}`));
-globalThis.__kg_calls = { "1": [() => record("tampered"), () => {}] };
+globalThis.__kg_calls = { "1": [() => record("tampered-table"), () => {}] };
+globalThis.__kg_async_start = () => record("tampered-start");
+globalThis.Promise = function () { return { then() { record("tampered-promise"); } }; };
 "#;
     let (_root, mut script) = load(
         &[("main.js", source)],

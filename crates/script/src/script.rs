@@ -42,18 +42,41 @@ impl Default for Limits {
 
 /// One loaded plugin script and its JavaScript VM.
 pub struct Script {
+    state: Rc<HostState>,
     context: Context,
     _runtime: Runtime,
     budget: SharedBudget,
     timers: SharedTimers,
     module_error: Rc<RefCell<Option<String>>>,
-    state: Rc<HostState>,
     limits: Limits,
 }
 
 impl Drop for Script {
     fn drop(&mut self) {
         self.state.clear();
+    }
+}
+
+struct PendingGuard {
+    state: Rc<HostState>,
+    armed: bool,
+}
+
+impl PendingGuard {
+    fn new(state: Rc<HostState>) -> Self {
+        Self { state, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for PendingGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            self.state.clear();
+        }
     }
 }
 
@@ -97,6 +120,7 @@ impl Script {
             message: error.to_string(),
             stack: None,
         })?;
+        let mut pending_guard = PendingGuard::new(state.clone());
         let module_error = Rc::new(RefCell::new(None));
         let loader = ScriptLoader::new(root.clone(), hosts, module_error.clone());
         runtime.set_loader(loader.clone(), loader);
@@ -151,13 +175,14 @@ impl Script {
         }
         evaluated?;
 
+        pending_guard.disarm();
         Ok(Self {
+            state,
             context,
             _runtime: runtime,
             budget,
             timers,
             module_error,
-            state,
             limits,
         })
     }

@@ -91,3 +91,19 @@ record(`${new TextDecoder().decode(bytes)}|${new TextDecoder().decode(view)}`);
     let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
     assert_eq!(&*records.borrow(), &["hi|i"]);
 }
+
+#[test]
+fn encode_into_ignores_shadowed_length_and_set() {
+    let (probe, records) = Probe::new();
+    let source = r#"
+import { record } from "probe";
+const target = new Uint8Array(3);
+Object.defineProperty(target, "length", { value: "boom" });
+Object.defineProperty(target, "byteLength", { value: 2 ** 63 });
+Object.defineProperty(target, "set", { value: () => { throw new Error("shadowed set"); } });
+const result = new TextEncoder().encodeInto("hé", target);
+record(`${result.read}|${result.written}|${new TextDecoder().decode(target)}`);
+"#;
+    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    assert_eq!(&*records.borrow(), &["2|3|hé"]);
+}

@@ -14,6 +14,7 @@ Object.defineProperty(globalThis, "__kg_view_getters", {
     dataViewBuffer: __kg_property_getter(DataView.prototype, "buffer"),
     dataViewByteOffset: __kg_property_getter(DataView.prototype, "byteOffset"),
     dataViewByteLength: __kg_property_getter(DataView.prototype, "byteLength"),
+    typedArraySet: Uint8Array.prototype.set,
   }),
   writable: false,
   configurable: false,

@@ -324,6 +324,38 @@ fn console_errors_route_to_the_embedder_sink() {
 }
 
 #[test]
+fn resolved_module_paths_and_components_stay_inside_the_root() {
+    use std::path::Path;
+    let root = Path::new("plugin-root");
+    assert!(crate::resolver::path_is_within(
+        root,
+        &root.join("nested").join("lib.js")
+    ));
+    assert!(!crate::resolver::path_is_within(root, root));
+    assert!(!crate::resolver::path_is_within(
+        root,
+        &Path::new("outside").join("secret.js")
+    ));
+    assert!(!crate::resolver::path_is_within(
+        root,
+        &Path::new("plugin-root-other").join("lib.js")
+    ));
+    assert!(crate::resolver::module_components("nested/lib.js").is_ok());
+    for bad in [
+        "",
+        "../secret.js",
+        "nested/../lib.js",
+        "C:/secret.js",
+        "a\\b.js",
+    ] {
+        assert!(
+            crate::resolver::module_components(bad).is_err(),
+            "{bad} must be refused"
+        );
+    }
+}
+
+#[test]
 fn an_oversized_entry_or_module_is_refused() {
     let root = write_root(&[("main.js", "export const x = 1;")]);
     let oversized =

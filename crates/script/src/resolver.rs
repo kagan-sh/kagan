@@ -38,6 +38,63 @@ const RESERVED_GLOBALS: &[&str] = &[
     "clearInterval",
     "queueMicrotask",
     "globalThis",
+    "Promise",
+    "Object",
+    "Array",
+    "Function",
+    "Error",
+    "TypeError",
+    "RangeError",
+    "SyntaxError",
+    "ReferenceError",
+    "EvalError",
+    "URIError",
+    "AggregateError",
+    "ArrayBuffer",
+    "SharedArrayBuffer",
+    "DataView",
+    "Uint8Array",
+    "Uint8ClampedArray",
+    "Int8Array",
+    "Uint16Array",
+    "Int16Array",
+    "Uint32Array",
+    "Int32Array",
+    "Float32Array",
+    "Float64Array",
+    "BigInt64Array",
+    "BigUint64Array",
+    "Map",
+    "Set",
+    "WeakMap",
+    "WeakSet",
+    "WeakRef",
+    "FinalizationRegistry",
+    "Number",
+    "String",
+    "Boolean",
+    "Symbol",
+    "BigInt",
+    "Math",
+    "JSON",
+    "Reflect",
+    "Proxy",
+    "Date",
+    "RegExp",
+    "Intl",
+    "Atomics",
+    "eval",
+    "parseInt",
+    "parseFloat",
+    "isNaN",
+    "isFinite",
+    "encodeURI",
+    "decodeURI",
+    "encodeURIComponent",
+    "decodeURIComponent",
+    "NaN",
+    "Infinity",
+    "undefined",
 ];
 
 pub(crate) fn validate_host_modules(hosts: &HostModules) -> Result<(), ScriptError> {
@@ -186,67 +243,84 @@ fn read_capped(mut file: fs::File) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+pub(crate) fn module_components(relative: &str) -> Result<Vec<&str>, String> {
+    if relative.contains('\\') || relative.contains('\0') {
+        return Err("invalid module path".into());
+    }
+    let components: Vec<&str> = relative
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
+    if components.is_empty()
+        || components
+            .iter()
+            .any(|part| matches!(*part, "." | "..") || part.contains(':'))
+    {
+        return Err("invalid module path".into());
+    }
+    Ok(components)
+}
+
+#[cfg(unix)]
+fn open_at(
+    directory: &std::os::fd::OwnedFd,
+    name: &std::ffi::CString,
+    flags: libc::c_int,
+) -> Result<std::os::fd::OwnedFd, String> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // SAFETY: `name` is a NUL-terminated single component, `directory` is an open directory, and the new fd is owned here.
+    let fd = unsafe {
+        let fd = libc::openat(directory.as_raw_fd(), name.as_ptr(), flags);
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        OwnedFd::from_raw_fd(fd)
+    };
+    Ok(fd)
+}
+
 #[cfg(unix)]
 pub(crate) fn read_module(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
     use std::{
         ffi::CString,
         os::{
-            fd::{AsRawFd, FromRawFd, OwnedFd},
+            fd::{FromRawFd, OwnedFd},
             unix::ffi::OsStrExt,
         },
     };
 
     let root_path =
         CString::new(root.as_os_str().as_bytes()).map_err(|_| "invalid root".to_owned())?;
-    // SAFETY: `root_path` is a valid NUL-terminated path and the flags need no mode argument.
-    let fd = unsafe {
-        libc::open(
+    // SAFETY: `root_path` is NUL-terminated, the flags need no mode, and the fd is owned here.
+    let mut directory = unsafe {
+        let fd = libc::open(
             root_path.as_ptr(),
             libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
+        );
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        OwnedFd::from_raw_fd(fd)
     };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error().to_string());
-    }
-    // SAFETY: `fd` was just returned by `open` and is owned here.
-    let mut directory = unsafe { OwnedFd::from_raw_fd(fd) };
-    let components: Vec<&str> = relative
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect();
+    let components = module_components(relative)?;
     let (last, parents) = components
         .split_last()
         .ok_or_else(|| "module path is empty".to_owned())?;
     for component in parents {
         let name = CString::new(*component).map_err(|_| "invalid module path".to_owned())?;
-        // SAFETY: `name` is a valid NUL-terminated single component and `directory` is an open directory.
-        let fd = unsafe {
-            libc::openat(
-                directory.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        if fd < 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        // SAFETY: `fd` was just returned by `openat` and is owned here.
-        directory = unsafe { OwnedFd::from_raw_fd(fd) };
+        directory = open_at(
+            &directory,
+            &name,
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )?;
     }
     let name = CString::new(*last).map_err(|_| "invalid module path".to_owned())?;
-    // SAFETY: `name` is a valid NUL-terminated single component and `directory` is an open directory.
-    let fd = unsafe {
-        libc::openat(
-            directory.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
-    };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error().to_string());
-    }
-    // SAFETY: `fd` was just returned by `openat` and is owned here.
-    let file = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let fd = open_at(
+        &directory,
+        &name,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+    )?;
+    let file = fs::File::from(fd);
     let metadata = file.metadata().map_err(|error| error.to_string())?;
     if !metadata.is_file() {
         return Err("module is not a file".into());
@@ -256,51 +330,109 @@ pub(crate) fn read_module(root: &Path, relative: &str) -> Result<Vec<u8>, String
 
 #[cfg(not(unix))]
 pub(crate) fn read_module(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
-    let components: Vec<&str> = relative
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect();
-    let (last, parents) = components
-        .split_last()
-        .ok_or_else(|| "module path is empty".to_owned())?;
-    let mut current = root.to_path_buf();
-    for component in parents {
-        current.push(component);
-        let metadata = fs::symlink_metadata(&current).map_err(|error| error.to_string())?;
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
-            return Err("not a directory inside the plugin root".into());
-        }
-    }
-    current.push(last);
-    let metadata = fs::symlink_metadata(&current).map_err(|error| error.to_string())?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err("module is not a file".into());
-    }
-    let file = open_no_follow(&current).map_err(|error| error.to_string())?;
-    read_capped(file)
-}
-
-#[cfg(not(unix))]
-fn open_no_follow(path: &Path) -> std::io::Result<fs::File> {
+    let components = module_components(relative)?;
     #[cfg(windows)]
     {
-        use std::os::windows::fs::OpenOptionsExt as _;
-        use windows_sys::Win32::Storage::FileSystem::{
-            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        };
-        fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)
+        let file = open_module(root, &components).map_err(|error| error.to_string())?;
+        read_capped(file)
     }
     #[cfg(not(windows))]
     {
-        let _ = path;
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "opening files without following links is unsupported on this platform",
-        ))
+        let _ = (root, components);
+        Err("opening files without following links is unsupported on this platform".into())
     }
+}
+
+#[cfg(windows)]
+fn open_module(root: &Path, components: &[&str]) -> std::io::Result<fs::File> {
+    use std::os::windows::fs::MetadataExt as _;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+    let canonical = root.canonicalize()?;
+    let mut path = canonical.clone();
+    for component in components {
+        path.push(component);
+    }
+    let file = open_no_follow(&path)?;
+    let metadata = file.metadata()?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "symlink refused",
+        ));
+    }
+    if !metadata.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "module is not a file",
+        ));
+    }
+    let resolved = final_path(&file)?;
+    if !path_is_within(&canonical, &resolved) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "outside the plugin root",
+        ));
+    }
+    let mut current = canonical;
+    for component in components {
+        current.push(component);
+        let metadata = fs::symlink_metadata(&current)?;
+        if metadata.file_type().is_symlink()
+            || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "symlink refused",
+            ));
+        }
+    }
+    Ok(file)
+}
+
+#[cfg(any(windows, test))]
+pub(crate) fn path_is_within(root: &Path, path: &Path) -> bool {
+    path.starts_with(root) && path != root
+}
+
+#[cfg(windows)]
+fn open_no_follow(path: &Path) -> std::io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+}
+
+#[cfg(windows)]
+fn final_path(file: &fs::File) -> std::io::Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+    use std::os::windows::io::AsRawHandle as _;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_NAME_NORMALIZED, GetFinalPathNameByHandleW, VOLUME_NAME_DOS,
+    };
+    const MAX_FINAL_PATH_CHARS: usize = 32_768;
+    let flags = FILE_NAME_NORMALIZED | VOLUME_NAME_DOS;
+    let mut buffer = vec![0_u16; MAX_FINAL_PATH_CHARS];
+    let capacity =
+        u32::try_from(buffer.len()).map_err(|_| std::io::Error::other("final path is too long"))?;
+    // SAFETY: the handle belongs to `file` and `buffer` is writable for its length.
+    let written = unsafe {
+        GetFinalPathNameByHandleW(file.as_raw_handle(), buffer.as_mut_ptr(), capacity, flags)
+    };
+    if written == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let written =
+        usize::try_from(written).map_err(|_| std::io::Error::other("final path is too long"))?;
+    if written >= buffer.len() {
+        return Err(std::io::Error::other("final path did not fit the buffer"));
+    }
+    buffer.truncate(written);
+    Ok(std::ffi::OsString::from_wide(&buffer).into())
 }
 
 fn base_directory(base: &str) -> Result<Vec<String>, ()> {
