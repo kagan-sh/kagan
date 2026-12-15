@@ -1,6 +1,5 @@
 //! A `prototype` fence in a reply: a live page, inert, drawn where the fence sits.
 
-use base64::Engine as _;
 use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::{h_flex, v_flex};
@@ -266,7 +265,7 @@ fn is_own_load(target: &str, document: &str) -> bool {
 fn data_url(document: &str) -> String {
     format!(
         "data:text/html;charset=utf-8;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(document)
+        kg_domain::base64::encode(document.as_bytes())
     )
 }
 

@@ -5,11 +5,10 @@ use std::io::Read as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
+use kg_domain::semver::Version;
 use kg_domain::{InstallKind, OpError, OpResult, UpdateOp, UpdateState, UpdateStatus};
 use minisign_verify::{PublicKey, Signature};
-use semver::Version;
 use serde::Deserialize;
 
 use crate::host::database::{Database, Result};
@@ -373,14 +372,13 @@ fn notes(version: &Version) -> String {
 
 pub(crate) fn newer(current: &Version, offered: &str) -> Option<Version> {
     let offered = Version::parse(offered.trim_start_matches('v')).ok()?;
-    (offered.pre.is_empty() && offered > *current).then_some(offered)
+    (!offered.is_prerelease() && offered > *current).then_some(offered)
 }
 
 // `signature` is the `.sig` file cargo-packager writes: a minisign signature, base64 encoded.
 fn verify(bytes: &[u8], signature: &str, key: &str) -> std::result::Result<(), UpdateError> {
     let key = PublicKey::from_base64(key).map_err(|error| UpdateError::Key(error.to_string()))?;
-    let text = base64::engine::general_purpose::STANDARD
-        .decode(signature.trim())
+    let text = kg_domain::base64::decode(signature.trim())
         .ok()
         .and_then(|text| String::from_utf8(text).ok())
         .ok_or(UpdateError::Signature)?;

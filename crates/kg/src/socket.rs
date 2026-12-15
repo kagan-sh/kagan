@@ -28,7 +28,7 @@ pub(crate) fn non_empty(value: Option<std::ffi::OsString>) -> Option<std::ffi::O
 fn socket_id(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
 
-    hex::encode(Sha256::digest(bytes))
+    kg_domain::hex::encode(&Sha256::digest(bytes))
 }
 
 #[cfg(unix)]

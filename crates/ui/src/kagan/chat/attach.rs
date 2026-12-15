@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use base64::Engine as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::popover::Popover;
@@ -38,16 +37,14 @@ pub(super) struct Staged {
 impl Staged {
     pub(super) fn new(attachment: Attachment) -> Self {
         let (image, size) = match &attachment {
-            Attachment::Image { data, .. } => {
-                match base64::engine::general_purpose::STANDARD.decode(data) {
-                    Ok(bytes) => (
-                        image_format(&attachment)
-                            .map(|format| Arc::new(Image::from_bytes(format, bytes.clone()))),
-                        bytes.len() as u64,
-                    ),
-                    Err(_) => (None, data.len() as u64 * 3 / 4),
-                }
-            }
+            Attachment::Image { data, .. } => match kg_domain::base64::decode(data) {
+                Ok(bytes) => (
+                    image_format(&attachment)
+                        .map(|format| Arc::new(Image::from_bytes(format, bytes.clone()))),
+                    bytes.len() as u64,
+                ),
+                Err(_) => (None, data.len() as u64 * 3 / 4),
+            },
             Attachment::File { size, .. } => (None, *size),
             Attachment::Mention { .. } => (None, 0),
         };
@@ -646,7 +643,7 @@ impl ChatView {
         let attachment = Attachment::Image {
             name: format!("Pasted image.{extension}"),
             mime_type: mime.into(),
-            data: base64::engine::general_purpose::STANDARD.encode(&image.bytes),
+            data: kg_domain::base64::encode(&image.bytes),
             uri: None,
         };
         self.attachments.push(Staged::new(attachment));
@@ -761,7 +758,7 @@ fn stage(path: &Path) -> Result<Staged, String> {
         Some(format) => Attachment::Image {
             name,
             mime_type: mime_of(format).into(),
-            data: base64::engine::general_purpose::STANDARD.encode(&bytes),
+            data: kg_domain::base64::encode(&bytes),
             uri: None,
         },
         None => Attachment::File {

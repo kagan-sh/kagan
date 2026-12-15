@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use base64::Engine as _;
 use gpui_kit::TestAppContext;
 use kg_domain::{
     Op, OpError, OpResult, PreferenceOp, UsageAccount, UsageOp, UsageProvider, UsageStatus,
@@ -115,7 +114,7 @@ fn usage_reply() -> String {
 }
 
 fn jwt(payload: &Value) -> String {
-    let body = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload.to_string());
+    let body = kg_domain::base64::encode_url_safe_no_pad(payload.to_string().as_bytes());
     format!("eyJhbGciOiJub25lIn0.{body}.signature")
 }
 

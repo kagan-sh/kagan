@@ -74,9 +74,11 @@ crates/core/src/workspace/questions.rs 22
 crates/core/src/workspace/recovery.rs 5
 crates/core/src/workspace/screens.rs 7
 crates/core/src/workspace/state.rs 3
+crates/domain/src/base64.rs 12
 crates/domain/src/cron.rs 6
 crates/domain/src/diff.rs 17
 crates/domain/src/event.rs 70
+crates/domain/src/hex.rs 6
 crates/domain/src/id.rs 7
 crates/domain/src/lib.rs 1
 crates/domain/src/notify.rs 6
@@ -114,6 +116,7 @@ crates/domain/src/preview.rs 7
 crates/domain/src/program.rs 36
 crates/domain/src/queue.rs 6
 crates/domain/src/record.rs 49
+crates/domain/src/semver.rs 12
 crates/domain/src/text.rs 3
 crates/domain/src/theme.rs 36
 crates/domain/src/update.rs 10
@@ -126,6 +129,7 @@ crates/kg/src/main.rs 15
 crates/kg/src/mcp.rs 3
 crates/kg/src/pipe.rs 13
 crates/kg/src/preview.rs 5
+crates/kg/src/prompt.rs 8
 crates/kg/src/socket.rs 25
 crates/plugins/src/authoring/contributions.rs 18
 crates/plugins/src/authoring/development.rs 8
