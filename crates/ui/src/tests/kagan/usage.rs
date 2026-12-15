@@ -370,7 +370,7 @@ fn fake_claude() -> Claude {
             json!({
                 "display_name": "Fable",
                 "utilization": 10.0,
-                "resets_at": at(3 * 86_400 + 7_200 + index),
+                "resets_at": at(scoped_at - now + index),
             })
             .to_string()
         })
@@ -378,7 +378,7 @@ fn fake_claude() -> Claude {
     let rates = format!(
         "{{\"five_hour\":{},\"seven_day\":{},\"model_scoped\":[{}]}}",
         window(82.0, 2 * 3_600 + 1_800),
-        window(40.0, 4 * 86_400),
+        window(40.0, week - now),
         scoped.join(",")
     );
     let usage = format!("{{\"subscription_type\":\"max\",\"rate_limits\":{rates}}}");
