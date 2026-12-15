@@ -15,6 +15,26 @@ use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
+pub(crate) struct PopoverTrigger<E>(pub(crate) E);
+
+impl<E> gpui_kit::component::Selectable for PopoverTrigger<E> {
+    fn selected(self, _: bool) -> Self {
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        false
+    }
+}
+
+impl<E: IntoElement + 'static> IntoElement for PopoverTrigger<E> {
+    type Element = E::Element;
+
+    fn into_element(self) -> Self::Element {
+        self.0.into_element()
+    }
+}
+
 /// The two small menus, `+` and the mode list.
 pub(crate) const NARROW: f32 = 320.;
 /// The model list, which needs room for a name and its description.

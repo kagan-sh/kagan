@@ -53,6 +53,10 @@ impl ProjectPicker {
         card.search.set_all(projects.clone(), |project, needle| {
             project_match(project, &matches, needle)
         });
+        if let Some(index) = card.search.matches.iter().position(|p| p.id == current) {
+            card.search.cursor = index;
+            card.scroll.scroll_to_item(index);
+        }
         Self {
             current,
             projects,
@@ -140,9 +144,14 @@ pub(crate) fn project_row(
             )
             .into_any_element()
     });
+    let title = h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .child(title.flex_1())
+        .child(design::choice::slot(mark));
     let row = design::Row::new(format!("{prefix}-{}-row", project.id.0), title)
         .selected(selected)
-        .trailing(design::choice::slot(mark))
         .build(cx)
         .on_click(on_click);
     control(
