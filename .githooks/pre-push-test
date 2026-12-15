@@ -142,7 +142,7 @@ new_repo() {
   for name in glossary-check leftover-check test-env-check size-budget crate-boundaries view-colors notices-check comment-check; do
     cat > "$repo/scripts/$name.sh" << EOF
 #!/bin/sh
-printf '%s\\n' "sh scripts/$name.sh" >> "\$LOG"
+printf '%s\\n' "sh scripts/$name.sh \$*" >> "\$LOG"
 exit 0
 EOF
   done
@@ -254,7 +254,9 @@ logged 'typos' "ui"
 logged 'sh scripts/glossary-check.sh' "ui"
 logged 'sh scripts/leftover-check.sh' "ui"
 logged 'sh scripts/test-env-check.sh' "ui"
-logged 'sh scripts/size-budget.sh' "ui"
+from=$(git -C "$repo" merge-base origin/main HEAD)
+logged "sh scripts/size-budget.sh --base $from" "ui"
+logged "sh scripts/comment-check.sh --base $from" "ui"
 logged 'sh scripts/crate-boundaries.sh' "ui"
 logged 'sh scripts/view-colors.sh' "ui"
 logged 'sh scripts/notices-check.sh' "ui"
