@@ -4,7 +4,7 @@ use super::*;
 fn a_page_reports_a_committed_load() {
     let mark = LoadMark::opening();
     assert!(!committed(&mark), "nothing has arrived yet");
-    // What wry's `Started` event stores: the request WebKit's `Committed` answers.
+    // What kg-webview's `Started` event stores: the request WebKit's `Committed` answers.
     mark.started.store(mark.armed.load(Relaxed), Relaxed);
     assert!(committed(&mark), "a committed load is reported");
 }

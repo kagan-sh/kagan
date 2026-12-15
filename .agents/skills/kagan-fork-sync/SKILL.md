@@ -2,11 +2,11 @@
 name: kagan-fork-sync
 description: >-
   Merge the latest upstream changes into kagan's forked git dependencies (kagan-sh/gpui-kit,
-  kagan-sh/gpui-fast, kagan-sh/wry, or any other kagan-sh repo pinned by rev in kagan's
+  kagan-sh/gpui-fast, or any other kagan-sh repo pinned by rev in kagan's
   Cargo.toml), re-pin kagan, update Cargo.lock, and open a pull request. Also reports which of
   our fork changes upstream has already taken, and when a fork can be dropped for the upstream
   crate. Use this whenever someone asks to sync, update, rebase or catch up the forks, pull
-  upstream fixes from longbridge (gpui-kit, gpui-fast, wry), bump the fork pins, check how far
+  upstream fixes from longbridge (gpui-kit, gpui-fast), bump the fork pins, check how far
   the forks have drifted, or asks whether kagan can stop using a fork, even if they don't say
   "fork sync".
 ---

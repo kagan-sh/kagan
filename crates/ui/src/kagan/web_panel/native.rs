@@ -25,12 +25,12 @@ pub(super) struct SlotMeta {
 
 struct Shown {
     note: Option<String>,
-    page: Option<Entity<gpui_webview::WebView>>,
+    page: Option<Entity<kg_webview::WebView>>,
     loading: bool,
 }
 
 struct Built {
-    view: Entity<gpui_webview::WebView>,
+    view: Entity<kg_webview::WebView>,
     theme: web::ThemeCss,
     drain: gpui_kit::Task<()>,
     ipc: async_channel::Sender<Result<String, String>>,
@@ -112,7 +112,7 @@ pub(crate) fn page(
     plugin: &PluginId,
     panel: &str,
     cx: &App,
-) -> Result<Entity<gpui_webview::WebView>, kg_domain::OpError> {
+) -> Result<Entity<kg_webview::WebView>, kg_domain::OpError> {
     use kg_domain::OpError;
     let held = cx
         .try_global::<Pages>()
@@ -352,26 +352,29 @@ fn build(
     cx: &mut App,
 ) -> Result<Built, String> {
     let theme = web::ThemeCss::new(web::theme_css(cx));
-    let served_theme = theme.clone();
     let root = root.to_path_buf();
     let plugin_id = slot.plugin.0.clone();
     let grants = grants.to_vec();
     let url = web::page_url(&plugin_id, file)?;
-    let served = web::serve(&root, &plugin_id, "HEAD", &url, &grants, &theme.get());
-    if served.status != 200 {
-        return Err(format!("the page could not be served ({})", served.status));
-    }
     let life = std::sync::Arc::new(());
     let alive = std::sync::Arc::downgrade(&life);
     let (sender, receiver) = async_channel::bounded::<Result<String, String>>(32);
     let ipc = sender.clone();
+    let protocol_sender = sender.clone();
     #[cfg(target_os = "macos")]
     let stopped = sender.clone();
     let plugin = slot.plugin.clone();
     let panel = slot.contribution.clone();
     let navigation = plugin_id.clone();
     let ipc_plugin = plugin_id.clone();
-    let protocol_plugin = plugin_id.clone();
+    let protocol = PageProtocol {
+        root,
+        plugin: plugin_id,
+        grants,
+        theme: theme.clone(),
+        url: url.clone(),
+        sender: protocol_sender,
+    };
     #[cfg(target_os = "macos")]
     let (store, store_note) = store_for(slot, cx)?;
     // Windows deletes its profile when the page closes, and Linux has no durable store.
@@ -382,10 +385,10 @@ fn build(
             .with_url(&url)
             .with_navigation_handler(move |target| web::allows_navigation(&navigation, &target))
             .with_file_dialog(false)
-            .with_drag_drop_handler(|_| true)
+            .with_drag_drop(false)
             .with_initialization_script(BRIDGE)
-            .with_ipc_handler(move |request: wry::http::Request<String>| {
-                if !web::allows_navigation(&ipc_plugin, &request.uri().to_string()) {
+            .with_ipc_handler(move |request: kg_webview::IpcRequest| {
+                if !web::allows_navigation(&ipc_plugin, request.uri()) {
                     return;
                 }
                 let body = request.into_body();
@@ -401,25 +404,13 @@ fn build(
                     );
                 }
             })
-            .with_custom_protocol(SCHEME.to_owned(), move |_id, request| {
-                let css = served_theme.get();
-                let served = web::serve(
-                    &root,
-                    &protocol_plugin,
-                    request.method().as_str(),
-                    &request.uri().to_string(),
-                    &grants,
-                    &css,
-                );
-                http_response(served)
+            .with_custom_protocol(SCHEME.to_owned(), move |request| {
+                protocol.respond(request.method(), request.uri())
             });
         #[cfg(target_os = "macos")]
-        let builder = {
-            use wry::WebViewBuilderExtDarwin as _;
-            builder.with_on_web_content_process_terminate_handler(move || {
-                let _ = stopped.try_send(Err("the page stopped".into()));
-            })
-        };
+        let builder = builder.with_termination_handler(move || {
+            let _ = stopped.try_send(Err("the page stopped".into()));
+        });
         builder
     })?;
     let drain = page_watch::watch(receiver, plugin, panel, generation, alive, cx);
@@ -451,16 +442,39 @@ fn store_for(slot: &Slot, cx: &App) -> Result<(Option<[u8; 16]>, Option<String>)
     Ok((Some(store), None))
 }
 
-fn http_response(
-    served: crate::web::Served,
-) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> {
-    wry::http::Response::builder()
-        .status(served.status)
-        .header(wry::http::header::CONTENT_TYPE, served.mime)
-        .header(wry::http::header::CONTENT_SECURITY_POLICY, served.csp)
-        .header(wry::http::header::CACHE_CONTROL, "no-store")
-        .body(std::borrow::Cow::Owned(served.body))
-        .unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Owned(Vec::new())))
+pub(super) struct PageProtocol {
+    pub(super) root: std::path::PathBuf,
+    pub(super) plugin: String,
+    pub(super) grants: Vec<kg_plugins::ViewGrant>,
+    pub(super) theme: web::ThemeCss,
+    pub(super) url: String,
+    pub(super) sender: async_channel::Sender<Result<String, String>>,
+}
+
+impl PageProtocol {
+    pub(super) fn respond(&self, method: &str, uri: &str) -> kg_webview::Response {
+        let css = self.theme.get();
+        let served = web::serve(&self.root, &self.plugin, method, uri, &self.grants, &css);
+        if method == "GET" && uri == self.url && served.status != 200 {
+            let _ = self.sender.try_send(Err(format!(
+                "the page could not be served ({})",
+                served.status
+            )));
+        }
+        http_response(served)
+    }
+}
+
+fn http_response(served: crate::web::Served) -> kg_webview::Response {
+    kg_webview::Response::new(
+        served.status,
+        vec![
+            ("Content-Type".to_owned(), served.mime.to_owned()),
+            ("Content-Security-Policy".to_owned(), served.csp),
+            ("Cache-Control".to_owned(), "no-store".to_owned()),
+        ],
+        served.body,
+    )
 }
 
 fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
@@ -540,10 +554,10 @@ fn refresh_theme_with(cx: &mut App, index: usize, css: &str) {
     }
 }
 
-fn paint_theme(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
+fn paint_theme(view: &Entity<kg_webview::WebView>, cx: &mut App) {
     let native = match crate::theme::ThemeState::global(cx).read(cx).mode {
-        gpui_kit::component::ThemeMode::Light => wry::Theme::Light,
-        gpui_kit::component::ThemeMode::Dark => wry::Theme::Dark,
+        gpui_kit::component::ThemeMode::Light => kg_webview::Theme::Light,
+        gpui_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
     };
     let script = web::theme_refresh(cx);
     view.update(cx, |view, _| {

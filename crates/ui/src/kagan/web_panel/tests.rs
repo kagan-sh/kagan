@@ -9,9 +9,7 @@ use kg_plugins::PluginHost;
 use super::native::{Pages, SlotHeld, SlotMeta, find, save};
 use super::page_watch;
 
-// Puts a raw IPC body on the page channel. The drain, not this helper, checks the generation.
-#[cfg(unix)]
-pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> bool {
+fn send_to_page(plugin: &PluginId, panel: &str, message: Result<String, String>, cx: &App) -> bool {
     let Some(page) = cx.try_global::<Pages>().and_then(|pages| {
         pages
             .pages
@@ -20,7 +18,55 @@ pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> boo
     }) else {
         return false;
     };
-    page.meta.ipc.try_send(Ok(raw.to_owned())).is_ok()
+    page.meta.ipc.try_send(message).is_ok()
+}
+
+// Puts a raw IPC body on the page channel. The drain, not this helper, checks the generation.
+#[cfg(unix)]
+pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> bool {
+    send_to_page(plugin, panel, Ok(raw.to_owned()), cx)
+}
+
+pub(crate) fn page_failed(plugin: &PluginId, panel: &str, cx: &App) -> bool {
+    send_to_page(plugin, panel, Err("the page stopped".into()), cx)
+}
+
+pub(crate) fn serve_page(plugin: &PluginId, panel: &str, cx: &mut App) -> bool {
+    let Some((file, theme, sender)) = cx.try_global::<Pages>().and_then(|pages| {
+        pages
+            .pages
+            .iter()
+            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
+            .map(|page| {
+                (
+                    page.meta.file.clone(),
+                    page.meta.theme.clone(),
+                    page.meta.ipc.clone(),
+                )
+            })
+    }) else {
+        return false;
+    };
+    let Some(host) = PluginHost::try_global(cx) else {
+        return false;
+    };
+    let Some(root) = host.read(cx).plugin_root(plugin) else {
+        return false;
+    };
+    let grants = host.read(cx).fetch_hosts(plugin);
+    let Ok(url) = crate::web::page_url(&plugin.0, &file) else {
+        return false;
+    };
+    let protocol = super::native::PageProtocol {
+        root,
+        plugin: plugin.0.clone(),
+        grants,
+        theme,
+        url: url.clone(),
+        sender,
+    };
+    let _ = protocol.respond("GET", &url);
+    true
 }
 
 // Queues a page job with the open page's lifetime token, as the IPC drain does after its checks.

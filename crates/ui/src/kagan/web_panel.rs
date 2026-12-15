@@ -92,4 +92,4 @@ pub(crate) use tests::inject;
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use tests::{mark_stale, queue_page};
 #[cfg(test)]
-pub(crate) use tests::{page_held, testing_page};
+pub(crate) use tests::{page_failed, page_held, serve_page, testing_page};
