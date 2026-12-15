@@ -254,6 +254,7 @@ impl StartState {
         self.folder = None;
         self.branches = Branches::Loading;
         self.setup = None;
+        self.setup_open = false;
         self.setup_epoch = self.setup_epoch.wrapping_add(1);
         self.setup_failure = None;
     }

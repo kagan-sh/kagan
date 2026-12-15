@@ -53,6 +53,10 @@ impl ProjectPicker {
         card.search.set_all(projects.clone(), |project, needle| {
             project_match(project, &matches, needle)
         });
+        if let Some(index) = card.search.matches.iter().position(|p| p.id == current) {
+            card.search.cursor = index;
+            card.scroll.scroll_to_item(index);
+        }
         Self {
             current,
             projects,

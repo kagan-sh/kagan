@@ -25,8 +25,6 @@ use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-pub(super) use crate::design::popover::PopoverTrigger;
-
 // Permanent 1pt transparent border keeps keyboard focus from shifting layout by 1pt.
 pub(super) fn interactive_chip(
     id: impl Into<ElementId>,

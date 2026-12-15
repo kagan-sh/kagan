@@ -511,7 +511,7 @@ fn the_move_card_keeps_the_cursor_row_in_view(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, "down down down down down down down down down");
+    cx.simulate_keystrokes(window, "up up up up up up up up up");
     cx.run_until_parked();
     let cursor = candidates
         .iter()
