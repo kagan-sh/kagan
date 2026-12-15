@@ -147,6 +147,8 @@ pub(super) struct StartState {
     pub(super) branch_focus: Option<FocusHandle>,
     pub(super) segments_focus: Option<FocusHandle>,
     pub(super) form_focus: Option<FocusHandle>,
+    pub(super) project_focus: Option<FocusHandle>,
+    pub(super) project_picker: Option<super::project_picker::ProjectPicker>,
     pub(super) scroll: gpui_kit::ScrollHandle,
     branch_query: Option<Entity<InputState>>,
     branch_watch: Option<Subscription>,
@@ -200,6 +202,7 @@ impl StartState {
         self.panel = Panel::Closed;
         self.fold = Fold::Closed;
         self.prompt = None;
+        self.project_picker = None;
         self.clear_ask();
         self.branch_query = None;
         self.branch_watch = None;
@@ -246,6 +249,8 @@ impl StartState {
     // branches and setup are read again.
     pub(super) fn follow_project(&mut self) {
         self.pick = BranchPick::Current;
+        self.intent = ProjectIntent::Current;
+        self.panel = Panel::Closed;
         self.folder = None;
         self.branches = Branches::Loading;
         self.setup = None;
@@ -343,6 +348,7 @@ mod build;
 mod fold;
 pub(crate) mod folder;
 mod menu;
+mod project;
 mod render;
 mod setup;
 
@@ -396,6 +402,9 @@ impl Kagan {
     // Escape first closes an open branch menu, then an open program card, and leaves the screen only
     // when neither was open. The title keeps its words because closing a card does not reload it.
     pub(super) fn escape_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.close_project_picker(window, cx) {
+            return;
+        }
         // Escape unwinds one layer: the branch menu over the screen closes before the setup's
         // answer is given.
         if self.close_branch_menu(window, cx) {
@@ -418,6 +427,7 @@ impl Kagan {
     // Cancel leaves the screen, and a branch menu open over it closes with it. The thread that was
     // shown when the screen opened comes back, with the control that opened it.
     pub(super) fn leave_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start.project_picker = None;
         self.close_branch_menu(window, cx);
         let ask_back = self.start.ask_back();
         match self

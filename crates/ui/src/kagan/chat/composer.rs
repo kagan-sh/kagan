@@ -25,25 +25,7 @@ use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-pub(super) struct PopoverTrigger<E>(pub(super) E);
-
-impl<E> gpui_kit::component::Selectable for PopoverTrigger<E> {
-    fn selected(self, _: bool) -> Self {
-        self
-    }
-
-    fn is_selected(&self) -> bool {
-        false
-    }
-}
-
-impl<E: IntoElement + 'static> IntoElement for PopoverTrigger<E> {
-    type Element = E::Element;
-
-    fn into_element(self) -> Self::Element {
-        self.0.into_element()
-    }
-}
+pub(super) use crate::design::popover::PopoverTrigger;
 
 // Permanent 1pt transparent border keeps keyboard focus from shifting layout by 1pt.
 pub(super) fn interactive_chip(

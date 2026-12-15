@@ -17,10 +17,12 @@ use crate::kagan::{Kagan, NewThread, StopThread};
 #[cfg(unix)]
 use super::open_change;
 use super::setup::disabled;
+use serde_json::json;
+
 use super::{
     add_project, click, commit_setup, committed_repo, environment_of, git, label, open, open_fold,
-    run_shell, scroll_form_to_end, scroll_form_to_start, selected_of, set_program, setup, shell,
-    shown, shows, start_plugin, thread_status, wait_until,
+    run_shell, scroll_form_to_end, scroll_form_to_start, selected_of, set_preference, set_program,
+    setup, shell, shown, shows, start_plugin, thread_record, thread_status, value_of, wait_until,
 };
 use crate::tests::app::picker::open_programs;
 #[cfg(unix)]
@@ -265,6 +267,7 @@ fn tab_walks_the_form_and_never_lands_on_a_folded_control(cx: &mut TestAppContex
     .unwrap();
     cx.run_until_parked();
     let stops = [
+        "start-project",
         "start-title",
         "program-row",
         "start-change",
@@ -292,6 +295,177 @@ fn tab_walks_the_form_and_never_lands_on_a_folded_control(cx: &mut TestAppContex
         cx.update(|cx| screen_read::start_project(kagan.read(cx)))
             .is_none()
     });
+}
+
+#[gpui_kit::test]
+fn the_project_picker_defaults_to_the_chosen_project_and_starts_there(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.dispatch_action(window, NewThread);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    assert_eq!(
+        label(cx, window, "start-prompt"),
+        "New thread in Kagan project"
+    );
+    assert_eq!(label(cx, window, "start-project"), "Project: Kagan project");
+    set_program(cx, window, &kagan, shell());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    assert_eq!(
+        thread_record(cx, &started).project_id,
+        ProjectId("prj_kagan".into())
+    );
+}
+
+#[gpui_kit::test]
+fn picking_a_project_switches_the_form_and_creates_the_thread_there(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let folder = data.path().join("picked");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    cx.run_until_parked();
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    for id in [
+        &project.id,
+        &ProjectId("prj_kagan".into()),
+        &ProjectId::personal(),
+    ] {
+        assert!(
+            shows(cx, window, &format!("start-project-pick-{}", id.0)),
+            "the picker is missing {}",
+            id.0
+        );
+    }
+    click(cx, window, &format!("start-project-pick-{}", project.id.0));
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt") == format!("New thread in {}", project.name)
+    });
+    assert_eq!(
+        label(cx, window, "start-project"),
+        format!("Project: {}", project.name)
+    );
+    assert_eq!(
+        selected_of(cx, window, &format!("project-{}", project.id.0)),
+        Some(true)
+    );
+    wait_until(cx, |cx| {
+        label(cx, window, "start-summary") == "Terminal · project folder"
+    });
+    set_program(cx, window, &kagan, shell());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    assert_eq!(thread_record(cx, &started).project_id, project.id);
+    let environment = environment_of(cx, &started);
+    assert_eq!(environment.provider, EnvironmentProvider::Project);
+    assert_eq!(environment.path, dunce::canonicalize(&folder).unwrap());
+}
+
+#[gpui_kit::test]
+fn a_project_hidden_by_hide_empty_projects_is_still_pickable(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let folder = data.path().join("hidden-empty");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    cx.run_until_parked();
+    run_shell(cx);
+    set_preference(
+        cx,
+        kg_domain::prefs::SIDEBAR_HIDE_EMPTY_PROJECTS,
+        json!(true),
+    );
+    wait_until(cx, |cx| {
+        !shows(cx, window, &format!("project-{}", project.id.0))
+    });
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("start-project-pick-{}", project.id.0))
+    });
+    assert!(
+        !shows(cx, window, &format!("project-{}", project.id.0)),
+        "the empty project should still be hidden in the list"
+    );
+    click(cx, window, &format!("start-project-pick-{}", project.id.0));
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt") == format!("New thread in {}", project.name)
+    });
+    set_program(cx, window, &kagan, shell());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    assert_eq!(thread_record(cx, &started).project_id, project.id);
+}
+
+#[gpui_kit::test]
+fn the_project_picker_works_from_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let folder = data.path().join("keyboard-pick");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    cx.run_until_parked();
+    let projects = cx.update(|cx| Workspace::global(cx).read(cx).sidebar(cx).projects);
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    tab_to(cx, window, "start-project");
+    assert_eq!(
+        crate::tests::kagan::focused_of(cx, window, "start-project"),
+        Some(true)
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    assert_eq!(
+        crate::tests::kagan::focused_of(cx, window, "project-pick-search"),
+        Some(true)
+    );
+    press_key(cx, window, "down");
+    wait_until(cx, |cx| {
+        selected_of(
+            cx,
+            window,
+            &format!("start-project-pick-{}", projects[1].id.0),
+        ) == Some(true)
+    });
+    press_key(cx, window, "up");
+    wait_until(cx, |cx| {
+        selected_of(
+            cx,
+            window,
+            &format!("start-project-pick-{}", projects[0].id.0),
+        ) == Some(true)
+    });
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "start-project-popover"));
+    assert_eq!(
+        crate::tests::kagan::focused_of(cx, window, "start-project"),
+        Some(true)
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    cx.simulate_input(window, &project.name);
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("start-project-pick-{}", project.id.0))
+    });
+    assert!(!shows(cx, window, "start-project-pick-prj_kagan"));
+    assert_eq!(
+        value_of(cx, window, "project-pick-search").as_deref(),
+        Some("keyboard-pick")
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt") == "New thread in keyboard-pick"
+    });
+    assert!(!shows(cx, window, "start-project-popover"));
+    assert_eq!(
+        crate::tests::kagan::focused_of(cx, window, "start-project"),
+        Some(true)
+    );
 }
 
 fn thread_count(cx: &mut TestAppContext) -> usize {

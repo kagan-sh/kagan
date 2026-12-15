@@ -140,9 +140,14 @@ pub(crate) fn project_row(
             )
             .into_any_element()
     });
+    let title = h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .child(title.flex_1())
+        .child(design::choice::slot(mark));
     let row = design::Row::new(format!("{prefix}-{}-row", project.id.0), title)
         .selected(selected)
-        .trailing(design::choice::slot(mark))
         .build(cx)
         .on_click(on_click);
     control(
