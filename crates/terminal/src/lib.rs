@@ -2,6 +2,7 @@
 
 mod grid;
 mod link;
+mod pty;
 mod screen;
 mod terminal;
 #[cfg(unix)]

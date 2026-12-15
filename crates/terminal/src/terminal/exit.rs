@@ -55,8 +55,8 @@ impl super::Terminal {
 
     /// Asks the program and everything it started to end. Its screen is final once `exit` returns `Some`.
     pub fn stop(&self) {
-        // Unix does not use `child.kill()`: portable-pty reaps the child after its SIGHUP, and then the
-        // exit could never be read. The leader and its tree are killed by pid, and reaped later.
+        // Unix does not use `child.kill()`: the exit is read from the unreaped child, and ending
+        // reaps it later. The leader and its tree are killed by pid.
         #[cfg(unix)]
         {
             kg_process::kill_leader(self.process_id);
@@ -86,7 +86,7 @@ impl super::Terminal {
         use windows_sys::Win32::System::Threading::{
             GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
         };
-        // portable-pty keeps the child's handle open until the terminal ends, so the pid
+        // The child handle stays open until the terminal ends, so the pid
         // cannot be reused while this runs.
         // SAFETY: the handle is opened here and closed on every path below; the out pointer is valid for the call.
         unsafe {

@@ -194,6 +194,7 @@ crates/store/src/store/thread.rs 14
 crates/terminal/src/grid.rs 16
 crates/terminal/src/lib.rs 1
 crates/terminal/src/link.rs 4
+crates/terminal/src/pty.rs 25
 crates/terminal/src/screen.rs 28
 crates/terminal/src/terminal.rs 50
 crates/terminal/src/terminal/ending.rs 13

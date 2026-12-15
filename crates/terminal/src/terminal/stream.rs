@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use portable_pty::PtySize;
+use crate::pty::PtySize;
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 
@@ -285,12 +285,7 @@ pub(super) fn pty_size(cols: u16, rows: u16) -> io::Result<PtySize> {
             "screen is too small",
         ));
     }
-    Ok(PtySize {
-        rows,
-        cols,
-        pixel_width: 0,
-        pixel_height: 0,
-    })
+    Ok(PtySize { rows, cols })
 }
 
 pub(super) fn paste_text(text: &str, bracketed: bool) -> String {
@@ -304,10 +299,6 @@ pub(super) fn paste_text(text: &str, bracketed: bool) -> String {
 
 pub(super) fn is_unsafe_control(c: char) -> bool {
     matches!(c, '\0'..='\u{8}' | '\u{b}'..='\u{c}' | '\u{e}'..='\u{1f}' | '\u{7f}'..='\u{9f}')
-}
-
-pub(super) fn io_error(err: impl std::fmt::Display) -> io::Error {
-    io::Error::other(err.to_string())
 }
 
 #[cfg(test)]
