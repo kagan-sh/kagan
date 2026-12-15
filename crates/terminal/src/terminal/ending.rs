@@ -3,14 +3,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 
-use portable_pty::{Child, MasterPty};
+use crate::pty::{Child, MasterPty};
 
 use super::shared::{Shared, lock};
 use super::stream::Outgoing;
 
 pub(super) struct Ending {
-    pub(super) child: Box<dyn Child + Send + Sync>,
-    pub(super) master: Option<Box<dyn MasterPty + Send>>,
+    pub(super) child: Child,
+    pub(super) master: Option<MasterPty>,
     pub(super) input: Sender<Outgoing>,
     pub(super) writer: Option<JoinHandle<()>>,
     pub(super) reader: Option<JoinHandle<()>>,

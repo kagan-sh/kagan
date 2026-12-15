@@ -357,3 +357,16 @@ fn dropping_a_terminal_does_not_wait_for_a_program_that_will_not_end() {
     );
     drop((reap, reap_job));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_missing_program_fails_to_spawn() {
+    let launch = Launch {
+        program: OsString::from("/nonexistent/kg-no-such-program"),
+        args: Vec::new(),
+        cwd: None,
+        env: Vec::new(),
+    };
+    let error = Terminal::spawn(launch, 80, 24).err().expect("spawned");
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
+}
