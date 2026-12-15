@@ -48,6 +48,8 @@ pub(crate) enum HttpError {
     Malformed(String),
     #[error("{0}")]
     Body(String),
+    #[error("reply is too large")]
+    TooBig,
     #[error("curl: {0}")]
     Curl(String),
     #[error("{0}")]

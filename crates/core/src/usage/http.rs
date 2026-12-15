@@ -64,6 +64,9 @@ pub(super) fn get(
         },
     )
     .map_err(|failure| match failure {
+        crate::http::HttpError::TooBig => {
+            Refused::Status(error(&format!("{provider}'s reply is too large.")))
+        }
         crate::http::HttpError::Body(_) => {
             Refused::Status(error(&format!("{provider}'s reply stopped early.")))
         }
@@ -83,7 +86,10 @@ pub(super) fn get(
             "{provider} answered {status}."
         ))));
     }
-    let mut body = response.body;
-    body.truncate(usize::try_from(LIMIT).unwrap_or(usize::MAX));
-    Ok(body)
+    if response.body.len() as u64 > LIMIT {
+        return Err(Refused::Status(error(&format!(
+            "{provider}'s reply is too large."
+        ))));
+    }
+    Ok(response.body)
 }

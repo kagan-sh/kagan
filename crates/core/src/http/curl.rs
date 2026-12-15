@@ -89,15 +89,27 @@ pub(super) fn https_get(
     request: &Request<'_>,
     deadline: Instant,
 ) -> Result<Response, HttpError> {
+    https_get_with(curl_program(), url, headers, request, deadline)
+}
+
+pub(super) fn https_get_with(
+    program: &str,
+    url: &Url,
+    headers: &[(String, String)],
+    request: &Request<'_>,
+    deadline: Instant,
+) -> Result<Response, HttpError> {
     let config = curl_config(url, headers)?;
     let head_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
     let body_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
     let connect_timeout = curl_seconds(request.connect_timeout.min(remaining(deadline)?));
     let max_time = curl_seconds(remaining(deadline)?);
     let max_filesize = request.limit.saturating_add(1);
-    let mut command = curl_command(curl_program());
+    let mut command = curl_command(program);
     command
+        .arg("--disable")
         .args([
+            "--globoff",
             "--silent",
             "--show-error",
             "--max-redirs",
@@ -125,26 +137,34 @@ pub(super) fn https_get(
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     let mut child = command.spawn().map_err(HttpError::Io)?;
-    {
-        let Some(mut stdin) = child.stdin.take() else {
-            return Err(HttpError::Curl("curl has no input".to_owned()));
-        };
-        stdin
-            .write_all(config.as_bytes())
-            .map_err(|error| HttpError::Curl(error.to_string()))?;
-    }
+    let write_result = if let Some(mut stdin) = child.stdin.take() {
+        let result = stdin.write_all(config.as_bytes());
+        drop(stdin);
+        result
+    } else {
+        Ok(())
+    };
     let output = child.wait_with_output().map_err(HttpError::Io)?;
-    let code = output.status.code();
-    if code != Some(0) && code != Some(CURL_MAX_FILESIZE_EXIT) {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        let reason = if stderr.is_empty() {
-            format!("curl exited with {}", output.status)
-        } else {
-            stderr
-        };
-        return Err(HttpError::Curl(reason));
+    match output.status.code() {
+        Some(0) => {}
+        Some(CURL_MAX_FILESIZE_EXIT) => return Err(HttpError::TooBig),
+        _ => {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            let reason = if stderr.is_empty() {
+                format!("curl exited with {}", output.status)
+            } else {
+                stderr
+            };
+            return Err(HttpError::Curl(reason));
+        }
     }
-    let head = std::fs::read(head_file.path()).map_err(HttpError::Io)?;
+    write_result.map_err(|error| HttpError::Curl(error.to_string()))?;
+    let mut head = Vec::new();
+    std::fs::File::open(head_file.path())
+        .map_err(HttpError::Io)?
+        .take(MAX_HEAD as u64 + 1)
+        .read_to_end(&mut head)
+        .map_err(io_error)?;
     if head.len() > MAX_HEAD {
         return Err(HttpError::Malformed("reply head is too large".to_owned()));
     }

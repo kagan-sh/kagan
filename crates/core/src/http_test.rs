@@ -306,3 +306,36 @@ fn curl_config_quotes_values_and_refuses_control_characters() {
     let bad_header = [("X-Test".to_owned(), "bad\r\nX: y".to_owned())];
     assert!(curl_config(&url, &bad_header).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn curl_size_exceeded_is_too_big_not_a_truncated_reply() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let args_file = dir.path().join("args.txt");
+    let program = dir.path().join("fake-curl");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexit 63\n",
+        args_file.display()
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let url = Url::parse("https://example.test/a?x=1").unwrap();
+    let options = request(&[]);
+    let error = super::curl::https_get_with(
+        program.to_str().unwrap(),
+        &url,
+        &[("User-Agent".to_owned(), USER_AGENT.to_owned())],
+        &options,
+        std::time::Instant::now() + Duration::from_secs(5),
+    )
+    .err()
+    .unwrap();
+    assert!(matches!(error, HttpError::TooBig));
+    let args = std::fs::read_to_string(args_file).unwrap();
+    let args: Vec<&str> = args.lines().collect();
+    assert_eq!(args.first(), Some(&"--disable"));
+    assert!(args.contains(&"--globoff"));
+    assert!(!args.iter().any(|arg| arg.contains("example.test")));
+}

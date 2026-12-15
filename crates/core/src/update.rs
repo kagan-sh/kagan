@@ -411,6 +411,9 @@ fn get(url: &str) -> std::result::Result<Vec<u8>, UpdateError> {
         },
     )
     .map_err(|error| match error {
+        crate::http::HttpError::TooBig => UpdateError::TooBig {
+            url: url.to_owned(),
+        },
         crate::http::HttpError::Body(reason) => UpdateError::Download {
             url: url.to_owned(),
             reason,
