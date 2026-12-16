@@ -44,10 +44,10 @@ fn a_project_folder_lists_only_direct_visible_repositories() {
     assert_eq!(names, ["api", "docs"]);
     assert_eq!(
         found[0].path,
-        std::fs::canonicalize(dir.path().join("api")).unwrap()
+        dunce::canonicalize(dir.path().join("api")).unwrap()
     );
     assert_eq!(
         found[1].path,
-        std::fs::canonicalize(dir.path().join("docs")).unwrap()
+        dunce::canonicalize(dir.path().join("docs")).unwrap()
     );
 }
