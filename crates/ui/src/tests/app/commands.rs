@@ -20,10 +20,12 @@ use kg_domain::{Link, Plugin, PluginId, Thread, ThreadId, ThreadOp, ThreadStatus
 
 use crate::tests::kagan::{
     chord, click, focused_name, install_navigator, label, open, open_with_plugins_then, press_key,
-    role_of, shows, value_of, wait_until,
+    shows, value_of, wait_until,
 };
 #[cfg(unix)]
-use crate::tests::kagan::{grid_text, plugin_log, press, release, run_shell, shown, thread_record};
+use crate::tests::kagan::{
+    grid_text, plugin_log, press, release, role_of, run_shell, shown, thread_record,
+};
 use crate::tests::plugin::panels::disabled_of;
 
 #[cfg(unix)]
