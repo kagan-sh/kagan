@@ -47,9 +47,17 @@ pub(crate) async fn read(
                 let repos = discovery
                     .repos
                     .into_iter()
-                    .map(|repo| ThreadRepo {
-                        name: repo.name,
-                        branch: current_branch(&repo.path),
+                    .map(|repo| {
+                        let branch = repo
+                            .worktrees
+                            .iter()
+                            .find(|worktree| worktree.path == repo.path)
+                            .or_else(|| repo.worktrees.first())
+                            .and_then(|worktree| worktree.branch.clone());
+                        ThreadRepo {
+                            name: repo.name,
+                            branch,
+                        }
                     })
                     .collect();
                 (None, repos)
