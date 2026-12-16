@@ -90,6 +90,7 @@ impl Kagan {
             .map(|thread| self.thread_controls(thread, window, cx));
         let inset = design::fixed::PAGE_INSET + space(SpaceStep::Md, cx);
         let reserved = design::fixed::ICON_SLOT + space(SpaceStep::Sm, cx);
+        let right_reserved = self.header_right_reserved(window, cx);
         h_flex()
             .id("page-header")
             .track_focus(&self.header_group)
@@ -103,7 +104,7 @@ impl Kagan {
             } else {
                 inset + reserved
             }))
-            .pr(px(inset + reserved))
+            .pr(px(inset + right_reserved))
             .h(px(design::fixed::HEADER_HEIGHT))
             .child(heading)
             .child(
@@ -119,6 +120,25 @@ impl Kagan {
                     }),
             )
             .into_any_element()
+    }
+
+    fn header_right_reserved(&self, window: &mut Window, cx: &App) -> f32 {
+        let reserved = design::fixed::ICON_SLOT + space(SpaceStep::Sm, cx);
+        let counted = Self::drawer_door_count(
+            self.changed_files(cx),
+            self.right_drawn(),
+            self.pane_count(cx),
+            cx,
+        );
+        let Some((line, ..)) = counted else {
+            return reserved;
+        };
+        let family = cx.theme().font_family.clone();
+        let size = crate::theme::type_caption(cx);
+        design::fixed::ICON_SLOT
+            + design::fixed::GAP_ICON
+            + crate::kagan::text_width(&line, &family, size, gpui_kit::FontWeight::NORMAL, window)
+            + space(SpaceStep::Sm, cx)
     }
 
     pub(super) fn window_toggles(&mut self, cx: &mut Context<Self>) -> AnyElement {
