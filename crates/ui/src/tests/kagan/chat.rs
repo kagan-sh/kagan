@@ -4,7 +4,6 @@ use gpui_kit::base::TextSelection;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Undo;
-use gpui_kit::component::kbd::Kbd;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, ClipboardItem, ElementId, Entity, ExternalPaths,
     FileDropEvent, Focusable as _, Image, ImageFormat, InputEvent as _, Modifiers, TestAppContext,
@@ -12,11 +11,13 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    ApprovalDetail, Attachment, Conversation, EnvironmentSpec, Event, EventKind, Forks,
-    InteractionOption, Link, Op, OpResult, OptionRole, PendingInteraction, PendingInteractionId,
-    Role, Run, Thread, ThreadCommand, ThreadId, ThreadOp, ThreadOption, ThreadOptionValue,
-    ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
+    ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, Link, Op,
+    OptionRole, PendingInteraction, PendingInteractionId, Role, Thread, ThreadCommand, ThreadId,
+    ThreadOp, ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind,
+    ToolStatus, UiOp,
 };
+#[cfg(unix)]
+use kg_domain::{EnvironmentSpec, OpResult, Run};
 
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
@@ -11738,6 +11739,7 @@ fn a_live_busy_row_animates_without_notifying_the_chat(cx: &mut TestAppContext) 
 #[cfg(unix)]
 #[gpui_kit::test]
 fn the_prompt_stop_stops_a_running_turn(cx: &mut TestAppContext) {
+    use gpui_kit::component::kbd::Kbd;
     use std::os::unix::fs::PermissionsExt as _;
 
     let (_kagan, window, data) = open(cx);
