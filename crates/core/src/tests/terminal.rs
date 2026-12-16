@@ -1181,18 +1181,27 @@ async fn a_selected_word_copies_its_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
     type_in(&id, "printf 'COPY''-ME\\n'\n", cx).await;
-    let frame = screen_with(&id, "COPY-ME", cx).await;
-    let at = frame.find("COPY-ME").unwrap();
-    let before = &frame[..at];
-    let place = &before[before.rfind("\u{1b}[").unwrap() + 2..];
-    let line: u16 = place.split(';').next().unwrap().parse().unwrap();
-    let row = line - 1;
+    screen_with(&id, "COPY-ME", cx).await;
+    let grid = cx
+        .update(|cx| Workspace::global(cx).read(cx).grid(&id, None))
+        .unwrap();
+    let (row, column) = grid
+        .lines
+        .iter()
+        .enumerate()
+        .find_map(|(row, line)| {
+            let text: String = line.iter().map(|cell| cell.c).collect();
+            text.find("COPY-ME").map(|column| (row, column))
+        })
+        .expect("COPY-ME on the grid");
+    let row = u16::try_from(row).unwrap();
+    let column = u16::try_from(column).unwrap();
     op(
         Op::Thread(ThreadOp::Select {
             id: id.clone(),
             terminal: None,
             mode: SelectMode::Word,
-            column: 0,
+            column,
             row,
             right: false,
         }),
