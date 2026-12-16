@@ -9930,10 +9930,10 @@ fn a_persons_message_that_ends_in_a_block_keeps_the_chip_at_its_left(cx: &mut Te
     );
 }
 
-// The keyboard's ring hugs the box the row draws — the bubble for a person, the prose for an agent —
-// four points outside it, and focusing moves nothing.
+// The keyboard's ring frames the whole message — its prose, a wide fenced block and the time and
+// Copy in the margin — on the design's row padding, and focusing moves nothing.
 #[gpui_kit::test]
-fn the_keyboard_ring_hugs_the_box_it_marks(cx: &mut TestAppContext) {
+fn the_keyboard_ring_frames_the_whole_message(cx: &mut TestAppContext) {
     let said = |role: Role, text: &str| EventKind::Message {
         role,
         text: text.into(),
@@ -9941,44 +9941,75 @@ fn the_keyboard_ring_hugs_the_box_it_marks(cx: &mut TestAppContext) {
         attachments: Vec::new(),
     };
     let long = "The hero pins itself to the viewport, so the copy and the land compete.";
+    let block = "The step 2 command is on your clipboard:\n\n```sh\n\
+~/.cache/apm-ask/~/handoffs-2026-12-16/step2-update-2442-and-15575.sh \\\n\
+  https://github.com/user-attachments/assets/3a74cf4b-4254-4728-9bd7-5f3f276ae4c0\n\
+```\n\nThen say \"go\" and I'll run the review on #1725 and on the latest #2442.";
     let (_kagan, window, _data) =
-        show_chat_with(cx, vec![said(Role::User, long), said(Role::Agent, long)]);
+        show_chat_with(cx, vec![said(Role::User, long), said(Role::Agent, block)]);
     cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
-    let ring = cx.update(|cx| cx.theme().ring);
-    // The ring sits on the design's four-point step outside the box.
-    let gap = cx.update(|cx| crate::design::space(crate::design::SpaceStep::Xs, cx));
-    let scale = cx
-        .update_window(window, |_, window, _| window.scale_factor())
+    let (ring, inset, scale) = cx
+        .update_window(window, |_, window, cx| {
+            (
+                cx.theme().ring,
+                crate::design::space(crate::design::SpaceStep::Sm, cx),
+                window.scale_factor(),
+            )
+        })
         .unwrap();
-    for (row, boxed) in [(1, "chat-message-bubble-1"), (2, "chat-message-words-2")] {
-        let before = bounds_of(cx, window, boxed);
+    for row in [1, 2] {
+        let boxed = format!("chat-message-{row}");
+        let before = bounds_of(cx, window, &boxed);
         focus_message(cx, window, row);
         wait_until(cx, |cx| shows(cx, window, &format!("chat-copy-{row}")));
-        let after = bounds_of(cx, window, boxed);
+        let after = bounds_of(cx, window, &boxed);
         assert!(
-            (before.size.width.as_f32() - after.size.width.as_f32()).abs() <= 0.5
+            (before.origin.x.as_f32() - after.origin.x.as_f32()).abs() <= 0.5
+                && (before.origin.y.as_f32() - after.origin.y.as_f32()).abs() <= 0.5
+                && (before.size.width.as_f32() - after.size.width.as_f32()).abs() <= 0.5
                 && (before.size.height.as_f32() - after.size.height.as_f32()).abs() <= 0.5,
             "row {row}: focusing moved {boxed}: {before:?} then {after:?}"
         );
-        let painted =
-            ringed_box(cx, window, &format!("chat-message-{row}"), ring).expect("the ring");
-        let want = (
-            after.origin.x.as_f32(),
-            after.origin.y.as_f32(),
-            after.origin.x.as_f32() + after.size.width.as_f32(),
-            after.origin.y.as_f32() + after.size.height.as_f32(),
-        );
+        let left = after.origin.x.as_f32();
+        let top = after.origin.y.as_f32();
+        let right = left + after.size.width.as_f32();
+        let bottom = top + after.size.height.as_f32();
+        let painted = ringed_box(cx, window, "chat-transcript", ring).expect("the ring");
         for (painted, want, edge, out) in [
-            (painted.0 / scale, want.0, "left", -gap),
-            (painted.1 / scale, want.1, "top", -gap),
-            (painted.2 / scale, want.2, "right", gap),
-            (painted.3 / scale, want.3, "bottom", gap),
+            (painted.0 / scale, left, "left", -inset),
+            (painted.1 / scale, top, "top", -inset),
+            (painted.2 / scale, right, "right", inset),
+            (painted.3 / scale, bottom, "bottom", inset),
         ] {
             assert!(
                 (painted - (want + out)).abs() <= 2.,
                 "row {row}: the ring's {edge} is {painted}, not {boxed}'s {want} {out} out"
+            );
+        }
+        let copy = bounds_of(cx, window, &format!("chat-copy-{row}"));
+        assert!(
+            painted.0 / scale <= copy.origin.x.as_f32()
+                && painted.2 / scale >= copy.origin.x.as_f32() + copy.size.width.as_f32()
+                && painted.1 / scale <= copy.origin.y.as_f32()
+                && painted.3 / scale >= copy.origin.y.as_f32() + copy.size.height.as_f32(),
+            "row {row}: the time and Copy sit outside the ring: {copy:?} in {painted:?}"
+        );
+        if row == 2 {
+            let words = bounds_of(cx, window, "chat-message-words-2");
+            let blocks = codeblock_copies(cx, window);
+            let block_copy = bounds_of(cx, window, &blocks[0]);
+            assert!(
+                block_copy.origin.x.as_f32() + block_copy.size.width.as_f32()
+                    > words.origin.x.as_f32() + words.size.width.as_f32(),
+                "the wide block reaches past the prose measure: {block_copy:?} in {words:?}"
+            );
+            assert!(
+                painted.0 / scale <= block_copy.origin.x.as_f32()
+                    && painted.2 / scale
+                        >= block_copy.origin.x.as_f32() + block_copy.size.width.as_f32(),
+                "row {row}: the code block sits outside the ring: {block_copy:?} in {painted:?}"
             );
         }
     }

@@ -151,7 +151,7 @@ pub(super) fn message_view(
     let element = work::named("message", id);
     let focused = focus.is_focused(window);
     let copied = text.to_owned();
-    let wording = words(said, available, focused, cx);
+    let wording = words(said, available, cx);
     let files = file_chips(id, text, attachments, said.kagan, window, cx);
     let cards = super::attach::sent(
         &attachments
@@ -180,14 +180,10 @@ pub(super) fn message_view(
         cx,
     );
     let body = if user {
-        bubble(id, cards, wording, files, hover, focused, cx)
+        bubble(id, cards, wording, files, hover, cx)
     } else {
-        let bare = wording.is_none() && focused;
         v_flex()
             .gap(px(space(SpaceStep::Xs, cx)))
-            .when(bare, |column| {
-                column.relative().child(ring(crate::theme::radius(cx), cx))
-            })
             .children(cards)
             .when_some(wording, gpui_kit::ParentElement::child)
             .children(files)
@@ -216,18 +212,16 @@ pub(super) fn message_view(
             ..Facts::label(format!("{who}, {}", clock(at)), text.to_owned())
         })
         .child(body)
+        .when(focused, |message| {
+            message.child(ring(crate::theme::radius(cx), cx))
+        })
         .context_menu(move |popup, window, cx| menu.clone().build(popup, window, cx))
         .into_any_element()
 }
 
 // The prose keeps a readable measure; a code block or a table takes the whole column. A person's
 // bubble is narrower than the measure, so its blocks keep the bubble's own width.
-fn words(
-    said: Said<'_>,
-    available: Option<f32>,
-    focused: bool,
-    cx: &mut App,
-) -> Option<AnyElement> {
+fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElement> {
     let Said {
         id,
         role,
@@ -256,9 +250,6 @@ fn words(
             .line_height(relative(prose::LINE_HEIGHT))
             .text_color(cx.theme().foreground)
             .child(words_view(id, text, thread, blocks, cx))
-            .when(focused && !user, |words| {
-                words.child(ring(crate::theme::radius(cx), cx))
-            })
             .ui_container()
             .into_any_element(),
     )
@@ -296,11 +287,10 @@ fn words_view(
         .into_any_element()
 }
 
-// The keyboard's ring, drawn outside the box on a four-point gap, so focusing a message neither
-// re-wraps its words nor touches them. It hugs whatever the row draws: the bubble, the prose, or
-// the body.
+// The keyboard's ring, drawn on an eight-point padding around the whole message, over the box so
+// focusing re-wraps nothing and leaves its prose and footer where they sit.
 fn ring(radius: f32, cx: &App) -> AnyElement {
-    let gap = space(SpaceStep::Xs, cx);
+    let gap = space(SpaceStep::Sm, cx);
     div()
         .absolute()
         .inset(px(-gap))
@@ -318,7 +308,6 @@ fn bubble(
     wording: Option<AnyElement>,
     files: Option<AnyElement>,
     hover: AnyElement,
-    focused: bool,
     cx: &App,
 ) -> AnyElement {
     let radius = crate::theme::radius(cx);
@@ -337,7 +326,6 @@ fn bubble(
                 .when_some(wording, gpui_kit::ParentElement::child)
                 .children(files),
         )
-        .when(focused, |bubble| bubble.child(ring(radius, cx)))
         .ui_container();
     v_flex()
         .items_end()
