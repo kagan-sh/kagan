@@ -1,6 +1,7 @@
-use std::ffi::c_ulong;
+use std::{ffi::c_ulong, rc::Rc};
 
 use gdkx11::{X11Display, X11Window};
+use gpui::{Keystroke, Modifiers};
 use gtk::{
     gdk,
     glib::{Propagation, translate::ToGlibPtr as _},
@@ -8,23 +9,99 @@ use gtk::{
 };
 use x11::xlib;
 
-pub(super) fn register(page: &gtk::Widget, host: c_ulong) {
-    let forward = move |widget: &gtk::Widget, key: &gdk::EventKey| {
-        let Some(xid) = page_xid(widget) else {
-            return Propagation::Proceed;
-        };
-        let Some((display, xdisplay)) = display() else {
-            return Propagation::Proceed;
-        };
-        if input_focus(xdisplay) == xid {
-            return Propagation::Proceed;
-        }
-        let press = key.event_type() == gdk::EventType::KeyPress;
-        send_key(&display, xdisplay, host, key, press);
-        Propagation::Stop
+type HostKeys = Option<Box<dyn Fn(Keystroke) -> bool>>;
+
+pub(super) fn register(page: &gtk::Widget, host: c_ulong, host_keys: HostKeys) {
+    let host_keys = Rc::new(host_keys);
+    let press_keys = Rc::clone(&host_keys);
+    let press =
+        move |widget: &gtk::Widget, key: &gdk::EventKey| route(&press_keys, widget, host, key);
+    let release_keys = Rc::clone(&host_keys);
+    let release =
+        move |widget: &gtk::Widget, key: &gdk::EventKey| route(&release_keys, widget, host, key);
+    page.connect_key_press_event(press);
+    page.connect_key_release_event(release);
+}
+
+fn route(
+    host_keys: &HostKeys,
+    widget: &gtk::Widget,
+    host: c_ulong,
+    key: &gdk::EventKey,
+) -> Propagation {
+    let Some(xid) = page_xid(widget) else {
+        return Propagation::Proceed;
     };
-    page.connect_key_press_event(forward);
-    page.connect_key_release_event(forward);
+    let Some((display, xdisplay)) = display() else {
+        return Propagation::Proceed;
+    };
+    let press = key.event_type() == gdk::EventType::KeyPress;
+    if input_focus(xdisplay) == xid {
+        if press
+            && let Some(handler) = host_keys.as_ref()
+            && let Some(keystroke) = keystroke_from_key(key)
+            && handler(keystroke)
+        {
+            return Propagation::Stop;
+        }
+        return Propagation::Proceed;
+    }
+    send_key(&display, xdisplay, host, key, press);
+    Propagation::Stop
+}
+
+fn keystroke_from_key(key: &gdk::EventKey) -> Option<Keystroke> {
+    let state = key.state();
+    let modifiers = Modifiers {
+        control: state.contains(gdk::ModifierType::CONTROL_MASK),
+        alt: state.contains(gdk::ModifierType::MOD1_MASK),
+        shift: state.contains(gdk::ModifierType::SHIFT_MASK),
+        platform: state.contains(gdk::ModifierType::SUPER_MASK)
+            || state.contains(gdk::ModifierType::META_MASK),
+        function: false,
+    };
+    let keyval = key.keyval();
+    let name = named_key(keyval).or_else(|| {
+        keyval
+            .to_unicode()
+            .map(|character| crate::unshifted_char(character).to_string())
+    })?;
+    Some(Keystroke {
+        modifiers,
+        key: name,
+        key_char: None,
+    })
+}
+
+fn named_key(keyval: gdk::keys::Key) -> Option<String> {
+    let name = keyval.name()?;
+    let name = match name.as_str() {
+        "Escape" => "escape",
+        "Return" | "KP_Enter" => "enter",
+        "Tab" | "ISO_Left_Tab" => "tab",
+        "BackSpace" => "backspace",
+        "Delete" => "delete",
+        "Insert" => "insert",
+        "Home" => "home",
+        "End" => "end",
+        "Page_Up" | "KP_Page_Up" => "pageup",
+        "Page_Down" | "KP_Page_Down" => "pagedown",
+        "Up" | "KP_Up" => "up",
+        "Down" | "KP_Down" => "down",
+        "Left" | "KP_Left" => "left",
+        "Right" | "KP_Right" => "right",
+        "space" => "space",
+        _ => {
+            let number = name
+                .strip_prefix('F')
+                .and_then(|rest| rest.parse::<u8>().ok())?;
+            if !(1..=35).contains(&number) {
+                return None;
+            }
+            return Some(format!("f{number}"));
+        }
+    };
+    Some(name.to_owned())
 }
 
 pub(super) fn focus(page: &gtk::Widget) {

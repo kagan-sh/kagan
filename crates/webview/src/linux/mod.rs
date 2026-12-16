@@ -35,11 +35,12 @@ impl Platform {
     forward_raw_methods!();
 
     pub(crate) fn build(
-        builder: WebViewBuilder,
+        mut builder: WebViewBuilder,
         focus_handle: FocusHandle,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Self, Error> {
+        let host_keys = builder.take_host_key_handler();
         let parent = X11Parent::new(window)?;
         ensure_display(window)?;
         ensure_gtk(cx);
@@ -69,7 +70,7 @@ impl Platform {
         raw.match_scale_factor(window.scale_factor(), 1.0);
         let host = Some(parent.window());
         if let Some(host) = host {
-            keyboard::register(&raw.widget(), host);
+            keyboard::register(&raw.widget(), host, host_keys);
         }
         let page = gtk::prelude::ObjectExt::downgrade(&raw.widget());
         Ok(Self {

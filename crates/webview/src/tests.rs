@@ -269,3 +269,32 @@ mod pointer {
         );
     }
 }
+
+#[test]
+fn shifted_symbols_keep_the_key_a_binding_names() {
+    assert_eq!(crate::unshifted_char('}'), ']');
+    assert_eq!(crate::unshifted_char('+'), '=');
+    assert_eq!(crate::unshifted_char('B'), 'b');
+    assert_eq!(crate::unshifted_char('n'), 'n');
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_command_chord_becomes_a_gpui_keystroke() {
+    use gpui::Modifiers;
+
+    let modifiers = Modifiers {
+        control: false,
+        alt: true,
+        shift: true,
+        platform: true,
+        function: false,
+    };
+    let key = crate::macos::delegates::key_from_parts("B", modifiers, u32::from('B'));
+    assert_eq!(key.key, "b");
+    assert_eq!(key.modifiers, modifiers);
+    let bracket = crate::macos::delegates::key_from_parts("}", modifiers, u32::from('}'));
+    assert_eq!(bracket.key, "]");
+    let escape = crate::macos::delegates::key_from_parts("\u{1b}", Modifiers::default(), 0x1b);
+    assert_eq!(escape.key, "escape");
+}

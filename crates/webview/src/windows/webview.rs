@@ -75,6 +75,7 @@ impl RawWebView {
             new_window_handler,
             page_load_handler,
             termination_handler: _,
+            host_key_handler,
         } = builder;
         let protocol = custom_protocol.as_ref().map(|(name, _)| name.clone());
         let env = create_environment(data_directory.as_deref())?;
@@ -83,6 +84,9 @@ impl RawWebView {
         // SAFETY: the controller is live on this UI thread.
         let webview = unsafe { controller.CoreWebView2() }.map_err(Error::io)?;
         configure_settings(&webview)?;
+        if let Some(handler) = host_key_handler {
+            super::keys::add_host_key_handler(&controller, handler)?;
+        }
         if let Ok(controller4) = controller.cast::<ICoreWebView2Controller4>() {
             // SAFETY: file drops are blocked for every page.
             let _ = unsafe { controller4.SetAllowExternalDrop(false) };

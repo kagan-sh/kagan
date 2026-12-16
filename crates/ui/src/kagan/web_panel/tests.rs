@@ -5,7 +5,7 @@ use std::rc::Rc;
 use crate::ui_observe::UiObserveExt as _;
 use gpui_kit::{
     App, AppContext as _, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Styled as _,
+    Styled as _, Window,
 };
 use kg_domain::PluginId;
 use kg_plugins::PluginHost;
@@ -110,6 +110,26 @@ impl FakePage {
             state.borrow_mut().hold = Some(FakeHold { entered, release });
         }
         (entered_rx, release_tx)
+    }
+
+    pub(crate) fn press(&self, key: &str, window: &mut Window, cx: &mut App) -> bool {
+        if fake_state(&self.plugin, &self.panel).is_none() {
+            return false;
+        }
+        let keystroke = kg_core::parse_key(key).expect("a test key");
+        crate::kagan::page_host_key(keystroke, window, cx)
+    }
+
+    pub(crate) fn escape(&self, prevented: bool, cx: &App) -> bool {
+        if prevented {
+            return false;
+        }
+        send_to_page(
+            &PluginId(self.plugin.clone()),
+            &self.panel,
+            Ok(r#"["escape"]"#.into()),
+            cx,
+        )
     }
 }
 

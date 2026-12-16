@@ -180,6 +180,35 @@ impl Response {
 pub(crate) type ProtocolHandler = Box<dyn Fn(Request) -> Response + Send + Sync>;
 pub(crate) type CustomProtocol = (String, ProtocolHandler);
 
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+pub(crate) fn unshifted_char(key: char) -> char {
+    match key {
+        '!' => '1',
+        '@' => '2',
+        '#' => '3',
+        '$' => '4',
+        '%' => '5',
+        '^' => '6',
+        '&' => '7',
+        '*' => '8',
+        '(' => '9',
+        ')' => '0',
+        '_' => '-',
+        '+' => '=',
+        '{' => '[',
+        '}' => ']',
+        '|' => '\\',
+        ':' => ';',
+        '"' => '\'',
+        '<' => ',',
+        '>' => '.',
+        '?' => '/',
+        '~' => '`',
+        key if key.is_ascii_uppercase() => key.to_ascii_lowercase(),
+        key => key,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Allowed {
     Yes,
@@ -203,6 +232,7 @@ pub struct WebViewBuilder {
     new_window_handler: Option<Box<dyn Fn(String) -> NewWindowResponse>>,
     page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
     termination_handler: Option<Box<dyn Fn()>>,
+    host_key_handler: Option<Box<dyn Fn(gpui::Keystroke) -> bool>>,
 }
 
 impl Default for WebViewBuilder {
@@ -231,6 +261,7 @@ impl WebViewBuilder {
             new_window_handler: None,
             page_load_handler: None,
             termination_handler: None,
+            host_key_handler: None,
         }
     }
 
@@ -337,6 +368,20 @@ impl WebViewBuilder {
     pub fn with_termination_handler(mut self, handler: impl Fn() + 'static) -> Self {
         self.termination_handler = Some(Box::new(handler));
         self
+    }
+
+    #[must_use]
+    pub fn with_host_key_handler(
+        mut self,
+        handler: impl Fn(gpui::Keystroke) -> bool + 'static,
+    ) -> Self {
+        self.host_key_handler = Some(Box::new(handler));
+        self
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn take_host_key_handler(&mut self) -> Option<Box<dyn Fn(gpui::Keystroke) -> bool>> {
+        self.host_key_handler.take()
     }
 }
 
