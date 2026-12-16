@@ -115,8 +115,8 @@ Load-bearing "why" rules that stay true when the code around them changes.
 
 ### Plugins and isolation
 
-- Each plugin runs in its own QuickJS VM through `kg-script`, driven on GPUI's executors: JavaScript slices run on the foreground executor and host I/O on the background executor. The synchronous part of load has a 5 s budget, each synchronous slice of a job, event, timer or page call 500 ms, and each plugin is limited to 64 MiB of memory and 1 MiB of stack. A call that runs past its budget fails, the app keeps running, and heavy work belongs in `process`.
-- Plugin loading is single-flight: concurrent loads share one script and one job set, no window is opened, an unload in between rejects every waiter, and a dropped host closes what it opened.
+- Each plugin runs in its own QuickJS VM through `kg-script`, driven on GPUI's executors: JavaScript slices run on the foreground executor and host I/O on the background executor (`localStorage` persists synchronously because its API is synchronous). The synchronous part of load has a 5 s budget, each synchronous slice of a job, event, timer or page call 500 ms, and each plugin is limited to 64 MiB of memory and 1 MiB of stack. A call that runs past its budget fails, the app keeps running, and heavy work belongs in `process`.
+- Plugin loading is single-flight: concurrent loads share one script and one job set, no window is opened, an unload in between rejects every waiter, cancels in-flight fetches and downloads, and stops timers, and a dropped host closes what it opened.
 - Core never depends on plugins: the host is installed through a plain setter, and without it tools read empty, calls read not-found and log counts read unavailable.
 - Only the person approves. Answering is never an `Op` and never a plugin export; synthetic `kg ui` input can never answer, and a plugin can never approve its own install or a deletion. Delete and remove ask; archive, unarchive and stop do not.
 - An install is pinned to its recorded git commit, and wider powers ask again. No `downloads` key and no `powers.spawn` exist; `process.run` stays.

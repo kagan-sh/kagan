@@ -1,5 +1,9 @@
+#[cfg(any(test, feature = "test"))]
+use std::cell::RefCell;
 use std::io::{Read as _, Write as _};
 use std::path::Path;
+#[cfg(any(test, feature = "test"))]
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -12,6 +16,38 @@ use super::{
 };
 
 const CURL_MAX_FILESIZE_EXIT: i32 = 63;
+
+#[cfg(any(test, feature = "test"))]
+thread_local! {
+    static TEST_PROGRAM: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+#[cfg(any(test, feature = "test"))]
+pub(super) fn with_test_program<R>(program: &Path, body: impl FnOnce() -> R) -> R {
+    struct Reset(Option<PathBuf>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TEST_PROGRAM.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+    let previous = TEST_PROGRAM.with(|slot| slot.borrow_mut().replace(program.to_path_buf()));
+    let _reset = Reset(previous);
+    body()
+}
+
+fn active_program() -> String {
+    #[cfg(any(test, feature = "test"))]
+    if let Some(path) = TEST_PROGRAM.with(|slot| slot.borrow().clone()) {
+        return path.to_string_lossy().into_owned();
+    }
+    curl_program().to_owned()
+}
+
+#[derive(Clone, Copy)]
+enum HttpErrors {
+    ReturnStatus,
+    Fail,
+}
 
 #[cfg(target_os = "macos")]
 fn curl_program() -> &'static str {
@@ -93,15 +129,8 @@ pub(super) fn https_get(
     request: &Request<'_>,
     deadline: Instant,
 ) -> Result<Response, HttpError> {
-    https_get_with(
-        curl_program(),
-        url,
-        method,
-        body,
-        headers,
-        request,
-        deadline,
-    )
+    let program = active_program();
+    https_get_with(&program, url, method, body, headers, request, deadline)
 }
 
 pub(super) fn https_get_with(
@@ -123,7 +152,9 @@ pub(super) fn https_get_with(
         request,
         deadline,
         body_file.path(),
-        None,
+        request.cancel,
+        HttpErrors::ReturnStatus,
+        request.limit,
     )?;
     let mut file = std::fs::File::open(body_file.path()).map_err(HttpError::Io)?;
     let mut body = Vec::new();
@@ -132,7 +163,7 @@ pub(super) fn https_get_with(
         .read_to_end(&mut body)
         .map_err(io_error)?;
     if body.len() as u64 > request.limit {
-        return Err(HttpError::TooBig);
+        return Err(HttpError::TooBig(request.limit));
     }
     Ok(Response {
         status,
@@ -150,9 +181,11 @@ pub(super) fn https_download_to(
     deadline: Instant,
     output: &Path,
     cancel: &AtomicBool,
+    limit: u64,
 ) -> Result<CurlHead, HttpError> {
+    let program = active_program();
     run_curl(
-        curl_program(),
+        &program,
         url,
         "GET",
         &[],
@@ -161,6 +194,8 @@ pub(super) fn https_download_to(
         deadline,
         output,
         Some(cancel),
+        HttpErrors::Fail,
+        limit,
     )
 }
 
@@ -180,6 +215,8 @@ fn run_curl(
     deadline: Instant,
     output: &Path,
     cancel: Option<&AtomicBool>,
+    http_errors: HttpErrors,
+    limit: u64,
 ) -> Result<CurlHead, HttpError> {
     let config = curl_config(url, headers)?;
     let head_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
@@ -193,7 +230,10 @@ fn run_curl(
     };
     let connect_timeout = curl_seconds(request.connect_timeout.min(remaining(deadline)?));
     let max_time = curl_seconds(remaining(deadline)?);
-    let max_filesize = request.limit.saturating_add(1);
+    let max_filesize = limit.saturating_add(1);
+    let stall = request
+        .stall_timeout
+        .map(|duration| duration.as_secs().max(1).to_string());
     let mut command = curl_command(program);
     command
         .arg("--disable")
@@ -228,6 +268,12 @@ fn run_curl(
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    if let Some(stall) = &stall {
+        command.args(["--speed-limit", "1", "--speed-time", stall]);
+    }
+    if matches!(http_errors, HttpErrors::Fail) {
+        command.arg("--fail");
+    }
     if let Some(upload) = &upload {
         command
             .arg("--data-binary")
@@ -242,10 +288,13 @@ fn run_curl(
         Ok(())
     };
     let status = wait_for_curl(&mut child, cancel)?;
-    match status.code() {
-        Some(0) => {}
-        Some(CURL_MAX_FILESIZE_EXIT) => return Err(HttpError::TooBig),
-        _ => return Err(curl_failure(&mut child, status)),
+    let failed_http = matches!(http_errors, HttpErrors::Fail) && status.code() == Some(22);
+    if status.code() != Some(0) && !failed_http {
+        return Err(if status.code() == Some(CURL_MAX_FILESIZE_EXIT) {
+            HttpError::TooBig(limit)
+        } else {
+            curl_failure(&mut child, status)
+        });
     }
     write_result.map_err(|error| HttpError::Curl(error.to_string()))?;
     let mut head = Vec::new();

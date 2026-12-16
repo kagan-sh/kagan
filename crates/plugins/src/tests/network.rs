@@ -40,12 +40,29 @@ import { next, reply } from "kagan/jobs";
 fn read_request(stream: &mut TcpStream) -> String {
     let mut data = Vec::new();
     let mut buf = [0u8; 1024];
+    let mut content_length = 0usize;
+    let mut header_end = None;
     loop {
         match stream.read(&mut buf) {
             Ok(0) => break,
             Ok(read) => {
                 data.extend_from_slice(&buf[..read]);
-                if data.windows(4).any(|window| window == b"\r\n\r\n") {
+                if header_end.is_none()
+                    && let Some(index) = data.windows(4).position(|window| window == b"\r\n\r\n")
+                {
+                    header_end = Some(index + 4);
+                    let head = String::from_utf8_lossy(&data[..index]).to_ascii_lowercase();
+                    content_length = head
+                        .lines()
+                        .find_map(|line| {
+                            line.strip_prefix("content-length:")
+                                .and_then(|value| value.trim().parse::<usize>().ok())
+                        })
+                        .unwrap_or(0);
+                }
+                if let Some(end) = header_end
+                    && data.len() >= end + content_length
+                {
                     break;
                 }
             }
@@ -95,14 +112,26 @@ fn serve_once(reply: impl FnOnce(&str) -> Vec<u8> + Send + 'static) -> (u16, Joi
 }
 
 fn fetch_plugin(cx: &mut TestAppContext, grant: Option<u16>) -> tempfile::TempDir {
+    fetch_plugin_ports(cx, grant.into_iter().collect())
+}
+
+fn fetch_plugin_ports(cx: &mut TestAppContext, ports: Vec<u16>) -> tempfile::TempDir {
     let plugin = probe_plugin(&[], FETCH_PROBE);
     let path = plugin.path().join(crate::manifest::FILE);
     let mut manifest: Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    if let Some(port) = grant {
-        manifest["powers"]["fetch"] = json!([
-            { "host": format!("http://127.0.0.1:{port}"), "methods": ["GET", "POST"] }
-        ]);
+    if !ports.is_empty() {
+        manifest["powers"]["fetch"] = Value::Array(
+            ports
+                .into_iter()
+                .map(|port| {
+                    json!({
+                        "host": format!("http://127.0.0.1:{port}"),
+                        "methods": ["GET", "POST"]
+                    })
+                })
+                .collect(),
+        );
     }
     std::fs::write(&path, manifest.to_string()).unwrap();
     open(cx, &[installed(plugin.path())]);
@@ -177,6 +206,103 @@ fn fetch_lets_the_script_replace_the_user_agent(cx: &mut TestAppContext) {
         "{request}"
     );
     assert_eq!(request.matches("user-agent:").count(), 1, "{request}");
+}
+
+#[gpui_kit::test]
+fn fetch_sends_a_post_string_body_and_custom_header(cx: &mut TestAppContext) {
+    let (port, server) =
+        serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
+    let _plugin = fetch_plugin(cx, Some(port));
+    let answer = fetch(
+        cx,
+        &format!("http://127.0.0.1:{port}/submit"),
+        Some(json!({
+            "method": "POST",
+            "headers": { "X-Custom": "value" },
+            "body": "hello body"
+        })),
+    )
+    .unwrap();
+    assert_eq!(answer["status"], 200);
+    assert_eq!(answer["text"], "ok");
+    let request = server.join().unwrap();
+    assert!(request.starts_with("POST /submit "), "{request}");
+    let lower = request.to_ascii_lowercase();
+    assert!(lower.contains("x-custom: value\r\n"), "{lower}");
+    assert!(lower.contains("content-length: 10\r\n"), "{lower}");
+    assert!(request.ends_with("hello body"), "{request}");
+}
+
+#[gpui_kit::test]
+fn fetch_refuses_cross_origin_307_and_308_posts(cx: &mut TestAppContext) {
+    for status in ["307 Temporary Redirect", "308 Permanent Redirect"] {
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        target.set_nonblocking(true).unwrap();
+        let target_port = target.local_addr().unwrap().port();
+        let (port, server) = serve_once(move |_| {
+            response(
+                status,
+                &[
+                    ("Location", format!("http://127.0.0.1:{target_port}/target")),
+                    ("Content-Length", "0".to_owned()),
+                ],
+                b"",
+            )
+        });
+        let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
+        let error = fetch(
+            cx,
+            &format!("http://127.0.0.1:{port}/start"),
+            Some(json!({ "method": "POST", "body": "payload" })),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("cross-origin") && error.contains("POST"),
+            "{status}: {error}"
+        );
+        assert!(
+            matches!(
+                target.accept(),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+            ),
+            "{status}: the cross-origin target was contacted"
+        );
+        server.join().unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn fetch_refuses_cross_origin_redirects_with_caller_headers(cx: &mut TestAppContext) {
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    target.set_nonblocking(true).unwrap();
+    let target_port = target.local_addr().unwrap().port();
+    let (port, server) = serve_once(move |_| {
+        response(
+            "302 Found",
+            &[
+                ("Location", format!("http://127.0.0.1:{target_port}/target")),
+                ("Content-Length", "0".to_owned()),
+            ],
+            b"",
+        )
+    });
+    let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
+    let error = fetch(
+        cx,
+        &format!("http://127.0.0.1:{port}/start"),
+        Some(json!({ "headers": { "X-Api-Key": "secret" } })),
+    )
+    .unwrap_err();
+    assert!(error.contains("request headers"), "{error}");
+    assert!(
+        matches!(
+            target.accept(),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+        ),
+        "the cross-origin target was contacted"
+    );
+    let request = server.join().unwrap().to_ascii_lowercase();
+    assert!(request.contains("x-api-key: secret\r\n"), "{request}");
 }
 
 #[gpui_kit::test]

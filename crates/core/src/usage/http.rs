@@ -61,12 +61,14 @@ pub(super) fn get(
             body: &[],
             timeout,
             connect_timeout: timeout,
+            stall_timeout: None,
             limit: LIMIT,
             redirects: crate::http::Redirects::None,
+            cancel: None,
         },
     )
     .map_err(|failure| match failure {
-        crate::http::HttpError::TooBig => {
+        crate::http::HttpError::TooBig(_) => {
             Refused::Status(error(&format!("{provider}'s reply is too large.")))
         }
         crate::http::HttpError::Body(_) => {

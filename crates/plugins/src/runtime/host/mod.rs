@@ -573,6 +573,7 @@ impl PluginHost {
             drop(active.loading.take());
             if let Some(loaded) = active.loaded.take() {
                 loaded.jobs.close();
+                loaded.downloads.close();
                 loaded
                     .processes
                     .update(cx, |processes, _| processes.close());

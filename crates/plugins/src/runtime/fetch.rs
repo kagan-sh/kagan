@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kg_core::http::{self, HttpError, Redirects, Request as HttpRequest};
@@ -20,14 +21,21 @@ struct Request {
     body: Vec<u8>,
 }
 
-pub(crate) fn install(modules: HostModules, bridge: &Bridge, grants: &[Fetch]) -> HostModules {
+pub(crate) fn install(
+    modules: HostModules,
+    bridge: &Bridge,
+    grants: &[Fetch],
+    cancel: &Arc<AtomicBool>,
+) -> HostModules {
     let grants = Arc::new(grants.to_vec());
     let bridge = bridge.clone();
+    let cancel = cancel.clone();
     modules.global_async_function("fetch", move |args, call| {
         let request = parse_request(&args)?;
         let grants = grants.clone();
         let bridge = bridge.clone();
-        bridge.resolve_response(call, async move { execute(&grants, &request) });
+        let cancel = cancel.clone();
+        bridge.resolve_response(call, async move { execute(&grants, &request, &cancel) });
         Ok(())
     })
 }
@@ -190,7 +198,14 @@ fn authorize(grants: &[Fetch], url: &Url, method: &str) -> Result<(), String> {
     }
 }
 
-fn execute(grants: &[Fetch], request: &Request) -> Result<kg_script::Response, HostError> {
+fn execute(
+    grants: &[Fetch],
+    request: &Request,
+    cancel: &AtomicBool,
+) -> Result<kg_script::Response, HostError> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(HostError::new("fetch cancelled"));
+    }
     authorize(grants, &request.url, &request.method).map_err(HostError::new)?;
     let header_refs: Vec<(&str, &str)> = request
         .headers
@@ -206,13 +221,16 @@ fn execute(grants: &[Fetch], request: &Request) -> Result<kg_script::Response, H
             body: &request.body,
             timeout: Duration::from_secs(30),
             connect_timeout: Duration::from_secs(10),
+            stall_timeout: None,
             limit: MAX_BODY_BYTES,
             redirects: Redirects::Follow {
                 max: MAX_REDIRECTS,
                 allowed: Box::new(move |url, method| {
                     authorize(&redirect_grants, url, method).is_ok()
                 }),
+                limit: None,
             },
+            cancel: Some(cancel),
         },
     )
     .map_err(|error| http_error(&error))?;
@@ -233,5 +251,12 @@ fn execute(grants: &[Fetch], request: &Request) -> Result<kg_script::Response, H
 }
 
 fn http_error(error: &HttpError) -> HostError {
-    HostError::new(error.to_string())
+    match error {
+        HttpError::Cancelled => HostError::new("fetch cancelled"),
+        other => HostError::new(other.to_string()),
+    }
 }
+
+#[cfg(test)]
+#[path = "fetch_test.rs"]
+mod fetch_test;

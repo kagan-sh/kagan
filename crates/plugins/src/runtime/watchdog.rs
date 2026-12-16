@@ -1,6 +1,5 @@
 #[derive(Default)]
 pub(crate) struct Watchdog {
-    pub(crate) slow: bool,
     pub(crate) error: Option<String>,
 }
 
@@ -23,8 +22,6 @@ pub struct PluginStatus {
     /// Whether the person has it enabled.
     pub enabled: bool,
     pub state: PluginState,
-    /// Whether it has been slow enough to warn about.
-    pub slow: bool,
     /// Why it failed to load, when it did.
     pub error: Option<String>,
     /// What the person must know about it, when there is anything.

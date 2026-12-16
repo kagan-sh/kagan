@@ -470,7 +470,7 @@ A manifest that declares a native-view key (`ui.panels[].view`, `ui.overlay`, or
 
 ### `List`, `Logs`, `Types`
 
-- **Shows**: `List` the installed plugins [book:plugins], with `state: "outdated"` and the sentence in `error` for an outdated manifest [docs:plugin-api]. `Logs` its log, crashes, and slow marks; `kg` implements `--follow` by repeating the read, so the op itself never follows [book:plugins] [docs:self-extend]. The log keeps the current file and one previous file, each at most 10 MiB; a cursor past the end returns `reset` and starts at 0; a record larger than 10 MiB is rejected [docs:self-extend]. `Types` rewrites the declaration files for this version [docs:self-extend].
+- **Shows**: `List` the installed plugins [book:plugins], with `state: "outdated"` and the sentence in `error` for an outdated manifest [docs:plugin-api]. `Logs` its log and crashes; `kg` implements `--follow` by repeating the read, so the op itself never follows [book:plugins] [docs:self-extend]. The log keeps the current file and one previous file, each at most 10 MiB; a cursor past the end returns `reset` and starts at 0; a record larger than 10 MiB is rejected [docs:self-extend]. `Types` rewrites the declaration files for this version [docs:self-extend].
 - **Refused when**: a missing plugin id — `not-found` [op/]. A log record larger than 10 MiB — `invalid` [docs:self-extend] [op/]. Any other log or types failure — `failed` [op/].
 
 ### `Start`

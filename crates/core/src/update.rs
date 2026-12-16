@@ -408,15 +408,18 @@ fn get(url: &str) -> std::result::Result<Vec<u8>, UpdateError> {
             body: &[],
             timeout: Duration::from_secs(600),
             connect_timeout: Duration::from_secs(15),
+            stall_timeout: None,
             limit: LIMIT,
             redirects: crate::http::Redirects::Follow {
                 max: 10,
                 allowed: Box::new(|url, _| allowed(url)),
+                limit: None,
             },
+            cancel: None,
         },
     )
     .map_err(|error| match error {
-        crate::http::HttpError::TooBig => UpdateError::TooBig {
+        crate::http::HttpError::TooBig(_) => UpdateError::TooBig {
             url: url.to_owned(),
         },
         crate::http::HttpError::Body(reason) => UpdateError::Download {

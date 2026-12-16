@@ -75,22 +75,10 @@ impl Storage {
                 bytes.len()
             ));
         }
-        let _ = root.dir.remove_file(TEMP);
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        let mut file = root
-            .dir
-            .open_with(TEMP, &options)
-            .map_err(|error| format!("cannot write {FILE}: {error}"))?;
-        file.write_all(&bytes)
-            .and_then(|()| file.flush())
-            .map_err(|error| format!("cannot write {FILE}: {error}"))?;
-        drop(file);
-        if let Err(error) = root.dir.rename(TEMP, &root.dir, FILE) {
-            let _ = root.dir.remove_file(TEMP);
-            return Err(format!("cannot write {FILE}: {error}"));
-        }
-        Ok(())
+        persist_bytes(root, &bytes, |file, bytes| {
+            file.write_all(bytes)?;
+            file.flush()
+        })
     }
 
     fn get(&mut self, key: &str) -> Result<Option<String>, String> {
@@ -134,6 +122,31 @@ impl Storage {
         self.values = Some(next);
         Ok(())
     }
+}
+
+fn persist_bytes(
+    root: &Root,
+    bytes: &[u8],
+    write: impl FnOnce(&mut cap_std::fs::File, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let _ = root.dir.remove_file(TEMP);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    let mut file = root
+        .dir
+        .open_with(TEMP, &options)
+        .map_err(|error| format!("cannot write {FILE}: {error}"))?;
+    let written = write(&mut file, bytes);
+    drop(file);
+    if let Err(error) = written {
+        let _ = root.dir.remove_file(TEMP);
+        return Err(format!("cannot write {FILE}: {error}"));
+    }
+    if let Err(error) = root.dir.rename(TEMP, &root.dir, FILE) {
+        let _ = root.dir.remove_file(TEMP);
+        return Err(format!("cannot write {FILE}: {error}"));
+    }
+    Ok(())
 }
 
 pub(crate) fn install(
@@ -180,4 +193,25 @@ pub(crate) fn install(
                 Ok(HostValue::Null)
             }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_write_error_removes_the_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let root = files::hold(&data).unwrap();
+        let error = persist_bytes(&root, b"{}", |_, _| Err(std::io::Error::other("disk full")))
+            .unwrap_err();
+        assert!(error.contains("disk full"), "{error}");
+        let left: Vec<_> = std::fs::read_dir(&data)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert!(left.is_empty(), "temp file left behind: {left:?}");
+    }
 }

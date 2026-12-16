@@ -4,6 +4,7 @@ mod chat;
 mod contract;
 mod contributions;
 mod diagnostics;
+mod engine;
 mod files;
 mod fs;
 mod host;

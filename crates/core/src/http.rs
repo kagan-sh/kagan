@@ -4,27 +4,29 @@
 )]
 
 mod curl;
+mod loopback;
 
 use std::fmt::Write as _;
-use std::io::{self, BufRead as _, BufReader, Read as _, Seek as _, Write as _};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
+use std::io::{self, Read as _, Seek as _};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use sha2::Digest as _;
-use url::{Host, Url};
+use url::Url;
 
 const USER_AGENT: &str = concat!("kagan/", env!("CARGO_PKG_VERSION"));
 const MAX_HEAD: usize = 64 * 1024;
 const MAX_CHUNK_LINE: usize = 1024;
 
 pub type RedirectCheck = dyn Fn(&Url, &str) -> bool;
+pub type RedirectLimit = dyn Fn(&Url) -> Result<u64, String>;
 
 pub enum Redirects {
     None,
     Follow {
         max: usize,
         allowed: Box<RedirectCheck>,
+        limit: Option<Box<RedirectLimit>>,
     },
 }
 
@@ -34,8 +36,10 @@ pub struct Request<'a> {
     pub body: &'a [u8],
     pub timeout: Duration,
     pub connect_timeout: Duration,
+    pub stall_timeout: Option<Duration>,
     pub limit: u64,
     pub redirects: Redirects,
+    pub cancel: Option<&'a AtomicBool>,
 }
 
 pub struct Response {
@@ -63,11 +67,13 @@ pub enum HttpError {
     #[error("{0}")]
     Body(String),
     #[error("reply is too large")]
-    TooBig,
+    TooBig(u64),
     #[error("curl: {0}")]
     Curl(String),
     #[error("download cancelled")]
     Cancelled,
+    #[error("download failed with HTTP {0}")]
+    Status(u16),
     #[error("{0}")]
     Sink(String),
     #[error("{0}")]
@@ -91,12 +97,12 @@ pub fn get(initial: &Url, request: &Request<'_>) -> Result<Response, HttpError> 
     }
     let mut method = request.method.to_owned();
     let mut body = request.body.to_vec();
-    let mut headers = Vec::with_capacity(request.headers.len() + 1);
-    if !request
+    let default_agent = !request
         .headers
         .iter()
-        .any(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
-    {
+        .any(|(name, _)| name.eq_ignore_ascii_case("user-agent"));
+    let mut headers = Vec::with_capacity(request.headers.len() + usize::from(default_agent));
+    if default_agent {
         headers.push(("User-Agent".to_owned(), USER_AGENT.to_owned()));
     }
     for &(name, value) in request.headers {
@@ -106,6 +112,9 @@ pub fn get(initial: &Url, request: &Request<'_>) -> Result<Response, HttpError> 
     let mut url = initial.clone();
     let mut hops = 0usize;
     loop {
+        if cancelled(request.cancel) {
+            return Err(HttpError::Cancelled);
+        }
         let response = perform(&url, &method, &body, &headers, request, deadline)?;
         let Some(next) = redirect_target(&url, &response, &request.redirects, hops)? else {
             let mut response = response;
@@ -123,9 +132,6 @@ pub fn get(initial: &Url, request: &Request<'_>) -> Result<Response, HttpError> 
                     && !name.eq_ignore_ascii_case("content-type")
             });
         }
-        if !same_origin(&url, &next) {
-            headers.retain(|(name, _)| !name.eq_ignore_ascii_case("authorization"));
-        }
         if let Redirects::Follow { allowed, .. } = &request.redirects
             && !allowed(&next, &method)
         {
@@ -133,9 +139,57 @@ pub fn get(initial: &Url, request: &Request<'_>) -> Result<Response, HttpError> 
                 "redirect target is not allowed".to_owned(),
             ));
         }
+        check_redirect(
+            &url,
+            &next,
+            &method,
+            headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("authorization")),
+            has_caller_headers(&headers, default_agent),
+        )?;
         url = next;
         hops += 1;
     }
+}
+
+fn cancelled(cancel: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|flag| flag.load(Ordering::Acquire))
+}
+
+fn has_caller_headers(headers: &[(String, String)], default_agent: bool) -> bool {
+    headers.len() > usize::from(default_agent)
+}
+
+fn check_redirect(
+    current: &Url,
+    next: &Url,
+    method: &str,
+    has_authorization: bool,
+    has_caller_headers: bool,
+) -> Result<(), HttpError> {
+    if current.scheme() == "https" && next.scheme() != "https" {
+        return Err(HttpError::Redirect(format!(
+            "redirect from {current} to {next} refused because it is an HTTPS downgrade"
+        )));
+    }
+    let cross_origin = !same_origin(current, next);
+    if method != "GET" && cross_origin {
+        return Err(HttpError::Redirect(format!(
+            "cross-origin redirect from {current} to {next} refused because it would replay a {method} request"
+        )));
+    }
+    if cross_origin && has_authorization {
+        return Err(HttpError::Redirect(format!(
+            "cross-origin redirect from {current} to {next} refused because the request carries Authorization"
+        )));
+    }
+    if cross_origin && has_caller_headers {
+        return Err(HttpError::Redirect(format!(
+            "cross-origin redirect from {current} to {next} refused because caller-supplied request headers would be replayed"
+        )));
+    }
+    Ok(())
 }
 
 fn valid_method(method: &str) -> bool {
@@ -155,7 +209,7 @@ fn perform(
 ) -> Result<Response, HttpError> {
     match url.scheme() {
         "https" => curl::https_get(url, method, body, headers, request, deadline),
-        "http" => loopback_request(url, method, body, headers, request, deadline),
+        "http" => loopback::request(url, method, body, headers, request, deadline, request.limit),
         _ => Err(HttpError::UnsupportedUrl),
     }
 }
@@ -240,156 +294,6 @@ fn io_error(error: io::Error) -> HttpError {
     }
 }
 
-fn loopback_addr(url: &Url) -> Result<SocketAddr, HttpError> {
-    let ip = match url.host() {
-        Some(Host::Ipv4(ip)) if ip.is_loopback() => IpAddr::V4(ip),
-        Some(Host::Ipv6(ip)) if ip.is_loopback() => IpAddr::V6(ip),
-        Some(Host::Domain("localhost")) => IpAddr::V4(Ipv4Addr::LOCALHOST),
-        _ => return Err(HttpError::UnsupportedUrl),
-    };
-    let port = url
-        .port_or_known_default()
-        .ok_or(HttpError::UnsupportedUrl)?;
-    Ok(SocketAddr::new(ip, port))
-}
-
-fn host_header(url: &Url) -> String {
-    let host = url.host_str().unwrap_or_default();
-    url.port()
-        .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"))
-}
-
-fn request_target(url: &Url) -> Result<String, HttpError> {
-    let mut target = url.path().to_owned();
-    if target.is_empty() {
-        target.push('/');
-    }
-    if let Some(query) = url.query() {
-        target.push('?');
-        target.push_str(query);
-    }
-    if target.bytes().any(is_forbidden_control) {
-        return Err(HttpError::UnsupportedUrl);
-    }
-    Ok(target)
-}
-
-fn loopback_request(
-    url: &Url,
-    method: &str,
-    body: &[u8],
-    headers: &[(String, String)],
-    request: &Request<'_>,
-    deadline: Instant,
-) -> Result<Response, HttpError> {
-    let addr = loopback_addr(url)?;
-    let connect_timeout = remaining(deadline)?.min(request.connect_timeout);
-    let mut stream = TcpStream::connect_timeout(&addr, connect_timeout).map_err(io_error)?;
-    stream
-        .set_write_timeout(Some(remaining(deadline)?))
-        .map_err(io_error)?;
-    let mut head = format!(
-        "{method} {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n",
-        request_target(url)?,
-        host_header(url)
-    );
-    for (name, value) in headers {
-        head.push_str(name);
-        head.push_str(": ");
-        head.push_str(value);
-        head.push_str("\r\n");
-    }
-    if !body.is_empty() {
-        let _ = write!(head, "Content-Length: {}\r\n", body.len());
-    }
-    head.push_str("\r\n");
-    stream.write_all(head.as_bytes()).map_err(io_error)?;
-    if !body.is_empty() {
-        stream.write_all(body).map_err(io_error)?;
-    }
-    stream.flush().map_err(io_error)?;
-    let mut reader = BufReader::new(stream);
-    let bytes = read_head_bytes(&mut reader, deadline)?;
-    let (status, response_headers) = parse_head(&bytes)?;
-    let content_length = parse_content_length(&response_headers)?;
-    let body = if matches!(status, 204 | 304) || (100..200).contains(&status) {
-        Vec::new()
-    } else {
-        read_body(
-            &mut reader,
-            deadline,
-            request.limit,
-            &response_headers,
-            content_length,
-        )?
-    };
-    Ok(Response {
-        status,
-        headers: response_headers,
-        content_length,
-        body,
-        url: url.to_string(),
-    })
-}
-
-fn arm_read(stream: &TcpStream, deadline: Instant) -> Result<(), HttpError> {
-    stream
-        .set_read_timeout(Some(remaining(deadline)?))
-        .map_err(io_error)
-}
-
-fn read_line_bytes(
-    reader: &mut BufReader<TcpStream>,
-    deadline: Instant,
-    limit: &mut usize,
-) -> Result<Option<Vec<u8>>, HttpError> {
-    let mut line = Vec::new();
-    loop {
-        arm_read(reader.get_ref(), deadline)?;
-        let buf = reader.fill_buf().map_err(io_error)?;
-        if buf.is_empty() {
-            if line.is_empty() {
-                return Ok(None);
-            }
-            return Err(HttpError::Malformed("reply ended inside a line".to_owned()));
-        }
-        let found = buf.iter().position(|&byte| byte == b'\n');
-        let take = found.map_or(buf.len(), |index| index + 1);
-        if take > *limit {
-            return Err(HttpError::Malformed("reply line is too long".to_owned()));
-        }
-        *limit -= take;
-        line.extend_from_slice(&buf[..take]);
-        reader.consume(take);
-        if found.is_some() {
-            return Ok(Some(line));
-        }
-    }
-}
-
-fn read_head_bytes(
-    reader: &mut BufReader<TcpStream>,
-    deadline: Instant,
-) -> Result<Vec<u8>, HttpError> {
-    let mut budget = MAX_HEAD;
-    let mut head = Vec::new();
-    let mut lines = 0usize;
-    loop {
-        let line = read_line_bytes(reader, deadline, &mut budget)?
-            .ok_or_else(|| HttpError::Malformed("reply ended before its headers".to_owned()))?;
-        let blank = line == b"\r\n" || line == b"\n";
-        if blank {
-            if lines == 0 {
-                return Err(HttpError::Malformed("reply has no status line".to_owned()));
-            }
-            break;
-        }
-        head.extend_from_slice(&line);
-        lines += 1;
-    }
-    Ok(head)
-}
-
 fn parse_head(bytes: &[u8]) -> Result<(u16, Vec<(String, String)>), HttpError> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| HttpError::Malformed("reply head is not text".to_owned()))?;
@@ -451,125 +355,6 @@ fn parse_content_length(headers: &[(String, String)]) -> Result<Option<u64>, Htt
     Ok(length)
 }
 
-fn chunked(headers: &[(String, String)]) -> Result<bool, HttpError> {
-    let mut last = None;
-    for (name, value) in headers {
-        if !name.eq_ignore_ascii_case("transfer-encoding") {
-            continue;
-        }
-        for token in value.split(',') {
-            let token = token.trim();
-            if !token.is_empty() {
-                last = Some(token);
-            }
-        }
-    }
-    match last {
-        None => Ok(false),
-        Some(token) if token.eq_ignore_ascii_case("chunked") => Ok(true),
-        Some(_) => Err(HttpError::Malformed(
-            "unsupported transfer encoding".to_owned(),
-        )),
-    }
-}
-
-fn read_body(
-    reader: &mut BufReader<TcpStream>,
-    deadline: Instant,
-    limit: u64,
-    headers: &[(String, String)],
-    content_length: Option<u64>,
-) -> Result<Vec<u8>, HttpError> {
-    let max = limit.saturating_add(1);
-    let mut body = Vec::new();
-    if chunked(headers)? {
-        read_chunked(reader, deadline, max, &mut body)?;
-    } else if let Some(length) = content_length {
-        read_exact_to(reader, deadline, length.min(max), &mut body)?;
-    } else {
-        read_to_eof(reader, deadline, max, &mut body)?;
-    }
-    Ok(body)
-}
-
-fn read_exact_to(
-    reader: &mut BufReader<TcpStream>,
-    deadline: Instant,
-    mut need: u64,
-    out: &mut Vec<u8>,
-) -> Result<(), HttpError> {
-    while need > 0 {
-        arm_read(reader.get_ref(), deadline)?;
-        let buf = reader.fill_buf().map_err(io_error)?;
-        if buf.is_empty() {
-            return Err(HttpError::Body("reply stopped early".to_owned()));
-        }
-        let take = buf.len().min(usize::try_from(need).unwrap_or(usize::MAX));
-        out.extend_from_slice(&buf[..take]);
-        reader.consume(take);
-        need -= take as u64;
-    }
-    Ok(())
-}
-
-fn read_to_eof(
-    reader: &mut BufReader<TcpStream>,
-    deadline: Instant,
-    max: u64,
-    out: &mut Vec<u8>,
-) -> Result<(), HttpError> {
-    while (out.len() as u64) < max {
-        arm_read(reader.get_ref(), deadline)?;
-        let buf = reader.fill_buf().map_err(io_error)?;
-        if buf.is_empty() {
-            return Ok(());
-        }
-        let remaining = max - out.len() as u64;
-        let take = buf
-            .len()
-            .min(usize::try_from(remaining).unwrap_or(usize::MAX));
-        out.extend_from_slice(&buf[..take]);
-        reader.consume(take);
-    }
-    Ok(())
-}
-
-fn read_chunked(
-    reader: &mut BufReader<TcpStream>,
-    deadline: Instant,
-    max: u64,
-    out: &mut Vec<u8>,
-) -> Result<(), HttpError> {
-    loop {
-        if out.len() as u64 >= max {
-            return Ok(());
-        }
-        let mut line_budget = MAX_CHUNK_LINE;
-        let line = read_line_bytes(reader, deadline, &mut line_budget)?
-            .ok_or_else(|| HttpError::Body("reply ended in a chunk size".to_owned()))?;
-        let text = std::str::from_utf8(&line)
-            .map_err(|_| HttpError::Body("chunk size is not text".to_owned()))?;
-        let size_text = text.trim().split(';').next().map_or_default(str::trim);
-        let size = u64::from_str_radix(size_text, 16)
-            .map_err(|_| HttpError::Body("chunk size is not valid".to_owned()))?;
-        if size == 0 {
-            return Ok(());
-        }
-        let remaining = max.saturating_sub(out.len() as u64);
-        let want = size.min(remaining);
-        read_exact_to(reader, deadline, want, out)?;
-        if want < size || out.len() as u64 >= max {
-            return Ok(());
-        }
-        let mut crlf_budget = 2usize;
-        let crlf = read_line_bytes(reader, deadline, &mut crlf_budget)?
-            .ok_or_else(|| HttpError::Body("reply ended after a chunk".to_owned()))?;
-        if crlf != b"\r\n" && crlf != b"\n" {
-            return Err(HttpError::Body("chunk is not terminated".to_owned()));
-        }
-    }
-}
-
 enum DownloadBody {
     File(tempfile::NamedTempFile),
     Bytes(Vec<u8>),
@@ -588,12 +373,20 @@ fn download_hop(
     request: &Request<'_>,
     deadline: Instant,
     cancel: &AtomicBool,
+    limit: u64,
 ) -> Result<DownloadHop, HttpError> {
     match url.scheme() {
         "https" => {
             let body_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
-            let (status, headers, content_length) =
-                curl::https_download_to(url, headers, request, deadline, body_file.path(), cancel)?;
+            let (status, headers, content_length) = curl::https_download_to(
+                url,
+                headers,
+                request,
+                deadline,
+                body_file.path(),
+                cancel,
+                limit,
+            )?;
             Ok(DownloadHop {
                 status,
                 headers,
@@ -602,7 +395,7 @@ fn download_hop(
             })
         }
         "http" => {
-            let response = loopback_request(url, "GET", &[], headers, request, deadline)?;
+            let response = loopback::request(url, "GET", &[], headers, request, deadline, limit)?;
             Ok(DownloadHop {
                 status: response.status,
                 headers: response.headers,
@@ -628,7 +421,7 @@ fn stream_download(
         }
         bytes += chunk.len() as u64;
         if bytes > limit {
-            return Err(HttpError::TooBig);
+            return Err(HttpError::TooBig(limit));
         }
         hasher.update(chunk);
         sink(chunk).map_err(HttpError::Sink)
@@ -681,12 +474,13 @@ pub fn download(
         headers.push((name.to_owned(), value.to_owned()));
     }
     let mut url = initial.clone();
+    let mut limit = request.limit;
     let mut hops = 0usize;
     loop {
         if cancel.load(Ordering::Acquire) {
             return Err(HttpError::Cancelled);
         }
-        let hop = download_hop(&url, &headers, request, deadline, cancel)?;
+        let hop = download_hop(&url, &headers, request, deadline, cancel, limit)?;
         if matches!(hop.status, 301 | 302 | 303 | 307 | 308) {
             let response = Response {
                 status: hop.status,
@@ -700,24 +494,34 @@ pub fn download(
                     "redirect has no Location header".to_owned(),
                 ));
             };
-            if let Redirects::Follow { allowed, .. } = &request.redirects
-                && !allowed(&next, "GET")
+            if let Redirects::Follow {
+                allowed,
+                limit: cap,
+                ..
+            } = &request.redirects
             {
-                return Err(HttpError::Redirect(
-                    "redirect target is not allowed".to_owned(),
-                ));
+                if !allowed(&next, "GET") {
+                    return Err(HttpError::Redirect(
+                        "redirect target is not allowed".to_owned(),
+                    ));
+                }
+                if let Some(cap) = cap {
+                    let grant = cap(&next).map_err(HttpError::Redirect)?;
+                    limit = limit.min(grant);
+                }
             }
+            check_redirect(&url, &next, "GET", false, false)?;
             url = next;
             hops += 1;
             continue;
         }
-        if hop
-            .content_length
-            .is_some_and(|length| length > request.limit)
-        {
-            return Err(HttpError::TooBig);
+        if !(200..300).contains(&hop.status) {
+            return Err(HttpError::Status(hop.status));
         }
-        let (bytes, sha256) = stream_download(hop.body, request.limit, cancel, &mut sink)?;
+        if hop.content_length.is_some_and(|length| length > limit) {
+            return Err(HttpError::TooBig(limit));
+        }
+        let (bytes, sha256) = stream_download(hop.body, limit, cancel, &mut sink)?;
         return Ok(DownloadOutcome {
             status: hop.status,
             url: url.to_string(),
@@ -727,6 +531,7 @@ pub fn download(
     }
 }
 
+#[derive(Debug)]
 pub struct DownloadOutcome {
     pub status: u16,
     pub url: String,
@@ -740,6 +545,11 @@ fn hex(bytes: &[u8]) -> String {
         let _ = write!(text, "{byte:02x}");
     }
     text
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn with_test_curl<R>(program: &std::path::Path, body: impl FnOnce() -> R) -> R {
+    curl::with_test_program(program, body)
 }
 
 #[cfg(test)]

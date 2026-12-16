@@ -290,9 +290,15 @@ impl Script {
             });
             {
                 let mut timers = self.timers.borrow_mut();
-                if let Some(entry) = timers.get_mut(&id) {
+                if matches!(result, Err(ScriptError::Budget)) {
+                    timers.remove(&id);
+                } else if let Some(entry) = timers.get_mut(&id) {
                     match entry.repeat {
-                        Some(interval) => entry.due = now + interval,
+                        Some(interval) if result.is_ok() => entry.due = now + interval,
+                        Some(interval) => {
+                            let base = Instant::now().max(now);
+                            entry.due = base + interval.max(Duration::from_millis(1));
+                        }
                         None => {
                             timers.remove(&id);
                         }

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use gpui_kit::Context;
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
@@ -116,10 +117,6 @@ impl PluginHost {
         self.records
             .iter()
             .map(|(id, record)| {
-                let active = self.active.get(id);
-                let watchdog = active
-                    .and_then(|active| active.loaded.as_ref())
-                    .map(|loaded| &loaded.watchdog);
                 let approved = crate::ops::approved(record).unwrap_or_else(|error| {
                     eprintln!("kg: {error}");
                     Grant::default()
@@ -140,7 +137,6 @@ impl PluginHost {
                     powers: approved.lines(),
                     enabled: record.enabled,
                     state,
-                    slow: watchdog.is_some_and(|watchdog| watchdog.slow),
                     error: self.failure(id),
                     note: tool_notes.get(id).cloned(),
                 }
@@ -221,6 +217,30 @@ impl PluginHost {
         self.active
             .get(id)
             .is_some_and(|active| active.loaded.is_some())
+    }
+}
+impl PluginHost {
+    pub(crate) fn runtime_failed(&mut self, id: &PluginId, message: &str, cx: &mut Context<Self>) {
+        let changed = self
+            .active
+            .get_mut(id)
+            .and_then(|active| active.loaded.as_mut())
+            .is_some_and(|loaded| {
+                if loaded.watchdog.error.as_deref() == Some(message) {
+                    return false;
+                }
+                loaded.watchdog.error = Some(message.to_owned());
+                loaded.downloads.close();
+                true
+            });
+        if !changed {
+            return;
+        }
+        self.secrets.note_later(id, crate::Level::Warn, message, cx);
+        if let Some(strip) = crate::PluginStrip::global(cx) {
+            strip.update(cx, |strip, cx| strip.clear(id, cx));
+        }
+        cx.notify();
     }
 }
 impl PluginHost {

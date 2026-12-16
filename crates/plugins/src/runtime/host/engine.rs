@@ -5,7 +5,7 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{App, AsyncApp, Context, Task};
+use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
 use kg_domain::PluginId;
 use kg_script::{CallId, Response, Script};
 
@@ -75,8 +75,8 @@ impl Bridge {
         });
     }
 
-    fn take(&self) -> Vec<Delivery> {
-        self.state.borrow_mut().deliveries.drain(..).collect()
+    fn pop(&self) -> Option<Delivery> {
+        self.state.borrow_mut().deliveries.pop_front()
     }
 }
 
@@ -88,137 +88,116 @@ impl Runtime {
     pub(crate) fn start(
         cx: &mut Context<PluginHost>,
         id: PluginId,
-        data_dir: std::path::PathBuf,
         script: Script,
         bridge: Bridge,
         wakeup: async_channel::Receiver<()>,
     ) -> Self {
         let script = Rc::new(RefCell::new(script));
-        let driver = cx.spawn(async move |_, cx| {
-            drive(cx, &script, &bridge, &wakeup, &data_dir, &id).await;
+        let driver = cx.spawn(async move |this, cx| {
+            drive(this, cx, &script, &bridge, &wakeup, &id).await;
         });
         Self { _driver: driver }
     }
 }
 
-enum Wake {
-    Closed,
-    Signal,
-    Timer(Instant),
+struct Step {
+    more: bool,
+    error: Option<String>,
 }
 
 async fn drive(
+    this: WeakEntity<PluginHost>,
     cx: &mut AsyncApp,
     script: &Rc<RefCell<Script>>,
     bridge: &Bridge,
     wakeup: &async_channel::Receiver<()>,
-    data_dir: &std::path::Path,
     id: &PluginId,
 ) {
+    let mut pending_jobs = true;
     loop {
-        let action = cx.update(|app| step(app, script, bridge, data_dir, id, None));
-        if action == Action::Retry {
+        let step = cx.update(|app| step_once(app, script, bridge, &mut pending_jobs));
+        if let Some(message) = step.error {
+            let _ = this.update(cx, |host, cx| host.runtime_failed(id, &message, cx));
+        }
+        if step.more {
+            cx.background_executor().timer(Duration::ZERO).await;
             continue;
         }
         let now = Instant::now();
         let due = script.borrow().next_timer();
-        let wake = match due {
-            None => match wakeup.recv().await {
-                Ok(()) => Wake::Signal,
-                Err(_) => Wake::Closed,
-            },
+        match due {
+            None => {
+                if wakeup.recv().await.is_err() {
+                    return;
+                }
+            }
             Some(due) if due <= now => {
-                cx.background_executor()
-                    .timer(Duration::from_millis(1))
-                    .await;
-                Wake::Timer(due)
+                cx.background_executor().timer(Duration::ZERO).await;
             }
             Some(due) => {
                 let duration = due.saturating_duration_since(now);
                 let timer = cx.background_executor().timer(duration);
-                match futures::future::select(pin!(wakeup.recv()), pin!(timer)).await {
-                    futures::future::Either::Left((Ok(()), _)) => Wake::Signal,
-                    futures::future::Either::Left((Err(_), _)) => Wake::Closed,
-                    futures::future::Either::Right(((), _)) => Wake::Timer(due),
+                if let futures::future::Either::Left((Err(_), _)) =
+                    futures::future::select(pin!(wakeup.recv()), pin!(timer)).await
+                {
+                    return;
                 }
-            }
-        };
-        match wake {
-            Wake::Closed => return,
-            Wake::Signal => {}
-            Wake::Timer(due) => {
-                let _ = cx.update(|app| step(app, script, bridge, data_dir, id, Some(due)));
             }
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Action {
-    Wait,
-    Retry,
-}
-
-fn step(
+fn step_once(
     app: &mut App,
     script: &Rc<RefCell<Script>>,
     bridge: &Bridge,
-    data_dir: &std::path::Path,
-    id: &PluginId,
-    now: Option<Instant>,
-) -> Action {
+    pending_jobs: &mut bool,
+) -> Step {
     enter_app(app, || {
-        let mut deliveries = Some(bridge.take());
         let mut script = script.borrow_mut();
-        let mut retry = false;
-        let now = || now.unwrap_or_else(Instant::now);
-        for _ in 0..64 {
-            for delivery in deliveries.take().unwrap_or_default() {
-                let outcome = match delivery {
-                    Delivery::Value(call, result) => script
-                        .resolve(call, result)
-                        .map_err(|error| error.to_string()),
-                    Delivery::Response(call, result) => script
-                        .resolve_response(call, result)
-                        .map_err(|error| error.to_string()),
-                };
-                if let Err(error) = outcome {
-                    note(data_dir, id, &error);
-                    retry = true;
-                }
-            }
-            match script.run_pending() {
-                Ok(()) => {}
-                Err(error) => {
-                    note(data_dir, id, &error.to_string());
-                    retry = true;
-                    break;
-                }
-            }
-            let mut fired = false;
-            for _ in 0..64 {
-                let at = now();
-                let due = script.next_timer().is_some_and(|deadline| deadline <= at);
-                if !due {
-                    break;
-                }
-                match script.fire_timers(at) {
-                    Ok(()) => fired = true,
-                    Err(error) => {
-                        note(data_dir, id, &error.to_string());
-                        retry = true;
-                        break;
+        if let Some(delivery) = bridge.pop() {
+            let outcome = match delivery {
+                Delivery::Value(call, result) => script
+                    .resolve(call, result)
+                    .map_err(|error| error.to_string()),
+                Delivery::Response(call, result) => script
+                    .resolve_response(call, result)
+                    .map_err(|error| error.to_string()),
+            };
+            *pending_jobs = true;
+            return Step {
+                more: true,
+                error: outcome.err(),
+            };
+        }
+        if *pending_jobs {
+            return match script.run_pending() {
+                Ok(()) => {
+                    *pending_jobs = false;
+                    Step {
+                        more: true,
+                        error: None,
                     }
                 }
-            }
-            if !fired {
-                break;
-            }
+                Err(error) => Step {
+                    more: true,
+                    error: Some(error.to_string()),
+                },
+            };
         }
-        if retry { Action::Retry } else { Action::Wait }
+        let now = Instant::now();
+        if script.next_timer().is_some_and(|deadline| deadline <= now) {
+            let error = script.fire_timers(now).err().map(|error| error.to_string());
+            *pending_jobs = true;
+            return Step { more: true, error };
+        }
+        Step {
+            more: false,
+            error: None,
+        }
     })
 }
 
-fn note(data_dir: &std::path::Path, id: &PluginId, message: &str) {
-    let _ = crate::log(data_dir, id, crate::Level::Warn, message);
-}
+#[cfg(test)]
+#[path = "engine_test.rs"]
+mod engine_test;

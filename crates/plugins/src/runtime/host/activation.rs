@@ -433,7 +433,7 @@ fn start_script(
     for module in modules {
         script_modules = script_modules.module(module.bind(&bridge));
     }
-    script_modules = crate::fetch::install(script_modules, &bridge, &fetch);
+    script_modules = crate::fetch::install(script_modules, &bridge, &fetch, &downloads.shared());
     script_modules = crate::local_storage::install(script_modules, &data, id, &secrets);
     let loaded = area::enter_app(cx, || {
         kg_script::Script::load(&root, &entry, script_modules, kg_script::Limits::default())
@@ -642,14 +642,7 @@ impl PluginHost {
             processes,
             downloads,
         } = loaded;
-        let runtime = ScriptRuntime::start(
-            cx,
-            id.clone(),
-            self.data_dir.clone(),
-            script,
-            bridge,
-            wakeup,
-        );
+        let runtime = ScriptRuntime::start(cx, id.clone(), script, bridge, wakeup);
         let Some(active) = self.active.get_mut(id).filter(|active| {
             active
                 .loading

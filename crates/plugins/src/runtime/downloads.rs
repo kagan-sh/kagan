@@ -135,13 +135,7 @@ pub(crate) fn module(
             let expected = digest(&options.sha256)?;
             let parsed = Url::parse(&url)
                 .map_err(|error| HostError::new(format!("invalid download URL: {error}")))?;
-            let limit = authorize(&parsed, &grants)?;
-            let limit = options.max_bytes.map_or(limit, |asked| asked.min(limit));
-            if limit == 0 || limit > HARD_MAX_DOWNLOAD_BYTES {
-                return Err(HostError::new(format!(
-                    "download request exceeds the {HARD_MAX_DOWNLOAD_BYTES} byte hard cap"
-                )));
-            }
+            let limit = request_limit(&parsed, &grants, options.max_bytes)?;
             Ok(async move {
                 execute(
                     root.as_ref(),
@@ -154,6 +148,22 @@ pub(crate) fn module(
                 )
             })
         })
+}
+
+fn request_limit(url: &Url, grants: &[Download], max_bytes: Option<u64>) -> Result<u64, HostError> {
+    let grant = authorize(url, grants)?;
+    if max_bytes.is_some_and(|asked| asked > HARD_MAX_DOWNLOAD_BYTES) {
+        return Err(HostError::new(format!(
+            "download request exceeds the {HARD_MAX_DOWNLOAD_BYTES} byte hard cap"
+        )));
+    }
+    let limit = max_bytes.map_or(grant, |asked| asked.min(grant));
+    if limit == 0 {
+        return Err(HostError::new(format!(
+            "download request exceeds the {HARD_MAX_DOWNLOAD_BYTES} byte hard cap"
+        )));
+    }
+    Ok(limit)
 }
 
 fn authorize(url: &Url, grants: &[Download]) -> Result<u64, HostError> {
@@ -233,7 +243,8 @@ fn execute(
         .open_with(&temp, &options)
         .map_err(|cause| HostError::new(format!("cannot create the download file: {cause}")))?;
     let mut file = file.into_std();
-    let redirect_grants = grants.to_vec();
+    let allowed_grants = grants.to_vec();
+    let cap_grants = grants.to_vec();
     let response = {
         let mut sink = |chunk: &[u8]| -> Result<(), String> {
             use std::io::Write as _;
@@ -245,11 +256,16 @@ fn execute(
             body: &[],
             timeout: Duration::from_secs(600),
             connect_timeout: Duration::from_secs(30),
+            stall_timeout: Some(Duration::from_secs(60)),
             limit,
             redirects: Redirects::Follow {
                 max: MAX_REDIRECTS,
-                allowed: Box::new(move |url, _| authorize(url, &redirect_grants).is_ok()),
+                allowed: Box::new(move |url, _| authorize(url, &allowed_grants).is_ok()),
+                limit: Some(Box::new(move |url| {
+                    authorize(url, &cap_grants).map_err(|error| error.to_string())
+                })),
             },
+            cancel: None,
         };
         http::download(url, &request, cancel, &mut sink)
     };
@@ -260,7 +276,7 @@ fn execute(
             let _ = root.dir.remove_file(&temp);
             return Err(match error {
                 HttpError::Cancelled => HostError::new("download cancelled"),
-                HttpError::TooBig => {
+                HttpError::TooBig(limit) => {
                     HostError::new(format!("download body exceeded the {limit} byte limit"))
                 }
                 other => HostError::new(other.to_string()),
@@ -268,13 +284,6 @@ fn execute(
         }
     };
     drop(file);
-    if !(200..300).contains(&outcome.status) {
-        let _ = root.dir.remove_file(&temp);
-        return Err(HostError::new(format!(
-            "download failed with HTTP {}",
-            outcome.status
-        )));
-    }
     if outcome.sha256 != hex(&expected) {
         let _ = root.dir.remove_file(&temp);
         return Err(HostError::new("download body does not match its SHA-256"));
@@ -291,14 +300,5 @@ fn execute(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dest_stays_inside_the_data_folder() {
-        for bad in ["..", "../x", "/abs", "a\\b", "a\0b", ""] {
-            assert!(dest(bad).is_err(), "{bad:?}");
-        }
-        assert_eq!(dest("a/b.bin").unwrap(), PathBuf::from("a/b.bin"));
-    }
-}
+#[path = "downloads_test.rs"]
+mod downloads_test;
