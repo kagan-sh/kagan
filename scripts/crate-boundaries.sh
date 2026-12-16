@@ -26,6 +26,7 @@ EXPECTED = {
     "kg": {"kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-ui"},
     "kg-ui": {"kg-core", "kg-domain", "kg-plugins", "kg-webview"},
     "kg-plugins": {"kg-core", "kg-domain", "kg-process", "kg-webview"},
+    "kg-script": set(),
     "kg-core": {"kg-domain", "kg-process", "kg-store", "kg-terminal"},
     "kg-store": {"kg-domain"},
     "kg-domain": set(),

@@ -181,6 +181,15 @@ crates/process/src/lib.rs 1
 crates/process/src/path.rs 6
 crates/process/src/process.rs 16
 crates/process/src/tree.rs 10
+crates/script/src/budget.rs 1
+crates/script/src/builtins/encoding.rs 5
+crates/script/src/error.rs 1
+crates/script/src/host.rs 15
+crates/script/src/lib.rs 1
+crates/script/src/resolver.rs 6
+crates/script/src/response.rs 1
+crates/script/src/script.rs 28
+crates/script/src/value.rs 30
 crates/store/src/lib.rs 2
 crates/store/src/store.rs 28
 crates/store/src/store/automation.rs 5

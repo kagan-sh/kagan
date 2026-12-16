@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 04dedf80c63bf3aedf41a0aa1108815ac9a6a3682f2e673348d47597273fc172
+cargo-lock 2e368a967ebf3f5f815749d7294d909f224fc84e7c78e37cc1b4d73196fff199
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -336,6 +336,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+kg-script: ported gpui-shell tests
+--------------------------------------------------------------------------------
+Portions of kg-script are derived from gpui-shell (https://github.com/kagan-sh/gpui-kit),
+Copyright the GPUI Kit contributors, licensed under the Apache License, Version 2.0.
+The ported parts are the test cases in crates/script/src/tests/standard_runtime.rs and
+crates/script/src/tests/host_api.rs, and the TextEncoder/TextDecoder, standard module and
+module resolver behaviour they specify.
+
+kg-script links rquickjs, rquickjs-core and rquickjs-sys, which link QuickJS-ng. Their MIT
+licenses are listed with the crate licenses below.
 
 --------------------------------------------------------------------------------
 NOTICE of quickjs-jit-stdlib, which includes LLRT's

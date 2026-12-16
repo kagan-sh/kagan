@@ -58,6 +58,11 @@ notice=$(dirname "$stdlib")/NOTICE
   cat assets/agents/Primer-MIT.txt
   echo
   echo "--------------------------------------------------------------------------------"
+  echo "kg-script: ported gpui-shell tests"
+  echo "--------------------------------------------------------------------------------"
+  cat crates/script/NOTICE
+  echo
+  echo "--------------------------------------------------------------------------------"
   echo "NOTICE of quickjs-jit-stdlib, which includes LLRT's"
   echo "--------------------------------------------------------------------------------"
   cat "$notice"
