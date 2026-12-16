@@ -3803,7 +3803,8 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/kagan-sh/gpui-kit?rev=853ecf5ce345df7a4b812eb6c3df5567a725cd8f#853ecf5ce345df7a4b812eb6c3df5567a725cd8f"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "162fc413a9240af4af03d54e03eb4d0f27854334243891dbcb53bf4a50662dfe"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
