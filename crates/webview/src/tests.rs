@@ -345,6 +345,22 @@ fn shifted_symbols_keep_the_key_a_binding_names() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn a_host_key_is_routed_only_while_the_page_has_the_keyboard() {
+    use crate::macos::delegates::route_host_key;
+
+    let keystroke = || gpui::Keystroke {
+        modifiers: gpui::Modifiers::default(),
+        key: "b".to_owned(),
+        key_char: None,
+    };
+    assert!(!route_host_key(false, Some(keystroke()), &|_| true));
+    assert!(route_host_key(true, Some(keystroke()), &|_| true));
+    assert!(!route_host_key(true, Some(keystroke()), &|_| false));
+    assert!(!route_host_key(true, None, &|_| true));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn a_mac_command_chord_becomes_a_gpui_keystroke() {
     use gpui::Modifiers;
 

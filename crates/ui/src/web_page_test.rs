@@ -95,6 +95,8 @@ fn sweeping_page_dirs_keeps_the_browser_profile() {
     let _ = std::fs::remove_dir_all(path);
 }
 
+// TestAppContext never calls fast::app_borrow::track_app, so app_is_borrowed() is always false
+// here; the wiring in build_view is covered only by review.
 #[test]
 fn a_host_key_while_the_app_is_borrowed_is_left_to_the_page() {
     let mut dispatched = false;

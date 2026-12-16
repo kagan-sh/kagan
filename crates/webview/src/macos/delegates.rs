@@ -45,10 +45,15 @@ define_class!(
             let Some(handler) = self.ivars().host_key_handler.as_ref() else {
                 return Bool::NO;
             };
-            let Some(keystroke) = keystroke_from_event(event) else {
-                return Bool::NO;
-            };
-            if handler(keystroke) { Bool::YES } else { Bool::NO }
+            if route_host_key(
+                keyboard_in_page(self),
+                keystroke_from_event(event),
+                handler.as_ref(),
+            ) {
+                Bool::YES
+            } else {
+                Bool::NO
+            }
         }
 
         #[unsafe(method(acceptsFirstMouse:))]
@@ -845,16 +850,26 @@ fn modifiers(flags: NSEventModifierFlags) -> gpui::Modifiers {
     }
 }
 
-pub(super) fn release_keyboard(page: &WKWebView, parent_view: &NSView) {
-    let has_keyboard = page
-        .window()
+fn keyboard_in_page(page: &WKWebView) -> bool {
+    page.window()
         .and_then(|window| window.firstResponder())
         .is_some_and(|responder| {
             responder
                 .downcast_ref::<NSView>()
                 .is_some_and(|view| view.isDescendantOf(page))
-        });
-    if has_keyboard {
+        })
+}
+
+pub(crate) fn route_host_key(
+    keyboard_in_page: bool,
+    keystroke: Option<gpui::Keystroke>,
+    handler: &dyn Fn(gpui::Keystroke) -> bool,
+) -> bool {
+    keyboard_in_page && keystroke.is_some_and(handler)
+}
+
+pub(super) fn release_keyboard(page: &WKWebView, parent_view: &NSView) {
+    if keyboard_in_page(page) {
         // SAFETY: `page` has a window and `parent_view` is its window content view.
         if let Some(window) = page.window() {
             let _ = window.makeFirstResponder(Some(parent_view));

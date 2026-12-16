@@ -410,7 +410,7 @@ fn a_host_chord_reaches_its_action_while_a_page_is_focused(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn a_multi_key_host_chord_follows_the_page_to_the_window(cx: &mut TestAppContext) {
+fn a_saved_multi_key_host_chord_does_not_start_from_a_page(cx: &mut TestAppContext) {
     let (page, kagan, window, _data) = open_stage_page(cx);
     let set = cx.update(|cx| {
         Workspace::dispatch(
@@ -434,66 +434,22 @@ fn a_multi_key_host_chord_follows_the_page_to_the_window(cx: &mut TestAppContext
         let handled = cx
             .update_window(window, |_, window, cx| page.press(key, window, cx))
             .unwrap();
-        assert!(handled, "{key} was left to the page");
+        assert!(!handled, "{key} was taken from the page");
         cx.run_until_parked();
     }
-    assert_ne!(
-        kagan.read_with(cx, |kagan, _| kagan.left_open()),
-        before,
-        "the saved two-key host chord did not run"
-    );
-}
-
-#[gpui_kit::test]
-fn an_interrupted_multi_key_host_chord_does_not_fire_later(cx: &mut TestAppContext) {
-    let (page, kagan, window, _data) = open_stage_page(cx);
-    let set = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Keymap(KeymapOp::Set {
-                action: "ToggleSidebar".into(),
-                key: "secondary-alt-x z".into(),
-                reset: false,
-                replace: false,
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(set).unwrap();
-    cx.run_until_parked();
-    let before = kagan.read_with(cx, |kagan, _| kagan.left_open());
-    let keys: Vec<_> = pressed("secondary-alt-x z")
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-    let prefix = cx
-        .update_window(window, |_, window, cx| page.press(&keys[0], window, cx))
-        .unwrap();
-    assert!(prefix, "the chord prefix was left to the page");
-    let middle = "a".to_owned();
-    let middle = cx
-        .update_window(window, |_, window, cx| page.press(&middle, window, cx))
-        .unwrap();
-    assert!(!middle, "the page key after the prefix was taken");
-    let completing = cx
-        .update_window(window, |_, window, cx| page.press(&keys[1], window, cx))
-        .unwrap();
     let lingering = cx
         .update_window(window, |_, window, _| {
             window.pending_input_keystrokes().is_some()
         })
         .unwrap();
     assert!(
-        !completing,
-        "the completing key was taken after the interruption"
-    );
-    assert!(
         !lingering,
-        "an interrupted host chord stayed pending in the window"
+        "a multi-key page key stayed pending in the window"
     );
     assert_eq!(
         kagan.read_with(cx, |kagan, _| kagan.left_open()),
         before,
-        "the interrupted chord ran its action later"
+        "the multi-key chord ran from the page"
     );
 }
 
