@@ -733,7 +733,7 @@ One file, read-only, in the Preview tab of the right sidebar [docs:look]. The wi
 
 ## Surface
 
-A plugin surface is a left tool, a center page, or a right tab its manifest declares [CONTEXT] [docs:plugin-api]. A command names the plugin and the panel id, and `Open` succeeds only once the target is in the drawn frame. A web panel's page is read and driven only inside `kg plugin preview`: core refuses these commands in every other window, because the person's window never drives a page and there is no switch to turn it on [docs:ui-driver]. A preview's window is never on screen, so a page that pauses on `visibilitychange` or waits for focus does not answer; the watch also reloads the plugin once just after start, so refs from before that reload die and the next snapshot names new ones.
+A plugin surface is a left tool, a center page, or a right tab its manifest declares [CONTEXT] [docs:plugin-api]. A command names the plugin and the panel id, and `Open` succeeds only once the target is in the drawn frame. A web panel's page is read and driven in any open window through the Browser tab's fixed scripts; a page loaded from a web address is snapshot-only, so its snapshot is read and actions are refused [docs:ui-driver]. A preview's window is never on screen, so a page that pauses on `visibilitychange` or waits for focus does not answer; the watch also reloads the plugin once just after start, so refs from before that reload die and the next snapshot names new ones.
 
 ### `List`, `Threads`
 
@@ -749,16 +749,16 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 
 ### `Snapshot`
 
-- **Allowed when**: the named panel's page is held by the window, and the workspace is a `kg plugin preview`.
+- **Allowed when**: the named panel's page is held by the window.
 - **Shows**: the page's address, title, controls with a `ref` each, readable text, and whether either was cut — the Browser tab's own reading. A password input's value is never shown.
-- **Refused when**: anywhere but a preview — ``drive a web panel in `kg plugin preview` `` — `invalid`; a panel that is not open — `the web panel is not open; open it with kg surface open` — `not-found`; a page that does not answer within 10 seconds — `the page did not answer within 10 seconds` — `failed`; an answer that is empty or not JSON — `the page could not be read; take the page over or try again` — `failed`.
+- **Refused when**: a panel that is not open — `the web panel is not open; open it with kg surface open` — `not-found`; a page that does not answer within 10 seconds — `the page did not answer within 10 seconds` — `failed`; an answer that is empty or not JSON — `the page could not be read; take the page over or try again` — `failed`.
 
 ### `Click`, `Fill`, `Type`, `Press`, `Select`, `Scroll`
 
-- **Allowed when**: the named panel's page is held by the window, and the workspace is a `kg plugin preview`.
+- **Allowed when**: the named panel's page is held by the window, and was not loaded from a web address.
 - **Changes**: runs the same fixed script as the Browser tab's verb of that name on the ref the last snapshot gave: `click` the control, `fill` its text, `type` into the focused control, `press` one key, `select` an option, or `scroll` the page by `dy` pixels.
 - **Shows**: done.
-- **Refused when**: anywhere but a preview — ``drive a web panel in `kg plugin preview` `` — `invalid`; a ref that is not on the page — `ref N is not on the page; take a fresh snapshot` — `not-found`; a `file` input — `a page cannot choose a file; the person uploads it` — `invalid`; empty text for `type` or text over 1 MiB — `invalid`; an empty key, or one that is neither a named key nor one character — `invalid`; no option matching the value or label — `invalid`, listing up to ten labels; a panel that is not open — `not-found`; no window — `failed`; a page that does not answer within 10 seconds — `failed`.
+- **Refused when**: a page loaded from a web address — `a page loaded from a web address is snapshot-only; actions do not drive it` — `invalid`; a ref that is not on the page — `ref N is not on the page; take a fresh snapshot` — `not-found`; a `file` input — `a page cannot choose a file; the person uploads it` — `invalid`; empty text for `type` or text over 1 MiB — `invalid`; an empty key, or one that is neither a named key nor one character — `invalid`; no option matching the value or label — `invalid`, listing up to ten labels; a panel that is not open — `not-found`; no window — `failed`; a page that does not answer within 10 seconds — `failed`.
 
 ## Ui
 
@@ -767,18 +767,33 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 ### `Snapshot`
 
 - **Allowed when**: a window is open [docs:ui-driver].
-- **Shows**: the observed elements: stable ids, role, label, value, bounds, focused, disabled, visible, and hint [docs:ui-driver] [book:cli].
+- **Shows**: the observed elements: stable ids, role, label, value, bounds, focused, disabled, visible, and hint [docs:ui-driver] [book:cli]. A web panel is a document named by its panel title; its children are the page's controls with refs `<panel-node-id>/<n>`, role, name, value, disabled, selected from checked, and focus.
 - **Refused when**: no driver — "the ui driver needs a kagan window" [docs:ui-driver] — `failed` [op/].
 
 ### `Click`
 
-- **Changes**: a left click at the element center [docs:ui-driver].
-- **Refused when**: a missing element — `not-found` [op/]. A click that would answer a person-only approval returns "person-only approvals cannot be answered with kg ui" [docs:ui-driver] — `failed` [op/].
+- **Changes**: a left click at the element center [docs:ui-driver]. A web page ref runs the Browser tab's click script on that page control.
+- **Refused when**: a missing element — `not-found` [op/]. A click that would answer a person-only approval returns "person-only approvals cannot be answered with kg ui" [docs:ui-driver] — `failed` [op/]. A page loaded from a web address refuses actions — `invalid`.
+
+### `Fill`
+
+- **Changes**: sets the web page control the ref names to the text, through the Browser tab's fill script.
+- **Refused when**: a ref that is not a web page ref — `invalid`; text over 1 MiB — `invalid`; a page loaded from a web address — `invalid`; the page's own refusals as Browser `Fill`.
 
 ### `Type`
 
 - **Changes**: sends the text to the focused control [docs:ui-driver].
 - **Refused when**: the person-only message above, when the keys would answer [docs:ui-driver] — `failed` [op/].
+
+### `Press`
+
+- **Changes**: presses a key in the web page the ref names through the Browser tab's press script.
+- **Refused when**: a ref that is not a web page ref — `invalid`; a page loaded from a web address — `invalid`; the Browser `Press` refusals.
+
+### `Select`
+
+- **Changes**: chooses an option in the web page's `<select>` control the ref names through the Browser tab's select script.
+- **Refused when**: a ref that is not a web page ref — `invalid`; a page loaded from a web address — `invalid`; the Browser `Select` refusals.
 
 ### `Key`
 
@@ -792,8 +807,8 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 
 ### `Scroll`
 
-- **Changes**: scrolls the element by `dy` pixels: negative scrolls down, positive scrolls up [docs:ui-driver].
-- **Refused when**: a missing element — `not-found` [op/].
+- **Changes**: scrolls the element by `dy` pixels: negative scrolls down, positive scrolls up [docs:ui-driver]. On a web page ref it scrolls that page through the Browser tab's scroll script.
+- **Refused when**: a missing element — `not-found` [op/]. A page loaded from a web address — `invalid`.
 
 ### `Screenshot`
 

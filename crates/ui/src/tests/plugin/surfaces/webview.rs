@@ -1,20 +1,23 @@
 use std::path::Path;
 
+use gpui_kit::ElementId;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::PluginId;
 #[cfg(target_os = "macos")]
-use kg_domain::{Op, PluginOp};
+use kg_domain::PluginOp;
+use kg_domain::{
+    InteractionOption, Op, OpError, OpResult, PluginId, SurfaceOp, UI_PERSON_ONLY, UiOp,
+};
 use serde_json::json;
 
-use super::{
-    body, box_of, install_pair, item, manifest, open_surface, surfaces, wide, write_plugin,
-};
 #[cfg(target_os = "macos")]
-use super::{close_surface, run};
+use super::close_surface;
+use super::{
+    body, box_of, install_pair, item, manifest, open_surface, run, surfaces, wide, write_plugin,
+};
 use crate::tests::kagan::{
-    bounds_of, click, focused_of, label, open_panel_menu, open_with_plugins_then, present,
-    selected_of, shows, shows_within, wait_until,
+    approvals_waiting, bounds_of, click, focused_of, label, open_panel_menu,
+    open_with_plugins_then, present, selected_of, shows, shows_within, wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -329,12 +332,12 @@ fn a_web_panel_is_labeled_for_kg_ui(cx: &mut TestAppContext) {
     open_surface(cx, WEB_PANEL, "board").unwrap();
     let right = web_panel_id(WEB_PANEL, "board");
     wait_until(cx, |cx| shows(cx, window, &right));
-    assert_eq!(label(cx, window, &right), "Web panel");
+    assert_eq!(label(cx, window, &right), "Board");
 
     open_surface(cx, WEB_PANEL, "stage").unwrap();
     let center = web_panel_id(WEB_PANEL, "stage");
     wait_until(cx, |cx| shows(cx, window, &center));
-    assert_eq!(label(cx, window, &center), "Web panel");
+    assert_eq!(label(cx, window, &center), "Stage");
 }
 
 // The page is native, so it starts 8 points inside the drawer and its seam never sits under it.
@@ -353,25 +356,322 @@ fn a_web_panel_in_the_drawer_starts_clear_of_its_seam(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
-fn a_web_panel_tells_kg_ui_it_cannot_drive_the_page(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
+fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
+    let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
+    cx.foreground_executor().block_test(task)
+}
+
+fn panel_node_id(plugin: &str, panel: &str) -> String {
+    let frame = web_panel_id(plugin, panel);
+    format!("{:?}", ElementId::Name(frame.into()))
+}
+
+fn open_board(
+    cx: &mut TestAppContext,
+    controls: Vec<crate::kagan::web_panel::FakeControl>,
+) -> (
+    crate::kagan::web_panel::FakePage,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let (kagan, window, data) = open_with_plugins_then(cx, install_web_panel);
+    let _ = kagan;
     wide(cx, window);
     open_surface(cx, WEB_PANEL, "board").unwrap();
     let right = web_panel_id(WEB_PANEL, "board");
     wait_until(cx, |cx| shows(cx, window, &right));
-    let hints = cx
-        .update_window(window, |_, window, cx| {
-            crate::ui_dispatch::render_frame(window, cx);
-            crate::ui_dispatch::snapshot(window, 0)
-                .elements
-                .into_iter()
-                .filter(|element| element.label.as_deref() == Some("Web panel"))
-                .map(|element| element.hint)
-                .collect::<Vec<_>>()
-        })
-        .unwrap();
-    assert_eq!(hints, vec![Some("kg ui cannot drive this page".to_owned())]);
+    let page = crate::kagan::web_panel::fake_page(WEB_PANEL, "board");
+    page.controls(controls);
+    let plugin = PluginId(WEB_PANEL.into());
+    let slot = format!("panel-{WEB_PANEL}-board");
+    cx.update(|cx| {
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &slot, true, cx);
+    });
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    (page, window, data)
+}
+
+#[gpui_kit::test]
+fn a_kg_ui_snapshot_lists_a_web_panels_controls_with_refs(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (_page, _window, _data) = open_board(
+        cx,
+        vec![
+            FakeControl::new("textbox", "Name").value("Ada"),
+            FakeControl::new("button", "Send").focused(),
+            FakeControl::new("checkbox", "Mute")
+                .checked(true)
+                .disabled(),
+        ],
+    );
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    let Ok(OpResult::Ui(snapshot)) = ui(cx, UiOp::Snapshot { window: 0 }) else {
+        panic!("a snapshot");
+    };
+    let node = snapshot
+        .elements
+        .iter()
+        .find(|element| element.role.as_deref() == Some("Document"))
+        .expect("the web panel node");
+    assert_eq!(node.id, node_id);
+    assert_eq!(node.label.as_deref(), Some("Board"));
+    assert_eq!(node.value, None);
+    assert_eq!(node.hint, None);
+    let controls: Vec<_> = snapshot
+        .elements
+        .iter()
+        .filter(|element| element.id.starts_with(&format!("{node_id}/")))
+        .collect();
+    assert_eq!(controls.len(), 3, "{controls:?}");
+    assert_eq!(controls[0].id, format!("{node_id}/1"));
+    assert_eq!(controls[0].role.as_deref(), Some("textbox"));
+    assert_eq!(controls[0].label.as_deref(), Some("Name"));
+    assert_eq!(controls[0].value.as_deref(), Some("Ada"));
+    assert_eq!(controls[0].focused, Some(false));
+    assert_eq!(controls[0].disabled, Some(false));
+    assert_eq!(controls[1].id, format!("{node_id}/2"));
+    assert_eq!(controls[1].role.as_deref(), Some("button"));
+    assert_eq!(controls[1].label.as_deref(), Some("Send"));
+    assert_eq!(controls[1].focused, Some(true));
+    assert_eq!(controls[2].id, format!("{node_id}/3"));
+    assert_eq!(controls[2].selected, Some(true));
+    assert_eq!(controls[2].disabled, Some(true));
+    assert!(
+        !snapshot
+            .elements
+            .iter()
+            .any(|element| element.hint.as_deref() == Some("kg ui cannot drive this page"))
+    );
+    let OpResult::SurfaceSnapshot(surface) = run(
+        cx,
+        Op::Surface(SurfaceOp::Snapshot {
+            plugin: PluginId(WEB_PANEL.into()),
+            id: "board".into(),
+        }),
+    )
+    .unwrap() else {
+        panic!("a surface snapshot");
+    };
+    assert_eq!(surface.controls.len(), 3);
+    assert_eq!(surface.controls[1].name, "Send");
+}
+
+#[gpui_kit::test]
+fn a_kg_ui_click_on_a_page_ref_reaches_the_page(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (page, _window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    assert_eq!(
+        ui(
+            cx,
+            UiOp::Click {
+                element_id: format!("{node_id}/1"),
+                within: None,
+                window: 0,
+            },
+        ),
+        Ok(OpResult::Done)
+    );
+    assert_eq!(page.clicked(), vec![1]);
+    assert!(
+        page.scripts()
+            .iter()
+            .any(|script| script.contains("pointerdown"))
+    );
+    let dead = ui(
+        cx,
+        UiOp::Click {
+            element_id: format!("{node_id}/9"),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(dead, Err(OpError::NotFound(ref message)) if message.contains("ref 9 is not on the page")),
+        "{dead:?}"
+    );
+    assert_eq!(
+        run(
+            cx,
+            Op::Surface(SurfaceOp::Click {
+                plugin: PluginId(WEB_PANEL.into()),
+                id: "board".into(),
+                ref_id: 1,
+            }),
+        ),
+        Ok(OpResult::Done)
+    );
+    assert_eq!(page.clicked(), vec![1, 1]);
+}
+
+#[gpui_kit::test]
+fn a_kg_ui_fill_and_select_on_page_refs_reach_the_page(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (page, _window, _data) = open_board(
+        cx,
+        vec![
+            FakeControl::new("textbox", "Name"),
+            FakeControl::new("combobox", "Colour"),
+        ],
+    );
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    assert_eq!(
+        ui(
+            cx,
+            UiOp::Fill {
+                element_id: format!("{node_id}/1"),
+                text: "hello".into(),
+                window: 0,
+            },
+        ),
+        Ok(OpResult::Done)
+    );
+    assert_eq!(
+        ui(
+            cx,
+            UiOp::Select {
+                element_id: format!("{node_id}/2"),
+                option: "Red".into(),
+                window: 0,
+            },
+        ),
+        Ok(OpResult::Done)
+    );
+    let scripts = page.scripts();
+    assert!(
+        scripts
+            .iter()
+            .any(|script| script.contains("put(element, \"hello\")")),
+        "{scripts:?}"
+    );
+    assert!(
+        scripts.iter().any(|script| script.contains("options.find")),
+        "{scripts:?}"
+    );
+    let native = ui(
+        cx,
+        UiOp::Fill {
+            element_id: "thread-title".into(),
+            text: "x".into(),
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(native, Err(OpError::Invalid(ref message)) if message.contains("web page ref")),
+        "{native:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_page_loaded_from_a_web_address_is_snapshot_only(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (page, _window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
+    page.set_url("http://127.0.0.1:9/");
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    let Ok(OpResult::Ui(snapshot)) = ui(cx, UiOp::Snapshot { window: 0 }) else {
+        panic!("a snapshot");
+    };
+    assert!(
+        snapshot
+            .elements
+            .iter()
+            .any(|element| element.id == format!("{node_id}/1"))
+    );
+    let refused = ui(
+        cx,
+        UiOp::Click {
+            element_id: format!("{node_id}/1"),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(refused, Err(OpError::Invalid(ref message)) if message.contains("snapshot-only")),
+        "{refused:?}"
+    );
+    let surface = run(
+        cx,
+        Op::Surface(SurfaceOp::Click {
+            plugin: PluginId(WEB_PANEL.into()),
+            id: "board".into(),
+            ref_id: 1,
+        }),
+    );
+    assert!(
+        matches!(surface, Err(OpError::Invalid(ref message)) if message.contains("snapshot-only")),
+        "{surface:?}"
+    );
+    assert!(page.clicked().is_empty());
+}
+
+#[gpui_kit::test]
+fn synthetic_input_cannot_answer_an_approval_beside_a_web_panel(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (page, window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
+    let options = vec![InteractionOption {
+        id: "yes".into(),
+        label: "Yes".into(),
+        description: None,
+        role: None,
+    }];
+    let asked = cx.update(|cx| {
+        Workspace::ask_for_person(None, None, "Delete the plugin?".into(), options, cx)
+    });
+    cx.run_until_parked();
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    assert_eq!(
+        ui(
+            cx,
+            UiOp::Click {
+                element_id: format!("{node_id}/1"),
+                within: None,
+                window: 0,
+            },
+        ),
+        Ok(OpResult::Done)
+    );
+    assert_eq!(page.clicked(), vec![1]);
+    let approval = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .expect("approval waiting")
+            .id
+            .0
+            .clone()
+    });
+    let name = format!("answer-{approval}-yes");
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "needs-you-header"));
+    click(cx, window, "needs-you-header");
+    wait_until(cx, |cx| shows(cx, window, &name));
+    let refused = ui(
+        cx,
+        UiOp::Click {
+            element_id: name.clone(),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(refused, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{refused:?}"
+    );
+    assert_eq!(approvals_waiting(cx), 1);
+    click(cx, window, &name);
+    assert_eq!(cx.foreground_executor().block_test(asked).unwrap(), "yes");
 }
 
 #[cfg(target_os = "macos")]

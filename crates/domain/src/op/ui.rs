@@ -60,9 +60,30 @@ pub enum UiOp {
         #[arg(long, default_value_t = 0)]
         window: u32,
     },
+    /// Set a web page control's text
+    Fill {
+        element_id: String,
+        text: String,
+        #[arg(long, default_value_t = 0)]
+        window: u32,
+    },
     /// Send text to the focused control
     Type {
         text: String,
+        #[arg(long, default_value_t = 0)]
+        window: u32,
+    },
+    /// Press a key in a web page control
+    Press {
+        element_id: String,
+        key: String,
+        #[arg(long, default_value_t = 0)]
+        window: u32,
+    },
+    /// Choose a web page select control's option
+    Select {
+        element_id: String,
+        option: String,
         #[arg(long, default_value_t = 0)]
         window: u32,
     },

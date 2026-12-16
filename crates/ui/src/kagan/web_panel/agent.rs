@@ -1,17 +1,13 @@
-use std::time::Duration;
-
 use gpui_kit::AppContext as _;
 
 use kg_domain::{OpError, OpResult, SurfaceOp};
 
-use super::native;
-use crate::kagan::browser::{act, chrome, snapshot};
+use super::drive;
+use crate::kagan::browser::{act, snapshot};
 
 const NEEDS_WINDOW: &str = "web panel control needs a kagan window";
-const WAIT: Duration = Duration::from_secs(10);
 
-// `kg surface` driving a panel's page. Core refuses it outside a preview, so this only runs in
-// the hidden kagan `kg plugin preview` starts.
+// `kg surface` and `kg ui` driving a panel's page through the same fixed scripts.
 pub(crate) async fn run(op: SurfaceOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
     let Some(act) = op.act() else {
         return Err(OpError::Invalid(
@@ -27,13 +23,12 @@ pub(crate) async fn run(op: SurfaceOp, cx: &mut gpui_kit::AsyncApp) -> Result<Op
         crate::ui_dispatch::render_frame(window, cx);
     })
     .map_err(|_| OpError::NotFound(NEEDS_WINDOW.into()))?;
-    let page = cx.update(|cx| native::page(act.plugin, act.id, cx))?;
     let Some(action) = act.action else {
-        let text = chrome::evaluate_view(&page, snapshot::SNAPSHOT, handle, WAIT, cx).await?;
+        let text = drive::snapshot(act.plugin, act.id, snapshot::SNAPSHOT, handle, cx).await?;
         return Ok(OpResult::SurfaceSnapshot(snapshot::parse_snapshot(&text)?));
     };
     let script = act::script(&action).map_err(OpError::Invalid)?;
-    let text = chrome::evaluate_view(&page, &script, handle, WAIT, cx).await?;
+    let text = drive::action(act.plugin, act.id, &script, handle, cx).await?;
     snapshot::parse_info(&text)?; // Checks the answer's shape; its value is not used.
     Ok(OpResult::Done)
 }

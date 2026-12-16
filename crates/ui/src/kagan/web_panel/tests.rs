@@ -1,3 +1,7 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use crate::ui_observe::UiObserveExt as _;
 use gpui_kit::{
     App, AppContext as _, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -5,9 +9,192 @@ use gpui_kit::{
 };
 use kg_domain::PluginId;
 use kg_plugins::PluginHost;
+use serde_json::json;
 
 use super::native::{Pages, SlotHeld, SlotMeta, find, save};
 use super::page_watch;
+
+#[derive(Clone, Debug)]
+pub(crate) struct FakeControl {
+    role: String,
+    name: String,
+    value: Option<String>,
+    focused: bool,
+    disabled: bool,
+    checked: Option<bool>,
+}
+
+impl FakeControl {
+    pub(crate) fn new(role: &str, name: &str) -> Self {
+        Self {
+            role: role.to_owned(),
+            name: name.to_owned(),
+            value: None,
+            focused: false,
+            disabled: false,
+            checked: None,
+        }
+    }
+
+    pub(crate) fn value(mut self, value: &str) -> Self {
+        self.value = Some(value.to_owned());
+        self
+    }
+
+    pub(crate) fn focused(mut self) -> Self {
+        self.focused = true;
+        self
+    }
+
+    pub(crate) fn disabled(mut self) -> Self {
+        self.disabled = true;
+        self
+    }
+
+    pub(crate) fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
+        self
+    }
+}
+
+struct FakeState {
+    url: String,
+    controls: Vec<FakeControl>,
+    clicked: Vec<u32>,
+    scripts: Vec<String>,
+}
+
+type FakeKey = (String, String);
+type FakeRef = Rc<RefCell<FakeState>>;
+
+thread_local! {
+    static FAKES: RefCell<HashMap<FakeKey, FakeRef>> = RefCell::new(HashMap::new());
+}
+
+pub(crate) struct FakePage {
+    plugin: String,
+    panel: String,
+}
+
+impl FakePage {
+    pub(crate) fn clicked(&self) -> Vec<u32> {
+        fake_state(&self.plugin, &self.panel).map_or_default(|state| state.borrow().clicked.clone())
+    }
+
+    pub(crate) fn scripts(&self) -> Vec<String> {
+        fake_state(&self.plugin, &self.panel).map_or_default(|state| state.borrow().scripts.clone())
+    }
+
+    pub(crate) fn controls(&self, controls: Vec<FakeControl>) {
+        if let Some(state) = fake_state(&self.plugin, &self.panel) {
+            state.borrow_mut().controls = controls;
+        }
+    }
+
+    pub(crate) fn set_url(&self, url: &str) {
+        if let Some(state) = fake_state(&self.plugin, &self.panel) {
+            state.borrow_mut().url = url.to_owned();
+        }
+    }
+}
+
+fn fake_state(plugin: &str, panel: &str) -> Option<Rc<RefCell<FakeState>>> {
+    FAKES.with(|fakes| {
+        fakes
+            .borrow()
+            .get(&(plugin.to_owned(), panel.to_owned()))
+            .cloned()
+    })
+}
+
+pub(crate) fn fake_page(plugin: &str, panel: &str) -> FakePage {
+    FAKES.with(|fakes| {
+        fakes.borrow_mut().insert(
+            (plugin.to_owned(), panel.to_owned()),
+            Rc::new(RefCell::new(FakeState {
+                url: format!("kagan-plugin://{plugin}/{panel}.html"),
+                controls: Vec::new(),
+                clicked: Vec::new(),
+                scripts: Vec::new(),
+            })),
+        );
+    });
+    FakePage {
+        plugin: plugin.to_owned(),
+        panel: panel.to_owned(),
+    }
+}
+
+pub(super) fn fake_known(plugin: &PluginId, panel: &str) -> bool {
+    fake_state(&plugin.0, panel).is_some()
+}
+
+pub(super) fn fake_url(plugin: &PluginId, panel: &str) -> String {
+    fake_state(&plugin.0, panel).map_or_default(|state| state.borrow().url.clone())
+}
+
+fn script_ref(script: &str) -> Option<u32> {
+    let marker = "const ref = ";
+    let start = script.find(marker)? + marker.len();
+    let end = script[start..].find(';')? + start;
+    script[start..end].trim().parse().ok()
+}
+
+fn ok(url: &str) -> String {
+    json!({"ok": true, "url": url, "title": ""}).to_string()
+}
+
+pub(super) fn fake_reply(plugin: &PluginId, panel: &str, script: &str) -> String {
+    let Some(state) = fake_state(&plugin.0, panel) else {
+        return String::new();
+    };
+    let mut state = state.borrow_mut();
+    state.scripts.push(script.to_owned());
+    let url = state.url.clone();
+    if script.contains("refs.push(element)") {
+        let controls: Vec<_> = state
+            .controls
+            .iter()
+            .enumerate()
+            .map(|(index, control)| {
+                json!({
+                    "ref": index + 1,
+                    "role": control.role,
+                    "name": control.name,
+                    "value": control.value,
+                    "secret": false,
+                    "focused": control.focused,
+                    "disabled": control.disabled,
+                    "checked": control.checked,
+                })
+            })
+            .collect();
+        return json!({
+            "ok": true,
+            "url": url,
+            "title": "",
+            "controls": controls,
+            "text": "",
+            "truncated": false,
+        })
+        .to_string();
+    }
+    if let Some(ref_id) = script_ref(script)
+        && script.contains("pointerdown")
+    {
+        let index = ref_id as usize;
+        if index == 0 || index > state.controls.len() {
+            return json!({
+                "ok": false,
+                "code": "not-found",
+                "message": format!("ref {ref_id} is not on the page; take a fresh snapshot"),
+            })
+            .to_string();
+        }
+        state.clicked.push(ref_id);
+    }
+    ok(&url)
+}
 
 fn send_to_page(plugin: &PluginId, panel: &str, message: Result<String, String>, cx: &App) -> bool {
     let Some(page) = cx.try_global::<Pages>().and_then(|pages| {
