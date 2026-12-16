@@ -125,7 +125,7 @@ pub(super) fn tab_bar(
         .h(px(fixed::BAR_HEIGHT))
         .gap(px(space(SpaceStep::Xs, cx)))
         .pl(px(space(SpaceStep::Sm, cx) + leading_inset(kagan)))
-        .pr(px(space(SpaceStep::Sm, cx)))
+        .pr(px(right_pad(kagan, cx)))
         .border_b_1()
         .border_color(cx.theme().border)
         .child(
@@ -226,8 +226,17 @@ fn room(kagan: &Kagan, window: &mut Window, cx: &App, door: bool) -> f32 {
         pane,
         buttons,
         space(SpaceStep::Xs, cx),
-        space(SpaceStep::Sm, cx) * 2. + leading_inset(kagan),
+        space(SpaceStep::Sm, cx) + right_pad(kagan, cx) + leading_inset(kagan),
     )
+}
+
+fn right_pad(kagan: &Kagan, cx: &App) -> f32 {
+    let sm = space(SpaceStep::Sm, cx);
+    if kagan.panes.right && kagan.right.fill == Fill::Window {
+        crate::design::fixed::PAGE_INSET + space(SpaceStep::Md, cx) + fixed::ICON_SLOT + sm
+    } else {
+        sm
+    }
 }
 
 // In Full screen the drawer takes the window's top-left, where macOS draws its window buttons.
