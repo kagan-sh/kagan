@@ -1,6 +1,6 @@
 use gpui_kit::{
-    Action, App, Global, KeyBinding, KeyBindingContextPredicate, NoAction, Subscription, Unbind,
-    is_unbind,
+    Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, NoAction, Subscription,
+    Unbind, Window, is_unbind,
 };
 use kg_core::{Workspace, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope, expand_secondary};
@@ -159,6 +159,59 @@ fn inspector_unbinds(chords: &[String], cx: &App) -> Vec<KeyBinding> {
 pub(crate) fn is_chord(action: &dyn Action) -> bool {
     let name = action.name();
     SHORTCUTS.iter().any(|shortcut| shortcut.action == name)
+}
+
+fn is_use_built_in(action: &str) -> bool {
+    matches!(
+        action,
+        "kagan::UseBuiltInSidebar" | "kagan::UseBuiltInReview" | "kagan::UseBuiltInChat"
+    )
+}
+
+fn is_window_binding(binding: &KeyBinding) -> bool {
+    let action = binding.action();
+    SHORTCUTS
+        .iter()
+        .any(|shortcut| shortcut.action == action.name() && shortcut.scope == ShortcutScope::Window)
+        || kg_domain::FIXED_KEYS
+            .iter()
+            .any(|key| key.action == action.name())
+        || action.as_any().is::<kg_plugins::RunCommand>()
+}
+
+fn host_modifier(keystroke: &Keystroke) -> bool {
+    if cfg!(target_os = "macos") {
+        keystroke.modifiers.platform
+    } else {
+        keystroke.modifiers.control && keystroke.modifiers.shift
+    }
+}
+
+fn is_host_chord(keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
+    let context = window.context_stack();
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let host_modifier = host_modifier(keystroke);
+    keymap.bindings().any(|binding| {
+        if !is_window_binding(binding)
+            || binding
+                .predicate()
+                .is_some_and(|predicate| predicate.depth_of(&context).is_none())
+        {
+            return false;
+        }
+        let keys = binding.keystrokes();
+        keys.len() == 1
+            && keystroke.should_match(&keys[0])
+            && (host_modifier || is_use_built_in(binding.action().name()))
+    })
+}
+
+pub(crate) fn page_host_key(keystroke: Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    if !is_host_chord(&keystroke, window, cx) {
+        return false;
+    }
+    window.dispatch_keystroke(keystroke, cx)
 }
 
 fn screen_bindings() -> Vec<KeyBinding> {

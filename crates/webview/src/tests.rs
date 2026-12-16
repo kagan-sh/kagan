@@ -270,6 +270,20 @@ mod pointer {
     }
 }
 
+#[cfg(target_os = "windows")]
+mod virtual_keys {
+    use crate::windows::keys::key_name;
+
+    #[test]
+    fn virtual_keys_become_gpui_names() {
+        assert_eq!(key_name(0x4e).as_deref(), Some("n"));
+        assert_eq!(key_name(0xdb).as_deref(), Some("["));
+        assert_eq!(key_name(0x70).as_deref(), Some("f1"));
+        assert_eq!(key_name(0x0d).as_deref(), Some("enter"));
+        assert_eq!(key_name(0x01), None);
+    }
+}
+
 #[test]
 fn png_round_trips_pixels() {
     let mut image = crate::Image::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]));
@@ -319,4 +333,49 @@ fn composite_scales_the_page_into_its_bounds() {
             assert_eq!(scene.get_pixel(x, y).0, expected, "pixel ({x}, {y})");
         }
     }
+}
+
+#[test]
+fn shifted_symbols_keep_the_key_a_binding_names() {
+    assert_eq!(crate::unshifted_char('}'), ']');
+    assert_eq!(crate::unshifted_char('+'), '=');
+    assert_eq!(crate::unshifted_char('B'), 'b');
+    assert_eq!(crate::unshifted_char('n'), 'n');
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_host_key_is_routed_only_while_the_page_has_the_keyboard() {
+    use crate::macos::delegates::route_host_key;
+
+    let keystroke = || gpui::Keystroke {
+        modifiers: gpui::Modifiers::default(),
+        key: "b".to_owned(),
+        key_char: None,
+    };
+    assert!(!route_host_key(false, Some(keystroke()), &|_| true));
+    assert!(route_host_key(true, Some(keystroke()), &|_| true));
+    assert!(!route_host_key(true, Some(keystroke()), &|_| false));
+    assert!(!route_host_key(true, None, &|_| true));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_command_chord_becomes_a_gpui_keystroke() {
+    use gpui::Modifiers;
+
+    let modifiers = Modifiers {
+        control: false,
+        alt: true,
+        shift: true,
+        platform: true,
+        function: false,
+    };
+    let key = crate::macos::delegates::key_from_parts("B", modifiers, u32::from('B'));
+    assert_eq!(key.key, "b");
+    assert_eq!(key.modifiers, modifiers);
+    let bracket = crate::macos::delegates::key_from_parts("}", modifiers, u32::from('}'));
+    assert_eq!(bracket.key, "]");
+    let escape = crate::macos::delegates::key_from_parts("\u{1b}", Modifiers::default(), 0x1b);
+    assert_eq!(escape.key, "escape");
 }

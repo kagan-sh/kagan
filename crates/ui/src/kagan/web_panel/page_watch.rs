@@ -74,8 +74,21 @@ fn receive(
         Some(PageMessage::Request { id, message }) => {
             request(plugin, panel, &id, &message, alive, requests, cx);
         }
+        Some(PageMessage::Escape) => escape(plugin, panel, cx),
         None => eprintln!("kg: the page message was not delivered: a page message must be JSON"),
     }
+}
+
+fn escape(plugin: &PluginId, panel: &str, cx: &mut App) {
+    crate::kagan::with_front(cx, |kagan, window, cx| {
+        let center = kagan
+            .screen
+            .page()
+            .is_some_and(|slot| slot.plugin == *plugin && slot.contribution == panel);
+        if center {
+            kagan.close_page(&crate::kagan::surface::ClosePage, window, cx);
+        }
+    });
 }
 
 fn request(

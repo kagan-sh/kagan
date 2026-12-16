@@ -66,6 +66,7 @@ impl RawWebView {
             new_window_handler,
             page_load_handler,
             termination_handler,
+            host_key_handler,
         } = builder;
 
         let version = NSProcessInfo::processInfo().operatingSystemVersion();
@@ -100,7 +101,7 @@ impl RawWebView {
             ipc_delegate.is_some(),
         );
 
-        let webview = KaganWebView::new(mtm, &config, drag_drop);
+        let webview = KaganWebView::new(mtm, &config, drag_drop, host_key_handler);
         let pending_scripts = Rc::new(RefCell::new(Some(Vec::new())));
         let navigation_delegate = KaganNavigationDelegate::new(
             mtm,

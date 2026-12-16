@@ -5,7 +5,7 @@ use kg_core::Workspace;
 #[cfg(target_os = "macos")]
 use kg_domain::PluginOp;
 use kg_domain::{
-    InteractionOption, Op, OpError, OpResult, PluginId, SurfaceOp, UI_PERSON_ONLY, UiOp,
+    InteractionOption, KeymapOp, Op, OpError, OpResult, PluginId, SurfaceOp, UI_PERSON_ONLY, UiOp,
 };
 use serde_json::json;
 
@@ -15,8 +15,8 @@ use super::{
     body, box_of, install_pair, item, manifest, open_surface, run, surfaces, wide, write_plugin,
 };
 use crate::tests::kagan::{
-    approvals_waiting, bounds_of, click, focused_of, label, open_panel_menu,
-    open_with_plugins_then, present, selected_of, shows, shows_within, wait_until,
+    approvals_waiting, bounds_of, chord, click, focused_of, label, open_panel_menu,
+    open_with_plugins_then, present, pressed, selected_of, shows, shows_within, wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -352,6 +352,147 @@ fn a_web_panel_in_the_drawer_starts_clear_of_its_seam(cx: &mut TestAppContext) {
     assert!(
         inset >= 8. - 0.5,
         "the page starts {inset} inside the drawer"
+    );
+}
+
+fn draw_page(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+fn open_stage_page(
+    cx: &mut TestAppContext,
+) -> (
+    crate::kagan::web_panel::FakePage,
+    gpui_kit::Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let (kagan, window, data) = open_with_plugins_then(cx, install_web_panel);
+    wide(cx, window);
+    open_surface(cx, WEB_PANEL, "stage").unwrap();
+    let center = web_panel_id(WEB_PANEL, "stage");
+    wait_until(cx, |cx| shows(cx, window, &center));
+    let page = crate::kagan::web_panel::fake_page(WEB_PANEL, "stage");
+    let plugin = PluginId(WEB_PANEL.into());
+    let slot = format!("panel-{WEB_PANEL}-stage");
+    cx.update(|cx| {
+        crate::kagan::testing_page(&plugin, "stage", "ui/index.html", &slot, true, cx);
+    });
+    draw_page(cx, window);
+    (page, kagan, window, data)
+}
+
+#[gpui_kit::test]
+fn a_host_chord_reaches_its_action_while_a_page_is_focused(cx: &mut TestAppContext) {
+    let (page, kagan, window, _data) = open_stage_page(cx);
+    let before = kagan.read_with(cx, |kagan, _| kagan.left_open());
+    let shortcut = chord("ToggleSidebar");
+    let handled = cx
+        .update_window(window, |_, window, cx| page.press(&shortcut, window, cx))
+        .unwrap();
+    cx.run_until_parked();
+    assert!(handled, "{shortcut} was left to the page");
+    assert_ne!(
+        kagan.read_with(cx, |kagan, _| kagan.left_open()),
+        before,
+        "the host chord did not run its action"
+    );
+    for key in ["n".to_owned(), pressed("primary-g"), pressed("secondary-c")] {
+        let ignored = cx
+            .update_window(window, |_, window, cx| page.press(&key, window, cx))
+            .unwrap();
+        assert!(!ignored, "{key} was taken from the page");
+    }
+}
+
+#[gpui_kit::test]
+fn a_saved_multi_key_host_chord_does_not_start_from_a_page(cx: &mut TestAppContext) {
+    let (page, kagan, window, _data) = open_stage_page(cx);
+    let set = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Keymap(KeymapOp::Set {
+                action: "ToggleSidebar".into(),
+                key: "secondary-alt-x z".into(),
+                reset: false,
+                replace: false,
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(set).unwrap();
+    cx.run_until_parked();
+    let before = kagan.read_with(cx, |kagan, _| kagan.left_open());
+    let keys: Vec<_> = pressed("secondary-alt-x z")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    for key in &keys {
+        let handled = cx
+            .update_window(window, |_, window, cx| page.press(key, window, cx))
+            .unwrap();
+        assert!(!handled, "{key} was taken from the page");
+        cx.run_until_parked();
+    }
+    let lingering = cx
+        .update_window(window, |_, window, _| {
+            window.pending_input_keystrokes().is_some()
+        })
+        .unwrap();
+    assert!(
+        !lingering,
+        "a multi-key page key stayed pending in the window"
+    );
+    assert_eq!(
+        kagan.read_with(cx, |kagan, _| kagan.left_open()),
+        before,
+        "the multi-key chord ran from the page"
+    );
+}
+
+#[gpui_kit::test]
+fn escape_closes_a_center_page_only_when_the_page_did_not_prevent_it(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let center = web_panel_id(WEB_PANEL, "stage");
+    assert!(
+        !cx.update(|cx| page.escape(true, cx)),
+        "a page that prevented Escape posted the escape message"
+    );
+    draw_page(cx, window);
+    assert!(shows(cx, window, &center));
+
+    assert!(
+        cx.update(|cx| page.escape(false, cx)),
+        "the bridge's escape message did not reach the host"
+    );
+    wait_until(cx, |cx| {
+        draw_page(cx, window);
+        !shows(cx, window, &center)
+    });
+}
+
+#[gpui_kit::test]
+fn escape_from_another_panel_does_not_close_the_center_page(cx: &mut TestAppContext) {
+    let (_page, _kagan, window, _data) = open_stage_page(cx);
+    let center = web_panel_id(WEB_PANEL, "stage");
+    let plugin = PluginId(WEB_PANEL.into());
+    let slot = format!("panel-{WEB_PANEL}-board");
+    cx.update(|cx| {
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &slot, true, cx);
+    });
+    let other = crate::kagan::web_panel::fake_page(WEB_PANEL, "board");
+    assert!(
+        cx.update(|cx| other.escape(false, cx)),
+        "the other panel's escape did not reach the host"
+    );
+    draw_page(cx, window);
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, &center),
+        "another panel's escape closed the center page"
     );
 }
 
