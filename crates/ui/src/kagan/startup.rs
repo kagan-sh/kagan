@@ -37,7 +37,6 @@ impl Kagan {
             cx.intercept_keystrokes(move |_, _, cx| {
                 _ = pending_weak.update(cx, |_, cx| cx.notify());
             }),
-            Kagan::move_card_tab(cx),
             cx.on_release(release_window),
         ]);
         let mut this = Self {

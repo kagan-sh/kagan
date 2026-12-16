@@ -20,6 +20,10 @@ pub(crate) fn project_picker_selected(kagan: &Kagan) -> Option<ProjectId> {
     }
 }
 
+pub(crate) fn move_card_selected(kagan: &Kagan) -> Option<ProjectId> {
+    kagan.move_card_selected()
+}
+
 pub(crate) fn in_settings(kagan: &Kagan) -> bool {
     kagan.in_settings()
 }

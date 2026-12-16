@@ -6,9 +6,9 @@ use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Edges, ElementId,
-    Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    anchored, deferred, div, px,
+    Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, KeyBinding,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, actions, anchored, deferred, div, px,
 };
 use kg_core::{Color, Workspace};
 use kg_domain::{EnvironmentProvider, Op, ProjectKind, Thread, ThreadId, ThreadNotify, ThreadOp};
@@ -30,6 +30,17 @@ use crate::terminal::TerminalView;
 use crate::theme::terminal_color;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+
+actions!(shown, [MoveCardNext, MoveCardPrevious]);
+
+const MOVE_CARD: &str = "MoveCard";
+
+pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("tab", MoveCardNext, Some(MOVE_CARD)),
+        KeyBinding::new("shift-tab", MoveCardPrevious, Some(MOVE_CARD)),
+    ]
+}
 
 // A menu is as tall as its rows; past the window's own inset it scrolls rather than reaching off.
 fn menu_cap(window: &Window) -> gpui_kit::Pixels {
@@ -401,32 +412,6 @@ impl Kagan {
         cx.notify();
     }
 
-    pub(super) fn move_card_tab(cx: &mut Context<Self>) -> Subscription {
-        let card = cx.entity().downgrade();
-        cx.intercept_keystrokes(move |event, _, cx| {
-            if event.keystroke.key.as_str() != "tab" {
-                return;
-            }
-            let stepped = card
-                .update(cx, |this, cx| {
-                    if this.title.move_card.is_none() {
-                        return false;
-                    }
-                    let delta = if event.keystroke.modifiers.shift {
-                        -1
-                    } else {
-                        1
-                    };
-                    this.move_card_cursor(delta, cx);
-                    true
-                })
-                .unwrap_or(false);
-            if stepped {
-                cx.stop_propagation();
-            }
-        })
-    }
-
     // Enter and a click both take the row under the cursor, or the row the person clicked.
     // Picking the project the thread is already in closes the card as a no-op.
     fn move_card_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -611,14 +596,18 @@ impl Kagan {
         )
         .ui_container()
         .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
+        .key_context(MOVE_CARD)
+        .on_action(cx.listener(|this, _: &MoveCardNext, _, cx| {
+            this.move_card_cursor(1, cx);
+            cx.stop_propagation();
+        }))
+        .on_action(cx.listener(|this, _: &MoveCardPrevious, _, cx| {
+            this.move_card_cursor(-1, cx);
+            cx.stop_propagation();
+        }))
         .capture_key_down(
             cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
                 use crate::kagan::search::CardAction;
-                if event.keystroke.key.as_str() == "tab" {
-                    this.move_card_cursor(1, cx);
-                    cx.stop_propagation();
-                    return;
-                }
                 match CardAction::from_key(event.keystroke.key.as_str()) {
                     Some(CardAction::Step(delta)) => this.move_card_cursor(delta, cx),
                     Some(CardAction::Close) => this.close_move_card(window, cx),
@@ -1171,6 +1160,16 @@ fn empty_projects(query: &str) -> String {
         "No other project matches.".to_owned()
     } else {
         format!("No project matches “{query}”. Clear the search to see them all.")
+    }
+}
+
+#[cfg(test)]
+impl Kagan {
+    pub(crate) fn move_card_selected(&self) -> Option<kg_domain::ProjectId> {
+        self.title
+            .move_card
+            .as_ref()
+            .and_then(|card| card.picker.selected())
     }
 }
 
