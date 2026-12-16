@@ -353,6 +353,10 @@ fn open_windows(
     Ok(cx.new(|_| view))
 }
 
+fn unborrowed_host_key(borrowed: bool, dispatch: impl FnOnce() -> bool) -> bool {
+    !borrowed && dispatch()
+}
+
 fn build_view(
     builder: kg_webview::WebViewBuilder,
     window: &mut Window,
@@ -361,12 +365,14 @@ fn build_view(
     let handle = window.window_handle();
     let async_cx = std::cell::RefCell::new(cx.to_async());
     let builder = builder.with_host_key_handler(move |keystroke| {
-        let mut async_cx = async_cx.borrow_mut();
-        handle
-            .update(&mut *async_cx, |_, window, cx| {
-                crate::kagan::page_host_key(keystroke, window, cx)
-            })
-            .unwrap_or(false)
+        unborrowed_host_key(gpui_kit::app_is_borrowed(), || {
+            let mut async_cx = async_cx.borrow_mut();
+            handle
+                .update(&mut *async_cx, |_, window, cx| {
+                    crate::kagan::page_host_key(keystroke, window, cx)
+                })
+                .unwrap_or(false)
+        })
     });
     kg_webview::WebView::build(builder, window, cx).map_err(|error| failure(&error.to_string()))
 }

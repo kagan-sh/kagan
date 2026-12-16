@@ -1282,6 +1282,51 @@ fn a_web_sidebar_takes_the_use_built_in_chord_from_its_page(cx: &mut TestAppCont
     assert_eq!(saved(cx, Slot::Threads), json!("kagan"));
 }
 
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_web_review_page_keeps_review_scoped_chords(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    preload(cx, WEB);
+    let (_thread, _repo) = repo_thread(cx, window, data.path());
+    choose_page(
+        cx,
+        &kagan,
+        window,
+        Slot::Review,
+        WEB,
+        "diff",
+        "ui/diff.html",
+    );
+    click(cx, window, "change-notes.txt");
+    draw(cx, window);
+    let frame = web_frame(WEB, "diff");
+    wait_until(cx, |cx| shows(cx, window, &frame));
+    let page = crate::kagan::web_panel::fake_page(WEB, "diff");
+    for action in ["FindInDiff", "NextMatch", "PrevMatch"] {
+        let key = chord(action);
+        let handled = cx
+            .update_window(window, |_, window, cx| page.press(&key, window, cx))
+            .unwrap();
+        assert!(!handled, "{action} ({key}) was taken from the review page");
+    }
+    let before = kagan.read_with(cx, |kagan, _| kagan.left_open());
+    let window_chord = chord("ToggleSidebar");
+    let handled = cx
+        .update_window(window, |_, window, cx| {
+            page.press(&window_chord, window, cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(handled, "{window_chord} was left to the page");
+    assert_ne!(
+        kagan.read_with(cx, |kagan, _| kagan.left_open()),
+        before,
+        "the window chord did not run"
+    );
+}
+
 #[gpui_kit::test]
 fn a_web_sidebar_fills_the_slot_and_keeps_the_hosts_chrome(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));

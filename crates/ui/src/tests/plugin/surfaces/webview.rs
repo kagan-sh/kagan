@@ -445,6 +445,59 @@ fn a_multi_key_host_chord_follows_the_page_to_the_window(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+fn an_interrupted_multi_key_host_chord_does_not_fire_later(cx: &mut TestAppContext) {
+    let (page, kagan, window, _data) = open_stage_page(cx);
+    let set = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Keymap(KeymapOp::Set {
+                action: "ToggleSidebar".into(),
+                key: "secondary-alt-x z".into(),
+                reset: false,
+                replace: false,
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(set).unwrap();
+    cx.run_until_parked();
+    let before = kagan.read_with(cx, |kagan, _| kagan.left_open());
+    let keys: Vec<_> = pressed("secondary-alt-x z")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    let prefix = cx
+        .update_window(window, |_, window, cx| page.press(&keys[0], window, cx))
+        .unwrap();
+    assert!(prefix, "the chord prefix was left to the page");
+    let middle = "a".to_owned();
+    let middle = cx
+        .update_window(window, |_, window, cx| page.press(&middle, window, cx))
+        .unwrap();
+    assert!(!middle, "the page key after the prefix was taken");
+    let completing = cx
+        .update_window(window, |_, window, cx| page.press(&keys[1], window, cx))
+        .unwrap();
+    let lingering = cx
+        .update_window(window, |_, window, _| {
+            window.pending_input_keystrokes().is_some()
+        })
+        .unwrap();
+    assert!(
+        !completing,
+        "the completing key was taken after the interruption"
+    );
+    assert!(
+        !lingering,
+        "an interrupted host chord stayed pending in the window"
+    );
+    assert_eq!(
+        kagan.read_with(cx, |kagan, _| kagan.left_open()),
+        before,
+        "the interrupted chord ran its action later"
+    );
+}
+
+#[gpui_kit::test]
 fn escape_closes_a_center_page_only_when_the_page_did_not_prevent_it(cx: &mut TestAppContext) {
     let (page, _kagan, window, _data) = open_stage_page(cx);
     let center = web_panel_id(WEB_PANEL, "stage");
@@ -463,6 +516,28 @@ fn escape_closes_a_center_page_only_when_the_page_did_not_prevent_it(cx: &mut Te
         draw_page(cx, window);
         !shows(cx, window, &center)
     });
+}
+
+#[gpui_kit::test]
+fn escape_from_another_panel_does_not_close_the_center_page(cx: &mut TestAppContext) {
+    let (_page, _kagan, window, _data) = open_stage_page(cx);
+    let center = web_panel_id(WEB_PANEL, "stage");
+    let plugin = PluginId(WEB_PANEL.into());
+    let slot = format!("panel-{WEB_PANEL}-board");
+    cx.update(|cx| {
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &slot, true, cx);
+    });
+    let other = crate::kagan::web_panel::fake_page(WEB_PANEL, "board");
+    assert!(
+        cx.update(|cx| other.escape(false, cx)),
+        "the other panel's escape did not reach the host"
+    );
+    draw_page(cx, window);
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, &center),
+        "another panel's escape closed the center page"
+    );
 }
 
 fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {

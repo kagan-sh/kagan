@@ -73,7 +73,7 @@ fn modifiers() -> Modifiers {
     }
 }
 
-fn key_name(vk: u16) -> Option<String> {
+pub(crate) fn key_name(vk: u16) -> Option<String> {
     if (0x30..=0x39).contains(&vk) {
         return char::from_digit(u32::from(vk - 0x30), 10).map(|key| key.to_string());
     }
@@ -116,18 +116,4 @@ fn key_name(vk: u16) -> Option<String> {
         _ => return None,
     };
     Some(name.to_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::key_name;
-
-    #[test]
-    fn virtual_keys_become_gpui_names() {
-        assert_eq!(key_name(0x4e).as_deref(), Some("n"));
-        assert_eq!(key_name(0xdb).as_deref(), Some("["));
-        assert_eq!(key_name(0x70).as_deref(), Some("f1"));
-        assert_eq!(key_name(0x0d).as_deref(), Some("enter"));
-        assert_eq!(key_name(0x01), None);
-    }
 }

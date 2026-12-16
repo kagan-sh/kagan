@@ -270,6 +270,20 @@ mod pointer {
     }
 }
 
+#[cfg(target_os = "windows")]
+mod virtual_keys {
+    use crate::windows::keys::key_name;
+
+    #[test]
+    fn virtual_keys_become_gpui_names() {
+        assert_eq!(key_name(0x4e).as_deref(), Some("n"));
+        assert_eq!(key_name(0xdb).as_deref(), Some("["));
+        assert_eq!(key_name(0x70).as_deref(), Some("f1"));
+        assert_eq!(key_name(0x0d).as_deref(), Some("enter"));
+        assert_eq!(key_name(0x01), None);
+    }
+}
+
 #[test]
 fn shifted_symbols_keep_the_key_a_binding_names() {
     assert_eq!(crate::unshifted_char('}'), ']');

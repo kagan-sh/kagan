@@ -13,7 +13,7 @@ use gpui::{
 use raw_window_handle::RawWindowHandle;
 use windows::Win32::Foundation::HWND;
 
-mod keys;
+pub(crate) mod keys;
 pub(crate) mod pointer;
 pub(crate) mod webview;
 

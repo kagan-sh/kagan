@@ -95,6 +95,22 @@ fn sweeping_page_dirs_keeps_the_browser_profile() {
     let _ = std::fs::remove_dir_all(path);
 }
 
+#[test]
+fn a_host_key_while_the_app_is_borrowed_is_left_to_the_page() {
+    let mut dispatched = false;
+    let handled = unborrowed_host_key(true, || {
+        dispatched = true;
+        true
+    });
+    assert!(!handled, "a borrowed app handled the page's key");
+    assert!(
+        !dispatched,
+        "the host key handler re-entered the app while it was borrowed"
+    );
+    assert!(unborrowed_host_key(false, || true));
+    assert!(!unborrowed_host_key(false, || false));
+}
+
 #[gpui_kit::test]
 fn evict_oldest_by_zero_limit_on_empty_pool_is_a_noop(cx: &mut gpui_kit::TestAppContext) {
     cx.update(|cx| {

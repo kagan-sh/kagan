@@ -1,6 +1,11 @@
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+
 use gpui_kit::{
     Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, NoAction, Subscription,
-    Unbind, Window, is_unbind,
+    Unbind, Window, WindowId, is_unbind,
 };
 use kg_core::{Workspace, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope, expand_secondary};
@@ -170,54 +175,133 @@ fn is_use_built_in(action: &str) -> bool {
 
 fn is_window_binding(binding: &KeyBinding) -> bool {
     let action = binding.action();
-    is_chord(action)
+    SHORTCUTS
+        .iter()
+        .any(|shortcut| shortcut.action == action.name() && shortcut.scope == ShortcutScope::Window)
         || kg_domain::FIXED_KEYS
             .iter()
             .any(|key| key.action == action.name())
         || action.as_any().is::<kg_plugins::RunCommand>()
 }
 
-fn is_host_chord(keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
-    let host_modifier = if cfg!(target_os = "macos") {
+fn host_modifier(keystroke: &Keystroke) -> bool {
+    if cfg!(target_os = "macos") {
         keystroke.modifiers.platform
     } else {
         keystroke.modifiers.control && keystroke.modifiers.shift
-    };
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HostChord {
+    Complete,
+    Pending,
+    None,
+}
+
+fn host_chord_state(input: &[Keystroke], window: &Window, cx: &App) -> HostChord {
     let context = window.context_stack();
     let keymap = cx.key_bindings();
-    keymap.borrow().bindings().any(|binding| {
+    let keymap = keymap.borrow();
+    let host_modifier = host_modifier(&input[0]);
+    let mut pending = false;
+    for binding in keymap.bindings() {
         if !is_window_binding(binding)
             || binding
                 .predicate()
                 .is_some_and(|predicate| predicate.depth_of(&context).is_none())
         {
-            return false;
+            continue;
         }
-        let Some(first) = binding.keystrokes().first() else {
-            return false;
-        };
-        keystroke.should_match(first) && (host_modifier || is_use_built_in(binding.action().name()))
-    })
+        let keys = binding.keystrokes();
+        if keys.len() < input.len()
+            || !input[0].should_match(&keys[0])
+            || !(host_modifier || is_use_built_in(binding.action().name()))
+            || !input[1..]
+                .iter()
+                .zip(&keys[1..])
+                .all(|(typed, target)| typed.should_match(target))
+        {
+            continue;
+        }
+        if keys.len() == input.len() {
+            return HostChord::Complete;
+        }
+        pending = true;
+    }
+    if pending {
+        HostChord::Pending
+    } else {
+        HostChord::None
+    }
 }
 
-fn continues_pending(keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
-    let Some(pending) = window.pending_input_keystrokes() else {
-        return false;
-    };
-    let mut input = pending.to_vec();
-    input.push(keystroke.clone());
-    let context = window.context_stack();
-    let keymap = cx.key_bindings();
-    let (bindings, pending) = keymap.borrow().bindings_for_input(&input, &context);
-    pending || !bindings.is_empty()
+fn dispatch_host_chord(keys: &[Keystroke], window: &mut Window, cx: &mut App) -> bool {
+    let mut handled = false;
+    for key in keys {
+        handled = window.dispatch_keystroke(key.clone(), cx);
+    }
+    handled
+}
+
+const PENDING_CHORD_TIMEOUT: Duration = Duration::from_secs(1);
+
+struct PendingChord {
+    keys: Vec<Keystroke>,
+    started: Instant,
+}
+
+#[derive(Default)]
+struct PendingChords {
+    windows: HashMap<WindowId, PendingChord>,
+}
+
+impl Global for PendingChords {}
+
+fn remember_chord(window_id: WindowId, keys: Vec<Keystroke>, cx: &mut App) {
+    cx.default_global::<PendingChords>().windows.insert(
+        window_id,
+        PendingChord {
+            keys,
+            started: Instant::now(),
+        },
+    );
 }
 
 pub(crate) fn page_host_key(keystroke: Keystroke, window: &mut Window, cx: &mut App) -> bool {
-    if !is_host_chord(&keystroke, window, cx) && !continues_pending(&keystroke, window, cx) {
-        return false;
+    let window_id = window.window_handle().window_id();
+    let now = Instant::now();
+    let pending = cx
+        .default_global::<PendingChords>()
+        .windows
+        .remove(&window_id)
+        .filter(|pending| now.duration_since(pending.started) < PENDING_CHORD_TIMEOUT);
+    if let Some(pending) = pending {
+        let mut input = pending.keys;
+        input.push(keystroke.clone());
+        match host_chord_state(&input, window, cx) {
+            HostChord::Complete => return dispatch_host_chord(&input, window, cx),
+            HostChord::Pending => {
+                cx.default_global::<PendingChords>().windows.insert(
+                    window_id,
+                    PendingChord {
+                        keys: input,
+                        started: now,
+                    },
+                );
+                return true;
+            }
+            HostChord::None => {}
+        }
     }
-    let _ = window.dispatch_keystroke(keystroke, cx);
-    true
+    match host_chord_state(std::slice::from_ref(&keystroke), window, cx) {
+        HostChord::Complete => dispatch_host_chord(&[keystroke], window, cx),
+        HostChord::Pending => {
+            remember_chord(window_id, vec![keystroke], cx);
+            true
+        }
+        HostChord::None => false,
+    }
 }
 
 fn screen_bindings() -> Vec<KeyBinding> {
