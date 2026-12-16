@@ -20,7 +20,7 @@ env:
 
 jobs:
   tag:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/heads/epic/') && contains(inputs.version, '-'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
