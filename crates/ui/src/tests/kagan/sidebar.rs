@@ -193,6 +193,7 @@ fn the_thread_menu_cursor_moves_with_the_arrows(cx: &mut TestAppContext) {
     assert!(!thread_record(cx, &id).pinned);
     assert!(thread_record(cx, &id).archived_at.is_none());
     press_key(cx, window, "down");
+    press_key(cx, window, "down");
     press_key(cx, window, "enter");
     wait_until(cx, |cx| thread_record(cx, &id).pinned);
 }

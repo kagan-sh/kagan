@@ -28,7 +28,7 @@ You are running inside the **kagan desktop IDE**. The running app is the contrac
 
 ## Build order
 
-1. **Scaffold:** `kg plugin new <name>` writes `kagan.json`, `main.js`, `jsconfig.json`, `kagan.d.ts` (id `dev.kagan.<name>`, keyless command `hello`—bind via `kg keymap set <id>:hello <key>`; `"header": true` + `"when": "thread"` draws a thread-title button).
+1. **Scaffold:** `kg plugin new <name>` writes `kagan.json`, `main.js`, `jsconfig.json`, `kagan.d.ts` (id `dev.kagan.<name>`, keyless command `hello`—bind via `kg keymap set <id>:hello <key>`; `"header": true` + `"when": "thread"` puts the command at the top of the thread actions menu).
 2. **Manifest (`kagan.json`):** required fields are `id` (reverse-DNS), `name`, `version`, `kagan` (`">=0.1.0"`), and `entry` (`"main.js"`).
 3. **Views & jobs (`main.js`):** default export is a View whose `init` starts the job loop; named exports match manifest views.
 4. **Controls:** use `KgButton` from `gpui-component` with stable ids for every clickable control.

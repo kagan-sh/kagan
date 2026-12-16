@@ -16,11 +16,11 @@ use kg_core::Workspace;
 use kg_domain::UiOp;
 use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, WindowOp};
 #[cfg(unix)]
-use kg_domain::{Plugin, PluginId, ThreadId, ThreadOp};
+use kg_domain::{Link, Plugin, PluginId, Thread, ThreadId, ThreadOp, ThreadStatus, Timestamp};
 
 use crate::tests::kagan::{
     chord, click, focused_name, install_navigator, label, open, open_with_plugins_then, press_key,
-    shows, value_of, wait_until,
+    role_of, shows, value_of, wait_until,
 };
 #[cfg(unix)]
 use crate::tests::kagan::{grid_text, plugin_log, press, release, run_shell, shown, thread_record};
@@ -131,21 +131,35 @@ export default class Plugin extends View {
 }
 
 #[cfg(unix)]
-fn header_id(plugin: &str, command: &str) -> ElementId {
-    crate::kagan::header::id_for(&PluginId(plugin.into()), command)
-}
-
-#[cfg(unix)]
-fn header_name(plugin: &str, command: &str) -> String {
-    match crate::kagan::header::id_for(&PluginId(plugin.into()), command) {
-        ElementId::Name(name) => name.to_string(),
-        other => panic!("header id is a Name: {other:?}"),
-    }
-}
-
-#[cfg(unix)]
-fn name_from_snapshot(debug: &str) -> Option<&str> {
-    debug.strip_prefix("Name(\"")?.strip_suffix("\")")
+fn seed_chat(data: &std::path::Path, id: &str, status: ThreadStatus) -> ThreadId {
+    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+    let id = ThreadId(id.into());
+    store
+        .put_thread(&Thread {
+            id: id.clone(),
+            project_id: kg_domain::ProjectId("prj_kagan".into()),
+            environment_id: None,
+            title: "Header chat".into(),
+            title_locked: false,
+            provider: "opencode".into(),
+            link: Link::Acp,
+            status,
+            visibility: kg_domain::Visibility::Visible,
+            parent_thread_id: None,
+            quiet: false,
+            notify: kg_domain::ThreadNotify::Default,
+            lifecycle_owner_thread_id: None,
+            section_id: None,
+            pinned: false,
+            last_read_at: None,
+            latest_attention_at: Timestamp(0),
+            mark: kg_domain::ThreadMark::None,
+            archived_at: None,
+            created_at: Timestamp(0),
+            updated_at: Timestamp(0),
+        })
+        .unwrap();
+    id
 }
 
 #[cfg(unix)]
@@ -1139,14 +1153,61 @@ fn typing_a_plugin_name_shows_its_commands(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_header_command_is_a_button_on_the_thread_title(cx: &mut TestAppContext) {
+fn a_running_chat_title_has_no_stop_and_no_plugin_buttons(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins_then(cx, install_header);
+    let id = seed_chat(data.path(), "thr_header_title", ThreadStatus::Active);
+    let pinned = dispatch(
+        cx,
+        Op::Thread(ThreadOp::SetPinned {
+            id: id.clone(),
+            pinned: false,
+        }),
+    );
+    assert!(matches!(pinned, OpResult::Done));
+    cx.run_until_parked();
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
+    assert!(shows(cx, window, "thread-actions-trigger"));
+    assert!(!shows(cx, window, "stop"), "the chat title bar has a Stop");
+    assert!(
+        !shows(cx, window, "header/dev.kagan.header/handoff")
+            && !shows(cx, window, "header/dev.acme.menu/both"),
+        "a plugin header command drew a title-bar button"
+    );
+    assert!(
+        !shows(cx, window, "thread-menu/dev.kagan.header/handoff"),
+        "a plugin header command is only drawn in the open menu"
+    );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_header_command_is_a_top_row_in_the_thread_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_header);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let handoff = header_id("dev.kagan.header", "handoff");
-    let quiet = header_id("dev.kagan.header", "quiet");
+    let handoff = menu_id("dev.kagan.header", "handoff");
+    let quiet = menu_id("dev.kagan.header", "quiet");
+    assert!(!shows_id(cx, window, &handoff));
+    click(cx, window, "thread-actions-trigger");
     wait_until(cx, |cx| shows_id(cx, window, &handoff));
     assert!(!shows_id(cx, window, &quiet));
+    assert_eq!(
+        label(cx, window, "thread-menu/dev.kagan.header/handoff"),
+        "Hand off"
+    );
+    assert_eq!(
+        role_of(cx, window, "thread-menu/dev.kagan.header/handoff"),
+        Some(gpui_kit::Role::MenuItem)
+    );
+    let handoff_top = bounds_of(cx, window, &handoff).expect("handoff row").1;
+    let pin_top = bounds_of(cx, window, &ElementId::Name("thread-pin".into()))
+        .expect("pin row")
+        .1;
+    assert!(
+        handoff_top < pin_top,
+        "the header group sits above kagan's own rows: {handoff_top} against {pin_top}"
+    );
     click_id(cx, window, &handoff);
     wait_until(cx, |cx| {
         plugin_log(cx, "dev.kagan.header").contains(&format!("handoff {}", id.0))
@@ -1159,9 +1220,12 @@ fn a_header_tooltip_shows_that_command_s_shortcut(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_header);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let handoff = header_id("dev.kagan.header", "handoff");
-    let ship = header_id("dev.kagan.header", "ship");
-    wait_until(cx, |cx| shows_id(cx, window, &handoff));
+    let handoff = menu_id("dev.kagan.header", "handoff");
+    let ship = menu_id("dev.kagan.header", "ship");
+    click(cx, window, "thread-actions-trigger");
+    wait_until(cx, |cx| {
+        shows_id(cx, window, &handoff) && shows_id(cx, window, &ship)
+    });
     let handoff_keys = keys("secondary-shift-v");
     let ship_keys = keys("secondary-shift-u");
     assert_eq!(
@@ -1171,34 +1235,6 @@ fn a_header_tooltip_shows_that_command_s_shortcut(cx: &mut TestAppContext) {
     assert_eq!(
         hint_of_id(cx, window, &ship),
         Some(format!("Ship it now please ({ship_keys})"))
-    );
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-fn header_buttons_do_not_cover_the_thread_title(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_header);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let handoff = header_id("dev.kagan.header", "handoff");
-    wait_until(cx, |cx| shows_id(cx, window, &handoff));
-    rename(
-        cx,
-        &id,
-        &"Very long thread title that should ellipsize".repeat(3),
-    );
-    cx.run_until_parked();
-    let title = bounds_of(cx, window, &ElementId::Name("thread-title".into())).expect("title");
-    let heading =
-        bounds_of(cx, window, &ElementId::Name("thread-heading".into())).expect("heading");
-    let button = bounds_of(cx, window, &handoff).expect("handoff");
-    assert!(
-        title.2 <= button.0 + 0.5 && heading.2 <= button.0 + 0.5,
-        "title {title:?} heading {heading:?} reaches into button {button:?}"
-    );
-    assert!(
-        button.2 - button.0 <= 120.5,
-        "button wider than cap: {button:?}"
     );
 }
 
@@ -1221,65 +1257,34 @@ fn hyphen_joined_header_ids_stay_distinct(cx: &mut TestAppContext) {
     });
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let one = header_id("dev.acme.header", "hand-off");
-    let two = header_id("dev.acme.header-hand", "off");
+    let one = menu_id("dev.acme.header", "hand-off");
+    let two = menu_id("dev.acme.header-hand", "off");
+    assert_ne!(one, two);
+    assert_eq!(
+        match &one {
+            ElementId::Name(name) => name.to_string(),
+            other => panic!("menu id is a Name: {other:?}"),
+        },
+        "thread-menu/dev.acme.header/hand-off"
+    );
+    assert_eq!(
+        match &two {
+            ElementId::Name(name) => name.to_string(),
+            other => panic!("menu id is a Name: {other:?}"),
+        },
+        "thread-menu/dev.acme.header-hand/off"
+    );
+    click(cx, window, "thread-actions-trigger");
     wait_until(cx, |cx| {
         shows_id(cx, window, &one) && shows_id(cx, window, &two)
     });
-    assert_ne!(one, two);
-    assert_eq!(
-        header_name("dev.acme.header", "hand-off"),
-        "header/dev.acme.header/hand-off"
-    );
-    assert_eq!(
-        header_name("dev.acme.header-hand", "off"),
-        "header/dev.acme.header-hand/off"
-    );
-    let OpResult::Ui(snapshot) = dispatch(cx, Op::Ui(UiOp::Snapshot { window: 0 })) else {
-        panic!("snapshot");
-    };
-    let from_snapshot = |want: &str| {
-        snapshot
-            .elements
-            .iter()
-            .find_map(|element| {
-                let name = name_from_snapshot(&element.id)?;
-                (name == want).then(|| name.to_owned())
-            })
-            .unwrap_or_else(|| {
-                panic!(
-                    "snapshot lists {want}: {:?}",
-                    snapshot.elements.iter().map(|e| &e.id).collect::<Vec<_>>()
-                )
-            })
-    };
-    let click_one = from_snapshot("header/dev.acme.header/hand-off");
-    let click_two = from_snapshot("header/dev.acme.header-hand/off");
-    assert!(matches!(
-        dispatch(
-            cx,
-            Op::Ui(UiOp::Click {
-                element_id: click_one,
-                within: None,
-                window: 0,
-            }),
-        ),
-        OpResult::Done
-    ));
+    click_id(cx, window, &one);
     wait_until(cx, |cx| {
         plugin_log(cx, "dev.acme.header").contains(&format!("hand-off {}", id.0))
     });
-    assert!(matches!(
-        dispatch(
-            cx,
-            Op::Ui(UiOp::Click {
-                element_id: click_two,
-                within: None,
-                window: 0,
-            }),
-        ),
-        OpResult::Done
-    ));
+    click(cx, window, "thread-actions-trigger");
+    wait_until(cx, |cx| shows_id(cx, window, &two));
+    click_id(cx, window, &two);
     wait_until(cx, |cx| {
         plugin_log(cx, "dev.acme.header-hand").contains(&format!("off {}", id.0))
     });
@@ -1314,14 +1319,12 @@ fn a_plugin_menu_command_runs_from_the_thread_actions_menu(cx: &mut TestAppConte
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
 
-    let header = header_id("dev.acme.menu", "both");
-    wait_until(cx, |cx| shows_id(cx, window, &header));
-
-    click(cx, window, "thread-actions-trigger");
     let alpha = menu_id("dev.acme.alpha", "alpha");
     let notes = menu_id("dev.acme.menu", "notes");
     let both = menu_id("dev.acme.menu", "both");
     let quiet = menu_id("dev.acme.menu", "quiet");
+    assert!(!shows_id(cx, window, &both));
+    click(cx, window, "thread-actions-trigger");
     wait_until(cx, |cx| {
         shows_id(cx, window, &alpha) && shows_id(cx, window, &notes) && shows_id(cx, window, &both)
     });
@@ -1329,14 +1332,24 @@ fn a_plugin_menu_command_runs_from_the_thread_actions_menu(cx: &mut TestAppConte
         !shows_id(cx, window, &quiet),
         "a command without menu true was listed"
     );
-    // Plugin id order, then manifest order within the plugin.
+    // A header command with menu true appears once, in the top group; menu-only rows keep
+    // plugin id order, then manifest order within the plugin.
     let alpha_top = bounds_of(cx, window, &alpha).expect("alpha row").1;
     let notes_top = bounds_of(cx, window, &notes).expect("notes row").1;
     let both_top = bounds_of(cx, window, &both).expect("both row").1;
     assert!(
-        alpha_top < notes_top && notes_top < both_top,
-        "rows out of order: alpha {alpha_top}, notes {notes_top}, both {both_top}"
+        both_top < alpha_top && alpha_top < notes_top,
+        "rows out of order: both {both_top}, alpha {alpha_top}, notes {notes_top}"
     );
+    let OpResult::Ui(snapshot) = dispatch(cx, Op::Ui(UiOp::Snapshot { window: 0 })) else {
+        panic!("snapshot");
+    };
+    let count = snapshot
+        .elements
+        .iter()
+        .filter(|element| element.id == format!("{both:?}"))
+        .count();
+    assert_eq!(count, 1, "a header+menu command was listed {count} times");
 
     click_id(cx, window, &notes);
     wait_until(cx, |cx| {

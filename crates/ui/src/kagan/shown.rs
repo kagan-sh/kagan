@@ -7,12 +7,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Edges, ElementId,
     Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, KeyBinding,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, actions, anchored, deferred, div, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Window, actions, anchored, deferred, div, px,
 };
 use kg_core::{Color, Workspace};
 use kg_domain::{EnvironmentProvider, Op, ProjectKind, Thread, ThreadId, ThreadNotify, ThreadOp};
-use kg_plugins::RunCommand;
 
 use super::controls::{
     MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item, menu_item_with_keys,
@@ -82,6 +81,7 @@ pub(super) struct MoveCard {
 
 #[derive(Clone)]
 pub(super) enum ThreadPick {
+    Stop,
     Pin,
     Notify(ThreadNotify),
     Archive,
@@ -106,10 +106,22 @@ const NOTIFY_CHOICES: [(ThreadNotify, &str, &str); 4] = [
     (ThreadNotify::Muted, "thread-notify-muted", "Muted"),
 ];
 
-// The title bar and a sidebar row show the same menu. `tail` adds items after Rename.
+// The title bar and a sidebar row show the same menu. `head` adds the title bar's top rows and
+// `tail` adds items after the notifications.
 pub(super) fn thread_menu(
     thread: &Thread,
     on_pick: impl Fn(ThreadPick, &mut Window, &mut App) + Clone + 'static,
+    tail: impl FnOnce(PopupMenu) -> PopupMenu + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<PopupMenu> {
+    thread_menu_with_head(thread, on_pick, |menu, _| menu, tail, window, cx)
+}
+
+pub(super) fn thread_menu_with_head(
+    thread: &Thread,
+    on_pick: impl Fn(ThreadPick, &mut Window, &mut App) + Clone + 'static,
+    head: impl FnOnce(PopupMenu, &mut App) -> PopupMenu + 'static,
     tail: impl FnOnce(PopupMenu) -> PopupMenu + 'static,
     window: &mut Window,
     cx: &mut App,
@@ -122,6 +134,7 @@ pub(super) fn thread_menu(
         let gap = crate::theme::space(crate::theme::SpaceStep::Lg, cx);
         let no_key = MenuKey::new(&[], cx);
         let menu = menu.scrollable(true).max_h(max_height);
+        let menu = head(menu, cx);
         let on_notify = on_pick.clone();
         let item = move |pick: ThreadPick, id: &'static str, label: &'static str, key: MenuKey| {
             let on_pick = on_pick.clone();
@@ -269,7 +282,9 @@ impl Kagan {
         let kagan = cx.entity().downgrade();
         let id = thread.id.clone();
         let focus = self.focus.clone();
-        let plugin_commands = super::header::menu(cx);
+        let header_commands = super::header::top(cx);
+        let menu_commands = super::header::menu_rows(cx);
+        let stop = thread.link != kg_domain::Link::Acp && thread.status.running();
         let parent_id = thread.parent_thread_id.clone();
         let parent_title = parent_id
             .as_ref()
@@ -279,9 +294,40 @@ impl Kagan {
             _ = kagan.update(cx, |kagan, cx| kagan.thread_pick(&id, pick, window, cx));
         };
         let height = crate::theme::row_height(cx);
-        let menu = thread_menu(
+        let head_focus = focus.clone();
+        let stop_pick = pick.clone();
+        let head = move |menu: PopupMenu, cx: &mut App| {
+            let height = crate::theme::row_height(cx);
+            let gap = crate::theme::space(crate::theme::SpaceStep::Lg, cx);
+            let mut rows: Vec<PopupMenuItem> = Vec::new();
+            if stop {
+                let key = MenuKey::new(&bound_strokes(&StopThread, cx), cx);
+                let on_stop = stop_pick.clone();
+                rows.push(
+                    PopupMenuItem::element(move |_, _| {
+                        menu_item_with_keys("thread-stop", "Stop", key.clone(), height, gap)
+                    })
+                    .on_click(move |_, window, cx| on_stop(ThreadPick::Stop, window, cx)),
+                );
+            }
+            let has_header = !header_commands.is_empty();
+            if stop && has_header {
+                rows.push(PopupMenuItem::separator());
+            }
+            rows.extend(
+                header_commands
+                    .into_iter()
+                    .map(|command| super::header::menu_item(command, cx)),
+            );
+            let has_top = stop || has_header;
+            let menu = rows.into_iter().fold(menu, PopupMenu::item);
+            let menu = if has_top { menu.separator() } else { menu };
+            menu.action_context(head_focus)
+        };
+        let menu = thread_menu_with_head(
             &thread,
             pick.clone(),
+            head,
             move |menu| {
                 let menu = super::parent::section(
                     menu,
@@ -290,23 +336,9 @@ impl Kagan {
                     height,
                     pick.clone(),
                 );
-                plugin_commands
+                menu_commands
                     .into_iter()
-                    .fold(menu.action_context(focus), |menu, command| {
-                        let run = RunCommand::new(command.plugin.clone(), command.id.clone());
-                        let row = super::header::menu_id_for(&command.plugin, &command.id);
-                        let title = command.title;
-                        menu.separator().menu_element(Box::new(run), move |_, _| {
-                            control(
-                                row.clone(),
-                                Facts {
-                                    role: Role::MenuItem,
-                                    ..Facts::button(title.clone())
-                                },
-                                title.clone(),
-                            )
-                        })
-                    })
+                    .fold(menu, |menu, row| menu.separator().item(row))
             },
             window,
             cx,
@@ -929,43 +961,8 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let archived = thread.archived_at.is_some();
-        let live = thread.status.running();
-        let turn = Workspace::global(cx)
-            .read(cx)
-            .thread(&thread.id)
-            .is_some_and(|thread| thread.read(cx).busy());
-        // A chat's Stop ends its turn, so it has nothing to do between turns. A terminal program is
-        // stopped whatever its pty title says, so that control stays live while it runs.
-        let off = thread.link == kg_domain::Link::Acp && !turn;
-        // The mark names the program the thread runs: a chat stops its agent, a terminal stops its
-        // program.
-        let stop = if thread.link == kg_domain::Link::Acp {
-            "Stop agent"
-        } else {
-            "Stop"
-        };
         h_flex()
             .gap_sm(cx)
-            .children(super::header::buttons(window, cx))
-            .when(live, |header| {
-                let tip = super::controls::tip(stop, &StopThread, cx);
-                let focus = super::tab_stop(window, cx, "stop-focus");
-                header.child(reported(
-                    "stop",
-                    Facts {
-                        disabled: off,
-                        focus: Some(focus.clone()),
-                        ..Facts::button(stop)
-                    },
-                    crate::design::Button::quiet("stop-button", stop)
-                        .tooltip(tip.clone())
-                        .focus(&focus)
-                        .when(off, |button| button.disabled(tip.clone()))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.stop(&StopThread, window, cx)),
-                        ),
-                ))
-            })
             .when(!archived, |header| {
                 header.child(self.actions_trigger(window, cx))
             })

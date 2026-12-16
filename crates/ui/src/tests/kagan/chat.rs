@@ -4,6 +4,7 @@ use gpui_kit::base::TextSelection;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Undo;
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, ClipboardItem, ElementId, Entity, ExternalPaths,
     FileDropEvent, Focusable as _, Image, ImageFormat, InputEvent as _, Modifiers, TestAppContext,
@@ -11,10 +12,10 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, Link, Op,
-    OptionRole, PendingInteraction, PendingInteractionId, Role, Thread, ThreadCommand, ThreadId,
-    ThreadOp, ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind,
-    ToolStatus, UiOp,
+    ApprovalDetail, Attachment, Conversation, EnvironmentSpec, Event, EventKind, Forks,
+    InteractionOption, Link, Op, OpResult, OptionRole, PendingInteraction, PendingInteractionId,
+    Role, Run, Thread, ThreadCommand, ThreadId, ThreadOp, ThreadOption, ThreadOptionValue,
+    ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
 };
 
 use super::{
@@ -496,7 +497,7 @@ fn the_page_header_shows_its_controls_at_rest(cx: &mut TestAppContext) {
         shows(cx, window, "header-actions"),
         "the header paints its actions at rest"
     );
-    for control in ["stop", "thread-actions-trigger", "right-sidebar-toggle"] {
+    for control in ["thread-actions-trigger", "right-sidebar-toggle"] {
         assert_eq!(
             visible_of(cx, window, control),
             Some(true),
@@ -511,7 +512,7 @@ fn pointing_at_the_header_moves_none_of_its_controls(cx: &mut TestAppContext) {
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     let place = |cx: &mut TestAppContext, window| {
-        ["stop", "thread-actions-trigger", "right-sidebar-toggle"].map(|control| {
+        ["thread-actions-trigger", "right-sidebar-toggle"].map(|control| {
             let bounds = bounds_of(cx, window, control);
             (
                 bounds.origin.x.as_f32(),
@@ -540,9 +541,9 @@ fn f6_lands_on_the_page_header_in_a_terminal_thread(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "terminal"));
     press_key(cx, window, "f6");
     assert_eq!(
-        focused_of(cx, window, "stop"),
+        focused_of(cx, window, "thread-actions-trigger"),
         Some(true),
-        "F6 from the terminal did not land on the header's Stop"
+        "F6 from the terminal did not land on the thread menu"
     );
 }
 
@@ -11732,4 +11733,59 @@ fn a_live_busy_row_animates_without_notifying_the_chat(cx: &mut TestAppContext) 
         before,
         "animation frames notified the chat view"
     );
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_prompt_stop_stops_a_running_turn(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (_kagan, window, data) = open(cx);
+    let bin = data.path().join("stop-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let standin =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/acp-standin.py");
+    std::fs::write(
+        bin.join("opencode"),
+        format!("#!/bin/sh\nexec python3 {} \"$@\"\n", standin.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(bin.join("opencode"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    use_handoff_bin(cx, &bin);
+    let run = Run {
+        link: Link::Acp,
+        project_id: kg_domain::ProjectId("prj_kagan".into()),
+        program: "opencode".into(),
+        title: Some("Stop chat".into()),
+        environment: EnvironmentSpec::Personal,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: Some("hold".into()),
+        prompt_file: None,
+        metadata: None,
+    };
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
+    let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
+        panic!("thread");
+    };
+    cx.run_until_parked();
+    click(cx, window, &format!("thread-{}", thread.id.0));
+    wait_until(cx, |cx| shows(cx, window, "chat-stop"));
+    assert!(!shows(cx, window, "stop"), "the chat title bar has a Stop");
+    assert_eq!(label(cx, window, "chat-stop"), "Stop");
+    let key = Kbd::format(
+        &kg_core::parse_chord(&chord("StopThread"), kg_domain::KeyPlatform::host()).unwrap(),
+    );
+    assert_eq!(
+        hint_of(cx, window, "chat-stop"),
+        Some(format!("Stop ({key})"))
+    );
+    click(cx, window, "chat-stop");
+    wait_until(cx, |cx| {
+        crate::tests::kagan::thread_record(cx, &thread.id).status == ThreadStatus::Idle
+    });
+    wait_until(cx, |cx| shows(cx, window, "chat-start-again"));
 }
