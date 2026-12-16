@@ -1,12 +1,129 @@
 use super::{
-    allows_navigation, csp, mime, page_event, page_url, percent_decode,
-    percent_encode_non_alphanumeric, refresh, serve, stylesheet,
+    REFUSED_HOST, REFUSED_SCHEME, allowed, allows_navigation, csp, mime, page_event, page_url,
+    panel_allows, panel_target, percent_decode, percent_encode_non_alphanumeric, refresh, serve,
+    stylesheet,
 };
 use crate::theme::Families;
 #[cfg(target_os = "macos")]
 use crate::web_page::durable_store;
+use kg_plugins::{ViewGrant, ViewScheme};
 
 const PLUGIN: &str = "dev.kagan.page";
+
+fn granted(scheme: ViewScheme, host: &str, port: u16) -> ViewGrant {
+    ViewGrant {
+        scheme,
+        host: host.to_owned(),
+        port,
+    }
+}
+
+#[test]
+fn a_web_view_only_opens_an_allowed_host() {
+    let remote = [granted(ViewScheme::Https, "example.com", 443)];
+    let loopback = [granted(ViewScheme::Http, "127.0.0.1", 8080)];
+    let open = |url| allowed(url, &remote);
+    assert!(allowed("http://127.0.0.1:1/a", &[]).is_err());
+    assert!(allowed("https://localhost/a", &[]).is_err());
+    assert!(allowed("http://127.0.0.1:8080/a", &loopback).is_ok());
+    assert!(allowed("http://127.0.0.1:8081/a", &loopback).is_err());
+    assert!(allowed("https://127.0.0.1:8080/a", &loopback).is_err());
+    assert!(open("https://example.com/a").is_ok());
+    assert!(open("https://EXAMPLE.com/a").is_ok());
+    assert!(open("https://example.com:443/a").is_ok());
+    assert!(
+        allowed(
+            "http://127.0.0.1/a",
+            &[granted(ViewScheme::Http, "127.0.0.1", 80)]
+        )
+        .is_ok()
+    );
+    assert!(open("http://example.com/a").is_err());
+    assert!(open("https://example.com:8443/a").is_err());
+    assert_eq!(
+        allowed("https://example.com/", &[]).unwrap_err(),
+        REFUSED_HOST
+    );
+    assert_eq!(open("file:///etc/passwd").unwrap_err(), REFUSED_SCHEME);
+    assert_eq!(
+        open("http://127.0.0.1.example.com/").unwrap_err(),
+        REFUSED_HOST
+    );
+    assert!(open("javascript:alert(1)").is_err());
+    assert!(open("about:blank").is_err());
+    assert!(open("http:///missing").is_err());
+}
+
+#[test]
+fn a_panel_loads_an_allowed_loopback_address() {
+    let grants = [granted(ViewScheme::Http, "127.0.0.1", 8080)];
+    let target = panel_target(
+        PLUGIN,
+        "ui/index.html",
+        &grants,
+        Some("http://127.0.0.1:8080/app"),
+    )
+    .unwrap();
+    assert_eq!(target, "http://127.0.0.1:8080/app");
+}
+
+#[test]
+fn a_panel_loads_an_allowed_fetch_host() {
+    let grants = [granted(ViewScheme::Https, "files.example", 443)];
+    let target = panel_target(
+        PLUGIN,
+        "ui/index.html",
+        &grants,
+        Some("https://files.example/draw"),
+    )
+    .unwrap();
+    assert_eq!(target, "https://files.example/draw");
+}
+
+#[test]
+fn a_panel_refuses_another_host() {
+    let grants = [granted(ViewScheme::Https, "files.example", 443)];
+    assert_eq!(
+        panel_target(
+            PLUGIN,
+            "ui/index.html",
+            &grants,
+            Some("https://example.com/"),
+        )
+        .unwrap_err(),
+        REFUSED_HOST
+    );
+    assert_eq!(
+        panel_target(PLUGIN, "ui/index.html", &grants, Some("file:///etc/passwd")).unwrap_err(),
+        REFUSED_SCHEME
+    );
+}
+
+#[test]
+fn a_panel_refuses_navigation_away() {
+    let grants = [granted(ViewScheme::Https, "files.example", 443)];
+    assert!(panel_allows(PLUGIN, &grants, "https://files.example/next"));
+    assert!(panel_allows(
+        PLUGIN,
+        &grants,
+        "kagan-plugin://dev.kagan.page/ui/index.html"
+    ));
+    assert!(!panel_allows(PLUGIN, &grants, "https://example.com/"));
+    assert!(!panel_allows(
+        PLUGIN,
+        &grants,
+        "https://files.example.evil.com/"
+    ));
+}
+
+#[test]
+fn a_panel_returns_to_its_html_on_null() {
+    let grants = [granted(ViewScheme::Https, "files.example", 443)];
+    assert_eq!(
+        panel_target(PLUGIN, "ui/index.html", &grants, None).unwrap(),
+        page_url(PLUGIN, "ui/index.html").unwrap()
+    );
+}
 
 #[test]
 fn the_stylesheet_and_the_refresh_script_share_every_token() {

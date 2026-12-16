@@ -21,7 +21,7 @@ pub(super) fn body(slot: &Slot, window: &mut Window, cx: &mut App) -> AnyElement
     frame(&slot.id, &slot.title, content)
 }
 
-pub(crate) use native::{clear, deliver, drop_plugin, forget, repaint, sync};
+pub(crate) use native::{clear, deliver, drop_plugin, forget, load, repaint, sync};
 
 pub(crate) fn failed(slot: &str, cx: &App) -> Option<String> {
     native::failure(slot, cx)

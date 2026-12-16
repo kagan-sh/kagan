@@ -90,10 +90,13 @@ pub fn parse_message(raw: &str) -> Result<Value, OpError> {
 
 pub(crate) fn module(plugin: &PluginId) -> HostModule {
     let owner = plugin.clone();
+    let loader = plugin.clone();
     HostModule::new("kagan/panel")
         .declarations(
             "/** Sends one JSON value to this panel's page. At most 1 MiB. The page hears it as a `kagan` event. */\n\
-             export function post(panelId: string, message: unknown): Promise<void>;",
+             export function post(panelId: string, message: unknown): Promise<void>;\n\
+             /** Shows an http or https address in this panel's page, or its own HTML for null. */\n\
+             export function load(panelId: string, url: string | null): Promise<void>;",
         )
         .async_function("post", move |arguments| {
             let panel = arguments.string(0)?.to_owned();
@@ -109,6 +112,28 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
                         plugin,
                         panel,
                         message: text,
+                        reply,
+                    });
+                });
+                Ok(())
+            })?;
+            Ok(ui_host::accepted(replied))
+        })
+        .async_function("load", move |arguments| {
+            let panel = arguments.string(0)?.to_owned();
+            let url = match arguments.get(1) {
+                None | Some(HostValue::Null) => None,
+                Some(HostValue::Str(url)) => Some(url.clone()),
+                Some(_) => return Err(HostError::new("panel.load expects a URL string or null")),
+            };
+            let (reply, replied) = async_channel::bounded(1);
+            let plugin = loader.clone();
+            ui_host::app(|ui, cx| {
+                ui.update(cx, |_, cx| {
+                    cx.emit(HostUiEvent::LoadPage {
+                        plugin,
+                        panel,
+                        url,
                         reply,
                     });
                 });

@@ -100,6 +100,31 @@ pub(crate) fn deliver(
     })
 }
 
+pub(crate) fn load(
+    plugin: &PluginId,
+    panel: &str,
+    url: Option<&str>,
+    cx: &mut App,
+) -> Result<(), String> {
+    let Some((file, view)) = cx.try_global::<Pages>().and_then(|pages| {
+        pages
+            .pages
+            .iter()
+            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
+            .map(|page| (page.meta.file.clone(), page.view.clone()))
+    }) else {
+        return Err("the web panel is not open".into());
+    };
+    let Some(view) = view else {
+        return Err("the page could not load the address: it is not open".into());
+    };
+    let grants =
+        PluginHost::try_global(cx).map_or_default(|host| host.read(cx).fetch_hosts(plugin));
+    let target = web::panel_target(&plugin.0, &file, &grants, url)?;
+    view.update(cx, |view, _| view.load_url(&target));
+    Ok(())
+}
+
 pub(crate) fn clear(cx: &mut App) {
     if cx.has_global::<Pages>() {
         cx.default_global::<Pages>().pages.clear();
@@ -366,6 +391,7 @@ fn build(
     let plugin = slot.plugin.clone();
     let panel = slot.contribution.clone();
     let navigation = plugin_id.clone();
+    let navigation_grants = grants.clone();
     let ipc_plugin = plugin_id.clone();
     let protocol = PageProtocol {
         root,
@@ -383,7 +409,9 @@ fn build(
     let view = crate::web_page::open_view(window, cx, move |builder| {
         let builder = crate::web_page::with_store(builder, store)
             .with_url(&url)
-            .with_navigation_handler(move |target| web::allows_navigation(&navigation, &target))
+            .with_navigation_handler(move |target| {
+                web::panel_allows(&navigation, &navigation_grants, &target)
+            })
             .with_file_dialog(false)
             .with_drag_drop(false)
             .with_initialization_script(BRIDGE)

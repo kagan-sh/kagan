@@ -491,13 +491,16 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
     cx.update(|cx| {
         let ui = crate::HostUi::global(cx).unwrap();
         cx.subscribe(&ui, move |_, event, _| {
-            use crate::HostUiEvent::{ChatDraft, Comment, OpenPanel, OpenThread, PostPage, Toast};
+            use crate::HostUiEvent::{
+                ChatDraft, Comment, LoadPage, OpenPanel, OpenThread, PostPage, Toast,
+            };
             let (label, reply) = match event {
                 OpenThread { reply, .. } => ("openThread", reply),
                 OpenPanel { reply, .. } => ("openPanel", reply),
                 Toast { reply, .. } => ("toast", reply),
                 Comment { reply, .. } => ("addComment", reply),
                 PostPage { reply, .. } => ("postPage", reply),
+                LoadPage { reply, .. } => ("loadPage", reply),
                 ChatDraft { reply, .. } => {
                     labels.lock().unwrap().push("chatDraft".to_owned());
                     let _ = reply.try_send(Ok(String::new()));
