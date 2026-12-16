@@ -1,5 +1,15 @@
 experimental = ["wrapper-scripts"]
 
+# Timing-sensitive tests run one at a time and hold every test slot, so other
+# tests in the run do not load the CPU while they measure.
+[test-groups]
+timing = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'test(unbalanced_html_entities_stay_linear) | test(unclosed_markdown_links_stay_linear) | test(unclosed_markdown_backticks_stay_linear) | test(unclosed_make_variables_stay_within_their_line)'
+test-group = 'timing'
+threads-required = "num-test-threads"
+
 # Every test on macOS and Linux runs through scripts/test-seal.sh, so a Mac run
 # sees what a CI runner sees.
 [scripts.wrapper.seal]
