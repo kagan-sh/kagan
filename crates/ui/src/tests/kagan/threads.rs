@@ -652,6 +652,81 @@ fn the_move_card_footer_takes_the_keyboard(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
 }
 
+#[gpui_kit::test]
+fn the_move_card_steps_with_tab_and_shift_tab(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    let start = cx.update(|cx| screen_read::move_card_selected(kagan.read(cx)));
+    assert!(start.is_some(), "the move card opens on a row");
+    press_key(cx, window, "tab");
+    let stepped = cx.update(|cx| screen_read::move_card_selected(kagan.read(cx)));
+    assert_ne!(stepped, start, "Tab did not step the move card");
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
+        start,
+        "Shift+Tab did not step the move card back"
+    );
+}
+
+#[gpui_kit::test]
+fn an_open_move_card_does_not_take_tab_from_a_command_list(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-move-search"));
+    let before = cx.update(|cx| screen_read::move_card_selected(kagan.read(cx)));
+    assert!(before.is_some(), "the move card opens on a row");
+
+    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "command-list"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
+        before,
+        "Shift+Tab on the command list moved the hidden move card"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    assert_eq!(
+        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
+        before,
+        "Tab on the command list moved the hidden move card"
+    );
+
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "command-list"));
+    cx.simulate_keystrokes(window, &chord("OpenSavedPrompts"));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "command-list"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("saved-prompt-new"),
+        "Tab did not move inside the saved prompts"
+    );
+    assert_eq!(
+        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
+        before,
+        "Tab on the saved prompts moved the hidden move card"
+    );
+    press_key(cx, window, "shift-tab");
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    assert_eq!(
+        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
+        before,
+        "Shift+Tab on the saved prompts moved the hidden move card"
+    );
+}
+
 // An empty move-card search still offers `+ Add project`, and Enter takes it.
 #[gpui_kit::test]
 fn the_move_card_footer_survives_an_empty_search(cx: &mut TestAppContext) {
