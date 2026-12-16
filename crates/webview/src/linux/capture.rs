@@ -31,6 +31,9 @@ fn surface_image(surface: &gtk::cairo::Surface) -> Result<Vec<u8>, CaptureError>
     let height = u32::try_from(image.height()).map_err(|_| CaptureError::Unavailable)?;
     let stride = usize::try_from(image.stride()).map_err(|_| CaptureError::Unavailable)?;
     let format = image.format();
+    if !matches!(format, Format::ARgb32 | Format::Rgb24) {
+        return Err(CaptureError::Unavailable);
+    }
     let mut pixels = Vec::new();
     image
         .with_data(|data| {

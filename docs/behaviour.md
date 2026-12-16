@@ -851,7 +851,7 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 ### `Screenshot`
 
 - **Allowed when**: this thread owns the browser session.
-- **Shows**: the saved PNG path. The page's own pixels are captured through the page engine (`WebView::capture`), without Screen Recording permission and whether or not the Browser tab is on screen. `--path` writes there; omitting it writes `screenshots/browser-<thread id>-<millis>.png` under the data folder.
+- **Shows**: the saved PNG path. The page's own pixels are captured through the page engine (`WebView::capture`), without Screen Recording permission; an offscreen window captures on macOS, while a page that is not on screen is unverified on Windows and Linux. `--path` writes there; omitting it writes `screenshots/browser-<thread id>-<millis>.png` under the data folder.
 - **Refused when**: a page whose pixels cannot be captured — `failed`, `page pixels unavailable`. No browser session, another thread's browser session, an idle session after 30 minutes, or no window — as `Status`.
 
 ### `Goto`

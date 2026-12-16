@@ -330,6 +330,13 @@ impl RawWebView {
     }
 }
 
+impl Drop for RawWebView {
+    fn drop(&mut self) {
+        // SAFETY: the controller belongs to this page and closes on the UI thread.
+        let _ = unsafe { self.controller.Close() };
+    }
+}
+
 struct Wire {
     navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
     new_window_handler: Option<Box<dyn Fn(String) -> crate::NewWindowResponse>>,

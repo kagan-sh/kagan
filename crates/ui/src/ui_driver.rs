@@ -398,6 +398,54 @@ fn composite_pages(scene: &mut image::RgbaImage, pages: &[PagePixels], scale: f3
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WindowRect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ClientCrop {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+// `PrintWindow` paints the whole window rect, frame included; page bounds are client coordinates.
+#[cfg(any(target_os = "windows", test))]
+fn client_crop(
+    window: WindowRect,
+    client_origin: (i32, i32),
+    client_size: (i32, i32),
+) -> Option<ClientCrop> {
+    let window_width = i64::from(window.right) - i64::from(window.left);
+    let window_height = i64::from(window.bottom) - i64::from(window.top);
+    let x = i64::from(client_origin.0) - i64::from(window.left);
+    let y = i64::from(client_origin.1) - i64::from(window.top);
+    let width = i64::from(client_size.0);
+    let height = i64::from(client_size.1);
+    if x < 0
+        || y < 0
+        || width <= 0
+        || height <= 0
+        || x + width > window_width
+        || y + height > window_height
+    {
+        return None;
+    }
+    Some(ClientCrop {
+        x: u32::try_from(x).ok()?,
+        y: u32::try_from(y).ok()?,
+        width: u32::try_from(width).ok()?,
+        height: u32::try_from(height).ok()?,
+    })
+}
+
 // The native id is read on the window's thread; the capture itself runs off it.
 #[cfg(not(target_os = "macos"))]
 fn target_in(handle: AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) -> Result<Target, OpError> {

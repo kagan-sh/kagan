@@ -1,6 +1,5 @@
 use std::{cell::RefCell, ffi::c_ulong, rc::Rc};
 
-use gtk::cairo::{Format, ImageSurface};
 use gtk::{
     gdk,
     gio::{self, Cancellable},
@@ -16,12 +15,11 @@ use webkit2gtk::{
     FileChooserRequestExt as _, InputMethodContextExt as _, LoadEvent,
     NavigationPolicyDecisionExt as _, PermissionRequestExt as _, PolicyDecisionExt as _,
     PolicyDecisionType, ScriptDialogType, SecurityManagerExt as _, SettingsExt as _,
-    SnapshotOptions, SnapshotRegion, URIRequestExt as _, URISchemeRequest,
-    URISchemeRequestExt as _, URISchemeResponse, URISchemeResponseExt as _,
-    UserContentInjectedFrames, UserContentManager, UserContentManagerExt as _, UserScript,
-    UserScriptInjectionTime, WebContext, WebContextExt as _, WebView, WebViewExt as _,
-    WebsiteDataManager, WebsiteDataManagerExt as _, WebsiteDataManagerExtManual as _,
-    WebsiteDataTypes, WebsitePolicies,
+    URIRequestExt as _, URISchemeRequest, URISchemeRequestExt as _, URISchemeResponse,
+    URISchemeResponseExt as _, UserContentInjectedFrames, UserContentManager,
+    UserContentManagerExt as _, UserScript, UserScriptInjectionTime, WebContext,
+    WebContextExt as _, WebView, WebViewExt as _, WebsiteDataManager, WebsiteDataManagerExt as _,
+    WebsiteDataManagerExtManual as _, WebsiteDataTypes, WebsitePolicies,
 };
 use x11::xlib;
 

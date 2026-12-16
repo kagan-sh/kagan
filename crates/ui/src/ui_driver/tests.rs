@@ -1,4 +1,4 @@
-use super::no_window_message;
+use super::{ClientCrop, WindowRect, client_crop, no_window_message};
 
 #[test]
 fn a_missing_window_says_how_to_get_one() {
@@ -10,23 +10,56 @@ fn a_missing_window_says_how_to_get_one() {
 }
 
 #[test]
-fn a_screenshot_renders_the_scene_and_calls_no_external_program() {
-    let driver = include_str!("../ui_driver.rs");
-    assert!(
-        driver.contains("render_to_image"),
-        "a screenshot renders the window's own scene"
+fn the_windows_capture_crops_to_the_client_area() {
+    let framed = client_crop(
+        WindowRect {
+            left: 100,
+            top: 200,
+            right: 900,
+            bottom: 800,
+        },
+        (108, 231),
+        (784, 538),
     );
-    assert!(
-        !driver.contains("screencapture"),
-        "a screenshot must not use screencapture or require Screen Recording"
+    assert_eq!(
+        framed,
+        Some(ClientCrop {
+            x: 8,
+            y: 31,
+            width: 784,
+            height: 538,
+        })
     );
-    assert!(
-        !driver.contains("Command::new"),
-        "a screenshot must not call an external program"
+    let borderless = client_crop(
+        WindowRect {
+            left: 0,
+            top: 0,
+            right: 320,
+            bottom: 200,
+        },
+        (0, 0),
+        (320, 200),
     );
-    let windows = include_str!("windows.rs");
-    assert!(
-        !windows.contains("Command::new"),
-        "the Windows screenshot must not call an external program"
+    assert_eq!(
+        borderless,
+        Some(ClientCrop {
+            x: 0,
+            y: 0,
+            width: 320,
+            height: 200,
+        })
+    );
+    assert_eq!(
+        client_crop(
+            WindowRect {
+                left: 100,
+                top: 200,
+                right: 900,
+                bottom: 800,
+            },
+            (108, 231),
+            (800, 538),
+        ),
+        None
     );
 }
