@@ -279,13 +279,7 @@ fn shown_diff(args: &HostArguments, path: Option<String>) -> Result<Op, HostErro
     let thread_id = ThreadId(args.string(0)?.to_owned());
     let scope: DiffScope = argument(args, 1)?;
     with_app(|cx| shown_thread(&thread_id, cx))??;
-    let query = DiffQuery {
-        thread_id,
-        scope,
-        base: None,
-        rev: (scope == DiffScope::Commit).then(|| "HEAD".to_owned()),
-        worktrees: Vec::new(),
-    };
+    let query = DiffQuery::new(thread_id, scope);
     Ok(Op::Diff(match path {
         Some(path) => DiffOp::Show { query, path },
         None => DiffOp::List { query },

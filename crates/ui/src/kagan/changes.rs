@@ -189,13 +189,9 @@ impl Changes {
 }
 
 pub(super) fn query(thread: ThreadId, scope: DiffScope, worktrees: Vec<PathBuf>) -> DiffQuery {
-    DiffQuery {
-        thread_id: thread,
-        scope,
-        base: None,
-        rev: (scope == DiffScope::Commit).then(|| "HEAD".to_owned()),
-        worktrees,
-    }
+    let mut query = DiffQuery::new(thread, scope);
+    query.worktrees = worktrees;
+    query
 }
 
 pub(super) fn line(
