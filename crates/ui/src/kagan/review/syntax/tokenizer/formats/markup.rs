@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 
 use super::super::{
-    Token, byte, emit, is_ident_start, line_end, punctuation, quoted_end, scan_nested, starts,
-    step, work,
+    Token, byte, emit, is_ident_start, line_end, punctuation, quoted_end, scan_nested, starts, step,
 };
 use super::{next_nonspace_pos_within, trim_end_range};
 
@@ -107,7 +106,6 @@ fn markdown_link(
     out: &mut Vec<Token>,
     links: &mut LinkState,
 ) -> Option<usize> {
-    work(end - start);
     let Some(close_label) = text.get(start + 1..end)?.find(']') else {
         links.no_close = true;
         return None;
@@ -122,7 +120,6 @@ fn markdown_link(
         return None;
     }
     let open_uri = label_end + 1;
-    work(end - open_uri);
     let Some(close_offset) = text.get(open_uri + 1..end).and_then(|rest| rest.find(')')) else {
         links.no_paren = true;
         return None;
@@ -142,7 +139,6 @@ fn backtick_closes(text: &str, start: usize, end: usize) -> HashMap<usize, usize
     let mut runs = Vec::new();
     let mut i = start;
     while i < end {
-        work(1);
         if bytes[i] == b'`' {
             let begin = i;
             while i < end && bytes[i] == b'`' {
@@ -182,7 +178,6 @@ fn markdown_inline(text: &str, start: usize, end: usize, base: usize, out: &mut 
             while i + run < end && bytes[i + run] == b'`' {
                 run += 1;
             }
-            work(run);
             if let Some(&close) = backticks.get(&i) {
                 let close_end = close + run;
                 emit(out, base, i, close_end, "string");
@@ -369,7 +364,6 @@ fn scan_html_text(text: &str, start: usize, end: usize, base: usize, out: &mut V
     while i < end {
         if bytes[i] == b'&' {
             let limit = (i + 13).min(end);
-            work(limit - (i + 1));
             if let Some(j) = (i + 1..limit).find(|&j| bytes[j] == b';') {
                 emit(out, base, i, j + 1, "string.special");
                 i = j + 1;

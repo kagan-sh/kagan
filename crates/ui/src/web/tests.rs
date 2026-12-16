@@ -478,6 +478,28 @@ fn the_bridge_posts_requests_and_takes_replies() {
     assert!(BRIDGE.contains(&format!("if(inFlight>={MAX_PAGE_REQUESTS})")));
     assert!(BRIDGE.contains("window.ipc.postMessage('[\"post\",'+text+']')"));
     assert!(BRIDGE.contains("window.ipc.postMessage('[\"request\",\"'+id+'\",'+text+']')"));
+    assert!(BRIDGE.contains(r#"window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;setTimeout(function(){if(!event.defaultPrevented)window.ipc.postMessage('["escape"]');},0);},true);"#));
+}
+
+#[test]
+fn the_escape_listener_checks_prevented_after_the_key_dispatch() {
+    assert!(
+        BRIDGE.contains("setTimeout(function(){if(!event.defaultPrevented)window.ipc.postMessage('[\"escape\"]');},0);"),
+        "the escape check waits for the whole key dispatch"
+    );
+    assert!(
+        !BRIDGE.contains("Promise.resolve().then(function(){if(!event.defaultPrevented)"),
+        "a microtask runs before the page's bubble listeners"
+    );
+}
+
+#[test]
+fn a_page_message_decodes_escape() {
+    assert!(matches!(
+        decode_page_message(r#"["escape"]"#),
+        Some(PageMessage::Escape)
+    ));
+    assert!(decode_page_message(r#"["escape",1]"#).is_none());
 }
 
 #[test]

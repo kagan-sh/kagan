@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::hsla;
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffSide};
@@ -813,6 +815,26 @@ fn toml_malformed_table_headers_stay_on_char_boundaries() {
     assert_eq!(token_at(&tokens, source, "é"), "variable");
 }
 
+const SCALING_TRIALS: u32 = 8;
+
+fn tokenize_once(language: &str, source: &str) -> Duration {
+    let started = Instant::now();
+    let tokens = tokenizer::highlight(language, source);
+    let elapsed = started.elapsed();
+    std::hint::black_box(tokens);
+    elapsed
+}
+
+fn interleaved_min_times(language: &str, small: &str, large: &str) -> (Duration, Duration) {
+    let mut small_min = Duration::MAX;
+    let mut large_min = Duration::MAX;
+    for _ in 0..SCALING_TRIALS {
+        small_min = small_min.min(tokenize_once(language, small));
+        large_min = large_min.min(tokenize_once(language, large));
+    }
+    (small_min, large_min)
+}
+
 fn assert_linear_scaling(language: &str, small: &str, large: &str) {
     assert_valid_tokens(language, small);
     assert_valid_tokens(language, large);
@@ -824,15 +846,13 @@ fn assert_linear_scaling(language: &str, small: &str, large: &str) {
         large.len()
     );
     let limit = size_ratio * 2;
-    let (_, small_work) = tokenizer::measure(|| tokenizer::highlight(language, small));
-    let (_, large_work) = tokenizer::measure(|| tokenizer::highlight(language, large));
-    assert!(small_work > 0, "{language}: the tokenizer reported no work");
-    let small_work = small_work as u128;
-    let large_work = large_work as u128;
-    let ratio = large_work.saturating_mul(10) / small_work;
+    let (small_time, large_time) = interleaved_min_times(language, small, large);
+    let small_ns = small_time.as_nanos().max(1);
+    let large_ns = large_time.as_nanos();
+    let ratio = large_ns.saturating_mul(10) / small_ns;
     assert!(
-        large_work <= small_work.saturating_mul(limit),
-        "{language}: {} bytes did {small_work} work, {} bytes did {large_work} (ratio {}.{}x, limit {limit}x)",
+        large_ns < small_ns.saturating_mul(limit),
+        "{language}: {} bytes took {small_time:?}, {} bytes took {large_time:?} (ratio {}.{}x, limit {limit}x)",
         small.len(),
         large.len(),
         ratio / 10,

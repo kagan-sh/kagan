@@ -74,6 +74,7 @@ use toast::Toast;
 
 pub(crate) use keys::bind;
 pub(crate) use keys::install_keys;
+pub(crate) use keys::page_host_key;
 pub(crate) use surface::Commit as SurfaceCommit;
 pub(crate) use surface::paint_then_settle;
 pub(crate) use surface::warm_surface;

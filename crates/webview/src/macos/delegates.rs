@@ -7,8 +7,11 @@ use objc2::{
     runtime::{AnyObject, Bool, NSObject, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSDragOperation, NSDraggingDestination, NSDraggingInfo, NSEvent, NSEventModifierFlags,
-    NSEventType, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSView,
+    NSDeleteFunctionKey, NSDownArrowFunctionKey, NSDragOperation, NSDraggingDestination,
+    NSDraggingInfo, NSEndFunctionKey, NSEvent, NSEventModifierFlags, NSEventType, NSF1FunctionKey,
+    NSHelpFunctionKey, NSHomeFunctionKey, NSLeftArrowFunctionKey, NSModalResponse,
+    NSModalResponseOK, NSModeSwitchFunctionKey, NSOpenPanel, NSPageDownFunctionKey,
+    NSPageUpFunctionKey, NSRightArrowFunctionKey, NSUpArrowFunctionKey, NSView,
 };
 use objc2_foundation::{
     NSArray, NSData, NSHTTPURLResponse, NSMutableDictionary, NSObjectProtocol, NSString, NSURL,
@@ -28,6 +31,7 @@ use super::webview::{eval_pending_scripts, url_from_webview};
 
 pub(super) struct KaganWebViewIvars {
     drag_drop: Allowed,
+    host_key_handler: Option<Box<dyn Fn(gpui::Keystroke) -> bool>>,
 }
 
 define_class!(
@@ -37,8 +41,19 @@ define_class!(
 
     impl KaganWebView {
         #[unsafe(method(performKeyEquivalent:))]
-        fn perform_key_equivalent(&self, _event: &NSEvent) -> Bool {
-            Bool::NO
+        fn perform_key_equivalent(&self, event: &NSEvent) -> Bool {
+            let Some(handler) = self.ivars().host_key_handler.as_ref() else {
+                return Bool::NO;
+            };
+            if route_host_key(
+                keyboard_in_page(self),
+                keystroke_from_event(event),
+                handler.as_ref(),
+            ) {
+                Bool::YES
+            } else {
+                Bool::NO
+            }
         }
 
         #[unsafe(method(acceptsFirstMouse:))]
@@ -114,15 +129,92 @@ impl KaganWebView {
         mtm: MainThreadMarker,
         configuration: &WKWebViewConfiguration,
         drag_drop: Allowed,
+        host_key_handler: Option<Box<dyn Fn(gpui::Keystroke) -> bool>>,
     ) -> Retained<Self> {
-        let view = mtm
-            .alloc::<Self>()
-            .set_ivars(KaganWebViewIvars { drag_drop });
+        let view = mtm.alloc::<Self>().set_ivars(KaganWebViewIvars {
+            drag_drop,
+            host_key_handler,
+        });
         // SAFETY: the view and configuration are live, main-thread objects during initialization.
         unsafe {
             msg_send![super(view), initWithFrame: objc2_foundation::NSRect::new(objc2_foundation::NSPoint::new(0., 0.), objc2_foundation::NSSize::new(0., 0.)), configuration: configuration]
         }
     }
+}
+
+fn keystroke_from_event(event: &NSEvent) -> Option<gpui::Keystroke> {
+    if event.r#type() != NSEventType::KeyDown {
+        return None;
+    }
+    let characters = event.charactersIgnoringModifiers()?.to_string();
+    let first = characters.chars().next()?;
+    let code = u32::from(first as u16);
+    let mut modifiers = modifiers(event.modifierFlags());
+    if (NSUpArrowFunctionKey..=NSModeSwitchFunctionKey).contains(&code) {
+        modifiers.function = false;
+    }
+    Some(key_from_parts(&characters, modifiers, code))
+}
+
+pub(crate) fn key_from_parts(
+    characters: &str,
+    modifiers: gpui::Modifiers,
+    code: u32,
+) -> gpui::Keystroke {
+    let key = match named_key(code) {
+        Some(key) => key.to_owned(),
+        None => characters
+            .chars()
+            .next()
+            .map_or_else(String::new, |key| crate::unshifted_char(key).to_string()),
+    };
+    gpui::Keystroke {
+        modifiers,
+        key,
+        key_char: None,
+    }
+}
+
+const FUNCTION_KEYS: [&str; 35] = [
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15",
+    "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24", "f25", "f26", "f27", "f28",
+    "f29", "f30", "f31", "f32", "f33", "f34", "f35",
+];
+const KEY_UP: u32 = NSUpArrowFunctionKey;
+const KEY_DOWN: u32 = NSDownArrowFunctionKey;
+const KEY_LEFT: u32 = NSLeftArrowFunctionKey;
+const KEY_RIGHT: u32 = NSRightArrowFunctionKey;
+const KEY_PAGE_UP: u32 = NSPageUpFunctionKey;
+const KEY_PAGE_DOWN: u32 = NSPageDownFunctionKey;
+const KEY_HOME: u32 = NSHomeFunctionKey;
+const KEY_END: u32 = NSEndFunctionKey;
+const KEY_DELETE: u32 = NSDeleteFunctionKey;
+const KEY_INSERT: u32 = NSHelpFunctionKey;
+
+fn named_key(code: u32) -> Option<&'static str> {
+    if let Some(index) = code.checked_sub(NSF1FunctionKey)
+        && let Some(key) = FUNCTION_KEYS.get(index as usize)
+    {
+        return Some(key);
+    }
+    Some(match code {
+        0x03 | 0x0a | 0x0d => "enter",
+        0x09 | 0x19 => "tab",
+        0x08 | 0x7f => "backspace",
+        0x1b => "escape",
+        0x20 => "space",
+        KEY_UP => "up",
+        KEY_DOWN => "down",
+        KEY_LEFT => "left",
+        KEY_RIGHT => "right",
+        KEY_PAGE_UP => "pageup",
+        KEY_PAGE_DOWN => "pagedown",
+        KEY_HOME => "home",
+        KEY_END => "end",
+        KEY_DELETE => "delete",
+        KEY_INSERT => "insert",
+        _ => return None,
+    })
 }
 
 fn other_mouse_event(view: &KaganWebView, event: &NSEvent, down: bool) -> bool {
@@ -758,16 +850,26 @@ fn modifiers(flags: NSEventModifierFlags) -> gpui::Modifiers {
     }
 }
 
-pub(super) fn release_keyboard(page: &WKWebView, parent_view: &NSView) {
-    let has_keyboard = page
-        .window()
+fn keyboard_in_page(page: &WKWebView) -> bool {
+    page.window()
         .and_then(|window| window.firstResponder())
         .is_some_and(|responder| {
             responder
                 .downcast_ref::<NSView>()
                 .is_some_and(|view| view.isDescendantOf(page))
-        });
-    if has_keyboard {
+        })
+}
+
+pub(crate) fn route_host_key(
+    keyboard_in_page: bool,
+    keystroke: Option<gpui::Keystroke>,
+    handler: &dyn Fn(gpui::Keystroke) -> bool,
+) -> bool {
+    keyboard_in_page && keystroke.is_some_and(handler)
+}
+
+pub(super) fn release_keyboard(page: &WKWebView, parent_view: &NSView) {
+    if keyboard_in_page(page) {
         // SAFETY: `page` has a window and `parent_view` is its window content view.
         if let Some(window) = page.window() {
             let _ = window.makeFirstResponder(Some(parent_view));

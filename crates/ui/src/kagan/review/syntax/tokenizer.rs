@@ -7,15 +7,6 @@ mod formats;
 mod js;
 mod scripts;
 
-#[cfg(test)]
-#[path = "tokenizer/work_test.rs"]
-mod work;
-#[cfg(test)]
-pub(super) use work::{measure, work};
-#[cfg(not(test))]
-#[inline(always)]
-pub(super) fn work(_units: usize) {}
-
 pub(super) type Token = (Range<usize>, &'static str);
 
 const MAX_DEPTH: u8 = 3;
@@ -87,7 +78,6 @@ pub(super) fn emit(
 }
 
 pub(super) fn step(text: &str, i: usize) -> usize {
-    work(1);
     let bytes = text.as_bytes();
     let Some(&b) = bytes.get(i) else {
         return i;
