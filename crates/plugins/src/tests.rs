@@ -1535,17 +1535,26 @@ export default class Plugin extends View {{
         const job = await next();
         try {{
           if (job.kind === "page") {{
+            if (job.message && job.message.hang) {{
+              continue;
+            }}
             if (job.message && job.message.big) {{
               await post(job.panelId, "x".repeat(2 * 1024 * 1024));
-            }} else {{
+              reply(job.id, null);
+            }} else if (job.message && job.message.huge) {{
+              reply(job.id, "z".repeat(1024 * 1024 + 1));
               await writeFile({path}, JSON.stringify(job.message));
+            }} else {{
               await post(job.panelId, {{ echo: job.message }});
+              reply(job.id, {{ echo: job.message }});
+              await writeFile({path}, JSON.stringify(job.message));
             }}
+          }} else {{
+            reply(job.id, null);
           }}
-          reply(job.id, null);
         }} catch (error) {{
-          await writeFile({path}, "error:" + String(error));
           fail(job.id, String(error));
+          await writeFile({path}, "error:" + String(error));
         }}
       }}
     }});
@@ -1622,6 +1631,19 @@ fn deliver_page(cx: &mut TestAppContext, run: &PageRun, raw: &str) -> Result<(),
     cx.update(|cx| {
         crate::PluginHost::global(cx).update(cx, |host, cx| {
             host.deliver_page(&PluginId(PAGE_PLUGIN.into()), "board", raw, alive, cx)
+        })
+    })
+}
+
+fn request_page(
+    cx: &mut TestAppContext,
+    run: &PageRun,
+    raw: &str,
+) -> gpui_kit::Task<Result<serde_json::Value, String>> {
+    let alive = std::sync::Arc::downgrade(&run.life);
+    cx.update(|cx| {
+        crate::PluginHost::global(cx).update(cx, |host, cx| {
+            host.request_page(&PluginId(PAGE_PLUGIN.into()), "board", raw, alive, cx)
         })
     })
 }

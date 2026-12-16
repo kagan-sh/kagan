@@ -23,7 +23,7 @@ export default class Plugin extends View {
 async function handle(job) {
   if (job.kind === "page") {
     await post(job.panelId, { from: "plugin", echo: job.message });
-    return null;
+    return { from: "plugin", reply: job.message };
   }
   throw new Error(`Unknown job ${job.kind}`);
 }
