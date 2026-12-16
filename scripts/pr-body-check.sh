@@ -3,6 +3,7 @@
 set -eu
 
 exec python3 -c '
+import os
 import re
 import sys
 
@@ -28,6 +29,9 @@ if closes and closes[0] != 0:
 size = len(body.strip())
 if size > 1200:
     errors.append(f"the body is {size} characters outside comments; the limit is 1200")
+
+if os.environ.get("UI_CHANGED") == "1" and not re.search(r"^Screens: \w", body, re.M):
+    errors.append("a crates/ui change needs a \"Screens: <scene>\" line from sh scripts/smoke.sh --scene")
 
 if errors:
     for error in errors:

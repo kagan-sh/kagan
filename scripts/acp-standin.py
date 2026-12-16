@@ -92,7 +92,30 @@ ASKTHREE = [
     {"message": "All three are done."},
 ]
 
-SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK, "asktwo": ASKTWO, "askthree": ASKTHREE, "prototype": PROTOTYPE}
+# A reply with a Rust fence, a TypeScript fence and one prototype fence, for the chat smoke scene.
+FENCES = [
+    {
+        "message": "The same greeting in Rust and TypeScript:\n\n"
+        "```rust\n"
+        "pub fn greet(name: &str) -> String {\n"
+        '    format!("hello {name}")\n'
+        "}\n"
+        "```\n\n"
+        "```ts\n"
+        "export function greet(name: string): string {\n"
+        "  return `hello ${name}`;\n"
+        "}\n"
+        "```\n\n"
+        "```prototype\n"
+        "<!doctype html>\n"
+        "<style>html,body{margin:0;display:grid;place-items:center;height:100%;"
+        "background:#ff0080;color:#fff;font:16px sans-serif}</style>\n"
+        "<p>Prototype frame</p>\n"
+        "```"
+    }
+]
+
+SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK, "asktwo": ASKTWO, "askthree": ASKTHREE, "prototype": PROTOTYPE, "fences": FENCES}
 
 PERMISSION_ID = 4242
 
