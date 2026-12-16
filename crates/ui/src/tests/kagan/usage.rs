@@ -178,7 +178,8 @@ fn ten_limits_read_in_words_and_stop_at_eight_rows(cx: &mut TestAppContext) {
 #[cfg(unix)]
 fn wide_claude() -> (String, i64) {
     let now = kg_domain::unix_now();
-    let resets_at = now + 365 * 86_400 + 23 * 3_600;
+    // 30 s off the hour boundary keeps a slow render from changing the label.
+    let resets_at = now + 365 * 86_400 + 23 * 3_600 + 30;
     let at = jiff::Timestamp::from_second(resets_at).map_or_default(|time| time.to_string());
     let usage = format!(
         "{{\"subscription_type\":\"max\",\"rate_limits\":{{\"five_hour\":{{\"utilization\":100,\"resets_at\":\"{at}\"}}}}}}"
@@ -355,8 +356,9 @@ struct Claude {
 fn fake_claude() -> Claude {
     let now = kg_domain::unix_now();
     let five_hour = now + 2 * 3_600 + 1_800;
-    let week = now + 4 * 86_400;
-    let scoped_at = now + 3 * 86_400 + 7_200;
+    // 30 s off each boundary keeps a slow render from changing the label.
+    let week = now + 4 * 86_400 + 30;
+    let scoped_at = now + 3 * 86_400 + 7_200 + 30;
     let at = |seconds: i64| {
         jiff::Timestamp::from_second(now + seconds).map_or_default(|time| time.to_string())
     };
@@ -368,7 +370,7 @@ fn fake_claude() -> Claude {
             json!({
                 "display_name": "Fable",
                 "utilization": 10.0,
-                "resets_at": at(3 * 86_400 + 7_200 + index),
+                "resets_at": at(scoped_at - now + index),
             })
             .to_string()
         })
@@ -376,7 +378,7 @@ fn fake_claude() -> Claude {
     let rates = format!(
         "{{\"five_hour\":{},\"seven_day\":{},\"model_scoped\":[{}]}}",
         window(82.0, 2 * 3_600 + 1_800),
-        window(40.0, 4 * 86_400),
+        window(40.0, week - now),
         scoped.join(",")
     );
     let usage = format!("{{\"subscription_type\":\"max\",\"rate_limits\":{rates}}}");
@@ -460,7 +462,8 @@ fn antigravity_limits_and_signed_out_door_render_in_the_popover(cx: &mut TestApp
     std::fs::create_dir_all(&folder).unwrap();
     let program = folder.join("agy");
     let now = kg_domain::unix_now();
-    let five_hour = now + 2 * 3_600;
+    // 30 s off the hour boundary keeps a slow render from changing the label.
+    let five_hour = now + 2 * 3_600 + 30;
     let at = jiff::Timestamp::from_second(five_hour).map_or_default(|time| time.to_string());
     let script = format!(
         "#!/bin/sh\nprintf '%s\\n' '{{\"status\":\"SUCCESS\",\"command\":{{\"name\":\"usage\",\"data\":{{\"groups\":[{{\"name\":\"Gemini Models\",\"buckets\":[{{\"id\":\"g-w\",\"window\":\"weekly\",\"remaining_fraction\":0.9}},{{\"id\":\"g-5h\",\"window\":\"5h\",\"remaining_fraction\":0.75,\"reset_time\":\"{at}\"}}]}}]}}}}}}'\n"
