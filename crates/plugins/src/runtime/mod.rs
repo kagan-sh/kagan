@@ -6,7 +6,9 @@ pub(crate) mod clipboard;
 pub(crate) mod commands;
 pub(crate) mod database;
 pub(crate) mod downloads;
+pub(crate) mod fetch;
 pub(crate) mod files;
+pub(crate) mod fs;
 pub(crate) mod host;
 pub(crate) mod jobs;
 #[cfg(not(any(test, feature = "test")))]
@@ -18,7 +20,9 @@ use windows_native_keyring_store as _;
 #[cfg(all(unix, not(target_os = "macos"), any(test, feature = "test")))]
 use zbus_secret_service_keyring_store as _;
 pub mod keys;
+pub(crate) mod local_storage;
 pub(crate) mod log;
+pub(crate) mod module;
 pub(crate) mod ops;
 pub(crate) mod page;
 pub(crate) mod preview;

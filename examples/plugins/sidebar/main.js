@@ -1,41 +1,33 @@
 // @ts-check
-import { View } from "gpui-kit";
 import { context, onContextChanged, openThread } from "kagan/host";
 import { sidebar } from "kagan/threads";
 import { post } from "kagan/panel";
 import { fail, next, reply } from "kagan/jobs";
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        if (job.kind !== "page") {
-          fail(job.id, `Unknown job ${job.kind}`);
-          continue;
-        }
-        const message = job.message || {};
-        const work =
-          message.type === "open" ? openThread(message.threadId) : post("list", snapshot());
-        Promise.resolve()
-          .then(() => work)
-          .then(
-            () => reply(job.id, null),
-            (error) => fail(job.id, String(error)),
-          );
-      }
-    });
-    cx.spawn(async () => {
-      for (;;) {
-        const value = await onContextChanged();
-        post("list", snapshot(value)).catch(() => {});
-      }
-    });
+async function watch() {
+  for (;;) {
+    const value = await onContextChanged();
+    post("list", snapshot(value)).catch(() => {});
   }
+}
 
-  render() {
-    return "";
+watch().catch(() => {});
+
+for (;;) {
+  const job = await next();
+  if (job.kind !== "page") {
+    fail(job.id, `Unknown job ${job.kind}`);
+    continue;
   }
+  const message = job.message || {};
+  const work =
+    message.type === "open" ? openThread(message.threadId) : post("list", snapshot());
+  Promise.resolve()
+    .then(() => work)
+    .then(
+      () => reply(job.id, null),
+      (error) => fail(job.id, String(error)),
+    );
 }
 
 function snapshot(value) {

@@ -15,8 +15,8 @@ use crate::tests::kagan::{
 use crate::tests::plugin::surfaces::{manifest, write_plugin};
 
 const BROKEN: &str = "panel-dev.test.broken-hello";
-const WEB_SOURCE: &str = "import { View } from \"gpui-kit\";\nexport default class Plugin extends View {\n  render() { return \"\"; }\n}\n";
-const BROKEN_SOURCE: &str = "import { View } from \"gpui-kit\";\nexport default class Plugin extends View {}\nthrow new Error(\"boom in load\");\n";
+const WEB_SOURCE: &str = "// @ts-check\n";
+const BROKEN_SOURCE: &str = "// @ts-check\nthrow new Error(\"boom in load\");\n";
 
 /// Whether `kg ui` reports an element as disabled.
 pub(crate) fn disabled_of(

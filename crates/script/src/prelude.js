@@ -405,10 +405,19 @@ const __kg_crypto = {
 
   randomBytes(size) {
     const count = Number(size);
-    if (!Number.isInteger(count) || count < 0) {
-      throw new RangeError("randomBytes size must be a non-negative integer");
+    if (!Number.isInteger(count) || count < 0 || count > 16 * 1024 * 1024) {
+      throw new RangeError("randomBytes size must be a non-negative integer within the 16 MiB limit");
     }
-    return __kg_random_bytes(count);
+    const bytes = __kg_random_bytes(count);
+    bytes.toString = function (encoding) {
+      if (encoding === undefined) return Uint8Array.prototype.toString.call(this);
+      const label = String(encoding).toLowerCase();
+      if (label === "hex" || label === "utf8" || label === "utf-8") {
+        return Array.from(this, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      }
+      throw new TypeError(`randomBytes.toString encoding \`${encoding}\` is not supported`);
+    };
+    return bytes;
   },
 
   createHash(algorithm) {

@@ -230,7 +230,8 @@ impl Script {
                     resolve.call::<_, ()>((value,))?;
                 }
                 Err(error) => {
-                    let exception = Exception::from_message(ctx.clone(), error.message())?;
+                    let message = format!("{}: {}", pending.label, error.message());
+                    let exception = Exception::from_message(ctx.clone(), &message)?;
                     let value = exception.into_object().into_value();
                     reject.call::<_, ()>((value,))?;
                 }
@@ -270,6 +271,10 @@ impl Script {
         self.timers.borrow().values().map(|entry| entry.due).min()
     }
 
+    pub fn clear_timers(&mut self) {
+        self.timers.borrow_mut().clear();
+    }
+
     /// Runs every timer due at or before `now` in one synchronous burst slice.
     ///
     /// # Errors
@@ -289,9 +294,15 @@ impl Script {
             });
             {
                 let mut timers = self.timers.borrow_mut();
-                if let Some(entry) = timers.get_mut(&id) {
+                if matches!(result, Err(ScriptError::Budget)) {
+                    timers.remove(&id);
+                } else if let Some(entry) = timers.get_mut(&id) {
                     match entry.repeat {
-                        Some(interval) => entry.due = now + interval,
+                        Some(interval) if result.is_ok() => entry.due = now + interval,
+                        Some(interval) => {
+                            let base = Instant::now().max(now);
+                            entry.due = base + interval.max(Duration::from_millis(1));
+                        }
                         None => {
                             timers.remove(&id);
                         }

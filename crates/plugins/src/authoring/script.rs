@@ -126,6 +126,14 @@ impl Scan<'_> {
         if type_only(text(node, self.source)) {
             return;
         }
+        if module.starts_with("gpui-") {
+            self.problems.push(format!(
+                "{shown}: cannot import module `{module}`. {sentence}",
+                shown = self.shown,
+                sentence = crate::manifest::OLD_UI_SENTENCE
+            ));
+            return;
+        }
         let Some(clause) = child_kind(node, "import_clause") else {
             return;
         };

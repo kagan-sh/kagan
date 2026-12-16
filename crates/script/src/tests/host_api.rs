@@ -83,7 +83,10 @@ call(0).then((value) => record(`answer:${value}`), (error) => record(`refused:${
         .expect("resolve");
     script.resolve(ids[1], Err("nope".into())).expect("reject");
     script.run_pending().expect("run continuations");
-    assert_eq!(&*records.borrow(), &["answer:42", "refused:nope"]);
+    assert_eq!(
+        &*records.borrow(),
+        &["answer:42", "refused:`slow.call`: nope"]
+    );
 }
 
 #[test]
@@ -147,7 +150,7 @@ next().then(
         .resolve(ids[0], Ok(Value::from("late")))
         .expect("resolve after reject is ignored");
     script.run_pending().expect("run continuations");
-    assert_eq!(&*records.borrow(), &["rejected:first refused"]);
+    assert_eq!(&*records.borrow(), &["rejected:`jobs.next`: first refused"]);
 }
 
 #[test]

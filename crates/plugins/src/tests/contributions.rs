@@ -27,12 +27,14 @@ fn check_parses_exports_without_running_plugin_code() {
     .unwrap();
     check_plugin(plugin.path()).unwrap();
     std::fs::write(plugin.path().join("main.js"), "export const only = 1;").unwrap();
-    assert!(
-        check_plugin(plugin.path())
-            .unwrap_err()
-            .to_string()
-            .contains("default")
-    );
+    check_plugin(plugin.path()).unwrap();
+    std::fs::write(
+        plugin.path().join("main.js"),
+        "import { View } from \"gpui-kit\";\nexport default class Plugin {}\n",
+    )
+    .unwrap();
+    let error = check_plugin(plugin.path()).unwrap_err().to_string();
+    assert!(error.contains(crate::OLD_UI_SENTENCE), "{error}");
     std::fs::write(plugin.path().join("main.js"), "export default class {").unwrap();
     assert!(check_plugin(plugin.path()).is_err());
 }

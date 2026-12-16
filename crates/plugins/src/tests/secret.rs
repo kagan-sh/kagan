@@ -14,17 +14,15 @@ use keyring_core::CredentialStore;
 const SECRET: &str = "lin_api_7f3c9d1e";
 
 const READS_SECRET: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
 import { settings, log, toast } from "kagan/host";
 const reversed = (text) => text && [...text].reverse().join("");
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         const token = settings().token;
         log("info", `calling Linear with ${token}`);
+        console.log(`console Linear with ${token}`);
         if (job.name === "broken") {
           fail(job.id, `401 for Bearer ${token}`);
         } else if (job.name === "peek") {
@@ -34,10 +32,8 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify([token, reversed(token)]) });
         }
       }
-    });
-  }
-  render() { return "secret"; }
-}
+    })();
+
 "#;
 
 fn secret_plugin() -> TempDir {
@@ -128,6 +124,15 @@ fn a_secret_reaches_its_plugin_and_no_one_else(cx: &mut TestAppContext) {
     assert_eq!(token(cx, Some(thread())), json!("set"));
     assert_eq!(plugin_reads(cx), (json!("[secret]"), Some(SECRET.into())));
 
+    let log_file = data_dir(cx).join("plugins").join(ID).join("logs.jsonl");
+    for _ in 0..200 {
+        cx.run_until_parked();
+        let text = std::fs::read_to_string(&log_file).unwrap_or_default();
+        if text.contains("console Linear with [secret]") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     let Ok(OpResult::Logs { text, .. }) = run(
         cx,
         Op::Plugin(PluginOp::Logs {
@@ -139,6 +144,7 @@ fn a_secret_reaches_its_plugin_and_no_one_else(cx: &mut TestAppContext) {
         panic!("logs")
     };
     assert!(text.contains("calling Linear with [secret]"), "{text}");
+    assert!(text.contains("console Linear with [secret]"), "{text}");
     let Ok(OpResult::Diagnostics { path }) =
         run(cx, Op::Diagnostics(DiagnosticsOp::Export { path: None }))
     else {

@@ -47,7 +47,6 @@ pub(in crate::tests) fn app_then(
     cx.foreground_executor().block_test(opened).unwrap();
     cx.update(|cx| {
         gpui_kit::init(cx);
-        gpui_shell::init(cx);
         crate::init(cx);
     });
     data

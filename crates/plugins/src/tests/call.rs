@@ -14,11 +14,8 @@ const CALLER: &str = "dev.test.caller";
 const CALLEE: &str = "dev.test.callee";
 
 const CALLEE_MAIN: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.name === "lookup") reply(job.id, { word: job.input.word, caller: job.caller });
@@ -26,38 +23,28 @@ export default class Plugin extends View {
         if (job.name === "size") reply(job.id, job.input.word.length);
         if (job.name === "echo_size") reply(job.id, "y".repeat(job.input.n));
       }
-    });
-  }
-  render() { return "callee"; }
-}
+    })();
+
 "#;
 
 const SECRET_CALLEE_MAIN: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
 import { settings } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         const token = settings().token;
         if (job.name === "token") reply(job.id, { token });
         if (job.name === "leak") fail(job.id, `401 for ${token}`);
       }
-    });
-  }
-  render() { return "callee"; }
-}
+    })();
+
 "#;
 
 const CALLER_MAIN: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import { call } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         ask(job).then(
@@ -65,34 +52,27 @@ export default class Plugin extends View {
           error => reply(job.id, { text: String(error), isError: true }),
         );
       }
-    });
-  }
-  render() { return "caller"; }
-}
+    })();
+
 async function ask(job) {
   return JSON.stringify(await call(job.input.plugin, job.input.name, job.input.input));
 }
 "#;
 
 const BOOT_CALLER_MAIN: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import { call } from "kagan/host";
 const ready = call("dev.test.callee", "lookup", { word: "boot" }).then(
   value => JSON.stringify(value),
   error => String(error),
 );
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         reply(job.id, { text: await ready, isError: false });
       }
-    });
-  }
-  render() { return "caller"; }
-}
+    })();
+
 "#;
 
 fn job_plugin(id: &str, extra: Value, script: &str) -> TempDir {
@@ -306,19 +286,20 @@ fn a_call_that_is_never_answered_times_out(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_call_made_while_the_caller_loads_fails_the_load_without_a_panic(cx: &mut TestAppContext) {
+fn a_call_made_while_the_caller_loads_answers_without_a_panic(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["lookup"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), BOOT_CALLER_MAIN);
     open(
         cx,
         &[installed_at(asker.path()), installed_at(target.path())],
     );
-    let error = ask_tool(cx, "ask", json!({})).unwrap_err();
-    assert!(error.to_string().contains("failed to load"), "{error}");
-    assert!(
-        error.to_string().contains("no kagan app context"),
-        "{error}"
-    );
+    let OpResult::ToolReply { text, is_error } = ask_tool(cx, "ask", json!({})).unwrap() else {
+        panic!("tool reply");
+    };
+    assert!(!is_error, "{text}");
+    let reply: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(reply["word"], "boot");
+    assert_eq!(reply["caller"], CALLER);
 }
 
 #[test]

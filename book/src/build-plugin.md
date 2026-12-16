@@ -14,7 +14,7 @@ kg plugin dev ./hello
 ```
 
 1. `new` makes the `hello` folder, with a manifest, a job loop and a starter web page.
-2. `check` reads the manifest and the scripts. It refuses an outdated manifest, a missing web page, a script with a syntax error or no default export, and a `kagan/*` import the host does not export. It does not run the plugin.
+2. `check` reads the manifest and the scripts. It refuses an outdated manifest, a missing web page, a script with a syntax error or a `gpui-*` import, and a `kagan/*` import the host does not export. It does not run the plugin.
 3. `install` links the folder. Click **Install** on the card.
 4. `dev` loads the plugin again after each save. Use a second terminal for other commands. A **Hello** tool shows below the threads.
 

@@ -14,46 +14,32 @@ use super::{open_kept, read_manifest};
 const SCHEDULED: &str = "dev.test.schedule";
 
 const SCHEDULE_MAIN: &str = r#"
-import { View } from "gpui-kit";
 import { next, fail } from "kagan/jobs";
 
 let runs = 0;
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         runs += 1;
         // The first run never answers, so the host has to time it out.
         if (runs > 1) fail(job.id, `run ${runs} ${job.name}`);
       }
-    });
-  }
-  render() {
-    return "schedule";
-  }
-}
+    })();
+
 "#;
 
 const SCHEDULE_THROWS: &str = r#"
-import { View } from "gpui-kit";
 import { next } from "kagan/jobs";
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         // The loop dies here, so nothing answers the job.
         throw new Error(`run ${job.name} threw`);
       }
-    });
-  }
-  render() {
-    return "schedule";
-  }
-}
+    })();
+
 "#;
 
 fn scheduled_plugin(schedules: &Value) -> TempDir {

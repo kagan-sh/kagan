@@ -547,11 +547,7 @@ pub(in crate::tests) fn install_page(data: &Path) {
         "ui": {"panels": [{"id": "page", "title": "Page", "web": "ui/index.html", "placement": "center", "follows": "thread"}]}
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(
-        root.join("main.js"),
-        "import { View } from \"gpui-kit\";\nexport default class Plugin extends View {\n  render() { return \"\"; }\n}\n",
-    )
-    .unwrap();
+    std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
     std::fs::create_dir(root.join("ui")).unwrap();
     std::fs::write(root.join("ui/index.html"), "<p>Page</p>").unwrap();
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();

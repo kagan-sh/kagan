@@ -147,9 +147,10 @@ fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui_kit::Result<()>> {
                     Err(error) => {
                         let message = format!("{error:#}");
                         for sender in waiters {
-                            let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
+                            let _ =
+                                sender.try_send(Err(std::io::Error::other(message.clone()).into()));
                         }
-                        Err(gpui_shell::anyhow::anyhow!("{message}"))
+                        Err(std::io::Error::other(message.clone()).into())
                     }
                 }
             }
@@ -166,9 +167,9 @@ fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui_kit::Result<()>> {
                     }
                 });
                 for sender in waiters {
-                    let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
+                    let _ = sender.try_send(Err(std::io::Error::other(message.clone()).into()));
                 }
-                Err(gpui_shell::anyhow::anyhow!("{message}"))
+                Err(std::io::Error::other(message.clone()).into())
             }
         };
         let _ = settled;

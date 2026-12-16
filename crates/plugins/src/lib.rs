@@ -16,8 +16,9 @@ pub(crate) use runtime::log;
 pub(crate) use runtime::log::{Level, log};
 pub use runtime::strip::{PluginStrip, StatusItem, StatusTone};
 pub(crate) use runtime::{
-    area, ask, browser, chat, clipboard, commands, database, downloads, files, host, jobs, ops,
-    page, process, programs, secret, strip, threads, ui_host, watchdog, web_store,
+    area, ask, browser, chat, clipboard, commands, database, downloads, fetch, files, fs, host,
+    jobs, local_storage, module, ops, page, process, programs, secret, strip, threads, ui_host,
+    watchdog, web_store,
 };
 
 #[cfg(test)]
@@ -26,11 +27,9 @@ mod tests;
 use std::rc::Rc;
 
 use gpui_kit::App;
-use gpui_shell::HttpRequestGrant;
 use kg_domain::{OpError, PluginId, ThemeFile};
 use serde_json::Value;
 
-use crate::manifest::Fetch;
 pub use contributions::{Contributions, Follows, PanelContribution, Placement, StatusContribution};
 pub(crate) use host::{Discovered, PluginHostGlobal, discover};
 pub use host::{MountError, PluginHost, init};
@@ -53,12 +52,6 @@ fn event_data(kind: &kg_domain::EventKind) -> Value {
         .ok()
         .and_then(|value| value.get("data").cloned())
         .unwrap_or(Value::Null)
-}
-
-fn http_grants(
-    fetch: &[Fetch],
-) -> std::result::Result<Vec<HttpRequestGrant>, manifest::FetchError> {
-    fetch.iter().map(Fetch::http_grant).collect()
 }
 
 const INSTRUCT_CAP: usize = 4096;

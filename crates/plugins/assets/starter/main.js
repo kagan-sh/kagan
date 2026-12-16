@@ -1,25 +1,13 @@
 // @ts-check
-import { View } from "gpui-kit";
 import { log } from "kagan/host";
-import { next, reply, fail } from "kagan/jobs";
+import { fail, next, reply } from "kagan/jobs";
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      while (true) {
-        const job = await next();
-        try {
-          reply(job.id, await handle(job));
-        } catch (error) {
-          fail(job.id, String(error));
-        }
-      }
-    });
-  }
-
-  render() {
-    return "";
-  }
+for (;;) {
+  const job = await next();
+  handle(job).then(
+    (value) => reply(job.id, value === undefined ? null : value),
+    (error) => fail(job.id, error && error.message ? error.message : String(error)),
+  );
 }
 
 async function handle(job) {

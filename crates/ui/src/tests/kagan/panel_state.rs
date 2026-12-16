@@ -12,11 +12,8 @@ const SIDE: &str = "dev.test.panelstate";
 const BODY: &str = "panel-dev.test.panelstate-side-body";
 
 /// A right panel that names the thread the window told it about.
-const SOURCE: &str = r#"import { View } from "gpui-kit";
-export default class Plugin extends View {
-  render() { return ""; }
-}
-"#;
+const SOURCE: &str = r"// @ts-check
+";
 
 fn install_side(data: &Path) {
     let root = data.join("panelstate");

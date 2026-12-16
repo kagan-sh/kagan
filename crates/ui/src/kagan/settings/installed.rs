@@ -251,9 +251,6 @@ fn plugin_rows(
         } else if !status.enabled {
             parts.push("Off".to_owned());
         }
-        if status.slow {
-            parts.push("slow".to_owned());
-        }
         if let Some(note) = status.note.as_deref() {
             parts.push(note.to_owned());
         }

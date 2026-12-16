@@ -323,14 +323,11 @@ fn native_modules_exist_only_when_their_areas_are_granted(cx: &mut TestAppContex
 }
 
 const BROWSER_FORWARD: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as browser from "kagan/browser";
 
 const modules = { browser };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -339,10 +336,8 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify(value ?? null) });
         } catch (error) { reply(job.id, { text: String(error), isError: true }); }
       }
-    });
-  }
-  render() { return "forward"; }
-}
+    })();
+
 "#;
 
 #[gpui_kit::test]
@@ -617,7 +612,7 @@ fn keymap_sets_removes_and_reads_plugin_keys_and_they_survive_reload(cx: &mut Te
 
 #[test]
 fn database_refuses_external_files_and_transaction_control_in_statements() {
-    use gpui_shell::HostArguments;
+    use crate::module::HostArguments;
     let data = tempfile::tempdir().unwrap();
     let module = crate::database::module(&data.path().join("database.sqlite3"));
     let call = |name, args: Vec<Value>| {
@@ -1220,15 +1215,12 @@ fn process_run_times_out(cx: &mut TestAppContext) {
 }
 
 const HOST_FORWARD: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import { pasteIntoThread } from "kagan/host";
 
 
 const modules = { host: { pasteIntoThread } };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -1237,23 +1229,18 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify(value ?? null) });
         } catch (error) { reply(job.id, { text: String(error), isError: true }); }
       }
-    });
-  }
-  render() { return "forward"; }
-}
+    })();
+
 "#;
 
 const HOST_THREADS_FORWARD: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import { pasteIntoThread } from "kagan/host";
 import * as threads from "kagan/threads";
 
 
 const modules = { host: { pasteIntoThread }, threads };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -1262,10 +1249,8 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify(value ?? null) });
         } catch (error) { reply(job.id, { text: String(error), isError: true }); }
       }
-    });
-  }
-  render() { return "forward"; }
-}
+    })();
+
 "#;
 
 fn host_forwarding(cx: &mut TestAppContext, areas: &[&str], script: &str) -> tempfile::TempDir {
@@ -1517,10 +1502,10 @@ fn a_project_setting_takes_a_live_project_id(cx: &mut TestAppContext) {
     );
 }
 
-// Two loads started before either awaits share the one in-flight open: one hidden window, one
+// Two loads started before either awaits share the one in-flight load: one script, one
 // `Rc<Jobs>`.
 #[gpui_kit::test]
-fn concurrent_loads_share_one_hidden_window_and_jobs(cx: &mut TestAppContext) {
+fn concurrent_loads_share_one_load_and_jobs(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
     let id = PluginId(ID.into());
@@ -1534,13 +1519,13 @@ fn concurrent_loads_share_one_hidden_window_and_jobs(cx: &mut TestAppContext) {
         "concurrent loads share the one in-flight load"
     );
     assert!(plugin_loaded(cx, ID));
-    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    assert!(cx.update(|cx| cx.windows()).is_empty());
 }
 
-// An unload between the load's start and its hidden-window open closes that window and rejects
-// every waiter with unloaded instead of leaking the window or hanging the waiters.
+// An unload between the load's start and its script build rejects every waiter with unloaded
+// instead of leaking the job queue or hanging the waiters.
 #[gpui_kit::test]
-fn unload_during_load_rejects_every_waiter_and_closes_the_window(cx: &mut TestAppContext) {
+fn unload_during_load_rejects_every_waiter(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
     let id = PluginId(ID.into());

@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
-use gpui_shell::HttpRequestGrant;
 use kg_domain::PluginId;
 use serde::{Deserialize, Serialize};
 
@@ -151,18 +150,35 @@ impl Fetch {
         }
     }
 
-    pub(crate) fn http_grant(&self) -> Result<HttpRequestGrant, FetchError> {
-        let methods = self.methods.iter().map(|method| method.name());
-        Ok(match self.kind()? {
+    pub(crate) fn allows(&self, url: &url::Url, method: &str) -> bool {
+        let Ok(kind) = self.kind() else {
+            return false;
+        };
+        if !self
+            .methods
+            .iter()
+            .any(|allowed| allowed.name().eq_ignore_ascii_case(method))
+        {
+            return false;
+        }
+        let Some(host) = url.host_str() else {
+            return false;
+        };
+        match kind {
             FetchKind::Remote => {
-                HttpRequestGrant::new(self.host.clone(), methods, Vec::<String>::new(), ["/"])
+                url.scheme() == "https"
+                    && host.eq_ignore_ascii_case(&self.host)
+                    && url.port_or_known_default() == Some(443)
             }
-            FetchKind::Loopback { host, port } => {
-                HttpRequestGrant::new(host, methods, Vec::<String>::new(), ["/"])
-                    .scheme("http")
-                    .port(port)
+            FetchKind::Loopback {
+                host: granted,
+                port,
+            } => {
+                url.scheme() == "http"
+                    && host.eq_ignore_ascii_case(&granted)
+                    && url.port_or_known_default() == Some(port)
             }
-        })
+        }
     }
 }
 

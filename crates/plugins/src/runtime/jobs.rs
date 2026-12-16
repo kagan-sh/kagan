@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::module::{HostError, HostModule, HostValue};
 use async_channel::{Receiver, Sender};
-use gpui_shell::{HostError, HostModule, HostValue};
 use serde_json::{Map, Value};
 
 use crate::area::{from_host, to_host};
@@ -81,8 +81,8 @@ enum Queued {
     Page(String),
 }
 
-/// One plugin's job queue. Never shared: gpui-shell does not cancel a pending `next()`
-/// on unload, so a shared queue would hand the next plugin's job to a dead one.
+/// One plugin's job queue. Never shared: unloading a plugin closes its queue, so a shared
+/// queue would hand the next plugin's job to a dead one.
 pub(crate) struct Jobs {
     queue: (Sender<Queued>, Receiver<Queued>),
     open: RefCell<BTreeMap<String, Sender<Reply>>>,

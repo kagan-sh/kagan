@@ -195,20 +195,15 @@ fn a_hung_plugin_reports_the_same_timeout_to_tools_and_cli(cx: &mut TestAppConte
 }
 
 const LEAKING_COMMAND: &str = r#"
-import { View } from "gpui-kit";
 import { next, fail } from "kagan/jobs";
 import { settings } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         fail(job.id, `401 for ${settings().token}`);
       }
-    });
-  }
-  render() { return "commands"; }
-}
+    })();
+
 "#;
 
 #[gpui_kit::test]
@@ -357,21 +352,16 @@ fn a_cli_command_two_plugins_declare_is_refused(cx: &mut TestAppContext) {
 fn an_instruct_plugin_appends_text_for_a_start(cx: &mut TestAppContext) {
     let plugin = instruct_plugin(
         r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.kind === "instruct") {
           reply(job.id, { text: `persona for ${job.threadId} in ${job.projectId}` });
         }
       }
-    });
-  }
-  render() { return "instruct"; }
-}
+    })();
+
 "#,
     );
     open(cx, &[installed_at(plugin.path())]);
@@ -386,18 +376,13 @@ export default class Plugin extends View {
 fn an_instruct_timeout_contributes_nothing(cx: &mut TestAppContext) {
     let plugin = instruct_plugin(
         r#"
-import { View } from "gpui-kit";
 import { next } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         await next();
       }
-    });
-  }
-  render() { return "instruct"; }
-}
+    })();
+
 "#,
     );
     open(cx, &[installed_at(plugin.path())]);
@@ -421,21 +406,16 @@ export default class Plugin extends View {
 fn instruct_text_is_capped_in_bytes(cx: &mut TestAppContext) {
     let plugin = instruct_plugin(
         r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.kind === "instruct") {
           reply(job.id, "é".repeat(3000));
         }
       }
-    });
-  }
-  render() { return "instruct"; }
-}
+    })();
+
 "#,
     );
     open(cx, &[installed_at(plugin.path())]);
@@ -452,21 +432,16 @@ fn instruct_joined_text_is_capped_across_plugins(cx: &mut TestAppContext) {
     let script = |fill: &str| {
         format!(
             r#"
-import {{ View }} from "gpui-kit";
 import {{ next, reply }} from "kagan/jobs";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
+    (async () => {{
       for (;;) {{
         const job = await next();
         if (job.kind === "instruct") {{
           reply(job.id, "{fill}".repeat(5000));
         }}
       }}
-    }});
-  }}
-  render() {{ return "instruct"; }}
-}}
+    }})();
+
 "#
         )
     };

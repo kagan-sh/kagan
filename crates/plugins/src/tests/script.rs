@@ -1,11 +1,7 @@
 use super::{check_plugin, plugin_dir};
 
 fn source(body: &str) -> String {
-    if body.contains("export default") {
-        body.to_owned()
-    } else {
-        format!("{body}\nexport default class Plugin {{}}\n")
-    }
+    body.to_owned()
 }
 
 fn checked(body: &str) -> String {

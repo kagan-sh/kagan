@@ -106,13 +106,10 @@ fn install_status_plugin_with(
     std::fs::write(
         root.join("main.js"),
         format!(
-            r#"import {{ View }} from "gpui-kit";
-import {{ next, reply }} from "kagan/jobs";
+            r#"import {{ next, reply }} from "kagan/jobs";
 import {{ setStatus }} from "kagan/host";
-export default class Plugin extends View {{
-  init(_props, cx) {{
     setStatus({text}, {{ tone: "busy" }});
-    cx.spawn(async () => {{
+    (async () => {{
       for (;;) {{
         const job = await next();
         if (job.kind === "tool" && job.name === "status") {{
@@ -122,9 +119,8 @@ export default class Plugin extends View {{
           reply(job.id, {{ text: "ok" }});
         }}
       }}
-    }});
-  }}
-}}
+    }})();
+
 "#,
             text = serde_json::to_string(text).unwrap(),
         ),
@@ -172,14 +168,10 @@ pub(super) fn install_timer_status(data: &std::path::Path) {
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(
         root.join("main.js"),
-        r#"import { View } from "gpui-kit";
-import { setStatus } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
+        r#"import { setStatus } from "kagan/host";
     setStatus("42%", { tone: "busy" });
-    cx.timer.after(100, () => setStatus("77%"));
-  }
-}
+    setTimeout(() => setStatus("77%"), 100);
+
 "#,
     )
     .unwrap();

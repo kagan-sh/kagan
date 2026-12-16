@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::support::{Probe, limits, load};
+use super::support::{Probe, limits, load, short_slice};
 
 #[test]
 fn timers_fire_in_due_order_and_clear_timeout_wins() {
@@ -61,6 +61,59 @@ const handle = setInterval(() => {
     script.fire_timers(second).expect("second tick");
     assert_eq!(&*records.borrow(), &["tick:1", "tick:2"]);
     assert!(script.next_timer().is_none());
+}
+
+#[test]
+fn a_failing_interval_is_not_rescheduled_at_the_same_instant() {
+    let (probe, records) = Probe::new();
+    let source = r#"
+import { record } from "probe";
+setInterval(() => {
+  record("boom");
+  throw new Error("x");
+}, 0);
+"#;
+    let (_root, mut script) =
+        load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    let at = Instant::now() + Duration::from_secs(1);
+    let error = script.fire_timers(at).expect_err("the callback threw");
+    assert!(
+        matches!(error, crate::ScriptError::Thrown { .. }),
+        "{error:?}"
+    );
+    assert_eq!(&*records.borrow(), &["boom"]);
+    let next = script.next_timer().expect("the interval stays scheduled");
+    assert!(
+        next > at,
+        "the failing interval was rescheduled at the same instant: {next:?} <= {at:?}"
+    );
+    assert!(next <= at + Duration::from_millis(1));
+}
+
+#[test]
+fn a_budget_cut_interval_is_stopped_not_rearmed() {
+    let (probe, _records) = Probe::new();
+    let source = r#"
+import { next } from "jobs";
+setInterval(() => { for (;;) {} }, 0);
+next();
+"#;
+    let (_root, mut script) = load(
+        &[("main.js", source)],
+        probe.modules().module(super::support::job_module(
+            super::support::CallLog::default(),
+        )),
+        short_slice(),
+    )
+    .expect("load");
+    let error = script
+        .fire_timers(Instant::now() + Duration::from_secs(1))
+        .expect_err("the busy timer is cut");
+    assert!(matches!(error, crate::ScriptError::Budget), "{error:?}");
+    assert!(
+        script.next_timer().is_none(),
+        "the budget-cut interval was rearmed"
+    );
 }
 
 #[test]

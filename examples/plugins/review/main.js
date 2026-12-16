@@ -1,37 +1,31 @@
 // @ts-check
-import { View } from "gpui-kit";
 import { addComment, context, onContextChanged } from "kagan/host";
 import { post } from "kagan/panel";
 import { diff } from "kagan/threads";
 import { fail, next, reply } from "kagan/jobs";
 
-let props = null;
+let props = context().props || null;
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    props = context().props || null;
-    cx.spawn(async () => {
-      for (;;) {
-        const value = await onContextChanged();
-        const nextProps = value.props || null;
-        if (JSON.stringify(nextProps) !== JSON.stringify(props)) {
-          props = nextProps;
-          await refresh().catch(() => {});
-        }
-      }
-    });
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          reply(job.id, await handle(job));
-        } catch (error) {
-          fail(job.id, String(error));
-        }
-      }
-    });
+async function watch() {
+  for (;;) {
+    const value = await onContextChanged();
+    const nextProps = value.props || null;
+    if (JSON.stringify(nextProps) !== JSON.stringify(props)) {
+      props = nextProps;
+      await refresh().catch(() => {});
+    }
   }
-  render() { return ""; }
+}
+
+watch().catch(() => {});
+
+for (;;) {
+  const job = await next();
+  try {
+    reply(job.id, await handle(job));
+  } catch (error) {
+    fail(job.id, String(error));
+  }
 }
 
 async function refresh() {

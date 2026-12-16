@@ -464,13 +464,13 @@ The provider on a thread is the program line that thread runs, such as `claude` 
 
 ## Plugin
 
-A plugin is a package installed from git that adds UI, commands, tools, or skills [CONTEXT]. A plugin's thread record omits the program line [docs:plugin-api]. There is no trust shortcut for a plugin an agent built [docs:self-extend]. This contract has no catalog and no marketplace command (the window's five suggested plugins are a shipped list, not an index); install is a git link or a local folder [docs:self-extend] [book:plugins]. A later index is not an Op here. A manifest with `"areas": ["audio"]` is refused as an unknown area. When loaded, its script reads its data folder as `process.dataDir`. A plugin calls another's `exports` only when the caller lists that plugin in `powers.calls` and the callee lists the name; the call waits at most 30 s [docs:plugin-api]. A plugin downloads a file only from a granted HTTPS host with a mandatory SHA-256: the body streams to a temp file and only a matching digest lands at the relative `dest` inside its data folder, and unloading the plugin cancels the stream [docs:plugin-api]. A granted program with `"from": "data"` runs a file inside the plugin's data folder, never outside it, and a `run` call sets only the child variables its `allowEnv` names, each outside the loader, shell-hijack, injection, host, proxy and TLS denylist [docs:plugin-api].
+A plugin is a package installed from git that adds UI, commands, tools, or skills [CONTEXT]. A plugin's thread record omits the program line [docs:plugin-api]. There is no trust shortcut for a plugin an agent built [docs:self-extend]. This contract has no catalog and no marketplace command (the window's five suggested plugins are a shipped list, not an index); install is a git link or a local folder [docs:self-extend] [book:plugins]. A later index is not an Op here. A manifest with `"areas": ["audio"]` is refused as an unknown area. When loaded, its script reads its data folder as `process.dataDir`. A plugin calls another's `exports` only when the caller lists that plugin in `powers.calls` and the callee lists the name; the call waits at most 30 s [docs:plugin-api]. A plugin downloads a file only from a granted HTTPS host with a mandatory SHA-256: the body streams to a temp file and only a matching digest lands at the relative `dest` inside its data folder, and unloading the plugin cancels the stream [docs:plugin-api]. A plugin's console and host logs redact its secrets as `[secret]`, and a `maxBytes` of 0 is refused plainly. Unloading or a runtime failure cancels its in-flight fetches, and a runtime failure clears its pending timers. A granted program with `"from": "data"` runs a file inside the plugin's data folder, never outside it, and a `run` call sets only the child variables its `allowEnv` names, each outside the loader, shell-hijack, injection, host, proxy and TLS denylist [docs:plugin-api].
 
 A manifest that declares a native-view key (`ui.panels[].view`, `ui.overlay`, or a string `ui.settings`) or a `kagan` floor older than 0.27.0 is outdated. kagan keeps it installed, with its data folder, settings, secrets, approved powers and record, but never loads it or registers its contributions: no panel, status item, command, key, tool, CLI command, schedule, event, skill or theme, and its script never runs. Its Settings → Installed row says `Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.` in the needs tone, offers Update for a git install and its Disable switch, and its plugin log gets that sentence once per start. `kg plugin list --json` reports `state: "outdated"` with the sentence in `error`, `kg status` warns `plugin <id>: outdated: <sentence>`, and install and folder update refuse it with the sentence [docs:plugin-api].
 
 ### `List`, `Logs`, `Types`
 
-- **Shows**: `List` the installed plugins [book:plugins], with `state: "outdated"` and the sentence in `error` for an outdated manifest [docs:plugin-api]. `Logs` its log, crashes, and slow marks; `kg` implements `--follow` by repeating the read, so the op itself never follows [book:plugins] [docs:self-extend]. The log keeps the current file and one previous file, each at most 10 MiB; a cursor past the end returns `reset` and starts at 0; a record larger than 10 MiB is rejected [docs:self-extend]. `Types` rewrites the declaration files for this version [docs:self-extend].
+- **Shows**: `List` the installed plugins [book:plugins], with `state: "outdated"` and the sentence in `error` for an outdated manifest [docs:plugin-api]. `Logs` its log and crashes; `kg` implements `--follow` by repeating the read, so the op itself never follows [book:plugins] [docs:self-extend]. The log keeps the current file and one previous file, each at most 10 MiB; a cursor past the end returns `reset` and starts at 0; a record larger than 10 MiB is rejected [docs:self-extend]. `Types` rewrites the declaration files for this version [docs:self-extend].
 - **Refused when**: a missing plugin id — `not-found` [op/]. A log record larger than 10 MiB — `invalid` [docs:self-extend] [op/]. Any other log or types failure — `failed` [op/].
 
 ### `Start`
@@ -498,8 +498,8 @@ Not in `kg plugin` [book:cli]. It runs a command the plugin declares under `cli`
 
 ### `Check`
 
-- **Changes**: nothing. It checks the manifest (unknown keys, schemas, and web panel HTML paths that exist) and the scripts (syntax, a default export, and host imports `kagan.d.ts` declares). An outdated manifest is refused with its named old native-view key or old `kagan` floor and the update sentence. It does not run the plugin [docs:self-extend] [docs:plugin-api].
-- **Refused when**: an invalid manifest — `invalid` [op/]. An unknown `powers.areas` entry, including `audio` and `downloads` — `invalid` [op/]. A `downloads` key or `powers.spawn` is refused. An outdated manifest, a missing web panel HTML file, or a script with a syntax error, no default export, or an undeclared host import — `invalid` [docs:plugin-api].
+- **Changes**: nothing. It checks the manifest (unknown keys, schemas, and web panel HTML paths that exist) and the scripts (syntax, host imports `kagan.d.ts` declares, and a `gpui-*` import named with the outdated sentence). An outdated manifest is refused with its named old native-view key or old `kagan` floor and the update sentence. It does not run the plugin [docs:self-extend] [docs:plugin-api].
+- **Refused when**: an invalid manifest — `invalid` [op/]. An unknown `powers.areas` entry, including `audio` and `downloads` — `invalid` [op/]. A `downloads` key or `powers.spawn` is refused. An outdated manifest, a missing web panel HTML file, a script with a syntax error, a `gpui-*` import, or an undeclared host import — `invalid` [docs:plugin-api].
 
 ### `Reload`
 
@@ -559,7 +559,7 @@ A preview runs a local plugin in a hidden kagan of its own, so the person's wind
 
 ### `Disable`
 
-- **Changes**: the plugin is not loaded [book:plugins]. A plugin whose renders stay over 16 ms is marked slow and the row offers disable; it is not unloaded on its own.
+- **Changes**: the plugin is not loaded [book:plugins]. A failed load is shown on the row with the reason from its log; it is not unloaded on its own.
 - **Refused when**: a missing id — `not-found` [op/].
 
 ### `Config`
@@ -762,7 +762,7 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 
 ## Ui
 
-`kg ui` drives the native window without the operating system's mouse or keyboard, including while the window is in the background [docs:ui-driver]. Input goes through the window's own event dispatch [docs:ui-driver] [docs:architecture]. `--window` is a zero-based index into kagan's own open windows (the main and About windows); plugin windows are not counted; the default is 0 [docs:ui-driver]. The app must already be running with a window; `Open` installs the driver [docs:ui-driver]. Synthetic input cannot answer a person-only approval [docs:ui-driver]. A pending page snapshot or action does not hold the workspace queue, so a person can answer an approval while it waits.
+`kg ui` drives the native window without the operating system's mouse or keyboard, including while the window is in the background [docs:ui-driver]. Input goes through the window's own event dispatch [docs:ui-driver] [docs:architecture]. `--window` is a zero-based index into kagan's own open windows (the main and About windows); the default is 0 [docs:ui-driver]. The app must already be running with a window; `Open` installs the driver [docs:ui-driver]. Synthetic input cannot answer a person-only approval [docs:ui-driver]. A pending page snapshot or action does not hold the workspace queue, so a person can answer an approval while it waits.
 
 ### `Snapshot`
 

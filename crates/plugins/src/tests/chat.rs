@@ -17,15 +17,12 @@ const CHAT: &str = "thr_chat";
 const HIDDEN: &str = "thr_hidden";
 
 const CHAT_FORWARD: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as chat from "kagan/chat";
 import * as threads from "kagan/threads";
 
 const modules = { chat, threads };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -34,10 +31,8 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify(value ?? null) });
         } catch (error) { reply(job.id, { text: String(error), isError: true }); }
       }
-    });
-  }
-  render() { return "forward"; }
-}
+    })();
+
 "#;
 
 fn message(text: &str) -> EventKind {

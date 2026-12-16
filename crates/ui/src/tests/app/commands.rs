@@ -93,12 +93,9 @@ fn install_header_plugin(
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(
         root.join("main.js"),
-        r#"import { View } from "gpui-kit";
-import { fail, next, reply } from "kagan/jobs";
+        r#"import { fail, next, reply } from "kagan/jobs";
 import { log } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.kind === "command") {
@@ -108,10 +105,8 @@ export default class Plugin extends View {
           fail(job.id, "Unknown job");
         }
       }
-    });
-  }
-  render() { return ""; }
-}
+    })();
+
 "#,
     )
     .unwrap();

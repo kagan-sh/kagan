@@ -59,13 +59,13 @@ Short, and each points at `kg guide` chapters and the generated `.d.ts` files in
 
 ## Plugin dev loop
 
-- `kg plugin new <name> [--dir <path>]`: scaffolds `kagan.json`, `main.js` with the job loop, `jsconfig.json`, `ui/index.html`, `ui/app.js`, and `kagan.d.ts`.
-- `kg plugin check [path]`: checks the manifest (unknown keys, schemas, web panel HTML paths, outdated native-view keys or an old `kagan` floor) and refuses a script with a syntax error, no default export, or a missing `kagan/*` host export, without loading it.
+- `kg plugin new <name> [--dir <path>]`: scaffolds `kagan.json`, `main.js` with the job loop, `jsconfig.json`, `ui/index.html`, `ui/app.js`, `README.md`, `kagan.d.ts`, and `kagan-page.d.ts`.
+- `kg plugin check [path]`: checks the manifest (unknown keys, schemas, web panel HTML paths, outdated native-view keys or an old `kagan` floor) and refuses a script with a syntax error, a `gpui-*` import, or a missing `kagan/*` host export, without loading it.
 - `kg plugin install <path>`: a local path is linked, not copied, so edits take effect on reload.
 - `kg plugin reload <id>`: reloads an installed plugin. `kg plugin dev [path]` is a `kg` loop over `Reload` that watches a local folder and reloads on every change, so a `PluginOp::Dev` call on its own reads the record once and does not watch. There is no build step.
 - `kg plugin preview start [path]`, `kg plugin preview stop <id>`, `kg plugin preview list`: run the plugin in a hidden kagan of its own, on its own data folder and socket. The person approves it once in their own window; their window does not change view. `start` prints the two variables `KG_DATA_DIR` and `KG_SOCKET` to put in front of each command that drives it, and a `stop` line.
-- `kg plugin logs <id> [--follow]`: `host.log` output, crashes, slow marks.
-- `kg plugin types [path]`: rewrites the `.d.ts` files for the running version.
+- `kg plugin logs <id> [--follow]`: `host.log` output and crashes.
+- `kg plugin types [path]`: rewrites `kagan.d.ts` (host modules and standard declarations) and `kagan-page.d.ts` for the running version.
 - `kg plugin list`, `kg plugin remove <id>`.
 
 **Approval.** Installing, or reloading a local plugin whose powers grew, raises a pending interaction on the thread that ran the command. The person approves the powers screen; the command waits and fails if they decline. A `downloads` key or `powers.spawn` is refused.

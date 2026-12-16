@@ -18,15 +18,12 @@ const NOTE: &str = "setting-row-plugin-action-dev.test.action/run-note";
 const TITLE: &str = "Run now";
 const DESCRIPTION: &str = "Runs the action now.";
 
-const SOURCE: &str = r#"import { View } from "gpui-kit";
-import { fail, next, reply } from "kagan/jobs";
+const SOURCE: &str = r#"import { fail, next, reply } from "kagan/jobs";
 import { log } from "kagan/host";
 
 let release = null;
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         handle(job).then(
@@ -34,10 +31,8 @@ export default class Plugin extends View {
           (error) => fail(job.id, String(error)),
         );
       }
-    });
-  }
-  render() { return ""; }
-}
+    })();
+
 
 async function handle(job) {
   if (job.kind !== "command") throw new Error(`Unknown job ${job.kind}`);

@@ -50,21 +50,16 @@ fn web_source(proof: Option<&Path>) -> String {
     });
     let record = write.unwrap_or_default();
     format!(
-        r#"import {{ View }} from "gpui-kit";
-import {{ context, onContextChanged }} from "kagan/host";
+        r#"import {{ context, onContextChanged }} from "kagan/host";
 import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
     {record}
-    cx.spawn(async () => {{
+    (async () => {{
       for (;;) {{
         const value = await onContextChanged();
         {record_call}
       }}
-    }});
-  }}
-  render() {{ return ""; }}
-}}
+    }})();
+
 "#,
         record_call = if proof.is_some() {
             "record(value);"

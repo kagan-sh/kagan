@@ -60,11 +60,16 @@ pub(crate) fn new(name: &str, dir: Option<PathBuf>) -> Result<OpResult> {
         root.join("ui/app.js"),
         include_str!("../../assets/starter/ui/app.js"),
     )?;
+    std::fs::write(
+        root.join("README.md"),
+        include_str!("../../assets/starter/README.md").replace("__NAME__", name),
+    )?;
     let mut files = types(&root)?;
     files.extend([
         root.join("kagan.json"),
         root.join("main.js"),
         root.join("jsconfig.json"),
+        root.join("README.md"),
         root.join("ui/index.html"),
         root.join("ui/app.js"),
     ]);
@@ -104,9 +109,13 @@ pub(crate) fn types(root: &Path) -> Result<Vec<PathBuf>> {
         )
         .map_err(|error| OpError::Failed(error.to_string()))?;
     }
+    declarations.push_str(include_str!("../../assets/standard.d.ts"));
     let path = root.join("kagan.d.ts");
     std::fs::write(&path, declarations)?;
     files.push(path);
+    let page = root.join("kagan-page.d.ts");
+    std::fs::write(&page, include_str!("../../assets/page.d.ts"))?;
+    files.push(page);
     Ok(files)
 }
 
@@ -118,19 +127,32 @@ pub(crate) fn check(root: &Path, data_dir: &Path) -> Result<Vec<String>> {
         return Err(OpError::Invalid(outdated.join("\n")));
     }
     let source = std::fs::read_to_string(root.join(&discovered.manifest.entry))?;
-    let exports = exports(&source).map_err(|error| match error {
+    exports(&source).map_err(|error| match error {
         OpError::Invalid(message) => {
             OpError::Invalid(format!("{}: {message}", discovered.manifest.entry))
         }
         other => other,
     })?;
-    if !exports.contains("default") {
-        return Err(OpError::Invalid(
-            "entry must default-export a View class".into(),
-        ));
-    }
     super::script::check(root)?;
-    Ok(Vec::new())
+    let mut warnings = Vec::new();
+    for panel in &discovered.manifest.ui.panels {
+        let Some(web) = panel.web.as_deref() else {
+            continue;
+        };
+        let html = crate::page::read_plugin_file(root, web).unwrap_or_default();
+        let html = String::from_utf8_lossy(&html).to_ascii_lowercase();
+        if html.contains("<iframe") {
+            warnings.push(format!(
+                "{web} contains an <iframe>; kagan's page policy blocks frames"
+            ));
+        }
+        if html.contains("<form") {
+            warnings.push(format!(
+                "{web} contains a <form>; kagan's page policy blocks forms"
+            ));
+        }
+    }
+    Ok(warnings)
 }
 
 /// Every `.js` file under the plugin folder, sorted. Hidden folders and `node_modules` are skipped.

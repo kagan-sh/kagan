@@ -21,6 +21,7 @@ kg ──► ui ──► plugins ──► core ──► store ──► domai
  │      │        │          └──► domain
  │      │        ├──► process
  │      │        ├──► domain
+ │      │        ├──► script
  │      │        └──► webview
  │      ├──► core
  │      ├──► domain
@@ -60,8 +61,8 @@ Built-in thread commands include `stop` and `archive`. A thread's work is the pr
 
 Pinned in the workspace `Cargo.toml`, and upgraded on purpose:
 
-- `gpui-kit` and `gpui-shell` come from one git rev of `kagan-sh/gpui-kit`, on a `kagan/upstream-sync-<date>` branch: upstream `longbridge/gpui-kit` with kagan's shell commits on top.
-- The workspace turns on `gpui-kit`'s and `gpui-shell`'s `gpui-fast` feature and `crates/ui` adds `gpui-kit`'s `offscreen`, so the window runs on GPUI Fast on macOS, Windows and Linux. `gpui-shell` keeps only its `quickjs` feature beside the engine: its `webview` and `components` features stay off. A plugin's HTML web panel is served from the plugin folder on `kagan-plugin://` through `kg-webview`; `kg-webview` owns the macOS `WKWebView`, Linux WebKitGTK and Windows WebView2 backends and depends on no other kagan crate. There is no plugin component catalog, no general plugin browser and no address bar.
+- `gpui-kit` comes from a git rev of `kagan-sh/gpui-kit`, on a `kagan/upstream-sync-<date>` branch: upstream `longbridge/gpui-kit` with kagan's fork changes on top.
+- The workspace turns on `gpui-kit`'s `gpui-fast` feature and `crates/ui` adds `gpui-kit`'s `offscreen`, so the window runs on GPUI Fast on macOS, Windows and Linux. `kg-script` is the in-repo GPUI-free QuickJS host for plugins. A plugin's HTML web panel is served from the plugin folder on `kagan-plugin://` through `kg-webview`; `kg-webview` owns the macOS `WKWebView`, Linux WebKitGTK and Windows WebView2 backends and depends on no other kagan crate. There is no plugin component catalog, no general plugin browser and no address bar.
 - That rev uses `gpui-pre` =0.3.15 for its upstream parts, and GPUI Fast (`gpui-fast` 0.1.20) when the `gpui-fast` feature is on, which it is on macOS, Windows and Linux. It needs Rust 1.100 (`rust-toolchain.toml`): `gpui-pre` 0.3.15 trims doc comments with `str::trim_prefix`, which is stable from 1.100. Crates reach it through `gpui-kit`.
 
 ## Core interface
@@ -114,8 +115,8 @@ Load-bearing "why" rules that stay true when the code around them changes.
 
 ### Plugins and isolation
 
-- Each plugin runs in its own QuickJS VM on the UI thread with hard call budgets (render and layout short, events and jobs longer, loading longest). A slow plugin is marked, never unloaded; heavy work belongs in `process`.
-- Plugin loading is single-flight: concurrent loads share one hidden window and one job set, an unload in between rejects every waiter, and a dropped host closes what it opened.
+- Each plugin runs in its own QuickJS VM through `kg-script`, driven on GPUI's executors: JavaScript slices run on the foreground executor and host I/O on the background executor (`localStorage` persists synchronously because its API is synchronous). The synchronous part of load has a 5 s budget, each synchronous slice of a job, event, timer or page call 500 ms, and each plugin is limited to 64 MiB of memory and 1 MiB of stack. A call that runs past its budget fails, the app keeps running, and heavy work belongs in `process`.
+- Plugin loading is single-flight: concurrent loads share one script and one job set, no window is opened, an unload in between rejects every waiter, cancels in-flight fetches and downloads, and stops timers, and a dropped host closes what it opened.
 - Core never depends on plugins: the host is installed through a plain setter, and without it tools read empty, calls read not-found and log counts read unavailable.
 - Only the person approves. Answering is never an `Op` and never a plugin export; synthetic `kg ui` input can never answer, and a plugin can never approve its own install or a deletion. Delete and remove ask; archive, unarchive and stop do not.
 - An install is pinned to its recorded git commit, and wider powers ask again. No `downloads` key and no `powers.spawn` exist; `process.run` stays.
@@ -126,7 +127,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 
 ### UI and WebView
 
-- The window runs on GPUI Fast on macOS, Windows and Linux. The shell keeps only its engine and QuickJS; its components and webview features stay off, so every plugin page below goes through `kg-webview` directly.
+- The window runs on GPUI Fast on macOS, Windows and Linux. Plugin JavaScript runs in `kg-script`, and every plugin page below goes through `kg-webview` directly.
 - The Browser is one page owned by the UI and driven through `UiJob::Browser`; core only forwards. Its profile is persistent inside the data folder with clear-browsing-data support, so logins survive tab closes and restarts.
 - Plugin pages stay isolated from that profile: web panels run private by default with a per-plugin store, serve the plugin folder on `kagan-plugin://`, carry no address bar, and open no popups, downloads or pickers.
 - A plugin web panel opens only an allowed grant: scheme, case-insensitive host and effective port must match exactly, remote grants stay on HTTPS and loopback grants on HTTP to their own port, and the panel policy never downgrades to plaintext.

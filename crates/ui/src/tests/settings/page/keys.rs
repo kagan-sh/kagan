@@ -24,11 +24,7 @@ pub(in crate::tests) fn install_twin(data: &Path) {
         "commands": [{ "id": "echo", "title": "Echo", "key": "secondary-alt-y" }]
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(
-        root.join("main.js"),
-        "import { View } from 'gpui-kit';\nexport default class Plugin extends View { render() { return ''; } }\n",
-    )
-    .unwrap();
+    std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
     kg_store::Store::open(data.join("kagan.sqlite3"))
         .unwrap()
         .insert_plugin(&Plugin {
@@ -348,11 +344,7 @@ pub(in crate::tests) fn install_tool(data: &Path, id: &str, key: Option<&str>, e
         "commands": [command]
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(
-        root.join("main.js"),
-        "import { View } from 'gpui-kit';\nexport default class Plugin extends View { render() { return ''; } }\n",
-    )
-    .unwrap();
+    std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
     kg_store::Store::open(data.join("kagan.sqlite3"))
         .unwrap()
         .insert_plugin(&Plugin {

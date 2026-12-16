@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
+use crate::module::{HostArguments, HostError, HostModule};
 use async_channel::{Receiver, Sender};
 use futures::FutureExt as _;
 use futures::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use gpui_kit::{Entity, Task};
-use gpui_shell::{HostArguments, HostError, HostModule};
 use kg_process::{Process, find_program, pathext};
 use serde::Deserialize;
 use serde_json::json;
