@@ -4,6 +4,9 @@ set -eu
 . "$(CDPATH= cd -- "$(dirname "$0")" && pwd)/common.sh"
 
 if [ "${SMOKE_SCENE_PHASE:-}" = "seed" ]; then
+  # The app has no non-interactive install/approve path, so this isolated scene writes the rows
+  # directly and bypasses the approval dialog on purpose. Keep the grant shape in step with
+  # Grant::of in crates/plugins/src/authoring/manifest/grant.rs.
   "$py" - "$root/examples/plugins" "$tmp/data/kagan.sqlite3" <<'PY'
 import json
 import sqlite3
@@ -82,4 +85,5 @@ if [ -z "$section" ]; then
   exit 1
 fi
 "$binary" ui click "$section" >/dev/null
-wait_snapshot_any "the plugin settings" "setting-row-" "settings-plugin-view"
+wait_snapshot "the plugin settings" "settings-group-plugin-"
+require_snapshot "the plugin settings row" "setting-row-"

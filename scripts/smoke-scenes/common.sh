@@ -73,6 +73,32 @@ sys.exit(0 if any(e["id"] == wanted and e.get("label") == sys.argv[3] for e in e
   done
 }
 
+wait_value() {
+  id=$1
+  value=$2
+  what=$3
+  i=0
+  while :; do
+    if "$binary" ui snapshot --json >"$tmp/scene-snapshot.json" 2>/dev/null &&
+      "$py" -c '
+import json
+import sys
+
+elements = json.load(open(sys.argv[1], encoding="utf-8"))["ui"]["elements"]
+wanted = f"Name(\"{sys.argv[2]}\")"
+sys.exit(0 if any(e["id"] == wanted and e.get("value") == sys.argv[3] for e in elements) else 1)
+' "$tmp/scene-snapshot.json" "$id" "$value"; then
+      return 0
+    fi
+    [ "$i" -lt 40 ] || {
+      echo "smoke: scene never showed $what" >&2
+      exit 1
+    }
+    i=$((i + 1))
+    sleep 0.25
+  done
+}
+
 require_snapshot() {
   what=$1
   shift
@@ -87,4 +113,39 @@ require_snapshot() {
 show_thread() {
   wait_snapshot "the thread row" "thread-$1"
   "$binary" ui click "thread-$1" >/dev/null
+}
+
+# Native webviews (Browser pages, prototype frames) are outside the GPUI scene, so offscreen
+# captures cannot prove their pixels. Say so loudly; --strict-pixels makes that a failure.
+wait_pixels() {
+  what=$1
+  color=${2:-ff0080}
+  min=${3:-200}
+  if [ "${SMOKE_VISIBLE:-0}" != 1 ]; then
+    echo "smoke: SKIPPED: $what pixels need a visible window (offscreen capture omits native webviews); pass --strict-pixels to fail" >&2
+    if [ "${SMOKE_STRICT_PIXELS:-0}" = 1 ]; then
+      echo "smoke: $what pixels were not proven" >&2
+      exit 1
+    fi
+    return 0
+  fi
+  i=0
+  count=0
+  err=
+  while :; do
+    if "$binary" ui screenshot "$tmp/paint.png" --json >"$tmp/paint.json" 2>&1; then
+      count=$("$py" "$root/scripts/browser-pixels.py" "$tmp/paint.png" "$color" 2>/dev/null || echo 0)
+      [ "$count" -ge "$min" ] && return 0
+      err=
+    else
+      count=0
+      err=$(tr -d '\n' <"$tmp/paint.json")
+    fi
+    [ "$i" -lt 15 ] || {
+      echo "smoke: $what did not paint ($count pixels of #$color${err:+: $err})" >&2
+      exit 1
+    }
+    i=$((i + 1))
+    sleep 1
+  done
 }

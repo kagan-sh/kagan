@@ -5,13 +5,14 @@ set -eu
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 
 usage() {
-  echo "usage: sh scripts/smoke.sh [--scene <name>]... [--binary <path>] [--keep] [--strict] [--visible] [--no-keyboard]"
+  echo "usage: sh scripts/smoke.sh [--scene <name>]... [--binary <path>] [--keep] [--strict] [--strict-pixels] [--visible] [--no-keyboard]"
 }
 
 binary=target/debug/kg
 mode=--offscreen
 keep=0
 strict=0
+strict_pixels=0
 keyboard=1
 scenes=
 while [ $# -gt 0 ]; do
@@ -36,6 +37,10 @@ while [ $# -gt 0 ]; do
       ;;
     --strict)
       strict=1
+      shift
+      ;;
+    --strict-pixels)
+      strict_pixels=1
       shift
       ;;
     --no-keyboard)
@@ -90,21 +95,17 @@ chmod 700 "$tmp"
 unset KG_THREAD_ID KG_PROJECT_ID KG_ENVIRONMENT_ID KG_CLI
 
 py=$(command -v python3 || command -v python || true)
-if [ -n "$py" ]; then
-  mkdir -p "$tmp/bin"
-  printf '#!/bin/sh\nexec "%s" "%s/scripts/acp-standin.py" "$@"\n' "$py" "$PWD" >"$tmp/bin/opencode"
-  chmod +x "$tmp/bin/opencode"
-  PATH=$tmp/bin:$PATH
-  export PATH
-fi
-
-KG_DATA_DIR=$tmp/data
-KG_SOCKET=$tmp/kg.sock
 KG_NO_START=1
-export KG_DATA_DIR KG_SOCKET KG_NO_START
-log=$tmp/app.log
-snapshot=$tmp/snapshot.json
-shot=$tmp/smoke.png
+export KG_NO_START
+if [ "$mode" = --headless ]; then
+  SMOKE_VISIBLE=1
+else
+  SMOKE_VISIBLE=0
+fi
+SMOKE_STRICT_PIXELS=$strict_pixels
+export SMOKE_VISIBLE SMOKE_STRICT_PIXELS
+
+log=
 app=
 
 # A zombie is not a running app; `kill -0` cannot tell them apart.
@@ -131,14 +132,29 @@ trap cleanup EXIT
 fail() {
   echo "smoke: $1" >&2
   echo "smoke: kept $tmp" >&2
-  echo "smoke: log $log" >&2
-  if [ -f "$log" ]; then
-    tail -40 "$log" >&2
+  if [ -n "$log" ]; then
+    echo "smoke: log $log" >&2
+    if [ -f "$log" ]; then
+      tail -40 "$log" >&2
+    fi
   fi
   exit 1
 }
 
+# Each app gets its own chmod-700 temp folder, data folder and socket.
+new_app_dir() {
+  dir=$(mktemp -d "$tmp/sc-XXXXXX") || fail "cannot make a temp folder"
+  chmod 700 "$dir"
+  printf '%s\n' "$dir"
+}
+
 start_app() {
+  app_dir=$1
+  KG_DATA_DIR=$app_dir/data
+  KG_SOCKET=$app_dir/kg.sock
+  export KG_DATA_DIR KG_SOCKET
+  log=$app_dir/app.log
+
   "$binary" "$mode" >>"$log" 2>&1 &
   app=$!
 
@@ -158,11 +174,11 @@ start_app() {
 
   i=0
   while :; do
-    if "$binary" ui snapshot --json >"$snapshot" 2>/dev/null &&
-      grep -Fq '"id":"Name(\"sidebar-new-thread\")"' "$snapshot"; then
+    if "$binary" ui snapshot --json >"$tmp/snapshot.json" 2>/dev/null &&
+      grep -Fq '"id":"Name(\"sidebar-new-thread\")"' "$tmp/snapshot.json"; then
       break
     fi
-    [ "$i" -lt 15 ] || fail "the window never showed the sidebar's New thread control; see $snapshot"
+    [ "$i" -lt 15 ] || fail "the window never showed the sidebar's New thread control; see $tmp/snapshot.json"
     i=$((i + 1))
     sleep 1
   done
@@ -183,19 +199,10 @@ stop_app() {
   rm -f "$KG_SOCKET"
 }
 
-start_app
+welcome_dir=$(new_app_dir)
+start_app "$welcome_dir"
 
-# The plugin host reads its installed rows at start, so settings-plugin seeds after the database
-# exists and then opens a fresh app on that data folder.
-case " $scenes " in
-*" settings-plugin "*)
-  stop_app
-  SMOKE_SCENE_PHASE=seed sh scripts/smoke-scenes/settings-plugin.sh "$binary" "$tmp" ||
-    fail "scene settings-plugin could not seed its plugins"
-  start_app
-  ;;
-esac
-
+shot=$tmp/smoke.png
 if "$binary" ui screenshot "$shot" --json >"$tmp/capture.json" 2>&1; then
   [ -s "$shot" ] || fail "ui screenshot wrote no image to $shot"
   if grep -q '"current":false' "$tmp/capture.json"; then
@@ -211,20 +218,47 @@ else
   echo "smoke: warning: ui screenshot failed: $(tr -d '\n' <"$tmp/capture.json")" >&2
 fi
 
-seen_scene=0
+alive || fail "the app exited before the end of the run"
+stop_app
+
+base_path=$PATH
 for scene in $scenes; do
-  if [ "$seen_scene" -eq 1 ]; then
-    "$binary" ui key escape >/dev/null 2>&1 || true
+  scene_dir=$(new_app_dir)
+  PATH=$base_path
+  case " chat " in
+  *" $scene "*)
+    mkdir -p "$scene_dir/bin"
+    printf '#!/bin/sh\nexec "%s" "%s/scripts/acp-standin.py" "$@"\n' "$py" "$PWD" >"$scene_dir/bin/opencode"
+    chmod +x "$scene_dir/bin/opencode"
+    PATH=$scene_dir/bin:$base_path
+    ;;
+  esac
+  export PATH
+  if [ "$scene" = settings-plugin ]; then
+    # The plugin host reads its installed rows at start, so seed this scene's own database and
+    # then open its app on that data folder.
+    start_app "$scene_dir"
+    stop_app
+    SMOKE_SCENE_PHASE=seed sh "scripts/smoke-scenes/$scene.sh" "$binary" "$scene_dir" ||
+      fail "scene $scene could not seed its plugins"
   fi
-  seen_scene=1
-  sh "scripts/smoke-scenes/$scene.sh" "$binary" "$tmp" || fail "scene $scene failed"
+  start_app "$scene_dir"
+  sh "scripts/smoke-scenes/$scene.sh" "$binary" "$scene_dir" || fail "scene $scene failed"
   alive || fail "the app exited during scene $scene"
+
   "$binary" ui snapshot --json >"$tmp/snapshot-$scene.json" || fail "no $scene snapshot"
   for look in dark light; do
     "$binary" theme set night "$look" >/dev/null || fail "could not set the $look mode for scene $scene"
-    "$binary" ui screenshot "$tmp/$scene-$look.png" --json >"$tmp/capture-$scene-$look.json" 2>&1 ||
-      fail "no $scene $look shot: $(tr -d '\n' <"$tmp/capture-$scene-$look.json")"
+    capture=$tmp/capture-$scene-$look.json
+    "$binary" ui screenshot "$tmp/$scene-$look.png" --json >"$capture" 2>&1 ||
+      fail "no $scene $look shot: $(tr -d '\n' <"$capture")"
     [ -s "$tmp/$scene-$look.png" ] || fail "ui screenshot wrote no image for $scene $look"
+    if grep -q '"current":false' "$capture"; then
+      if [ "$strict" -eq 1 ]; then
+        fail "the $scene $look window had not drawn a new frame before the screenshot"
+      fi
+      echo "smoke: warning: the $scene $look window had not drawn a new frame; the image may show an earlier state" >&2
+    fi
     case $look in
     dark) sky=0b111c ;;
     light) sky=ebe7db ;;
@@ -235,13 +269,28 @@ for scene in $scenes; do
   if cmp -s "$tmp/$scene-dark.png" "$tmp/$scene-light.png"; then
     fail "the $scene dark and light captures are identical"
   fi
+  case $scene in
+  browser | chat)
+    if [ "$mode" = --headless ]; then
+      color=ff0080
+      if [ "$scene" = browser ]; then
+        what="browser page"
+      else
+        what="prototype fence"
+      fi
+      for look in dark light; do
+        count=$("$py" scripts/browser-pixels.py "$tmp/$scene-$look.png" "$color") ||
+          fail "could not read the $scene $look capture"
+        [ "$count" -ge 200 ] ||
+          fail "the $scene $look capture does not show the $what ($count pixels of #$color)"
+      done
+    fi
+    ;;
+  esac
   echo "smoke: scene $scene snapshot $tmp/snapshot-$scene.json"
   echo "smoke: scene $scene screenshots $tmp/$scene-dark.png $tmp/$scene-light.png"
+  stop_app
 done
-
-alive || fail "the app exited before the end of the run"
-
-stop_app
 
 if [ "$keyboard" -eq 1 ]; then
   command -v python3 >/dev/null 2>&1 || {
@@ -255,7 +304,7 @@ if [ "$keyboard" -eq 1 ]; then
 fi
 
 echo "smoke: ok"
-echo "smoke: snapshot $snapshot"
+echo "smoke: snapshot $tmp/snapshot.json"
 if [ -s "$shot" ]; then
   echo "smoke: screenshot $shot"
 else

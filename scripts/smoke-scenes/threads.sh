@@ -14,9 +14,9 @@ parent=$(run --title "Parent task" | json_get thread.id)
 child=$(run --title "Child kept" --parent-thread-id "$parent" | json_get thread.id)
 archived=$(run --title "Child archived" --parent-thread-id "$parent" | json_get thread.id)
 "$binary" thread archive "$archived" >/dev/null
-wait_snapshot "the archived count" '"id":"Name(\"archived\")"'
+wait_value archived "1" "the archived child count"
 show_thread "$parent"
 wait_snapshot "the kept child" "thread-$child"
 require_snapshot "the parent row" "thread-$parent"
 require_snapshot "the kept child row" "thread-$child"
-require_snapshot "the archived child" '"id":"Name(\"archived\")"'
+require_snapshot "the archived child count" '"id":"Name(\"archived\")"'

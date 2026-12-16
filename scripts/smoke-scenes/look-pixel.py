@@ -5,7 +5,6 @@ import sys
 from pathlib import Path
 
 path, x, y = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-sys.argv = [sys.argv[0], "", "000000"]
 spec = importlib.util.spec_from_file_location(
     "browser_pixels", Path(__file__).resolve().parents[1] / "browser-pixels.py"
 )
