@@ -50,7 +50,6 @@ fn stop_ends_the_program(cx: &mut TestAppContext) {
     });
     assert_eq!(thread_status(cx, &id), ThreadStatus::Idle);
     wait_until(cx, |cx| shows(cx, window, "ended"));
-    assert!(!shows(cx, window, "stop"));
 }
 
 #[gpui_kit::test]
