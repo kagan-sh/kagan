@@ -9930,8 +9930,9 @@ fn a_persons_message_that_ends_in_a_block_keeps_the_chip_at_its_left(cx: &mut Te
     );
 }
 
-// The keyboard's ring frames the whole message — its prose, a wide fenced block and the time and
-// Copy in the margin — on the design's row padding, and focusing moves nothing.
+// The keyboard's ring frames the whole agent message — its prose, a wide fenced block and the
+// time and Copy in the margin — and a person's frames only the bubble and the chip at its left,
+// both on the design's row padding, and focusing moves nothing.
 #[gpui_kit::test]
 fn the_keyboard_ring_frames_the_whole_message(cx: &mut TestAppContext) {
     let said = |role: Role, text: &str| EventKind::Message {
@@ -9945,11 +9946,18 @@ fn the_keyboard_ring_frames_the_whole_message(cx: &mut TestAppContext) {
 ~/.cache/apm-ask/~/handoffs-2026-12-16/step2-update-2442-and-15575.sh \\\n\
   https://github.com/user-attachments/assets/3a74cf4b-4254-4728-9bd7-5f3f276ae4c0\n\
 ```\n\nThen say \"go\" and I'll run the review on #1725 and on the latest #2442.";
-    let (_kagan, window, _data) =
-        show_chat_with(cx, vec![said(Role::User, long), said(Role::Agent, block)]);
+    let short = "Done.";
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            said(Role::User, long),
+            said(Role::Agent, block),
+            said(Role::User, short),
+        ],
+    );
     cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
     cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-3"));
     let (ring, inset, scale) = cx
         .update_window(window, |_, window, cx| {
             (
@@ -9959,59 +9967,110 @@ fn the_keyboard_ring_frames_the_whole_message(cx: &mut TestAppContext) {
             )
         })
         .unwrap();
-    for row in [1, 2] {
-        let boxed = format!("chat-message-{row}");
-        let before = bounds_of(cx, window, &boxed);
-        focus_message(cx, window, row);
-        wait_until(cx, |cx| shows(cx, window, &format!("chat-copy-{row}")));
-        let after = bounds_of(cx, window, &boxed);
+    for row in [1, 2, 3] {
+        assert_ring_frames_row(cx, window, row, ring, inset, scale);
+    }
+}
+
+fn assert_ring_frames_row(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    row: u64,
+    ring: gpui_kit::Hsla,
+    inset: f32,
+    scale: f32,
+) {
+    let boxed = format!("chat-message-{row}");
+    let inner = if row == 2 {
+        "chat-message-words-2".to_owned()
+    } else {
+        format!("chat-message-bubble-{row}")
+    };
+    let before = bounds_of(cx, window, &boxed);
+    let before_inner = bounds_of(cx, window, &inner);
+    focus_message(cx, window, row);
+    wait_until(cx, |cx| shows(cx, window, &format!("chat-copy-{row}")));
+    let after = bounds_of(cx, window, &boxed);
+    let after_inner = bounds_of(cx, window, &inner);
+    for (name, before, after) in [(&boxed, before, after), (&inner, before_inner, after_inner)] {
         assert!(
             (before.origin.x.as_f32() - after.origin.x.as_f32()).abs() <= 0.5
                 && (before.origin.y.as_f32() - after.origin.y.as_f32()).abs() <= 0.5
                 && (before.size.width.as_f32() - after.size.width.as_f32()).abs() <= 0.5
                 && (before.size.height.as_f32() - after.size.height.as_f32()).abs() <= 0.5,
-            "row {row}: focusing moved {boxed}: {before:?} then {after:?}"
+            "row {row}: focusing moved {name}: {before:?} then {after:?}"
         );
-        let left = after.origin.x.as_f32();
-        let top = after.origin.y.as_f32();
-        let right = left + after.size.width.as_f32();
-        let bottom = top + after.size.height.as_f32();
-        let painted = ringed_box(cx, window, "chat-transcript", ring).expect("the ring");
-        for (painted, want, edge, out) in [
-            (painted.0 / scale, left, "left", -inset),
-            (painted.1 / scale, top, "top", -inset),
-            (painted.2 / scale, right, "right", inset),
-            (painted.3 / scale, bottom, "bottom", inset),
-        ] {
-            assert!(
-                (painted - (want + out)).abs() <= 2.,
-                "row {row}: the ring's {edge} is {painted}, not {boxed}'s {want} {out} out"
-            );
-        }
-        let copy = bounds_of(cx, window, &format!("chat-copy-{row}"));
+    }
+    let edges = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| {
+        let (left, top) = (bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
+        (
+            left,
+            top,
+            left + bounds.size.width.as_f32(),
+            top + bounds.size.height.as_f32(),
+        )
+    };
+    let (left, top, right, bottom, framed) = if row == 2 {
+        let (left, top, right, bottom) = edges(after);
+        (left, top, right, bottom, boxed.clone())
+    } else {
+        let (bx0, by0, bx1, by1) = edges(after_inner);
+        let (cx0, cy0, cx1, cy1) =
+            edges(bounds_of(cx, window, &format!("chat-message-chip-{row}")));
+        (
+            bx0.min(cx0),
+            by0.min(cy0),
+            bx1.max(cx1),
+            by1.max(cy1),
+            format!("the bubble and chip {inner}"),
+        )
+    };
+    let painted = ringed_box(cx, window, "chat-transcript", ring).expect("the ring");
+    for (painted, want, edge, out) in [
+        (painted.0 / scale, left, "left", -inset),
+        (painted.1 / scale, top, "top", -inset),
+        (painted.2 / scale, right, "right", inset),
+        (painted.3 / scale, bottom, "bottom", inset),
+    ] {
         assert!(
-            painted.0 / scale <= copy.origin.x.as_f32()
-                && painted.2 / scale >= copy.origin.x.as_f32() + copy.size.width.as_f32()
-                && painted.1 / scale <= copy.origin.y.as_f32()
-                && painted.3 / scale >= copy.origin.y.as_f32() + copy.size.height.as_f32(),
-            "row {row}: the time and Copy sit outside the ring: {copy:?} in {painted:?}"
+            (painted - (want + out)).abs() <= 2.,
+            "row {row}: the ring's {edge} is {painted}, not {framed}'s {want} {out} out"
         );
-        if row == 2 {
-            let words = bounds_of(cx, window, "chat-message-words-2");
-            let blocks = codeblock_copies(cx, window);
-            let block_copy = bounds_of(cx, window, &blocks[0]);
-            assert!(
-                block_copy.origin.x.as_f32() + block_copy.size.width.as_f32()
-                    > words.origin.x.as_f32() + words.size.width.as_f32(),
-                "the wide block reaches past the prose measure: {block_copy:?} in {words:?}"
-            );
-            assert!(
-                painted.0 / scale <= block_copy.origin.x.as_f32()
-                    && painted.2 / scale
-                        >= block_copy.origin.x.as_f32() + block_copy.size.width.as_f32(),
-                "row {row}: the code block sits outside the ring: {block_copy:?} in {painted:?}"
-            );
-        }
+    }
+    let copy = bounds_of(cx, window, &format!("chat-copy-{row}"));
+    assert!(
+        painted.0 / scale <= copy.origin.x.as_f32()
+            && painted.2 / scale >= copy.origin.x.as_f32() + copy.size.width.as_f32()
+            && painted.1 / scale <= copy.origin.y.as_f32()
+            && painted.3 / scale >= copy.origin.y.as_f32() + copy.size.height.as_f32(),
+        "row {row}: the time and Copy sit outside the ring: {copy:?} in {painted:?}"
+    );
+    if row == 2 {
+        let words = bounds_of(cx, window, "chat-message-words-2");
+        let blocks = codeblock_copies(cx, window);
+        let block_copy = bounds_of(cx, window, &blocks[0]);
+        assert!(
+            block_copy.origin.x.as_f32() + block_copy.size.width.as_f32()
+                > words.origin.x.as_f32() + words.size.width.as_f32(),
+            "the wide block reaches past the prose measure: {block_copy:?} in {words:?}"
+        );
+        assert!(
+            painted.0 / scale <= block_copy.origin.x.as_f32()
+                && painted.2 / scale
+                    >= block_copy.origin.x.as_f32() + block_copy.size.width.as_f32(),
+            "row {row}: the code block sits outside the ring: {block_copy:?} in {painted:?}"
+        );
+    }
+    if row == 3 {
+        let column = after;
+        assert!(
+            after_inner.size.width.as_f32() < column.size.width.as_f32() * 0.5,
+            "the short message keeps its own bubble: {after_inner:?} in {column:?}"
+        );
+        assert!(
+            painted.2 / scale - painted.0 / scale < column.size.width.as_f32(),
+            "the short person's ring spans the column instead of the bubble and chip: {painted:?} in {column:?}"
+        );
     }
 }
 

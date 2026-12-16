@@ -167,21 +167,18 @@ pub(super) fn message_view(
             .collect::<Vec<_>>(),
         cx,
     );
-    let hover = hover_actions(
-        id,
-        Hover {
-            at,
-            text: text.to_owned(),
-            place: Chip::of(available, ending),
-            user,
-            focused,
-            menu: menu.clone(),
-        },
-        cx,
-    );
+    let hover = Hover {
+        at,
+        text: text.to_owned(),
+        place: Chip::of(available, ending),
+        user,
+        focused,
+        menu: menu.clone(),
+    };
     let body = if user {
-        bubble(id, cards, wording, files, hover, cx)
+        bubble(id, cards, wording, files, hover, available, cx)
     } else {
+        let hover = hover_actions(id, hover, cx);
         v_flex()
             .gap(px(space(SpaceStep::Xs, cx)))
             .children(cards)
@@ -212,7 +209,7 @@ pub(super) fn message_view(
             ..Facts::label(format!("{who}, {}", clock(at)), text.to_owned())
         })
         .child(body)
-        .when(focused, |message| {
+        .when(focused && !user, |message| {
             message.child(ring(crate::theme::radius(cx), cx))
         })
         .context_menu(move |popup, window, cx| menu.clone().build(popup, window, cx))
@@ -287,8 +284,8 @@ fn words_view(
         .into_any_element()
 }
 
-// The keyboard's ring, drawn on an eight-point padding around the whole message, over the box so
-// focusing re-wraps nothing and leaves its prose and footer where they sit.
+// The keyboard's ring, drawn on an eight-point padding around what the row draws: the whole agent
+// message, or a person's bubble and chip. Over the box, so focusing re-wraps nothing.
 fn ring(radius: f32, cx: &App) -> AnyElement {
     let gap = space(SpaceStep::Sm, cx);
     div()
@@ -301,15 +298,20 @@ fn ring(radius: f32, cx: &App) -> AnyElement {
 }
 
 // A person's message: a bubble on the right at most 80% of the column, with the chip in the free
-// space at its left when the column is whole.
+// space at its left when the column is whole; the ring hugs both there, and the bubble in a
+// narrow column where the chip overlays its end.
 fn bubble(
     id: u64,
     cards: Option<AnyElement>,
     wording: Option<AnyElement>,
     files: Option<AnyElement>,
-    hover: AnyElement,
-    cx: &App,
+    hover: Hover,
+    available: Option<f32>,
+    cx: &mut App,
 ) -> AnyElement {
+    let place = hover.place;
+    let focused = hover.focused;
+    let hover = hover_actions(id, hover, cx);
     let radius = crate::theme::radius(cx);
     let bubble = div()
         .id(work::named("message-bubble", id))
@@ -327,16 +329,22 @@ fn bubble(
                 .children(files),
         )
         .ui_container();
-    v_flex()
-        .items_end()
-        .child(
-            div()
-                .relative()
-                .max_w(relative(0.8))
-                .child(bubble)
-                .child(hover),
-        )
-        .into_any_element()
+    let max = px(available.map_or(composer::COLUMN, |width| width.min(composer::COLUMN)) * 0.8);
+    let body = match place {
+        Chip::Margin => h_flex()
+            .relative()
+            .items_end()
+            .child(hover)
+            .child(div().max_w(max).child(bubble))
+            .when(focused, |row| row.child(ring(radius, cx))),
+        Chip::Overlay => div()
+            .relative()
+            .max_w(max)
+            .child(bubble)
+            .child(hover)
+            .when(focused, |row| row.child(ring(radius, cx))),
+    };
+    v_flex().items_end().child(body).into_any_element()
 }
 
 // Where the time and Copy sit: in the free space beside the prose once the transcript's column
@@ -394,16 +402,14 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
     let gap = px(space(SpaceStep::Sm, cx));
     let mut chip = h_flex()
         .id(format!("chat-message-chip-{id}"))
-        .absolute()
-        .bottom_0()
         .gap(gap)
         .items_center()
         .rounded(px(crate::theme::radius(cx)));
     chip = match (place, user) {
         // A person's bubble is right-aligned, so its free space is at its left.
-        (Chip::Margin, true) => chip.right(relative(1.)).pr(gap),
-        (Chip::Margin, false) => chip.right_0(),
-        (Chip::Overlay, _) => chip.right_0().pl(gap).bg(surface),
+        (Chip::Margin, true) => chip.pr(gap),
+        (Chip::Margin, false) => chip.absolute().bottom_0().right_0(),
+        (Chip::Overlay, _) => chip.absolute().bottom_0().right_0().pl(gap).bg(surface),
     };
     if place == Chip::Overlay {
         chip = chip.child(fade(id, surface, cx));
@@ -470,6 +476,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
             }),
         ))
+        .ui_container()
         .into_any_element()
 }
 
