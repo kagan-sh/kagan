@@ -48,14 +48,6 @@ fn frame_id(slot: Slot) -> String {
 
 impl Kagan {
     pub(super) fn load_slots(&mut self, cx: &mut Context<Self>) {
-        // Once the plugins have started, a choice matters only while some plugin offers a slot.
-        let offered = kg_plugins::contributions(cx).is_ok_and(|list| {
-            list.iter()
-                .any(|(_, ui)| Slot::ALL.iter().any(|slot| ui.replacement(*slot).is_some()))
-        });
-        if !offered && PluginHost::try_global(cx).is_some_and(|host| host.read(cx).started()) {
-            return;
-        }
         let epoch = self.slots.replaced.epoch;
         let reads = Slot::ALL.map(|slot| {
             (

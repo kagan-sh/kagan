@@ -1,12 +1,15 @@
 use std::path::Path;
+use std::time::Duration;
 
 use gpui_kit::TestAppContext;
+use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, PluginOp, UpdateTarget};
 use serde_json::json;
 
+use super::preview::within;
 use super::{
-    ID, answer, call, git, install, installed_at, open, open_kept, plugin_dir, plugin_op, records,
-    sample_manifest, thread, tool_names, write_plugin,
+    ID, answer, call, check_plugin, git, install, installed_at, open, open_kept, plugin_dir,
+    plugin_op, read_manifest, records, sample_manifest, thread, tool_names, write_plugin,
 };
 use crate::manifest::{Grant, OLD_UI_SENTENCE};
 
@@ -16,6 +19,105 @@ fn old_ui_manifest() -> serde_json::Value {
         {"id": "side", "title": "Side", "view": "Side", "placement": "left"}
     ]});
     value
+}
+
+const OUTDATED_CASES: [(&str, &str); 4] = [
+    ("view", "panel side uses \"view\""),
+    ("ui.overlay", "ui.overlay is removed"),
+    ("ui.settings", "ui.settings as a view is removed"),
+    ("floor", "kagan >=0.26.0 is older than 0.27.0"),
+];
+
+// A manifest with only the named old-UI reason, and no view/floor fallback masking it.
+fn outdated_case(name: &str) -> serde_json::Value {
+    let mut value = sample_manifest();
+    match name {
+        "view" => {
+            value["ui"] = json!({"panels": [
+                {"id": "side", "title": "Side", "view": "Side", "placement": "left"}
+            ]});
+        }
+        "ui.overlay" => value["ui"] = json!({"overlay": "Cover"}),
+        "ui.settings" => value["ui"] = json!({"settings": "Prefs"}),
+        "floor" => value["kagan"] = json!(">=0.26.0"),
+        other => panic!("unknown outdated case {other}"),
+    }
+    value
+}
+
+#[test]
+fn each_outdated_reason_is_named_and_refused_by_check() {
+    for (name, needle) in OUTDATED_CASES {
+        let dir = plugin_dir();
+        write_plugin(dir.path(), &outdated_case(name));
+        let manifest = read_manifest(dir.path()).unwrap();
+        let reasons = manifest.outdated_reasons();
+        assert_eq!(
+            reasons.len(),
+            1,
+            "{name}: only its reason applies: {reasons:?}"
+        );
+        assert!(
+            reasons[0].contains(needle),
+            "{name}: reason {:?} does not name {needle:?}",
+            reasons[0]
+        );
+        assert!(
+            reasons[0].contains(OLD_UI_SENTENCE),
+            "{name}: {}",
+            reasons[0]
+        );
+        assert_eq!(
+            manifest.outdated().as_deref(),
+            Some(OLD_UI_SENTENCE),
+            "{name}"
+        );
+        let error = check_plugin(dir.path()).unwrap_err().to_string();
+        assert!(error.contains(needle), "{name}: {error}");
+        assert!(error.contains(OLD_UI_SENTENCE), "{name}: {error}");
+    }
+}
+
+#[gpui_kit::test]
+fn each_outdated_reason_marks_its_plugin_outdated(cx: &mut TestAppContext) {
+    for (name, _) in OUTDATED_CASES {
+        let dir = plugin_dir();
+        write_plugin(dir.path(), &outdated_case(name));
+        let record = installed_at(dir.path());
+        open(cx, &[record]);
+        let status = cx.update(|cx| {
+            crate::PluginHost::global(cx)
+                .read(cx)
+                .status()
+                .into_iter()
+                .find(|status| status.id == PluginId(ID.into()))
+                .expect("status")
+        });
+        assert_eq!(
+            status.state,
+            crate::PluginState::Outdated {
+                reason: OLD_UI_SENTENCE.into()
+            },
+            "{name}"
+        );
+        let list = super::run(cx, Op::Plugin(PluginOp::List)).unwrap();
+        let OpResult::Plugins(list) = list else {
+            panic!("list")
+        };
+        assert_eq!(list[0].state.as_deref(), Some("outdated"), "{name}");
+        assert_eq!(list[0].error.as_deref(), Some(OLD_UI_SENTENCE), "{name}");
+        let logs = cx.update(|cx| {
+            let host = crate::PluginHost::global(cx);
+            let path = host
+                .read(cx)
+                .data_dir
+                .join("plugins")
+                .join(ID)
+                .join("logs.jsonl");
+            std::fs::read_to_string(path).unwrap_or_default()
+        });
+        assert!(logs.contains(OLD_UI_SENTENCE), "{name}: {logs}");
+    }
 }
 
 #[gpui_kit::test]
@@ -144,16 +246,26 @@ fn git_plugin(repo: &Path, manifest: &serde_json::Value) {
 }
 
 fn old_record(data: &Path, repo: &Path, tag: &str, commit: &str) -> Plugin {
+    record_with(data, repo, &old_ui_manifest(), tag, commit)
+}
+
+fn record_with(
+    data: &Path,
+    repo: &Path,
+    manifest: &serde_json::Value,
+    reference: &str,
+    commit: &str,
+) -> Plugin {
     let data = dunce::canonicalize(data).unwrap();
     let plugins = kg_core::plugins_dir(&data);
     let root = crate::source::checkout(&plugins, &PluginId(ID.into()), commit).join("echo");
-    write_plugin(&root, &old_ui_manifest());
+    write_plugin(&root, manifest);
     let manifest = crate::manifest::read(&root, &data).unwrap();
     let repo = dunce::canonicalize(repo).unwrap();
     Plugin {
         id: PluginId(ID.into()),
         root,
-        source: format!("git:{}@{tag}", repo.display()),
+        source: format!("git:{}@{reference}", repo.display()),
         commit: Some(commit.to_owned()),
         enabled: true,
         approved: serde_json::to_value(Grant::of(&manifest, &repo)).unwrap(),
@@ -161,6 +273,99 @@ fn old_record(data: &Path, repo: &Path, tag: &str, commit: &str) -> Plugin {
         error: None,
         state: None,
     }
+}
+
+fn current_git_repo() -> (tempfile::TempDir, String, String, serde_json::Value) {
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
+    git(repo.path(), &["config", "user.email", "test@example.com"]);
+    let mut manifest = sample_manifest();
+    manifest["version"] = json!("2.0.0");
+    git_plugin(repo.path(), &manifest);
+    git(repo.path(), &["commit", "--quiet", "-m", "v2"]);
+    git(repo.path(), &["tag", "v0.2.0"]);
+    let tagged = git(repo.path(), &["rev-parse", "HEAD"]);
+    let mut newer = sample_manifest();
+    newer["version"] = json!("3.0.0");
+    git_plugin(repo.path(), &newer);
+    git(repo.path(), &["commit", "--quiet", "-m", "v3"]);
+    git(repo.path(), &["tag", "v0.3.0"]);
+    let head = git(repo.path(), &["rev-parse", "HEAD"]);
+    (repo, tagged, head, manifest)
+}
+
+#[gpui_kit::test]
+fn updating_a_current_tag_pinned_plugin_returns_done_untouched(cx: &mut TestAppContext) {
+    let (repo, tagged, _head, manifest) = current_git_repo();
+    let data = tempfile::tempdir().unwrap();
+    let record = record_with(data.path(), repo.path(), &manifest, "v0.2.0", &tagged);
+    let source = record.source.clone();
+    let path = data.path().to_path_buf();
+    open_kept(cx, &path, data, &[record]);
+
+    let updating = plugin_op(
+        cx,
+        PluginOp::Update {
+            target: UpdateTarget::One(PluginId(ID.into())),
+            thread_id: Some(thread()),
+        },
+    );
+    assert_eq!(
+        within(cx, updating, Duration::from_secs(2)).map(Result::unwrap),
+        Some(OpResult::Done),
+        "a current tag-pinned plugin returns Done without a card"
+    );
+    assert_eq!(
+        cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()),
+        0,
+        "a current tag-pinned plugin asks for no approval"
+    );
+    let [record] = records(cx).try_into().unwrap();
+    assert_eq!(record.source, source);
+    assert_eq!(record.commit.as_deref(), Some(tagged.as_str()));
+}
+
+#[gpui_kit::test]
+fn updating_a_current_commit_pinned_plugin_returns_done_untouched(cx: &mut TestAppContext) {
+    let (repo, _tagged, head, _manifest) = current_git_repo();
+    let data = tempfile::tempdir().unwrap();
+    let record = record_with(
+        data.path(),
+        repo.path(),
+        &sample_manifest_version("3.0.0"),
+        &head,
+        &head,
+    );
+    let source = record.source.clone();
+    let path = data.path().to_path_buf();
+    open_kept(cx, &path, data, &[record]);
+
+    let updating = plugin_op(
+        cx,
+        PluginOp::Update {
+            target: UpdateTarget::One(PluginId(ID.into())),
+            thread_id: Some(thread()),
+        },
+    );
+    assert_eq!(
+        within(cx, updating, Duration::from_secs(2)).map(Result::unwrap),
+        Some(OpResult::Done),
+        "a current commit-pinned plugin returns Done without a card"
+    );
+    assert_eq!(
+        cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()),
+        0,
+        "a current commit-pinned plugin asks for no approval"
+    );
+    let [record] = records(cx).try_into().unwrap();
+    assert_eq!(record.source, source);
+    assert_eq!(record.commit.as_deref(), Some(head.as_str()));
+}
+
+fn sample_manifest_version(version: &str) -> serde_json::Value {
+    let mut manifest = sample_manifest();
+    manifest["version"] = json!(version);
+    manifest
 }
 
 #[gpui_kit::test]
@@ -179,9 +384,70 @@ fn updating_an_outdated_git_plugin_finds_the_newest_matching_tag(cx: &mut TestAp
     git_plugin(repo.path(), &newer);
     git(repo.path(), &["commit", "--quiet", "-m", "new"]);
     git(repo.path(), &["tag", "v0.2.0"]);
+    let mut newest = sample_manifest();
+    newest["version"] = json!("3.0.0");
+    git_plugin(repo.path(), &newest);
+    git(repo.path(), &["commit", "--quiet", "-m", "newest"]);
+    git(repo.path(), &["tag", "v0.3.0"]);
 
     let data = tempfile::tempdir().unwrap();
     let record = old_record(data.path(), repo.path(), "v0.1.0", &old_commit);
+    let path = data.path().to_path_buf();
+    open_kept(cx, &path, data, &[record]);
+
+    let updating = plugin_op(
+        cx,
+        PluginOp::Update {
+            target: UpdateTarget::One(PluginId(ID.into())),
+            thread_id: Some(thread()),
+        },
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        answer(cx, "approve").title,
+        format!("Update Echo to 3.0.0 ({ID})?")
+    );
+    cx.foreground_executor().block_test(updating).unwrap();
+    let [record] = records(cx).try_into().unwrap();
+    let repo_path = dunce::canonicalize(repo.path()).unwrap();
+    assert_eq!(record.source, format!("git:{}@v0.3.0", repo_path.display()));
+    assert_eq!(
+        record.commit.as_deref(),
+        Some(git(repo.path(), &["rev-parse", "v0.3.0"]).as_str())
+    );
+    let status = cx.update(|cx| {
+        crate::PluginHost::global(cx)
+            .read(cx)
+            .status()
+            .into_iter()
+            .find(|status| status.id == PluginId(ID.into()))
+            .unwrap()
+    });
+    assert_eq!(status.state, crate::PluginState::Ready);
+}
+
+fn old_tag_file(repo: &Path, manifest: &serde_json::Value) {
+    write_plugin(&repo.join("echo"), manifest);
+}
+
+#[gpui_kit::test]
+fn updating_an_outdated_subfolder_plugin_finds_its_prefixed_tag(cx: &mut TestAppContext) {
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
+    git(repo.path(), &["config", "user.email", "test@example.com"]);
+    write_plugin(&repo.path().join("echo"), &old_ui_manifest());
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "--quiet", "-m", "old"]);
+    git(repo.path(), &["tag", "echo/v0.1.0"]);
+    let old_commit = git(repo.path(), &["rev-parse", "HEAD"]);
+    let mut newer = sample_manifest();
+    newer["version"] = json!("2.0.0");
+    git_plugin(repo.path(), &newer);
+    git(repo.path(), &["commit", "--quiet", "-m", "new"]);
+    git(repo.path(), &["tag", "echo/v0.2.0"]);
+
+    let data = tempfile::tempdir().unwrap();
+    let record = old_record(data.path(), repo.path(), "echo/v0.1.0", &old_commit);
     let path = data.path().to_path_buf();
     open_kept(cx, &path, data, &[record]);
 
@@ -200,24 +466,14 @@ fn updating_an_outdated_git_plugin_finds_the_newest_matching_tag(cx: &mut TestAp
     cx.foreground_executor().block_test(updating).unwrap();
     let [record] = records(cx).try_into().unwrap();
     let repo_path = dunce::canonicalize(repo.path()).unwrap();
-    assert_eq!(record.source, format!("git:{}@v0.2.0", repo_path.display()));
+    assert_eq!(
+        record.source,
+        format!("git:{}@echo/v0.2.0", repo_path.display())
+    );
     assert_eq!(
         record.commit.as_deref(),
-        Some(git(repo.path(), &["rev-parse", "v0.2.0"]).as_str())
+        Some(git(repo.path(), &["rev-parse", "echo/v0.2.0"]).as_str())
     );
-    let status = cx.update(|cx| {
-        crate::PluginHost::global(cx)
-            .read(cx)
-            .status()
-            .into_iter()
-            .find(|status| status.id == PluginId(ID.into()))
-            .unwrap()
-    });
-    assert_eq!(status.state, crate::PluginState::Ready);
-}
-
-fn old_tag_file(repo: &Path, manifest: &serde_json::Value) {
-    write_plugin(&repo.join("echo"), manifest);
 }
 
 #[gpui_kit::test]

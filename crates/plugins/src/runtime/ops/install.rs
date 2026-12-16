@@ -393,7 +393,9 @@ pub(in crate::runtime::ops) async fn update(
     let mut source = record.source.clone();
     let mut fetched = latest(host, &record, cx).await?;
     let mut resolved_by_tag = false;
-    if let Ok(Source::Git { url, reference }) = Source::parse(&record.source) {
+    if let Ok(Source::Git { url, reference }) = Source::parse(&record.source)
+        && (was_outdated || fetched.discovered.manifest.outdated().is_some())
+    {
         let subfolder = installed_subfolder(&record, &plugins);
         let mut search_tags = fetched.discovered.manifest.outdated().is_some();
         if !search_tags {

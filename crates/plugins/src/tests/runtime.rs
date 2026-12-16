@@ -86,6 +86,10 @@ fn scaffold_and_types_match_the_running_shell() {
     assert!(host.contains("prompt?: string"));
     assert!(host.contains("export function startAgain(id: string): Promise<Thread>"));
     assert!(host.contains("export function open(threadId: string, url: string): Promise<View>"));
+    assert!(
+        !host.contains("overlay"),
+        "native overlays are gone: {host}"
+    );
     assert!(host.contains("declare module \"kagan/downloads\""));
     assert!(host.contains("export function download(url: string, dest: string"));
     assert!(crate::development::new("my-plugin", Some(root)).is_err());

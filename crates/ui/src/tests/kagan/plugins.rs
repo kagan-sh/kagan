@@ -6,7 +6,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppConte
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentSpec, Op, OpResult, Plugin, PluginId, PluginOp, Project, ProjectId, Run, ThreadId,
-    ThreadOp, Visibility,
+    ThreadOp, UiOp, Visibility,
 };
 
 use crate::kagan::Kagan;
@@ -16,30 +16,31 @@ use super::{
     open_surface, plugin_log, run_op, run_shell, shell, show_panels, shows, value_of, wait_until,
 };
 
-#[gpui_kit::test]
-fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_reload(
-    cx: &mut TestAppContext,
-) {
-    let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
-    cx.run_until_parked();
-    let folder = data.path().join("counter-lab");
-    let id = PluginId("dev.kagan.counter-lab".into());
-
-    // `kg plugin new` writes the starter, which has the panel and its KgButton.
+fn create_starter(cx: &mut TestAppContext, folder: &Path) -> PluginId {
     let created = run_op(
         cx,
         Op::Plugin(PluginOp::New {
             name: "counter-lab".into(),
-            dir: Some(folder.clone()),
+            dir: Some(folder.to_path_buf()),
         }),
     );
     let OpResult::Files(files) = created else {
         panic!("the starter lists its files");
     };
-    // The starter is a web panel with its declarations beside it.
     assert!(
         files.iter().any(|file| file.ends_with("ui/index.html")),
         "{files:?}"
+    );
+    assert!(
+        files.iter().any(|file| file.ends_with("ui/app.js")),
+        "the starter lists its script: {files:?}"
+    );
+    let html = std::fs::read_to_string(folder.join("ui/index.html")).unwrap();
+    assert!(html.contains(r#"<script src="app.js"></script>"#), "{html}");
+    let app = std::fs::read_to_string(folder.join("ui/app.js")).unwrap();
+    assert!(
+        app.contains("addEventListener('click'") && app.contains("count += 1"),
+        "{app}"
     );
     let declared = files.iter().any(|file| {
         file.extension().is_some_and(|extension| extension == "ts")
@@ -51,8 +52,10 @@ fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_relo
     assert_eq!(manifest["commands"][0]["id"], "hello");
     assert!(manifest["commands"][0].get("key").is_none(), "{manifest}");
     assert_eq!(manifest["ui"]["panels"][0]["web"], "ui/index.html");
+    PluginId("dev.kagan.counter-lab".into())
+}
 
-    // `kg plugin install` waits for the person. The test answers as the person would.
+fn install_starter(cx: &mut TestAppContext, folder: &Path) {
     let install = cx.update(|cx| {
         Workspace::dispatch(
             Op::Plugin(PluginOp::Install {
@@ -77,6 +80,43 @@ fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_relo
     cx.foreground_executor().block_test(approved).unwrap();
     cx.foreground_executor().block_test(install).unwrap();
     cx.run_until_parked();
+}
+
+// The test window cannot build a real page, so the starter's Count control is driven through a
+// fake page; the generated HTML and script are checked by `create_starter`.
+fn click_starter_count(cx: &mut TestAppContext, window: AnyWindowHandle, id: &PluginId) {
+    let slot = "panel-dev.kagan.counter-lab-hello";
+    let page = crate::kagan::web_panel::fake_page("dev.kagan.counter-lab", "hello");
+    page.controls(vec![crate::kagan::web_panel::FakeControl::new(
+        "button", "Count",
+    )]);
+    cx.update(|cx| crate::kagan::testing_page(id, "hello", "ui/index.html", slot, true, cx));
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    let node = crate::kagan::web_panel::node_id(slot);
+    let clicked = run_op(
+        cx,
+        Op::Ui(UiOp::Click {
+            element_id: format!("{node}/1"),
+            within: None,
+            window: 0,
+        }),
+    );
+    assert_eq!(clicked, OpResult::Done);
+    assert_eq!(page.clicked(), vec![1]);
+}
+
+#[gpui_kit::test]
+fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_reload(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
+    cx.run_until_parked();
+    let folder = data.path().join("counter-lab");
+    let id = create_starter(cx, &folder);
+    install_starter(cx, &folder);
 
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
@@ -88,6 +128,8 @@ fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_relo
         kg_plugins::PluginHost::global(cx).update(cx, |host, cx| host.load_plugin(&id, cx))
     });
     cx.foreground_executor().block_test(load).unwrap();
+    click_starter_count(cx, window, &id);
+
     let reload = cx.update(|cx| {
         Workspace::dispatch(
             Op::Plugin(PluginOp::Reload {
@@ -102,6 +144,7 @@ fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_relo
     wait_until(cx, |cx| {
         shows(cx, window, "panel-dev.kagan.counter-lab-hello-body")
     });
+    click_starter_count(cx, window, &id);
 
     // The starter's command runs from the shell, and writes to the log `kg plugin logs` reads.
     let ran = run_op(

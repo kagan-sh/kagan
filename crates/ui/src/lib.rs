@@ -1,4 +1,4 @@
-//! The Kagan window: theme, components, terminal, review, settings, and plugin surfaces.
+//! The Kagan window: theme, terminal, review, settings, and plugin surfaces.
 
 mod about;
 mod brand;

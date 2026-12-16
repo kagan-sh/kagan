@@ -140,7 +140,6 @@ crates/plugins/src/authoring/manifest/mod.rs 3
 crates/plugins/src/authoring/manifest/roots.rs 1
 crates/plugins/src/authoring/manifest/settings.rs 3
 crates/plugins/src/authoring/script.rs 4
-crates/plugins/src/authoring/script/shape.rs 1
 crates/plugins/src/authoring/share.rs 2
 crates/plugins/src/install/index.rs 24
 crates/plugins/src/install/source.rs 20
@@ -216,10 +215,6 @@ crates/terminal/src/tree.rs 2
 crates/ui/build.rs 2
 crates/ui/src/about.rs 10
 crates/ui/src/brand.rs 5
-crates/ui/src/components/button.rs 3
-crates/ui/src/components/chat.rs 10
-crates/ui/src/components/webview/mod.rs 5
-crates/ui/src/components/webview/pages.rs 1
 crates/ui/src/design/alpha.rs 10
 crates/ui/src/design/button.rs 5
 crates/ui/src/design/choice.rs 7
@@ -304,7 +299,6 @@ crates/ui/src/kagan/menus.rs 3
 crates/ui/src/kagan/mod.rs 13
 crates/ui/src/kagan/navigation.rs 13
 crates/ui/src/kagan/needs.rs 26
-crates/ui/src/kagan/overlays.rs 4
 crates/ui/src/kagan/picker.rs 23
 crates/ui/src/kagan/picker/list.rs 4
 crates/ui/src/kagan/picker/mark.rs 6

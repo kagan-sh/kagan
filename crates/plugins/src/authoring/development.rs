@@ -56,12 +56,17 @@ pub(crate) fn new(name: &str, dir: Option<PathBuf>) -> Result<OpResult> {
         root.join("ui/index.html"),
         include_str!("../../assets/starter/ui/index.html"),
     )?;
+    std::fs::write(
+        root.join("ui/app.js"),
+        include_str!("../../assets/starter/ui/app.js"),
+    )?;
     let mut files = types(&root)?;
     files.extend([
         root.join("kagan.json"),
         root.join("main.js"),
         root.join("jsconfig.json"),
         root.join("ui/index.html"),
+        root.join("ui/app.js"),
     ]);
     Ok(OpResult::Files(files))
 }

@@ -59,7 +59,7 @@ Short, and each points at `kg guide` chapters and the generated `.d.ts` files in
 
 ## Plugin dev loop
 
-- `kg plugin new <name> [--dir <path>]`: scaffolds `kagan.json`, `main.js` with the job loop, `jsconfig.json`, `ui/index.html`, and `kagan.d.ts`.
+- `kg plugin new <name> [--dir <path>]`: scaffolds `kagan.json`, `main.js` with the job loop, `jsconfig.json`, `ui/index.html`, `ui/app.js`, and `kagan.d.ts`.
 - `kg plugin check [path]`: checks the manifest (unknown keys, schemas, web panel HTML paths, outdated native-view keys or an old `kagan` floor) and refuses a script with a syntax error, no default export, or a missing `kagan/*` host export, without loading it.
 - `kg plugin install <path>`: a local path is linked, not copied, so edits take effect on reload.
 - `kg plugin reload <id>`: reloads an installed plugin. `kg plugin dev [path]` is a `kg` loop over `Reload` that watches a local folder and reloads on every change, so a `PluginOp::Dev` call on its own reads the record once and does not watch. There is no build step.

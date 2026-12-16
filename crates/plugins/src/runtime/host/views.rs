@@ -202,7 +202,10 @@ impl PluginHost {
         if active.generation != generation {
             return true;
         }
-        !failed && active.loaded.is_none() && active.loading.is_none()
+        !failed
+            && active.loaded.is_none()
+            && active.loading.is_none()
+            && !self.warnings.contains_key(id)
     }
 
     fn is_loaded_usable(&self, id: &PluginId) -> bool {

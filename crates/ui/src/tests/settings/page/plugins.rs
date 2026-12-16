@@ -2,7 +2,7 @@ use std::path::Path;
 
 use gpui_kit::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp};
+use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp, PreferenceOp, Slot};
 use serde_json::json;
 
 use super::{
@@ -10,7 +10,8 @@ use super::{
     set_plugin_config, settings_text, write_plugin,
 };
 use crate::tests::kagan::{
-    click, focused_of, open_settings, open_with_plugins_then, present, shows, value_of, wait_until,
+    click, focused_of, open_settings, open_with_plugins_then, plugin_log, present, shows, value_of,
+    wait_until,
 };
 
 const PREFS: &str = "dev.test.prefs";
@@ -359,8 +360,25 @@ fn a_plugin_row_starts_with_its_controls_and_no_bullet(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 fn an_outdated_plugin_row_says_its_sentence_and_offers_update_and_disable(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open_with_plugins_then(cx, install_outdated_git_plugin);
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_outdated_git_plugin);
     cx.run_until_parked();
+    // The saved slot names the outdated plugin; the host started before the window, so the
+    // fallback has to happen on load as well.
+    assert_eq!(
+        saved_slot(cx, Slot::Threads),
+        json!("kagan"),
+        "the saved choice becomes the built-in"
+    );
+    assert!(shows(cx, window, "sidebar-new-thread"));
+    let log = plugin_log(cx, OUTDATED);
+    assert!(
+        log.contains("The replaceable sidebar is back to built-in"),
+        "{log}"
+    );
+    assert!(
+        log.contains("the plugin is off, removed, or no longer offers it"),
+        "{log}"
+    );
     open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     let note = aria_label(cx, window, &format!("setting-row-{OUTDATED}-note"))
@@ -378,9 +396,21 @@ fn an_outdated_plugin_row_says_its_sentence_and_offers_update_and_disable(cx: &m
         .expect("the outdated plugin");
     assert_eq!(row.state.as_deref(), Some("outdated"));
     assert_eq!(row.error.as_deref(), Some(kg_plugins::OLD_UI_SENTENCE));
+}
 
-    // It contributes no panel, so a choice that names it falls back to the built-in.
-    let _ = data;
+fn saved_slot(cx: &mut TestAppContext, slot: Slot) -> serde_json::Value {
+    let get = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Preference(PreferenceOp::Get {
+                key: slot.preference().to_owned(),
+            }),
+            cx,
+        )
+    });
+    match cx.foreground_executor().block_test(get).unwrap() {
+        OpResult::Setting(value) => value,
+        other => panic!("{other:?}"),
+    }
 }
 
 const OUTDATED: &str = "dev.test.outdated";
@@ -413,5 +443,8 @@ fn install_outdated_git_plugin(data: &Path) {
             error: None,
             state: None,
         })
+        .unwrap();
+    store
+        .set_setting(Slot::Threads.preference(), &json!(OUTDATED))
         .unwrap();
 }

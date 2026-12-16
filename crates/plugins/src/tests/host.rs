@@ -1580,3 +1580,31 @@ fn the_refreshed_generation_is_not_stale_while_loading(cx: &mut TestAppContext) 
     cx.foreground_executor().block_test(load).unwrap();
     assert!(!cx.read(|cx| host.read(cx).mount_stale(&id, refreshed.unwrap(), false)));
 }
+
+// A failed load keeps its slot in place: the mount's own task records the error, not a remount.
+#[gpui_kit::test]
+fn a_failed_load_is_not_stale_for_its_slot(cx: &mut TestAppContext) {
+    let plugin = plugin_dir();
+    std::fs::write(
+        plugin.path().join("main.js"),
+        "export default class Plugin {}\nthrow new Error(\"boom in load\");\n",
+    )
+    .unwrap();
+    open(cx, &[installed(plugin.path())]);
+    let id = PluginId(ID.into());
+    let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+    let load = host.update(cx, |host, cx| host.load(&id, cx));
+    let generation = cx
+        .read(|cx| host.read(cx).load_generation(&id))
+        .expect("the load's generation");
+    let error = cx
+        .foreground_executor()
+        .block_test(load)
+        .map(|_| ())
+        .unwrap_err();
+    assert!(error.to_string().contains("boom in load"), "{error}");
+    assert!(
+        !cx.read(|cx| host.read(cx).mount_stale(&id, generation, false)),
+        "the failed slot is remounted before it can show the error"
+    );
+}

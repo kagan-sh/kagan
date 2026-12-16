@@ -2,14 +2,49 @@ use std::path::Path;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, SurfaceOp};
+use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, SurfaceItem, SurfaceOp};
 use serde_json::json;
 
 pub(in crate::tests) const ALPHA: &str = "dev.test.alpha";
 pub(in crate::tests) const BETA: &str = "dev.test.beta";
+pub(in crate::tests) const BLANK: &str = "dev.test.blank";
+pub(in crate::tests) const PAGES: &str = "dev.test.pages";
 
 fn web_source() -> &'static str {
     "import { View } from \"gpui-kit\";\nexport default class Plugin extends View {\n  render() { return \"\"; }\n}\n"
+}
+
+pub(in crate::tests) fn install_many(data: &Path) {
+    let mut panels = Vec::new();
+    for index in 0..12 {
+        panels.push(json!({
+            "id": format!("t{index}"),
+            "title": format!("Tool {index}"),
+            "web": format!("ui/t{index}.html"),
+            "placement": "left"
+        }));
+    }
+    panels.push(json!({
+        "id": "page",
+        "title": "Board",
+        "web": "ui/page.html",
+        "placement": "center"
+    }));
+    install_web(data, "many", "dev.test.many", "Many", json!(panels));
+}
+
+pub(in crate::tests) fn install_pages(data: &Path, count: usize) {
+    let panels: Vec<_> = (0..count)
+        .map(|index| {
+            json!({
+                "id": format!("p{index}"),
+                "title": format!("Page {index}"),
+                "web": format!("ui/p{index}.html"),
+                "placement": "center"
+            })
+        })
+        .collect();
+    install_web(data, "pages", PAGES, "Pages", json!(panels));
 }
 
 pub(in crate::tests) fn install_pair(data: &Path) {
@@ -36,16 +71,29 @@ pub(in crate::tests) fn install_pair(data: &Path) {
     );
 }
 
+pub(in crate::tests) fn install_blank(data: &Path) {
+    install_web(
+        data,
+        "blank",
+        BLANK,
+        "Blank",
+        json!([
+            {"id": "tool", "title": "Blank tool", "web": "ui/tool.html", "placement": "left"},
+            {"id": "side", "title": "Blank side", "web": "ui/side.html", "placement": "right"},
+            {"id": "page", "title": "Blank page", "web": "ui/page.html", "placement": "center"}
+        ]),
+    );
+}
+
 fn install_web(data: &Path, folder: &str, id: &str, name: &str, panels: serde_json::Value) {
     let root = data.join(folder);
-    std::fs::create_dir_all(root.join("ui")).unwrap();
-    for file in ["tool.html", "page.html", "side.html"] {
-        if panels.as_array().is_some_and(|panels| {
-            panels
-                .iter()
-                .any(|panel| panel["web"].as_str().is_some_and(|web| web.ends_with(file)))
-        }) {
-            std::fs::write(root.join("ui").join(file), format!("<p>{id}</p>")).unwrap();
+    for panel in panels.as_array().into_iter().flatten() {
+        if let Some(web) = panel["web"].as_str() {
+            let path = root.join(web);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(path, format!("<p>{id}</p>")).unwrap();
         }
     }
     let manifest = manifest(id, name, panels, false);
@@ -138,6 +186,28 @@ pub(in crate::tests) fn close_surface(
             id: id.into(),
         }),
     )
+}
+
+pub(in crate::tests) fn surfaces(cx: &mut TestAppContext) -> Vec<SurfaceItem> {
+    match run(cx, Op::Surface(SurfaceOp::List)).unwrap() {
+        OpResult::Surfaces(items) => items,
+        other => panic!("{other:?}"),
+    }
+}
+
+pub(in crate::tests) fn item<'a>(
+    items: &'a [SurfaceItem],
+    plugin: &str,
+    id: &str,
+) -> &'a SurfaceItem {
+    items
+        .iter()
+        .find(|item| item.plugin.0 == plugin && item.id == id)
+        .unwrap_or_else(|| panic!("{plugin} {id} missing from {items:?}"))
+}
+
+pub(in crate::tests) fn body(plugin: &str, id: &str) -> String {
+    format!("panel-{plugin}-{id}-body")
 }
 
 pub(in crate::tests) fn width_of(
