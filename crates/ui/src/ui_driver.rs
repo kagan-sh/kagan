@@ -6,7 +6,12 @@ use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, ElementId, ScrollDelta, Task, point, px};
 use kg_core::{UiJob, Workspace};
-use kg_domain::{BrowserOp, OpError, OpResult, SurfaceOp, UI_PERSON_ONLY, UI_UNAVAILABLE, UiOp};
+use kg_domain::{
+    BrowserOp, BrowserSnapshot, OpError, OpResult, PageAction, SurfaceOp, UI_PERSON_ONLY,
+    UI_UNAVAILABLE, UiElement, UiOp, UiSnapshot,
+};
+
+use crate::kagan::browser::{act, snapshot};
 
 pub(crate) fn install(cx: &mut App) {
     Workspace::global(cx).update(cx, |workspace, _| {
@@ -34,7 +39,7 @@ pub(crate) fn install(cx: &mut App) {
                         .map_err(|error| OpError::Failed(error.to_string()))
                 })
             }
-            UiJob::Op(op) => cx.spawn(async move |cx| drive(op, cx)),
+            UiJob::Op(op) => cx.spawn(async move |cx| drive(op, cx).await),
             UiJob::Surface(op) if op.act().is_some() => {
                 cx.spawn(async move |cx| crate::kagan::web_panel::agent::run(op, cx).await)
             }
@@ -51,7 +56,17 @@ fn closed() -> OpError {
     OpError::Failed("window closed".into())
 }
 
-fn drive(op: UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
+async fn drive(op: UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
+    if let UiOp::Snapshot { window } = op {
+        return snapshot_with_pages(window, cx).await;
+    }
+    if let Some(done) = page_action(&op, cx).await? {
+        return Ok(done);
+    }
+    drive_native(op, cx)
+}
+
+fn drive_native(op: UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
     let _armed = crate::synthetic::arm();
     let index = window_index(&op);
     let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
@@ -64,6 +79,151 @@ fn drive(op: UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
         return Err(OpError::Invalid(UI_PERSON_ONLY.into()));
     }
     result
+}
+
+fn page_ref(element_id: &str) -> Option<(&str, u32)> {
+    let (parent, ref_id) = element_id.rsplit_once('/')?;
+    Some((parent, ref_id.parse().ok()?))
+}
+
+async fn page_action(op: &UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<Option<OpResult>, OpError> {
+    let (element_id, index) = match op {
+        UiOp::Click {
+            element_id, window, ..
+        }
+        | UiOp::Fill {
+            element_id, window, ..
+        }
+        | UiOp::Press {
+            element_id, window, ..
+        }
+        | UiOp::Select {
+            element_id, window, ..
+        }
+        | UiOp::Scroll {
+            element_id, window, ..
+        } => (element_id, *window),
+        _ => return Ok(None),
+    };
+    let target = page_ref(element_id).and_then(|(parent, ref_id)| {
+        cx.update(|cx| crate::kagan::web_panel::panel_for_node(parent, cx))
+            .map(|(plugin, panel)| (plugin, panel, ref_id))
+    });
+    let Some((plugin, panel, ref_id)) = target else {
+        return match op {
+            UiOp::Fill { .. } => Err(OpError::Invalid(
+                "fill needs a web page ref; use kg ui click and kg ui type for kagan's own fields"
+                    .into(),
+            )),
+            UiOp::Press { .. } => Err(OpError::Invalid(
+                "press needs a web page ref; use kg ui key for kagan's own controls".into(),
+            )),
+            UiOp::Select { .. } => Err(OpError::Invalid("select needs a web page ref".into())),
+            _ => Ok(None),
+        };
+    };
+    let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
+    let parent = page_ref(element_id).map_or("", |(parent, _)| parent);
+    let shown = cx
+        .update_window(handle, |_, window, cx| {
+            crate::ui_dispatch::render_frame(window, cx);
+            crate::ui_dispatch::snapshot(window, index)
+                .elements
+                .into_iter()
+                .any(|element| element.id == parent && element.visible)
+        })
+        .map_err(|_| closed())?;
+    if !shown {
+        return Err(OpError::NotFound("the web panel is not on screen".into()));
+    }
+    let action = match op {
+        UiOp::Click { .. } => PageAction::Click { ref_id },
+        UiOp::Fill { text, .. } => PageAction::Fill { ref_id, text },
+        UiOp::Press { key, .. } => PageAction::Press { key },
+        UiOp::Select { option, .. } => PageAction::Select { ref_id, option },
+        UiOp::Scroll { dy, .. } => PageAction::Scroll { dy: *dy },
+        _ => return Ok(None),
+    };
+    let script = act::script(&action).map_err(OpError::Invalid)?;
+    let text =
+        crate::kagan::web_panel::evaluate_action(&plugin, &panel, &script, handle, cx).await?;
+    snapshot::parse_info(&text)?;
+    Ok(Some(OpResult::Done))
+}
+
+async fn snapshot_with_pages(index: u32, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
+    let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
+    let base = cx
+        .update_window(handle, |_, window, cx| {
+            crate::ui_dispatch::render_frame(window, cx);
+            crate::ui_dispatch::snapshot(window, index)
+        })
+        .map_err(|_| closed())?;
+    let panels = cx.update(|cx| crate::kagan::web_panel::panels(cx));
+    let mut pages = Vec::new();
+    for element in &base.elements {
+        if !element.visible {
+            continue;
+        }
+        let Some((plugin, panel)) = panels
+            .iter()
+            .find(|(id, _, _)| id == &element.id)
+            .map(|(_, plugin, panel)| (plugin.clone(), panel.clone()))
+        else {
+            continue;
+        };
+        if !cx.update(|cx| crate::kagan::web_panel::has_page(&plugin, &panel, cx)) {
+            continue;
+        }
+        let text = crate::kagan::web_panel::evaluate_snapshot(
+            &plugin,
+            &panel,
+            snapshot::SNAPSHOT,
+            handle,
+            cx,
+        )
+        .await?;
+        pages.push((element.id.clone(), snapshot::parse_snapshot(&text)?));
+    }
+    Ok(OpResult::Ui(merge_pages(base, pages)))
+}
+
+fn merge_pages(snapshot: UiSnapshot, pages: Vec<(String, BrowserSnapshot)>) -> UiSnapshot {
+    let mut pages: std::collections::BTreeMap<_, _> = pages.into_iter().collect();
+    let mut elements = Vec::with_capacity(snapshot.elements.len());
+    for element in snapshot.elements {
+        let page = pages.remove(&element.id);
+        let parent_id = element.id.clone();
+        let parent_path = element.path.clone();
+        let bounds = element.bounds.clone();
+        let visible = element.visible;
+        elements.push(element);
+        let Some(page) = page else {
+            continue;
+        };
+        for control in page.controls {
+            let id = format!("{parent_id}/{}", control.ref_id);
+            let mut path = parent_path.clone();
+            path.push(id.clone());
+            elements.push(UiElement {
+                id,
+                path,
+                role: Some(control.role),
+                label: Some(control.name),
+                value: control.value,
+                bounds: bounds.clone(),
+                focused: Some(control.focused),
+                disabled: Some(control.disabled),
+                selected: control.checked,
+                visible,
+                hint: None,
+            });
+        }
+    }
+    UiSnapshot {
+        window: snapshot.window,
+        elements,
+    }
 }
 
 async fn drive_surface(op: SurfaceOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
@@ -241,7 +401,10 @@ fn window_index(op: &UiOp) -> u32 {
     match op {
         UiOp::Snapshot { window }
         | UiOp::Click { window, .. }
+        | UiOp::Fill { window, .. }
         | UiOp::Type { window, .. }
+        | UiOp::Press { window, .. }
+        | UiOp::Select { window, .. }
         | UiOp::Key { window, .. }
         | UiOp::Attach { window, .. }
         | UiOp::Scroll { window, .. }
@@ -355,6 +518,9 @@ fn run_op(op: UiOp, window: &mut gpui_kit::Window, cx: &mut App) -> Result<OpRes
             window.refresh();
             flush(window, cx);
             Ok(OpResult::Done)
+        }
+        UiOp::Fill { .. } | UiOp::Press { .. } | UiOp::Select { .. } => {
+            Err(OpError::Invalid("these verbs drive a web page ref".into()))
         }
         UiOp::Screenshot { .. } | UiOp::Design => Err(OpError::Failed(UI_UNAVAILABLE.into())),
     }

@@ -304,8 +304,11 @@ async fn a_serialized_request_runs_while_a_removal_waits_for_a_person(cx: &mut T
         id: fixture.project.clone(),
     });
     assert!(!crate::dispatch::serialized(&remove));
-    let snapshot = Op::Ui(UiOp::Snapshot { window: 0 });
-    assert!(crate::dispatch::serialized(&snapshot));
+    let preference = Op::Preference(PreferenceOp::Set {
+        key: "density".into(),
+        value: serde_json::json!("default"),
+    });
+    assert!(crate::dispatch::serialized(&preference));
     let removing = cx.update(|cx| Workspace::dispatch(remove, cx));
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
@@ -313,10 +316,7 @@ async fn a_serialized_request_runs_while_a_removal_waits_for_a_person(cx: &mut T
     // The queue is one request wide: a handler that awaited this answer would hold every
     // `kg` command until the person answered.
     assert!(op(Op::Sidebar, cx).await.is_ok());
-    assert!(matches!(
-        op(snapshot, cx).await,
-        Err(OpError::Failed(message)) if message == UI_UNAVAILABLE
-    ));
+    assert!(op(preference, cx).await.is_ok());
 
     cx.update(|cx| Workspace::answer_standalone(approval, "decline".into(), cx))
         .await

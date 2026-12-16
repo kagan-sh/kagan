@@ -7,7 +7,7 @@ use super::instructions::InstructionsOp;
 use super::{
     DiffOp, EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, Op, PluginOp, PluginPreviewOp, PreviewOp,
     ProgramOp, ProjectOp, SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp, SurfaceOp,
-    TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThreadOp, TurnOp, WindowOp,
+    TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThreadOp, TurnOp, UiOp, WindowOp,
 };
 use crate::{
     ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, TITLE_MAX, saved_name, split_program,
@@ -78,6 +78,7 @@ pub fn check(op: &Op) -> Result<(), String> {
         }
         Op::Plugin(op) => plain_opt(plugin_thread(op)),
         Op::Browser(op) => plain(op.thread()).and_then(|()| browser_check(op)),
+        Op::Ui(op) => ui_check(op),
         Op::Instructions(op) => instructions(op),
         Op::Guide { .. }
         | Op::Skill(_)
@@ -92,7 +93,6 @@ pub fn check(op: &Op) -> Result<(), String> {
         | Op::Settings(_)
         | Op::Window(_)
         | Op::Sidebar
-        | Op::Ui(_)
         | Op::Notify(_)
         | Op::Diagnostics(_)
         | Op::Update(_)
@@ -188,6 +188,14 @@ pub(super) fn carried_text<P>(text: Option<&String>, file: Option<&P>) -> Result
 
 fn over_cap() -> String {
     format!("text is over {} MiB", TEXT_MAX >> 20)
+}
+
+fn ui_check(op: &UiOp) -> Result<(), String> {
+    match op {
+        UiOp::Fill { text, .. } if text.len() > TEXT_MAX => Err(over_cap()),
+        UiOp::Press { key, .. } if key.trim().is_empty() => Err("key must not be empty".into()),
+        _ => Ok(()),
+    }
 }
 
 fn fork(op: &ThreadOp) -> Result<(), String> {

@@ -36,7 +36,7 @@ settings: `kg settings open`, `kg settings plugins`, `kg settings project`.
 
 window: `kg window about`, `kg window hide`, `kg window hide-others`, `kg window show-all`, `kg window quit`, `kg window minimize`, `kg window zoom`, `kg window close`, `kg window next-thread`, `kg window previous-thread`, `kg window thread`, `kg window next-thread-needing-you`, `kg window toggle-review-wrap`, `kg window toggle-review-split`, `kg window toggle-activity-log`, `kg window command-list`, `kg window shortcut-sheet`, `kg window search-threads`, `kg window saved-prompts`, `kg window next-terminal`, `kg window previous-terminal`, `kg window open-local-link`, `kg window focus-next-section`, `kg window focus-previous-section`, `kg window previous-thread-needing-you`, `kg window focus-terminal`.
 
-surface: `kg surface list`, `kg surface threads`, `kg surface open`, `kg surface close`, and, only inside a preview, `kg surface snapshot`, `kg surface click`, `kg surface fill`, `kg surface type`, `kg surface press`, `kg surface select`, `kg surface scroll`.
+surface: `kg surface list`, `kg surface threads`, `kg surface open`, `kg surface close`, `kg surface snapshot`, `kg surface click`, `kg surface fill`, `kg surface type`, `kg surface press`, `kg surface select`, `kg surface scroll`.
 
 keymap: `kg keymap get`, `kg keymap check`, `kg keymap set`, `kg keymap remove`, `kg keymap export`, `kg keymap import`, `kg keymap reset`.
 
@@ -44,7 +44,7 @@ preference: `kg preference get`, `kg preference set`.
 notify: `kg notify test`.
 instructions: `kg instructions get`, `kg instructions set`, `kg instructions clear`. The agent rules, global or `--project`; see `kg guide customize`.
 
-ui: `kg ui snapshot`, `kg ui click`, `kg ui type`, `kg ui key`, `kg ui attach`, `kg ui scroll`, `kg ui drag`, `kg ui drop`, `kg ui screenshot`, `kg ui resize`, `kg ui design`.
+ui: `kg ui snapshot`, `kg ui click`, `kg ui fill`, `kg ui type`, `kg ui press`, `kg ui select`, `kg ui key`, `kg ui attach`, `kg ui scroll`, `kg ui drag`, `kg ui drop`, `kg ui screenshot`, `kg ui resize`, `kg ui design`.
 
 browser: `kg browser open`, `kg browser status`, `kg browser snapshot`, `kg browser goto`, `kg browser back`, `kg browser forward`, `kg browser reload`, `kg browser click`, `kg browser fill`, `kg browser type`, `kg browser press`, `kg browser select`, `kg browser scroll`, `kg browser close`.
 

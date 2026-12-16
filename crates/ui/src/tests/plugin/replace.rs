@@ -1272,7 +1272,7 @@ fn a_web_sidebar_fills_the_slot_and_keeps_the_hosts_chrome(cx: &mut TestAppConte
     draw(cx, window);
     let frame = web_frame(WEB, "list");
     wait_until(cx, |cx| shows(cx, window, &frame));
-    assert_eq!(label(cx, window, &frame), "Web panel");
+    assert_eq!(label(cx, window, &frame), "Web list");
     assert!(filled(cx, &kagan, Slot::Threads));
     assert!(page_held(cx, WEB, "list"));
     assert!(!shows(cx, window, "project-prj_kagan"));
@@ -1334,7 +1334,7 @@ fn a_web_review_fills_the_slot_keeps_the_host_footer_and_receives_props(cx: &mut
     draw(cx, window);
     let frame = web_frame(WEB, "diff");
     wait_until(cx, |cx| shows(cx, window, &frame));
-    assert_eq!(label(cx, window, &frame), "Web panel");
+    assert_eq!(label(cx, window, &frame), "Web diff");
     assert!(filled(cx, &kagan, Slot::Review));
     assert!(page_held(cx, WEB, "diff"));
     assert!(shows(cx, window, "review-discard"));
@@ -1537,7 +1537,7 @@ fn a_cold_web_sidebar_opens_after_its_plugin_loads(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         shows(cx, window, &frame) && !shows(cx, window, &note)
     });
-    assert_eq!(label(cx, window, &frame), "Web panel");
+    assert_eq!(label(cx, window, &frame), "Web list");
     assert!(filled(cx, &kagan, Slot::Threads));
     assert!(page_held(cx, WEB, "list"));
     assert!(!shows(cx, window, "project-prj_kagan"));

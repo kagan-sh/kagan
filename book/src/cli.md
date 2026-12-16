@@ -4117,7 +4117,10 @@ Usage: kg ui [OPTIONS] <COMMAND>
 Commands:
   snapshot    Observed elements with stable ids, roles, bounds, and focus state
   click       Click the center of an element. `--within` picks the one inside that element, when several match
+  fill        Set a web page control's text
   type        Send text to the focused control
+  press       Press enter, escape, tab, a letter, or an arrow in the web page the ref names
+  select      Choose a web page select control's option
   key         Send a keystroke such as escape or cmd-,
   attach      Attach a file to the shown chat's prompt, as a drop would
   scroll      Scroll an element by dy pixels: a negative dy scrolls down, a positive dy scrolls up
@@ -4173,6 +4176,28 @@ Options:
           Print help
 ```
 
+## `kg ui fill`
+
+```text
+Set a web page control's text
+
+Usage: kg ui fill [OPTIONS] <ELEMENT_ID> <TEXT>
+
+Arguments:
+  <ELEMENT_ID>
+          
+
+  <TEXT>
+          
+
+Options:
+      --window <WINDOW>
+          [default: 0]
+
+  -h, --help
+          Print help
+```
+
 ## `kg ui type`
 
 ```text
@@ -4182,6 +4207,50 @@ Usage: kg ui type [OPTIONS] <TEXT>
 
 Arguments:
   <TEXT>
+          
+
+Options:
+      --window <WINDOW>
+          [default: 0]
+
+  -h, --help
+          Print help
+```
+
+## `kg ui press`
+
+```text
+Press enter, escape, tab, a letter, or an arrow in the web page the ref names
+
+Usage: kg ui press [OPTIONS] <ELEMENT_ID> <KEY>
+
+Arguments:
+  <ELEMENT_ID>
+          
+
+  <KEY>
+          
+
+Options:
+      --window <WINDOW>
+          [default: 0]
+
+  -h, --help
+          Print help
+```
+
+## `kg ui select`
+
+```text
+Choose a web page select control's option
+
+Usage: kg ui select [OPTIONS] <ELEMENT_ID> <OPTION>
+
+Arguments:
+  <ELEMENT_ID>
+          
+
+  <OPTION>
           
 
 Options:
