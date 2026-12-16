@@ -173,29 +173,18 @@ fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) ->
     }
     let mut sections = Vec::new();
     for repo in discovery.repos {
-        let worktrees = repo.worktrees;
-        let worktree = repos::chosen(&worktrees, &query.worktrees)
-            .or_else(|| repos::default_worktree(&worktrees, &repo.path))
-            .unwrap_or_else(|| repo.path.clone());
-        let (files, added, removed, base, note) = match files(cache, &worktree, hint, query) {
-            Ok(listed) => (
-                listed.files,
-                listed.added,
-                listed.removed,
-                listed.base,
-                None,
-            ),
-            Err(error) => (Vec::new(), 0, 0, None, Some(repo_note(error))),
-        };
-        sections.push(RepoChanges {
-            name: repo.name,
-            worktree,
-            worktrees,
-            files,
-            added,
-            removed,
-            base,
-            note,
+        if let Some(section) = repo_changes(cache, root, repo, hint, query) {
+            sections.push(section);
+        }
+    }
+    if sections.is_empty() {
+        return Ok(DiffList {
+            files: Vec::new(),
+            added: 0,
+            removed: 0,
+            base: None,
+            repository: false,
+            repos: Vec::new(),
         });
     }
     Ok(DiffList {
@@ -205,6 +194,47 @@ fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) ->
         base: None,
         repository: true,
         repos: sections,
+    })
+}
+
+fn repo_changes(
+    cache: &Cache,
+    root: &Path,
+    repo: repos::DiscoveredRepo,
+    hint: Option<&str>,
+    query: &DiffQuery,
+) -> Option<RepoChanges> {
+    let worktrees = repo.worktrees;
+    let worktree = repos::chosen(&worktrees, &query.worktrees)
+        .or_else(|| repos::default_worktree(&worktrees, &repo.path))
+        .unwrap_or_else(|| repo.path.clone());
+    if !repo.path.is_dir() || !worktree.is_dir() {
+        cache.discoveries.invalidate(root);
+        return None;
+    }
+    let (files, added, removed, base, note) = match files(cache, &worktree, hint, query) {
+        Ok(listed) => (
+            listed.files,
+            listed.added,
+            listed.removed,
+            listed.base,
+            None,
+        ),
+        Err(_) if !worktree.is_dir() => {
+            cache.discoveries.invalidate(root);
+            return None;
+        }
+        Err(error) => (Vec::new(), 0, 0, None, Some(repo_note(error))),
+    };
+    Some(RepoChanges {
+        name: repo.name,
+        worktree,
+        worktrees,
+        files,
+        added,
+        removed,
+        base,
+        note,
     })
 }
 

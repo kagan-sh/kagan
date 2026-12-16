@@ -68,6 +68,43 @@ fn a_linked_worktree_under_the_project_folder_is_the_default_checkout() {
 }
 
 #[test]
+fn a_deleted_sub_repo_is_skipped_instead_of_reported_as_missing_git() {
+    let dir = tempfile::tempdir().expect("temp");
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).expect("project");
+    for name in ["alpha", "beta"] {
+        let repo = project.join(name);
+        std::fs::create_dir(&repo).expect(name);
+        run_git(&repo, &["init", "-q", "-b", "main"]);
+        commit_file(&repo, &format!("{name}.txt"), "base\n");
+        std::fs::write(repo.join(format!("{name}.txt")), "changed\n").expect("edit");
+    }
+    let cache = Cache::new();
+    let query = DiffQuery::new(ThreadId("thr_test".into()), DiffScope::Uncommitted);
+    let discovery = cache.discover(&project);
+    let beta = discovery
+        .repos
+        .into_iter()
+        .find(|repo| repo.name == "beta")
+        .expect("beta");
+    std::fs::remove_dir_all(project.join("beta")).expect("delete beta");
+    assert!(
+        super::repo_changes(&cache, &project, beta, None, &query).is_none(),
+        "a gone repo has no section"
+    );
+    let after = changed(&cache, &project, None, &query).expect("changes");
+    assert_eq!(
+        after
+            .repos
+            .iter()
+            .map(|repo| repo.name.as_str())
+            .collect::<Vec<_>>(),
+        ["alpha"]
+    );
+    assert!(after.repos.iter().all(|repo| repo.note.is_none()));
+}
+
+#[test]
 fn a_repository_without_a_base_branch_is_a_no_base_note_and_a_bad_base_is_failed() {
     let dir = tempfile::tempdir().expect("temp");
     let project = dir.path().join("project");
