@@ -61,6 +61,8 @@ pub(super) struct Review {
     pub(super) thread: ThreadId,
     pub(super) scope: DiffScope,
     pub(super) path: String,
+    pub(super) repo: Option<String>,
+    pub(super) worktree: Option<std::path::PathBuf>,
     window: AnyWindowHandle,
     search: Entity<InputState>,
     _search_watch: Subscription,
@@ -104,6 +106,7 @@ struct ReadExpect {
     thread: ThreadId,
     scope: DiffScope,
     path: String,
+    worktree: Option<std::path::PathBuf>,
 }
 
 impl Review {

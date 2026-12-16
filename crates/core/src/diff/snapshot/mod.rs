@@ -32,11 +32,41 @@ pub(super) fn snapshot_key(snapshot: &Snapshot) -> String {
         serde_json::to_string(&snapshot.skipped).unwrap_or_default()
     )
 }
+#[derive(Debug)]
+pub(crate) enum DiffError {
+    NoBase,
+    Failed(OpError),
+}
+
+impl From<OpError> for DiffError {
+    fn from(error: OpError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl From<DiffError> for OpError {
+    fn from(error: DiffError) -> Self {
+        match error {
+            DiffError::Failed(error) => error,
+            DiffError::NoBase => Self::Failed("This repository has no base branch".into()),
+        }
+    }
+}
+
+impl std::fmt::Display for DiffError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(error) => error.fmt(f),
+            Self::NoBase => f.write_str("This repository has no base branch"),
+        }
+    }
+}
+
 pub(super) fn ends(
     root: &Path,
     hint: Option<&str>,
     query: &DiffQuery,
-) -> Result<(Snapshot, Snapshot, Option<String>)> {
+) -> std::result::Result<(Snapshot, Snapshot, Option<String>), DiffError> {
     match query.scope {
         DiffScope::Uncommitted => Ok((
             Snapshot {
@@ -243,7 +273,7 @@ pub(crate) fn resolve_base(
     root: &Path,
     requested: Option<&str>,
     hint: Option<&str>,
-) -> Result<String> {
+) -> std::result::Result<String, DiffError> {
     if let Some(base) = requested.filter(|base| !base.is_empty()).or(hint.filter(|base| !base.is_empty())) {
         return Ok(base.to_owned());
     }
@@ -262,7 +292,7 @@ pub(crate) fn resolve_base(
             return Ok(name.to_owned());
         }
     }
-    Err(OpError::Failed("This repository has no base branch".into()))
+    Err(DiffError::NoBase)
 }
 struct TempIndex(PathBuf);
 

@@ -81,6 +81,48 @@ pub enum DiffStatus {
     Renamed,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoWorktree {
+    pub path: std::path::PathBuf,
+    pub branch: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "reason", rename_all = "camelCase")]
+pub enum RepoNote {
+    NoBase,
+    Failed(String),
+}
+
+impl std::fmt::Display for RepoNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoBase => f.write_str(
+                "This repository has no base branch. Switch to Uncommitted to review its edits.",
+            ),
+            Self::Failed(reason) => write!(
+                f,
+                "Could not read the changes: {reason}. Check this repository or switch to Uncommitted."
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoChanges {
+    pub name: String,
+    pub worktree: std::path::PathBuf,
+    pub worktrees: Vec<RepoWorktree>,
+    pub files: Vec<DiffFile>,
+    pub added: u32,
+    pub removed: u32,
+    pub base: Option<String>,
+    #[serde(default)]
+    pub note: Option<RepoNote>,
+}
+
 /// Changed files for one scope.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +134,8 @@ pub struct DiffList {
     pub base: Option<String>,
     /// Whether the folder is a git repository. A folder that is not has no changes to list.
     pub repository: bool,
+    #[serde(default)]
+    pub repos: Vec<RepoChanges>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +216,15 @@ pub struct ThreadDetails {
     pub program: String,
     /// `None` outside a git folder
     pub git: Option<GitDetails>,
+    #[serde(default)]
+    pub repos: Vec<ThreadRepo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadRepo {
+    pub name: String,
+    pub branch: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

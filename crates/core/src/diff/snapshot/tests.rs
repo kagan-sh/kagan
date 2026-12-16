@@ -39,6 +39,7 @@ fn query(scope: DiffScope) -> DiffQuery {
         scope,
         base: None,
         rev: None,
+        worktrees: Vec::new(),
     }
 }
 
