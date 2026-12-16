@@ -1,7 +1,7 @@
 use super::super::languages::Spec;
 use super::super::{
     Expect, Token, byte, classify, emit, ident_end, is_ident_start, line_end, number_end,
-    punctuation, quoted_end, scan_nested, step,
+    punctuation, quoted_end, scan_nested, step, work,
 };
 use super::trim_end_range;
 
@@ -45,6 +45,7 @@ fn make_variable_end(text: &str, start: usize, end: usize) -> usize {
         let mut depth = 1usize;
         let mut i = start + 2;
         while i < end && depth > 0 {
+            work(1);
             if bytes[i] == b'(' {
                 depth += 1;
             } else if bytes[i] == b')' {
@@ -90,6 +91,7 @@ fn scan_make_line(
     let mut paren = 0usize;
     let mut colon = None;
     while j < end {
+        work(1);
         let b = bytes[j];
         if b == b'#' {
             break;
