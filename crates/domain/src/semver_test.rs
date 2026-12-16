@@ -119,7 +119,7 @@ fn version_of(text: &str) -> Version {
 fn requirements_match_minimums_and_ranges() {
     let req = VersionReq::parse(">=0.1.0").expect("req");
     assert_eq!(req.to_string(), ">=0.1.0");
-    check(">=0.1.0", &["0.1.0", "0.24.0"], &["0.0.9"]);
+    check(">=0.1.0", &["0.1.0", "0.27.0"], &["0.0.9"]);
     check(">=1.2.3, <2.0.0", &["1.2.3", "1.9.9"], &["1.2.2", "2.0.0"]);
     check("^1.2.3", &["1.2.3", "1.9.0"], &["2.0.0", "1.2.2"]);
     check("^0.2.3", &["0.2.3", "0.2.9"], &["0.3.0"]);
@@ -139,6 +139,12 @@ fn prerelease_requirement_only_admits_its_own_line() {
     assert!(!req.matches(&version("1.0.1-alpha.1")));
     assert!(!req.matches(&version("0.9.0")));
     assert!(req.matches(&version("1.0.0")));
+}
+
+#[test]
+fn prerelease_floor_admits_later_prereleases_and_the_release() {
+    check(">=0.27.0-rc.1", &["0.27.0-rc.2", "0.27.0"], &[]);
+    check(">=0.27.0", &["0.27.0"], &["0.27.0-rc.2"]);
 }
 
 #[test]
