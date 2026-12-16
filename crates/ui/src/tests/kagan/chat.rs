@@ -10925,7 +10925,8 @@ fn handoff_bin(data: &std::path::Path, agents: &[&str]) -> std::path::PathBuf {
     std::fs::create_dir_all(&bin).unwrap();
     for agent in agents {
         let path = bin.join(agent);
-        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+        // Stay up until the test closes the pipes, so the thread outlives its first prompt.
+        std::fs::write(&path, "#!/bin/sh\nexec cat >/dev/null\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     bin
@@ -11316,10 +11317,7 @@ fn handoff_submit_starts_a_new_thread_and_selects_it(cx: &mut TestAppContext) {
         )),
         "the new thread gets the source thread as a mention"
     );
-    assert!(
-        !shows(cx, window, "chat-handoff-bar"),
-        "the new thread starts with a clean box"
-    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-handoff-bar"));
 }
 
 #[cfg(unix)]
@@ -11405,10 +11403,7 @@ fn stopped_thread_keeps_chip_and_hands_off_through_submit(cx: &mut TestAppContex
                 .any(|thread| thread.provider == "opencode" && thread.id != id)
         })
     });
-    assert!(
-        !shows(cx, window, "chat-handoff-bar"),
-        "submitting from a stopped thread starts clean"
-    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-handoff-bar"));
 }
 
 #[cfg(unix)]
@@ -11548,10 +11543,7 @@ fn handoff_secondary_enter_matches_submit(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         cx.read(|cx| kagan.read(cx).shown_thread(cx)) == Some(next.clone())
     });
-    assert!(
-        !shows(cx, window, "chat-handoff-bar"),
-        "the secondary enter submits like the button"
-    );
+    wait_until(cx, |cx| !shows(cx, window, "chat-handoff-bar"));
 }
 
 #[cfg(unix)]
