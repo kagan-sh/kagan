@@ -11,9 +11,9 @@ use gpui_kit::{
     Window, div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{DiffFile, DiffScope, RepoWorktree};
+use kg_domain::{DiffFile, DiffScope, RepoNote, RepoWorktree};
 
-use super::{ActivateChange, FileRef, Section, counts, kind, line, row_counts};
+use super::{ActivateChange, FileRef, Section, counts, kind, line, note_color, row_counts};
 use crate::design::{
     Empty, IconButton, ROW_ONE_LINE, SpaceScale as _, SpaceStep, control_height, fixed, space,
 };
@@ -165,13 +165,13 @@ impl Kagan {
             .changes
             .sections
             .iter()
-            .filter(|section| !section.files.is_empty() || section.error.is_some())
+            .filter(|section| !section.files.is_empty() || section.note.is_some())
             .collect();
         let clean: Vec<String> = self
             .changes
             .sections
             .iter()
-            .filter(|section| section.files.is_empty() && section.error.is_none())
+            .filter(|section| section.files.is_empty() && section.note.is_none())
             .map(|section| section.name.clone())
             .collect();
         let mut column = v_flex().gap(px(space(SpaceStep::Md, cx)));
@@ -187,8 +187,8 @@ impl Kagan {
                 .gap(px(space(SpaceStep::Xs, cx)))
                 .child(section_header(section, folded, menu, window, cx));
             if !folded {
-                if let Some(error) = &section.error {
-                    block = block.child(repo_error_line(&section.name, error, cx));
+                if let Some(note) = &section.note {
+                    block = block.child(repo_note_line(&section.name, note, cx));
                 } else {
                     for file in &section.files {
                         block = block.child(self.change_row(file, section, cx));
@@ -303,15 +303,15 @@ impl Kagan {
     }
 }
 
-fn repo_error_line(repo: &str, error: &str, cx: &App) -> AnyElement {
-    let text = error.to_owned();
+fn repo_note_line(repo: &str, note: &RepoNote, cx: &App) -> AnyElement {
+    let text = note.to_string();
     let tip = text.clone();
     div()
         .id(ElementId::Name(format!("changes-repo-error-{repo}").into()))
         .ui_observe_as(Facts::label(text.clone(), text.clone()))
         .min_w_0()
         .type_body(cx)
-        .text_color(cx.theme().danger)
+        .text_color(note_color(note, cx))
         .child(text)
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .into_any_element()
@@ -398,7 +398,7 @@ fn section_header(
         )
         .child(chip)
         .child(div().flex_1());
-    if section.error.is_none() {
+    if section.note.is_none() {
         row = row.child(stats);
     }
     row.into_any_element()

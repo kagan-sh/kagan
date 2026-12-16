@@ -23,7 +23,7 @@ mod usage;
 pub use cron::Cron;
 pub use diff::{
     BaseBranch, DiffCommit, DiffFile, DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffList,
-    DiffNote, DiffSide, DiffStatus, GitDetails, RepoChanges, RepoWorktree, ThreadDetails,
+    DiffNote, DiffSide, DiffStatus, GitDetails, RepoChanges, RepoNote, RepoWorktree, ThreadDetails,
     ThreadRepo, format_notes,
 };
 pub use event::{

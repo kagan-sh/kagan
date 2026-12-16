@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use kg_domain::{DiffFileView, DiffQuery, DiffScope, ThreadId};
+use kg_domain::{DiffFileView, DiffQuery, DiffScope, RepoNote, ThreadId};
 
 use super::{Cache, MAX_BYTES, MAX_ENTRIES, cached, changed};
 
@@ -63,6 +63,30 @@ fn a_linked_worktree_under_the_project_folder_is_the_default_checkout() {
         section.files.iter().any(|file| file.path == "linked.txt"),
         "{:?}",
         section.files
+    );
+}
+
+#[test]
+fn a_repository_without_a_base_branch_is_a_no_base_note_and_a_bad_base_is_failed() {
+    let dir = tempfile::tempdir().expect("temp");
+    let project = dir.path().join("project");
+    let legacy = project.join("legacy");
+    std::fs::create_dir_all(&legacy).expect("legacy");
+    run_git(&legacy, &["init", "-q", "-b", "trunk"]);
+    commit_file(&legacy, "legacy.txt", "one\n");
+    std::fs::write(legacy.join("legacy.txt"), "two\n").expect("write");
+    let cache = Cache::new();
+    let mut query = DiffQuery::new(ThreadId("thr_test".into()), DiffScope::Branch);
+    let listed = changed(&cache, &project, None, &query).expect("changes");
+    assert_eq!(listed.repos.len(), 1);
+    assert_eq!(listed.repos[0].note, Some(RepoNote::NoBase));
+    query.base = Some("missing".into());
+    let failed = changed(&cache, &project, None, &query).expect("changes");
+    assert_eq!(
+        failed.repos[0].note,
+        Some(RepoNote::Failed(
+            "The base branch missing does not exist".into()
+        ))
     );
 }
 

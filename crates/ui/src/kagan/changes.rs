@@ -13,7 +13,8 @@ use gpui_kit::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult, RepoWorktree, ThreadId,
+    DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult, RepoNote, RepoWorktree,
+    ThreadId,
 };
 
 use super::Kagan;
@@ -40,7 +41,7 @@ pub(super) struct Section {
     pub(super) files: Vec<DiffFile>,
     pub(super) added: u32,
     pub(super) removed: u32,
-    pub(super) error: Option<String>,
+    pub(super) note: Option<RepoNote>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -209,6 +210,13 @@ pub(super) fn line(
         .child(text.into())
 }
 
+pub(crate) fn note_color(note: &RepoNote, cx: &App) -> Hsla {
+    match note {
+        RepoNote::NoBase => cx.theme().muted_foreground,
+        RepoNote::Failed(_) => cx.theme().danger,
+    }
+}
+
 pub(super) fn kind(status: DiffStatus) -> &'static str {
     match status {
         DiffStatus::Added => "A",
@@ -361,7 +369,7 @@ impl Kagan {
                         files: repo.files,
                         added: repo.added,
                         removed: repo.removed,
-                        error: repo.error,
+                        note: repo.note,
                     })
                     .collect();
                 (sections, false, true, None)
@@ -375,7 +383,7 @@ impl Kagan {
                         files: list.files,
                         added: list.added,
                         removed: list.removed,
-                        error: None,
+                        note: None,
                     }]
                 } else {
                     Vec::new()
@@ -401,7 +409,7 @@ impl Kagan {
         }
         self.changes.folded.retain(|name| {
             sections.iter().any(|section| {
-                (!section.files.is_empty() || section.error.is_some()) && &section.name == name
+                (!section.files.is_empty() || section.note.is_some()) && &section.name == name
             })
         });
         self.changes.thread = Some(thread);

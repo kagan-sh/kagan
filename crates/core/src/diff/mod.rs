@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use gpui_kit::{AppContext as _, AsyncApp};
 use kg_domain::{
-    DiffFile, DiffFileView, DiffList, DiffOp, DiffQuery, DiffStatus, OpError, OpResult, RepoChanges,
+    DiffFile, DiffFileView, DiffList, DiffOp, DiffQuery, DiffStatus, OpError, OpResult,
+    RepoChanges, RepoNote,
 };
 
 use crate::host::database::{Database, Result};
@@ -21,7 +22,7 @@ pub(crate) use snapshot::resolve_base;
 
 use git::{git, git_text};
 use patch::{commits, diff_file, diff_list};
-use snapshot::{Snapshot, ends, snapshot_key};
+use snapshot::{DiffError, Snapshot, ends, snapshot_key};
 
 pub(super) const PATCH_LIMIT: usize = 1024 * 1024;
 pub(super) const FILE_LIMIT: u64 = 1024 * 1024;
@@ -158,7 +159,7 @@ fn view_bytes(view: &DiffFileView) -> usize {
 fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) -> Result<DiffList> {
     let discovery = cache.discover(root);
     if discovery.self_repo {
-        return files(cache, root, hint, query);
+        return files(cache, root, hint, query).map_err(OpError::from);
     }
     if discovery.repos.is_empty() {
         return Ok(DiffList {
@@ -176,7 +177,7 @@ fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) ->
         let worktree = repos::chosen(&worktrees, &query.worktrees)
             .or_else(|| repos::default_worktree(&worktrees, &repo.path))
             .unwrap_or_else(|| repo.path.clone());
-        let (files, added, removed, base, error) = match files(cache, &worktree, hint, query) {
+        let (files, added, removed, base, note) = match files(cache, &worktree, hint, query) {
             Ok(listed) => (
                 listed.files,
                 listed.added,
@@ -184,7 +185,7 @@ fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) ->
                 listed.base,
                 None,
             ),
-            Err(error) => (Vec::new(), 0, 0, None, Some(repo_error(&error))),
+            Err(error) => (Vec::new(), 0, 0, None, Some(repo_note(error))),
         };
         sections.push(RepoChanges {
             name: repo.name,
@@ -194,7 +195,7 @@ fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) ->
             added,
             removed,
             base,
-            error,
+            note,
         });
     }
     Ok(DiffList {
@@ -207,14 +208,10 @@ fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) ->
     })
 }
 
-fn repo_error(error: &OpError) -> String {
-    let reason = error.to_string();
-    if reason.contains("base branch") {
-        format!("{reason}. Switch to Uncommitted to review its edits.")
-    } else {
-        format!(
-            "Could not read the changes: {reason}. Check this repository or switch to Uncommitted."
-        )
+fn repo_note(error: DiffError) -> RepoNote {
+    match error {
+        DiffError::NoBase => RepoNote::NoBase,
+        DiffError::Failed(error) => RepoNote::Failed(error.to_string()),
     }
 }
 
@@ -230,9 +227,14 @@ fn shown_root(cache: &Cache, root: &Path, query: &DiffQuery) -> PathBuf {
         .unwrap_or_else(|| root.to_path_buf())
 }
 
-fn files(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) -> Result<DiffList> {
+fn files(
+    cache: &Cache,
+    root: &Path,
+    hint: Option<&str>,
+    query: &DiffQuery,
+) -> std::result::Result<DiffList, DiffError> {
     let (left, right, base) = ends(root, hint, query)?;
-    listed(cache, root, &cache_key(root, query), &left, &right, base)
+    listed(cache, root, &cache_key(root, query), &left, &right, base).map_err(DiffError::from)
 }
 
 fn listed(

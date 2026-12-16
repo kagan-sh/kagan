@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{EnvironmentSpec, Link, Op, OpResult, Project, Run, ThreadId, ThreadOp};
+use kg_domain::{EnvironmentSpec, Link, Op, OpResult, Project, RepoNote, Run, ThreadId, ThreadOp};
 
 use super::{
     add_project, click, focused_of, git, label, open, present, press_key, repo_thread, shell,
@@ -175,6 +176,21 @@ fn the_fold_chevron_is_a_tab_stop_and_enter_and_space_fold_a_section(cx: &mut Te
         focused_of(cx, window, "changes-repo-toggle-web"),
         Some(true)
     );
+}
+
+#[gpui_kit::test]
+fn a_no_base_note_is_muted_and_a_read_failure_is_danger(cx: &mut TestAppContext) {
+    let _opened = open(cx);
+    cx.update(|cx| {
+        assert_eq!(
+            crate::kagan::changes::note_color(&RepoNote::NoBase, cx),
+            cx.theme().muted_foreground
+        );
+        assert_eq!(
+            crate::kagan::changes::note_color(&RepoNote::Failed("broken".into()), cx),
+            cx.theme().danger
+        );
+    });
 }
 
 #[gpui_kit::test]

@@ -89,6 +89,27 @@ pub struct RepoWorktree {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "reason", rename_all = "camelCase")]
+pub enum RepoNote {
+    NoBase,
+    Failed(String),
+}
+
+impl std::fmt::Display for RepoNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoBase => f.write_str(
+                "This repository has no base branch. Switch to Uncommitted to review its edits.",
+            ),
+            Self::Failed(reason) => write!(
+                f,
+                "Could not read the changes: {reason}. Check this repository or switch to Uncommitted."
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoChanges {
     pub name: String,
@@ -99,7 +120,7 @@ pub struct RepoChanges {
     pub removed: u32,
     pub base: Option<String>,
     #[serde(default)]
-    pub error: Option<String>,
+    pub note: Option<RepoNote>,
 }
 
 /// Changed files for one scope.
