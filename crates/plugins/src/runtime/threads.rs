@@ -1,4 +1,4 @@
-use gpui_shell::{HostArguments, HostError, HostModule, HostValue};
+use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use kg_core::Workspace;
 use kg_domain::{
     AskField, DiffOp, DiffQuery, DiffScope, EnvironmentId, EnvironmentOp, EnvironmentSpec,
@@ -431,7 +431,7 @@ impl<'a> From<&'a kg_domain::Sidebar> for PluginSidebar<'a> {
 
 #[cfg(test)]
 mod tests {
-    use gpui_shell::HostArguments;
+    use crate::module::HostArguments;
     use kg_domain::{EnvironmentSpec, Link, OptionChoice, PluginId, ProjectId, Run, ThreadOp};
     use serde_json::json;
 
@@ -444,7 +444,7 @@ mod tests {
     fn try_build(
         name: &str,
         args: Vec<serde_json::Value>,
-    ) -> Result<kg_domain::Op, gpui_shell::HostError> {
+    ) -> Result<kg_domain::Op, crate::module::HostError> {
         let (_, build) = CALLS.iter().find(|(call, _)| *call == name).unwrap();
         let args = HostArguments::new(args.into_iter().map(super::to_host));
         build(&args, &PluginId("dev.test".into()))
@@ -454,7 +454,7 @@ mod tests {
         build("spawn", vec![args])
     }
 
-    fn try_spawn(args: serde_json::Value) -> Result<kg_domain::Op, gpui_shell::HostError> {
+    fn try_spawn(args: serde_json::Value) -> Result<kg_domain::Op, crate::module::HostError> {
         try_build("spawn", vec![args])
     }
 

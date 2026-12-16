@@ -3,9 +3,9 @@
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
+use crate::module::{HostError, HostModule, HostValue};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use gpui_shell::{HostError, HostModule, HostValue};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 

@@ -281,12 +281,9 @@ fn turn_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
         plugin.path().join("main.js"),
         format!(
             r#"
-import {{ View }} from "gpui-kit";
 import {{ next, reply }} from "kagan/jobs";
 import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
+    (async () => {{
       for (;;) {{
         const job = await next();
         if (job.kind !== "event") continue;
@@ -296,10 +293,8 @@ export default class Plugin extends View {{
         }}));
         reply(job.id, null);
       }}
-    }});
-  }}
-  render() {{ return "plugin"; }}
-}}
+    }})();
+
 "#
         ),
     )

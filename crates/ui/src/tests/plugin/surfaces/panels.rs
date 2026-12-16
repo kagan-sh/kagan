@@ -72,7 +72,7 @@ pub(in crate::tests) fn reload_moves_focus_to_close(
     let entry = data.join("alpha").join("main.js");
     let next = std::fs::read_to_string(&entry)
         .unwrap()
-        .replace("Plugin extends View", "Plugin extends View ");
+        .replace("// @ts-check", "// @ts-check\n// reloaded");
     std::fs::write(&entry, next).unwrap();
     run(
         cx,

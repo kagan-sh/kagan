@@ -57,6 +57,8 @@ pub(super) fn get(
         &parsed,
         &crate::http::Request {
             headers: &all,
+            method: "GET",
+            body: &[],
             timeout,
             connect_timeout: timeout,
             limit: LIMIT,

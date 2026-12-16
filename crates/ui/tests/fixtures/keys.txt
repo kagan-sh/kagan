@@ -28,7 +28,6 @@ diff::ScrollRight
 diff::ScrollUp
 dock::ClosePanel
 dock::ToggleZoom
-gpui_shell::Quit
 grid_layout::GrowHeight
 grid_layout::GrowWidth
 grid_layout::MoveDown
@@ -248,9 +247,6 @@ settings::NextItem
 settings::OpenSection
 settings::PreviousControl
 settings::PreviousItem
-shell_root::Copy
-shell_root::Tab
-shell_root::TabPrev
 sidebar::ActivateRow
 sidebar::Collapse
 sidebar::EnterRow

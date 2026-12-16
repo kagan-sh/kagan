@@ -1,5 +1,8 @@
+use std::{fmt, sync::Arc};
+
 use rquickjs::{
-    Array, Ctx, Exception, FromJs, IntoJs, Object, Result as JsResult, Value as JsValue,
+    Array, Ctx, Exception, FromJs, Function, IntoJs, Object, Result as JsResult, TypedArray,
+    Value as JsValue, function::Rest,
 };
 
 use crate::HostError;
@@ -8,14 +11,47 @@ const MAX_DEPTH: usize = 16;
 const MAX_ARRAY_ITEMS: usize = 10_000;
 
 /// A value crossing the host boundary: the JSON shape, with ordered object fields.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub enum Value {
     Null,
     Bool(bool),
     Number(f64),
     Str(String),
+    Bytes(Vec<u8>),
     Array(Vec<Value>),
     Object(Vec<(String, Value)>),
+    Callback(Arc<dyn Fn(Args) -> Result<Value, HostError> + Send + Sync>),
+}
+
+impl fmt::Debug for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Null => f.write_str("Null"),
+            Value::Bool(value) => f.debug_tuple("Bool").field(value).finish(),
+            Value::Number(value) => f.debug_tuple("Number").field(value).finish(),
+            Value::Str(value) => f.debug_tuple("Str").field(value).finish(),
+            Value::Bytes(value) => f.debug_tuple("Bytes").field(value).finish(),
+            Value::Array(values) => f.debug_tuple("Array").field(values).finish(),
+            Value::Object(fields) => f.debug_tuple("Object").field(fields).finish(),
+            Value::Callback(_) => f.write_str("Callback(<function>)"),
+        }
+    }
+}
+
+impl PartialEq for Value {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Value::Null, Value::Null) => true,
+            (Value::Bool(left), Value::Bool(right)) => left == right,
+            (Value::Number(left), Value::Number(right)) => left == right,
+            (Value::Str(left), Value::Str(right)) => left == right,
+            (Value::Bytes(left), Value::Bytes(right)) => left == right,
+            (Value::Array(left), Value::Array(right)) => left == right,
+            (Value::Object(left), Value::Object(right)) => left == right,
+            (Value::Callback(left), Value::Callback(right)) => Arc::ptr_eq(left, right),
+            _ => false,
+        }
+    }
 }
 
 impl Value {
@@ -44,6 +80,14 @@ impl Value {
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Value::Str(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Value::Bytes(value) => Some(value),
             _ => None,
         }
     }
@@ -79,8 +123,10 @@ impl Value {
             Value::Bool(_) => "a boolean",
             Value::Number(_) => "a number",
             Value::Str(_) => "a string",
+            Value::Bytes(_) => "a byte array",
             Value::Array(_) => "an array",
             Value::Object(_) => "an object",
+            Value::Callback(_) => "a function",
         }
     }
 }
@@ -173,11 +219,14 @@ impl From<serde_json::Value> for Value {
 impl From<Value> for serde_json::Value {
     fn from(value: Value) -> Self {
         match value {
-            Value::Null => serde_json::Value::Null,
+            Value::Null | Value::Callback(_) => serde_json::Value::Null,
             Value::Bool(flag) => serde_json::Value::Bool(flag),
             Value::Number(number) => serde_json::Number::from_f64(number)
                 .map_or(serde_json::Value::Null, serde_json::Value::Number),
             Value::Str(text) => serde_json::Value::String(text),
+            Value::Bytes(bytes) => {
+                serde_json::Value::Array(bytes.into_iter().map(Into::into).collect())
+            }
             Value::Array(values) => {
                 serde_json::Value::Array(values.into_iter().map(Into::into).collect())
             }
@@ -201,7 +250,6 @@ impl Args {
         }
     }
 
-    /// The number of arguments.
     #[must_use]
     pub fn len(&self) -> usize {
         self.values.len()
@@ -319,6 +367,16 @@ pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: &JsValue<'js>, depth: usize) -
     if let Some(text) = value.as_string() {
         return Ok(Value::Str(text.to_string()?));
     }
+    if let Some(bytes) = value
+        .as_object()
+        .and_then(|object| object.as_typed_array::<u8>())
+    {
+        // SAFETY: the bytes are copied before any JavaScript can run again.
+        let bytes = unsafe { bytes.as_bytes() }
+            .ok_or_else(|| Exception::throw_type(ctx, "a typed array is detached"))?
+            .to_vec();
+        return Ok(Value::Bytes(bytes));
+    }
     if let Some(array) = value.as_array() {
         let length: JsValue = array.as_object().get("length")?;
         let Some(length) = length.as_number() else {
@@ -377,6 +435,17 @@ pub(crate) fn into_js<'js>(ctx: &Ctx<'js>, value: Value) -> JsResult<JsValue<'js
         Value::Bool(flag) => JsValue::new_bool(ctx.clone(), flag),
         Value::Number(number) => JsValue::new_number(ctx.clone(), number),
         Value::Str(text) => rquickjs::String::from_str(ctx.clone(), &text)?.into_value(),
+        Value::Bytes(bytes) => TypedArray::<u8>::new_copy(ctx.clone(), &bytes)?.into_value(),
+        Value::Callback(callback) => {
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, args: Rest<Argument>| {
+                let args = Args::new(args.0.into_iter().map(|argument| argument.0));
+                match callback(args) {
+                    Ok(value) => Ok(Bridged(value)),
+                    Err(error) => Err(Exception::throw_message(&ctx, error.message())),
+                }
+            })?
+            .into_value()
+        }
         Value::Array(values) => {
             let array = Array::new(ctx.clone())?;
             for (index, value) in values.into_iter().enumerate() {

@@ -230,7 +230,8 @@ impl Script {
                     resolve.call::<_, ()>((value,))?;
                 }
                 Err(error) => {
-                    let exception = Exception::from_message(ctx.clone(), error.message())?;
+                    let message = format!("{}: {}", pending.label, error.message());
+                    let exception = Exception::from_message(ctx.clone(), &message)?;
                     let value = exception.into_object().into_value();
                     reject.call::<_, ()>((value,))?;
                 }

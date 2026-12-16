@@ -1,6 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
-use gpui_shell::{HostArguments, HostError, HostModule, HostValue};
+use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use kg_domain::{Op, OpResult, ProgramOp, ProgramSource};
 use serde::{Deserialize, Serialize};
 

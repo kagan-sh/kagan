@@ -1,5 +1,7 @@
 use std::io::{Read as _, Write as _};
+use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use url::Url;
@@ -85,23 +87,110 @@ pub(super) fn config_quote(value: &str) -> Option<String> {
 
 pub(super) fn https_get(
     url: &Url,
+    method: &str,
+    body: &[u8],
     headers: &[(String, String)],
     request: &Request<'_>,
     deadline: Instant,
 ) -> Result<Response, HttpError> {
-    https_get_with(curl_program(), url, headers, request, deadline)
+    https_get_with(
+        curl_program(),
+        url,
+        method,
+        body,
+        headers,
+        request,
+        deadline,
+    )
 }
 
 pub(super) fn https_get_with(
     program: &str,
     url: &Url,
+    method: &str,
+    body: &[u8],
     headers: &[(String, String)],
     request: &Request<'_>,
     deadline: Instant,
 ) -> Result<Response, HttpError> {
+    let body_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
+    let (status, response_headers, content_length) = run_curl(
+        program,
+        url,
+        method,
+        body,
+        headers,
+        request,
+        deadline,
+        body_file.path(),
+        None,
+    )?;
+    let mut file = std::fs::File::open(body_file.path()).map_err(HttpError::Io)?;
+    let mut body = Vec::new();
+    std::io::Read::by_ref(&mut file)
+        .take(request.limit.saturating_add(2))
+        .read_to_end(&mut body)
+        .map_err(io_error)?;
+    if body.len() as u64 > request.limit {
+        return Err(HttpError::TooBig);
+    }
+    Ok(Response {
+        status,
+        headers: response_headers,
+        content_length,
+        body,
+        url: url.to_string(),
+    })
+}
+
+pub(super) fn https_download_to(
+    url: &Url,
+    headers: &[(String, String)],
+    request: &Request<'_>,
+    deadline: Instant,
+    output: &Path,
+    cancel: &AtomicBool,
+) -> Result<CurlHead, HttpError> {
+    run_curl(
+        curl_program(),
+        url,
+        "GET",
+        &[],
+        headers,
+        request,
+        deadline,
+        output,
+        Some(cancel),
+    )
+}
+
+type CurlHead = (u16, Vec<(String, String)>, Option<u64>);
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the curl transport takes the request and its output target"
+)]
+fn run_curl(
+    program: &str,
+    url: &Url,
+    method: &str,
+    body: &[u8],
+    headers: &[(String, String)],
+    request: &Request<'_>,
+    deadline: Instant,
+    output: &Path,
+    cancel: Option<&AtomicBool>,
+) -> Result<CurlHead, HttpError> {
     let config = curl_config(url, headers)?;
     let head_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
-    let body_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
+    let upload = if body.is_empty() {
+        None
+    } else {
+        let mut file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
+        file.write_all(body).map_err(HttpError::Io)?;
+        file.flush().map_err(HttpError::Io)?;
+        Some(file)
+    };
     let connect_timeout = curl_seconds(request.connect_timeout.min(remaining(deadline)?));
     let max_time = curl_seconds(remaining(deadline)?);
     let max_filesize = request.limit.saturating_add(1);
@@ -112,6 +201,8 @@ pub(super) fn https_get_with(
             "--globoff",
             "--silent",
             "--show-error",
+            "--noproxy",
+            "*",
             "--max-redirs",
             "0",
             "--proto",
@@ -119,6 +210,7 @@ pub(super) fn https_get_with(
             "--proto-redir",
             "=https",
         ])
+        .args(["--request", method])
         .args([
             "--connect-timeout",
             &connect_timeout,
@@ -130,12 +222,17 @@ pub(super) fn https_get_with(
         .arg("--dump-header")
         .arg(head_file.path())
         .arg("--output")
-        .arg(body_file.path())
+        .arg(output)
         .arg("--config")
         .arg("-")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    if let Some(upload) = &upload {
+        command
+            .arg("--data-binary")
+            .arg(format!("@{}", upload.path().display()));
+    }
     let mut child = command.spawn().map_err(HttpError::Io)?;
     let write_result = if let Some(mut stdin) = child.stdin.take() {
         let result = stdin.write_all(config.as_bytes());
@@ -144,19 +241,11 @@ pub(super) fn https_get_with(
     } else {
         Ok(())
     };
-    let output = child.wait_with_output().map_err(HttpError::Io)?;
-    match output.status.code() {
+    let status = wait_for_curl(&mut child, cancel)?;
+    match status.code() {
         Some(0) => {}
         Some(CURL_MAX_FILESIZE_EXIT) => return Err(HttpError::TooBig),
-        _ => {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-            let reason = if stderr.is_empty() {
-                format!("curl exited with {}", output.status)
-            } else {
-                stderr
-            };
-            return Err(HttpError::Curl(reason));
-        }
+        _ => return Err(curl_failure(&mut child, status)),
     }
     write_result.map_err(|error| HttpError::Curl(error.to_string()))?;
     let mut head = Vec::new();
@@ -170,14 +259,39 @@ pub(super) fn https_get_with(
     }
     let (status, response_headers) = parse_head(&head)?;
     let content_length = parse_content_length(&response_headers)?;
-    let file = std::fs::File::open(body_file.path()).map_err(HttpError::Io)?;
-    let mut limited = file.take(max_filesize);
-    let mut body = Vec::new();
-    limited.read_to_end(&mut body).map_err(io_error)?;
-    Ok(Response {
-        status,
-        headers: response_headers,
-        content_length,
-        body,
-    })
+    Ok((status, response_headers, content_length))
+}
+
+fn wait_for_curl(
+    child: &mut std::process::Child,
+    cancel: Option<&AtomicBool>,
+) -> Result<std::process::ExitStatus, HttpError> {
+    let Some(cancel) = cancel else {
+        return child.wait().map_err(HttpError::Io);
+    };
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(HttpError::Cancelled);
+        }
+        match child.try_wait().map_err(HttpError::Io)? {
+            Some(status) => return Ok(status),
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+fn curl_failure(child: &mut std::process::Child, status: std::process::ExitStatus) -> HttpError {
+    let stderr = child.stderr.take().map_or_else(String::new, |mut pipe| {
+        let mut text = String::new();
+        let _ = pipe.read_to_string(&mut text);
+        text.trim().to_owned()
+    });
+    let reason = if stderr.is_empty() {
+        format!("curl exited with {status}")
+    } else {
+        stderr
+    };
+    HttpError::Curl(reason)
 }

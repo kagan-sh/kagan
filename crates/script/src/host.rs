@@ -120,6 +120,7 @@ impl FunctionTable {
 pub struct HostModule {
     name: String,
     functions: FunctionTable,
+    declarations: Option<String>,
 }
 
 impl HostModule {
@@ -127,12 +128,24 @@ impl HostModule {
         Self {
             name: name.into(),
             functions: FunctionTable::default(),
+            declarations: None,
         }
     }
 
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    #[must_use]
+    pub fn declarations(mut self, typescript: impl Into<String>) -> Self {
+        self.declarations = Some(typescript.into());
+        self
+    }
+
+    #[must_use]
+    pub fn declared(&self) -> Option<&str> {
+        self.declarations.as_deref()
     }
 
     /// Registers a synchronous host function.
@@ -364,6 +377,7 @@ impl HostTarget {
 pub(crate) struct PendingCall {
     pub(crate) resolve: Persistent<Function<'static>>,
     pub(crate) reject: Persistent<Function<'static>>,
+    pub(crate) label: String,
 }
 
 const MAX_PENDING_CALLS: usize = 1024;
@@ -415,9 +429,14 @@ impl HostState {
         let call = self.next_call();
         body(args, call)
             .map_err(|error| Exception::throw_message(ctx, &format!("{label}: {error}")))?;
-        self.pending
-            .borrow_mut()
-            .insert(call, PendingCall { resolve, reject });
+        self.pending.borrow_mut().insert(
+            call,
+            PendingCall {
+                resolve,
+                reject,
+                label,
+            },
+        );
         Ok(())
     }
 

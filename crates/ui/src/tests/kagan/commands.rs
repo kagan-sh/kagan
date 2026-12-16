@@ -55,12 +55,9 @@ fn a_plugin_command_gets_the_answer_when_its_panel_is_missing(cx: &mut TestAppCo
     );
 }
 
-pub(in crate::tests) const PASTER_SOURCE: &str = r#"import { View } from "gpui-kit";
-import { fail, next, reply } from "kagan/jobs";
+pub(in crate::tests) const PASTER_SOURCE: &str = r#"import { fail, next, reply } from "kagan/jobs";
 import { log, pasteIntoThread } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         handle(job).then(
@@ -68,10 +65,8 @@ export default class Plugin extends View {
           (error) => fail(job.id, String(error)),
         );
       }
-    });
-  }
-  render() { return ""; }
-}
+    })();
+
 async function handle(job) {
   if (job.kind !== "command") throw new Error(`Unknown job ${job.kind}`);
   if (job.command === "paste") {
@@ -196,11 +191,7 @@ fn on_windows_a_plugin_key_that_bigger_takes_is_not_bound(cx: &mut TestAppContex
             "commands": [{ "id": "grow", "title": "Grow", "key": chord("Bigger"), "when": "always" }]
         });
         std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-        std::fs::write(
-            root.join("main.js"),
-            "import { View } from \"gpui-kit\";\nexport default class Plugin extends View { render() { return \"\"; } }\n",
-        )
-        .unwrap();
+        std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
         kg_store::Store::open(data.join("kagan.sqlite3"))
             .unwrap()
             .insert_plugin(&Plugin {

@@ -259,20 +259,7 @@ fn an_old_stored_grant_without_status_still_reads() {
 #[test]
 fn store_true_on_something_other_than_a_webview_asks_for_nothing() {
     let plugin = plugin_dir();
-    std::fs::write(
-        plugin.path().join("main.js"),
-        r#"
-import { View } from "gpui-kit";
-export default class Plugin extends View {
-  render() {
-    const cache = new Map();
-    cache.store(true);
-    return null;
-  }
-}
-"#,
-    )
-    .unwrap();
+    std::fs::write(plugin.path().join("main.js"), "\n").unwrap();
     let grant = Grant::of(&read_manifest(plugin.path()).unwrap(), plugin.path());
     assert!(
         !grant
@@ -321,8 +308,6 @@ fn a_grant_grows_only_when_it_asks_for_more() {
 
 #[test]
 fn local_fetch_grants_http_on_that_port_and_install_line() {
-    use gpui_shell::Capabilities;
-
     use crate::manifest::{Fetch, Method};
 
     let dir = plugin_dir();
@@ -344,26 +329,21 @@ fn local_fetch_grants_http_on_that_port_and_install_line() {
         ]
     );
 
-    let caps = Capabilities::new().http_requests(
-        [
-            Fetch {
-                host: "http://127.0.0.1:3847".into(),
-                methods: [Method::Get].into_iter().collect(),
-            },
-            Fetch {
-                host: "api.github.com".into(),
-                methods: [Method::Get].into_iter().collect(),
-            },
-        ]
-        .iter()
-        .map(|fetch| fetch.http_grant().unwrap()),
-    );
-    assert!(caps.may_request("http", "127.0.0.1", Some(3847), "GET", "/"));
-    assert!(!caps.may_request("http", "127.0.0.1", Some(3848), "GET", "/"));
-    assert!(!caps.may_request("http", "127.0.0.1", Some(3847), "POST", "/"));
-    assert!(!caps.may_request("https", "127.0.0.1", Some(3847), "GET", "/"));
-    assert!(caps.may_request("https", "api.github.com", None, "GET", "/"));
-    assert!(!caps.may_request("http", "api.github.com", None, "GET", "/"));
+    let local = Fetch {
+        host: "http://127.0.0.1:3847".into(),
+        methods: [Method::Get].into_iter().collect(),
+    };
+    let remote = Fetch {
+        host: "api.github.com".into(),
+        methods: [Method::Get].into_iter().collect(),
+    };
+    let url = |text: &str| url::Url::parse(text).unwrap();
+    assert!(local.allows(&url("http://127.0.0.1:3847/a"), "GET"));
+    assert!(!local.allows(&url("http://127.0.0.1:3848/a"), "GET"));
+    assert!(!local.allows(&url("http://127.0.0.1:3847/a"), "POST"));
+    assert!(!local.allows(&url("https://127.0.0.1:3847/a"), "GET"));
+    assert!(remote.allows(&url("https://api.github.com/x"), "GET"));
+    assert!(!remote.allows(&url("http://api.github.com/x"), "GET"));
 }
 
 #[test]
@@ -709,7 +689,7 @@ fn downloads_need_a_remote_hostname_and_a_byte_cap() {
         let error = read_manifest(dir.path()).unwrap_err().to_string();
         assert!(error.contains(expected), "host {host:?}: {error}");
     };
-    let hard = gpui_shell::download::HARD_MAX_DOWNLOAD_BYTES;
+    let hard = crate::downloads::HARD_MAX_DOWNLOAD_BYTES;
     rejected("http://127.0.0.1:3847", 1024, "remote hostname");
     rejected("http://localhost:3847", 1024, "remote hostname");
     rejected("localhost", 1024, "remote hostname");

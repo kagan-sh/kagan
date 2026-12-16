@@ -22,7 +22,7 @@ fn an_8_mib_png_is_accepted_and_one_more_byte_is_not() {
 #[test]
 fn png_clipboard_is_not_available_on_linux() {
     let arguments =
-        gpui_shell::HostArguments::new([gpui_shell::HostValue::Str("iVBORw0KGgo=".into())]);
+        crate::module::HostArguments::new([crate::module::HostValue::Str("iVBORw0KGgo=".into())]);
     let error =
         super::write(&kg_domain::PluginId("dev.test.png".into()), &arguments).expect_err("linux");
     assert_eq!(

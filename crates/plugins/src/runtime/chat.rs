@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use gpui_shell::{HostArguments, HostError, HostModule, HostValue};
+use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
     Event, InteractionOption, Link, Op, OpResult, Order, PendingInteraction, PendingInteractionId,

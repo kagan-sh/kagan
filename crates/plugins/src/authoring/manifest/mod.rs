@@ -15,8 +15,8 @@ pub(crate) use settings::schema_failure;
 #[cfg(test)]
 pub(crate) use fetch::Method;
 pub(crate) use fetch::{
-    Area, Env, Fetch, FetchError, FetchKind, LOCAL_FETCH_CAP, Powers, Program, ProgramSource,
-    is_forbidden_child_env, parse_fetch_host,
+    Area, Download, Env, Fetch, FetchKind, LOCAL_FETCH_CAP, Powers, Program, ProgramSource,
+    is_forbidden_child_env, is_ip_literal, parse_fetch_host,
 };
 pub use fetch::{ViewGrant, ViewScheme};
 pub(crate) use grant::Grant;
@@ -524,11 +524,11 @@ impl Manifest {
                     download.host
                 )));
             }
-            if !(1..=gpui_shell::download::HARD_MAX_DOWNLOAD_BYTES).contains(&download.max_bytes) {
+            if !(1..=crate::downloads::HARD_MAX_DOWNLOAD_BYTES).contains(&download.max_bytes) {
                 return Err(Error::Invalid(format!(
                     "downloads from {} allows 1 to {} bytes, not {}",
                     download.host,
-                    gpui_shell::download::HARD_MAX_DOWNLOAD_BYTES,
+                    crate::downloads::HARD_MAX_DOWNLOAD_BYTES,
                     download.max_bytes
                 )));
             }

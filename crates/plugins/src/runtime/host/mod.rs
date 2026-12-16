@@ -7,10 +7,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task,
-};
-use gpui_shell::{LoadedApplication, ScriptView, ShellRuntime};
+use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
 use kg_core::{PluginRequest, Workspace};
 use kg_domain::{Event, OpError, OpResult, PluginId, PluginLog, ThemeFile};
 use serde_json::{Map, Value};
@@ -26,10 +23,13 @@ use crate::{
 };
 
 mod activation;
+mod engine;
 mod plugin_commands;
 mod status;
 mod tools;
 mod views;
+
+pub(crate) use engine::{Bridge, Runtime as ScriptRuntime};
 
 pub(crate) use activation::{activate, discover};
 pub(crate) use tools::instruct;
@@ -50,7 +50,6 @@ pub fn init(cx: &mut App) -> Task<Result<()>> {
     crate::runtime::keychain::use_keychain();
     HostUi::init(cx);
     crate::PluginStrip::init(cx);
-    gpui_shell::init(cx);
     let workspace = Workspace::global(cx);
     let records = workspace.read(cx).plugins();
     let data_dir = workspace.read(cx).data_dir().to_owned();
@@ -303,15 +302,10 @@ pub(crate) struct Schema {
 
 pub(crate) struct Loaded {
     pub(crate) watchdog: watchdog::Watchdog,
-    pub(crate) window: AnyWindowHandle,
-    // Drops before `application` and `runtime`: script values must release
-    // while the VM that owns them is still alive.
-    pub(crate) view: Entity<ScriptView>,
-    pub(crate) _application: LoadedApplication,
+    pub(crate) _runtime: ScriptRuntime,
     pub(crate) jobs: Rc<Jobs>,
     pub(crate) processes: Entity<process::Processes>,
     pub(crate) downloads: downloads::Downloads,
-    pub(crate) runtime: Rc<ShellRuntime>,
 }
 
 /// Why a named export did not mount.
@@ -479,28 +473,15 @@ impl PluginHost {
 }
 impl PluginHost {
     pub(crate) fn sample(&mut self, cx: &mut Context<Self>) {
-        let mut marked = false;
         let mut crashed = Vec::new();
         for (id, active) in &mut self.active {
             let Some(loaded) = &mut active.loaded else {
                 continue;
             };
-            let failed = loaded.view.read(cx).build_error().map(ToString::to_string);
-            if let Some(message) = loaded
-                .watchdog
-                .sample(loaded.runtime.read_metrics(), failed.as_deref())
-            {
-                self.secrets
-                    .note_later(id, crate::log::Level::Warn, &message, cx);
-                marked = true;
-            }
             if loaded.watchdog.error.is_some() {
                 loaded.downloads.close();
                 crashed.push(id.clone());
             }
-        }
-        if marked {
-            cx.notify();
         }
         if !crashed.is_empty()
             && let Some(strip) = crate::PluginStrip::global(cx)
@@ -595,10 +576,6 @@ impl PluginHost {
                 loaded
                     .processes
                     .update(cx, |processes, _| processes.close());
-                // The window may already be closed.
-                let _ = loaded
-                    .window
-                    .update(cx, |_, window, _| window.remove_window());
             }
         }
     }

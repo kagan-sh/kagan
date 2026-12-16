@@ -159,6 +159,8 @@ fn loopback(url: &Url) -> bool {
 fn request<'a>(headers: &'a [(&'a str, &'a str)]) -> Request<'a> {
     Request {
         headers,
+        method: "GET",
+        body: &[],
         timeout: Duration::from_secs(5),
         connect_timeout: Duration::from_secs(5),
         limit: 1024 * 1024,
@@ -203,7 +205,7 @@ fn redirects_follow_relative_locations_and_keep_authorization_same_origin() {
     let mut options = request(&[("Authorization", "Bearer secret")]);
     options.redirects = Redirects::Follow {
         max: 2,
-        allowed: loopback,
+        allowed: Box::new(|url, _| loopback(url)),
     };
     let response = get(&server.url("/start"), &options).unwrap();
     assert_eq!(response.body, b"done");
@@ -223,7 +225,7 @@ fn redirects_drop_authorization_when_the_origin_changes() {
     let mut options = request(&[("Authorization", "Bearer secret")]);
     options.redirects = Redirects::Follow {
         max: 2,
-        allowed: loopback,
+        allowed: Box::new(|url, _| loopback(url)),
     };
     let response = get(&first.url("/start"), &options).unwrap();
     assert_eq!(response.body, b"done");
@@ -243,7 +245,7 @@ fn redirects_refuse_a_disallowed_scheme() {
     let mut options = request(&[]);
     options.redirects = Redirects::Follow {
         max: 2,
-        allowed: loopback,
+        allowed: Box::new(|url, _| loopback(url)),
     };
     let error = get(&server.url("/start"), &options).err().unwrap();
     assert!(matches!(error, HttpError::Redirect(_)));
@@ -258,7 +260,7 @@ fn redirects_stop_at_the_hop_limit() {
     let mut options = request(&[]);
     options.redirects = Redirects::Follow {
         max: 2,
-        allowed: loopback,
+        allowed: Box::new(|url, _| loopback(url)),
     };
     let error = get(&server.url("/loop"), &options).err().unwrap();
     assert!(matches!(error, HttpError::Redirect(_)));
@@ -326,6 +328,8 @@ fn curl_size_exceeded_is_too_big_not_a_truncated_reply() {
     let error = super::curl::https_get_with(
         program.to_str().unwrap(),
         &url,
+        "GET",
+        &[],
         &[("User-Agent".to_owned(), USER_AGENT.to_owned())],
         &options,
         std::time::Instant::now() + Duration::from_secs(5),

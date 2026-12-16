@@ -11,7 +11,6 @@ kg-domain.workspace = true
 kg-plugins.workspace = true
 # GPUI Fast draws menus and dialogs over the native page on every desktop.
 gpui-kit = { workspace = true, features = ["offscreen"] }
-gpui-shell.workspace = true
 kg-webview.workspace = true
 async-channel.workspace = true
 serde_json.workspace = true

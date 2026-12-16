@@ -19,11 +19,8 @@ use crate::tests::kagan::{
 
 pub(in crate::tests) const WEB_PANEL: &str = "dev.test.web-panel";
 
-pub(in crate::tests) const WEB_PANEL_SOURCE: &str = r#"import { View } from "gpui-kit";
-export default class Plugin extends View {
-  render() { return ""; }
-}
-"#;
+pub(in crate::tests) const WEB_PANEL_SOURCE: &str = r"// @ts-check
+";
 
 pub(in crate::tests) fn install_web_panel(data: &Path) {
     write_plugin(
@@ -718,12 +715,9 @@ pub(in crate::tests) fn life_script(ready: &Path, seen: &Path) -> String {
     let ready = serde_json::to_string(&ready.display().to_string()).unwrap();
     let seen = serde_json::to_string(&seen.display().to_string()).unwrap();
     format!(
-        r#"import {{ View }} from "gpui-kit";
-import {{ next, reply, fail }} from "kagan/jobs";
+        r#"import {{ next, reply, fail }} from "kagan/jobs";
 import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
+    (async () => {{
       await writeFile({ready}, "ready");
       for (;;) {{
         const job = await next();
@@ -734,10 +728,8 @@ export default class Plugin extends View {{
           fail(job.id, String(error));
         }}
       }}
-    }});
-  }}
-  render() {{ return ""; }}
-}}
+    }})();
+
 "#
     )
 }

@@ -19,7 +19,7 @@ QA and agents drive the native kagan window without OS mouse or keyboard. Input 
 - `kg ui screenshot <path> [--window N]` — PNG without focusing the window. On macOS the window renders its own scene and every visible page's pixels to a PNG, on screen or offscreen, so no Screen Recording permission is needed; a failure returns its reason. The PNG is staged beside the destination and replaces it only when the capture writes one, so an older image is never reported as the new capture. Windows captures a visible window with `PrintWindow`; a covered window is not presenting frames, so that capture is the last presented buffer.
 - `kg ui resize <width> <height> [--window N]` — set an offscreen window's size; a window a person sees refuses it.
 
-`--window` is a zero-based index into kagan's own open windows (the main window and the About window), sorted by `WindowId`. A plugin's windows, hidden or not, are not counted. Default `0`.
+`--window` is a zero-based index into kagan's own open windows (the main window and the About window), sorted by `WindowId`. Default `0`.
 
 ## Offscreen windows
 

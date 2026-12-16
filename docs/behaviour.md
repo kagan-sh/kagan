@@ -498,8 +498,8 @@ Not in `kg plugin` [book:cli]. It runs a command the plugin declares under `cli`
 
 ### `Check`
 
-- **Changes**: nothing. It checks the manifest (unknown keys, schemas, and web panel HTML paths that exist) and the scripts (syntax, a default export, and host imports `kagan.d.ts` declares). An outdated manifest is refused with its named old native-view key or old `kagan` floor and the update sentence. It does not run the plugin [docs:self-extend] [docs:plugin-api].
-- **Refused when**: an invalid manifest — `invalid` [op/]. An unknown `powers.areas` entry, including `audio` and `downloads` — `invalid` [op/]. A `downloads` key or `powers.spawn` is refused. An outdated manifest, a missing web panel HTML file, or a script with a syntax error, no default export, or an undeclared host import — `invalid` [docs:plugin-api].
+- **Changes**: nothing. It checks the manifest (unknown keys, schemas, and web panel HTML paths that exist) and the scripts (syntax, host imports `kagan.d.ts` declares, and a `gpui-*` import named with the outdated sentence). An outdated manifest is refused with its named old native-view key or old `kagan` floor and the update sentence. It does not run the plugin [docs:self-extend] [docs:plugin-api].
+- **Refused when**: an invalid manifest — `invalid` [op/]. An unknown `powers.areas` entry, including `audio` and `downloads` — `invalid` [op/]. A `downloads` key or `powers.spawn` is refused. An outdated manifest, a missing web panel HTML file, a script with a syntax error, a `gpui-*` import, or an undeclared host import — `invalid` [docs:plugin-api].
 
 ### `Reload`
 
@@ -559,7 +559,7 @@ A preview runs a local plugin in a hidden kagan of its own, so the person's wind
 
 ### `Disable`
 
-- **Changes**: the plugin is not loaded [book:plugins]. A plugin whose renders stay over 16 ms is marked slow and the row offers disable; it is not unloaded on its own.
+- **Changes**: the plugin is not loaded [book:plugins]. A failed load is shown on the row with the reason from its log; it is not unloaded on its own.
 - **Refused when**: a missing id — `not-found` [op/].
 
 ### `Config`
@@ -762,7 +762,7 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 
 ## Ui
 
-`kg ui` drives the native window without the operating system's mouse or keyboard, including while the window is in the background [docs:ui-driver]. Input goes through the window's own event dispatch [docs:ui-driver] [docs:architecture]. `--window` is a zero-based index into kagan's own open windows (the main and About windows); plugin windows are not counted; the default is 0 [docs:ui-driver]. The app must already be running with a window; `Open` installs the driver [docs:ui-driver]. Synthetic input cannot answer a person-only approval [docs:ui-driver]. A pending page snapshot or action does not hold the workspace queue, so a person can answer an approval while it waits.
+`kg ui` drives the native window without the operating system's mouse or keyboard, including while the window is in the background [docs:ui-driver]. Input goes through the window's own event dispatch [docs:ui-driver] [docs:architecture]. `--window` is a zero-based index into kagan's own open windows (the main and About windows); the default is 0 [docs:ui-driver]. The app must already be running with a window; `Open` installs the driver [docs:ui-driver]. Synthetic input cannot answer a person-only approval [docs:ui-driver]. A pending page snapshot or action does not hold the workspace queue, so a person can answer an approval while it waits.
 
 ### `Snapshot`
 

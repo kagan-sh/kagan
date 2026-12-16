@@ -1,6 +1,6 @@
 #[cfg(not(target_os = "linux"))]
 use crate::area::with_app;
-use gpui_shell::{HostArguments, HostError, HostValue};
+use crate::module::{HostArguments, HostError, HostValue};
 use kg_domain::PluginId;
 
 #[cfg(not(target_os = "linux"))]

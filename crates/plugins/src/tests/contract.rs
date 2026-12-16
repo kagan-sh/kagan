@@ -1181,6 +1181,23 @@ fn a_runaway_loop_in_a_timer_fails_and_the_host_serves_the_next_job(cx: &mut Tes
     assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
 }
 
+#[gpui_kit::test]
+fn a_load_and_a_hundred_jobs_stay_within_the_budget(cx: &mut TestAppContext) {
+    let fixture = materialize(free_port());
+    let _opened = open_contract(cx, fixture, false);
+    let started = Instant::now();
+    tool(cx, "runtime", Value::Null);
+    let load = started.elapsed();
+    let started = Instant::now();
+    for _ in 0..100 {
+        assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
+    }
+    let jobs = started.elapsed();
+    eprintln!("timing: S0 load {load:?}; 100 jobs {jobs:?}");
+    assert!(load < Duration::from_secs(5), "load took {load:?}");
+    assert!(jobs < Duration::from_secs(5), "100 jobs took {jobs:?}");
+}
+
 #[test]
 fn the_plugin_declarations_match_the_golden() {
     let dir = tempfile::tempdir().unwrap();

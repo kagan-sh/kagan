@@ -14,13 +14,10 @@ use keyring_core::CredentialStore;
 const SECRET: &str = "lin_api_7f3c9d1e";
 
 const READS_SECRET: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
 import { settings, log, toast } from "kagan/host";
 const reversed = (text) => text && [...text].reverse().join("");
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         const token = settings().token;
@@ -34,10 +31,8 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify([token, reversed(token)]) });
         }
       }
-    });
-  }
-  render() { return "secret"; }
-}
+    })();
+
 "#;
 
 fn secret_plugin() -> TempDir {

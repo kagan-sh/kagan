@@ -11,7 +11,7 @@ pub(in crate::tests) const BLANK: &str = "dev.test.blank";
 pub(in crate::tests) const PAGES: &str = "dev.test.pages";
 
 fn web_source() -> &'static str {
-    "import { View } from \"gpui-kit\";\nexport default class Plugin extends View {\n  render() { return \"\"; }\n}\n"
+    "// @ts-check\n"
 }
 
 pub(in crate::tests) fn install_many(data: &Path) {

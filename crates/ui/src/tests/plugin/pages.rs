@@ -53,11 +53,7 @@ fn install(data: &Path) {
         .to_string(),
     )
     .unwrap();
-    std::fs::write(
-        root.join("main.js"),
-        "import { View } from \"gpui-kit\";\nexport default class Plugin extends View {\n  render() { return \"\"; }\n}\n",
-    )
-    .unwrap();
+    std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
     let ui = root.join("ui");
     std::fs::create_dir(&ui).unwrap();
     for (id, ..) in panels {

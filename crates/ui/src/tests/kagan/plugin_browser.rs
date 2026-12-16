@@ -37,12 +37,9 @@ fn install_drive(data: &Path) {
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(
         root.join("main.js"),
-        r#"import { View } from "gpui-kit";
-import { next, reply } from "kagan/jobs";
+        r#"import { next, reply } from "kagan/jobs";
 import * as browser from "kagan/browser";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -56,10 +53,8 @@ export default class Plugin extends View {
           reply(job.id, { text: String(error), isError: true });
         }
       }
-    });
-  }
-  render() { return "drive"; }
-}
+    })();
+
 "#,
     )
     .unwrap();

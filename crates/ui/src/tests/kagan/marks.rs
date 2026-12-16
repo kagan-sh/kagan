@@ -388,13 +388,10 @@ pub(in crate::tests) fn wait_for_mark(
 
 /// A plugin with a key command that opens another thread and a panel, and a probe command that
 /// asks for a panel that does not exist and logs the answer it gets back.
-pub(in crate::tests) const NAVIGATOR_SOURCE: &str = r#"import { View, div } from "gpui-kit";
-import { fail, next, reply } from "kagan/jobs";
+pub(in crate::tests) const NAVIGATOR_SOURCE: &str = r#"import { fail, next, reply } from "kagan/jobs";
 import { log, openPanel, openThread } from "kagan/host";
 import { list } from "kagan/threads";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         handle(job).then(
@@ -402,13 +399,8 @@ export default class Plugin extends View {
           (error) => fail(job.id, String(error)),
         );
       }
-    });
-  }
-  render() { return ""; }
-}
-export class NotesPanel extends View {
-  render() { return div().child("Notes"); }
-}
+    })();
+
 async function handle(job) {
   if (job.kind !== "command") throw new Error(`Unknown job ${job.kind}`);
   if (job.command === "show") {

@@ -1,4 +1,4 @@
-use gpui_shell::HostArguments;
+use crate::module::HostArguments;
 use kg_domain::BrowserOp::{
     Back, Click, Close, Fill, Forward, Goto, Open, Press, Reload, Scroll, Select, Snapshot, Status,
     Type,

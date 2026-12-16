@@ -114,10 +114,10 @@ pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
                     }
                 });
                 for sender in waiters {
-                    let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
+                    let _ = sender.try_send(Err(std::io::Error::other(message.clone()).into()));
                 }
                 eprintln!("kg: the About window could not open: {message}");
-                Err(gpui_shell::anyhow::anyhow!("{message}"))
+                Err(std::io::Error::other(message.clone()).into())
             }
         };
         let _ = settled;

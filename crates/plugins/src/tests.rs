@@ -5,11 +5,13 @@ mod contract;
 mod contributions;
 mod diagnostics;
 mod files;
+mod fs;
 mod host;
 mod index;
 mod install;
 mod jobs;
 mod manifest;
+mod network;
 mod outdated;
 mod page;
 mod preview;
@@ -48,15 +50,12 @@ const THREAD: &str = "thr_1";
 const ID: &str = "dev.test.echo";
 
 const MAIN: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
 import { pluginId, settings, context, onContextChanged } from "kagan/host";
 import { mkdir, readFile } from "fs/promises";
 import { join } from "path";
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.name === "echo" && job.input.text === "context") {
@@ -84,12 +83,8 @@ export default class Plugin extends View {
           reply(job.id, { text: job.threadId, isError: true });
         }
       }
-    });
-  }
-  render() {
-    return "echo";
-  }
-}
+    })();
+
 "#;
 
 fn sample_manifest() -> Value {
@@ -435,13 +430,10 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 const FILES_MAIN: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import { read, list } from "kagan/files";
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.name !== "slice") continue;
@@ -450,10 +442,8 @@ export default class Plugin extends View {
         if (job.input.list) list(job.input.path).then(done, failed);
         else read(job.input.path, { offset: job.input.offset, maxBytes: job.input.maxBytes }).then(done, failed);
       }
-    });
-  }
-  render() { return "files"; }
-}
+    })();
+
 "#;
 
 fn files_plugin(dir: &Path, folder: &str) {
@@ -662,13 +652,10 @@ fn settled(
 }
 
 const AREAS_PROBE: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
 import * as threads from "kagan/threads";
 import * as database from "kagan/database";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -695,19 +682,14 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify(result) });
         } catch (error) { fail(job.id, String(error)); }
       }
-    });
-  }
-  render() { return "probe"; }
-}
+    })();
+
 "#;
 
 const RENAME_PROBE: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as threads from "kagan/threads";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -717,20 +699,15 @@ export default class Plugin extends View {
           reply(job.id, { text: String(error) });
         }
       }
-    });
-  }
-  render() { return "probe"; }
-}
+    })();
+
 "#;
 
 const THREAD_OPS: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
 import * as threads from "kagan/threads";
 import { settings } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         const id = job.threadId;
@@ -794,10 +771,8 @@ export default class Plugin extends View {
         }
         reply(job.id, { text: JSON.stringify(steps) });
       }
-    });
-  }
-  render() { return "threads"; }
-}
+    })();
+
 "#;
 
 fn call_and_approve(cx: &mut TestAppContext) -> Result<OpResult, OpError> {
@@ -869,20 +844,15 @@ fn sleep_command() -> Command {
 }
 
 const COMMAND_PROBE: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.kind === "command" && job.command === "ping") reply(job.id, null);
         else fail(job.id, "wrong command");
       }
-    });
-  }
-  render() { return "commands"; }
-}
+    })();
+
 "#;
 
 fn write_theme_files(themes: &Path) -> TempDir {
@@ -929,32 +899,24 @@ fn write_theme_files(themes: &Path) -> TempDir {
 }
 
 const CLI_PROBE: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         reply(job.id, { exitCode: 3, stdout: job.command + ":" + job.argv.join(","), stderr: job.cwd });
       }
-    });
-  }
-  render() { return "probe"; }
-}
+    })();
+
 "#;
 
 const FORWARD: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as process from "kagan/process";
 import * as host from "kagan/host";
 
 
 const modules = { process, host };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -963,22 +925,17 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify(value ?? null) });
         } catch (error) { reply(job.id, { text: String(error), isError: true }); }
       }
-    });
-  }
-  render() { return "forward"; }
-}
+    })();
+
 "#;
 
 const THREADS_FORWARD: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as threads from "kagan/threads";
 
 
 const modules = { threads };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -987,10 +944,8 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify(value ?? null) });
         } catch (error) { reply(job.id, { text: String(error), isError: true }); }
       }
-    });
-  }
-  render() { return "forward"; }
-}
+    })();
+
 "#;
 
 // A plugin that forwards one host call, so the call runs inside a real script scope.
@@ -1037,15 +992,12 @@ fn forwarded_reply(reply: Result<OpResult, OpError>) -> Result<Value, String> {
 }
 
 const DOWNLOADS_FORWARD: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as downloads from "kagan/downloads";
 
 
 const modules = { downloads };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -1054,10 +1006,8 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify(value ?? null) });
         } catch (error) { reply(job.id, { text: String(error), isError: true }); }
       }
-    });
-  }
-  render() { return "forward"; }
-}
+    })();
+
 "#;
 
 // A plugin that forwards one `kagan/downloads` call, so the call runs inside a real script scope.
@@ -1236,11 +1186,7 @@ fn event_plugin(id: &str, events: &[&str]) -> TempDir {
     });
     manifest["events"] = json!(events);
     std::fs::write(dir.path().join(crate::manifest::FILE), manifest.to_string()).unwrap();
-    std::fs::write(
-        dir.path().join("main.js"),
-        "import { View } from \"gpui-kit\";\nexport default class Plugin extends View { render() { return \"plugin\"; } }\n",
-    )
-    .unwrap();
+    std::fs::write(dir.path().join("main.js"), "// @ts-check\n").unwrap();
     dir
 }
 
@@ -1264,12 +1210,9 @@ fn event_script(seen: &Path) -> String {
     let path = serde_json::to_string(&seen.display().to_string()).unwrap();
     format!(
         r#"
-import {{ View }} from "gpui-kit";
 import {{ next, reply }} from "kagan/jobs";
 import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
+    (async () => {{
       for (;;) {{
         const job = await next();
         if (job.kind === "event") {{
@@ -1279,10 +1222,8 @@ export default class Plugin extends View {{
           reply(job.id, null);
         }}
       }}
-    }});
-  }}
-  render() {{ return "plugin"; }}
-}}
+    }})();
+
 "#
     )
 }
@@ -1317,12 +1258,9 @@ fn tool_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
         subscriber.path().join("main.js"),
         format!(
             r#"
-import {{ View }} from "gpui-kit";
 import {{ next, reply }} from "kagan/jobs";
 import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
+    (async () => {{
       for (;;) {{
         const job = await next();
         if (job.kind !== "event") continue;
@@ -1332,10 +1270,8 @@ export default class Plugin extends View {{
         }}));
         reply(job.id, null);
       }}
-    }});
-  }}
-  render() {{ return "plugin"; }}
-}}
+    }})();
+
 "#
         ),
     )
@@ -1364,12 +1300,9 @@ export default class Plugin extends View {{
 }
 
 const WAIT_TOOL_ENDED: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as threads from "kagan/threads";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.kind !== "tool" || job.name !== "probe") continue;
@@ -1379,10 +1312,8 @@ export default class Plugin extends View {
         });
         reply(job.id, { text: JSON.stringify(event), isError: false });
       }
-    });
-  }
-  render() { return "plugin"; }
-}
+    })();
+
 "#;
 
 #[gpui_kit::test]
@@ -1518,13 +1449,10 @@ fn page_script(seen: &std::path::Path) -> String {
     let path = serde_json::to_string(&seen.display().to_string()).unwrap();
     format!(
         r#"
-import {{ View }} from "gpui-kit";
 import {{ next, reply, fail }} from "kagan/jobs";
 import {{ post, load }} from "kagan/panel";
 import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
+    (async () => {{
       for (;;) {{
         const job = await next();
         try {{
@@ -1557,10 +1485,8 @@ export default class Plugin extends View {{
           await writeFile({path}, "error:" + String(error));
         }}
       }}
-    }});
-  }}
-  render() {{ return ""; }}
-}}
+    }})();
+
 "#
     )
 }
@@ -1583,11 +1509,7 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         manifest.to_string(),
     )
     .unwrap();
-    std::fs::write(
-        plugin.path().join("main.js"),
-        "import { View } from \"gpui-kit\";\nexport default class Plugin extends View { render() { return \"\"; } }\n",
-    )
-    .unwrap();
+    std::fs::write(plugin.path().join("main.js"), "// @ts-check\n").unwrap();
     open(cx, &[installed_at(plugin.path())]);
     let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
     let seen = data
@@ -1675,11 +1597,7 @@ fn open_page_holding_next(cx: &mut TestAppContext) -> tempfile::TempDir {
         manifest.to_string(),
     )
     .unwrap();
-    std::fs::write(
-        plugin.path().join("main.js"),
-        "import { View } from \"gpui-kit\";\nexport default class Plugin extends View { render() { return \"\"; } }\n",
-    )
-    .unwrap();
+    std::fs::write(plugin.path().join("main.js"), "// @ts-check\n").unwrap();
     open(cx, &[installed_at(plugin.path())]);
     let ready = cx.read(|cx| {
         Workspace::global(cx)
@@ -1695,17 +1613,12 @@ fn open_page_holding_next(cx: &mut TestAppContext) -> tempfile::TempDir {
         plugin.path().join("main.js"),
         format!(
             r#"
-import {{ View }} from "gpui-kit";
 import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
+    (async () => {{
       await writeFile({ready_lit}, "ready");
       await new Promise(() => {{}});
-    }});
-  }}
-  render() {{ return ""; }}
-}}
+    }})();
+
 "#
         ),
     )

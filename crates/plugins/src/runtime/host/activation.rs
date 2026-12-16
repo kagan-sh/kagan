@@ -3,20 +3,16 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::{
-    App, AppContext as _, AsyncApp, Context, EmptyView, Entity, Task, WeakEntity, WindowOptions,
-};
-use gpui_shell::policy::{self, Policy};
-use gpui_shell::{Capabilities, FrozenComponentRegistry, ShellRuntime};
+use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
 use kg_core::Workspace;
 use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
 
+use crate::host::{Bridge, ScriptRuntime};
 use crate::jobs::Jobs;
 use crate::manifest::{self, AgentChoice, Grant, Setting, Tool};
-use crate::{
-    Level, Result, area, commands, downloads, http_grants, process, schedule, secret, watchdog,
-};
+use crate::module::HostModule;
+use crate::{Level, Result, area, commands, downloads, process, schedule, secret, watchdog};
 
 use super::{Active, Discovered, Hold, Loaded, Loading, PluginHost, Schema, hold};
 
@@ -280,7 +276,12 @@ async fn plugin_setting(
         })
         .await
 }
-type Prepared = (Policy, Entity<process::Processes>, downloads::Downloads);
+type Prepared = (
+    Vec<HostModule>,
+    Vec<manifest::Fetch>,
+    Entity<process::Processes>,
+    downloads::Downloads,
+);
 
 impl Active {
     pub(super) fn value(&self, key: &str) -> Option<Value> {
@@ -302,7 +303,7 @@ impl Active {
         Ok(())
     }
 
-    fn policy(
+    fn prepare(
         &self,
         id: &PluginId,
         data: &Path,
@@ -332,35 +333,20 @@ impl Active {
                 read.push(folder);
             }
         }
-        let read_roots = read.clone();
         let powers = &self.grant.powers;
-        let write = vec![data.to_owned()];
-        // A plugin sees no environment variable it was not granted: the shell's defaults include
-        // proxy URLs, which often carry a password.
-        let capabilities = Capabilities::new()
-            .default_env_variables([])
-            .read_roots(read)
-            .write_roots(write)
-            .storage(true)
-            .clipboard_read(powers.clipboard.read)
-            .clipboard_write(powers.clipboard.write)
-            .http_requests(http_grants(&powers.fetch).map_err(|error| failed(&error))?);
-
+        for fetch in &powers.fetch {
+            fetch.kind().map_err(|error| failed(&error))?;
+        }
         let processes = cx.new(|_| process::Processes::default());
         let downloads = downloads::Downloads::default();
-        let policy = Policy::new()
-            .with_application(&id.0)
-            .with_data_dir(data)
-            .with_capabilities(capabilities)
-            .with_storage_path(data.join("store.json"));
         let bound = area::Bound {
             grant: &self.grant,
             root: &self.root,
-            read_roots: &read_roots,
+            read_roots: &read,
             processes: &processes,
             downloads: downloads.shared(),
         };
-        let policy = area::modules(
+        let modules = area::modules(
             id,
             area::Values {
                 settings: self.settings.clone(),
@@ -376,12 +362,10 @@ impl Active {
             area::Gate::Always => true,
             area::Gate::Area(area) => powers.areas.contains(area),
             area::Gate::Downloads => !powers.downloads.is_empty(),
-            area::Gate::Read => !powers.read.is_empty(),
         })
         .map(|(_, module)| module)
-        .try_fold(policy, Policy::with_host_module)
-        .map_err(|e| failed(&e))?;
-        Ok((policy, processes, downloads))
+        .collect();
+        Ok((modules, powers.fetch.clone(), processes, downloads))
     }
 
     pub(super) fn tool(&self, name: &str) -> Option<(&Tool, &Schema)> {
@@ -392,15 +376,85 @@ impl Active {
             .find(|(tool, _)| tool.name == name)
     }
 }
+
 struct InFlight {
-    generation: u64,
-    runtime: Rc<ShellRuntime>,
-    policy: Policy,
+    modules: Vec<HostModule>,
+    fetch: Vec<manifest::Fetch>,
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
     jobs: Rc<Jobs>,
     root: PathBuf,
     entry: String,
+    data: PathBuf,
+    data_dir: PathBuf,
+    secrets: secret::Store,
+}
+
+struct ScriptLoaded {
+    script: kg_script::Script,
+    bridge: Bridge,
+    wakeup: async_channel::Receiver<()>,
+    jobs: Rc<Jobs>,
+    processes: Entity<process::Processes>,
+    downloads: downloads::Downloads,
+}
+
+fn start_script(
+    cx: &mut App,
+    id: &PluginId,
+    in_flight: InFlight,
+) -> std::result::Result<ScriptLoaded, String> {
+    let InFlight {
+        modules,
+        fetch,
+        processes,
+        downloads,
+        jobs,
+        root,
+        entry,
+        data,
+        data_dir,
+        secrets,
+    } = in_flight;
+    let (bridge, wakeup) = Bridge::new();
+    let (log_data, log_id) = (data_dir.clone(), id.clone());
+    let mut script_modules =
+        kg_script::HostModules::new()
+            .data_dir(&data)
+            .log(move |level, message| {
+                let level = match level {
+                    kg_script::LogLevel::Debug => Level::Debug,
+                    kg_script::LogLevel::Info => Level::Info,
+                    kg_script::LogLevel::Warn => Level::Warn,
+                    kg_script::LogLevel::Error => Level::Error,
+                };
+                let _ = crate::log(&log_data, &log_id, level, message);
+            });
+    for module in modules {
+        script_modules = script_modules.module(module.bind(&bridge));
+    }
+    script_modules = crate::fetch::install(script_modules, &bridge, &fetch);
+    script_modules = crate::local_storage::install(script_modules, &data, id, &secrets);
+    let loaded = area::enter_app(cx, || {
+        kg_script::Script::load(&root, &entry, script_modules, kg_script::Limits::default())
+    });
+    match loaded {
+        Ok(script) => Ok(ScriptLoaded {
+            script,
+            bridge,
+            wakeup,
+            jobs,
+            processes,
+            downloads,
+        }),
+        Err(error) => {
+            processes.update(cx, |processes, _| {
+                processes.close();
+            });
+            downloads.close();
+            Err(error.to_string())
+        }
+    }
 }
 
 impl PluginHost {
@@ -429,12 +483,8 @@ impl PluginHost {
         }))
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the single-flight open with its driver, waiter broadcast and teardown"
-    )]
     pub(crate) fn load(&mut self, id: &PluginId, cx: &mut Context<Self>) -> Task<Result<Rc<Jobs>>> {
-        // A load whose view crashed is dead: retire it before handing out its queue again.
+        // A load whose script failed is dead: retire it before handing out its queue again.
         let crashed = self
             .active
             .get(id)
@@ -457,13 +507,6 @@ impl PluginHost {
         let failed = |error: &dyn std::fmt::Display| {
             OpError::Failed(format!("plugin {id} failed to load: {error}"))
         };
-        let runtime =
-            match ShellRuntime::new_isolated_with_components(FrozenComponentRegistry::default())
-                .map_err(|e| failed(&e))
-            {
-                Ok(runtime) => runtime,
-                Err(error) => return Task::ready(Err(error)),
-            };
         let data = self.plugin_data(id);
         if let Err(error) = std::fs::create_dir_all(&data).map_err(|e| failed(&e)) {
             return Task::ready(Err(error));
@@ -474,72 +517,45 @@ impl PluginHost {
             ))));
         };
         let jobs = Jobs::new();
-        let (policy, processes, downloads) =
-            match active.policy(id, &data, &self.data_dir, &jobs, &self.secrets, cx) {
+        let (modules, fetch, processes, downloads) =
+            match active.prepare(id, &data, &self.data_dir, &jobs, &self.secrets, cx) {
                 Ok(prepared) => prepared,
                 Err(error) => return Task::ready(Err(error)),
             };
         active.generation += 1;
         let generation = active.generation;
-        // The starter waits like everyone else, so dropping its task never strands the load: the
-        // work below always runs to completion, clears `loading`, and notifies the waiters.
+        let root = active.root.clone();
+        let entry = active.manifest.entry.clone();
         let (starter, receiver) = async_channel::bounded(1);
         active.loading = Some(Loading {
             generation,
             waiters: vec![starter],
         });
         let in_flight = InFlight {
-            generation,
-            runtime,
-            policy,
+            modules,
+            fetch,
             processes,
             downloads,
             jobs,
-            root: active.root.clone(),
-            entry: active.manifest.entry.clone(),
+            root,
+            entry,
+            data,
+            data_dir: self.data_dir.clone(),
+            secrets: self.secrets.clone(),
         };
         let id = id.clone();
         let unloaded = format!("plugin {id} was unloaded while loading");
         let unloaded_driver = unloaded.clone();
-        let opening = cx.open_window(
-            WindowOptions {
-                show: false,
-                focus: false,
-                ..WindowOptions::default()
-            },
-            |_, cx| cx.new(|_| EmptyView),
-        );
         cx.spawn(async move |this, cx| {
-            let window = match opening.await {
-                Ok(window) => window,
-                Err(error) => {
-                    return Self::fail_open(&this, &id, generation, &format!("{error:#}"), cx);
-                }
-            };
-            // The host going away drops this update, so keep the pieces back to close.
-            let mut window = Some(window);
-            let mut in_flight = Some(in_flight);
-            this.update(cx, |host, cx| match (window.take(), in_flight.take()) {
-                (Some(window), Some(in_flight)) => host.complete_load(&id, window, in_flight, cx),
-                _ => Err(OpError::Failed(format!(
-                    "plugin {id} was unloaded while loading"
-                ))),
-            })
-            .unwrap_or_else(|_| {
-                if let Some(window) = window {
-                    cx.update(|cx| {
-                        let _ = window.update(cx, |_, window, _| window.remove_window());
-                    });
-                }
-                if let Some(in_flight) = in_flight {
-                    cx.update(|cx| {
-                        in_flight
-                            .processes
-                            .update(cx, |processes, _| processes.close());
-                    });
-                }
-                Err(OpError::Failed(unloaded_driver))
-            })
+            let outcome = cx.update(|cx| start_script(cx, &id, in_flight));
+            match outcome {
+                Ok(loaded) => this
+                    .update(cx, |host, cx| {
+                        host.complete_load(&id, generation, loaded, cx)
+                    })
+                    .unwrap_or_else(|_| Err(OpError::Failed(unloaded_driver))),
+                Err(message) => Self::fail_open(&this, &id, generation, &message, cx),
+            }
         })
         .detach();
         cx.spawn(async move |_, _| {
@@ -596,20 +612,10 @@ impl PluginHost {
     fn complete_load(
         &mut self,
         id: &PluginId,
-        window: gpui_kit::WindowHandle<EmptyView>,
-        in_flight: InFlight,
+        generation: u64,
+        loaded: ScriptLoaded,
         cx: &mut Context<Self>,
     ) -> Result<Rc<Jobs>> {
-        let InFlight {
-            generation,
-            runtime,
-            policy,
-            processes,
-            downloads,
-            jobs,
-            root,
-            entry,
-        } = in_flight;
         let unloaded = || OpError::Failed(format!("plugin {id} was unloaded while loading"));
         let stale = self
             .active
@@ -617,67 +623,48 @@ impl PluginHost {
             .and_then(|active| active.loading.as_ref())
             .is_none_or(|loading| loading.generation != generation);
         if stale {
-            let _ = window.update(cx, |_, window, _| window.remove_window());
-            processes.update(cx, |processes, _| processes.close());
+            let ScriptLoaded {
+                processes,
+                downloads,
+                ..
+            } = loaded;
+            processes.update(cx, |processes, _| {
+                processes.close();
+            });
             downloads.close();
             return Err(unloaded());
         }
-        let mounted = window
-            .update(cx, |_, window, cx| {
-                policy::set_default(policy);
-                let mounted = runtime
-                    .load_application(&root, &entry)
-                    .and_then(|application| {
-                        runtime
-                            .mount_application(&application, window, cx)
-                            .map(|view| (application, view))
-                    });
-                policy::set_default(Policy::new());
-                mounted
-            })
-            .map_err(|error| format!("{error:#}"))
-            .and_then(|mounted| mounted.map_err(|error| format!("{error:#}")));
-        let (application, view) = match mounted {
-            Ok(mounted) => mounted,
-            Err(message) => {
-                let message = format!("plugin {id} failed to load: {message}");
-                processes.update(cx, |processes, _| processes.close());
-                downloads.close();
-                let _ = window.update(cx, |_, window, _| window.remove_window());
-                let waiters = self
-                    .active
-                    .get_mut(id)
-                    .and_then(|active| active.loading.take())
-                    .map_or_else(Vec::new, |loading| loading.waiters);
-                self.secrets.note_later(id, Level::Error, &message, cx);
-                if let Some(strip) = crate::PluginStrip::global(cx) {
-                    strip.update(cx, |strip, cx| strip.clear(id, cx));
-                }
-                self.warnings.insert(id.clone(), message.clone());
-                for sender in waiters {
-                    let _ = sender.try_send(Err(OpError::Failed(message.clone())));
-                }
-                cx.notify();
-                return Err(OpError::Failed(message));
-            }
-        };
+        let ScriptLoaded {
+            script,
+            bridge,
+            wakeup,
+            jobs,
+            processes,
+            downloads,
+        } = loaded;
+        let runtime = ScriptRuntime::start(
+            cx,
+            id.clone(),
+            self.data_dir.clone(),
+            script,
+            bridge,
+            wakeup,
+        );
         let Some(active) = self.active.get_mut(id).filter(|active| {
             active
                 .loading
                 .as_ref()
                 .is_some_and(|loading| loading.generation == generation)
         }) else {
-            let _ = window.update(cx, |_, window, _| window.remove_window());
-            processes.update(cx, |processes, _| processes.close());
+            processes.update(cx, |processes, _| {
+                processes.close();
+            });
             downloads.close();
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
             watchdog: watchdog::Watchdog::default(),
-            runtime,
-            window: window.into(),
-            view,
-            _application: application,
+            _runtime: runtime,
             jobs: jobs.clone(),
             processes,
             downloads,

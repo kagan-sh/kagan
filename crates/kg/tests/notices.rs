@@ -22,7 +22,6 @@ fn third_party_notices_match_the_lock_and_the_packager() {
         "SIL Open Font License",
         "Inter",
         "JetBrains Mono",
-        "Copyright Amazon.com, Inc. or its affiliates.",
         "Apache License",
         "Permission is hereby granted",
         "THE SOFTWARE IS PROVIDED",

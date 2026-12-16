@@ -12,14 +12,11 @@ const STATUS: &str = "dev.test.status";
 const UNDECLARED: &str = "dev.test.undeclared";
 
 const SCRIPT: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import { setStatus } from "kagan/host";
 
-export default class Plugin extends View {
-  init(_props, cx) {
     __INIT__
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.kind !== "tool" || job.name !== "status") { reply(job.id, null); continue; }
@@ -49,9 +46,8 @@ export default class Plugin extends View {
           } else { reply(job.id, { text: "unknown" }); }
         } catch (error) { reply(job.id, { text: String(error) }); }
       }
-    });
-  }
-}
+    })();
+
 "#;
 
 fn status_plugin(root: &Path, id: &str, title: Option<&str>, initial: &str) {

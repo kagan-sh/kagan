@@ -1,32 +1,25 @@
 // @ts-check
-import { View } from "gpui-kit";
 import { context, onContextChanged } from "kagan/host";
 import { approvals, draft, items, setDraft } from "kagan/chat";
 import { post } from "kagan/panel";
 import { fail, next, reply } from "kagan/jobs";
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      while (true) {
-        const job = await next();
-        try {
-          const answer = await handle(job);
-          reply(job.id, answer);
-        } catch (error) {
-          fail(job.id, String(error));
-        }
-      }
-    });
-    cx.spawn(async () => {
-      for (;;) {
-        const value = await onContextChanged();
-        if (value.threadId) await refresh(value.threadId).catch(() => {});
-      }
-    });
+async function watch() {
+  for (;;) {
+    const value = await onContextChanged();
+    if (value.threadId) await refresh(value.threadId).catch(() => {});
   }
-  render() {
-    return "";
+}
+
+watch().catch(() => {});
+
+for (;;) {
+  const job = await next();
+  try {
+    const answer = await handle(job);
+    reply(job.id, answer);
+  } catch (error) {
+    fail(job.id, String(error));
   }
 }
 

@@ -11,13 +11,12 @@ fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
 }
 
 #[gpui_kit::test]
-fn a_plugin_window_opened_before_the_main_window_is_not_window_zero(cx: &mut TestAppContext) {
+fn starting_plugins_opens_no_window_before_the_main_window(cx: &mut TestAppContext) {
     let _data = host_then(cx, install_timer_status);
     cx.run_until_parked();
-    assert_eq!(
-        cx.update(|cx| cx.windows().len()),
-        1,
-        "the plugin's hidden window opens before kagan's"
+    assert!(
+        cx.update(|cx| cx.windows()).is_empty(),
+        "starting a plugin opens no window"
     );
     let task = cx.update(crate::kagan::open);
     let kagan = cx.foreground_executor().block_test(task).unwrap();

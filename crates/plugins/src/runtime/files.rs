@@ -3,10 +3,10 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
+use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use gpui_kit::AppContext as _;
-use gpui_shell::{HostArguments, HostError, HostModule, HostValue};
 use serde_json::json;
 
 use crate::area::{to_host, with_app};
@@ -203,18 +203,18 @@ fn list_dir(roots: &[Root], path: &Path) -> Result<serde_json::Value, Error> {
     Ok(serde_json::Value::Array(rows))
 }
 
-struct Root {
-    dir: Dir,
-    path: PathBuf,
+pub(crate) struct Root {
+    pub(crate) dir: Dir,
+    pub(crate) path: PathBuf,
 }
 
-struct Opened<'a> {
-    dir: &'a Dir,
-    relative: PathBuf,
-    absolute: PathBuf,
+pub(crate) struct Opened<'a> {
+    pub(crate) dir: &'a Dir,
+    pub(crate) relative: PathBuf,
+    pub(crate) absolute: PathBuf,
 }
 
-fn open_roots(roots: &[PathBuf], mut fail: impl FnMut(&Error)) -> Vec<Root> {
+pub(crate) fn open_roots(roots: &[PathBuf], mut fail: impl FnMut(&Error)) -> Vec<Root> {
     let mut opened = Vec::new();
     for root in roots {
         match hold(root) {
@@ -226,7 +226,7 @@ fn open_roots(roots: &[PathBuf], mut fail: impl FnMut(&Error)) -> Vec<Root> {
 }
 
 // The handle is the grant. A later swap of `root` cannot redirect reads.
-fn hold(root: &Path) -> Result<Root, Error> {
+pub(crate) fn hold(root: &Path) -> Result<Root, Error> {
     let path = dunce::canonicalize(root)?;
     let marked = directory_key(&path)?;
     let dir = open_grant(&path)?;
@@ -237,7 +237,7 @@ fn hold(root: &Path) -> Result<Root, Error> {
     Ok(Root { dir, path })
 }
 
-fn accept<'a>(roots: &'a [Root], path: &Path) -> Result<Opened<'a>, Error> {
+pub(crate) fn accept<'a>(roots: &'a [Root], path: &Path) -> Result<Opened<'a>, Error> {
     for root in roots {
         let Some((relative, absolute)) = relative_inside(&root.path, path) else {
             continue;
@@ -251,7 +251,7 @@ fn accept<'a>(roots: &'a [Root], path: &Path) -> Result<Opened<'a>, Error> {
     Err(Error::NotGranted(path.to_path_buf()))
 }
 
-fn relative_inside(root: &Path, path: &Path) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn relative_inside(root: &Path, path: &Path) -> Option<(PathBuf, PathBuf)> {
     let resolved = normalize(&resolved_path(path)?);
     let relative = resolved.strip_prefix(root).ok()?.to_path_buf();
     if relative

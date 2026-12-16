@@ -22,13 +22,10 @@ fn programs_plugin(areas: &[&str], script: &str) -> tempfile::TempDir {
 }
 
 const FORWARD: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as programs from "kagan/programs";
 const modules = { programs };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -37,10 +34,8 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify(value ?? null) });
         } catch (error) { reply(job.id, { text: String(error), isError: true }); }
       }
-    });
-  }
-  render() { return "forward"; }
-}
+    })();
+
 "#;
 
 fn forward(

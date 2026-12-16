@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -6,13 +6,13 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use gpui_kit::{App, Entity};
-use gpui_shell::{HostArguments, HostError, HostModule, HostValue};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, PluginId, ThreadOp};
 use serde::Deserialize;
 use serde_json::{Map, Number, Value};
 
 use crate::manifest::{Area, Grant};
+use crate::module::{HostArguments, HostError, HostModule, HostValue};
 
 pub(crate) struct Bound<'a> {
     pub grant: &'a Grant,
@@ -34,13 +34,40 @@ pub(crate) enum Gate {
     Always,
     Area(Area),
     Downloads,
-    Read,
 }
 
-/// The app of the script call in progress. A host function runs inside that call, which already
-/// holds the app, so it must reach the app through here and never through an `AsyncApp`.
+thread_local! {
+    static CURRENT_APP: Cell<*mut App> = const { Cell::new(std::ptr::null_mut()) };
+    static APP_BORROWED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) fn enter_app<R>(cx: &mut App, body: impl FnOnce() -> R) -> R {
+    struct Reset(*mut App);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            CURRENT_APP.with(|slot| slot.set(self.0));
+        }
+    }
+    let previous = CURRENT_APP.with(|slot| slot.replace(cx));
+    let _reset = Reset(previous);
+    body()
+}
+
+/// The app of the script call in progress.
 pub(crate) fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Result<R, HostError> {
-    gpui_shell::with_current_app(f).ok_or_else(|| HostError::new("no kagan app context"))
+    struct Release;
+    impl Drop for Release {
+        fn drop(&mut self) {
+            APP_BORROWED.with(|slot| slot.set(false));
+        }
+    }
+    let pointer = CURRENT_APP.with(Cell::get);
+    if pointer.is_null() || APP_BORROWED.with(|slot| slot.replace(true)) {
+        return Err(HostError::new("no kagan app context"));
+    }
+    let _release = Release;
+    // SAFETY: `enter_app` set the pointer on this thread and keeps it alive for the call.
+    Ok(f(unsafe { &mut *pointer }))
 }
 
 /// Runs `task` on the app's executor and gives back its result, or says the plugin unloaded
@@ -102,12 +129,15 @@ pub(crate) fn modules(
         None => HostModule::new("kagan/process").declarations(crate::process::DECLARATIONS),
     };
     let downloads = match bound {
-        Some(bound) => crate::downloads::module(&bound.downloads, bound.grant, data),
+        Some(bound) => {
+            crate::downloads::module(&bound.downloads, bound.grant, data, id, &values.secrets)
+        }
         None => HostModule::new("kagan/downloads").declarations(crate::downloads::DECLARATIONS),
     };
     let files = crate::files::module(bound.map(|bound| bound.read_roots), id, &values.secrets);
     let status = values.status.clone();
     let secrets = values.secrets.clone();
+    let filesystem = crate::fs::module(id, &secrets, data, bound);
     vec![
         (Gate::Always, jobs.module()),
         (Gate::Always, crate::page::module(id)),
@@ -115,6 +145,8 @@ pub(crate) fn modules(
             Gate::Always,
             crate::ui_host::extend(host(id, values), id, status.as_ref(), &secrets),
         ),
+        (Gate::Always, filesystem),
+        (Gate::Always, files),
         (Gate::Area(Area::Process), process),
         (Gate::Downloads, downloads),
         (Gate::Area(Area::Threads), crate::threads::module(id)),
@@ -125,7 +157,6 @@ pub(crate) fn modules(
         ),
         (Gate::Area(Area::Browser), crate::browser::module()),
         (Gate::Area(Area::Programs), crate::programs::module(data)),
-        (Gate::Read, files),
     ]
 }
 
@@ -178,30 +209,24 @@ fn write_log(
 }
 
 pub(crate) fn to_host(value: Value) -> HostValue {
-    match value {
-        Value::Null => HostValue::Null,
-        Value::Bool(flag) => HostValue::Bool(flag),
-        Value::Number(number) => HostValue::Number(number.as_f64().unwrap_or(f64::NAN)),
-        Value::String(text) => HostValue::Str(text),
-        Value::Array(items) => HostValue::Array(items.into_iter().map(to_host).collect()),
-        Value::Object(fields) => HostValue::Object(
-            fields
-                .into_iter()
-                .map(|(key, value)| (key, to_host(value)))
-                .collect(),
-        ),
-    }
+    value.into()
 }
 
 pub(crate) fn from_host(value: &HostValue) -> Value {
     match value {
-        HostValue::Null => Value::Null,
+        HostValue::Null | HostValue::Callback(_) => Value::Null,
         HostValue::Bool(flag) => Value::Bool(*flag),
         HostValue::Number(number) => number
             .to_string()
             .parse::<Number>()
             .map_or(Value::Null, Value::Number),
         HostValue::Str(text) => Value::String(text.clone()),
+        HostValue::Bytes(bytes) => Value::Array(
+            bytes
+                .iter()
+                .map(|byte| Value::from(u64::from(*byte)))
+                .collect(),
+        ),
         HostValue::Array(items) => Value::Array(items.iter().map(from_host).collect()),
         HostValue::Object(fields) => Value::Object(
             fields
@@ -210,4 +235,10 @@ pub(crate) fn from_host(value: &HostValue) -> Value {
                 .collect(),
         ),
     }
+}
+
+pub(crate) fn byte(number: f64) -> Option<u8> {
+    (number.is_finite() && number.fract() == 0.0 && (0.0..=255.0).contains(&number))
+        .then(|| number.to_string().parse::<u8>().ok())
+        .flatten()
 }

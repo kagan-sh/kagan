@@ -404,10 +404,15 @@ fn get(url: &str) -> std::result::Result<Vec<u8>, UpdateError> {
         &parsed,
         &crate::http::Request {
             headers: &[],
+            method: "GET",
+            body: &[],
             timeout: Duration::from_secs(600),
             connect_timeout: Duration::from_secs(15),
             limit: LIMIT,
-            redirects: crate::http::Redirects::Follow { max: 10, allowed },
+            redirects: crate::http::Redirects::Follow {
+                max: 10,
+                allowed: Box::new(|url, _| allowed(url)),
+            },
         },
     )
     .map_err(|error| match error {
