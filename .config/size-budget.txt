@@ -73,8 +73,8 @@ target 35000
 # Cost: product Rust went from the branch's 147473 to 148184 (+711), tests not counted: the embedder-global mechanism with the Response bridge, the Rust-side pending call map and per-script limit, no-follow module reads with a cap, and the typed host errors and opaque call ids from the S1 review round. allow_expect is 25 for the five module-level rquickjs callback expectations.
 # Cost: product Rust went from epic/decouple-deps's 148266 to 153536 (+5270), tests not counted: the owned WKWebView, WebKitGTK and WebView2 backends in `kg-webview` replace gpui-webview and lb-wry, plus the review round 2 protocol headers, status reasons and synchronous Windows hide. Its three largest files keep the AppKit delegates and the WebView2 host together.
 # Cost: product Rust went from epic/decouple-deps's 153729 to 157005 (+3276), tests not counted: the GPUI-free kg-script crate (QuickJS on rquickjs, the confined module resolver, limits, timers, host modules and standard globals) for Wave 3 S1, plus the review rounds' Response bridge, Rust-side pending call map, no-follow reads, typed host errors, opaque call ids, load cleanup, captured encodeInto access and Windows handle-path checks. allow_expect is 25 for the five module-level rquickjs callback expectations.
-ceiling 157543
-# Cost: product Rust went from epic/decouple-deps's 157395 to 157543 (+148), tests not counted: the settings-action command placement and running-command state, the host-drawn button rows in the plugin's Settings page, and the four-live-page cap with shown-order stamps and eviction; two `#[expect]` markers cover the command placement flags. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 650, `crates/plugins/src/runtime/host/mod.rs` at 612 and `crates/ui/src/kagan/web_panel/native.rs` at 647.
+ceiling 157607
+# Cost: product Rust went from epic/decouple-deps's 157395 to 157607 (+212), tests not counted: the settings-action command placement and activation-keyed running-command state, its required description, and the normal Settings row with the command title, visible description or `Running…` note and right-hand `Run` button named by the title; and the four-live-page cap that evicts only hidden live pages after visibility sync, oldest-shown first, with failed `view: None` entries taking no slot; two `#[expect]` markers cover the command placement flags. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 655, `crates/plugins/src/runtime/host/mod.rs` at 617 and `crates/ui/src/kagan/web_panel/native.rs` at 679.
 # Cost: product Rust went from main's 127186 to 127717 (+531), tests not counted: design::Button and the IconButton kinds with one keyed focus handle, the opacity names, the geometry files, the two new fixed sizes, the gallery's button, icon-button and alpha sections, and the label and focus tests. `crates/ui/src/kagan/design.rs` is listed at 1679 for them. D-design records it.
 # Cost: product Rust went from main's 127186 to 127268 (+82): the list's Show door with its own tab stop and the focus hand-off when the list hides, the top strip every page draws with the list hidden, the one-row needs-you banner, the list's top row on the header line, and the Skills save landing; `thread_row` in `sidebar.rs` is the one place a thread row id is built. Decision L2 records it.
 # Cost: product Rust went from the release's 127186 to 127411 (+225), tests not counted: Move to project is one row that opens a searchable card (`crates/ui/src/kagan/shown.rs` at 1036, with its rows, heading and matcher; `threads.rs` at 684 for the one arm that opens it), the program card opens above the form's foot when the foot is close (`crates/ui/src/kagan/picker/render.rs` at 613), and the Keymap note and Notifications rows. Two `#[expect]` markers are added: `too_many_lines` on the card (one unit with the rows split out) and `needless_pass_by_value` on `thread_pick`, so `allow_expect` is 18. Decision text in the lane report records it.
@@ -138,7 +138,7 @@ crates/plugins/src/runtime/ui_host.rs 702
 crates/plugins/src/runtime/process.rs 696
 crates/plugins/src/runtime/threads.rs 702
 crates/plugins/src/runtime/host/activation.rs 684
-crates/plugins/src/runtime/host/mod.rs 612
+crates/plugins/src/runtime/host/mod.rs 617
 crates/ui/src/kagan/sidebar/list.rs 601
 crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 1572
@@ -155,7 +155,7 @@ crates/ui/src/kagan/threads.rs 725
 crates/core/src/thread/mod.rs 650
 crates/ui/src/kagan/picker/render.rs 619
 crates/kg/src/socket.rs 665
-crates/plugins/src/authoring/manifest/mod.rs 650
+crates/plugins/src/authoring/manifest/mod.rs 655
 crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 628
 crates/ui/src/kagan/archived.rs 790
@@ -267,7 +267,6 @@ crates/core/src/workspace/mod.rs 645
 # Cost: product Rust went from main's 128686 to 128810 (+124), tests not counted: the Archived delete's named-threads op with its expanded dependents and shared history bytes, the partitioned refused-worktree delete that keeps refused trees archived and names them, the per-row delete question's refusal sentence, and the page question cleared on every op end. Decision 482 records it.
 # Cost: product Rust went from main's 137381 to 137521 (+140), tests not counted: the Browser tab's persistent profile (`browser_profile_dir`, `open_browser` with a shared non-incognito builder, a pre-created `browser-profile` WebContext and a pre-build GTK guard on Linux, and the default store on macOS) and the "Clear browser data" toolbar button with its deferred clear, reload, address follow and toast. `crates/ui/src/web_page.rs` is listed at 636. Decision 502 records it.
 crates/ui/src/web_page.rs 636
-crates/ui/src/kagan/web_panel/native.rs 603
 # Cost: product Rust went from main's 138462 to 138643 (+181), tests not counted: the shared working seal rim and ember sheen helpers, the busy label sheen, the live meridian rail tint, the one-shot row settle, the bounded live-row settle tracker in chat work rows and transcript, and the review round's layout-neutral settle and motion module split.
 # Cost: product Rust went from the branch's 138643 to 138770 (+127), tests not counted: the brighter cosine sheen on both busy label and title, the standalone lunar seal core, and the meridian step nodes on the chat rail.
 # Cost: product Rust went from the branch's 138770 to 138775 (+5), tests not counted: the rail bar painted behind the step rows and the 7-point odd node centered on it.
@@ -287,7 +286,7 @@ crates/webview/src/macos/delegates.rs 785
 crates/webview/src/windows/mod.rs 646
 crates/webview/src/windows/webview.rs 902
 # Cost: product Rust went from epic/decouple-deps's 153536 to 153729 (+193), tests not counted: web panels replacing slots through the web panel frame, waiting for the plugin load before opening a page, failing a page over when its main document cannot be served at load time or its web content process stops through the macOS termination callback, the review replacement filling its row, and the neutral loading state. `crates/webview/src/macos/delegates.rs` is listed at 785 and `crates/webview/src/windows/webview.rs` at 902 for the termination callback plumbing.
-crates/ui/src/kagan/web_panel/native.rs 647
+crates/ui/src/kagan/web_panel/native.rs 679
 # Cost: product Rust went from epic/decouple-deps's 157005 to 157092 (+87), tests not counted: plugin `panel.load` with its URL rules moved to `web.rs`, the `LoadPage` host event and web panel navigation within granted hosts, and `null` back to the page's own HTML. `crates/plugins/src/runtime/ui_host.rs` is listed at 702 and `crates/ui/src/kagan/web_panel/native.rs` at 612.
 # Cost: product Rust went from epic/decouple-deps's 157005 to 157308 (+303), tests not counted: the page bridge's `kagan.request` envelope and reply script, the page job request wait with its 1 MiB reply cap and 10 s timeout, the 64-request in-flight cap per page, the Workbench menu/select/status/markdown classes with bundled mark serving, and the example panel usage.
 crates/ui/src/web.rs 626

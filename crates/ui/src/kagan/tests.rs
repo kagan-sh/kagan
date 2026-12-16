@@ -13,9 +13,11 @@ pub(crate) use super::tabs::{
 };
 #[cfg(unix)]
 pub(crate) use super::web_panel::inject;
+pub(crate) use super::web_panel::{
+    TestPage, page_failed, page_held, serve_page, testing_page, testing_pages, testing_set_seen,
+};
 #[cfg(target_os = "macos")]
 pub(crate) use super::web_panel::{deliver as post, forget, mark_stale, queue_page};
-pub(crate) use super::web_panel::{page_failed, page_held, serve_page, testing_page};
 pub(crate) use super::window::{open, window_options};
 
 impl Kagan {

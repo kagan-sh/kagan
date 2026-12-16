@@ -311,6 +311,11 @@ impl Manifest {
                     "a settings command needs when always".into(),
                 ));
             }
+            if command.settings && command.description.is_none() {
+                return Err(Error::Invalid(
+                    "a settings command needs a description".into(),
+                ));
+            }
             if command.description.as_ref().is_some_and(|description| {
                 description.trim().is_empty()
                     || description.chars().count() > crate::commands::DESCRIPTION_CAP

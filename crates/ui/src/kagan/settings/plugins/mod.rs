@@ -245,22 +245,22 @@ fn action_row(command: &CommandContribution, cx: &Context<Kagan>) -> Row {
     let id = format!("plugin-action-{}/{}", command.plugin.0, command.id);
     let busy = PluginHost::try_global(cx)
         .is_some_and(|host| host.read(cx).command_running(&command.plugin, &command.id));
-    let mut button = crate::design::Button::secondary(id.clone(), command.title.clone()).on_click(
-        crate::kagan::controls::dispatch(RunCommand::new(
+    let description = command
+        .description
+        .as_deref()
+        .unwrap_or("Runs this plugin's command.");
+    let mut button = crate::design::Button::secondary(id.clone(), "Run")
+        .accessible_name(command.title.clone())
+        .tooltip(description.to_owned())
+        .on_click(crate::kagan::controls::dispatch(RunCommand::new(
             command.plugin.clone(),
             command.id.clone(),
-        )),
-    );
-    if let Some(description) = &command.description {
-        button = button.tooltip(description.clone());
-    }
+        )));
     if busy {
         button = button.loading().disabled("Running…");
     }
-    Row {
-        bare: true,
-        ..row(&id, "", "", button.into_any_element())
-    }
+    let note = if busy { "Running…" } else { description };
+    row(&id, &command.title, note, button.into_any_element())
 }
 
 fn plugin_row(

@@ -148,9 +148,45 @@ pub(crate) fn testing_page(
                 ipc,
                 life,
                 shown: Some(shown),
+                live: true,
             },
         },
     );
+}
+
+pub(crate) struct TestPage {
+    pub slot: String,
+    pub view: bool,
+    pub live: bool,
+    pub shown: Option<bool>,
+    pub file: String,
+    pub note: Option<String>,
+}
+
+pub(crate) fn testing_pages(cx: &App) -> Vec<TestPage> {
+    let Some(pages) = cx.try_global::<Pages>() else {
+        return Vec::new();
+    };
+    pages
+        .pages
+        .iter()
+        .map(|page| TestPage {
+            slot: page.key.clone(),
+            view: page.view.is_some(),
+            live: page.meta.live,
+            shown: page.meta.shown,
+            file: page.meta.file.clone(),
+            note: page.note.clone(),
+        })
+        .collect()
+}
+
+pub(crate) fn testing_set_seen(slot: &str, seen: u64, cx: &mut App) -> bool {
+    let Some(index) = find(cx, slot) else {
+        return false;
+    };
+    cx.default_global::<Pages>().pages[index].meta.seen = seen;
+    true
 }
 
 struct Panel {

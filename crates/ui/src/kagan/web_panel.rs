@@ -21,7 +21,7 @@ pub(super) fn body(slot: &Slot, window: &mut Window, cx: &mut App) -> AnyElement
     frame(&slot.id, &slot.title, content)
 }
 
-pub(crate) use native::{clear, deliver, drop_plugin, forget, load, repaint, sync};
+pub(crate) use native::{clear, deliver, drop_plugin, forget, load, make_room, repaint, sync};
 
 pub(crate) fn failed(slot: &str, cx: &App) -> Option<String> {
     native::failure(slot, cx)
@@ -89,7 +89,9 @@ mod tests;
 
 #[cfg(all(test, unix))]
 pub(crate) use tests::inject;
+#[cfg(test)]
+pub(crate) use tests::{
+    TestPage, page_failed, page_held, serve_page, testing_page, testing_pages, testing_set_seen,
+};
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use tests::{mark_stale, queue_page};
-#[cfg(test)]
-pub(crate) use tests::{page_failed, page_held, serve_page, testing_page};

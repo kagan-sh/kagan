@@ -154,6 +154,7 @@ fn failed(plugin: &PluginId, panel: &str, generation: u64, reason: String, cx: &
     let held = &mut cx.default_global::<Pages>().pages[index];
     held.view = None;
     held.note = Some(reason);
+    held.meta.live = false;
     cx.refresh_windows();
 }
 

@@ -32,6 +32,10 @@ impl RunCommand {
     }
 }
 
+pub(crate) struct StartedCommand {
+    pub(crate) activation: Option<u64>,
+}
+
 pub(crate) const BINDINGS: &str = "$hotkeys";
 
 pub(crate) const DESCRIPTION_CAP: usize = 200;
@@ -145,18 +149,19 @@ impl PluginHost {
 
     #[must_use]
     pub fn command_running(&self, plugin: &PluginId, command: &str) -> bool {
+        let activation = self.activation(plugin);
         self.running_commands
             .get(plugin)
             .and_then(|commands| commands.get(command))
-            .is_some_and(|count| *count > 0)
+            .is_some_and(|running| running.activation == activation && running.count > 0)
     }
 
-    fn command_started(
+    pub(crate) fn command_started(
         &mut self,
         plugin: &PluginId,
         command: &str,
         cx: &mut gpui_kit::Context<Self>,
-    ) -> bool {
+    ) -> Option<StartedCommand> {
         let known = self.active.get(plugin).is_some_and(|active| {
             active
                 .manifest
@@ -165,28 +170,41 @@ impl PluginHost {
                 .any(|item| item.id == command)
         });
         if !known {
-            return false;
+            return None;
         }
-        *self
+        let activation = self.activation(plugin);
+        let running = self
             .running_commands
             .entry(plugin.clone())
             .or_default()
             .entry(command.to_owned())
-            .or_default() += 1;
+            .or_insert(super::host::RunningCommand {
+                activation,
+                count: 0,
+            });
+        if running.activation == activation {
+            running.count += 1;
+        } else {
+            running.activation = activation;
+            running.count = 1;
+        }
         cx.notify();
-        true
+        Some(StartedCommand { activation })
     }
 
-    fn command_finished(
+    pub(crate) fn command_finished(
         &mut self,
         plugin: &PluginId,
         command: &str,
+        activation: Option<u64>,
         cx: &mut gpui_kit::Context<Self>,
     ) {
         if let Some(commands) = self.running_commands.get_mut(plugin) {
-            if let Some(count) = commands.get_mut(command) {
-                *count -= 1;
-                if *count == 0 {
+            if let Some(running) = commands.get_mut(command)
+                && running.activation == activation
+            {
+                running.count = running.count.saturating_sub(1);
+                if running.count == 0 {
                     commands.remove(command);
                 }
             }
@@ -248,14 +266,14 @@ impl PluginHost {
                 .map_err(kg_domain::OpError::Failed)
                 .map(|_| OpResult::Done)
         });
-        if !counted {
+        let Some(started) = counted else {
             return run;
-        }
+        };
         cx.spawn(async move |cx| {
             let result = run.await;
             let (host, plugin, command) = tracked;
             host.update(cx, |host, cx| {
-                host.command_finished(&plugin, &command, cx);
+                host.command_finished(&plugin, &command, started.activation, cx);
             });
             result
         })

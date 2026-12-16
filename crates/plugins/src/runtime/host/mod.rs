@@ -197,7 +197,7 @@ pub struct PluginHost {
     pub(crate) identities: BTreeMap<PluginId, (String, String)>,
     pub(crate) warnings: BTreeMap<PluginId, String>,
     pub(crate) records: BTreeMap<PluginId, kg_domain::Plugin>,
-    pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, usize>>,
+    pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, RunningCommand>>,
     // Set once every enabled plugin found at launch has had its start.
     pub(crate) started: bool,
     pub(crate) active: BTreeMap<PluginId, Active>,
@@ -237,6 +237,11 @@ pub(crate) async fn hold(host: &Entity<PluginHost>, which: Hold, cx: &mut AsyncA
 #[cfg(not(test))]
 pub(crate) async fn hold(_host: &Entity<PluginHost>, _which: Hold, _cx: &mut AsyncApp) -> bool {
     false
+}
+
+pub(crate) struct RunningCommand {
+    pub(crate) activation: Option<u64>,
+    pub(crate) count: usize,
 }
 
 pub(crate) struct Active {
