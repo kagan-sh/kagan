@@ -38,10 +38,6 @@ export default class Plugin extends View {
   }
   render() { return "secret"; }
 }
-export class Side extends View {
-  init() { throw new Error(`401 for Bearer ${settings().token}`); }
-  render() { return "side"; }
-}
 "#;
 
 fn secret_plugin() -> TempDir {
@@ -49,8 +45,6 @@ fn secret_plugin() -> TempDir {
     let path = plugin.path().join(crate::manifest::FILE);
     let mut value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     value["settings"]["token"] = json!({ "type": "secret", "title": "Linear API key" });
-    value["ui"]["panels"] =
-        json!([{ "id": "side", "title": "Side", "view": "Side", "placement": "left" }]);
     std::fs::write(&path, value.to_string()).unwrap();
     plugin
 }
@@ -235,10 +229,6 @@ fn a_secret_is_read_again_on_enable_and_goes_with_its_plugin(cx: &mut TestAppCon
     assert!(!file.exists());
 }
 
-fn plugin_text(cx: &mut TestAppContext, op: PluginOp) -> String {
-    serde_json::to_string(&run(cx, Op::Plugin(op)).unwrap()).unwrap()
-}
-
 #[gpui_kit::test]
 fn an_error_holding_a_secret_shows_it_hidden_to_every_caller(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
@@ -250,39 +240,6 @@ fn an_error_holding_a_secret_shows_it_hidden_to_every_caller(cx: &mut TestAppCon
     };
     assert!(is_error);
     assert_eq!(text, "401 for Bearer [secret]");
-
-    let window = cx.add_window(|_, _| gpui_kit::EmptyView);
-    let handle = cx.update(|cx| {
-        window
-            .update(cx, |_, window, _cx| window.window_handle())
-            .unwrap()
-    });
-    let task = cx.update(|cx| {
-        crate::PluginHost::global(cx).update(cx, |host, cx| {
-            host.mount_named_view(&PluginId(ID.into()), "Side", handle, cx)
-        })
-    });
-    let mounted = cx.foreground_executor().block_test(task);
-    let Err(crate::MountError::Failed(error)) = mounted else {
-        panic!("{mounted:?}")
-    };
-    assert!(error.contains("401 for Bearer [secret]"), "{error}");
-    cx.run_until_parked();
-
-    let listed = plugin_text(cx, PluginOp::List);
-    assert!(listed.contains("401 for Bearer [secret]"), "{listed}");
-    let logs = plugin_text(
-        cx,
-        PluginOp::Logs {
-            id: PluginId(ID.into()),
-            follow: false,
-            after: None,
-        },
-    );
-    assert!(logs.contains("401 for Bearer [secret]"), "{logs}");
-    for shown in [error, listed, logs] {
-        assert!(!shown.contains(SECRET), "{shown}");
-    }
 }
 
 fn use_mock_keychain(cx: &mut TestAppContext) -> Arc<CredentialStore> {

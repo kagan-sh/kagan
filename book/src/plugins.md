@@ -38,6 +38,12 @@ kg plugin outdated
 
 `kg plugin outdated` lists the git plugins whose ref now names a newer commit. `kg plugin update --all` moves each of them. Settings → Installed has the same check as **Check for updates**, with **Update all** when some are behind. A plugin pinned to a commit is not checked.
 
+A plugin built for kagan's old native plugin UI (a `"view"` panel, `ui.overlay`, a string `ui.settings`, or a `kagan` floor before `0.27.0`) stays installed but is marked outdated and never loads. Its row in Settings → Installed says `Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.` and offers **Update** on a git install. Update lists the repository's tags and picks the newest one whose manifest matches the plugin and fits kagan 0.27.0 or later, then asks to approve it; when none fits it says `no version for kagan 0.27 yet`.
+
+A plugin built for kagan's old native plugin UI shows as outdated in Settings → Installed with `Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.`; it does not load or contribute anything until you update it. Update finds the newest tag that fits this kagan, or says there is no version yet. Install and folder update refuse an outdated manifest.
+
+A plugin built for the old native plugin UI shows as outdated instead of loading. Settings → Installed shows its update sentence (`Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.`); update a git install to let kagan pick the newest fitting tag, or replace a local folder. Installing or updating to an outdated manifest is refused.
+
 If the new version asks for more powers, kagan asks you again, plugin by plugin. `kg plugin update --all` does not approve new powers: it moves each plugin whose update keeps its powers, and lists each one that adds powers under needs approval; update that plugin alone to approve it.
 
 ## Install from an index

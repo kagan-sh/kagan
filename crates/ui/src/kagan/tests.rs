@@ -49,17 +49,6 @@ impl Kagan {
         settings::text_for_test(plugin, key, cx)
     }
 
-    pub(crate) fn settings_view_mounted(&self, id: &kg_domain::PluginId) -> bool {
-        self.slots.settings_views.contains_key(id)
-    }
-
-    pub(crate) fn settings_view_generation(&self, id: &kg_domain::PluginId) -> Option<u64> {
-        self.slots
-            .settings_views
-            .get(id)
-            .map(|(generation, _)| *generation)
-    }
-
     pub(crate) fn agent_integration(&self, cx: &App) -> bool {
         self.prefs.read(cx).agent_integration
     }

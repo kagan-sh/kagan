@@ -66,7 +66,7 @@ fn scheduled_plugin_with(schedules: &Value, main: &str) -> TempDir {
         "id": SCHEDULED,
         "name": "Schedule",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "schedules": schedules,
     });
@@ -86,6 +86,7 @@ fn scheduled(dir: &Path) -> Plugin {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        state: None,
     }
 }
 

@@ -5,16 +5,15 @@ use std::path::Path;
 use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, Op, OpError, OpResult, Plugin, PluginId, PluginOp, Project, ProjectId, Run,
-    ThreadId, ThreadOp, Visibility,
+    EnvironmentSpec, Op, OpResult, Plugin, PluginId, PluginOp, Project, ProjectId, Run, ThreadId,
+    ThreadOp, Visibility,
 };
 
 use crate::kagan::Kagan;
 
 use super::{
-    approvals_waiting, click, click_through_driver, focused_of, git, host_then, install_twin,
-    label, observed_label, open, open_surface, plugin_log, run_op, run_shell, shell, show_panels,
-    shows, value_of, wait_until,
+    approvals_waiting, click, focused_of, git, host_then, label, observed_label, open,
+    open_surface, plugin_log, run_op, run_shell, shell, show_panels, shows, value_of, wait_until,
 };
 
 #[gpui_kit::test]
@@ -37,16 +36,21 @@ fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_relo
     let OpResult::Files(files) = created else {
         panic!("the starter lists its files");
     };
-    // The declarations it type-checks against include KgButton, so the starter can import it.
+    // The starter is a web panel with its declarations beside it.
+    assert!(
+        files.iter().any(|file| file.ends_with("ui/index.html")),
+        "{files:?}"
+    );
     let declared = files.iter().any(|file| {
         file.extension().is_some_and(|extension| extension == "ts")
-            && std::fs::read_to_string(file).is_ok_and(|text| text.contains("KgButton"))
+            && std::fs::read_to_string(file).is_ok_and(|text| text.contains("kagan/jobs"))
     });
     assert!(declared, "{files:?}");
     let manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(folder.join("kagan.json")).unwrap()).unwrap();
     assert_eq!(manifest["commands"][0]["id"], "hello");
     assert!(manifest["commands"][0].get("key").is_none(), "{manifest}");
+    assert_eq!(manifest["ui"]["panels"][0]["web"], "ui/index.html");
 
     // `kg plugin install` waits for the person. The test answers as the person would.
     let install = cx.update(|cx| {
@@ -78,14 +82,12 @@ fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_relo
     cx.run_until_parked();
     open_surface(cx, &id, "hello");
     wait_until(cx, |cx| {
-        observed_label(cx, window, "count").as_deref() == Some("Count 0")
+        shows(cx, window, "panel-dev.kagan.counter-lab-hello-body")
     });
-
-    assert_eq!(click_through_driver(cx, window, "count", None), Ok(()));
-    wait_until(cx, |cx| {
-        observed_label(cx, window, "count").as_deref() == Some("Count 1")
+    let load = cx.update(|cx| {
+        kg_plugins::PluginHost::global(cx).update(cx, |host, cx| host.load_plugin(&id, cx))
     });
-
+    cx.foreground_executor().block_test(load).unwrap();
     let reload = cx.update(|cx| {
         Workspace::dispatch(
             Op::Plugin(PluginOp::Reload {
@@ -98,11 +100,7 @@ fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_relo
     cx.foreground_executor().block_test(reload).unwrap();
     cx.run_until_parked();
     wait_until(cx, |cx| {
-        observed_label(cx, window, "count").as_deref() == Some("Count 0")
-    });
-    assert_eq!(click_through_driver(cx, window, "count", None), Ok(()));
-    wait_until(cx, |cx| {
-        observed_label(cx, window, "count").as_deref() == Some("Count 1")
+        shows(cx, window, "panel-dev.kagan.counter-lab-hello-body")
     });
 
     // The starter's command runs from the shell, and writes to the log `kg plugin logs` reads.
@@ -159,76 +157,6 @@ pub(in crate::tests) fn starter_key_runs_hello(cx: &mut TestAppContext, window: 
     wait_until(cx, |cx| hellos(cx) > before);
 }
 
-/// Every observed element with this id, as its label, in the latest frame, sorted.
-pub(in crate::tests) fn labels_of(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    name: &str,
-) -> Vec<Option<String>> {
-    let mut labels: Vec<Option<String>> = cx
-        .update_window(window, |_, window, _| {
-            crate::ui_registry::snapshots(window)
-                .iter()
-                .filter(|element| {
-                    element.path.last() == Some(&ElementId::Name(name.to_owned().into()))
-                })
-                .map(|element| element.label.as_deref().map(str::to_owned))
-                .collect()
-        })
-        .unwrap();
-    labels.sort();
-    labels
-}
-
-#[gpui_kit::test]
-fn two_panels_with_one_local_id_are_ambiguous_until_a_scope_names_one(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_twin);
-    cx.simulate_window_resize(window, size(px(1400.), px(1800.)));
-    cx.run_until_parked();
-    let open = |id: &str| {
-        let task = cx.update(|cx| {
-            Workspace::dispatch(
-                Op::Surface(kg_domain::SurfaceOp::Open {
-                    plugin: PluginId("dev.kagan.twin".into()),
-                    id: id.into(),
-                }),
-                cx,
-            )
-        });
-        cx.foreground_executor().block_test(task).unwrap();
-    };
-    open("a");
-    open("b");
-    wait_until(cx, |cx| labels_of(cx, window, "count").len() == 2);
-    assert_eq!(
-        labels_of(cx, window, "count"),
-        [Some("A 0".into()), Some("B 0".into())]
-    );
-
-    // Without a scope the click is refused and nothing changes; it does not panic.
-    let refused = click_through_driver(cx, window, "count", None);
-    assert!(
-        matches!(&refused, Err(OpError::Invalid(message)) if message.contains("2 elements")),
-        "{refused:?}"
-    );
-    cx.run_until_parked();
-    assert_eq!(
-        labels_of(cx, window, "count"),
-        [Some("A 0".into()), Some("B 0".into())]
-    );
-
-    // Scoped to panel B, the click reaches only that panel.
-    let scoped = click_through_driver(cx, window, "count", Some("surface-page"));
-    assert_eq!(scoped, Ok(()));
-    wait_until(cx, |cx| {
-        labels_of(cx, window, "count").contains(&Some("B 1".into()))
-    });
-    assert_eq!(
-        labels_of(cx, window, "count"),
-        [Some("A 0".into()), Some("B 1".into())]
-    );
-}
-
 #[gpui_kit::test]
 fn the_switch_and_the_custom_command_input_state_their_values(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -274,7 +202,7 @@ fn installing_from_the_plugins_box_asks_for_approval_in_needs_you(cx: &mut TestA
         "id": "dev.kagan.echo",
         "name": "Echo",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Echo things back.",
         "powers": { "clipboard": { "write": true } },
@@ -569,24 +497,20 @@ pub(in crate::tests) fn install_page(data: &Path) {
         "id": PAGE,
         "name": "Page",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "A test page.",
         "powers": {},
-        "ui": {"panels": [{"id": "page", "title": "Page", "view": "Page", "placement": "center", "follows": "thread"}]}
+        "ui": {"panels": [{"id": "page", "title": "Page", "web": "ui/index.html", "placement": "center", "follows": "thread"}]}
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(
         root.join("main.js"),
-        r#"import { View, div } from "gpui-kit";
-import { KgButton } from "gpui-component";
-export default class Plugin extends View {}
-export class Page extends View {
-  render() { return div().child(new KgButton("page-button").label("Page")); }
-}
-"#,
+        "import { View } from \"gpui-kit\";\nexport default class Plugin extends View {\n  render() { return \"\"; }\n}\n",
     )
     .unwrap();
+    std::fs::create_dir(root.join("ui")).unwrap();
+    std::fs::write(root.join("ui/index.html"), "<p>Page</p>").unwrap();
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     store
         .insert_plugin(&Plugin {
@@ -598,6 +522,7 @@ export class Page extends View {
             approved: serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }

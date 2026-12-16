@@ -23,11 +23,7 @@ pub(in crate::tests) fn host_then(
     install: impl FnOnce(&Path),
 ) -> tempfile::TempDir {
     let data = app_then(cx, install);
-    let started = cx.update(|cx| {
-        let mut catalog = gpui_shell::components::registry().unwrap();
-        crate::register_components(&mut catalog).unwrap();
-        kg_plugins::init(cx, catalog.freeze().unwrap())
-    });
+    let started = cx.update(kg_plugins::init);
     cx.foreground_executor().block_test(started).unwrap();
     data
 }

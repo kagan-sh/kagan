@@ -27,7 +27,6 @@ pub(crate) mod menus;
 mod navigation;
 mod needs;
 mod notify;
-mod overlays;
 pub(crate) mod parent;
 pub(crate) mod picker;
 mod place;

@@ -57,7 +57,8 @@ mod work;
 use message::{message_view, notice_view};
 
 pub(crate) use embed::{Place, boxed, shown_threads};
-pub(crate) use kind::{cut, step};
+#[cfg(test)]
+pub(crate) use kind::cut;
 
 // A thread that starts as a chat holds its first message in the box, where the model, effort and
 // mode chips are, instead of having it typed into a terminal.

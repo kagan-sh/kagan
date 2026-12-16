@@ -84,7 +84,7 @@ fn install_header_plugin(
         "id": id,
         "name": name,
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Header command buttons on the thread title.",
         "powers": {},
@@ -126,6 +126,7 @@ export default class Plugin extends View {
             approved: serde_json::json!({ "powers": {}, "downloads": {}, "folders": {} }),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }

@@ -7,7 +7,7 @@ use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, EmptyView, Entity, Task, WeakEntity, WindowOptions,
 };
 use gpui_shell::policy::{self, Policy};
-use gpui_shell::{Capabilities, ShellRuntime};
+use gpui_shell::{Capabilities, FrozenComponentRegistry, ShellRuntime};
 use kg_core::Workspace;
 use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
@@ -93,6 +93,17 @@ pub(crate) async fn activate(
             record.id
         )));
     }
+    if let Some(reason) = discovered.manifest.outdated() {
+        let id = record.id.clone();
+        host.update(cx, |host, cx| {
+            host.unload(&id, cx);
+            host.active.remove(&id);
+            host.warnings.remove(&id);
+            host.outdated.insert(id, reason);
+            cx.notify();
+        });
+        return Ok(());
+    }
     let approved = crate::ops::approved(record)?;
     let asked = Grant::of(&discovered.manifest, &record.root);
     if !asked.within(&approved) {
@@ -128,6 +139,7 @@ pub(crate) async fn activate(
             .map_or(0, |active| active.generation);
         host.begin_activation(&record.id);
         host.warnings.remove(&record.id);
+        host.outdated.remove(&record.id);
         let manifest = &discovered.manifest;
         let identity = (manifest.name.clone(), manifest.version.clone());
         host.identities.insert(record.id.clone(), identity);
@@ -445,12 +457,13 @@ impl PluginHost {
         let failed = |error: &dyn std::fmt::Display| {
             OpError::Failed(format!("plugin {id} failed to load: {error}"))
         };
-        let runtime = match ShellRuntime::new_isolated_with_components(self.components.clone())
-            .map_err(|e| failed(&e))
-        {
-            Ok(runtime) => runtime,
-            Err(error) => return Task::ready(Err(error)),
-        };
+        let runtime =
+            match ShellRuntime::new_isolated_with_components(FrozenComponentRegistry::default())
+                .map_err(|e| failed(&e))
+            {
+                Ok(runtime) => runtime,
+                Err(error) => return Task::ready(Err(error)),
+            };
         let data = self.plugin_data(id);
         if let Err(error) = std::fs::create_dir_all(&data).map_err(|e| failed(&e)) {
             return Task::ready(Err(error));
@@ -664,8 +677,7 @@ impl PluginHost {
             runtime,
             window: window.into(),
             view,
-            views: Vec::new(),
-            application,
+            _application: application,
             jobs: jobs.clone(),
             processes,
             downloads,

@@ -20,7 +20,7 @@ pub(in crate::tests) fn install_twin(data: &Path) {
     let root = data.join("plugins").join("twin");
     std::fs::create_dir_all(&root).unwrap();
     let manifest = json!({
-        "id": TWIN, "name": "Twin", "version": "1.0.0", "kagan": ">=0.1.0", "entry": "main.js",
+        "id": TWIN, "name": "Twin", "version": "1.0.0", "kagan": ">=0.27.0", "entry": "main.js",
         "commands": [{ "id": "echo", "title": "Echo", "key": "secondary-alt-y" }]
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
@@ -40,6 +40,7 @@ pub(in crate::tests) fn install_twin(data: &Path) {
             approved: json!({ "powers": {}, "downloads": {}, "folders": {} }),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }
@@ -343,7 +344,7 @@ pub(in crate::tests) fn install_tool(data: &Path, id: &str, key: Option<&str>, e
         command["key"] = json!(key);
     }
     let manifest = json!({
-        "id": id, "name": id, "version": "1.0.0", "kagan": ">=0.1.0", "entry": "main.js",
+        "id": id, "name": id, "version": "1.0.0", "kagan": ">=0.27.0", "entry": "main.js",
         "commands": [command]
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
@@ -363,6 +364,7 @@ pub(in crate::tests) fn install_tool(data: &Path, id: &str, key: Option<&str>, e
             approved: json!({ "powers": {}, "downloads": {}, "folders": {} }),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }

@@ -42,6 +42,12 @@ impl Watchdog {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginState {
+    Ready,
+    Outdated { reason: String },
+}
+
 #[derive(Clone)]
 pub struct PluginStatus {
     pub id: kg_domain::PluginId,
@@ -54,6 +60,7 @@ pub struct PluginStatus {
     pub powers: Vec<String>,
     /// Whether the person has it enabled.
     pub enabled: bool,
+    pub state: PluginState,
     /// Whether it has been slow enough to warn about.
     pub slow: bool,
     /// Why it failed to load, when it did.

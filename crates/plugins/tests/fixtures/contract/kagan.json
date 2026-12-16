@@ -2,7 +2,7 @@
   "id": "dev.test.contract",
   "name": "Contract",
   "version": "1.0.0",
-  "kagan": ">=0.1.0",
+  "kagan": ">=0.27.0",
   "entry": "entry.js",
   "instructions": "A logic-contract probe plugin.",
   "instruct": true,

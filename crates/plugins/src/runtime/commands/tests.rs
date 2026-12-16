@@ -12,7 +12,7 @@ fn read(commands: &Value) -> Result<crate::manifest::Manifest, OpError> {
         "id": "dev.test.menu",
         "name": "Menu",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "commands": commands,
     });

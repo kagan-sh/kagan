@@ -227,10 +227,6 @@ A hidden kagan that runs one local plugin beside the person's own, started with 
 A plugin panel placed in the center. The host draws its title and Close. The thread's terminal stays, and Close shows it again.
 _Avoid_: Screen (that word is the terminal), pane, dock
 
-**Overlay**:
-A plugin view drawn over the center that takes no input. The sidebars drawn over the center in a narrow window are the left and right overlay; say plugin overlay when both could be meant.
-_Avoid_: Layer, HUD
-
 **Slot**:
 A part of the window a plugin panel may replace: `threads`, the body of the thread list, `review`, the body of the file review, or `chat`, the body of an ACP thread's transcript. The person picks Built-in or one plugin per slot. The host keeps the rail, the questions, the counts, the review footer, the prompt box and Send.
 _Avoid_: Spot (that word is for what kagan refuses), takeover, override
@@ -238,22 +234,6 @@ _Avoid_: Spot (that word is for what kagan refuses), takeover, override
 **Command list**:
 The window's list of every command, with its key, that runs one by name; it also searches threads by title and kept terminal text.
 _Avoid_: Palette (that word is the theme's colors), launcher
-
-**KgButton**:
-The command button a plugin script builds. It takes the calls of the shell's `Button`, and `kg ui` can find, click and read it. The shell's `Button` cannot be observed, so `kg plugin check` warns on it.
-_Avoid_: Button (in plugin scripts), observed button
-
-**KgInput**:
-The single-line text field a plugin script builds from `gpui-component`. `new KgInput(state)` takes an `InputState` created with `InputState.new(placeholder?, initial?)`, two optional strings. `aria_label` is its accessible name. `kg ui` can find it, click it, type into it, and read its name, value and focus. The shell's `Input`, and gpui-base's `InputState`, are not this field.
-_Avoid_: Input (when `kg ui` must see the field)
-
-**KgTextarea**:
-The multi-line text field a plugin script builds from `gpui-component`. `new KgTextarea(state)` takes a `TextareaState` created with `TextareaState.new(initial?)`, one optional string. Same contract as `KgInput`. gpui-base's `TextareaState` is a different value.
-_Avoid_: Textarea (when `kg ui` must see the field)
-
-**WebView**:
-The page a plugin panel shows. It loads one http or https URL on `127.0.0.1`, `localhost`, or a host the plugin may fetch, and it fills the panel. `store(true)` keeps cookies and storage under the plugin data folder. The Browser tab is separate.
-_Avoid_: address bar, embedded browser
 
 **Web panel**:
 A plugin panel whose body is an HTML file in the plugin folder. The page loads only that folder, talks to its plugin script, and uses the Workbench theme. `"store": true` keeps cookies and storage under the plugin data folder. `kg ui` sees the panel as a document named by its panel title and drives its controls through snapshot refs; `kg surface` runs the same scripts.

@@ -1,14 +1,12 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gpui_kit::WeakEntity;
-use gpui_shell::ScriptView;
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
 use crate::index;
 use crate::manifest::{Area, Grant, Setting};
-use crate::{PluginStatus, PluginTheme, SET};
+use crate::{PluginState, PluginStatus, PluginTheme, SET};
 
 use super::PluginHost;
 use crate::manifest::ViewGrant;
@@ -126,6 +124,11 @@ impl PluginHost {
                     eprintln!("kg: {error}");
                     Grant::default()
                 });
+                let state = self.outdated.get(id).map_or(PluginState::Ready, |reason| {
+                    PluginState::Outdated {
+                        reason: reason.clone(),
+                    }
+                });
                 PluginStatus {
                     id: id.clone(),
                     name: self
@@ -136,6 +139,7 @@ impl PluginHost {
                     source: crate::index::shown(&record.source),
                     powers: approved.lines(),
                     enabled: record.enabled,
+                    state,
                     slow: watchdog.is_some_and(|watchdog| watchdog.slow),
                     error: self.failure(id),
                     note: tool_notes.get(id).cloned(),
@@ -189,39 +193,6 @@ impl PluginHost {
             .get(id)
             .map(|active| active.icon.as_slice())
             .filter(|icon| !icon.is_empty())
-    }
-}
-impl PluginHost {
-    #[must_use]
-    pub fn view_fetch(
-        &self,
-        id: gpui_kit::EntityId,
-    ) -> Option<(WeakEntity<ScriptView>, PluginId, Vec<ViewGrant>)> {
-        for (plugin, active) in &self.active {
-            let Some(loaded) = &active.loaded else {
-                continue;
-            };
-            let view = if loaded.view.entity_id() == id {
-                Some(loaded.view.downgrade())
-            } else {
-                loaded
-                    .views
-                    .iter()
-                    .find(|view| view.entity_id() == id)
-                    .cloned()
-            };
-            if let Some(view) = view {
-                let grants = active
-                    .grant
-                    .powers
-                    .fetch
-                    .iter()
-                    .filter_map(|fetch| fetch.view_grant().ok())
-                    .collect();
-                return Some((view, plugin.clone(), grants));
-            }
-        }
-        None
     }
 }
 impl PluginHost {

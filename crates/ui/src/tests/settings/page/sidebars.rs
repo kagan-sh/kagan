@@ -19,7 +19,7 @@ fn a_long_note_above_a_settings_row_does_not_block_its_click(cx: &mut TestAppCon
             &format!("{parent}/plugin"),
             &json!({
                 "id": "dev.test.long-note", "name": "Long note", "version": "1.0.0",
-                "kagan": ">=0.1.0", "entry": "main.js", "instructions": "Test.", "powers": {}
+                "kagan": ">=0.27.0", "entry": "main.js", "instructions": "Test.", "powers": {}
             }),
             "export default class Plugin {}\n",
         );

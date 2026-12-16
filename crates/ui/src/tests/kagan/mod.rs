@@ -48,7 +48,7 @@ mod usage;
 mod worktree;
 
 pub(in crate::tests) use approvals::approvals_waiting;
-pub(in crate::tests) use commands::{NAVIGATOR, run_navigator};
+pub(in crate::tests) use commands::NAVIGATOR;
 #[cfg(unix)]
 pub(in crate::tests) use keys::notice_of;
 pub(in crate::tests) use marks::{install_navigator, plugin_log, wait_for_mark};
@@ -62,8 +62,8 @@ pub(in crate::tests) use paint::{
 #[cfg(unix)]
 pub(in crate::tests) use plugins::host;
 pub(in crate::tests) use plugins::{
-    PAGE, PAGE_FRAME, add_project, committed_repo, init_repo, install_page, open_lines,
-    open_with_plugins, open_with_plugins_then, repo_thread, run_hidden_shell,
+    PAGE, PAGE_FRAME, add_project, committed_repo, init_repo, open_lines, open_with_plugins,
+    open_with_plugins_then, repo_thread, run_hidden_shell,
 };
 pub(in crate::tests) use remove::right_click;
 #[cfg(unix)]
@@ -82,10 +82,7 @@ pub(in crate::tests) use support::{
     wait_for_screen, wait_until, wait_until_reporting,
 };
 pub(crate) use support::{open, open_empty, open_then, run_shell, start_plugin};
-pub(in crate::tests) use surfaces::{
-    click_through_driver, install_overlay, install_twin, observed_label, open_surface,
-    overlay_source, run_op,
-};
+pub(in crate::tests) use surfaces::{click_through_driver, observed_label, open_surface, run_op};
 #[cfg(unix)]
 pub(in crate::tests) use terminal::{cell_point, selection, shown_row};
 pub(in crate::tests) use terminal::{

@@ -40,7 +40,7 @@ pub(crate) struct Grant {
 }
 
 impl Grant {
-    pub(crate) fn of(manifest: &Manifest, root: &Path) -> Self {
+    pub(crate) fn of(manifest: &Manifest, _root: &Path) -> Self {
         Self {
             powers: manifest.powers.clone(),
             folders: manifest
@@ -58,8 +58,7 @@ impl Grant {
                 })
                 .collect(),
             paths: BTreeMap::new(),
-            page_store: manifest.ui.panels.iter().any(|panel| panel.store)
-                || crate::development::calls_webview_store(root),
+            page_store: manifest.ui.panels.iter().any(|panel| panel.store),
             instruct: manifest.instruct,
             skills: !manifest.skills.is_empty(),
             schedules: manifest

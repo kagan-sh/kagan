@@ -18,100 +18,42 @@ use crate::ui_registry::{Facts, Located, locate};
 pub(in crate::kagan) fn mount(
     declared: &Declared,
     details: bool,
-    window: &mut Window,
+    _window: &mut Window,
     cx: &mut Context<Kagan>,
     warm: Option<Result<(), String>>,
 ) -> Slot {
     let mut slot = Slot::new(declared, details, cx);
-    let handle = window.window_handle();
     let plugin = declared.plugin.clone();
     let panel = declared.id.clone();
     slot.web = PluginHost::global(cx).read(cx).web_file(&plugin, &panel);
     if let Some(Err(message)) = warm {
-        slot.web = None;
-        slot.error = Some(message.clone());
+        slot.error = Some(message);
         cx.notify();
         return slot;
     }
     if slot.web.is_none() {
-        let direct = PluginHost::global(cx).update(cx, |host, cx| {
-            host.mount_panel_direct(&plugin, &panel, window, cx)
-        });
-        match direct {
-            Some(Ok(view)) => {
-                let watch = std::rc::Rc::new(cx.subscribe(
-                    &view,
-                    |_, _, _: &gpui_shell::SnapshotPublished, cx| {
-                        cx.notify();
-                    },
-                ));
-                slot.view = Some(view);
-                slot.snapshot_watch = Some(watch);
-                return slot;
-            }
-            Some(Err(error)) => {
-                slot.error = Some(mount_error(&error));
-                cx.notify();
-                return slot;
-            }
-            None => {}
-        }
-    }
-    if slot.web.is_some() && warm.is_some() {
+        slot.error = Some(format!("plugin {plugin} has no web panel {panel}"));
+        cx.notify();
         return slot;
     }
     let id = slot.id.clone();
     let weak = cx.weak_entity();
-    let task = if slot.web.is_some() {
-        let load = PluginHost::global(cx).update(cx, |host, cx| host.load_plugin(&plugin, cx));
-        let generation = PluginHost::global(cx)
-            .read(cx)
-            .load_generation(&plugin)
-            .unwrap_or(slot.generation);
-        slot.generation = generation;
-        let plugin = plugin.clone();
-        cx.spawn(async move |_, cx| {
-            if let Err(error) = load.await {
-                let _ = weak.update(cx, |kagan, cx| {
-                    kagan.fill_mount(
-                        &id,
-                        &plugin,
-                        generation,
-                        None,
-                        Some(&mount_error(&error)),
-                        cx,
-                    );
-                });
-            } else {
-                let _ = weak.update(cx, |_, cx| cx.notify());
-            }
-        })
-    } else {
-        let mounted = PluginHost::global(cx)
-            .update(cx, |host, cx| host.mount_panel(&plugin, &panel, handle, cx));
-        let generation = PluginHost::global(cx)
-            .read(cx)
-            .load_generation(&plugin)
-            .unwrap_or(slot.generation);
-        slot.generation = generation;
-        let plugin = plugin.clone();
-        cx.spawn(async move |_, cx| {
-            let (view, error) = match mounted.await {
-                Ok(view) => (Some(view), None),
-                Err(error) => (None, Some(mount_error(&error))),
-            };
+    let load = PluginHost::global(cx).update(cx, |host, cx| host.load_plugin(&plugin, cx));
+    let generation = PluginHost::global(cx)
+        .read(cx)
+        .load_generation(&plugin)
+        .unwrap_or(slot.generation);
+    slot.generation = generation;
+    let plugin = plugin.clone();
+    let task = cx.spawn(async move |_, cx| {
+        if let Err(error) = load.await {
             let _ = weak.update(cx, |kagan, cx| {
-                kagan.fill_mount(
-                    &id,
-                    &plugin,
-                    generation,
-                    view.as_ref(),
-                    error.as_deref(),
-                    cx,
-                );
+                kagan.fill_mount(&id, &plugin, generation, Some(&mount_error(&error)), cx);
             });
-        })
-    };
+        } else {
+            let _ = weak.update(cx, |_, cx| cx.notify());
+        }
+    });
     slot = Slot {
         _mount: Some(task),
         ..slot
@@ -125,7 +67,6 @@ impl Kagan {
         id: &str,
         plugin: &PluginId,
         generation: u64,
-        view: Option<&gpui_kit::Entity<gpui_shell::ScriptView>>,
         error: Option<&str>,
         cx: &mut Context<Self>,
     ) {
@@ -142,15 +83,6 @@ impl Kagan {
             .chain(self.slots.replaced.mounted.values_mut())
         {
             if slot.id == id && slot.generation == generation {
-                if let Some(view) = view {
-                    slot.snapshot_watch = Some(std::rc::Rc::new(cx.subscribe(
-                        view,
-                        |_, _, _: &gpui_shell::SnapshotPublished, cx| {
-                            cx.notify();
-                        },
-                    )));
-                    slot.view = Some(view.clone());
-                }
                 if let Some(error) = error {
                     slot.error = Some(error.to_owned());
                 }
@@ -231,10 +163,12 @@ pub(in crate::kagan) fn tool_region(
     kagan.slots.tool.as_ref().map(|slot| {
         div()
             .id("surface-tool")
+            .size_full()
             .child(
                 div()
                     .id(ElementId::Name(body_id(&slot.id).into()))
                     .ui_container()
+                    .size_full()
                     .track_focus(&slot.focus)
                     .child(plugin_body(slot, false, window, cx)),
             )
@@ -252,19 +186,12 @@ pub(super) fn center_body(slot: &Slot, window: &mut Window, cx: &mut Context<Kag
             .id(id)
             .child(body)
             .into_any_element()
-    } else if slot.web.is_none() {
+    } else {
         div()
             .size_full()
             .p(px(space(SpaceStep::Lg, cx)))
             .ui_container()
             .overflow_y_scrollbar()
-            .id(id)
-            .child(body)
-            .into_any_element()
-    } else {
-        div()
-            .size_full()
-            .overflow_hidden()
             .id(id)
             .child(body)
             .into_any_element()

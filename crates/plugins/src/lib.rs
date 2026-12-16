@@ -35,12 +35,12 @@ pub use contributions::{Contributions, Follows, PanelContribution, Placement, St
 pub(crate) use host::{Discovered, PluginHostGlobal, discover};
 pub use host::{MountError, PluginHost, init};
 pub use index::shown;
-pub use manifest::{AgentChoice, Setting, ViewGrant, ViewScheme};
+pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
 pub use ui_host::{
     HostContext, HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchColors, WorkbenchTheme,
 };
-pub use watchdog::PluginStatus;
+pub use watchdog::{PluginState, PluginStatus};
 pub use web_store::keep_store;
 #[cfg(target_os = "macos")]
 pub use web_store::macos_major;

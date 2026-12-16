@@ -4,8 +4,7 @@ use std::future::Future;
 use async_channel::Sender;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global, Pixels, Size,
-    WindowId,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global, WindowId,
 };
 use gpui_shell::{HostArguments, HostError, HostModule, HostValue};
 use kg_core::Workspace;
@@ -126,8 +125,6 @@ pub struct HostUi {
     windows: BTreeMap<WindowId, HostContext>,
     front: Option<WindowId>,
     waiting: BTreeMap<PluginId, Vec<Sender<HostValue>>>,
-    // Kept apart from `HostContext`, which `set_context` rebuilds on every change of the window.
-    overlays: BTreeMap<WindowId, Size<Pixels>>,
     theme: Option<WorkbenchTheme>,
 }
 
@@ -141,7 +138,6 @@ impl HostUi {
             windows: BTreeMap::new(),
             front: None,
             waiting: BTreeMap::new(),
-            overlays: BTreeMap::new(),
             theme: None,
         });
         cx.set_global(HostUiGlobal(ui));
@@ -234,24 +230,8 @@ impl HostUi {
             .map(|context| (context.thread_id.clone(), context.project_id.clone()))
     }
 
-    /// Whether `window` already told overlays this size, in pixels.
-    #[must_use]
-    pub fn overlay_is(&self, window: WindowId, size: Size<Pixels>) -> bool {
-        self.overlays.get(&window) == Some(&size)
-    }
-
-    /// The size of the area overlays draw over, read by plugins as `context().overlay`.
-    pub fn set_overlay(&mut self, window: WindowId, size: Size<Pixels>) {
-        if self.overlay_is(window, size) {
-            return;
-        }
-        self.overlays.insert(window, size);
-        self.changed();
-    }
-
     pub fn remove_window(&mut self, id: WindowId, cx: &mut Context<Self>) {
         self.windows.remove(&id);
-        self.overlays.remove(&id);
         if self.front == Some(id) {
             self.front = self.windows.keys().next().copied();
         }
@@ -293,10 +273,7 @@ impl HostUi {
     }
 
     pub(crate) fn context_for(&self, plugin: &PluginId) -> HostValue {
-        let Some((id, context)) = self
-            .front
-            .and_then(|id| self.windows.get(&id).map(|context| (id, context)))
-        else {
+        let Some(context) = self.front.and_then(|id| self.windows.get(&id)) else {
             return to_host(serde_json::json!({
                 "focused": false,
                 "theme": self
@@ -306,19 +283,10 @@ impl HostUi {
             }));
         };
         let mut value = serde_json::to_value(context).unwrap_or(Value::Null);
-        if let Some(object) = value.as_object_mut() {
-            if let Some(props) = context.props.get(plugin) {
-                object.insert("props".into(), props.clone());
-            }
-            if let Some(size) = self.overlays.get(&id) {
-                object.insert(
-                    "overlay".into(),
-                    serde_json::json!({
-                        "width": f32::from(size.width),
-                        "height": f32::from(size.height),
-                    }),
-                );
-            }
+        if let Some(object) = value.as_object_mut()
+            && let Some(props) = context.props.get(plugin)
+        {
+            object.insert("props".into(), props.clone());
         }
         to_host(value)
     }

@@ -101,7 +101,7 @@ fn job_plugin(id: &str, extra: Value, script: &str) -> TempDir {
         "id": id,
         "name": id,
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
     });
     if let Value::Object(fields) = extra {

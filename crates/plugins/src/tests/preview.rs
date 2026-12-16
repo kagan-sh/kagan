@@ -592,6 +592,7 @@ fn installed_record(root: &Path) -> Plugin {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        state: None,
     }
 }
 

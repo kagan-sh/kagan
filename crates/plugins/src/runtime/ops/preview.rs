@@ -9,7 +9,7 @@ use kg_domain::{OpError, OpResult, Plugin, PluginPreview, PluginPreviewOp, Previ
 use kg_process::Process;
 
 use crate::host::{Hold, hold};
-use crate::manifest::Grant;
+use crate::manifest::{Grant, OLD_UI_SENTENCE};
 use crate::runtime::preview::{self, Running};
 use crate::{PluginHost, Result};
 
@@ -49,6 +49,9 @@ async fn start(
         .await?;
     let fetched = fetch_local(host, root, cx).await?;
     let manifest = &fetched.discovered.manifest;
+    if manifest.outdated().is_some() {
+        return Err(OpError::Invalid(OLD_UI_SENTENCE.to_owned()));
+    }
     let grant = Grant::of(manifest, &fetched.root);
     let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
     let id = preview::new_id();
@@ -80,6 +83,7 @@ async fn start(
         approved: serde_json::to_value(&grant)?,
         skills: manifest.skills.clone(),
         error: None,
+        state: None,
     };
     let info = PluginPreview {
         id: id.clone(),

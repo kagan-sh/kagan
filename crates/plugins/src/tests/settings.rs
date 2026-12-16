@@ -12,7 +12,7 @@ fn manifest(settings: &Value) -> Value {
         "id": ID,
         "name": "Echo",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Echo things back.",
         "powers": {},

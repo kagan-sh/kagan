@@ -6,7 +6,7 @@ use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp};
 use serde_json::json;
 
 use super::{
-    aria_label, install_plugins, plugin_config, plugin_config_of, plugin_enabled, run_op,
+    aria_label, install_plugins, plugin_config, plugin_config_of, plugin_enabled,
     set_plugin_config, settings_text, write_plugin,
 };
 use crate::tests::kagan::{
@@ -14,7 +14,6 @@ use crate::tests::kagan::{
 };
 
 const PREFS: &str = "dev.test.prefs";
-const VIEW: &str = "dev.test.view";
 const OTHER: &str = "dev.test.other";
 const OLD: &str = "dev.test.old";
 
@@ -86,17 +85,6 @@ fn a_folder_approval_shows_in_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_plugin_with_only_a_settings_view_gets_a_page(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
-    cx.run_until_parked();
-    open_settings(cx, window);
-    assert!(
-        cx.update(|cx| kagan.read(cx).settings_view_mounted(&PluginId(VIEW.into()))),
-        "its own view is mounted"
-    );
-}
-
-#[gpui_kit::test]
 fn the_installed_switch_disables_and_enables_a_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -130,7 +118,7 @@ fn a_plugin_that_did_not_start_offers_update_and_remove(cx: &mut TestAppContext)
         "id": OLD,
         "name": "Old",
         "version": "1.1.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "A command only.",
         "powers": {},
@@ -188,7 +176,7 @@ pub(in crate::tests) fn install_old_plugin(data: &Path) {
             "id": OLD,
             "name": "Old",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "A plugin with a toolbar.",
             "powers": {},
@@ -217,59 +205,6 @@ fn two_plugins_with_the_same_key_stay_apart(cx: &mut TestAppContext) {
         json!(true),
         "the first plugin did not"
     );
-}
-
-#[gpui_kit::test]
-fn disabling_a_plugin_with_its_page_open_moves_the_page_and_drops_its_view(
-    cx: &mut TestAppContext,
-) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
-    cx.run_until_parked();
-    open_settings(cx, window);
-    assert!(cx.update(|cx| kagan.read(cx).settings_view_mounted(&PluginId(VIEW.into()))));
-
-    run_op(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(VIEW.into()),
-        }),
-    );
-    assert!(!cx.update(|cx| kagan.read(cx).settings_view_mounted(&PluginId(VIEW.into()))));
-    assert!(shows(cx, window, "settings-page"));
-}
-
-#[gpui_kit::test]
-fn reloading_a_plugin_with_its_page_open_mounts_its_view_again(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
-    cx.run_until_parked();
-    open_settings(cx, window);
-    let before = cx.update(|cx| {
-        kagan
-            .read(cx)
-            .settings_view_generation(&PluginId(VIEW.into()))
-    });
-    assert!(before.is_some());
-
-    run_op(
-        cx,
-        Op::Plugin(PluginOp::Reload {
-            id: PluginId(VIEW.into()),
-            thread_id: None,
-        }),
-    );
-    let host = cx.update(|cx| {
-        kg_plugins::PluginHost::global(cx)
-            .read(cx)
-            .generation(&PluginId(VIEW.into()))
-    });
-    let after = cx.update(|cx| {
-        kagan
-            .read(cx)
-            .settings_view_generation(&PluginId(VIEW.into()))
-    });
-    assert_ne!(before, after, "the view was made again");
-    assert_eq!(after, host, "and it matches the plugin's new load");
-    assert!(cx.update(|cx| kagan.read(cx).settings_view_mounted(&PluginId(VIEW.into()))));
 }
 
 #[gpui_kit::test]
@@ -420,4 +355,63 @@ fn a_plugin_row_starts_with_its_controls_and_no_bullet(cx: &mut TestAppContext) 
         "the first control starts at the row's edge, with no bullet before it: {}",
         details_x - anchor_x
     );
+}
+
+#[gpui_kit::test]
+fn an_outdated_plugin_row_says_its_sentence_and_offers_update_and_disable(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins_then(cx, install_outdated_git_plugin);
+    cx.run_until_parked();
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    let note = aria_label(cx, window, &format!("setting-row-{OUTDATED}-note"))
+        .expect("the outdated row has its sentence");
+    assert_eq!(note, kg_plugins::OLD_UI_SENTENCE);
+    assert!(present(cx, window, &format!("plugin-update-{OUTDATED}")));
+    assert!(present(cx, window, &format!("plugin-{OUTDATED}")));
+    let list = cx.update(|cx| Workspace::dispatch(Op::Plugin(PluginOp::List), cx));
+    let OpResult::Plugins(list) = cx.foreground_executor().block_test(list).unwrap() else {
+        panic!("list")
+    };
+    let row = list
+        .into_iter()
+        .find(|plugin| plugin.id == PluginId(OUTDATED.into()))
+        .expect("the outdated plugin");
+    assert_eq!(row.state.as_deref(), Some("outdated"));
+    assert_eq!(row.error.as_deref(), Some(kg_plugins::OLD_UI_SENTENCE));
+
+    // It contributes no panel, so a choice that names it falls back to the built-in.
+    let _ = data;
+}
+
+const OUTDATED: &str = "dev.test.outdated";
+
+fn install_outdated_git_plugin(data: &Path) {
+    let root = data.join("outdated");
+    std::fs::create_dir_all(&root).unwrap();
+    let manifest = json!({
+        "id": OUTDATED,
+        "name": "Outdated",
+        "version": "1.0.0",
+        "kagan": ">=0.27.0",
+        "entry": "main.js",
+        "instructions": "An old native-view plugin.",
+        "powers": {},
+        "ui": {"panels": [{"id": "side", "title": "Side", "view": "Side", "placement": "left"}]}
+    });
+    std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
+    std::fs::write(root.join("main.js"), "export default class Plugin {}\n").unwrap();
+    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+    store
+        .insert_plugin(&kg_domain::Plugin {
+            id: PluginId(OUTDATED.into()),
+            source: "git:https://example.invalid/swap@main".into(),
+            root,
+            commit: Some("0123456789abcdef0123456789abcdef01234567".into()),
+            enabled: true,
+            approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
+            skills: Vec::new(),
+            error: None,
+            state: None,
+        })
+        .unwrap();
 }

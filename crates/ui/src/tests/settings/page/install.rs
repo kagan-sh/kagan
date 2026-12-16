@@ -64,7 +64,7 @@ fn an_index_added_in_settings_finds_a_plugin_and_install_asks_for_approval(
     std::fs::write(
         echo.join("kagan.json"),
         json!({
-            "id": "dev.test.echo", "name": "Echo", "version": "1.0.0", "kagan": ">=0.1.0",
+            "id": "dev.test.echo", "name": "Echo", "version": "1.0.0", "kagan": ">=0.27.0",
             "entry": "main.js", "instructions": "Test.",
             "powers": { "clipboard": { "write": true } }
         })

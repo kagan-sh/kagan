@@ -109,7 +109,7 @@ fn caller_plugin() -> TempDir {
             "id": CALLER,
             "name": "Caller",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "entry.js",
             "powers": { "calls": [CONTRACT] },
             "exports": ["echo"],
@@ -1184,7 +1184,7 @@ fn a_runaway_loop_in_a_timer_fails_and_the_host_serves_the_next_job(cx: &mut Tes
 #[test]
 fn the_plugin_declarations_match_the_golden() {
     let dir = tempfile::tempdir().unwrap();
-    crate::development::types(dir.path(), &super::catalog()).unwrap();
+    crate::development::types(dir.path()).unwrap();
     let generated = std::fs::read_to_string(dir.path().join("kagan.d.ts")).unwrap();
     let golden = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/types/kagan.d.ts"),

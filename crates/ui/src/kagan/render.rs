@@ -2,7 +2,7 @@ use super::{
     AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
     Kagan, NewTheme, OpenThemes, Shown, commands, controls, settings, web_panel,
 };
-use super::{archived, layout, overlays, right, screen, surface};
+use super::{archived, layout, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::design::IconButton;
@@ -59,7 +59,6 @@ impl Kagan {
 
     fn sync_views(&mut self, cx: &mut Context<Self>) {
         super::chat::prototype::sync(cx);
-        crate::components::sync_pages(&self.shown_plugin_views(cx), cx);
         web_panel::sync(self, cx);
     }
 
@@ -138,58 +137,6 @@ pub(super) fn copied_words(text: String) -> Option<String> {
     let mut text = text;
     text.truncate(text.trim_end_matches('\n').len());
     (!text.trim().is_empty()).then_some(text)
-}
-
-impl Kagan {
-    pub(super) fn shown_plugin_views(&self, cx: &App) -> Vec<gpui_kit::EntityId> {
-        let mut ids = Vec::new();
-        let full = self.right.fill == right::Fill::Window && self.panes.right;
-        if self.right_drawn()
-            && let Some(right::Tab::Plugin(tab)) = right::selected_tab(self, cx)
-            && let Some(view) = self
-                .right
-                .slots
-                .iter()
-                .find(|slot| slot.id == tab)
-                .and_then(|slot| slot.view.as_ref())
-        {
-            ids.push(view.entity_id());
-        }
-        let left = !full
-            && (self.panes.left || (self.screen.drawn(screen::Side::Left) && !self.in_settings()));
-        if left && let Some(view) = self.slots.tool.as_ref().and_then(|slot| slot.view.as_ref()) {
-            ids.push(view.entity_id());
-        }
-        if left && let Some(view) = self.slots.replaced.mounted_view(kg_domain::Slot::Threads) {
-            ids.push(view.entity_id());
-        }
-        if !full {
-            match self.screen.current() {
-                screen::Center::Page(page) => {
-                    if let Some(view) = page.view.as_ref() {
-                        ids.push(view.entity_id());
-                    }
-                }
-                screen::Center::Review(_) => {
-                    if let Some(view) = self.slots.replaced.mounted_view(kg_domain::Slot::Review) {
-                        ids.push(view.entity_id());
-                    }
-                }
-                screen::Center::Settings => {
-                    for (_, view) in self.slots.settings_views.values() {
-                        ids.push(view.entity_id());
-                    }
-                }
-                screen::Center::Work(_)
-                | screen::Center::Archived(_)
-                | screen::Center::Skills(..)
-                | screen::Center::Project(..)
-                | screen::Center::Automations(..)
-                | screen::Center::Design(..) => {}
-            }
-        }
-        ids
-    }
 }
 
 impl Render for Kagan {
@@ -499,7 +446,6 @@ impl Kagan {
                     .map(|(_, text)| Self::prompt_notice_element(&text, cx)),
             )
             .child(main)
-            .children(overlays::render(self, cx))
             .children(toasts)
             .into_any_element();
         resizable_panel()

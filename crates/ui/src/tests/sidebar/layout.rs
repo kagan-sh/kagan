@@ -3122,20 +3122,22 @@ fn a_page_plugin(data: &std::path::Path) {
             "id": "dev.test.page",
             "name": "Page",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "A surface fixture.",
             "powers": {},
-            "ui": {"panels": [{"id": "page", "title": "Board", "view": "PagePanel", "placement": "center"}]}
+            "ui": {"panels": [{"id": "page", "title": "Board", "web": "ui/index.html", "placement": "center"}]}
         })
         .to_string(),
     )
     .unwrap();
     std::fs::write(
         root.join("main.js"),
-        "import { View, div } from \"gpui-kit\";\n\nexport default class Plugin extends View {\n  render() { return \"\"; }\n}\n\nexport class PagePanel extends View {\n  render() { return div(); }\n}\n",
+        "import { View } from \"gpui-kit\";\n\nexport default class Plugin extends View {\n  render() { return \"\"; }\n}\n",
     )
     .unwrap();
+    std::fs::create_dir(root.join("ui")).unwrap();
+    std::fs::write(root.join("ui/index.html"), "<p>page</p>").unwrap();
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     store
         .insert_plugin(&kg_domain::Plugin {
@@ -3147,6 +3149,7 @@ fn a_page_plugin(data: &std::path::Path) {
             approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }

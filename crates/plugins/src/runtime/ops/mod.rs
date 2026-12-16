@@ -51,10 +51,18 @@ pub(crate) async fn run(
         PluginOp::List => Ok(OpResult::Plugins(host.read_with(cx, |host, _| {
             host.records
                 .values()
-                .map(|record| Plugin {
-                    error: host.failure(&record.id),
-                    source: crate::index::shown(&record.source),
-                    ..record.clone()
+                .map(|record| {
+                    let outdated = host.outdated.contains_key(&record.id);
+                    Plugin {
+                        error: host
+                            .outdated
+                            .get(&record.id)
+                            .cloned()
+                            .or_else(|| host.failure(&record.id)),
+                        state: outdated.then(|| "outdated".to_owned()),
+                        source: crate::index::shown(&record.source),
+                        ..record.clone()
+                    }
                 })
                 .collect()
         }))),

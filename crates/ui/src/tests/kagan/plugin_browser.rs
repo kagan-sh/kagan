@@ -23,7 +23,7 @@ fn install_drive(data: &Path) {
         "id": DRIVE,
         "name": "Drive",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Open the Browser tab.",
         "powers": { "areas": ["browser"] },
@@ -80,6 +80,7 @@ export default class Plugin extends View {
             }),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }

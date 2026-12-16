@@ -61,20 +61,6 @@ fn gdk_wayland_names_only_wayland_first() {
     assert!(!gdk_names_wayland(Some(OsStr::new("*"))));
 }
 
-#[test]
-fn catalog_includes_gpui_component_and_kagan() {
-    let catalog = super::component_catalog().unwrap();
-    let names: Vec<_> = catalog
-        .descriptors()
-        .map(gpui_shell::ComponentDescriptor::name)
-        .collect();
-    for name in ["Spinner", "ThreadTitle", "ThreadStatus", "Markdown"] {
-        assert!(names.contains(&name), "{name} missing from {names:?}");
-    }
-    assert!(catalog.initializer().is_some());
-    assert!(catalog.window_opener().is_some());
-}
-
 #[cfg(unix)]
 #[test]
 fn a_linked_data_folder_is_refused() {

@@ -151,6 +151,36 @@ pub(crate) fn clone(
     )))
 }
 
+pub(crate) fn remote_tags(url: &str, stop: &async_channel::Receiver<()>) -> Result<Vec<String>> {
+    let ssh_timeout = remote_rules(url)?;
+    let listing = git_with_ssh(
+        None,
+        [
+            OsStr::new("ls-remote"),
+            OsStr::new("--tags"),
+            OsStr::new("--"),
+            OsStr::new(url),
+        ],
+        stop,
+        ssh_timeout,
+    )?;
+    let mut tags = Vec::new();
+    for line in listing.lines() {
+        let Some((_, name)) = line.split_once('\t') else {
+            continue;
+        };
+        let Some(tag) = name.strip_prefix("refs/tags/") else {
+            continue;
+        };
+        if !tag.ends_with("^{}") {
+            tags.push(tag.to_owned());
+        }
+    }
+    tags.sort();
+    tags.dedup();
+    Ok(tags)
+}
+
 /// What a remote says a plugin's ref names now, or that the ref is a commit kagan pinned.
 pub(crate) enum Named {
     Commit(String),

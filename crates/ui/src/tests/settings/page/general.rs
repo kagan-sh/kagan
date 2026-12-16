@@ -39,7 +39,7 @@ pub(in crate::tests) fn install_theme_plugin(data: &Path) {
             "id": THEMES,
             "name": "Themes",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "powers": {},
             "themes": [{"id": "midnight", "file": "themes/midnight.json"}]

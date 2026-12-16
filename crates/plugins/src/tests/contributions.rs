@@ -18,61 +18,32 @@ fn an_active_plugin_is_listed_for_the_window(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn a_plain_button_in_any_plugin_script_is_a_warning_and_a_kg_button_is_not() {
-    let dir = plugin_dir();
-    std::fs::create_dir_all(dir.path().join("ui")).unwrap();
-    std::fs::write(
-        dir.path().join("ui/panel.js"),
-        "export const n = new Button ( \"go\" ).label(\"Go\");\n",
-    )
-    .unwrap();
-    assert_eq!(
-        check_plugin(dir.path()).unwrap(),
-        ["ui/panel.js uses Button, which kg ui cannot find or click; use KgButton"]
-    );
-
-    std::fs::write(
-        dir.path().join("ui/panel.js"),
-        "// new Button(\"old\")\nexport const n = \"new Button(x)\";\nexport const k = new KgButton(\"go\");\n",
-    )
-    .unwrap();
-    assert_eq!(check_plugin(dir.path()).unwrap(), Vec::<String>::new());
-}
-
-#[test]
 fn check_parses_exports_without_running_plugin_code() {
     let plugin = plugin_dir();
-    let mut changed = sample_manifest();
-    changed["ui"] = json!({
-        "panels": [{"id": "panel", "title": "Panel", "view": "Panel", "placement": "left"}]
-    });
-    std::fs::write(
-        plugin.path().join(crate::manifest::FILE),
-        changed.to_string(),
-    )
-    .unwrap();
     std::fs::write(
         plugin.path().join("main.js"),
-        "throw new Error('must not run'); export default class Plugin {} export class Panel {} ",
+        "throw new Error('must not run'); export default class Plugin {}",
     )
     .unwrap();
     check_plugin(plugin.path()).unwrap();
-    std::fs::write(plugin.path().join("main.js"), "export default class Plugin {} // export class Panel {}\nconst text = 'export class Panel {}';").unwrap();
+    std::fs::write(plugin.path().join("main.js"), "export const only = 1;").unwrap();
     assert!(
         check_plugin(plugin.path())
             .unwrap_err()
             .to_string()
-            .contains("Panel")
+            .contains("default")
     );
     std::fs::write(plugin.path().join("main.js"), "export default class {").unwrap();
     assert!(check_plugin(plugin.path()).is_err());
 }
 
 #[test]
-fn string_views_require_exports() {
+fn old_ui_manifests_get_the_outdated_sentence() {
     let plugin = plugin_dir();
     let mut changed = sample_manifest();
-    changed["ui"] = json!({"settings": "Missing"});
+    changed["ui"] = json!({"panels": [
+        {"id": "panel", "title": "Panel", "view": "Panel", "placement": "left"}
+    ]});
     std::fs::write(
         plugin.path().join(crate::manifest::FILE),
         changed.to_string(),
@@ -83,18 +54,16 @@ fn string_views_require_exports() {
         "export default class Plugin {}",
     )
     .unwrap();
-    assert!(
-        check_plugin(plugin.path())
-            .unwrap_err()
-            .to_string()
-            .contains("Missing")
-    );
-    std::fs::write(
-        plugin.path().join("main.js"),
-        "export default class Plugin {} export class Missing {}",
-    )
-    .unwrap();
-    check_plugin(plugin.path()).unwrap();
+    let error = check_plugin(plugin.path()).unwrap_err().to_string();
+    assert!(error.contains(crate::OLD_UI_SENTENCE), "{error}");
+    assert!(error.contains("view"), "{error}");
+
+    let mut declared = sample_manifest();
+    declared["kagan"] = json!(">=0.26.0");
+    write_plugin(plugin.path(), &declared);
+    let error = check_plugin(plugin.path()).unwrap_err().to_string();
+    assert!(error.contains(">=0.26.0"), "{error}");
+    assert!(error.contains(crate::OLD_UI_SENTENCE), "{error}");
 }
 
 #[test]
@@ -190,10 +159,11 @@ fn a_manifest_for_a_spot_kagan_does_not_draw_is_refused() {
     declared["ui"]["panels"] =
         json!([{ "id": "notes", "title": "Notes", "view": "Notes", "placement": "right" }]);
     write_plugin(plugin.path(), &declared);
-    let error = crate::development::check(plugin.path(), spare_data(), &super::catalog())
+    let error = crate::development::check(plugin.path(), spare_data())
         .unwrap_err()
         .to_string();
-    assert_eq!(error, "declared view Notes is not exported by main.js");
+    assert!(error.contains(crate::OLD_UI_SENTENCE), "{error}");
+    assert!(error.contains("view"), "{error}");
     let mut declared = sample_manifest();
     declared["ui"]["panels"] =
         json!([{ "id": "notes", "title": "Notes", "view": "Notes", "placement": "bottom" }]);

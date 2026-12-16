@@ -89,7 +89,7 @@ fn install_status_plugin_with(
         "id": id,
         "name": "Status",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Show a line in the activity strip.",
         "powers": {},
@@ -148,6 +148,7 @@ export default class Plugin extends View {{
             }),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }
@@ -162,7 +163,7 @@ pub(super) fn install_timer_status(data: &std::path::Path) {
         "id": TIMER,
         "name": "Push",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Push a line in the activity strip.",
         "powers": {},
@@ -193,6 +194,7 @@ export default class Plugin extends View {
             approved: serde_json::json!({"powers": {}, "folders": {}, "status": "Push"}),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }

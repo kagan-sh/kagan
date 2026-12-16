@@ -8,7 +8,6 @@ pub(crate) const CUSTOM_ICON: f32 = 14.;
 pub(crate) const START_COLUMN_WIDTH: f32 = 560.;
 pub(crate) const SETUP_SCRIPT_MAX_HEIGHT: f32 = 260.;
 pub(crate) const SETTINGS_COLUMN_WIDTH: f32 = 632.;
-pub(crate) const SETTINGS_PLUGIN_HEIGHT: f32 = 320.;
 pub(crate) const FONT_MENU_WIDTH: f32 = 280.;
 pub(crate) const BRANCH_PREFIX_WIDTH: f32 = 220.;
 pub(crate) const THEME_CARD_HEIGHT: f32 = 72.;

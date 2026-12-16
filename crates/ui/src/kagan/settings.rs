@@ -34,12 +34,10 @@ use gpui_kit::{
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{NotifyLevel, PluginId};
-use kg_plugins::PluginHost;
 
 use super::Kagan;
 use super::question;
 use super::rules::RulesEditor;
-use super::surface::mount_error;
 use super::variables::Variables;
 use crate::theme::ThemeState;
 use crate::ui_observe::UiObserveExt as _;
@@ -281,93 +279,15 @@ pub(super) fn watch(prefs: &Entity<Prefs>, cx: &mut Context<Kagan>) -> [Subscrip
     ]
 }
 
+pub(in crate::kagan) fn sync_plugin_drafts(
+    drafts: &mut plugins::Drafts,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    plugins::sync(drafts, window, cx);
+}
+
 impl Kagan {
-    pub(super) fn reconcile_plugin_views(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        plugins::sync(&mut self.settings.drafts, window, cx);
-        let entries = pages::plugin_entries(cx);
-        let host = PluginHost::try_global(cx);
-        self.slots.settings_views.retain(|id, (generation, _)| {
-            entries.iter().any(|(entry, _)| entry == id)
-                && host
-                    .as_ref()
-                    .is_some_and(|host| host.read(cx).generation(id) == Some(*generation))
-        });
-        self.slots
-            .settings_mounts
-            .retain(|id, _| entries.iter().any(|(entry, _)| entry == id));
-        if self.in_settings() {
-            for (id, _) in entries {
-                self.mount_settings_view(&id, window, cx);
-            }
-        }
-        cx.notify();
-    }
-
-    fn mount_settings_view(&mut self, id: &PluginId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(host) = PluginHost::try_global(cx) else {
-            return;
-        };
-        let export = kg_plugins::contributions(cx).ok().and_then(|list| {
-            list.into_iter()
-                .find(|(plugin, _)| plugin == id)
-                .and_then(|(_, ui)| ui.settings.as_deref().map(str::to_owned))
-        });
-        let Some(export) = export else {
-            self.slots.settings_views.remove(id);
-            return;
-        };
-        let generation = host.read(cx).generation(id);
-        let mounted = self
-            .slots
-            .settings_views
-            .get(id)
-            .is_some_and(|(have, _)| Some(*have) == generation);
-        if mounted && generation.is_some() {
-            return;
-        }
-        if self.slots.settings_mounts.contains_key(id) {
-            return;
-        }
-        let handle = window.window_handle();
-        let mount = host.update(cx, |host, cx| {
-            host.mount_named_view(id, &export, handle, cx)
-        });
-        let weak = cx.weak_entity();
-        let id = id.clone();
-        let key = id.clone();
-        let task = cx.spawn(async move |_, cx| {
-            let mounted = mount.await;
-            let _ = weak.update(cx, |kagan, cx| {
-                kagan.slots.settings_mounts.remove(&id);
-                match mounted {
-                    Ok(view) => {
-                        let live = PluginHost::try_global(cx)
-                            .is_some_and(|host| host.read(cx).generation(&id).is_some());
-                        if live {
-                            let generation = PluginHost::try_global(cx)
-                                .and_then(|host| host.read(cx).generation(&id))
-                                .unwrap_or_default();
-                            kagan.slots.settings_views.insert(id, (generation, view));
-                        }
-                        cx.notify();
-                    }
-                    Err(error) => {
-                        kagan.note = Some(
-                            format!(
-                                "Could not open the settings of {}: {}",
-                                id.0,
-                                mount_error(&error)
-                            )
-                            .into(),
-                        );
-                        cx.notify();
-                    }
-                }
-            });
-        });
-        self.slots.settings_mounts.insert(key, task);
-    }
-
     pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
         Self::load_layout(cx);
         self.load_prefs(cx);
@@ -540,7 +460,6 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
             .filter(|group| group.section == section)
             .map(|group| group_block(group, cx)),
     );
-    items.extend(plugin_view(kagan, &section));
     let page = v_flex()
         .id("settings-page")
         .size_full()
@@ -581,21 +500,6 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
                 .child(content),
         )
         .into_any_element()
-}
-
-fn plugin_view(kagan: &Kagan, section: &Category) -> Option<AnyElement> {
-    let Category::Plugin(id) = section else {
-        return None;
-    };
-    let (_, view) = kagan.slots.settings_views.get(id)?;
-    Some(
-        div()
-            .id("settings-plugin-view")
-            .ui_container()
-            .h(px(forms::SETTINGS_PLUGIN_HEIGHT))
-            .child(view.clone())
-            .into_any_element(),
-    )
 }
 
 fn settings_header(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {

@@ -302,7 +302,7 @@ pub(in crate::tests) fn write_git_plugin(dir: &std::path::Path, clipboard: bool)
                 "id": "dev.example.git",
                 "name": "Git",
                 "version": "1.0.0",
-                "kagan": ">=0.1.0",
+                "kagan": ">=0.27.0",
                 "entry": "main.js",
                 "instructions": "Git.",
                 "powers": {powers}
@@ -442,7 +442,7 @@ pub(in crate::tests) fn install_ordered(data: &Path) {
             "id": "dev.example.order",
             "name": "Order",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "Order.",
             "powers": {},
@@ -465,6 +465,7 @@ pub(in crate::tests) fn install_ordered(data: &Path) {
             approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }
@@ -502,7 +503,7 @@ fn an_installed_suggested_plugin_is_not_suggested_again(cx: &mut TestAppContext)
                 "id": "dev.kagan.canvas",
                 "name": "Canvas",
                 "version": "1.0.0",
-                "kagan": ">=0.1.0",
+                "kagan": ">=0.27.0",
                 "entry": "main.js",
                 "instructions": "A test canvas.",
                 "powers": {}

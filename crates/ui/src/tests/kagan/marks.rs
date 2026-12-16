@@ -464,7 +464,7 @@ pub(in crate::tests) fn install_navigator(data: &Path) {
         "id": "dev.kagan.navigator",
         "name": "Navigator",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Opens threads and panels.",
         "powers": { "areas": ["threads"] },
@@ -478,11 +478,13 @@ pub(in crate::tests) fn install_navigator(data: &Path) {
             { "id": "prefixed", "title": "Prefixed", "key": "secondary-alt-z z", "when": "always" }
         ],
         "ui": { "panels": [
-            { "id": "notes", "title": "Notes", "view": "NotesPanel", "placement": "left" }
+            { "id": "notes", "title": "Notes", "web": "ui/notes.html", "placement": "left" }
         ] }
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(root.join("main.js"), NAVIGATOR_SOURCE).unwrap();
+    std::fs::create_dir_all(root.join("ui")).unwrap();
+    std::fs::write(root.join("ui/notes.html"), "<p>Notes</p>").unwrap();
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     store
         .insert_plugin(&Plugin {
@@ -496,6 +498,7 @@ pub(in crate::tests) fn install_navigator(data: &Path) {
             }),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }
