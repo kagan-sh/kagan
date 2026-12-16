@@ -126,6 +126,42 @@ fn the_reserved_folder_is_not_a_plugin_file() {
 }
 
 #[gpui_kit::test]
+fn a_panel_load_round_trips_through_the_plugin(cx: &mut TestAppContext) {
+    let run = open_page(cx);
+    let wait_loaded = |cx: &mut TestAppContext| {
+        for _ in 0..2000 {
+            cx.run_until_parked();
+            if let Ok(loaded) = run.loaded.try_recv() {
+                return loaded;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("panel.load never emitted an event");
+    };
+    deliver_page(cx, &run, r#"{"load":"http://127.0.0.1:8080/a"}"#).unwrap();
+    let loaded = wait_loaded(cx);
+    assert_eq!(loaded.0, "board");
+    assert_eq!(loaded.1.as_deref(), Some("http://127.0.0.1:8080/a"));
+    deliver_page(cx, &run, r#"{"load":null}"#).unwrap();
+    let loaded = wait_loaded(cx);
+    assert_eq!(loaded.1, None);
+    deliver_page(cx, &run, r#"{"load":7}"#).unwrap();
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if std::fs::read_to_string(&run.seen)
+            .unwrap_or_default()
+            .starts_with("load-error:")
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let error = std::fs::read_to_string(&run.seen).unwrap();
+    assert!(error.starts_with("load-error:"), "{error}");
+    assert!(error.contains("URL string or null"), "{error}");
+}
+
+#[gpui_kit::test]
 fn a_page_message_round_trips_through_the_plugin(cx: &mut TestAppContext) {
     let run = open_page(cx);
     deliver_page(cx, &run, r#"{"from":"page"}"#).unwrap();

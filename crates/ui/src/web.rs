@@ -7,6 +7,49 @@ use crate::theme::{Families, ThemeState};
 
 const THEME_FILE: &str = "__kagan/theme.css";
 
+pub(crate) const REFUSED_SCHEME: &str = "WebView only opens an http or https page.";
+pub(crate) const REFUSED_HOST: &str =
+    "WebView only opens 127.0.0.1, localhost, or a host this plugin may fetch.";
+
+pub(crate) fn allowed(url: &str, grants: &[ViewGrant]) -> Result<(), &'static str> {
+    let parsed = url::Url::parse(url).map_err(|_| REFUSED_SCHEME)?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(REFUSED_SCHEME);
+    }
+    let Some(host) = parsed.host_str() else {
+        return Err(REFUSED_SCHEME);
+    };
+    let port = parsed.port_or_known_default().ok_or(REFUSED_HOST)?;
+    if grants.iter().any(|grant| {
+        grant.scheme.as_str() == parsed.scheme()
+            && grant.host.eq_ignore_ascii_case(host)
+            && grant.port == port
+    }) {
+        Ok(())
+    } else {
+        Err(REFUSED_HOST)
+    }
+}
+
+pub(crate) fn panel_allows(plugin: &str, grants: &[ViewGrant], target: &str) -> bool {
+    allows_navigation(plugin, target) || allowed(target, grants).is_ok()
+}
+
+pub(crate) fn panel_target(
+    plugin: &str,
+    file: &str,
+    grants: &[ViewGrant],
+    url: Option<&str>,
+) -> Result<String, String> {
+    match url {
+        Some(url) => {
+            allowed(url, grants).map_err(str::to_owned)?;
+            Ok(url.to_owned())
+        }
+        None => page_url(plugin, file),
+    }
+}
+
 // The page's base layer: no literals beyond structure, so a theme changes the look alone.
 const BASE: &str = r"body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-ui);font-size:var(--text-body);line-height:1.54}
 h1,h2{font-size:var(--text-title)}
