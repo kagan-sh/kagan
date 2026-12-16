@@ -6,7 +6,7 @@ use super::{page_watch, sentence};
 use crate::kagan::surface::Slot;
 use crate::kagan::{Kagan, Shown as CenterShown, right, screen};
 use crate::web::{self, BRIDGE};
-use crate::web_page::{SyncAction, WebViewPool, reveal_view, sync_global_visibility};
+use crate::web_page::{SyncAction, WebViewPool, conceal_view, reveal_view, sync_global_visibility};
 
 pub(super) type Pages = WebViewPool<String, SlotMeta>;
 pub(super) type SlotHeld = crate::web_page::Held<String, SlotMeta>;
@@ -16,11 +16,18 @@ pub(super) struct SlotMeta {
     pub(super) panel: String,
     pub(super) file: String,
     pub(super) generation: u64,
+    pub(super) seen: u64,
     pub(super) theme: web::ThemeCss,
     pub(super) _drain: gpui_kit::Task<()>,
     pub(super) ipc: async_channel::Sender<Result<String, String>>,
     pub(super) life: std::sync::Arc<()>,
     pub(super) shown: Option<bool>,
+    pub(super) live: bool,
+}
+
+pub(super) fn next_seen() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 struct Shown {
@@ -220,7 +227,13 @@ pub(crate) fn sync(kagan: &Kagan, cx: &mut App) {
     let css = web::theme_css(cx);
     sync_global_visibility::<String, SlotMeta>(cx, |page| {
         match open.iter().find(|(id, _)| id == &page.key) {
-            Some((_, drawn)) => SyncAction::Keep { visible: *drawn },
+            Some((_, drawn)) => {
+                if *drawn && page.meta.shown != Some(true) {
+                    page.meta.seen = next_seen();
+                }
+                page.meta.shown = Some(*drawn);
+                SyncAction::Keep { visible: *drawn }
+            }
             None => SyncAction::Evict,
         }
     });
@@ -343,11 +356,13 @@ fn open_page(
                         panel: slot.contribution.clone(),
                         file: file.to_owned(),
                         generation,
+                        seen: next_seen(),
                         theme: built.theme,
                         _drain: built.drain,
                         ipc: built.ipc,
                         life: built.life,
                         shown: None,
+                        live: true,
                     },
                 },
             );
@@ -371,17 +386,54 @@ fn open_page(
                         panel: slot.contribution.clone(),
                         file: file.to_owned(),
                         generation,
+                        seen: next_seen(),
                         theme: web::ThemeCss::new(String::new()),
                         _drain: gpui_kit::Task::ready(()),
                         ipc,
                         life: std::sync::Arc::new(()),
                         shown: None,
+                        live: false,
                     },
                 },
             );
             noted(&message)
         }
     }
+}
+fn page_live(page: &SlotHeld) -> bool {
+    page.meta.live
+}
+
+fn close_page(page: SlotHeld) {
+    page.meta.ipc.close();
+    let SlotHeld {
+        meta: SlotMeta { life, .. },
+        ..
+    } = page;
+    drop(life);
+}
+
+pub(crate) fn make_room(cx: &mut App) {
+    let mut pages = std::mem::take(cx.default_global::<Pages>());
+    let limit = crate::web_page::MAX_LIVE_PAGES;
+    while pages.pages.iter().filter(|page| page_live(page)).count() > limit {
+        let Some(index) = pages
+            .pages
+            .iter()
+            .enumerate()
+            .filter(|(_, page)| page_live(page) && page.meta.shown == Some(false))
+            .min_by_key(|(_, page)| page.meta.seen)
+            .map(|(index, _)| index)
+        else {
+            break;
+        };
+        let page = pages.pages.remove(index);
+        if let Some(view) = page.view.as_ref() {
+            conceal_view(view, cx);
+        }
+        close_page(page);
+    }
+    *cx.default_global::<Pages>() = pages;
 }
 
 fn build(

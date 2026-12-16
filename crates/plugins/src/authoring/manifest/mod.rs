@@ -306,6 +306,16 @@ impl Manifest {
             if command.prompt && command.when != crate::commands::CommandWhen::Thread {
                 return Err(Error::Invalid("a prompt command needs when thread".into()));
             }
+            if command.settings && command.when != crate::commands::CommandWhen::Always {
+                return Err(Error::Invalid(
+                    "a settings command needs when always".into(),
+                ));
+            }
+            if command.settings && command.description.is_none() {
+                return Err(Error::Invalid(
+                    "a settings command needs a description".into(),
+                ));
+            }
             if command.description.as_ref().is_some_and(|description| {
                 description.trim().is_empty()
                     || description.chars().count() > crate::commands::DESCRIPTION_CAP

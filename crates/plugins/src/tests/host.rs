@@ -21,6 +21,36 @@ use super::{
 use super::{alive, start_tree};
 
 #[gpui_kit::test]
+fn a_stale_command_finish_does_not_clear_a_new_activation_run(cx: &mut TestAppContext) {
+    let plugin = probe_plugin(&[], COMMAND_PROBE);
+    open(cx, &[installed(plugin.path())]);
+    let id = PluginId(ID.into());
+    let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+    host.update(cx, |host, cx| {
+        let old = host
+            .command_started(&id, "ping", cx)
+            .expect("ping is known")
+            .activation;
+        assert!(old.is_some(), "the installed plugin has an activation");
+        assert!(host.command_running(&id, "ping"));
+        host.unload(&id, cx);
+        host.begin_activation(&id);
+        let new = host
+            .command_started(&id, "ping", cx)
+            .expect("ping stays known")
+            .activation;
+        assert_ne!(old, new, "a new activation numbers its run apart");
+        host.command_finished(&id, "ping", old, cx);
+        assert!(
+            host.command_running(&id, "ping"),
+            "an old activation's finish cannot clear the new run"
+        );
+        host.command_finished(&id, "ping", new, cx);
+        assert!(!host.command_running(&id, "ping"));
+    });
+}
+
+#[gpui_kit::test]
 fn a_paused_activation_is_restored_unless_it_is_committed(cx: &mut TestAppContext) {
     open(cx, &[]);
     let id = PluginId(ID.into());

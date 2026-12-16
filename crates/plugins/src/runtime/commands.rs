@@ -32,6 +32,10 @@ impl RunCommand {
     }
 }
 
+pub(crate) struct StartedCommand {
+    pub(crate) activation: Option<u64>,
+}
+
 pub(crate) const BINDINGS: &str = "$hotkeys";
 
 pub(crate) const DESCRIPTION_CAP: usize = 200;
@@ -47,6 +51,10 @@ pub enum CommandWhen {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each placement flag is an independent manifest key"
+)]
 pub(crate) struct Command {
     pub(crate) id: String,
     pub(crate) title: String,
@@ -62,6 +70,8 @@ pub(crate) struct Command {
     pub(crate) menu: bool,
     #[serde(default)]
     pub(crate) prompt: bool,
+    #[serde(default)]
+    pub(crate) settings: bool,
 }
 
 /// Where a command's key comes from. A key the person saved is bound before any manifest's.
@@ -72,6 +82,10 @@ pub enum KeySource {
 }
 
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each placement flag is an independent manifest key"
+)]
 pub struct CommandContribution {
     pub plugin: PluginId,
     pub id: String,
@@ -82,6 +96,7 @@ pub struct CommandContribution {
     pub header: bool,
     pub menu: bool,
     pub prompt: bool,
+    pub settings: bool,
     pub source: KeySource,
 }
 
@@ -111,6 +126,7 @@ impl CommandContribution {
             header: command.header,
             menu: command.menu,
             prompt: command.prompt,
+            settings: command.settings,
             source,
         }
     }
@@ -131,6 +147,74 @@ impl PluginHost {
             .collect()
     }
 
+    #[must_use]
+    pub fn command_running(&self, plugin: &PluginId, command: &str) -> bool {
+        let activation = self.activation(plugin);
+        self.running_commands
+            .get(plugin)
+            .and_then(|commands| commands.get(command))
+            .is_some_and(|running| running.activation == activation && running.count > 0)
+    }
+
+    pub(crate) fn command_started(
+        &mut self,
+        plugin: &PluginId,
+        command: &str,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> Option<StartedCommand> {
+        let known = self.active.get(plugin).is_some_and(|active| {
+            active
+                .manifest
+                .commands
+                .iter()
+                .any(|item| item.id == command)
+        });
+        if !known {
+            return None;
+        }
+        let activation = self.activation(plugin);
+        let running = self
+            .running_commands
+            .entry(plugin.clone())
+            .or_default()
+            .entry(command.to_owned())
+            .or_insert(super::host::RunningCommand {
+                activation,
+                count: 0,
+            });
+        if running.activation == activation {
+            running.count += 1;
+        } else {
+            running.activation = activation;
+            running.count = 1;
+        }
+        cx.notify();
+        Some(StartedCommand { activation })
+    }
+
+    pub(crate) fn command_finished(
+        &mut self,
+        plugin: &PluginId,
+        command: &str,
+        activation: Option<u64>,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        if let Some(commands) = self.running_commands.get_mut(plugin) {
+            if let Some(running) = commands.get_mut(command)
+                && running.activation == activation
+            {
+                running.count = running.count.saturating_sub(1);
+                if running.count == 0 {
+                    commands.remove(command);
+                }
+            }
+            if commands.is_empty() {
+                self.running_commands.remove(plugin);
+            }
+        }
+        cx.notify();
+    }
+
     pub fn dispatch_command(
         host: &Entity<Self>,
         plugin: &PluginId,
@@ -140,7 +224,9 @@ impl PluginHost {
         cx: &mut App,
     ) -> Task<Result<OpResult>> {
         let (host, plugin, command) = (host.clone(), plugin.clone(), command.to_owned());
-        cx.spawn(async move |cx| {
+        let counted = host.update(cx, |host, cx| host.command_started(&plugin, &command, cx));
+        let tracked = (host.clone(), plugin.clone(), command.clone());
+        let run = cx.spawn(async move |cx| {
             host.update(cx, |host, _| {
                 let active = host.active.get(&plugin).ok_or_else(|| {
                     kg_domain::OpError::NotFound(format!("plugin {plugin} is not enabled"))
@@ -179,6 +265,17 @@ impl PluginHost {
                 .map_err(kg_domain::OpError::from)?
                 .map_err(kg_domain::OpError::Failed)
                 .map(|_| OpResult::Done)
+        });
+        let Some(started) = counted else {
+            return run;
+        };
+        cx.spawn(async move |cx| {
+            let result = run.await;
+            let (host, plugin, command) = tracked;
+            host.update(cx, |host, cx| {
+                host.command_finished(&plugin, &command, started.activation, cx);
+            });
+            result
         })
     }
 }

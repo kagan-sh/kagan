@@ -29,6 +29,8 @@ type LoadWait = (
 
 const RUNTIME: &str = "This page needs the Microsoft Edge WebView2 Runtime. Download it from https://developer.microsoft.com/microsoft-edge/webview2/.";
 
+pub(crate) const MAX_LIVE_PAGES: usize = 4;
+
 fn hresult(code: &str) -> String {
     // `0x` and the digits stay apart in source so view-colors.sh does not treat the HRESULT as a color.
     format!("0x{code}")

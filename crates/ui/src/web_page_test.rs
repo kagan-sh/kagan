@@ -103,3 +103,38 @@ fn evict_oldest_by_zero_limit_on_empty_pool_is_a_noop(cx: &mut gpui_kit::TestApp
         assert!(pool.pages.is_empty());
     });
 }
+
+#[gpui_kit::test]
+fn a_full_pool_evicts_the_oldest_shown_page(cx: &mut gpui_kit::TestAppContext) {
+    cx.update(|cx| {
+        let mut pool: WebViewPool<String, u64> = WebViewPool::default();
+        for (key, seen) in [("a", 4), ("b", 2), ("c", 5), ("d", 1)] {
+            pool.save(
+                None,
+                Held {
+                    key: key.into(),
+                    view: None,
+                    note: None,
+                    meta: seen,
+                },
+            );
+        }
+        pool.evict_oldest_by(MAX_LIVE_PAGES, |page| page.meta, cx);
+        pool.save(
+            None,
+            Held {
+                key: "e".into(),
+                view: None,
+                note: None,
+                meta: 6,
+            },
+        );
+        assert_eq!(pool.pages.len(), MAX_LIVE_PAGES);
+        let keys: Vec<&str> = pool.pages.iter().map(|page| page.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            ["a", "b", "c", "e"],
+            "the page shown longest ago is the one evicted"
+        );
+    });
+}

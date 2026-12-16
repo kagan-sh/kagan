@@ -157,11 +157,18 @@ pub(super) fn plugin_entries(cx: &App) -> Vec<(PluginId, String)> {
             .collect()
     });
     let host = host.read(cx);
+    let actions: Vec<PluginId> = host
+        .commands()
+        .into_iter()
+        .filter(|command| command.settings)
+        .map(|command| command.plugin)
+        .collect();
     host.status()
         .iter()
         .filter(|status| status.enabled)
         .filter(|status| {
             views.contains(&status.id)
+                || actions.contains(&status.id)
                 || host
                     .settings(&status.id)
                     .iter()

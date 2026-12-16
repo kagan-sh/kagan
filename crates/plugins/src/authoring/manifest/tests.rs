@@ -109,6 +109,38 @@ fn a_command_description_is_optional_and_one_short_line() {
 }
 
 #[test]
+fn a_settings_command_needs_when_always() {
+    let ok = parsed(&json!({
+        "commands": [{
+            "id": "run", "title": "Run now", "description": "Runs it.", "settings": true, "when": "always"
+        }]
+    }));
+    assert!(ok.check_commands().is_ok());
+    assert!(ok.commands[0].settings);
+    let defaulted = parsed(&json!({
+        "commands": [{ "id": "run", "title": "Run now", "description": "Runs it.", "settings": true }]
+    }));
+    assert!(defaulted.check_commands().is_ok());
+    let undescribed = parsed(&json!({
+        "commands": [{ "id": "run", "title": "Run now", "settings": true }]
+    }));
+    assert!(
+        matches!(undescribed.check_commands(), Err(Error::Invalid(msg)) if msg.contains("description"))
+    );
+    for when in ["thread", "project"] {
+        let manifest = parsed(&json!({
+            "commands": [{
+                "id": "run", "title": "Run now", "description": "Runs it.", "settings": true, "when": when
+            }]
+        }));
+        assert!(
+            matches!(manifest.check_commands(), Err(Error::Invalid(msg)) if msg.contains("settings")),
+            "{when}"
+        );
+    }
+}
+
+#[test]
 fn hotkey_bindings_are_reserved() {
     let manifest = parsed(&json!({
         "settings": { "$hotkeys": { "type": "boolean", "title": "Keys" } }

@@ -25,7 +25,7 @@ pub(super) fn body(slot: &Slot, window: &mut Window, cx: &mut App) -> AnyElement
 pub(crate) use drive::{
     action as evaluate_action, has_page, panel_for_node, panels, snapshot as evaluate_snapshot,
 };
-pub(crate) use native::{clear, deliver, drop_plugin, forget, load, repaint, sync};
+pub(crate) use native::{clear, deliver, drop_plugin, forget, load, make_room, repaint, sync};
 
 pub(crate) fn failed(slot: &str, cx: &App) -> Option<String> {
     native::failure(slot, cx)
@@ -103,7 +103,8 @@ mod tests;
 pub(crate) use tests::inject;
 #[cfg(test)]
 pub(crate) use tests::{
-    FakeControl, FakePage, fake_page, page_failed, page_held, serve_page, testing_page,
+    FakeControl, FakePage, TestPage, fake_page, page_failed, page_held, serve_page, testing_page,
+    testing_pages, testing_set_seen,
 };
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use tests::{mark_stale, queue_page};

@@ -216,6 +216,7 @@ impl Render for Kagan {
         } else {
             self.columns(main, window, cx)
         };
+        web_panel::make_room(cx);
         // The list built its rows above, so its row handles are this frame's.
         self.focus_first_row(window, cx);
         v_flex()

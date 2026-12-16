@@ -1,5 +1,6 @@
 mod chat;
 mod drag;
+mod pages;
 pub(super) mod panels;
 mod replace;
 mod surfaces;
