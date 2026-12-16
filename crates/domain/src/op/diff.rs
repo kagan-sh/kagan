@@ -23,6 +23,9 @@ pub struct DiffQuery {
     pub base: Option<String>,
     #[arg(long)]
     pub rev: Option<String>,
+    #[arg(long = "worktree", value_name = "PATH")]
+    #[serde(default)]
+    pub worktrees: Vec<std::path::PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Subcommand)]

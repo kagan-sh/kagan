@@ -478,6 +478,7 @@ async fn move_from_personal_takes_the_target_projects_folder(cx: &mut TestAppCon
                 scope: DiffScope::Uncommitted,
                 base: None,
                 rev: None,
+                worktrees: Vec::new(),
             },
         }),
         cx,

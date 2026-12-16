@@ -62,6 +62,7 @@ pub(super) fn diff_list(
         removed,
         base,
         repository: true,
+        repos: Vec::new(),
     })
 }
 

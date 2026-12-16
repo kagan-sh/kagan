@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use gpui_kit::{AppContext as _, AsyncApp};
-use kg_domain::{BaseBranch, DiffCommit, GitDetails, OpError, OpResult, ThreadDetails, ThreadId};
+use kg_domain::{
+    BaseBranch, DiffCommit, GitDetails, OpError, OpResult, ThreadDetails, ThreadId, ThreadRepo,
+};
 
 use crate::host::database::{Database, Result};
 use crate::host::git::{current_branch, git, is_repository};
@@ -30,14 +32,28 @@ pub(crate) async fn read(database: Database, id: ThreadId, cx: &mut AsyncApp) ->
     let folder = environment.path;
     let hint = environment.base_branch;
     let root = folder.clone();
-    let git = cx
-        .background_spawn(async move { git_details(&root, hint.as_deref()) })
+    let (git, repos) = cx
+        .background_spawn(async move {
+            if is_repository(&root) {
+                (git_details(&root, hint.as_deref()), Vec::new())
+            } else {
+                let repos = crate::diff::repositories(&root)
+                    .into_iter()
+                    .map(|repo| ThreadRepo {
+                        name: repo.name,
+                        branch: current_branch(&repo.path),
+                    })
+                    .collect();
+                (None, repos)
+            }
+        })
         .await;
     Ok(OpResult::Details(ThreadDetails {
         folder,
         environment: environment.provider,
         program: thread.provider,
         git,
+        repos,
     }))
 }
 

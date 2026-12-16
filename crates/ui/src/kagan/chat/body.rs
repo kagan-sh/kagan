@@ -112,7 +112,7 @@ fn review_link(
         cx,
         move |window, cx| {
             _ = kagan.update(cx, |kagan, cx| {
-                kagan.open_review(path.clone(), window, cx);
+                kagan.open_review(path.clone().into(), window, cx);
             });
         },
     ))

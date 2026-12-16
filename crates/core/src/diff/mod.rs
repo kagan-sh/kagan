@@ -4,17 +4,19 @@ use std::sync::{Arc, Mutex};
 
 use gpui_kit::{AppContext as _, AsyncApp};
 use kg_domain::{
-    DiffFile, DiffFileView, DiffList, DiffOp, DiffQuery, DiffStatus, OpError, OpResult,
+    DiffFile, DiffFileView, DiffList, DiffOp, DiffQuery, DiffStatus, OpError, OpResult, RepoChanges,
 };
 
 use crate::host::database::{Database, Result};
 
 mod git;
 mod patch;
+mod repos;
 mod snapshot;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use repos::repositories;
 pub(crate) use snapshot::resolve_base;
 
 use git::{git, git_text};
@@ -71,9 +73,10 @@ pub(crate) async fn run(
     cx.background_spawn(async move {
         match op {
             DiffOp::List { query } => {
-                files(&cache, &root, hint.as_deref(), &query).map(OpResult::Diff)
+                changed(&cache, &root, hint.as_deref(), &query).map(OpResult::Diff)
             }
             DiffOp::Show { query, path } => {
+                let root = shown_root(&root, &query);
                 file(&cache, &root, hint.as_deref(), &query, &path).map(OpResult::DiffFile)
             }
             DiffOp::Commits { .. } => commits(&root).map(OpResult::Commits),
@@ -146,6 +149,63 @@ fn view_bytes(view: &DiffFileView) -> usize {
             .sum::<usize>()
 }
 
+fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) -> Result<DiffList> {
+    if crate::host::git::is_repository(root) {
+        return files(cache, root, hint, query);
+    }
+    let found = repositories(root);
+    if found.is_empty() {
+        return Ok(DiffList {
+            files: Vec::new(),
+            added: 0,
+            removed: 0,
+            base: None,
+            repository: false,
+            repos: Vec::new(),
+        });
+    }
+    let mut sections = Vec::new();
+    for repo in found {
+        let worktrees = repos::worktrees(&repo.path);
+        let worktree = repos::chosen(&worktrees, &query.worktrees).unwrap_or_else(|| {
+            worktrees
+                .first()
+                .map_or_else(|| repo.path.clone(), |main| main.path.clone())
+        });
+        let listed = files(cache, &worktree, hint, query)?;
+        sections.push(RepoChanges {
+            name: repo.name,
+            worktree,
+            worktrees,
+            files: listed.files,
+            added: listed.added,
+            removed: listed.removed,
+            base: listed.base,
+        });
+    }
+    Ok(DiffList {
+        files: Vec::new(),
+        added: 0,
+        removed: 0,
+        base: None,
+        repository: true,
+        repos: sections,
+    })
+}
+
+fn shown_root(root: &Path, query: &DiffQuery) -> PathBuf {
+    if crate::host::git::is_repository(root) {
+        return root.to_path_buf();
+    }
+    repositories(root)
+        .into_iter()
+        .find_map(|repo| {
+            let worktrees = repos::worktrees(&repo.path);
+            repos::chosen(&worktrees, &query.worktrees)
+        })
+        .unwrap_or_else(|| root.to_path_buf())
+}
+
 fn files(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) -> Result<DiffList> {
     if !crate::host::git::is_repository(root) {
         return Ok(DiffList {
@@ -154,6 +214,7 @@ fn files(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) -> R
             removed: 0,
             base: None,
             repository: false,
+            repos: Vec::new(),
         });
     }
     let (left, right, base) = ends(root, hint, query)?;

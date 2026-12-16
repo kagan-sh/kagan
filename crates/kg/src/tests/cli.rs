@@ -237,6 +237,7 @@ fn cli_diff_list_parses_scope() {
                 scope: DiffScope::Branch,
                 base: None,
                 rev: None,
+                worktrees: Vec::new(),
             }
         })
     );

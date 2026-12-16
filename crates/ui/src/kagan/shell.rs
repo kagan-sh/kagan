@@ -205,7 +205,7 @@ impl Kagan {
         if !self.thread_visible(cx) || self.changes.thread != self.shown_thread(cx) {
             return 0;
         }
-        self.changes.files.len()
+        self.changes.total_files()
     }
 
     fn drawer_door_count(

@@ -278,7 +278,7 @@ A thread is one program running in one environment, with a status (`pending`, `i
 
 - **Allowed when**: the thread exists and has a folder.
 - **Changes**: nothing. It never fetches, never writes to the repository, and runs no `git status`.
-- **Shows**: the folder, the environment kind, the program line, and, in a git folder, the branch (none on a detached HEAD), the base branch with how many commits the branch is ahead of and behind it (none when the repository has no base branch), and the last five commits with short revs, newest first. Outside git, `git` is none.
+- **Shows**: the folder, the environment kind, the program line, and, in a git folder, the branch (none on a detached HEAD), the base branch with how many commits the branch is ahead of and behind it (none when the repository has no base branch), and the last five commits with short revs, newest first. Outside git, `git` is none and `repos` lists each direct visible repository folder one level down with its branch; no deeper folder is read.
 - **Refused when**: a missing thread — `not-found`. A thread with no folder — `invalid` [op/].
 
 ### `Links`
@@ -701,12 +701,12 @@ A thread environment's diff reads git and never writes the worktree [book:cli]. 
 ### `List`
 
 - **Allowed when**: the thread has an environment git can read [book:cli]. `branch` may name a base; `commit` may name a rev [book:cli].
-- **Shows**: the changed files in that scope [book:cli]. Each row shows the kind, the path, and the counts. Nothing marks a file as the agent's.
+- **Shows**: the changed files in that scope [book:cli]. Each row shows the kind, the path, and the counts. Nothing marks a file as the agent's. When the thread's folder is not itself a repository, `List` reads every direct, non-hidden repository folder one level down and returns them in `repos`, each with its name, chosen worktree, git worktrees (main checkout first with its branch) and changed files; `--worktree` picks a worktree per repository by path, defaulting to the checkout under the thread's folder. A folder that is itself a repository keeps the flat reply and `repos` is empty.
 - **Refused when**: a missing git or a missing base — `failed` [docs:architecture] [op/].
 
 ### `Show`
 
-- **Allowed when**: the path is in that scope [book:cli].
+- **Allowed when**: the path is in that scope [book:cli]. In a folder that holds several repositories, `--worktree` names the worktree of the repository that holds the path.
 - **Shows**: that file's diff and its new side [book:cli]. Opening it shows the review page in the center: the hunks at once, read-only. The page draws the diff inline or side by side, old on the left and new on the right, through `WindowOp::ToggleReviewSplit`, `kg window toggle-review-split`, or Alt+S; the choice is saved as `main.review-split`, and a pane too narrow for two code columns draws inline while keeping it. A comment belongs to a line's canonical side, the one both layouts draw: a removed line's old side, every other line's new side, and it sits under that side's column. Select All then Copy copies the shown patch to the clipboard and shows the `Copied` toast, and the line selection clears.
 - **Refused when**: the same git errors as `List` — `failed` [docs:architecture] [op/].
 

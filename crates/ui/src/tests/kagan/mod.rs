@@ -15,6 +15,7 @@ pub(super) fn pressed(key: &str) -> String {
 mod agent_rules;
 mod approvals;
 mod browser_tab;
+mod changes;
 mod chat;
 mod cleanup;
 mod commands;

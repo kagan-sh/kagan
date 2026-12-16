@@ -353,6 +353,7 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
                     scope: kg_domain::DiffScope::Uncommitted,
                     base: None,
                     rev: None,
+                    worktrees: Vec::new(),
                 },
             }),
             cx,

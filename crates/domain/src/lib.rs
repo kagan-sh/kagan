@@ -23,7 +23,8 @@ mod usage;
 pub use cron::Cron;
 pub use diff::{
     BaseBranch, DiffCommit, DiffFile, DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffList,
-    DiffNote, DiffSide, DiffStatus, GitDetails, ThreadDetails, format_notes,
+    DiffNote, DiffSide, DiffStatus, GitDetails, RepoChanges, RepoWorktree, ThreadDetails,
+    ThreadRepo, format_notes,
 };
 pub use event::{
     ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Event, EventKind, MODE_CATEGORY, MentionOf,

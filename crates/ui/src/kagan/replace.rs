@@ -385,7 +385,7 @@ impl Kagan {
         }
         if !self
             .changes
-            .files
+            .files(review.repo.as_deref())
             .iter()
             .any(|file| file.path == comment.path)
         {

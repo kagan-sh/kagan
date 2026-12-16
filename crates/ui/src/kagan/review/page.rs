@@ -58,12 +58,11 @@ impl Kagan {
             || path.clone(),
             |old| format!("{path} · renamed from {old}"),
         );
-        let added: u32 = self.changes.files.iter().map(|file| file.added).sum();
-        let removed: u32 = self.changes.files.iter().map(|file| file.removed).sum();
-        let count = self.changes.files.len();
-        let viewed = self
-            .changes
-            .files
+        let files = self.changes.files(review.repo.as_deref());
+        let added: u32 = files.iter().map(|file| file.added).sum();
+        let removed: u32 = files.iter().map(|file| file.removed).sum();
+        let count = files.len();
+        let viewed = files
             .iter()
             .filter(|file| self.is_viewed(&file.path, cx))
             .count();
@@ -136,8 +135,12 @@ impl Kagan {
 
     fn viewed_key(&self, path: &str, cx: &Context<Self>) -> Option<String> {
         let project = self.shown_project(cx)?;
-        let scope = self.screen.review()?.scope;
-        Some(format!("{project}:{scope:?}:{path}"))
+        let review = self.screen.review()?;
+        let scope = review.scope;
+        Some(match &review.repo {
+            Some(repo) => format!("{project}:{scope:?}:{repo}:{path}"),
+            None => format!("{project}:{scope:?}:{path}"),
+        })
     }
 
     pub(super) fn is_viewed(&self, path: &str, cx: &Context<Self>) -> bool {
@@ -172,17 +175,26 @@ impl Kagan {
         };
         let thread = review.thread.clone();
         let scope = review.scope;
-        let checks: Vec<_> = self
+        let worktree = review.worktree.clone();
+        let paths: Vec<String> = self
             .changes
-            .files
+            .files(review.repo.as_deref())
             .iter()
-            .filter_map(|file| {
-                let key = self.viewed_key(&file.path, cx)?;
+            .map(|file| file.path.clone())
+            .collect();
+        let checks: Vec<_> = paths
+            .into_iter()
+            .filter_map(|path| {
+                let key = self.viewed_key(&path, cx)?;
                 let mark = self.changes.viewed.get(&key)?.clone();
                 let task = Workspace::dispatch(
                     Op::Diff(DiffOp::Show {
-                        query: super::super::changes::query(thread.clone(), scope),
-                        path: file.path.clone(),
+                        query: super::super::changes::query(
+                            thread.clone(),
+                            scope,
+                            worktree.clone().into_iter().collect(),
+                        ),
+                        path,
                     }),
                     cx,
                 );
@@ -263,10 +275,20 @@ impl Kagan {
     }
 
     pub(super) fn select_review_file(&mut self, path: &str, cx: &mut Context<Self>) {
-        let Some(review) = self.screen.review_mut() else {
+        let Some(review) = self.screen.review() else {
             return;
         };
-        let Some(file) = self.changes.files.iter().find(|file| file.path == path) else {
+        let repo = review.repo.clone();
+        let Some(file) = self
+            .changes
+            .files(repo.as_deref())
+            .iter()
+            .find(|file| file.path == path)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(review) = self.screen.review_mut() else {
             return;
         };
         if review.path == file.path {
@@ -278,8 +300,8 @@ impl Kagan {
             .review_drafts
             .active(&review.thread, review.scope, &file.path);
         review.pane = super::Pane::File;
-        review.retarget(review.scope, file.path.clone(), renamed_from(file), draft);
-        self.changes.selected = Some(file.path.clone());
+        review.retarget(review.scope, file.path.clone(), renamed_from(&file), draft);
+        self.changes.selected = Some(super::super::changes::file_key(repo.as_deref(), &file.path));
         self.refresh_review(cx);
         cx.notify();
     }

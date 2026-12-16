@@ -284,6 +284,7 @@ fn shown_diff(args: &HostArguments, path: Option<String>) -> Result<Op, HostErro
         scope,
         base: None,
         rev: (scope == DiffScope::Commit).then(|| "HEAD".to_owned()),
+        worktrees: Vec::new(),
     };
     Ok(Op::Diff(match path {
         Some(path) => DiffOp::Show { query, path },
