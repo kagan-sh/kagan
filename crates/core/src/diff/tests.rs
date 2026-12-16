@@ -3,6 +3,7 @@ use std::process::Command;
 
 use kg_domain::{DiffFileView, DiffQuery, DiffScope, RepoNote, ThreadId};
 
+use super::repos::MAX_DISCOVERIES;
 use super::{Cache, MAX_BYTES, MAX_ENTRIES, cached, changed};
 
 fn run_git(root: &Path, args: &[&str]) {
@@ -87,6 +88,22 @@ fn a_repository_without_a_base_branch_is_a_no_base_note_and_a_bad_base_is_failed
         Some(RepoNote::Failed(
             "The base branch missing does not exist".into()
         ))
+    );
+}
+
+#[test]
+fn the_discovery_cache_holds_a_bounded_number_of_folders() {
+    let cache = Cache::new();
+    let dir = tempfile::tempdir().expect("temp");
+    for index in 0..200 {
+        let folder = dir.path().join(format!("project-{index}"));
+        std::fs::create_dir(&folder).expect("folder");
+        cache.discover(&folder);
+    }
+    assert!(
+        cache.discoveries.len() <= MAX_DISCOVERIES,
+        "{} folders kept",
+        cache.discoveries.len()
     );
 }
 

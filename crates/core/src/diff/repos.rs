@@ -12,6 +12,7 @@ use crate::host::git::{current_branch, git, is_repository};
 mod tests;
 
 const DISCOVERY_TTL: Duration = Duration::from_secs(30);
+pub(super) const MAX_DISCOVERIES: usize = 64;
 
 pub(crate) struct FoundRepo {
     pub(crate) name: String,
@@ -84,6 +85,9 @@ impl Discoveries {
         #[cfg(test)]
         self.loads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if entries.len() >= MAX_DISCOVERIES && !entries.contains_key(folder) {
+            entries.clear();
+        }
         entries.insert(
             folder.to_path_buf(),
             CachedDiscovery {
@@ -93,6 +97,14 @@ impl Discoveries {
             },
         );
         discovery
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     #[cfg(test)]
