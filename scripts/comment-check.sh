@@ -2,6 +2,7 @@
 # Refuses a doc comment on a private item, a narrative comment, an ast-grep-ignore with no reason,
 # and a //! on a private module. Keeps each file's comment count at or below .config/comment-baseline.txt.
 # --staged checks the index, as the commit will have it. --counts prints the counts for the baseline.
+# --base <ref> also refuses a baseline number above the base's.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -9,12 +10,29 @@ cd "$root"
 
 mode=tree
 out=check
-case ${1:-} in
-  --staged) mode=index ;;
-  --counts) out=counts ;;
-  "") ;;
-  *) echo "comment-check: usage: comment-check.sh [--staged | --counts]" >&2; exit 2 ;;
-esac
+base=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --staged) mode=index; shift ;;
+    --counts) out=counts; shift ;;
+    --base)
+      if [ $# -lt 2 ]; then
+        echo "comment-check: usage: comment-check.sh [--staged | --counts | --base <ref>]" >&2
+        exit 2
+      fi
+      base=$2
+      shift 2
+      ;;
+    *)
+      echo "comment-check: usage: comment-check.sh [--staged | --counts | --base <ref>]" >&2
+      exit 2
+      ;;
+  esac
+done
+if [ -n "$base" ] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+  echo "comment-check: base $base is not a commit" >&2
+  exit 1
+fi
 
 want=$(cat scripts/ast-grep-version)
 if ! got=$(ast-grep --version 2>/dev/null); then
@@ -99,6 +117,21 @@ awk '
       print $1 ": " $2 " comments, above its baseline of " allowed " (comment-check)"
   }
 ' "$tmp/base" "$tmp/counts" >> "$tmp/fails"
+
+if [ -n "$base" ] && git cat-file -e "$base:.config/comment-baseline.txt" 2>/dev/null; then
+  git show "$base:.config/comment-baseline.txt" > "$tmp/base-baseline"
+  git ls-tree -r --name-only "$base" -- crates > "$tmp/base-files"
+  awk '
+    FILENAME == ARGV[1] { base[$1] = $2; next }
+    FILENAME == ARGV[2] { existed[$0] = 1; next }
+    ($1 in base) && $2 + 0 > base[$1] + 0 {
+      print $1 ": baseline " $2 ", above the base of " base[$1] " (comment-check --base)"
+    }
+    !($1 in base) && ($1 in existed) && $2 + 0 > 0 {
+      print $1 ": baseline " $2 ", above the base of 0 (comment-check --base)"
+    }
+  ' "$tmp/base-baseline" "$tmp/base-files" "$tmp/base" >> "$tmp/fails"
+fi
 
 # A //! doc is allowed in a crate root, or in a module the parent declares pub or pub(crate).
 inner_ok() {

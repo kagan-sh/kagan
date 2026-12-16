@@ -30,6 +30,9 @@ size = len(body.strip())
 if size > 1200:
     errors.append(f"the body is {size} characters outside comments; the limit is 1200")
 
+want = os.environ.get("SIZE_COST", "").strip()
+if want and want not in body:
+    errors.append(f"the body needs the line: {want}")
 if os.environ.get("UI_CHANGED") == "1":
     screens = next((line for line in lines if re.match(r"^Screens:", line)), "")
     if not re.match(r"^Screens: \w", screens):

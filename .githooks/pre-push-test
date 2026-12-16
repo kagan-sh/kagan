@@ -46,6 +46,7 @@ done
 bindir=$tmp/bin
 mkdir -p "$bindir"
 LOG=$tmp/log
+REAL_PYTHON3=$(command -v python3)
 cat > "$bindir/cargo" << 'EOF'
 #!/bin/sh
 printf '%s\n' "cargo $*" >> "$LOG"
@@ -87,16 +88,39 @@ printf '%s\n' "typos $*" >> "$LOG"
 echo "typos-cli ${TYPOS_VERSION:-1.51.1}"
 exit 0
 EOF
+cat > "$bindir/ast-grep" << 'EOF'
+#!/bin/sh
+printf '%s\n' "ast-grep $*" >> "$LOG"
+if [ "$1" = --version ]; then
+  echo "ast-grep ${AST_GREP_VERSION:-0.51.3}"
+  exit 0
+fi
+exit 0
+EOF
+cat > "$bindir/jscpd" << 'EOF'
+#!/bin/sh
+printf '%s\n' "jscpd $*" >> "$LOG"
+if [ "$1" = --version ]; then
+  echo "jscpd ${JSCPD_VERSION:-5.4.0}"
+  exit 0
+fi
+exit 0
+EOF
 cat > "$bindir/python3" << 'EOF'
 #!/bin/sh
 printf '%s\n' "python3 $*" >> "$LOG"
+if [ "${1:-}" = -c ]; then
+  exec "$REAL_PYTHON3" "$@"
+fi
 exit "${WINCHECK_RC:-0}"
 EOF
-chmod +x "$bindir/cargo" "$bindir/typos" "$bindir/python3"
+chmod +x "$bindir/cargo" "$bindir/typos" "$bindir/ast-grep" "$bindir/jscpd" "$bindir/python3"
 
 MUTANTS_EXIT=0
 MUTANTS_MISSED=0
 TYPOS_VERSION=1.51.1
+AST_GREP_VERSION=0.51.3
+JSCPD_VERSION=5.4.0
 WINCHECK_RC=0
 
 new_repo() {
@@ -109,12 +133,16 @@ new_repo() {
   cp "$root/.githooks/commit-msg" "$repo/.githooks/commit-msg"
   cp "$root/scripts/ci-changes.sh" "$repo/scripts/ci-changes.sh"
   cp "$root/scripts/mutants-diff.sh" "$repo/scripts/mutants-diff.sh"
+  cp "$root/scripts/ready.sh" "$repo/scripts/ready.sh"
+  cp "$root/scripts/pr-body-check.sh" "$repo/scripts/pr-body-check.sh"
   cp "$root/scripts/typos-version" "$repo/scripts/typos-version"
+  cp "$root/scripts/ast-grep-version" "$repo/scripts/ast-grep-version"
+  cp "$root/scripts/jscpd-version" "$repo/scripts/jscpd-version"
   cp "$root/scripts/cargo-mutants-version" "$repo/scripts/cargo-mutants-version"
   for name in glossary-check leftover-check test-env-check size-budget crate-boundaries view-colors notices-check comment-check; do
     cat > "$repo/scripts/$name.sh" << EOF
 #!/bin/sh
-printf '%s\\n' "sh scripts/$name.sh" >> "\$LOG"
+printf '%s\\n' "sh scripts/$name.sh \$*" >> "\$LOG"
 exit 0
 EOF
   done
@@ -152,8 +180,23 @@ run_hook() {
       export GIT_DIR="$GIT_DIR_OVERRIDE"
     fi
     HOME="$tmp/home" LOG="$LOG" PATH="$bindir:$PATH" TYPOS_VERSION="$TYPOS_VERSION" \
-      WINCHECK_RC="$WINCHECK_RC" \
+      AST_GREP_VERSION="$AST_GREP_VERSION" JSCPD_VERSION="$JSCPD_VERSION" \
+      REAL_PYTHON3="$REAL_PYTHON3" WINCHECK_RC="$WINCHECK_RC" \
       sh .githooks/pre-push > "$LOG.out" 2> "$LOG.err"
+  )
+  hook_rc=$?
+  set -e
+}
+
+run_ready() {
+  : > "$LOG"
+  set +e
+  (
+    cd "$repo" || exit 1
+    HOME="$tmp/home" LOG="$LOG" PATH="$bindir:$PATH" TYPOS_VERSION="$TYPOS_VERSION" \
+      AST_GREP_VERSION="$AST_GREP_VERSION" JSCPD_VERSION="$JSCPD_VERSION" \
+      REAL_PYTHON3="$REAL_PYTHON3" WINCHECK_RC="$WINCHECK_RC" \
+      sh scripts/ready.sh "$@" > "$LOG.out" 2> "$LOG.err"
   )
   hook_rc=$?
   set -e
@@ -211,12 +254,15 @@ logged 'typos' "ui"
 logged 'sh scripts/glossary-check.sh' "ui"
 logged 'sh scripts/leftover-check.sh' "ui"
 logged 'sh scripts/test-env-check.sh' "ui"
-logged 'sh scripts/size-budget.sh' "ui"
+from=$(git -C "$repo" merge-base origin/main HEAD)
+logged "sh scripts/size-budget.sh --base $from" "ui"
+logged "sh scripts/comment-check.sh --base $from" "ui"
 logged 'sh scripts/crate-boundaries.sh' "ui"
 logged 'sh scripts/view-colors.sh' "ui"
 logged 'sh scripts/notices-check.sh' "ui"
 logged 'python3 -I scripts/wincheck.py' "ui"
 logged 'cargo fmt --check' "ui"
+not_logged 'jscpd' "the push hook skips jscpd"
 only_fmt "the push hook"
 
 : > "$LOG"
@@ -325,6 +371,52 @@ grep -q 'need typos' "$LOG.err" || fail "missing typos message"
 TYPOS_VERSION=1.51.1
 
 new_repo
+printf '%s\n' 'fn scan() {}' >> "$repo/crates/ui/src/lib.rs"
+commit 'fix: ast-grep'
+AST_GREP_VERSION=0.51.4
+run_hook "$(line_for_head)"
+expect 1 "wrong ast-grep"
+not_logged 'cargo ' "wrong ast-grep"
+grep -q 'need ast-grep' "$LOG.err" || fail "missing ast-grep message"
+grep -q 'cargo install ast-grep' "$LOG.err" || fail "missing ast-grep install command"
+AST_GREP_VERSION=0.51.3
+
+new_repo
+printf '%s\n' 'fn ready() {}' >> "$repo/crates/ui/src/lib.rs"
+commit 'fix: ready'
+run_ready
+expect 0 "plain ready"
+logged 'jscpd --config .config/jscpd.json' "plain ready"
+grep -q '^READY ' "$LOG.out" || fail "ready did not print READY: $(cat "$LOG.out")"
+JSCPD_VERSION=5.3.0
+run_ready
+expect 1 "wrong jscpd"
+not_logged 'cargo ' "wrong jscpd"
+grep -q 'need jscpd' "$LOG.err" || fail "missing jscpd message"
+grep -q 'npm install -g jscpd' "$LOG.err" || fail "missing jscpd install command"
+JSCPD_VERSION=5.4.0
+run_ready --no-jscpd
+expect 0 "ready --no-jscpd"
+not_logged 'jscpd' "ready --no-jscpd"
+
+cat > "$repo/scripts/size-budget.sh" << 'EOF'
+#!/bin/sh
+printf '%s\n' "sh scripts/size-budget.sh $*" >> "$LOG"
+printf '%s\n' "size-budget: base 10, now 11 (+1)"
+printf '%s\n' "Cost: product Rust went from main's 10 to 11 (+1)."
+exit 0
+EOF
+body=$tmp/body.md
+printf '%s\n' '## What' 'Changed a thing.' '' '## Why' 'Because.' > "$body"
+run_ready "$body"
+expect 1 "a missing Cost line"
+grep -q "the body needs the line: Cost: product Rust went from main's 10 to 11 (+1)." "$LOG.err" ||
+  fail "missing Cost line message: $(cat "$LOG.err")"
+printf '%s\n' "Cost: product Rust went from main's 10 to 11 (+1)." >> "$body"
+run_ready "$body"
+expect 0 "a body with the Cost line"
+
+new_repo
 git -C "$repo" update-ref -d refs/remotes/origin/main
 sha=$(git -C "$repo" rev-parse HEAD)
 run_hook "refs/heads/main $sha refs/heads/main $sha"
@@ -388,8 +480,8 @@ commit 'fix: windows slip'
 WINCHECK_RC=1
 run_hook "$(line_for_head)"
 expect 1 "a windows slip"
+grep -q 'FAIL wincheck' "$LOG.out" || fail "the Windows slip was not reported: $(cat "$LOG.out")"
 WINCHECK_RC=0
-not_logged 'cargo fmt --check' "a windows slip stops the push"
 
 new_repo
 printf '%s\n' '#[cfg(unix)]' 'fn unix_only() -> u8 {' '    1' '}' '' 'fn both() -> u8 {' '    unix_only()' '}' > "$repo/crates/ui/src/lib.rs"
