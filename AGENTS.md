@@ -66,6 +66,7 @@ A fresh clone turns it on with `git config core.hooksPath .githooks`.
 - The body follows `.github/PULL_REQUEST_TEMPLATE.md`. A `Closes #n` line, if there is one, comes first. Never add, rename or reorder a heading. Check: `scripts/pr-body-check.sh`, run by `pr-title.yml`.
 - The body reads in under a minute: about 6 sentences, 900 characters as the target and 1200 as the limit the check enforces. `What` says what is different for the person, `Why` says the problem, `How` says a decision the diff cannot explain, `Notes` says what was left alone, `Test plan` lists checks a reviewer can repeat.
 - The title is a Conventional Commit under 70 characters, because the squash commit takes it. Check: `pr-title.yml`. Open the PR as a draft; the person marks it ready.
+- Before merging an epic into main, run the macOS jobs by hand on the epic branch: `gh workflow run ci.yml --ref <branch>`.
 - Write the body as its author: first person or plain declarative, what changed and why. Never describe the person, the brief, an agent or a session.
 - The `Attribution` rules hold for the body too.
 

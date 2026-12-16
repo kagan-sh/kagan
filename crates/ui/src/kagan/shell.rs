@@ -77,7 +77,6 @@ impl Kagan {
                         .child(place),
                 )
             });
-        let changed = self.changed_files(cx);
         if let Some(thread) = thread.as_ref() {
             let first = if thread.archived_at.is_some() {
                 super::tab_stop(window, cx, "restore-focus")
@@ -91,6 +90,8 @@ impl Kagan {
         let controls = thread
             .as_ref()
             .map(|thread| self.thread_controls(thread, window, cx));
+        let inset = design::fixed::PAGE_INSET + space(SpaceStep::Md, cx);
+        let reserved = design::fixed::ICON_SLOT + space(SpaceStep::Sm, cx);
         h_flex()
             .id("page-header")
             .track_focus(&self.header_group)
@@ -99,12 +100,13 @@ impl Kagan {
             .w_full()
             .items_center()
             .gap_sm(cx)
-            .px(px(design::fixed::PAGE_INSET + space(SpaceStep::Md, cx)))
+            .pl(px(if !self.panes.left && cfg!(target_os = "macos") {
+                design::fixed::TRAFFIC_LIGHT_INSET + reserved
+            } else {
+                inset + reserved
+            }))
+            .pr(px(inset + reserved))
             .h(px(design::fixed::HEADER_HEIGHT))
-            .when(!self.panes.left && cfg!(target_os = "macos"), |row| {
-                row.pl(px(design::fixed::TRAFFIC_LIGHT_INSET))
-            })
-            .child(self.left_toggle(self.in_settings(), cx))
             .child(heading)
             .child(
                 div()
@@ -118,6 +120,31 @@ impl Kagan {
                         ..Facts::button("Header actions")
                     }),
             )
+            .into_any_element()
+    }
+
+    pub(super) fn window_toggles(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let full = self.panes.right && self.right.fill == super::right::Fill::Window;
+        let changed = self.changed_files(cx);
+        let inset = px(design::fixed::PAGE_INSET + space(SpaceStep::Md, cx));
+        let left = (!full).then(|| self.left_toggle(self.in_settings(), cx));
+        div()
+            .id("window-toggles")
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(if full { 0. } else { design::fixed::PAGE_INSET }))
+            .h(px(design::fixed::HEADER_HEIGHT))
+            .pl(px(if cfg!(target_os = "macos") {
+                design::fixed::TRAFFIC_LIGHT_INSET
+            } else {
+                design::fixed::PAGE_INSET + space(SpaceStep::Md, cx)
+            }))
+            .pr(inset)
+            .flex()
+            .items_center()
+            .children(left)
+            .child(div().flex_1())
             .child(self.drawer_door(changed, cx))
             .into_any_element()
     }

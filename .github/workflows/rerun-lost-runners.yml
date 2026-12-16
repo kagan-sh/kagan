@@ -2,7 +2,7 @@ name: Rerun lost runners
 
 # GitHub sometimes cancels a job before a runner ever picks it up ("The job was not acquired by
 # Runner of type hosted"). The job must be rerun by hand, so a release waits on it. This workflow
-# reads the finished run's jobs and reruns the cancelled ones that never acquired a runner, three
+# reads the finished run's jobs and reruns the cancelled ones that never acquired a runner, five
 # times at most.
 
 on:
@@ -18,7 +18,7 @@ jobs:
   rerun:
     if: >-
       github.event.workflow_run.conclusion != 'success' &&
-      github.event.workflow_run.run_attempt < 4
+      github.event.workflow_run.run_attempt < 6
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
