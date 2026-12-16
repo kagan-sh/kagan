@@ -62,6 +62,12 @@ struct FakeState {
     controls: Vec<FakeControl>,
     clicked: Vec<u32>,
     scripts: Vec<String>,
+    hold: Option<FakeHold>,
+}
+
+pub(super) struct FakeHold {
+    pub(super) entered: async_channel::Sender<()>,
+    pub(super) release: async_channel::Receiver<()>,
 }
 
 type FakeKey = (String, String);
@@ -96,6 +102,15 @@ impl FakePage {
             state.borrow_mut().url = url.to_owned();
         }
     }
+
+    pub(crate) fn hold(&self) -> (async_channel::Receiver<()>, async_channel::Sender<()>) {
+        let (entered, entered_rx) = async_channel::bounded(1);
+        let (release_tx, release) = async_channel::bounded(1);
+        if let Some(state) = fake_state(&self.plugin, &self.panel) {
+            state.borrow_mut().hold = Some(FakeHold { entered, release });
+        }
+        (entered_rx, release_tx)
+    }
 }
 
 fn fake_state(plugin: &str, panel: &str) -> Option<Rc<RefCell<FakeState>>> {
@@ -116,6 +131,7 @@ pub(crate) fn fake_page(plugin: &str, panel: &str) -> FakePage {
                 controls: Vec::new(),
                 clicked: Vec::new(),
                 scripts: Vec::new(),
+                hold: None,
             })),
         );
     });
@@ -131,6 +147,10 @@ pub(super) fn fake_known(plugin: &PluginId, panel: &str) -> bool {
 
 pub(super) fn fake_url(plugin: &PluginId, panel: &str) -> String {
     fake_state(&plugin.0, panel).map_or_default(|state| state.borrow().url.clone())
+}
+
+pub(super) fn take_hold(plugin: &PluginId, panel: &str) -> Option<FakeHold> {
+    fake_state(&plugin.0, panel).and_then(|state| state.borrow_mut().hold.take())
 }
 
 fn script_ref(script: &str) -> Option<u32> {

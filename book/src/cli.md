@@ -4119,7 +4119,7 @@ Commands:
   click       Click the center of an element. `--within` picks the one inside that element, when several match
   fill        Set a web page control's text
   type        Send text to the focused control
-  press       Press a key in a web page control
+  press       Press enter, escape, tab, a letter, or an arrow in the web page the ref names
   select      Choose a web page select control's option
   key         Send a keystroke such as escape or cmd-,
   attach      Attach a file to the shown chat's prompt, as a drop would
@@ -4220,7 +4220,7 @@ Options:
 ## `kg ui press`
 
 ```text
-Press a key in a web page control
+Press enter, escape, tab, a letter, or an arrow in the web page the ref names
 
 Usage: kg ui press [OPTIONS] <ELEMENT_ID> <KEY>
 

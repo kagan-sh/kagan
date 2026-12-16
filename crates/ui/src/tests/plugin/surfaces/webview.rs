@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use gpui_kit::ElementId;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 #[cfg(target_os = "macos")]
@@ -362,8 +361,7 @@ fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
 }
 
 fn panel_node_id(plugin: &str, panel: &str) -> String {
-    let frame = web_panel_id(plugin, panel);
-    format!("{:?}", ElementId::Name(frame.into()))
+    crate::kagan::web_panel::node_id(&format!("panel-{plugin}-{panel}"))
 }
 
 fn open_board(
@@ -609,6 +607,175 @@ fn a_page_loaded_from_a_web_address_is_snapshot_only(cx: &mut TestAppContext) {
         "{surface:?}"
     );
     assert!(page.clicked().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_page_served_through_the_webview2_origin_is_drivable(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (page, _window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    page.set_url(&format!("http://kagan-plugin.{WEB_PANEL}/board.html"));
+    assert_eq!(
+        ui(
+            cx,
+            UiOp::Click {
+                element_id: format!("{node_id}/1"),
+                within: None,
+                window: 0,
+            },
+        ),
+        Ok(OpResult::Done)
+    );
+    assert_eq!(
+        run(
+            cx,
+            Op::Surface(SurfaceOp::Click {
+                plugin: PluginId(WEB_PANEL.into()),
+                id: "board".into(),
+                ref_id: 1,
+            }),
+        ),
+        Ok(OpResult::Done)
+    );
+    assert_eq!(page.clicked(), vec![1, 1]);
+
+    for url in ["https://files.example/draw", "http://127.0.0.1:9/"] {
+        page.set_url(url);
+        let clicked = ui(
+            cx,
+            UiOp::Click {
+                element_id: format!("{node_id}/1"),
+                within: None,
+                window: 0,
+            },
+        );
+        assert!(
+            matches!(clicked, Err(OpError::Invalid(ref message)) if message.contains("snapshot-only")),
+            "{url}: {clicked:?}"
+        );
+        let surface = run(
+            cx,
+            Op::Surface(SurfaceOp::Click {
+                plugin: PluginId(WEB_PANEL.into()),
+                id: "board".into(),
+                ref_id: 1,
+            }),
+        );
+        assert!(
+            matches!(surface, Err(OpError::Invalid(ref message)) if message.contains("snapshot-only")),
+            "{url}: {surface:?}"
+        );
+    }
+    assert_eq!(page.clicked(), vec![1, 1]);
+}
+
+#[gpui_kit::test]
+fn a_surface_cannot_reach_another_plugins_panel(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (_page, _window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
+    let other = PluginId("dev.test.other".into());
+    let snapshot = run(
+        cx,
+        Op::Surface(SurfaceOp::Snapshot {
+            plugin: other.clone(),
+            id: "board".into(),
+        }),
+    );
+    assert!(
+        matches!(snapshot, Err(OpError::NotFound(_))),
+        "{snapshot:?}"
+    );
+    let clicked = run(
+        cx,
+        Op::Surface(SurfaceOp::Click {
+            plugin: other,
+            id: "board".into(),
+            ref_id: 1,
+        }),
+    );
+    assert!(matches!(clicked, Err(OpError::NotFound(_))), "{clicked:?}");
+}
+
+#[gpui_kit::test]
+fn a_person_answers_an_approval_while_a_page_action_is_pending(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (page, window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
+    let options = vec![InteractionOption {
+        id: "yes".into(),
+        label: "Yes".into(),
+        description: None,
+        role: None,
+    }];
+    let asked = cx.update(|cx| {
+        Workspace::ask_for_person(None, None, "Delete the plugin?".into(), options, cx)
+    });
+    let (answered_tx, answered_rx) = async_channel::bounded(1);
+    cx.foreground_executor()
+        .spawn(async move {
+            let _ = answered_tx.send(asked.await).await;
+        })
+        .detach();
+    cx.run_until_parked();
+
+    let (entered, release) = page.hold();
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    let task = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Ui(UiOp::Click {
+                element_id: format!("{node_id}/1"),
+                within: None,
+                window: 0,
+            }),
+            cx,
+        )
+    });
+    let (done_tx, done_rx) = async_channel::bounded(1);
+    cx.foreground_executor()
+        .spawn(async move {
+            let _ = done_tx.send(task.await).await;
+        })
+        .detach();
+    wait_until(cx, |_| entered.try_recv().is_ok());
+
+    let approval = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .expect("approval waiting")
+            .id
+            .0
+            .clone()
+    });
+    let name = format!("answer-{approval}-yes");
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "needs-you-header"));
+    click(cx, window, "needs-you-header");
+    wait_until(cx, |cx| shows(cx, window, &name));
+
+    click(cx, window, &name);
+    assert_eq!(approvals_waiting(cx), 0, "the approval is still waiting");
+    let mut answered = None;
+    wait_until(cx, |_| {
+        answered = answered_rx.try_recv().ok();
+        answered.is_some()
+    });
+    assert_eq!(answered.unwrap().unwrap(), "yes");
+
+    release.try_send(()).unwrap();
+    let mut done = None;
+    wait_until(cx, |_| {
+        done = done_rx.try_recv().ok();
+        done.is_some()
+    });
+    assert_eq!(done.unwrap(), Ok(OpResult::Done));
+    assert_eq!(page.clicked(), vec![1]);
 }
 
 #[gpui_kit::test]

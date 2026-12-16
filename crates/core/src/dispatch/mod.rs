@@ -305,7 +305,7 @@ fn saved_program_change(op: &ProgramOp) -> bool {
 /// `Workspace::handle` awaits it before the loop reads the next envelope. An op that asks
 /// (`ProjectOp::Remove`, `ThreadOp::Delete`, `AutomationOp::Delete`, `ProgramOp::Remove`, `SavedPromptOp::Delete`, and the plugin ops that approve powers or a
 /// removal) is detached, and a detached handler submits its request only after the person
-/// answers. `UiOp::Snapshot` is serialized because a window job never submits a request.
+/// answers. UI ops are detached so a pending page action does not hold a person's answer.
 pub(crate) fn serialized(op: &Op) -> bool {
     match op {
         Op::Env(_)
@@ -335,6 +335,7 @@ pub(crate) fn serialized(op: &Op) -> bool {
         | Op::Preview(_)
         | Op::Diagnostics(_)
         | Op::Browser(_)
+        | Op::Ui(_)
         | Op::Update(_)
         | Op::Usage(_)
         | Op::SavedPrompt(
@@ -367,8 +368,7 @@ pub(crate) fn serialized(op: &Op) -> bool {
             kg_domain::SavedPromptOp::Add { .. }
             | kg_domain::SavedPromptOp::Edit { .. }
             | kg_domain::SavedPromptOp::Star { .. },
-        )
-        | Op::Ui(_) => true,
+        ) => true,
         Op::Program(op) => saved_program_change(op),
         Op::Automation(op) => {
             !matches!(op, AutomationOp::List { .. } | AutomationOp::Delete { .. })

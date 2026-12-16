@@ -60,7 +60,7 @@ pub enum UiOp {
         #[arg(long, default_value_t = 0)]
         window: u32,
     },
-    /// Set a web page control's text
+    #[command(about = "Set a web page control's text")]
     Fill {
         element_id: String,
         text: String,
@@ -73,14 +73,16 @@ pub enum UiOp {
         #[arg(long, default_value_t = 0)]
         window: u32,
     },
-    /// Press a key in a web page control
+    #[command(
+        about = "Press enter, escape, tab, a letter, or an arrow in the web page the ref names"
+    )]
     Press {
         element_id: String,
         key: String,
         #[arg(long, default_value_t = 0)]
         window: u32,
     },
-    /// Choose a web page select control's option
+    #[command(about = "Choose a web page select control's option")]
     Select {
         element_id: String,
         option: String,

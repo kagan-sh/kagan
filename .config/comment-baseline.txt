@@ -109,7 +109,7 @@ crates/domain/src/op/terminal.rs 7
 crates/domain/src/op/theme.rs 10
 crates/domain/src/op/thread.rs 120
 crates/domain/src/op/turn.rs 4
-crates/domain/src/op/ui.rs 19
+crates/domain/src/op/ui.rs 16
 crates/domain/src/op/window.rs 26
 crates/domain/src/prefs.rs 10
 crates/domain/src/preview.rs 7

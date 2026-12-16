@@ -145,13 +145,9 @@ async fn page_action(op: &UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<Option<Op
         _ => return Ok(None),
     };
     let script = act::script(&action).map_err(OpError::Invalid)?;
-    let _armed = crate::synthetic::arm();
     let text =
         crate::kagan::web_panel::evaluate_action(&plugin, &panel, &script, handle, cx).await?;
     snapshot::parse_info(&text)?;
-    if crate::synthetic::take_person_blocked() {
-        return Err(OpError::Invalid(UI_PERSON_ONLY.into()));
-    }
     Ok(Some(OpResult::Done))
 }
 

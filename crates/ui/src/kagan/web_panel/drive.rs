@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, App, AsyncApp, ElementId, Entity};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Entity};
 use kg_domain::{OpError, PluginId};
 
 use super::native::Pages;
@@ -27,10 +27,6 @@ fn held<'a>(
         .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
 }
 
-fn node_id(slot: &str) -> String {
-    format!("{:?}", ElementId::Name(format!("web-panel-{slot}").into()))
-}
-
 pub(crate) fn panels(cx: &App) -> Vec<(String, PluginId, String)> {
     cx.try_global::<Pages>().map_or_default(|pages| {
         pages
@@ -38,7 +34,7 @@ pub(crate) fn panels(cx: &App) -> Vec<(String, PluginId, String)> {
             .iter()
             .map(|page| {
                 (
-                    node_id(&page.key),
+                    super::node_id(&page.key),
                     page.meta.plugin.clone(),
                     page.meta.panel.clone(),
                 )
@@ -68,8 +64,8 @@ pub(crate) fn has_page(plugin: &PluginId, panel: &str, cx: &App) -> bool {
     held(plugin, panel, cx).is_some_and(|page| has_fake(plugin, panel) || page.view.is_some())
 }
 
-fn is_remote(url: &str) -> bool {
-    url.starts_with("http://") || url.starts_with("https://")
+fn is_remote(plugin: &PluginId, url: &str) -> bool {
+    !url.is_empty() && !crate::web::allows_navigation(&plugin.0, url)
 }
 
 fn page_url(plugin: &PluginId, panel: &str, cx: &App) -> Option<String> {
@@ -101,7 +97,7 @@ pub(crate) async fn action(
     if cx
         .update(|cx| page_url(plugin, panel, cx))
         .as_deref()
-        .is_some_and(is_remote)
+        .is_some_and(|url| is_remote(plugin, url))
     {
         return Err(OpError::Invalid(REMOTE_PAGE.into()));
     }
@@ -136,6 +132,12 @@ async fn evaluate(
     match target {
         Target::View(view) => chrome::evaluate_view(&view, script, handle, WAIT, cx).await,
         #[cfg(test)]
-        Target::Fake => Ok(super::tests::fake_reply(plugin, panel, script)),
+        Target::Fake => {
+            if let Some(hold) = super::tests::take_hold(plugin, panel) {
+                let _ = hold.entered.try_send(());
+                let _ = hold.release.recv().await;
+            }
+            Ok(super::tests::fake_reply(plugin, panel, script))
+        }
     }
 }

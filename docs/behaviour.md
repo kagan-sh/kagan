@@ -762,7 +762,7 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 
 ## Ui
 
-`kg ui` drives the native window without the operating system's mouse or keyboard, including while the window is in the background [docs:ui-driver]. Input goes through the window's own event dispatch [docs:ui-driver] [docs:architecture]. `--window` is a zero-based index into kagan's own open windows (the main and About windows); plugin windows are not counted; the default is 0 [docs:ui-driver]. The app must already be running with a window; `Open` installs the driver [docs:ui-driver]. Synthetic input cannot answer a person-only approval [docs:ui-driver].
+`kg ui` drives the native window without the operating system's mouse or keyboard, including while the window is in the background [docs:ui-driver]. Input goes through the window's own event dispatch [docs:ui-driver] [docs:architecture]. `--window` is a zero-based index into kagan's own open windows (the main and About windows); plugin windows are not counted; the default is 0 [docs:ui-driver]. The app must already be running with a window; `Open` installs the driver [docs:ui-driver]. Synthetic input cannot answer a person-only approval [docs:ui-driver]. A pending page snapshot or action does not hold the workspace queue, so a person can answer an approval while it waits.
 
 ### `Snapshot`
 
@@ -773,7 +773,7 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 ### `Click`
 
 - **Changes**: a left click at the element center [docs:ui-driver]. A web page ref runs the Browser tab's click script on that page control.
-- **Refused when**: a missing element — `not-found` [op/]. A click that would answer a person-only approval returns "person-only approvals cannot be answered with kg ui" [docs:ui-driver] — `failed` [op/]. A page loaded from a web address refuses actions — `invalid`.
+- **Refused when**: a missing element — `not-found` [op/]. A click that would answer a person-only approval returns "person-only approvals cannot be answered with kg ui" [docs:ui-driver] — `invalid` [op/]. A page loaded from a web address refuses actions — `invalid`.
 
 ### `Fill`
 
@@ -783,11 +783,11 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 ### `Type`
 
 - **Changes**: sends the text to the focused control [docs:ui-driver].
-- **Refused when**: the person-only message above, when the keys would answer [docs:ui-driver] — `failed` [op/].
+- **Refused when**: the person-only message above, when the keys would answer [docs:ui-driver] — `invalid` [op/].
 
 ### `Press`
 
-- **Changes**: presses a key in the web page the ref names through the Browser tab's press script.
+- **Changes**: presses enter, escape, tab, a letter, or an arrow on the web page's focused control through the Browser tab's press script.
 - **Refused when**: a ref that is not a web page ref — `invalid`; a page loaded from a web address — `invalid`; the Browser `Press` refusals.
 
 ### `Select`
@@ -798,7 +798,7 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 ### `Key`
 
 - **Changes**: sends a keystroke such as escape or a shortcut [docs:ui-driver] [book:cli].
-- **Refused when**: the person-only message above [docs:ui-driver] — `failed` [op/]. A key name that is neither one character nor a named key such as `escape`, `enter` or `f5` — `invalid`, and nothing is sent.
+- **Refused when**: the person-only message above [docs:ui-driver] — `invalid` [op/]. A key name that is neither one character nor a named key such as `escape`, `enter` or `f5` — `invalid`, and nothing is sent.
 
 ### `Attach`
 

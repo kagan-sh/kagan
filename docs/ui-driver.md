@@ -8,7 +8,7 @@ QA and agents drive the native kagan window without OS mouse or keyboard. Input 
 - `kg ui click <element-id> [--within <id>]` — left-click the element center. When two observed elements have the same id, the click is refused and names both paths; `--within <id>` picks the one inside the element with that id. A web page ref (`<element-id>/<n>`) clicks that page control through the Browser tab's click script.
 - `kg ui fill <element-id> <text>` — set a web page control's text through the Browser tab's fill script. A ref that is not a web page ref is refused.
 - `kg ui type <text>` — text to the current focus.
-- `kg ui press <element-id> <key>` — press a key in the web page the ref names, through the Browser tab's press script.
+- `kg ui press <element-id> <key>` — press enter, escape, tab, a letter, or an arrow on the web page's focused control, through the Browser tab's press script.
 - `kg ui select <element-id> <option>` — choose a `<select>` option in the web page through the Browser tab's select script.
 - `kg ui key <keystroke>` — key down/up (for example `escape`, `secondary-,`, `enter`).
 - `kg ui attach <path> [--window N]` — attach a file to the shown chat's prompt, through the same read and limits a drop takes, on the window `N` names. It reaches a state that otherwise needs a system file dialog; a folder, unreadable file or one over 8 MiB is refused in the chat's box the way a drop is, and the command still returns done. A window that is not a chat window, or a screen that shows no chat (a terminal thread, Settings), is `not-found`.
@@ -37,7 +37,7 @@ A screenshot's JSON is `{"capture": {"path": ..., "current": true|false}}`. `cur
 
 Synthetic `kg ui` input sets a marker for the duration of dispatch. Person-only answer handlers ignore any click or key that carries it, and the Op returns `person-only approvals cannot be answered with kg ui`. Renaming a button does not bypass this. A person must answer in the app.
 
-Only input that reaches an answer button is refused. An unrelated click or key succeeds and runs once while an approval waits, so a caller that gets success does not retry it. The approval stays pending either way.
+Only input that reaches an answer button is refused. An unrelated click or key succeeds and runs once while an approval waits, so a caller that gets success does not retry it. The approval stays pending either way. A pending page snapshot or action does not hold the workspace queue, so a person's click still answers an approval while it waits.
 
 ## Requirements
 

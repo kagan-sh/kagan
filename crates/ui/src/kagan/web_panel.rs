@@ -31,9 +31,17 @@ pub(crate) fn failed(slot: &str, cx: &App) -> Option<String> {
     native::failure(slot, cx)
 }
 
+fn frame_id(slot: &str) -> ElementId {
+    ElementId::Name(format!("web-panel-{slot}").into())
+}
+
+pub(crate) fn node_id(slot: &str) -> String {
+    format!("{:?}", frame_id(slot))
+}
+
 fn frame(id: &str, title: &str, content: AnyElement) -> AnyElement {
     div()
-        .id(ElementId::Name(format!("web-panel-{id}").into()))
+        .id(frame_id(id))
         .size_full()
         .min_h_0()
         .overflow_hidden()
