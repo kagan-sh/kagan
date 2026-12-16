@@ -440,7 +440,7 @@ fn a_long_choice_keeps_its_title_wider_than_it_is_tall(cx: &mut TestAppContext) 
                 "id": "dev.test.programs",
                 "name": "Kanban",
                 "version": "1.0.0",
-                "kagan": ">=0.1.0",
+                "kagan": ">=0.27.0",
                 "entry": "main.js",
                 "instructions": "A test plugin with a long choice.",
                 "powers": {},

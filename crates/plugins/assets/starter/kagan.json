@@ -9,7 +9,7 @@
   "commands": [{ "id": "hello", "title": "Say hello" }],
   "ui": {
     "panels": [
-      { "id": "hello", "title": "Hello", "view": "HelloPanel", "placement": "left" }
+      { "id": "hello", "title": "Hello", "web": "ui/index.html", "placement": "left" }
     ]
   },
   "tools": [],

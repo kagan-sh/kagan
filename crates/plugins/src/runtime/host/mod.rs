@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task,
-    WeakEntity,
 };
 use gpui_shell::{LoadedApplication, ScriptView, ShellRuntime};
 use kg_core::{PluginRequest, Workspace};
@@ -45,7 +44,7 @@ impl Global for PluginHostGlobal {}
 ///
 /// # Errors
 /// When the installed plugin records cannot be read.
-pub fn init(cx: &mut App, components: gpui_shell::FrozenComponentRegistry) -> Task<Result<()>> {
+pub fn init(cx: &mut App) -> Task<Result<()>> {
     // Tests keep secrets in files, so they never touch the person's keychain.
     #[cfg(not(any(test, feature = "test")))]
     crate::runtime::keychain::use_keychain();
@@ -63,6 +62,7 @@ pub fn init(cx: &mut App, components: gpui_shell::FrozenComponentRegistry) -> Ta
         install_stop: Rc::default(),
         identities: BTreeMap::new(),
         warnings: BTreeMap::new(),
+        outdated: BTreeMap::new(),
         records: BTreeMap::new(),
         running_commands: BTreeMap::new(),
         started: false,
@@ -70,7 +70,6 @@ pub fn init(cx: &mut App, components: gpui_shell::FrozenComponentRegistry) -> Ta
         previews: crate::runtime::preview::Previews::new(&workspace, cx),
         next_activation: 0,
         permits: BTreeMap::new(),
-        components,
         drop_pages: None,
         _events: cx.subscribe(&workspace, |_, _, event, cx| {
             PluginHost::deliver_workspace_event(event, cx);
@@ -111,12 +110,19 @@ async fn boot(
     for mut record in records {
         let root = record.root.clone();
         let data = data_dir.clone();
+        let mut outdated = None;
         if let Ok(manifest) = cx
             .background_spawn(async move { manifest::read(&root, &data) })
             .await
         {
-            if record.skills != manifest.skills {
-                let (id, skills) = (record.id.clone(), manifest.skills.clone());
+            let reason = manifest.outdated();
+            let skills = if reason.is_some() {
+                Vec::new()
+            } else {
+                manifest.skills.clone()
+            };
+            if record.skills != skills {
+                let (id, skills) = (record.id.clone(), skills.clone());
                 let workspace = cx.update(|cx| Workspace::global(cx));
                 match workspace
                     .read_with(cx, |workspace, _| {
@@ -134,11 +140,22 @@ async fn boot(
                 host.identities
                     .insert(manifest.id.clone(), (manifest.name, manifest.version));
             });
+            if let Some(reason) = reason {
+                let id = record.id.clone();
+                let message = reason.clone();
+                host.update(cx, |host, cx| {
+                    host.outdated.insert(id.clone(), reason);
+                    host.secrets
+                        .note_later(&id, crate::Level::Warn, &message, cx);
+                });
+                outdated = Some(());
+            }
         }
         host.update(cx, |host, _| {
             host.records.insert(record.id.clone(), record.clone());
         });
         if record.enabled
+            && outdated.is_none()
             && let Err(error) = activate(&host, &record, None, cx).await
         {
             host.update(cx, |host, _| {
@@ -196,6 +213,8 @@ pub struct PluginHost {
     /// Each installed plugin's name and version from its manifest, kept whether or not it runs.
     pub(crate) identities: BTreeMap<PluginId, (String, String)>,
     pub(crate) warnings: BTreeMap<PluginId, String>,
+    /// Plugins whose manifests are made for kagan's old native plugin UI.
+    pub(crate) outdated: BTreeMap<PluginId, String>,
     pub(crate) records: BTreeMap<PluginId, kg_domain::Plugin>,
     pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, RunningCommand>>,
     // Set once every enabled plugin found at launch has had its start.
@@ -204,7 +223,6 @@ pub struct PluginHost {
     pub(crate) previews: crate::runtime::preview::Previews,
     pub(crate) next_activation: u64,
     pub(crate) permits: BTreeMap<PluginId, Arc<Mutex<Option<u64>>>>,
-    pub(crate) components: gpui_shell::FrozenComponentRegistry,
     pub(crate) drop_pages: Option<DropPages>,
     pub(crate) _events: Subscription,
     pub(crate) _watchdog: Task<()>,
@@ -289,10 +307,7 @@ pub(crate) struct Loaded {
     // Drops before `application` and `runtime`: script values must release
     // while the VM that owns them is still alive.
     pub(crate) view: Entity<ScriptView>,
-    /// The named views mounted from this load: panels and settings views. Watched for a render
-    /// failure, and not kept alive here.
-    pub(crate) views: Vec<WeakEntity<ScriptView>>,
-    pub(crate) application: LoadedApplication,
+    pub(crate) _application: LoadedApplication,
     pub(crate) jobs: Rc<Jobs>,
     pub(crate) processes: Entity<process::Processes>,
     pub(crate) downloads: downloads::Downloads,
@@ -316,9 +331,14 @@ fn dispatch(request: PluginRequest, cx: &mut App) -> Task<Result<OpResult>> {
             host.records
                 .keys()
                 .filter_map(|id| {
-                    host.failure(id)
-                        .or_else(|| tool_notes.get(id).cloned())
-                        .map(|error| format!("plugin {id}: {error}"))
+                    host.outdated
+                        .get(id)
+                        .map(|reason| format!("plugin {id}: outdated: {reason}"))
+                        .or_else(|| {
+                            host.failure(id)
+                                .or_else(|| tool_notes.get(id).cloned())
+                                .map(|error| format!("plugin {id}: {error}"))
+                        })
                 })
                 .collect()
         }))),
@@ -347,12 +367,6 @@ fn dispatch(request: PluginRequest, cx: &mut App) -> Task<Result<OpResult>> {
     }
 }
 impl PluginHost {
-    /// The app's whole component catalog, which plugin declarations are generated from.
-    #[must_use]
-    pub fn components(&self) -> gpui_shell::FrozenComponentRegistry {
-        self.components.clone()
-    }
-
     /// Registers a UI hook that drops native pages for a plugin before `WebKit` store removal.
     pub fn set_drop_pages(&mut self, drop_pages: DropPages) {
         self.drop_pages = Some(drop_pages);
@@ -471,13 +485,7 @@ impl PluginHost {
             let Some(loaded) = &mut active.loaded else {
                 continue;
             };
-            loaded.views.retain(|view| view.upgrade().is_some());
-            let failed = loaded
-                .views
-                .iter()
-                .filter_map(WeakEntity::upgrade)
-                .chain(std::iter::once(loaded.view.clone()))
-                .find_map(|view| view.read(cx).build_error().map(ToString::to_string));
+            let failed = loaded.view.read(cx).build_error().map(ToString::to_string);
             if let Some(message) = loaded
                 .watchdog
                 .sample(loaded.runtime.read_metrics(), failed.as_deref())

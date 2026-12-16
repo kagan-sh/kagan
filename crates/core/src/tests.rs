@@ -1640,6 +1640,7 @@ fn install_plugin(dir: &Path, enabled: bool) {
             approved: json!({}),
             skills: vec!["skills/demo".into()],
             error: None,
+            state: None,
         })
         .unwrap();
 }
@@ -1819,6 +1820,7 @@ fn plugin(id: &str, root: &Path, source: &str, commit: Option<&str>, approved: &
         },
         skills: Vec::new(),
         error: None,
+        state: None,
     }
 }
 
@@ -2089,6 +2091,7 @@ async fn folder_plugin_fixture(cx: &mut TestAppContext) -> Fixture {
                 approved: json!({ "folders": { "notes": "Notes" } }),
                 skills: Vec::new(),
                 error: None,
+                state: None,
             })
             .unwrap();
     })

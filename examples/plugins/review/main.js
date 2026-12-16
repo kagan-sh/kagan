@@ -1,63 +1,62 @@
 // @ts-check
-import { View, div } from "gpui-kit";
-import { v_flex } from "gpui-base";
-import { KgButton } from "gpui-component";
+import { View } from "gpui-kit";
 import { addComment, context, onContextChanged } from "kagan/host";
+import { post } from "kagan/panel";
 import { diff } from "kagan/threads";
+import { fail, next, reply } from "kagan/jobs";
+
+let props = null;
 
 export default class Plugin extends View {
-  render() {
-    return "";
-  }
-}
-
-/** kagan's own footer counts, discards and sends the notes this view adds. */
-export class Diff extends View {
   init(_props, cx) {
-    this.path = "";
-    this.lines = [];
-    const read = (value) => {
-      const props = value.props;
-      if (!props || !props.threadId) return;
-      this.path = props.path;
-      Promise.resolve()
-        .then(() => diff(props.threadId, props.scope, props.path))
-        .then(
-          (shown) => {
-            this.lines = shown.hunks.flatMap((hunk) => [
-              { text: `@@ -${hunk.oldStart} +${hunk.newStart} @@`, line: null },
-              ...hunk.lines.map((line) => ({
-                text: `${line.kind === "add" ? "+" : line.kind === "remove" ? "-" : " "}${line.text}`,
-                line: line.new,
-              })),
-            ]);
-            cx.notify();
-          },
-          (error) => {
-            this.lines = [{ text: String(error), line: null }];
-            cx.notify();
-          },
-        );
-    };
-    read(context());
+    props = context().props || null;
     cx.spawn(async () => {
       for (;;) {
-        read(await onContextChanged());
+        const value = await onContextChanged();
+        const nextProps = value.props || null;
+        if (JSON.stringify(nextProps) !== JSON.stringify(props)) {
+          props = nextProps;
+          await refresh().catch(() => {});
+        }
+      }
+    });
+    cx.spawn(async () => {
+      for (;;) {
+        const job = await next();
+        try {
+          reply(job.id, await handle(job));
+        } catch (error) {
+          fail(job.id, String(error));
+        }
       }
     });
   }
+  render() { return ""; }
+}
 
-  render() {
-    const rows = this.lines.map((row, ix) =>
-      row.line === null
-        ? div().child(row.text)
-        : new KgButton(`plain-diff-${ix}`)
-            .label(row.text)
-            .ghost()
-            .on_click(() =>
-              addComment({ path: this.path, start: row.line, end: row.line, text: "Please explain this line." }),
-            ),
-    );
-    return v_flex().font_family("monospace").child(div().child(this.path)).children(rows);
+async function refresh() {
+  if (!props || !props.threadId) return;
+  const shown = await diff(props.threadId, props.scope, props.path);
+  const lines = shown.hunks.flatMap((hunk) => [
+    { text: `@@ -${hunk.oldStart} +${hunk.newStart} @@`, line: null },
+    ...hunk.lines.map((line) => ({
+      text: `${line.kind === "add" ? "+" : line.kind === "remove" ? "-" : " "}${line.text}`,
+      line: line.new,
+    })),
+  ]);
+  await post("diff", { path: props.path, lines });
+}
+
+async function handle(job) {
+  if (job.kind !== "page") throw new Error(`Unknown job ${job.kind}`);
+  const message = job.message || {};
+  if (message.type === "refresh") {
+    await refresh();
+    return null;
   }
+  if (message.type === "comment" && props) {
+    await addComment({ path: props.path, start: message.line, end: message.line, text: message.text });
+    return null;
+  }
+  throw new Error(`Unknown page message ${message.type}`);
 }

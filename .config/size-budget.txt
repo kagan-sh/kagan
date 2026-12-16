@@ -140,11 +140,11 @@ allow_expect 25
 crates/plugins/src/runtime/ui_host.rs 702
 crates/plugins/src/runtime/process.rs 696
 crates/plugins/src/runtime/threads.rs 702
-crates/plugins/src/runtime/host/activation.rs 684
-crates/plugins/src/runtime/host/mod.rs 617
+crates/plugins/src/runtime/host/activation.rs 695
+crates/plugins/src/runtime/host/mod.rs 625
 crates/ui/src/kagan/sidebar/list.rs 601
 crates/ui/src/theme/catalog.rs 777
-crates/ui/src/kagan/chat.rs 1572
+crates/ui/src/kagan/chat.rs 1573
 crates/ui/src/kagan/chat/edit.rs 787
 crates/domain/src/event.rs 629
 crates/domain/src/op/thread.rs 741
@@ -158,7 +158,7 @@ crates/ui/src/kagan/threads.rs 725
 crates/core/src/thread/mod.rs 650
 crates/ui/src/kagan/picker/render.rs 619
 crates/kg/src/socket.rs 665
-crates/plugins/src/authoring/manifest/mod.rs 655
+crates/plugins/src/authoring/manifest/mod.rs 704
 crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 628
 crates/ui/src/kagan/archived.rs 790
@@ -295,3 +295,4 @@ crates/ui/src/kagan/web_panel/native.rs 680
 # Cost: product Rust went from epic/decouple-deps's 157005 to 157308 (+303), tests not counted: the page bridge's `kagan.request` envelope and reply script, the page job request wait with its 1 MiB reply cap and 10 s timeout, the 64-request in-flight cap per page, the Workbench menu/select/status/markdown classes with bundled mark serving, and the example panel usage.
 crates/ui/src/web.rs 628
 # Cost: merging W2 onto W3 in the epic leaves product Rust at 157395 (157005 + 87 + 303 = 157395 expected); `crates/ui/src/kagan/web_panel/native.rs` is listed at 627 and `crates/ui/src/web.rs` at 626 because both lanes add to them.
+# Cost: product Rust went from epic/decouple-deps's 159008 to 156102 (-2906), tests not counted: dropping the native plugin views, component catalog, overlays and their tests removes about 12k lines; the outdated manifest state, refusal paths, newest-fitting-tag update and docs add the rest, and the review fix round's starter script, tag-update gate, slot-load fallback and failed-load slot guard add 2.

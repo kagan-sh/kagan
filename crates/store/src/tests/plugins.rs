@@ -32,6 +32,7 @@ fn plugin_enabled_and_commit_update_the_same_row() {
         approved: json!({ "powers": { "serve": false } }),
         skills: vec!["skills/demo".into()],
         error: None,
+        state: None,
     };
     store.insert_plugin(&plugin).unwrap();
     plugin.enabled = false;

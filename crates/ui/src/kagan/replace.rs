@@ -8,7 +8,6 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window, WindowId, actions, div,
 };
-use gpui_shell::ScriptView;
 use kg_domain::{DiffNote, DiffScope, Link, Op, PluginId, PluginOp, Slot, SlotChoice};
 use kg_plugins::{HostUi, PluginHost, ReviewComment};
 use serde_json::json;
@@ -19,30 +18,6 @@ use crate::ui_observe::UiObserveExt as _;
 actions!(kagan, [UseBuiltInSidebar, UseBuiltInReview, UseBuiltInChat]);
 
 const MAX_COMMENT: usize = 4096;
-
-// Components that draw in a later pass, above the window, so the frame cannot clip them. A
-// replacement could use one to draw over the host's question cards.
-const FLOATING: &[&str] = &[
-    "Popover",
-    "HoverCard",
-    "Tooltip",
-    "DropdownMenu",
-    "DropdownButton",
-    "Menu",
-    "MenuBar",
-    "Select",
-    "Combobox",
-    "Popup",
-    "DatePicker",
-    "Dialog",
-    "AlertDialog",
-    "Sheet",
-    "Notification",
-    "NativeMenuTrigger",
-];
-
-// A chat's body cannot hold a chat: the embed would draw the transcript it stands in for.
-const NESTED: &str = "ThreadChat";
 
 // Which plugin fills each slot. Only the person's choice fills one; any failure empties it and
 // saves the built-in, so a later install, update, enable or reload never brings the plugin back.
@@ -60,10 +35,6 @@ impl Replaced {
         self.chosen.get(&slot)
     }
 
-    pub(super) fn mounted_view(&self, slot: Slot) -> Option<&gpui_kit::Entity<ScriptView>> {
-        self.mounted.get(&slot).and_then(|slot| slot.view.as_ref())
-    }
-
     // The window drops a plugin's props when the thread leaves the screen, so a review opened
     // again sends them again.
     pub(super) fn forget_review(&mut self) {
@@ -77,14 +48,6 @@ fn frame_id(slot: Slot) -> String {
 
 impl Kagan {
     pub(super) fn load_slots(&mut self, cx: &mut Context<Self>) {
-        // Once the plugins have started, a choice matters only while some plugin offers a slot.
-        let offered = kg_plugins::contributions(cx).is_ok_and(|list| {
-            list.iter()
-                .any(|(_, ui)| Slot::ALL.iter().any(|slot| ui.replacement(*slot).is_some()))
-        });
-        if !offered && PluginHost::try_global(cx).is_some_and(|host| host.read(cx).started()) {
-            return;
-        }
         let epoch = self.slots.replaced.epoch;
         let reads = Slot::ALL.map(|slot| {
             (
@@ -161,22 +124,14 @@ impl Kagan {
                 .read(cx)
                 .mount_stale(plugin, mounted.generation, mounted.error.is_some())
         {
-            return match &mounted.view {
-                Some(view) => built(view.read(cx)),
-                None => Ok(()),
-            };
+            return Ok(());
         }
         let Some(declared) = surface::Declared::from(plugin.clone(), &panel) else {
             return Err(Lost::Unoffered);
         };
         let mounted = surface::mount(&declared, false, window, cx, None);
         if let Some(error) = &mounted.error {
-            let reason = first_line(error).to_owned();
-            return Err(if panel.web.is_some() {
-                Lost::Page(reason)
-            } else {
-                Lost::Unloaded(reason)
-            });
+            return Err(Lost::Page(first_line(error).to_owned()));
         }
         self.slots.replaced.mounted.insert(slot, mounted);
         Ok(())
@@ -285,36 +240,26 @@ impl Kagan {
         self.empty(Slot::Review, window, cx);
     }
 
-    // After a rebuild, a deferred check puts
-    // the built-in back when the view threw or drew a floating component.
+    // After a rebuild, a deferred check puts the built-in back when the page failed to load.
     pub(super) fn replaced_body(
         &self,
         slot: Slot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let mounted = self.slots.replaced.mounted.get(&slot)?;
-        let content = if let Some(view) = mounted.view.clone() {
-            let state = view.read(cx);
-            if state.is_dirty() || state.snapshot().is_none() || built(state).is_err() {
-                let kagan = cx.entity().downgrade();
-                window.defer(cx, move |window, cx| {
-                    _ = kagan.update(cx, |this, cx| this.check_built(slot, window, cx));
-                });
-            }
-            view.into_any_element()
-        } else if mounted.web.is_some() {
-            let content = web_panel::body(mounted, window, cx);
-            if web_panel::failed(&mounted.id, cx).is_some() {
-                let kagan = cx.entity().downgrade();
-                window.defer(cx, move |window, cx| {
-                    _ = kagan.update(cx, |this, cx| this.check_page(slot, window, cx));
-                });
-            }
-            content
-        } else {
-            return None;
-        };
+        let mounted = self
+            .slots
+            .replaced
+            .mounted
+            .get(&slot)
+            .filter(|mounted| mounted.web.is_some())?;
+        let content = web_panel::body(mounted, window, cx);
+        if web_panel::failed(&mounted.id, cx).is_some() {
+            let kagan = cx.entity().downgrade();
+            window.defer(cx, move |window, cx| {
+                _ = kagan.update(cx, |this, cx| this.check_page(slot, window, cx));
+            });
+        }
         Some(
             div()
                 .id(ElementId::Name(frame_id(slot).into()))
@@ -348,19 +293,6 @@ impl Kagan {
                 window,
                 cx,
             );
-        }
-    }
-
-    fn check_built(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
-        let built = self
-            .slots
-            .replaced
-            .mounted
-            .get(&slot)
-            .and_then(|mounted| mounted.view.as_ref())
-            .map(|view| built(view.read(cx)));
-        if let Some(Err(reason)) = built {
-            self.fall_back(slot, &reason, window, cx);
         }
     }
 
@@ -458,11 +390,7 @@ impl Kagan {
 enum Lost {
     Unoffered,
     Stopped(String),
-    Unloaded(String),
     Page(String),
-    Threw(String),
-    Floats(&'static str),
-    Nested,
 }
 
 impl std::fmt::Display for Lost {
@@ -470,50 +398,9 @@ impl std::fmt::Display for Lost {
         match self {
             Self::Unoffered => write!(f, "the plugin is off, removed, or no longer offers it"),
             Self::Stopped(error) => write!(f, "the plugin stopped: {error}"),
-            Self::Unloaded(error) => write!(f, "its view did not load: {error}"),
             Self::Page(error) => write!(f, "its page did not load: {error}"),
-            Self::Threw(error) => write!(f, "its view threw: {error}"),
-            Self::Floats(name) => write!(
-                f,
-                "its view uses {name}, which draws outside its frame; a replacement may not"
-            ),
-            Self::Nested => write!(
-                f,
-                "its view uses {NESTED}, which draws the chat it stands in for"
-            ),
         }
     }
-}
-
-// A view that threw, or drew a floating component, cannot stand in for the built-in.
-fn built(view: &ScriptView) -> Result<(), Lost> {
-    if let Some(error) = view.build_error() {
-        return Err(Lost::Threw(first_line(error).to_owned()));
-    }
-    let tree = view.snapshot().map(gpui_shell::RenderSnapshot::debug_tree);
-    let Some(tree) = tree else {
-        return Ok(());
-    };
-    match floating(&tree) {
-        Some(name) => Err(Lost::Floats(name)),
-        None if names(&tree, NESTED) => Err(Lost::Nested),
-        None => Ok(()),
-    }
-}
-
-fn names(tree: &str, component: &str) -> bool {
-    tree.lines()
-        .any(|line| line.split_whitespace().next() == Some(component))
-}
-
-fn floating(tree: &str) -> Option<&'static str> {
-    tree.lines().find_map(|line| {
-        let name = line.split_whitespace().next()?;
-        if name != "text" && line.contains(" :tooltip") {
-            return Some("Tooltip");
-        }
-        FLOATING.iter().copied().find(|floating| *floating == name)
-    })
 }
 
 fn first_line(text: &str) -> &str {

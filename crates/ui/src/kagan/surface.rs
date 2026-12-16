@@ -1,16 +1,13 @@
-use std::collections::BTreeMap;
-
 use gpui_kit::{
     App, AppContext as _, Entity, FocusHandle, KeyBinding, Subscription, Task, Window, actions,
 };
-use gpui_shell::ScriptView;
 use kg_domain::{OpError, OpResult, PluginId, SurfaceOp, SurfacePlacement};
 use kg_plugins::{Placement, PluginHost};
 use serde_json::Value;
 
 use super::Kagan;
+use super::replace;
 use super::right::{self};
-use super::{overlays, replace};
 
 actions!(surface, [ClosePage]);
 
@@ -33,9 +30,6 @@ pub(super) struct OpenSurface {
 pub(super) struct SlotState {
     pub(super) tool: Option<Slot>,
     pub(super) replaced: replace::Replaced,
-    pub(super) overlays: Vec<overlays::Overlay>,
-    pub(super) settings_views: BTreeMap<PluginId, (u64, Entity<ScriptView>)>,
-    pub(super) settings_mounts: BTreeMap<PluginId, Task<()>>,
     pub(super) surface_check: Option<Check>,
     pub(super) surface_epoch: u64,
     // While a surface open or close waits for its frame, sidebar and collapse preferences stay as they were.
@@ -50,12 +44,10 @@ pub(super) struct Slot {
     pub(super) contribution: String,
     pub(super) title: String,
     pub(super) details: bool,
-    pub(super) view: Option<Entity<ScriptView>>,
     pub(super) web: Option<String>,
     pub(super) error: Option<String>,
     pub(super) generation: u64,
     pub(super) focus: FocusHandle,
-    snapshot_watch: Option<std::rc::Rc<gpui_kit::Subscription>>,
     _mount: Option<Task<()>>,
 }
 
@@ -67,12 +59,10 @@ impl Clone for Slot {
             contribution: self.contribution.clone(),
             title: self.title.clone(),
             details: self.details,
-            view: self.view.clone(),
             web: self.web.clone(),
             error: self.error.clone(),
             generation: self.generation,
             focus: self.focus.clone(),
-            snapshot_watch: self.snapshot_watch.clone(),
             _mount: None,
         }
     }
@@ -90,8 +80,6 @@ impl Slot {
             contribution: declared.id.clone(),
             title: declared.title.clone(),
             details,
-            view: None,
-            snapshot_watch: None,
             _mount: None,
             web: None,
             error: None,
@@ -197,14 +185,9 @@ enum Focus {
     Work,
 }
 
-// A panel that draws its own frame: a web page, or a view whose root fills one (a WebView, a
-// chat). It takes no padding and no scroll of its own.
-pub(in crate::kagan) fn fills(slot: &Slot, cx: &App) -> bool {
+// A web page fills its panel: no padding and no scroll of its own.
+pub(in crate::kagan) fn fills(slot: &Slot, _cx: &App) -> bool {
     slot.web.is_some()
-        || slot
-            .view
-            .as_ref()
-            .is_some_and(|view| crate::components::fills_panel(view, cx))
 }
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
@@ -352,4 +335,4 @@ mod mount;
 mod ops;
 mod sync;
 
-pub(super) use mount::{mount, mount_error, page, tool_region};
+pub(super) use mount::{mount, page, tool_region};

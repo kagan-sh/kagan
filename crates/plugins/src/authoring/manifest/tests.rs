@@ -48,7 +48,7 @@ fn parsed(extra: &Value) -> Manifest {
         "id": "dev.test",
         "name": "Test",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
     });
     let object = value.as_object_mut().expect("object");

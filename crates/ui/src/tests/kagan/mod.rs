@@ -82,10 +82,7 @@ pub(in crate::tests) use support::{
     wait_for_screen, wait_until, wait_until_reporting,
 };
 pub(crate) use support::{open, open_empty, open_then, run_shell, start_plugin};
-pub(in crate::tests) use surfaces::{
-    click_through_driver, install_overlay, install_twin, observed_label, open_surface,
-    overlay_source, run_op,
-};
+pub(in crate::tests) use surfaces::{click_through_driver, observed_label, open_surface, run_op};
 #[cfg(unix)]
 pub(in crate::tests) use terminal::{cell_point, selection, shown_row};
 pub(in crate::tests) use terminal::{

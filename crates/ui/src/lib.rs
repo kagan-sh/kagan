@@ -1,8 +1,7 @@
-//! The Kagan window: theme, components, terminal, review, settings, and plugin surfaces.
+//! The Kagan window: theme, terminal, review, settings, and plugin surfaces.
 
 mod about;
 mod brand;
-mod components;
 mod design;
 mod failed;
 mod kagan;
@@ -103,14 +102,4 @@ pub(crate) fn show_preview(thread: Option<kg_domain::ThreadId>, path: String, cx
 pub fn show_start_failure(message: String, cx: &mut App) -> Task<gpui_kit::Result<()>> {
     gpui_kit::init(cx);
     failed::show(message.into(), cx)
-}
-
-/// Registers kagan’s native components in the host catalog.
-///
-/// # Errors
-/// When the catalog already contains a kagan component name.
-pub fn register_components(
-    registry: &mut gpui_shell::ComponentRegistry,
-) -> Result<(), gpui_shell::RegistryError> {
-    components::register(registry)
 }

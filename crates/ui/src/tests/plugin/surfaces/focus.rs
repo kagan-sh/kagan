@@ -4,91 +4,17 @@ use std::path::Path;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Focusable as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Op, PluginId, PluginOp};
-use serde_json::json;
 
 use super::{
-    BLANK, FILL, assert_replaced, body, close_surface, emit_open, height_of, install_blank,
-    install_fill, install_pair, item, open_surface, run, set_plugin, show_thread, surfaces, tab_to,
-    terminal_focused, wide,
+    ALPHA, BETA, BLANK, assert_replaced, body, close_surface, emit_open, install_blank,
+    install_pair, item, open_surface, run, show_thread, surfaces, terminal_focused, wide,
 };
 use crate::tests::kagan::{
-    click, focused_of, label, open_with_plugins_then, present, press_key, repo_thread, run_shell,
-    shows, wait_until,
+    click, focused_of, open_with_plugins_then, present, press_key, repo_thread, run_shell, shows,
+    wait_until,
 };
 
-const ALPHA: &str = "dev.test.alpha";
-const BETA: &str = "dev.test.beta";
-
-pub(in crate::tests) fn deliver_mark(cx: &mut TestAppContext, mark: Option<&str>) {
-    let plugin = PluginId(FILL.into());
-    let props = mark
-        .map(|mark| json!({ "mark": mark }))
-        .unwrap_or(json!(null));
-    cx.update(|cx| {
-        let window = cx.windows()[0].window_id();
-        let ui = kg_plugins::HostUi::global(cx).expect("host");
-        ui.update(cx, |ui, _| ui.deliver(window, &plugin, props));
-    });
-    cx.run_until_parked();
-}
-
-pub(in crate::tests) fn plugin_generation(cx: &mut TestAppContext, id: &str) -> Option<u64> {
-    cx.update(|cx| {
-        kg_plugins::PluginHost::global(cx)
-            .read(cx)
-            .generation(&PluginId(id.into()))
-    })
-}
-
-#[gpui_kit::test]
-fn list_follows_a_panel_that_fills_and_empties_in_place(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_fill);
-    wide(cx, window);
-    cx.run_until_parked();
-    deliver_mark(cx, Some("filled"));
-    open_surface(cx, FILL, "side").unwrap();
-    let side = body(FILL, "side");
-    wait_until(cx, |cx| shows(cx, window, "fill-side"));
-    assert!(item(&surfaces(cx), FILL, "side").open);
-    assert!(item(&surfaces(cx), FILL, "side").visible);
-    let generation = plugin_generation(cx, FILL);
-
-    deliver_mark(cx, Some("filled"));
-    assert!(item(&surfaces(cx), FILL, "side").visible);
-    assert!(height_of(cx, window, &side) > 0.);
-    assert_eq!(label(cx, window, "fill-side"), "filled");
-    assert_eq!(plugin_generation(cx, FILL), generation);
-
-    deliver_mark(cx, None);
-    assert!(!item(&surfaces(cx), FILL, "side").visible);
-    assert!(height_of(cx, window, &side) <= 0.);
-    assert_eq!(plugin_generation(cx, FILL), generation);
-
-    run(
-        cx,
-        Op::Plugin(PluginOp::Reload {
-            id: PluginId(FILL.into()),
-            thread_id: None,
-        }),
-    )
-    .unwrap();
-    cx.run_until_parked();
-    let reloaded = plugin_generation(cx, FILL);
-    assert_ne!(reloaded, generation);
-    assert!(!item(&surfaces(cx), FILL, "side").visible);
-    assert!(height_of(cx, window, &side) <= 0.);
-
-    deliver_mark(cx, Some("filled"));
-    assert!(item(&surfaces(cx), FILL, "side").visible);
-    assert!(height_of(cx, window, &side) > 0.);
-    assert_eq!(plugin_generation(cx, FILL), reloaded);
-    deliver_mark(cx, None);
-    assert!(!item(&surfaces(cx), FILL, "side").visible);
-    assert!(height_of(cx, window, &side) <= 0.);
-    assert_eq!(plugin_generation(cx, FILL), reloaded);
-}
-
-pub(in crate::tests) fn disable_beta(cx: &mut TestAppContext) {
+fn disable_beta(cx: &mut TestAppContext) {
     run(
         cx,
         Op::Plugin(PluginOp::Disable {
@@ -99,10 +25,25 @@ pub(in crate::tests) fn disable_beta(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-pub(in crate::tests) fn focus_tool_button(cx: &mut TestAppContext, window: AnyWindowHandle) {
+fn focus_tool_button(cx: &mut TestAppContext, window: AnyWindowHandle) {
     open_surface(cx, ALPHA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, "alpha-tool-count"));
-    tab_to(cx, window, "alpha-tool-count");
+    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    click(cx, window, &body(ALPHA, "tool"));
+    assert_eq!(focused_of(cx, window, &body(ALPHA, "tool")), Some(true));
+}
+
+fn set_plugin(cx: &mut TestAppContext, enabled: bool) {
+    let op = if enabled {
+        PluginOp::Enable {
+            id: PluginId(ALPHA.into()),
+        }
+    } else {
+        PluginOp::Disable {
+            id: PluginId(ALPHA.into()),
+        }
+    };
+    run(cx, Op::Plugin(op)).unwrap();
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]
@@ -119,26 +60,20 @@ fn the_only_left_tool_focuses_a_trigger_that_is_on_screen(cx: &mut TestAppContex
     removal_of_the_only_tool_focuses_the_door(cx, window);
 }
 
-pub(in crate::tests) fn close_keeps_the_tools_trigger(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-) {
+fn close_keeps_the_tools_trigger(cx: &mut TestAppContext, window: AnyWindowHandle) {
     focus_tool_button(cx, window);
     close_surface(cx, ALPHA, "tool").unwrap();
     assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }
 
-pub(in crate::tests) fn disable_moves_the_only_tool_to_the_door(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-) {
+fn disable_moves_the_only_tool_to_the_door(cx: &mut TestAppContext, window: AnyWindowHandle) {
     focus_tool_button(cx, window);
     set_plugin(cx, false);
     assert!(!present(cx, window, &format!("surface-item-{ALPHA}-tool")));
     assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }
 
-pub(in crate::tests) fn settings_keeps_its_focus_when_the_only_tool_goes(
+fn settings_keeps_its_focus_when_the_only_tool_goes(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
@@ -155,10 +90,7 @@ pub(in crate::tests) fn settings_keeps_its_focus_when_the_only_tool_goes(
     assert!(!present(cx, window, &format!("surface-item-{ALPHA}-tool")));
 }
 
-pub(in crate::tests) fn a_hidden_sidebar_does_not_focus_tools(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-) {
+fn a_hidden_sidebar_does_not_focus_tools(cx: &mut TestAppContext, window: AnyWindowHandle) {
     set_plugin(cx, true);
     focus_tool_button(cx, window);
     click(cx, window, "left-sidebar-toggle");
@@ -171,7 +103,7 @@ pub(in crate::tests) fn a_hidden_sidebar_does_not_focus_tools(
     click(cx, window, "left-sidebar-toggle");
 }
 
-pub(in crate::tests) fn terminal_focus_stays_when_the_only_tool_goes(
+fn terminal_focus_stays_when_the_only_tool_goes(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
@@ -190,11 +122,7 @@ pub(in crate::tests) fn terminal_focus_stays_when_the_only_tool_goes(
     assert!(!shows(cx, window, "surface-page"));
 }
 
-pub(in crate::tests) fn open_changed_file(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    data: &Path,
-) {
+fn open_changed_file(cx: &mut TestAppContext, window: AnyWindowHandle, data: &Path) {
     repo_thread(cx, window, data);
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
@@ -320,10 +248,7 @@ fn a_replaced_page_open_does_not_restore_the_review(cx: &mut TestAppContext) {
     );
 }
 
-pub(in crate::tests) fn removal_of_the_only_tool_focuses_the_door(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-) {
+fn removal_of_the_only_tool_focuses_the_door(cx: &mut TestAppContext, window: AnyWindowHandle) {
     set_plugin(cx, true);
     focus_tool_button(cx, window);
     let remove = cx.update(|cx| {

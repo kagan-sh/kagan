@@ -24,7 +24,7 @@ fn install(data: &Path) {
             "id": PLUGIN,
             "name": "Linear",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "A test plugin with a secret.",
             "powers": {},

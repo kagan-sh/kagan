@@ -102,7 +102,7 @@ fn settings_keep_the_order_written_in_the_file() {
             "id": "dev.example.order",
             "name": "Order",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "settings": {
                 "zeta": { "type": "boolean", "title": "Zeta" },
@@ -254,33 +254,6 @@ fn a_status_item_is_an_install_line_and_needs_approval_again() {
 fn an_old_stored_grant_without_status_still_reads() {
     let grant: Grant = serde_json::from_value(json!({ "powers": {} })).unwrap();
     assert!(grant.status.is_none());
-}
-
-#[test]
-fn webview_store_true_in_the_script_asks_for_page_data() {
-    let plugin = plugin_dir();
-    std::fs::write(
-        plugin.path().join("main.js"),
-        r#"
-import { View } from "gpui-kit";
-import { WebView } from "gpui-component";
-export default class Plugin extends View {
-  render() {
-    return new WebView("board").url("http://127.0.0.1/").store(true);
-  }
-}
-"#,
-    )
-    .unwrap();
-    let grant = Grant::of(&read_manifest(plugin.path()).unwrap(), plugin.path());
-    assert!(
-        grant
-            .lines()
-            .iter()
-            .any(|line| line == "keeps page data on macOS 14 or later"),
-        "{:?}",
-        grant.lines()
-    );
 }
 
 #[test]

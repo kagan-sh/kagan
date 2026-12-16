@@ -6,7 +6,6 @@ use kg_domain::{Appearance, ConfigOp, Op, OpResult, Plugin, PluginId, PluginOp, 
 use serde_json::{Value, json};
 
 const PREFS: &str = "dev.test.prefs";
-const VIEW: &str = "dev.test.view";
 const OTHER: &str = "dev.test.other";
 
 pub(in crate::tests) fn aria_label(
@@ -164,7 +163,7 @@ pub(in crate::tests) fn install_plugins(data: &Path) {
             "id": PREFS,
             "name": "Prefs",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "A test plugin with settings.",
             "powers": {},
@@ -193,7 +192,7 @@ pub(in crate::tests) fn install_plugins(data: &Path) {
             "id": OTHER,
             "name": "Other",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "Another test plugin with a setting of the same key.",
             "powers": {},
@@ -202,23 +201,6 @@ pub(in crate::tests) fn install_plugins(data: &Path) {
             }
         }),
         "// @ts-check\nexport default class Plugin {}\n",
-    );
-    write_plugin(
-        data,
-        "view-plugin",
-        &json!({
-            "id": VIEW,
-            "name": "View",
-            "version": "1.0.0",
-            "kagan": ">=0.1.0",
-            "entry": "main.js",
-            "instructions": "A test plugin with its own settings view.",
-            "powers": {},
-            "ui": {"settings": "ViewSettings"}
-        }),
-        "// @ts-check\nimport { div, View } from \"gpui-kit\";\n\
-         export default class Plugin extends View {}\n\
-         export class ViewSettings extends View {\n  render() {\n    return div().child(\"A custom view\");\n  }\n}\n",
     );
 }
 
@@ -249,6 +231,7 @@ pub(in crate::tests) fn write_plugin(data: &Path, folder: &str, manifest: &Value
             approved: json!({"powers": {}, "downloads": {}, "folders": folders}),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
     drop(store);

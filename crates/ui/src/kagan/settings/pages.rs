@@ -150,12 +150,6 @@ pub(super) fn plugin_entries(cx: &App) -> Vec<(PluginId, String)> {
     let Some(host) = PluginHost::try_global(cx) else {
         return Vec::new();
     };
-    let views: Vec<PluginId> = kg_plugins::contributions(cx).map_or_default(|list| {
-        list.into_iter()
-            .filter(|(_, ui)| ui.settings.as_deref().is_some())
-            .map(|(id, _)| id)
-            .collect()
-    });
     let host = host.read(cx);
     let actions: Vec<PluginId> = host
         .commands()
@@ -167,8 +161,7 @@ pub(super) fn plugin_entries(cx: &App) -> Vec<(PluginId, String)> {
         .iter()
         .filter(|status| status.enabled)
         .filter(|status| {
-            views.contains(&status.id)
-                || actions.contains(&status.id)
+            actions.contains(&status.id)
                 || host
                     .settings(&status.id)
                     .iter()

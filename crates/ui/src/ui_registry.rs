@@ -232,7 +232,7 @@ pub(crate) fn bounds(window: &Window, name: &str) -> Option<Bounds<Pixels>> {
 
 #[doc(hidden)]
 pub(crate) fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
-    let mut elements: Vec<ElementSnapshot> = REGISTRY.with(|registry| {
+    let elements: Vec<ElementSnapshot> = REGISTRY.with(|registry| {
         registry
             .borrow()
             .get(&window_key(window))
@@ -244,25 +244,6 @@ pub(crate) fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
                     .collect()
             })
     });
-    elements.extend(
-        gpui_shell::drag_elements(window)
-            .into_iter()
-            .map(|element| ElementSnapshot {
-                role: None,
-                path: element.path,
-                value: None,
-                bounds: element.bounds,
-                clipped: element.clipped,
-                visible: element.clipped.size.width > px(0.)
-                    && element.clipped.size.height > px(0.),
-                focus: None,
-                focused: None,
-                disabled: None,
-                selected: None,
-                label: None,
-                hint: None,
-            }),
-    );
     elements
 }
 

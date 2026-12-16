@@ -10,6 +10,7 @@ mod index;
 mod install;
 mod jobs;
 mod manifest;
+mod outdated;
 mod page;
 mod preview;
 mod programs;
@@ -96,7 +97,7 @@ fn sample_manifest() -> Value {
         "id": ID,
         "name": "Echo",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Echo things back.",
         "powers": { "clipboard": { "write": true } },
@@ -155,6 +156,7 @@ fn installed(root: &Path) -> Plugin {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        state: None,
     }
 }
 
@@ -222,7 +224,7 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
     cx.foreground_executor().block_test(opened).unwrap();
     let started = cx.update(|cx| {
         gpui_kit::init(cx);
-        crate::init(cx, gpui_shell::components::components().unwrap())
+        crate::init(cx)
     });
     cx.foreground_executor().block_test(started).unwrap();
     // Previews start a kagan from `kg`; a test has none, so a start fails at once instead.
@@ -372,13 +374,8 @@ fn read_manifest(root: &Path) -> Result<crate::manifest::Manifest, OpError> {
     crate::manifest::read(root, spare_data())
 }
 
-// The catalog the plugin crate's own tests declare against: the gpui-kit components.
-fn catalog() -> gpui_shell::FrozenComponentRegistry {
-    gpui_shell::components::components().unwrap()
-}
-
 fn check_plugin(root: &Path) -> crate::Result<Vec<String>> {
-    crate::development::check(root, spare_data(), &catalog())
+    crate::development::check(root, spare_data())
 }
 
 fn unique(label: &str) -> String {
@@ -1173,7 +1170,6 @@ fn bundled_examples_pass_check() {
             "cli",
             "header",
             "instruct",
-            "overlay",
             "panel",
             "review",
             "schedule",
@@ -1185,12 +1181,7 @@ fn bundled_examples_pass_check() {
     );
     for root in &roots {
         let data = tempfile::tempdir().unwrap();
-        crate::development::check(
-            root,
-            data.path(),
-            &gpui_shell::components::components().unwrap(),
-        )
-        .unwrap();
+        crate::development::check(root, data.path()).unwrap();
     }
 }
 
@@ -1225,6 +1216,7 @@ fn installed_example(root: &Path) -> Plugin {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        state: None,
     }
 }
 
@@ -1238,7 +1230,7 @@ fn event_plugin(id: &str, events: &[&str]) -> TempDir {
         "id": id,
         "name": "Events",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "powers": { "areas": ["threads"] }
     });
@@ -1264,6 +1256,7 @@ fn installed_at(root: &Path) -> Plugin {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        state: None,
     }
 }
 
@@ -1581,7 +1574,7 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         "id": PAGE_PLUGIN,
         "name": "Page",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "ui": { "panels": [{ "id": "board", "title": "Board", "web": "ui/index.html", "placement": "right" }] }
     });
@@ -1673,7 +1666,7 @@ fn open_page_holding_next(cx: &mut TestAppContext) -> tempfile::TempDir {
         "id": PAGE_PLUGIN,
         "name": "Page",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "ui": { "panels": [{ "id": "board", "title": "Board", "web": "ui/index.html", "placement": "right" }] }
     });
@@ -1770,7 +1763,7 @@ fn instruct_plugin_id(id: &str, script: &str) -> TempDir {
         "id": id,
         "name": "Instruct",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instruct": true,
     });

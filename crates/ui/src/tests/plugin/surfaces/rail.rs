@@ -2,8 +2,8 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_domain::{Op, PluginId, PluginOp, RailAction};
 
 use super::{
-    PAGES, height_of, install_many, install_pages, install_pair, item, narrow, open_surface, run,
-    surfaces, tab_to, wide,
+    PAGES, body, height_of, install_many, install_pages, install_pair, item, narrow, open_surface,
+    run, surfaces, tab_to, wide,
 };
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_of, hint_of, label, open_manage_plugins,
@@ -34,12 +34,12 @@ fn the_shelf_row_switches_between_its_tool_and_the_threads(cx: &mut TestAppConte
         "{:?}",
         surfaces(cx)
     );
-    wait_until(cx, |cx| shows(cx, window, "alpha-tool"));
+    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
     assert!(shows(cx, window, "project-prj_kagan"));
     open_shelf(cx, window);
     click(cx, window, &tool());
     wait_until(cx, |cx| shows(cx, window, "project-prj_kagan"));
-    assert!(!shows(cx, window, "alpha-tool"));
+    assert!(!shows(cx, window, &body(ALPHA, "tool")));
 }
 
 #[gpui_kit::test]
@@ -214,7 +214,7 @@ fn a_hidden_door_leaves_the_shelf_but_its_tool_still_opens(cx: &mut TestAppConte
         "{:?}",
         surfaces(cx)
     );
-    wait_until(cx, |cx| shows(cx, window, "alpha-tool"));
+    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
 }
 
 #[gpui_kit::test]
@@ -392,7 +392,7 @@ fn a_tool_at_the_minimum_window_stays_in_the_list(cx: &mut TestAppContext) {
     wide(cx, window);
     narrow(cx, window);
     open_surface(cx, ALPHA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, "alpha-tool"));
+    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
     assert!(item(&surfaces(cx), ALPHA, "tool").visible);
     assert!(!shows(cx, window, "surface-title"));
 }
@@ -429,26 +429,3 @@ fn set_rail(cx: &mut TestAppContext, plugin: &str, action: RailAction) {
     )
     .unwrap();
 }
-
-pub(in crate::tests) const TINT: &str = "dev.test.tint";
-
-pub(in crate::tests) const TINT_OVERLAY: &str = r##"import { View, div } from "gpui-kit";
-import { log } from "kagan/host";
-export default class Plugin extends View {
-  render() { return ""; }
-}
-export class Cover extends View {
-  init() { log("info", "mounted"); }
-  render() { return div().size_full().bg("#ff00ff"); }
-}
-"##;
-
-#[cfg(unix)]
-pub(in crate::tests) const THROWING_OVERLAY: &str = r#"import { View } from "gpui-kit";
-export default class Plugin extends View {
-  render() { return ""; }
-}
-export class Cover extends View {
-  render() { throw new Error("boom in the overlay"); }
-}
-"#;

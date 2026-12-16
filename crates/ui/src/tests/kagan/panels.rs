@@ -351,7 +351,7 @@ fn disabling_a_plugin_takes_its_panel_away(cx: &mut TestAppContext) {
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     open_surface(cx, &PluginId(PAGE.into()), "page");
-    wait_until(cx, |cx| shows(cx, window, "page-button"));
+    wait_until(cx, |cx| shows(cx, window, "panel-dev.test.page-page-body"));
 
     let off = cx.update(|cx| {
         Workspace::dispatch(
@@ -362,7 +362,7 @@ fn disabling_a_plugin_takes_its_panel_away(cx: &mut TestAppContext) {
         )
     });
     cx.foreground_executor().block_test(off).unwrap();
-    wait_until(cx, |cx| !shows(cx, window, "page-button"));
+    wait_until(cx, |cx| !shows(cx, window, "panel-dev.test.page-page-body"));
 }
 
 // Full screen stops drawing the center, so the terminal keeps a focus handle with no node in the

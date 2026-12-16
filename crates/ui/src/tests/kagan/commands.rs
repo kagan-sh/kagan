@@ -90,7 +90,7 @@ pub(in crate::tests) fn install_paster(data: &Path) {
         "id": "dev.kagan.paster",
         "name": "Paster",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Pastes into a thread.",
         "powers": { "areas": ["threads"] },
@@ -113,6 +113,7 @@ pub(in crate::tests) fn install_paster(data: &Path) {
             }),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }
@@ -190,7 +191,7 @@ fn on_windows_a_plugin_key_that_bigger_takes_is_not_bound(cx: &mut TestAppContex
         let root = data.join("grow");
         std::fs::create_dir_all(&root).unwrap();
         let manifest = serde_json::json!({
-            "id": plugin, "name": "Grow", "version": "1.0.0", "kagan": ">=0.1.0",
+            "id": plugin, "name": "Grow", "version": "1.0.0", "kagan": ">=0.27.0",
             "entry": "main.js", "instructions": "Clashes with Bigger.", "powers": {},
             "commands": [{ "id": "grow", "title": "Grow", "key": chord("Bigger"), "when": "always" }]
         });
@@ -211,6 +212,7 @@ fn on_windows_a_plugin_key_that_bigger_takes_is_not_bound(cx: &mut TestAppContex
                 approved: serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
                 skills: Vec::new(),
                 error: None,
+                state: None,
             })
             .unwrap();
     });

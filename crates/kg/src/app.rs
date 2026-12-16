@@ -200,7 +200,6 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
     });
     let cli = std::env::current_exe()?;
     kg_process::warm_user_path();
-    let components = component_catalog()?;
     let app = desktop(presentation)
         .with_assets(kg_ui::Assets)
         .with_quit_mode(QuitMode::Explicit);
@@ -256,7 +255,7 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
                         .detach();
                     }
                 });
-                let plugins = kg_plugins::init(cx, components);
+                let plugins = kg_plugins::init(cx);
                 kg_ui::plugins_ready(cx);
                 (open_window, plugins)
             });
@@ -292,40 +291,6 @@ fn wait_for_reply(
         }
         replied.recv().await.unwrap_or_else(|_| Err(dropped()))
     })
-}
-
-fn component_catalog() -> Result<gpui_shell::FrozenComponentRegistry> {
-    let mut registry = gpui_shell::components::registry()
-        .context("cannot build the gpui-component catalog")?
-        .with_window_opener(open_plugin_window);
-    kg_ui::register_components(&mut registry).context("cannot register kagan components")?;
-    registry
-        .freeze()
-        .context("cannot freeze the component catalog")
-}
-
-// gpui-component overlays locate their host with `window.root::<Root>()` and panic
-// when the runtime roots the window at anything else.
-type PluginWindowBuild = Box<
-    dyn FnOnce(
-        &mut gpui_shell::gpui::Window,
-        &mut gpui_shell::gpui::App,
-    ) -> gpui_shell::gpui::AnyView,
->;
-
-fn open_plugin_window(
-    cx: &mut gpui_shell::gpui::App,
-    options: gpui_shell::gpui::WindowOptions,
-    build: PluginWindowBuild,
-) -> gpui_shell::gpui::Task<gpui_shell::anyhow::Result<gpui_shell::gpui::AnyWindowHandle>> {
-    use gpui_shell::gpui::AppContext as _;
-
-    let options = kg_ui::prepare_window(options, cx);
-    let opening = cx.open_window(options, |window, cx| {
-        let inner = build(window, cx);
-        cx.new(|cx| gpui_kit::component::Root::new(inner, window, cx))
-    });
-    cx.spawn(async move |_| Ok(opening.await?.into()))
 }
 
 #[cfg(test)]

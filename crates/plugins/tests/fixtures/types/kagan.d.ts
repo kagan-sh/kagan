@@ -17,8 +17,7 @@ export function log(level: "debug" | "info" | "warn" | "error", message: string)
 export function settings(): Record<string, unknown>;
 /** Runs `name`, which another plugin lists in its `exports`, and resolves to its reply. */
 export function call(plugin: string, name: string, input?: unknown): Promise<unknown>;
-/** `overlay` is the size in pixels of the front window's center, which a `ui.overlay` view covers. That view may only paint: boxes, text, images, svgs and paths with styles and motion; a handler, hover style, cursor, scroll area, other component or window call fails it. */
-export function context(): { threadId?: string; projectId?: string; focused: boolean; theme: 'light' | 'dark'; props?: unknown; overlay?: { width: number; height: number } };
+export function context(): { threadId?: string; projectId?: string; focused: boolean; theme: 'light' | 'dark'; props?: unknown };
 export function onContextChanged(): Promise<ReturnType<typeof context>>;
 /** The Workbench color roles as `#rrggbb` strings. */
 export interface WorkbenchColors { bg: string; surface: string; sidebar: string; raised: string; hover: string; ink: string; muted: string; line: string; accent: string; action: string; actionInk: string; focus: string; needs: string; working: string; failed: string; added: string; selection: string; input: string }

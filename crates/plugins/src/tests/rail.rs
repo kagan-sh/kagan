@@ -16,7 +16,7 @@ fn plugin(root: &Path) {
             "id": RAIL,
             "name": "Rail",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "Has a rail icon.",
             "powers": {}

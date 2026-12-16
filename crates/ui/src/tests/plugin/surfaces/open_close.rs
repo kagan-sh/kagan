@@ -1,14 +1,11 @@
 use crate::kagan::SurfaceCommit;
 use gpui_kit::{AnyWindowHandle, AppContext as _, InputEvent as _, TestAppContext, Window};
 use kg_core::Workspace;
-use kg_domain::{
-    Appearance, Op, OpResult, PluginId, SurfaceItem, SurfaceOp, SurfacePlacement, ThemeOp,
-    ThreadId, ThreadOp,
-};
+use kg_domain::{OpResult, PluginId, SurfaceItem, SurfaceOp, SurfacePlacement};
 use serde_json::json;
 
 use super::{
-    BLANK, install_blank, install_pair, item, open_surface, replied, run, saved, show_thread,
+    BLANK, body, install_blank, install_pair, item, open_surface, replied, saved, show_thread,
     surfaces, terminal_focused, wide,
 };
 use crate::tests::kagan::{
@@ -17,35 +14,6 @@ use crate::tests::kagan::{
 };
 
 const ALPHA: &str = "dev.test.alpha";
-
-pub(in crate::tests) fn screen(cx: &mut TestAppContext, id: &ThreadId) -> String {
-    match run(
-        cx,
-        Op::Thread(ThreadOp::Screen {
-            id: id.clone(),
-            scrollback: true,
-            lines: None,
-            terminal: None,
-        }),
-    )
-    .unwrap()
-    {
-        OpResult::Screen(text) => text,
-        other => panic!("{other:?}"),
-    }
-}
-
-pub(in crate::tests) fn set_mode(cx: &mut TestAppContext, mode: Appearance) {
-    run(
-        cx,
-        Op::Theme(ThemeOp::Set {
-            theme: "fjord".into(),
-            mode,
-        }),
-    )
-    .unwrap();
-    cx.run_until_parked();
-}
 
 pub(in crate::tests) fn read_list(
     kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
@@ -155,7 +123,7 @@ fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
         "Restoring brings the thread back. The program stays stopped."
     );
     assert!(!shows(cx, window, "surface-page"));
-    assert_ne!(label(cx, window, "alpha-side"), "lost");
+    assert!(!shows(cx, window, &body(ALPHA, "side")));
     assert_eq!(saved(cx, "main.left-sidebar"), left);
     assert_eq!(kagan.read_with(cx, |kagan, _| kagan.right_open()), right);
 }
@@ -262,18 +230,23 @@ fn list_hides_a_waiting_surface_and_a_zero_height_body(cx: &mut TestAppContext) 
     );
     assert!(!item(&surfaces(cx), BLANK, "side").open);
 
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(40.)),
+    );
+    cx.run_until_parked();
     let reply = cx
         .update_window(window, |_, window, cx| {
-            let incoming = emit_open(cx, BLANK, "tool", "gone");
+            let incoming = emit_open(cx, BLANK, "page", "gone");
             let pending = read_list(&kagan, window, cx);
-            assert!(!item(&pending, BLANK, "tool").open, "{pending:?}");
-            assert!(!item(&pending, BLANK, "tool").visible, "{pending:?}");
+            assert!(!item(&pending, BLANK, "page").open, "{pending:?}");
+            assert!(!item(&pending, BLANK, "page").visible, "{pending:?}");
             incoming
         })
         .unwrap();
     cx.run_until_parked();
     let err = replied(&reply).unwrap_err();
     assert!(err.contains("not on screen"), "{err}");
-    assert!(!item(&surfaces(cx), BLANK, "tool").open);
-    assert!(!item(&surfaces(cx), BLANK, "tool").visible);
+    assert!(!item(&surfaces(cx), BLANK, "page").open);
+    assert!(!item(&surfaces(cx), BLANK, "page").visible);
 }

@@ -3,16 +3,10 @@ use std::sync::{
     atomic::{AtomicU64, Ordering::Relaxed},
 };
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Role, SharedString, Styled as _, Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    Styled as _, Window, div,
 };
-
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 struct LoadMark {
     armed: AtomicU64,
@@ -238,27 +232,6 @@ pub(crate) fn eval_script(
             let _ = reply.try_send(Some(value)); // The caller may have stopped waiting; then no one reads the reply.
         })
         .map_err(|error| error.to_string())
-}
-
-pub(crate) fn open(
-    window: &mut Window,
-    cx: &mut App,
-    configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
-) -> Result<Entity<WebPage>, String> {
-    let (loads, finished) = async_channel::unbounded();
-    let mark = Arc::new(LoadMark::opening());
-    let view = open_view_with_loads(
-        window,
-        cx,
-        configure,
-        Some((loads.clone(), Arc::clone(&mark))),
-    )?;
-    Ok(cx.new(|_| WebPage {
-        view,
-        loads,
-        finished,
-        mark,
-    }))
 }
 
 // The native view alone, for a caller that drives the page itself, such as a plugin web panel.
@@ -576,27 +549,6 @@ pub(crate) fn sync_global_visibility<K: Eq + 'static, M: 'static>(
     };
     pool.sync_visibility(classify, cx);
     cx.default_global::<WebViewPool<K, M>>().pages = pool.pages;
-}
-
-pub(crate) fn note_banner(id: ElementId, note: &str, fill: bool, cx: &App) -> AnyElement {
-    div()
-        .w_full()
-        .when(fill, gpui_kit::Styled::flex_1)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .id(id)
-                .ui_observe_as(Facts {
-                    role: Role::Label,
-                    ..Facts::button(note.to_owned())
-                })
-                .type_caption(cx)
-                .text_color(cx.theme().danger)
-                .child(SharedString::from(note.to_owned())),
-        )
-        .into_any_element()
 }
 
 pub(crate) fn panel_body(note: Option<AnyElement>, page: Option<AnyElement>) -> AnyElement {

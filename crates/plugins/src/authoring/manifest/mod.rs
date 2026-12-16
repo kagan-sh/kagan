@@ -25,6 +25,9 @@ pub(crate) use settings::Settings;
 pub use settings::{AgentChoice, Setting};
 
 pub(crate) const FILE: &str = "kagan.json";
+pub const WEB_UI_SINCE: &str = "0.27.0";
+pub const OLD_UI_SENTENCE: &str =
+    "Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.";
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
@@ -181,6 +184,40 @@ pub(crate) fn read(root: &Path, data_dir: &Path) -> Result<Manifest, OpError> {
 }
 
 impl Manifest {
+    pub(crate) fn outdated(&self) -> Option<String> {
+        (!self.outdated_reasons().is_empty()).then(|| OLD_UI_SENTENCE.to_owned())
+    }
+
+    pub(crate) fn outdated_reasons(&self) -> Vec<String> {
+        let mut reasons = Vec::new();
+        for panel in &self.ui.panels {
+            if panel.view.is_some() {
+                reasons.push(format!(
+                    "panel {} uses \"view\". {OLD_UI_SENTENCE}",
+                    panel.id
+                ));
+            }
+        }
+        if self.ui.overlay.is_some() {
+            reasons.push(format!("ui.overlay is removed. {OLD_UI_SENTENCE}"));
+        }
+        if self.ui.settings.is_some() {
+            reasons.push(format!(
+                "ui.settings as a view is removed. {OLD_UI_SENTENCE}"
+            ));
+        }
+        if let Some(floor) = floor_version(&self.kagan)
+            && let Ok(since) = kg_domain::semver::Version::parse(WEB_UI_SINCE)
+            && (floor.major, floor.minor) < (since.major, since.minor)
+        {
+            reasons.push(format!(
+                "kagan {} is older than {WEB_UI_SINCE}. {OLD_UI_SENTENCE}",
+                self.kagan
+            ));
+        }
+        reasons
+    }
+
     fn check(&self, root: &Path, data_dir: &Path) -> Result<(), Error> {
         self.ui.check()?;
         for panel in &self.ui.panels {
@@ -631,6 +668,14 @@ impl Manifest {
             .chain(self.settings.values().map(Setting::title))
             .chain(self.ui.status.iter().map(|status| status.title.as_str()))
     }
+}
+
+fn floor_version(requirement: &str) -> Option<kg_domain::semver::Version> {
+    requirement
+        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')))
+        .filter(|part| part.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        .filter_map(|part| kg_domain::semver::Version::parse(part).ok())
+        .min()
 }
 
 fn tool_name(name: &str) -> bool {

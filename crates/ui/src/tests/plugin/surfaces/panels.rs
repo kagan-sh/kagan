@@ -6,12 +6,10 @@ use kg_core::Workspace;
 use kg_domain::{Op, PluginId, PluginOp};
 
 use super::{
-    BLANK, body, focus_page_input, install_blank, install_pair, item, open_surface, run,
-    show_thread, surfaces, tab_to, terminal_focused, wide,
+    ALPHA, BLANK, body, focus_page_input, install_blank, install_pair, item, open_surface, run,
+    show_thread, surfaces, terminal_focused, wide,
 };
-use crate::tests::kagan::{focused_of, label, open_with_plugins_then, shows, value_of, wait_until};
-
-const ALPHA: &str = "dev.test.alpha";
+use crate::tests::kagan::{click, focused_of, open_with_plugins_then, shows, value_of, wait_until};
 
 #[gpui_kit::test]
 fn a_right_panel_opens_as_a_tab_and_the_tool_still_opens(cx: &mut TestAppContext) {
@@ -32,14 +30,14 @@ fn a_right_panel_and_a_tool_open_together(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     open_surface(cx, ALPHA, "side").unwrap();
-    wait_until(cx, |cx| shows(cx, window, "alpha-side"));
+    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "side")));
     open_surface(cx, ALPHA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, "alpha-tool"));
+    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
     assert!(item(&surfaces(cx), ALPHA, "side").visible);
     assert!(item(&surfaces(cx), ALPHA, "tool").visible);
 }
 
-pub(in crate::tests) fn set_plugin(cx: &mut TestAppContext, enabled: bool) {
+fn set_plugin(cx: &mut TestAppContext, enabled: bool) {
     let op = if enabled {
         PluginOp::Enable {
             id: PluginId(ALPHA.into()),
@@ -74,7 +72,7 @@ pub(in crate::tests) fn reload_moves_focus_to_close(
     let entry = data.join("alpha").join("main.js");
     let next = std::fs::read_to_string(&entry)
         .unwrap()
-        .replace("page-ready", "page-next");
+        .replace("Plugin extends View", "Plugin extends View ");
     std::fs::write(&entry, next).unwrap();
     run(
         cx,
@@ -84,7 +82,7 @@ pub(in crate::tests) fn reload_moves_focus_to_close(
         }),
     )
     .unwrap();
-    wait_until(cx, |cx| label(cx, window, "alpha-page") == "page-next");
+    cx.run_until_parked();
     assert_eq!(focused_of(cx, window, "surface-close"), Some(true));
     assert!(shows(cx, window, "surface-page"));
 }
@@ -126,8 +124,9 @@ pub(in crate::tests) fn disable_moves_tool_focus_to_the_door(
 ) {
     set_plugin(cx, true);
     open_surface(cx, ALPHA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, "alpha-tool-count"));
-    tab_to(cx, window, "alpha-tool-count");
+    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    click(cx, window, &body(ALPHA, "tool"));
+    assert_eq!(focused_of(cx, window, &body(ALPHA, "tool")), Some(true));
     set_plugin(cx, false);
     assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }

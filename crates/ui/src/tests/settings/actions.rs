@@ -63,7 +63,7 @@ fn install(data: &Path) {
             "id": ACTION,
             "name": "Action",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "A plugin with a settings action.",
             "powers": {},

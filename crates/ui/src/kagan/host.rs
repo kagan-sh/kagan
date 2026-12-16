@@ -43,15 +43,13 @@ impl Kagan {
             );
             this.sync_slots(window, cx);
             this.sync_replaced(window, cx);
-            this.reconcile_plugin_views(window, cx);
-            this.sync_overlays(window, cx);
+            crate::kagan::settings::sync_plugin_drafts(&mut this.settings.drafts, window, cx);
             cx.notify();
         }));
         self.activity.installing(
             host.read(cx).installing().as_deref(),
             super::activity::now(),
         );
-        self.sync_overlays(window, cx);
         if let Some(ui) = HostUi::global(cx) {
             self.slots.host_events.push(cx.subscribe_in(
                 &ui,

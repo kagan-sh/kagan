@@ -14,7 +14,7 @@ use crate::PluginHostGlobal;
 use crate::source;
 
 use super::{
-    ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, answered, catalog, check_plugin,
+    ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, answered, check_plugin,
     downloads_forwarding, event_plugin, event_script, forward, forwarded, forwarding, install,
     installed_at, job_seen, open, plugin_loaded, plugin_op, run, sample_manifest, sleep_command,
     thread, write_plugin,
@@ -73,7 +73,7 @@ fn shared_logs_escape_messages_and_resume_after_complete_lines() {
 fn scaffold_and_types_match_the_running_shell() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("my-plugin");
-    crate::development::new("my-plugin", Some(root.clone()), &catalog()).unwrap();
+    crate::development::new("my-plugin", Some(root.clone())).unwrap();
     check_plugin(&root).unwrap();
     let host = std::fs::read_to_string(root.join("kagan.d.ts")).unwrap();
     assert!(host.contains("declare module \"kagan/jobs\""));
@@ -86,29 +86,21 @@ fn scaffold_and_types_match_the_running_shell() {
     assert!(host.contains("prompt?: string"));
     assert!(host.contains("export function startAgain(id: string): Promise<Thread>"));
     assert!(host.contains("export function open(threadId: string, url: string): Promise<View>"));
+    assert!(
+        !host.contains("overlay"),
+        "native overlays are gone: {host}"
+    );
     assert!(host.contains("declare module \"kagan/downloads\""));
     assert!(host.contains("export function download(url: string, dest: string"));
-    assert!(host.contains("overlay?: { width: number; height: number }"));
-    let shell = std::fs::read_to_string(root.join("gpui-kit.d.ts")).unwrap();
-    assert!(shell.contains("View"));
-    for call in [
-        "on_drag<",
-        "on_drag_move<",
-        "on_drop<",
-        "interface DropEvent",
-    ] {
-        assert!(shell.contains(call), "{call} is declared");
-    }
-    assert!(crate::development::new("my-plugin", Some(root), &catalog()).is_err());
-    assert!(crate::development::new("../escape", None, &catalog()).is_err());
+    assert!(crate::development::new("my-plugin", Some(root)).is_err());
+    assert!(crate::development::new("../escape", None).is_err());
 }
 
 #[test]
 fn a_name_the_disk_cannot_hold_is_refused_plainly() {
     let directory = tempfile::tempdir().unwrap();
     let name = "a".repeat(300);
-    let error =
-        crate::development::new(&name, Some(directory.path().join(&name)), &catalog()).unwrap_err();
+    let error = crate::development::new(&name, Some(directory.path().join(&name))).unwrap_err();
     assert_eq!(error.to_string(), "the plugin name is too long");
 }
 
@@ -118,8 +110,8 @@ fn a_name_the_disk_cannot_hold_is_refused_plainly() {
 fn a_folder_that_is_already_there_is_refused_plainly() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("my-plugin");
-    crate::development::new("my-plugin", Some(root.clone()), &catalog()).unwrap();
-    let error = crate::development::new("my-plugin", Some(root.clone()), &catalog()).unwrap_err();
+    crate::development::new("my-plugin", Some(root.clone())).unwrap();
+    let error = crate::development::new("my-plugin", Some(root.clone())).unwrap_err();
     assert!(matches!(error, OpError::Invalid(_)), "{error:?}");
     let said = error.to_string();
     assert!(said.contains(&root.display().to_string()), "{said:?}");

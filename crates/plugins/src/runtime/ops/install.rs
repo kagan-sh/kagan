@@ -1,16 +1,17 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::{AppContext as _, AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{
-    Op, OpError, OpResult, OutdatedPlugin, Plugin, PluginId, ThreadId, ThreadOp, is_git_source,
+    GIT_SOURCE, Op, OpError, OpResult, OutdatedPlugin, Plugin, PluginId, ThreadId, ThreadOp,
+    is_git_source,
 };
 
-use crate::manifest::Grant;
-use crate::source::{Fetched, Named, Source, checkout, fetch, redact, remote_commit};
+use crate::manifest::{Grant, OLD_UI_SENTENCE, WEB_UI_SINCE};
+use crate::source::{Fetched, Named, Source, checkout, fetch, redact, remote_commit, remote_tags};
 use crate::{PluginHost, Result};
 
 use super::approve::approve;
@@ -107,6 +108,9 @@ pub(in crate::runtime::ops) async fn install(
     host.update(cx, |_, cx| cx.notify());
     let (parsed, fetched) = fetched?;
     let manifest = &fetched.discovered.manifest;
+    if manifest.outdated().is_some() {
+        return Err(OpError::Invalid(OLD_UI_SENTENCE.to_owned()));
+    }
     let id = manifest.id.clone();
     if host.read_with(cx, |host, _| host.records.contains_key(&id)) {
         return Err(OpError::Invalid(format!(
@@ -189,6 +193,91 @@ async fn latest(host: &Entity<PluginHost>, record: &Plugin, cx: &mut AsyncApp) -
     .await
 }
 
+fn installed_subfolder(record: &Plugin, plugins: &Path) -> Option<PathBuf> {
+    let commit = record.commit.as_ref()?;
+    record
+        .root
+        .strip_prefix(checkout(plugins, &record.id, commit))
+        .ok()
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+}
+
+fn tag_version(tag: &str, subfolder: Option<&Path>) -> Option<kg_domain::semver::Version> {
+    let rest = tag.strip_prefix('v').or_else(|| {
+        let folder = subfolder.filter(|folder| !folder.as_os_str().is_empty())?;
+        let prefix = format!(
+            "{}/v",
+            folder
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+        );
+        tag.strip_prefix(&prefix)
+    })?;
+    kg_domain::semver::Version::parse(rest).ok()
+}
+
+fn commit_ref(reference: &str) -> bool {
+    (7..=64).contains(&reference.len()) && reference.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+async fn newest_fitting_tag(
+    host: &Entity<PluginHost>,
+    record: &Plugin,
+    url: &str,
+    subfolder: Option<&Path>,
+    cx: &mut AsyncApp,
+) -> Result<(String, Fetched)> {
+    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
+    let plugins = kg_core::plugins_dir(&data_dir);
+    let url = url.to_owned();
+    let list_url = url.clone();
+    let tags = cx
+        .background_spawn(async move {
+            let (_keep, never) = async_channel::bounded::<()>(1);
+            remote_tags(&list_url, &never)
+        })
+        .await?;
+    let mut candidates: Vec<_> = tags
+        .into_iter()
+        .filter_map(|tag| tag_version(&tag, subfolder).map(|version| (version, tag)))
+        .collect();
+    candidates.sort_by(|left, right| right.0.cmp(&left.0));
+    for (_, tag) in candidates {
+        let source = Source::Git {
+            url: url.clone(),
+            reference: tag.clone(),
+        };
+        let subfolder = subfolder.map(Path::to_path_buf);
+        let plugins = plugins.clone();
+        let data_dir = data_dir.clone();
+        let fetched = cx
+            .background_spawn(async move {
+                let (_keep, never) = async_channel::bounded::<()>(1);
+                fetch(&source, subfolder.as_deref(), &plugins, &data_dir, &never)
+            })
+            .await;
+        let Ok(fetched) = fetched else {
+            continue;
+        };
+        if fetched.discovered.manifest.id != record.id
+            || fetched.discovered.manifest.outdated().is_some()
+        {
+            continue;
+        }
+        return Ok((tag, fetched));
+    }
+    let since = kg_domain::semver::Version::parse(WEB_UI_SINCE).map_or_else(
+        |_| WEB_UI_SINCE.to_owned(),
+        |version| format!("{}.{}", version.major, version.minor),
+    );
+    Err(OpError::Invalid(format!(
+        "no version for kagan {since} yet"
+    )))
+}
+
 pub(in crate::runtime::ops) async fn outdated(
     host: &Entity<PluginHost>,
     cx: &mut AsyncApp,
@@ -252,6 +341,10 @@ pub(in crate::runtime::ops) async fn update_all(
             failed.push(format!("{}: the ref now holds another plugin", record.id));
             continue;
         }
+        if fetched.discovered.manifest.outdated().is_some() {
+            failed.push(format!("{}: {OLD_UI_SENTENCE}", record.id));
+            continue;
+        }
         let grant = Grant::of(&fetched.discovered.manifest, &fetched.root);
         match approved(&record) {
             Ok(previous) if grant.within(&previous) => {}
@@ -296,7 +389,36 @@ pub(in crate::runtime::ops) async fn update(
     let record = record(host, id, cx)?;
     let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
     let plugins = kg_core::plugins_dir(&data_dir);
-    let fetched = latest(host, &record, cx).await?;
+    let was_outdated = host.read_with(cx, |host, _| host.outdated.contains_key(id));
+    let mut source = record.source.clone();
+    let mut fetched = latest(host, &record, cx).await?;
+    let mut resolved_by_tag = false;
+    if let Ok(Source::Git { url, reference }) = Source::parse(&record.source)
+        && (was_outdated || fetched.discovered.manifest.outdated().is_some())
+    {
+        let subfolder = installed_subfolder(&record, &plugins);
+        let mut search_tags = fetched.discovered.manifest.outdated().is_some();
+        if !search_tags {
+            search_tags = commit_ref(&reference);
+            if !search_tags {
+                let url = url.clone();
+                let tag = reference.clone();
+                search_tags = cx
+                    .background_spawn(async move {
+                        let (_keep, never) = async_channel::bounded::<()>(1);
+                        remote_tags(&url, &never).is_ok_and(|tags| tags.contains(&tag))
+                    })
+                    .await;
+            }
+        }
+        if search_tags {
+            let (tag, candidate) =
+                newest_fitting_tag(host, &record, &url, subfolder.as_deref(), cx).await?;
+            source = format!("{GIT_SOURCE}{url}@{tag}");
+            fetched = candidate;
+            resolved_by_tag = true;
+        }
+    }
     let manifest = &fetched.discovered.manifest;
     if manifest.id != *id {
         return Err(OpError::Invalid(format!(
@@ -304,20 +426,28 @@ pub(in crate::runtime::ops) async fn update(
             record.source, manifest.id
         )));
     }
+    if manifest.outdated().is_some() {
+        return Err(OpError::Invalid(OLD_UI_SENTENCE.to_owned()));
+    }
     let grant = Grant::of(manifest, &fetched.root);
     let approved = approved(&record)?;
     let within = grant.within(&approved);
-    if within && fetched.commit.is_some() && fetched.commit == record.commit {
+    if within
+        && !was_outdated
+        && !resolved_by_tag
+        && fetched.commit.is_some()
+        && fetched.commit == record.commit
+    {
         return Ok(OpResult::Done);
     }
-    if !within {
+    if !within || was_outdated || resolved_by_tag {
         let indexes = host.read_with(cx, |host, _| host.indexes.clone());
         approve(
             thread_id.as_ref(),
             requester,
             format!("Update {} to {} ({id})?", manifest.name, manifest.version),
             Some(crate::index::origin(
-                &record.source,
+                &source,
                 &fetched.root,
                 fetched.commit.as_deref(),
                 None,
@@ -329,7 +459,7 @@ pub(in crate::runtime::ops) async fn update(
         )
         .await?;
     }
-    keep(host, fetched, record.source, grant, &plugins, false, cx).await
+    keep(host, fetched, source, grant, &plugins, false, cx).await
 }
 
 pub(in crate::runtime::ops) async fn keep(
@@ -350,7 +480,11 @@ pub(in crate::runtime::ops) async fn keep(
     let paused = host.update(cx, |host, _| host.pause_activation(&id));
     hold(host, Hold::Keep, cx).await;
     let approved = serde_json::to_value(&grant)?;
-    let skills = discovered.manifest.skills.clone();
+    let skills = if discovered.manifest.outdated().is_some() {
+        Vec::new()
+    } else {
+        discovered.manifest.skills.clone()
+    };
     let workspace = cx.update(|cx| Workspace::global(cx));
     let kept = workspace
         .read_with(cx, |workspace, _| {
@@ -376,6 +510,7 @@ pub(in crate::runtime::ops) async fn keep(
             approved,
             skills,
             error: None,
+            state: None,
         };
         workspace
             .read_with(cx, |workspace, _| workspace.insert_plugin(record.clone()))

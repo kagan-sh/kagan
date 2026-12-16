@@ -14,13 +14,12 @@ use super::{approved, record, start};
 use crate::host::{Hold, hold};
 
 pub(in crate::runtime::ops) async fn new(
-    host: &Entity<PluginHost>,
+    _host: &Entity<PluginHost>,
     name: String,
     dir: Option<PathBuf>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let components = host.read_with(cx, |host, _| host.components());
-    cx.background_spawn(async move { crate::development::new(&name, dir, &components) })
+    cx.background_spawn(async move { crate::development::new(&name, dir) })
         .await
 }
 
@@ -29,10 +28,9 @@ pub(in crate::runtime::ops) async fn check(
     path: PathBuf,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let (data_dir, components) =
-        host.read_with(cx, |host, _| (host.data_dir.clone(), host.components()));
+    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
     cx.background_spawn(async move {
-        let warnings = crate::development::check(&path, &data_dir, &components)?;
+        let warnings = crate::development::check(&path, &data_dir)?;
         Ok(if warnings.is_empty() {
             OpResult::Done
         } else {
@@ -47,22 +45,18 @@ pub(in crate::runtime::ops) async fn share(
     path: PathBuf,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let (data_dir, components) =
-        host.read_with(cx, |host, _| (host.data_dir.clone(), host.components()));
-    cx.background_spawn(async move { crate::share::share(&path, &data_dir, &components) })
+    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
+    cx.background_spawn(async move { crate::share::share(&path, &data_dir) })
         .await
 }
 
 pub(in crate::runtime::ops) async fn types(
-    host: &Entity<PluginHost>,
+    _host: &Entity<PluginHost>,
     path: PathBuf,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let components = host.read_with(cx, |host, _| host.components());
-    cx.background_spawn(async move {
-        crate::development::types(&path, &components).map(OpResult::Files)
-    })
-    .await
+    cx.background_spawn(async move { crate::development::types(&path).map(OpResult::Files) })
+        .await
 }
 
 pub(in crate::runtime::ops) async fn reload_enabled(

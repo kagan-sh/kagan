@@ -44,7 +44,7 @@ fn install(data: &Path) {
             "id": CAP,
             "name": "Cap",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "Web pages for the live-page cap.",
             "powers": {},
@@ -74,6 +74,7 @@ fn install(data: &Path) {
             approved: json!({"powers": {}, "page_store": true}),
             skills: Vec::new(),
             error: None,
+            state: None,
         })
         .unwrap();
 }
