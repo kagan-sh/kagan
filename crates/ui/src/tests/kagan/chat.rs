@@ -16,7 +16,11 @@ use kg_domain::{
     ThreadOp, ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind,
     ToolStatus, UiOp,
 };
+#[cfg(unix)]
+use kg_domain::{EnvironmentSpec, OpResult, Run};
 
+#[cfg(unix)]
+use super::role_of;
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
     focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending, point_at, press,
@@ -496,7 +500,7 @@ fn the_page_header_shows_its_controls_at_rest(cx: &mut TestAppContext) {
         shows(cx, window, "header-actions"),
         "the header paints its actions at rest"
     );
-    for control in ["stop", "thread-actions-trigger", "right-sidebar-toggle"] {
+    for control in ["thread-actions-trigger", "right-sidebar-toggle"] {
         assert_eq!(
             visible_of(cx, window, control),
             Some(true),
@@ -511,7 +515,7 @@ fn pointing_at_the_header_moves_none_of_its_controls(cx: &mut TestAppContext) {
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     let place = |cx: &mut TestAppContext, window| {
-        ["stop", "thread-actions-trigger", "right-sidebar-toggle"].map(|control| {
+        ["thread-actions-trigger", "right-sidebar-toggle"].map(|control| {
             let bounds = bounds_of(cx, window, control);
             (
                 bounds.origin.x.as_f32(),
@@ -540,9 +544,9 @@ fn f6_lands_on_the_page_header_in_a_terminal_thread(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "terminal"));
     press_key(cx, window, "f6");
     assert_eq!(
-        focused_of(cx, window, "stop"),
+        focused_of(cx, window, "thread-actions-trigger"),
         Some(true),
-        "F6 from the terminal did not land on the header's Stop"
+        "F6 from the terminal did not land on the thread menu"
     );
 }
 
@@ -9930,10 +9934,11 @@ fn a_persons_message_that_ends_in_a_block_keeps_the_chip_at_its_left(cx: &mut Te
     );
 }
 
-// The keyboard's ring hugs the box the row draws — the bubble for a person, the prose for an agent —
-// four points outside it, and focusing moves nothing.
+// The keyboard's ring frames the whole agent message — its prose, a wide fenced block and the
+// time and Copy in the margin — and a person's frames only the bubble and the chip at its left,
+// both on the design's row padding, and focusing moves nothing.
 #[gpui_kit::test]
-fn the_keyboard_ring_hugs_the_box_it_marks(cx: &mut TestAppContext) {
+fn the_keyboard_ring_frames_the_whole_message(cx: &mut TestAppContext) {
     let said = |role: Role, text: &str| EventKind::Message {
         role,
         text: text.into(),
@@ -9941,46 +9946,135 @@ fn the_keyboard_ring_hugs_the_box_it_marks(cx: &mut TestAppContext) {
         attachments: Vec::new(),
     };
     let long = "The hero pins itself to the viewport, so the copy and the land compete.";
-    let (_kagan, window, _data) =
-        show_chat_with(cx, vec![said(Role::User, long), said(Role::Agent, long)]);
+    let block = "The step 2 command is on your clipboard:\n\n```sh\n\
+~/.cache/apm-ask/~/handoffs-2026-12-16/step2-update-2442-and-15575.sh \\\n\
+  https://github.com/user-attachments/assets/3a74cf4b-4254-4728-9bd7-5f3f276ae4c0\n\
+```\n\nThen say \"go\" and I'll run the review on #1725 and on the latest #2442.";
+    let short = "Done.";
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            said(Role::User, long),
+            said(Role::Agent, block),
+            said(Role::User, short),
+        ],
+    );
     cx.simulate_window_resize(window, gpui_kit::size(px(1200.), px(700.)));
     cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
-    let ring = cx.update(|cx| cx.theme().ring);
-    // The ring sits on the design's four-point step outside the box.
-    let gap = cx.update(|cx| crate::design::space(crate::design::SpaceStep::Xs, cx));
-    let scale = cx
-        .update_window(window, |_, window, _| window.scale_factor())
+    wait_until(cx, |cx| shows(cx, window, "chat-message-3"));
+    let (ring, inset, scale) = cx
+        .update_window(window, |_, window, cx| {
+            (
+                cx.theme().ring,
+                crate::design::space(crate::design::SpaceStep::Sm, cx),
+                window.scale_factor(),
+            )
+        })
         .unwrap();
-    for (row, boxed) in [(1, "chat-message-bubble-1"), (2, "chat-message-words-2")] {
-        let before = bounds_of(cx, window, boxed);
-        focus_message(cx, window, row);
-        wait_until(cx, |cx| shows(cx, window, &format!("chat-copy-{row}")));
-        let after = bounds_of(cx, window, boxed);
+    for row in [1, 2, 3] {
+        assert_ring_frames_row(cx, window, row, ring, inset, scale);
+    }
+}
+
+fn assert_ring_frames_row(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    row: u64,
+    ring: gpui_kit::Hsla,
+    inset: f32,
+    scale: f32,
+) {
+    let boxed = format!("chat-message-{row}");
+    let inner = if row == 2 {
+        "chat-message-words-2".to_owned()
+    } else {
+        format!("chat-message-bubble-{row}")
+    };
+    let before = bounds_of(cx, window, &boxed);
+    let before_inner = bounds_of(cx, window, &inner);
+    focus_message(cx, window, row);
+    wait_until(cx, |cx| shows(cx, window, &format!("chat-copy-{row}")));
+    let after = bounds_of(cx, window, &boxed);
+    let after_inner = bounds_of(cx, window, &inner);
+    for (name, before, after) in [(&boxed, before, after), (&inner, before_inner, after_inner)] {
         assert!(
-            (before.size.width.as_f32() - after.size.width.as_f32()).abs() <= 0.5
+            (before.origin.x.as_f32() - after.origin.x.as_f32()).abs() <= 0.5
+                && (before.origin.y.as_f32() - after.origin.y.as_f32()).abs() <= 0.5
+                && (before.size.width.as_f32() - after.size.width.as_f32()).abs() <= 0.5
                 && (before.size.height.as_f32() - after.size.height.as_f32()).abs() <= 0.5,
-            "row {row}: focusing moved {boxed}: {before:?} then {after:?}"
+            "row {row}: focusing moved {name}: {before:?} then {after:?}"
         );
-        let painted =
-            ringed_box(cx, window, &format!("chat-message-{row}"), ring).expect("the ring");
-        let want = (
-            after.origin.x.as_f32(),
-            after.origin.y.as_f32(),
-            after.origin.x.as_f32() + after.size.width.as_f32(),
-            after.origin.y.as_f32() + after.size.height.as_f32(),
+    }
+    let edges = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| {
+        let (left, top) = (bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
+        (
+            left,
+            top,
+            left + bounds.size.width.as_f32(),
+            top + bounds.size.height.as_f32(),
+        )
+    };
+    let (left, top, right, bottom, framed) = if row == 2 {
+        let (left, top, right, bottom) = edges(after);
+        (left, top, right, bottom, boxed.clone())
+    } else {
+        let (bx0, by0, bx1, by1) = edges(after_inner);
+        let (cx0, cy0, cx1, cy1) =
+            edges(bounds_of(cx, window, &format!("chat-message-chip-{row}")));
+        (
+            bx0.min(cx0),
+            by0.min(cy0),
+            bx1.max(cx1),
+            by1.max(cy1),
+            format!("the bubble and chip {inner}"),
+        )
+    };
+    let painted = ringed_box(cx, window, "chat-transcript", ring).expect("the ring");
+    for (painted, want, edge, out) in [
+        (painted.0 / scale, left, "left", -inset),
+        (painted.1 / scale, top, "top", -inset),
+        (painted.2 / scale, right, "right", inset),
+        (painted.3 / scale, bottom, "bottom", inset),
+    ] {
+        assert!(
+            (painted - (want + out)).abs() <= 2.,
+            "row {row}: the ring's {edge} is {painted}, not {framed}'s {want} {out} out"
         );
-        for (painted, want, edge, out) in [
-            (painted.0 / scale, want.0, "left", -gap),
-            (painted.1 / scale, want.1, "top", -gap),
-            (painted.2 / scale, want.2, "right", gap),
-            (painted.3 / scale, want.3, "bottom", gap),
-        ] {
-            assert!(
-                (painted - (want + out)).abs() <= 2.,
-                "row {row}: the ring's {edge} is {painted}, not {boxed}'s {want} {out} out"
-            );
-        }
+    }
+    let copy = bounds_of(cx, window, &format!("chat-copy-{row}"));
+    assert!(
+        painted.0 / scale <= copy.origin.x.as_f32()
+            && painted.2 / scale >= copy.origin.x.as_f32() + copy.size.width.as_f32()
+            && painted.1 / scale <= copy.origin.y.as_f32()
+            && painted.3 / scale >= copy.origin.y.as_f32() + copy.size.height.as_f32(),
+        "row {row}: the time and Copy sit outside the ring: {copy:?} in {painted:?}"
+    );
+    if row == 2 {
+        let words = bounds_of(cx, window, "chat-message-words-2");
+        let blocks = codeblock_copies(cx, window);
+        let block_copy = bounds_of(cx, window, &blocks[0]);
+        assert!(
+            block_copy.origin.x.as_f32() + block_copy.size.width.as_f32()
+                > words.origin.x.as_f32() + words.size.width.as_f32(),
+            "the wide block reaches past the prose measure: {block_copy:?} in {words:?}"
+        );
+        assert!(
+            painted.0 / scale <= block_copy.origin.x.as_f32()
+                && painted.2 / scale
+                    >= block_copy.origin.x.as_f32() + block_copy.size.width.as_f32(),
+            "row {row}: the code block sits outside the ring: {block_copy:?} in {painted:?}"
+        );
+    }
+    if row == 3 {
+        let column = after;
+        assert!(
+            after_inner.size.width.as_f32() < column.size.width.as_f32() * 0.5,
+            "the short message keeps its own bubble: {after_inner:?} in {column:?}"
+        );
+        assert!(
+            painted.2 / scale - painted.0 / scale < column.size.width.as_f32(),
+            "the short person's ring spans the column instead of the bubble and chip: {painted:?} in {column:?}"
+        );
     }
 }
 
@@ -11731,5 +11825,138 @@ fn a_live_busy_row_animates_without_notifying_the_chat(cx: &mut TestAppContext) 
         repaints.get(),
         before,
         "animation frames notified the chat view"
+    );
+}
+
+#[cfg(unix)]
+fn start_standin_chat(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ThreadId,
+) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (kagan, window, data) = open(cx);
+    let bin = data.path().join("stop-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let standin =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/acp-standin.py");
+    std::fs::write(
+        bin.join("opencode"),
+        format!("#!/bin/sh\nexec python3 {} \"$@\"\n", standin.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(bin.join("opencode"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    use_handoff_bin(cx, &bin);
+    let run = Run {
+        link: Link::Acp,
+        project_id: kg_domain::ProjectId("prj_kagan".into()),
+        program: "opencode".into(),
+        title: Some("Stop chat".into()),
+        environment: EnvironmentSpec::Personal,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: Some("hold".into()),
+        prompt_file: None,
+        metadata: None,
+    };
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
+    let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
+        panic!("thread");
+    };
+    cx.run_until_parked();
+    click(cx, window, &format!("thread-{}", thread.id.0));
+    (kagan, window, data, thread.id)
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_prompt_cancel_keeps_the_agent_and_the_next_prompt_answers(cx: &mut TestAppContext) {
+    let (kagan, window, _data, id) = start_standin_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-cancel"));
+    assert!(!shows(cx, window, "chat-stop"));
+    assert!(!shows(cx, window, "stop"), "the chat title bar has a Stop");
+    assert_eq!(label(cx, window, "chat-cancel"), "Cancel");
+    click(cx, window, "chat-cancel");
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-send") && !shows(cx, window, "chat-cancel")
+    });
+    assert!(
+        thread_record(cx, &id).status.running(),
+        "the agent stays running after the reply is cancelled"
+    );
+    assert!(!shows(cx, window, "chat-start-again"));
+    let chat = cx.update(|cx| kagan.read(cx).chat_view()).expect("a chat");
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("copy".into(), window, cx));
+    })
+    .unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| {
+        cx.update_window(window, |_, window, _| {
+            crate::ui_registry::snapshots(window)
+                .into_iter()
+                .any(|element| {
+                    element
+                        .value
+                        .as_deref()
+                        .is_some_and(|value| value.contains("A line for the copy."))
+                })
+        })
+        .unwrap()
+    });
+    assert!(
+        thread_record(cx, &id).status.running(),
+        "the next prompt ran on the same agent"
+    );
+    let stopped = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id }), cx));
+    cx.foreground_executor().block_test(stopped).unwrap();
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_running_chat_stops_from_the_thread_menu(cx: &mut TestAppContext) {
+    use gpui_kit::component::kbd::Kbd;
+
+    let (_kagan, window, _data, id) = start_standin_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-cancel"));
+    assert!(!shows(cx, window, "stop"), "the chat title bar has a Stop");
+    click(cx, window, "thread-actions-trigger");
+    wait_until(cx, |cx| shows(cx, window, "thread-stop"));
+    assert_eq!(label(cx, window, "thread-stop"), "Stop agent");
+    assert_eq!(
+        role_of(cx, window, "thread-stop"),
+        Some(gpui_kit::Role::MenuItem)
+    );
+    let stop_key = Kbd::format(
+        &kg_core::parse_chord(&chord("StopThread"), kg_domain::KeyPlatform::host()).unwrap(),
+    );
+    assert!(shows(cx, window, "thread-stop-key"));
+    assert_eq!(
+        value_of(cx, window, "thread-stop-key"),
+        Some(stop_key),
+        "Stop agent shows the key it answers to"
+    );
+    let stop_top = bounds_of(cx, window, "thread-stop").origin.y;
+    let pin_top = bounds_of(cx, window, "thread-pin").origin.y;
+    assert!(
+        stop_top < pin_top,
+        "Stop agent is the first row: {stop_top} against pin {pin_top}"
+    );
+    click(cx, window, "thread-stop");
+    wait_until(cx, |cx| thread_record(cx, &id).status == ThreadStatus::Idle);
+    wait_until(cx, |cx| shows(cx, window, "chat-start-again"));
+    click(cx, window, "thread-actions-trigger");
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    assert!(
+        !shows(cx, window, "thread-stop"),
+        "a stopped agent still offers Stop agent"
     );
 }

@@ -4,7 +4,9 @@
 use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext};
 
 use crate::kagan::Kagan;
-use crate::tests::kagan::{click, label, open, open_panel_menu, run_shell, show_panels, shows};
+use crate::tests::kagan::{
+    click, label, open, open_panel_menu, run_shell, show_panels, shows, wait_until,
+};
 
 fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
     let id = run_shell(cx);
@@ -244,15 +246,16 @@ fn the_driven_row_keeps_the_thread_and_gives_the_url_its_own_line(cx: &mut TestA
 
 // One action ends the program, the other only takes the page back: they never share a name.
 #[gpui_kit::test]
-fn the_driven_page_and_the_title_bar_do_not_name_one_action_twice(cx: &mut TestAppContext) {
+fn the_driven_page_and_the_thread_menu_do_not_name_one_action_twice(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
-    assert!(shows(cx, window, "stop"));
     assert!(shows(cx, window, "browser-take-back"));
-    assert_eq!(label(cx, window, "stop"), "Stop");
     assert_eq!(label(cx, window, "browser-take-back"), "Take back page");
+    click(cx, window, "thread-actions-trigger");
+    wait_until(cx, |cx| shows(cx, window, "thread-stop"));
+    assert_eq!(label(cx, window, "thread-stop"), "Stop");
     assert_ne!(
-        label(cx, window, "stop"),
+        label(cx, window, "thread-stop"),
         label(cx, window, "browser-take-back")
     );
 }

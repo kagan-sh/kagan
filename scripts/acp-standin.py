@@ -301,6 +301,7 @@ def main() -> int:
     session = SESSION if not args.fork else f"sess_{uuid.uuid4().hex[:8]}"
 
     lines = iter(sys.stdin)
+    held_request = None
     for line in lines:
         line = line.strip()
         if not line:
@@ -395,6 +396,18 @@ def main() -> int:
             held = play(session, script, lines)
             if not held:
                 send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+            else:
+                held_request = rid
+        elif method == "session/cancel":
+            if held_request is not None:
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": held_request,
+                        "result": {"stopReason": "cancelled"},
+                    }
+                )
+                held_request = None
         elif method in ("session/set_mode", "session/set_config_option"):
             send({"jsonrpc": "2.0", "id": rid, "result": {}})
         elif rid is not None:

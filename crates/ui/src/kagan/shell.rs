@@ -80,8 +80,6 @@ impl Kagan {
         if let Some(thread) = thread.as_ref() {
             let first = if thread.archived_at.is_some() {
                 super::tab_stop(window, cx, "restore-focus")
-            } else if thread.status.running() {
-                super::tab_stop(window, cx, "stop-focus")
             } else {
                 super::tab_stop(window, cx, "thread-actions-focus")
             };
