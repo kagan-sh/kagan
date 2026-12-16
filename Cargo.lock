@@ -3803,7 +3803,8 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/kagan-sh/gpui-kit?rev=853ecf5ce345df7a4b812eb6c3df5567a725cd8f#853ecf5ce345df7a4b812eb6c3df5567a725cd8f"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "162fc413a9240af4af03d54e03eb4d0f27854334243891dbcb53bf4a50662dfe"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -5444,7 +5445,7 @@ dependencies = [
 
 [[package]]
 name = "kg"
-version = "0.24.0"
+version = "0.27.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -5472,7 +5473,7 @@ dependencies = [
 
 [[package]]
 name = "kg-core"
-version = "0.24.0"
+version = "0.27.0"
 dependencies = [
  "async-channel",
  "clap",
@@ -5505,7 +5506,7 @@ dependencies = [
 
 [[package]]
 name = "kg-domain"
-version = "0.24.0"
+version = "0.27.0"
 dependencies = [
  "clap",
  "proptest",
@@ -5517,7 +5518,7 @@ dependencies = [
 
 [[package]]
 name = "kg-plugins"
-version = "0.24.0"
+version = "0.27.0"
 dependencies = [
  "apple-native-keyring-store",
  "async-channel",
@@ -5550,7 +5551,7 @@ dependencies = [
 
 [[package]]
 name = "kg-process"
-version = "0.24.0"
+version = "0.27.0"
 dependencies = [
  "async-process",
  "libc",
@@ -5561,7 +5562,7 @@ dependencies = [
 
 [[package]]
 name = "kg-script"
-version = "0.24.0"
+version = "0.27.0"
 dependencies = [
  "getrandom 0.4.3",
  "libc",
@@ -5576,7 +5577,7 @@ dependencies = [
 
 [[package]]
 name = "kg-store"
-version = "0.24.0"
+version = "0.27.0"
 dependencies = [
  "kg-domain",
  "rusqlite",
@@ -5588,7 +5589,7 @@ dependencies = [
 
 [[package]]
 name = "kg-terminal"
-version = "0.24.0"
+version = "0.27.0"
 dependencies = [
  "alacritty_terminal",
  "kg-process",
@@ -5601,7 +5602,7 @@ dependencies = [
 
 [[package]]
 name = "kg-ui"
-version = "0.24.0"
+version = "0.27.0"
 dependencies = [
  "async-channel",
  "dunce",
@@ -5630,7 +5631,7 @@ dependencies = [
 
 [[package]]
 name = "kg-webview"
-version = "0.24.0"
+version = "0.27.0"
 dependencies = [
  "async-channel",
  "block2 0.6.2",

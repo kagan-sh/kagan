@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.24.0"
+version = "0.27.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -98,7 +98,6 @@ disallowed_types = "deny"
 cargo-nextest = { version = "=0.9.151", locked = true }
 
 [patch.crates-io]
-gpui-macros = { git = "https://github.com/kagan-sh/gpui-kit", rev = "853ecf5ce345df7a4b812eb6c3df5567a725cd8f" }
 gpui-fast-windows = { git = "https://github.com/kagan-sh/gpui-fast", rev = "96303081eaea1e8209f49e58fb7a35b80567ad56" }
 # GPUI Fast: one rev for every gpui-fast crate kagan patches (the scheduler comes from crates.io). It is kagan's Windows pin plus the offscreen feature.
 gpui-fast = { git = "https://github.com/kagan-sh/gpui-fast", rev = "96303081eaea1e8209f49e58fb7a35b80567ad56" }
