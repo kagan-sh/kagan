@@ -7,13 +7,15 @@ publish.workspace = true
 
 [dependencies]
 gpui-kit.workspace = true
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+async-channel.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
 objc2 = { workspace = true, features = ["exception", "disable-encoding-assertions"] }
-objc2-app-kit = { workspace = true, features = ["std", "objc2-core-foundation", "block2", "NSAppearance", "NSDragging", "NSEvent", "NSOpenPanel", "NSResponder", "NSView", "NSWindow"] }
+objc2-app-kit = { workspace = true, features = ["std", "objc2-core-foundation", "block2", "NSAppearance", "NSBitmapImageRep", "NSDragging", "NSEvent", "NSImage", "NSOpenPanel", "NSResponder", "NSView", "NSWindow"] }
 objc2-foundation = { workspace = true, features = ["std", "block2", "objc2-core-foundation", "NSArray", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSJSONSerialization", "NSKeyValueCoding", "NSObject", "NSProcessInfo", "NSString", "NSURL", "NSURLRequest", "NSURLResponse", "NSUUID", "NSValue"] }
-objc2-web-kit = { workspace = true, features = ["std", "objc2-core-foundation", "objc2-app-kit", "block2", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKUIDelegate", "WKURLSchemeHandler", "WKURLSchemeTask", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebpagePreferences", "WKWebsiteDataStore", "WKWindowFeatures"] }
+objc2-web-kit = { workspace = true, features = ["std", "objc2-core-foundation", "objc2-app-kit", "block2", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKUIDelegate", "WKURLSchemeHandler", "WKURLSchemeTask", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebpagePreferences", "WKSnapshotConfiguration", "WKWebsiteDataStore", "WKWindowFeatures"] }
 raw-window-handle.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

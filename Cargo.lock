@@ -5632,10 +5632,12 @@ dependencies = [
 name = "kg-webview"
 version = "0.24.0"
 dependencies = [
+ "async-channel",
  "block2 0.6.2",
  "gdkx11",
  "gpui-kit",
  "gtk",
+ "image",
  "javascriptcore-rs",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
