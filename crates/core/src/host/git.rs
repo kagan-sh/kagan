@@ -19,6 +19,7 @@ pub(crate) const GIT_LIMIT: Duration = Duration::from_secs(20);
 
 enum ToolError {
     Missing,
+    Gone,
     TimedOut,
     Failed(String),
 }
@@ -76,6 +77,9 @@ fn run(
     index: Option<&Path>,
     limit: Duration,
 ) -> std::result::Result<kg_process::Captured, ToolError> {
+    if !cwd.is_dir() {
+        return Err(ToolError::Gone);
+    }
     let program = program("git", cwd).ok_or(ToolError::Missing)?;
     let mut command = Command::new(program);
     command.current_dir(cwd).args([
@@ -90,6 +94,7 @@ fn run(
         command.env("GIT_INDEX_FILE", index);
     }
     kg_process::capture(command, limit, || false).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound if !cwd.is_dir() => ToolError::Gone,
         std::io::ErrorKind::NotFound => ToolError::Missing,
         std::io::ErrorKind::TimedOut => ToolError::TimedOut,
         _ => ToolError::Failed(error.to_string()),
@@ -104,6 +109,7 @@ pub(crate) fn git_captured(
 ) -> Result<kg_process::Captured> {
     run(cwd, args, index, GIT_LIMIT).map_err(|error| match error {
         ToolError::Missing => OpError::Failed("git is not installed".into()),
+        ToolError::Gone => OpError::Failed("this repository is gone".into()),
         ToolError::TimedOut => OpError::Failed("git timed out".into()),
         ToolError::Failed(message) => OpError::Failed(message),
     })
@@ -433,6 +439,28 @@ mod tests {
         let result = super::run(dir.path(), &[], None, std::time::Duration::from_millis(20));
         super::set_program(dir.path(), "git", None);
         assert!(matches!(result, Err(super::ToolError::TimedOut)));
+    }
+
+    #[test]
+    fn a_missing_folder_is_gone_not_a_missing_git() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("deleted-repo");
+        let error = super::git_captured(&missing, &["status"], None).unwrap_err();
+        assert_eq!(error.to_string(), "this repository is gone");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_missing_git_program_is_not_a_gone_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        super::set_program(
+            dir.path(),
+            "git",
+            Some(dir.path().join("missing-git-program")),
+        );
+        let error = super::git_captured(dir.path(), &["status"], None).unwrap_err();
+        super::set_program(dir.path(), "git", None);
+        assert_eq!(error.to_string(), "git is not installed");
     }
 
     #[test]

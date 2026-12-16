@@ -99,6 +99,13 @@ impl Discoveries {
         discovery
     }
 
+    pub(crate) fn invalidate(&self, folder: &Path) {
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(folder);
+    }
+
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.entries
