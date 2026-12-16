@@ -24,6 +24,8 @@ async-channel = "=2.5.0"
 clap = { version = "=4.6.10", features = ["derive", "env"] }
 dunce = "=1.0.5"
 futures = "=0.3.34"
+# Patched to the kagan-sh fork below; the crates.io version is what gpui-kit asks for.
+gpui-fast = "=0.1.22"
 gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "853ecf5ce345df7a4b812eb6c3df5567a725cd8f", default-features = false, features = [
     # The engine is named here, not in `kg-ui`, because every crate that builds the kit needs one
     # (`cargo t -p kg-core` builds the kit on its own). `gpui-pre` and `web-threads` stay off:

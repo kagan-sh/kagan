@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use gpui_kit::AsyncApp;
+use gpui::AsyncApp;
 use kg_domain::ThreadId;
 
 use super::Retirement;

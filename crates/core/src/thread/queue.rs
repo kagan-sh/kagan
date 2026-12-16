@@ -1,6 +1,6 @@
 //! Messages a chat thread holds while its reply runs, sent one at a time when it ends.
 
-use gpui_kit::{AsyncApp, Entity, WeakEntity};
+use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{Link, OpError, OpResult, QueuedMessage, ThreadId};
 
 use crate::Thread;
@@ -514,7 +514,7 @@ impl Workspace {
     /// A chat whose agent takes prompts and does nothing with them, with a reply already running,
     /// so a window test can type while it answers without starting a program.
     #[cfg(any(test, feature = "test"))]
-    pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut gpui_kit::Context<Self>) {
+    pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut gpui::Context<Self>) {
         self.run_mut(id).acp = Some(crate::thread::acp::fake::connect(cx));
         if let Some(thread) = self.threads.get(id) {
             let now = cx.background_executor().now();

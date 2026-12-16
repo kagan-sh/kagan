@@ -1,7 +1,7 @@
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 #[cfg(unix)]
 use serde_json::json;
@@ -76,7 +76,7 @@ async fn integration(on: bool, cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_resumes_the_conversation_the_first_start_named(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let config = claude_config(&fixture, cx);
@@ -95,7 +95,7 @@ async fn start_again_resumes_the_conversation_the_first_start_named(cx: &mut Tes
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_begins_a_new_conversation_when_the_last_one_is_gone(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let config = claude_config(&fixture, cx);
@@ -120,7 +120,7 @@ async fn start_again_begins_a_new_conversation_when_the_last_one_is_gone(cx: &mu
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_thread_without_a_saved_conversation_starts_a_new_one_and_says_so(
     cx: &mut TestAppContext,
 ) {
@@ -143,7 +143,7 @@ async fn a_thread_without_a_saved_conversation_starts_a_new_one_and_says_so(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn threads_in_one_folder_resume_their_own_conversations(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let config = claude_config(&fixture, cx);
@@ -175,7 +175,7 @@ async fn threads_in_one_folder_resume_their_own_conversations(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn agent_integration_off_adds_no_conversation_on_start_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let config = claude_config(&fixture, cx);
@@ -188,7 +188,7 @@ async fn agent_integration_off_adds_no_conversation_on_start_again(cx: &mut Test
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restart_resumes_the_conversation_without_start_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let config = claude_config(&fixture, cx);
@@ -206,7 +206,7 @@ async fn a_restart_resumes_the_conversation_without_start_again(cx: &mut TestApp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restart_resumes_the_codex_conversation_without_start_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = fixture.dir.path().join("codex-home");
@@ -229,7 +229,7 @@ async fn a_restart_resumes_the_codex_conversation_without_start_again(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (first, _first_reap) = started(&fixture, super::program(), cx).await;
@@ -242,7 +242,7 @@ async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut 
         project,
         workspace,
     } = fixture;
-    cx.update(gpui_kit::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
     drop(workspace);
     cx.run_until_parked();
     // One token lets the first start through; the second start waits on the hold.
@@ -259,7 +259,7 @@ async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut 
     wait_for_status(&first, ThreadStatus::Idle, cx).await;
     // The app is killed mid-pass: the pass is dropped before it finishes.
     drop(pass);
-    cx.update(gpui_kit::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
     cx.run_until_parked();
     let workspace = open_at(&dir, cx, |_| {}).await.unwrap();
     wait_for_status(&first, ThreadStatus::Active, cx).await;
@@ -272,7 +272,7 @@ async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut 
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_line_that_picks_its_conversation_gets_none_from_kagan(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     claude_config(&fixture, cx);
@@ -368,7 +368,7 @@ async fn codex_thread(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_resumes_the_one_codex_conversation_begun_in_its_folder(
     cx: &mut TestAppContext,
 ) {
@@ -422,7 +422,7 @@ fn forget(home: &Path, conversation: &str) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_on_codex_starts_a_new_conversation_when_none_or_two_match(
     cx: &mut TestAppContext,
 ) {
@@ -473,7 +473,7 @@ fn kimi_session(home: &Path, folder: &Path) -> String {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_opencode_session_passes_the_ses_prefix_on_every_start(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("opencode-ses");
@@ -492,7 +492,7 @@ async fn an_opencode_session_passes_the_ses_prefix_on_every_start(cx: &mut TestA
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_keeps_the_opencode_and_pi_session_it_named(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let open = fixture.dir.path().join("opencode-run");
@@ -525,7 +525,7 @@ async fn start_again_keeps_the_opencode_and_pi_session_it_named(cx: &mut TestApp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_resumes_the_one_kimi_conversation_in_its_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = kimi_home(&fixture, cx);
@@ -555,7 +555,7 @@ async fn start_again_resumes_the_one_kimi_conversation_in_its_folder(cx: &mut Te
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_on_kimi_starts_a_new_conversation_when_two_match(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = kimi_home(&fixture, cx);
@@ -577,7 +577,7 @@ async fn start_again_on_kimi_starts_a_new_conversation_when_two_match(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_kimi_conversation_is_kept_once_its_file_appears(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = kimi_home(&fixture, cx);
@@ -608,7 +608,7 @@ async fn a_kimi_conversation_is_kept_once_its_file_appears(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_codex_conversation_is_kept_once_its_file_appears(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = codex_home(&fixture, cx);
@@ -655,7 +655,7 @@ fn remembered(fixture: &Fixture, id: &ThreadId) -> Option<String> {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_kimi_file_that_appears_after_an_empty_look_is_saved(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = kimi_home(&fixture, cx);
@@ -671,7 +671,7 @@ async fn a_kimi_file_that_appears_after_an_empty_look_is_saved(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn two_kimi_files_before_the_first_look_stay_unsaved(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = kimi_home(&fixture, cx);
@@ -686,7 +686,7 @@ async fn two_kimi_files_before_the_first_look_stay_unsaved(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn two_kimi_threads_in_one_folder_keep_different_conversations(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = kimi_home(&fixture, cx);
@@ -717,7 +717,7 @@ async fn two_kimi_threads_in_one_folder_keep_different_conversations(cx: &mut Te
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_lost_kimi_file_is_replaced_by_the_run_that_follows(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = kimi_home(&fixture, cx);
@@ -746,7 +746,7 @@ async fn a_lost_kimi_file_is_replaced_by_the_run_that_follows(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn two_codex_threads_in_one_folder_keep_different_conversations(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = codex_home(&fixture, cx);
@@ -777,7 +777,7 @@ async fn two_codex_threads_in_one_folder_keep_different_conversations(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_lost_codex_file_is_replaced_by_the_run_that_follows(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = codex_home(&fixture, cx);
@@ -824,7 +824,7 @@ fn a_resume_list_reads_back_what_was_set_and_remembered() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_remembered_thread_that_cannot_resume_is_forgotten_at_open(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let gone = ThreadId("thr_gone".into());
@@ -838,7 +838,7 @@ async fn a_remembered_thread_that_cannot_resume_is_forgotten_at_open(cx: &mut Te
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_idle_thread_whose_folder_is_gone_stays_idle_when_it_cannot_resume(
     cx: &mut TestAppContext,
 ) {
@@ -860,7 +860,7 @@ async fn an_idle_thread_whose_folder_is_gone_stays_idle_when_it_cannot_resume(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_codex_line_that_picks_its_conversation_keeps_no_file_of_kagan(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = codex_home(&fixture, cx);
@@ -880,7 +880,7 @@ async fn a_codex_line_that_picks_its_conversation_keeps_no_file_of_kagan(cx: &mu
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_kimi_line_that_picks_its_conversation_keeps_no_file_of_kagan(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = kimi_home(&fixture, cx);
@@ -900,7 +900,7 @@ async fn a_kimi_line_that_picks_its_conversation_keeps_no_file_of_kagan(cx: &mut
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_on_kimi_ignores_a_conversation_begun_in_another_folder(
     cx: &mut TestAppContext,
 ) {
@@ -919,7 +919,7 @@ async fn start_again_on_kimi_ignores_a_conversation_begun_in_another_folder(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_first_start_of_opencode_says_nothing_about_a_conversation(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("opencode-first");

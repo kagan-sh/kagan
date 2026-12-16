@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AppContext as _, AsyncApp};
+use gpui::{AppContext as _, AsyncApp};
 use kg_domain::{BaseBranch, DiffCommit, GitDetails, OpError, OpResult, ThreadDetails, ThreadId};
 
 use crate::host::database::{Database, Result};

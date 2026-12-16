@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
 use super::{Fixture, program, started};
@@ -46,7 +46,7 @@ fn a_stop_waits_in_the_queue_and_a_run_does_not() {
     ))));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_workspace_lists_the_thread_records_it_loaded(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;

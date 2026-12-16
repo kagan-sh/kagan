@@ -4,7 +4,7 @@
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 use serde_json::{Value, json};
 
@@ -293,7 +293,7 @@ pub(super) fn agent_said(kinds: &[EventKind]) -> String {
         .collect()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_input_streams_messages_and_ends_the_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_alpha"], &[turn(&["H", "ello"], "end_turn")]);
@@ -345,7 +345,7 @@ async fn acp_input_streams_messages_and_ends_the_turn(cx: &mut TestAppContext) {
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Active);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_send_reaches_the_agent_like_input(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_send"], &[turn(&["hi"], "end_turn")]);
@@ -365,7 +365,7 @@ async fn acp_send_reaches_the_agent_like_input(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_records_the_user_seq_when_the_agent_answer_lands_first(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_seq_race"], &[turn(&["hi"], "end_turn")]);
@@ -423,7 +423,7 @@ async fn send_records_the_user_seq_when_the_agent_answer_lands_first(cx: &mut Te
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_agents_commands_arrive_whole(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_commands"], &[]);
@@ -456,7 +456,7 @@ async fn the_agents_commands_arrive_whole(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_mention_reaches_the_agent_as_a_resource_link(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let notes = fixture.dir.path().join("notes.md");
@@ -494,7 +494,7 @@ async fn a_mention_reaches_the_agent_as_a_resource_link(cx: &mut TestAppContext)
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_thread_or_project_kagan_has_no_record_of_stays_words(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_unknown"], &[turn(&["ok"], "end_turn")]);
@@ -528,7 +528,7 @@ async fn a_thread_or_project_kagan_has_no_record_of_stays_words(cx: &mut TestApp
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_thread_a_project_and_a_folder_reach_the_agent_where_it_can_open_them(
     cx: &mut TestAppContext,
 ) {
@@ -610,7 +610,7 @@ async fn a_thread_a_project_and_a_folder_reach_the_agent_where_it_can_open_them(
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_mention_and_a_bare_id_reach_the_agent_as_one_link(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_duplink"], &[turn(&["ok"], "end_turn")]);
@@ -685,7 +685,7 @@ async fn a_mention_and_a_bare_id_reach_the_agent_as_one_link(cx: &mut TestAppCon
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_prompt_with_only_mentions_queues_behind_a_running_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -759,7 +759,7 @@ async fn acp_prompt_with_only_mentions_queues_behind_a_running_turn(cx: &mut Tes
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_cancel_ends_the_turn_and_keeps_the_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_beta"], &[holding(), turn(&["again"], "end_turn")]);
@@ -788,7 +788,7 @@ async fn acp_cancel_ends_the_turn_and_keeps_the_agent(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_stop_ends_the_agents_process_tree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_gamma"], &[spawning()]);
@@ -807,7 +807,7 @@ async fn acp_stop_ends_the_agents_process_tree(cx: &mut TestAppContext) {
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_screen_and_resize_are_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_delta"], &[]);
@@ -834,7 +834,7 @@ async fn acp_screen_and_resize_are_refused(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_input_while_a_turn_is_open_waits_for_the_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_epsilon"], &[holding(), turn(&["done"], "end_turn")]);
@@ -879,7 +879,7 @@ async fn acp_input_while_a_turn_is_open_waits_for_the_turn(cx: &mut TestAppConte
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_start_again_starts_a_new_session(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_first", "ses_second"], &[]);
@@ -921,7 +921,7 @@ async fn acp_start_again_starts_a_new_session(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_refused_load_starts_a_new_session_and_says_why(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_first", "ses_second"], &[turn(&["done"], "end_turn")]);
@@ -959,7 +959,7 @@ async fn a_refused_load_starts_a_new_session_and_says_why(cx: &mut TestAppContex
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_recorded_load_replays_without_doubling_the_transcript(cx: &mut TestAppContext) {
     let recording = include_str!("acp/opencode-load.json");
     let fixture = Fixture::new(cx).await;
@@ -1033,7 +1033,7 @@ async fn a_recorded_load_replays_without_doubling_the_transcript(cx: &mut TestAp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_acp_session_gets_kagan_mcp_and_the_agents_files(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::named("claude", &["ses_mcp"], &[], None);
@@ -1100,7 +1100,7 @@ fn assert_guard(params: &Value) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_claude_chat_refuses_its_own_subagents_and_appends_the_note(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::named("claude", &["ses_guard"], &[], None);
@@ -1162,7 +1162,7 @@ fn assert_plugin(params: &Value, skills: &[String]) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_claude_chat_session_offers_kagans_skills_as_a_plugin(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::named("claude", &["ses_plugin"], &[], None);
@@ -1200,7 +1200,7 @@ async fn a_claude_chat_session_offers_kagans_skills_as_a_plugin(cx: &mut TestApp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn agent_integration_off_leaves_a_claude_chat_without_the_guard(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -1235,7 +1235,7 @@ async fn agent_integration_off_leaves_a_claude_chat_without_the_guard(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_claude_chat_sends_no_prompt_to_an_agent_without_the_capability(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::named("claude", &["ses_quiet"], &[], None);
@@ -1270,7 +1270,7 @@ async fn a_claude_chat_sends_no_prompt_to_an_agent_without_the_capability(cx: &m
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_claude_without_npx_is_refused_before_the_thread_starts(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = tempfile::tempdir().unwrap();
@@ -1309,7 +1309,7 @@ fn stub(dir: &Path, name: &str) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_agent_that_quits_is_gone_and_a_prompt_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1345,7 +1345,7 @@ async fn acp_agent_that_quits_is_gone_and_a_prompt_is_refused(cx: &mut TestAppCo
 // The other way an agent goes: it says its last word and its process ends with a code. `exit_end`
 // settles that thread on Error and a Failed event, which is how the person learns it was not a
 // clean goodbye.
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_an_agent_that_ends_badly_keeps_its_words_and_takes_no_prompt(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1389,7 +1389,7 @@ async fn acp_an_agent_that_ends_badly_keeps_its_words_and_takes_no_prompt(cx: &m
 
 // An agent that ends cleanly while cutting the pipe kagan writes to still ended cleanly: the
 // lines it printed for itself as it went are not the agent's failure.
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_an_exit_that_closes_the_pipe_is_still_a_clean_exit(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1407,7 +1407,7 @@ async fn acp_an_exit_that_closes_the_pipe_is_still_a_clean_exit(cx: &mut TestApp
     wait_for_status(&id, ThreadStatus::Idle, cx).await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_an_answer_that_ends_with_the_agent_is_kept(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1429,7 +1429,7 @@ async fn acp_an_answer_that_ends_with_the_agent_is_kept(cx: &mut TestAppContext)
     wait_for_status(&id, ThreadStatus::Idle, cx).await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_events_are_the_transcript(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_zeta"], &[turn(&["one ", "two"], "end_turn")]);
@@ -1462,7 +1462,7 @@ async fn acp_events_are_the_transcript(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_a_session_id_kagan_cannot_store_is_said(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&[""], &[]);
@@ -1488,7 +1488,7 @@ async fn acp_a_session_id_kagan_cannot_store_is_said(cx: &mut TestAppContext) {
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_message_ids_are_kept_with_their_chunks(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_ids"], &[turn(&["a", "b"], "end_turn")]);
@@ -1521,7 +1521,7 @@ async fn acp_message_ids_are_kept_with_their_chunks(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_an_echo_of_the_prompt_is_not_drawn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_echo"], &[turn(&["done"], "end_turn")]);
@@ -1670,7 +1670,7 @@ fn a_read_call_and_its_update(kinds: &[EventKind]) {
     assert!(input.is_none(), "an update need not repeat the input");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_thought_and_tool_updates_fill_the_log(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1715,7 +1715,7 @@ async fn acp_thought_and_tool_updates_fill_the_log(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_thoughts_flush_before_the_message_that_follows(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1754,7 +1754,7 @@ async fn acp_thoughts_flush_before_the_message_that_follows(cx: &mut TestAppCont
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_mcp_and_skill_calls_are_plain_tool_events(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1810,7 +1810,7 @@ async fn acp_mcp_and_skill_calls_are_plain_tool_events(cx: &mut TestAppContext) 
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_plan_and_usage_are_events(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1865,7 +1865,7 @@ async fn acp_plan_and_usage_are_events(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_approval_allow_once_answers_the_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1929,7 +1929,7 @@ async fn acp_approval_allow_once_answers_the_agent(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_a_permission_request_names_its_command_in_the_question(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1968,7 +1968,7 @@ async fn acp_a_permission_request_names_its_command_in_the_question(cx: &mut Tes
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_approval_deny_answers_the_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -1987,7 +1987,7 @@ async fn acp_approval_deny_answers_the_agent(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_cancel_withdraws_the_approval(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -2018,7 +2018,7 @@ async fn acp_cancel_withdraws_the_approval(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_cancel_withdraws_the_agent_approval_and_leaves_the_threads_question(
     cx: &mut TestAppContext,
 ) {
@@ -2094,7 +2094,7 @@ async fn acp_cancel_withdraws_the_agent_approval_and_leaves_the_threads_question
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_an_agent_that_hangs_up_with_a_question_open_leaves_nothing_waiting(
     cx: &mut TestAppContext,
 ) {
@@ -2131,7 +2131,7 @@ async fn acp_an_agent_that_hangs_up_with_a_question_open_leaves_nothing_waiting(
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_stop_with_a_question_open_leaves_nothing_waiting(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -2152,7 +2152,7 @@ async fn acp_stop_with_a_question_open_leaves_nothing_waiting(cx: &mut TestAppCo
     assert!(!agent.path("answer").exists(), "nobody answered it");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_a_question_left_open_when_the_turn_ends_goes_with_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -2177,7 +2177,7 @@ async fn acp_a_question_left_open_when_the_turn_ends_goes_with_it(cx: &mut TestA
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_a_permission_request_with_no_options_is_cancelled(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -2196,7 +2196,7 @@ async fn acp_a_permission_request_with_no_options_is_cancelled(cx: &mut TestAppC
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_agent_that_fails_before_its_session_leaves_an_error(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_none"], &[]);
@@ -2218,7 +2218,7 @@ async fn acp_agent_that_fails_before_its_session_leaves_an_error(cx: &mut TestAp
     assert!(!kinds.contains(&EventKind::Started), "{kinds:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_agent_that_crashes_says_why_it_did(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -2240,7 +2240,7 @@ async fn acp_agent_that_crashes_says_why_it_did(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_agent_killed_mid_turn_is_a_failure_not_a_finish(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -2256,7 +2256,7 @@ async fn acp_agent_killed_mid_turn_is_a_failure_not_a_finish(cx: &mut TestAppCon
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Error);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_stop_while_starting_ends_the_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_hang"], &[]);
@@ -2280,7 +2280,7 @@ async fn acp_stop_while_starting_ends_the_agent(cx: &mut TestAppContext) {
     assert!(!kinds.contains(&EventKind::Started), "{kinds:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_stop_during_an_open_turn_asks_for_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_stop"], &[holding()]);
@@ -2316,7 +2316,7 @@ async fn acp_stop_during_an_open_turn_asks_for_nothing(cx: &mut TestAppContext) 
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_quit_leaves_the_turn_to_resume(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_quit"], &[holding()]);
@@ -2358,7 +2358,7 @@ async fn acp_quit_leaves_the_turn_to_resume(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_quit_while_a_tool_runs_closes_the_turn_at_the_next_open(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_stale"], &[running_tool()]);
@@ -2399,7 +2399,7 @@ async fn a_quit_while_a_tool_runs_closes_the_turn_at_the_next_open(cx: &mut Test
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_archived_thread_closes_the_turn_and_its_parent_hears_one_end(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _reap) = super::started(&fixture, super::program(), cx).await;
@@ -2473,7 +2473,7 @@ async fn an_archived_thread_closes_the_turn_and_its_parent_hears_one_end(cx: &mu
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_parent_hears_a_child_was_interrupted_by_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (parent, _reap) = super::started(&fixture, super::program(), cx).await;
@@ -2511,7 +2511,7 @@ async fn a_parent_hears_a_child_was_interrupted_by_a_restart(cx: &mut TestAppCon
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_event_moves_the_threads_updated_at(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_time"], &[holding()]);
@@ -2528,7 +2528,7 @@ async fn an_event_moves_the_threads_updated_at(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_a_hung_handshake_ends_with_a_reason(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_hung"], &[]);
@@ -2547,7 +2547,7 @@ async fn acp_a_hung_handshake_ends_with_a_reason(cx: &mut TestAppContext) {
     assert!(gone(pid), "the agent that never answered is gone");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_a_prompt_that_cannot_be_sent_writes_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_closed"], &[holding()]);
@@ -2648,7 +2648,7 @@ fn choice(id: &ThreadId, option: &str, value: &str) -> Op {
     })
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_session_answer_with_modes_writes_one_options_event(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_modes"], &[]);
@@ -2680,7 +2680,7 @@ async fn a_session_answer_with_modes_writes_one_options_event(cx: &mut TestAppCo
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn socket_risky_mode_change_requires_person_approval(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_risky"], &[]);
@@ -2721,7 +2721,7 @@ async fn socket_risky_mode_change_requires_person_approval(cx: &mut TestAppConte
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn socket_run_with_risky_options_requires_person_approval(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_run_risky"], &[]);
@@ -2807,7 +2807,7 @@ async fn socket_run_with_risky_options_requires_person_approval(cx: &mut TestApp
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_session_answer_with_config_options_writes_them_as_options(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_config"], &[]);
@@ -2857,7 +2857,7 @@ async fn a_session_answer_with_config_options_writes_them_as_options(cx: &mut Te
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_agents_updates_write_a_new_options_event(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -2942,7 +2942,7 @@ fn seconds(cx: &mut TestAppContext, count: u64) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn two_children_that_end_together_reach_a_chat_parent_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_agent = Agent::new(&["ses_push_parent"], &[]);
@@ -2976,7 +2976,7 @@ async fn two_children_that_end_together_reach_a_chat_parent_once(cx: &mut TestAp
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_chat_parent_hears_a_failed_turns_error(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_agent = Agent::new(&["ses_push_parent_failed"], &[]);
@@ -3002,7 +3002,7 @@ async fn a_chat_parent_hears_a_failed_turns_error(cx: &mut TestAppContext) {
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_chat_parent_hears_its_child_ask_with_the_title(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_agent = Agent::new(&["ses_push_parent_ask"], &[]);
@@ -3027,7 +3027,7 @@ async fn a_chat_parent_hears_its_child_ask_with_the_title(cx: &mut TestAppContex
 }
 
 // A notice lands in a chat parent's Markdown, so a title reaches it as plain words, cut at 40.
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_child_title_reaches_a_chat_parent_as_plain_words(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_agent = Agent::new(&["ses_push_plain_parent"], &[]);
@@ -3060,7 +3060,7 @@ async fn a_child_title_reaches_a_chat_parent_as_plain_words(cx: &mut TestAppCont
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_stop_and_a_quiet_child_send_a_chat_parent_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_agent = Agent::new(&["ses_push_parent_silent"], &[]);
@@ -3100,7 +3100,7 @@ async fn a_stop_and_a_quiet_child_send_a_chat_parent_nothing(cx: &mut TestAppCon
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_chat_parent_is_told_a_child_end_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_agent = Agent::new(&["ses_push_parent_once"], &[]);
@@ -3128,7 +3128,7 @@ async fn a_chat_parent_is_told_a_child_end_once(cx: &mut TestAppContext) {
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_not_busy_wait_keeps_a_chat_parents_message(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_agent = Agent::new(&["ses_push_parent_not_busy"], &[]);
@@ -3174,7 +3174,7 @@ async fn a_not_busy_wait_keeps_a_chat_parents_message(cx: &mut TestAppContext) {
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_run_sets_the_agents_option_before_its_first_message(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_run_option"], &[]);
@@ -3218,7 +3218,7 @@ async fn a_run_sets_the_agents_option_before_its_first_message(cx: &mut TestAppC
 
 // opencode announces its own catalog first and the configured providers' one after it, so a run
 // must wait for the value rather than refuse it against the first list.
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_run_waits_for_a_value_the_second_catalog_offers(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_run_late_catalog"], &[]);
@@ -3277,7 +3277,7 @@ async fn a_run_waits_for_a_value_the_second_catalog_offers(cx: &mut TestAppConte
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_run_with_a_value_the_agent_never_offered_fails_and_names_them(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_run_refused"], &[]);
@@ -3358,7 +3358,7 @@ async fn under(
     started.id
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn choosing_a_mode_sends_it_and_refuses_what_the_agent_never_offered(
     cx: &mut TestAppContext,
 ) {
@@ -3403,7 +3403,7 @@ async fn choosing_a_mode_sends_it_and_refuses_what_the_agent_never_offered(
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn choosing_the_value_the_session_already_holds_sends_no_set_call(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_settled"], &[]);
@@ -3441,7 +3441,7 @@ async fn choosing_the_value_the_session_already_holds_sends_no_set_call(cx: &mut
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_mode_the_agent_offers_as_a_config_option_changes_through_the_config_call(
     cx: &mut TestAppContext,
 ) {
@@ -3489,7 +3489,7 @@ async fn a_mode_the_agent_offers_as_a_config_option_changes_through_the_config_c
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn choosing_an_option_on_a_stopped_thread_fails(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_stopped"], &[]);
@@ -3510,7 +3510,7 @@ async fn choosing_an_option_on_a_stopped_thread_fails(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_asks_for_the_recorded_mode_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -3564,7 +3564,7 @@ async fn start_again_asks_for_the_recorded_mode_again(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_fresh_session_starts_on_the_model_and_effort_last_used_with_that_agent(
     cx: &mut TestAppContext,
 ) {
@@ -3668,7 +3668,7 @@ async fn a_fresh_session_starts_on_the_model_and_effort_last_used_with_that_agen
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_recorded_claude_conversation_replays(cx: &mut TestAppContext) {
     let recording = include_str!("acp/claude.json");
     let (fixture, agent, id, kinds) = replay("claude", recording, cx).await;
@@ -3688,7 +3688,7 @@ async fn a_recorded_claude_conversation_replays(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_recorded_codex_conversation_replays(cx: &mut TestAppContext) {
     let recording = include_str!("acp/codex.json");
     let (fixture, _agent, id, kinds) = replay("codex", recording, cx).await;
@@ -3700,7 +3700,7 @@ async fn a_recorded_codex_conversation_replays(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_recorded_kimi_conversation_replays(cx: &mut TestAppContext) {
     let recording = include_str!("acp/kimi.json");
     let (fixture, _agent, id, kinds) = replay("kimi", recording, cx).await;
@@ -3712,7 +3712,7 @@ async fn a_recorded_kimi_conversation_replays(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_recorded_session_refusal_fails_the_thread(cx: &mut TestAppContext) {
     let recording = include_str!("acp/gemini.json");
     let fixture = Fixture::new(cx).await;
@@ -3731,7 +3731,7 @@ async fn a_recorded_session_refusal_fails_the_thread(cx: &mut TestAppContext) {
     wait_for_status(&started.id, ThreadStatus::Error, cx).await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_run_prompt_reaches_the_chat_threads_agent_first(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_prompt"], &[turn(&["ok"], "end_turn")]);
@@ -3807,7 +3807,7 @@ async fn wait_for_users(id: &ThreadId, want: &[&str], cx: &mut TestAppContext) -
     wait_for(id, |kinds| users(kinds) == want, cx).await
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_send_while_the_agent_answers_waits_and_the_turn_end_sends_it_once(
     cx: &mut TestAppContext,
 ) {
@@ -3857,7 +3857,7 @@ async fn a_send_while_the_agent_answers_waits_and_the_turn_end_sends_it_once(
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_deleted_waiting_message_is_never_sent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_delete"], &[holding(), turn(&["b"], "end_turn")]);
@@ -3884,7 +3884,7 @@ async fn a_deleted_waiting_message_is_never_sent(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_edited_waiting_message_sends_its_new_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_edit"], &[holding(), turn(&["b"], "end_turn")]);
@@ -3911,7 +3911,7 @@ async fn an_edited_waiting_message_sends_its_new_text(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn steer_cancels_the_reply_and_sends_the_steered_text_next(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_steer"], &[holding(), turn(&["b"], "end_turn")]);
@@ -3943,7 +3943,7 @@ async fn steer_cancels_the_reply_and_sends_the_steered_text_next(cx: &mut TestAp
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn steering_a_waiting_message_sends_it_before_the_ones_already_waiting(
     cx: &mut TestAppContext,
 ) {
@@ -3969,7 +3969,7 @@ async fn steering_a_waiting_message_sends_it_before_the_ones_already_waiting(
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_waiting_message_goes_when_the_agent_starts_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_again"], &[holding(), turn(&["a"], "end_turn")]);
@@ -3993,7 +3993,7 @@ async fn a_waiting_message_goes_when_the_agent_starts_again(cx: &mut TestAppCont
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_full_queue_refuses_the_next_message(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_full"], &[holding()]);
@@ -4017,7 +4017,7 @@ async fn a_full_queue_refuses_the_next_message(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restart_keeps_the_waiting_messages_in_order(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_kept"], &[holding(), turn(&["b"], "end_turn")]);
@@ -4066,7 +4066,7 @@ async fn a_restart_keeps_the_waiting_messages_in_order(cx: &mut TestAppContext) 
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_crash_after_a_row_leaves_the_store_never_sends_it_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_crash"], &[holding(), turn(&["b"], "end_turn")]);
@@ -4129,7 +4129,7 @@ async fn a_crash_after_a_row_leaves_the_store_never_sends_it_again(cx: &mut Test
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_send_while_the_reply_ends_waits_behind_the_message_already_waiting(
     cx: &mut TestAppContext,
 ) {
@@ -4174,7 +4174,7 @@ async fn a_send_while_the_reply_ends_waits_behind_the_message_already_waiting(
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_turn_that_runs_keeps_the_waiting_messages_in_order(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_guard"], &[holding(), turn(&["b"], "end_turn")]);
@@ -4201,7 +4201,7 @@ async fn a_turn_that_runs_keeps_the_waiting_messages_in_order(cx: &mut TestAppCo
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn steering_a_waiting_message_with_no_turn_changes_nothing_when_it_is_refused(
     cx: &mut TestAppContext,
 ) {
@@ -4279,7 +4279,7 @@ fn sleep_child(dir: &Path) {
     std::mem::forget(child);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_prompt_carries_an_image_and_a_text_file(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_files"], &[turn(&["got it"], "end_turn")]);
@@ -4367,7 +4367,7 @@ async fn acp_prompt_carries_an_image_and_a_text_file(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_prompt_links_a_file_the_agent_takes_no_embedded_text_for(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_link"], &[turn(&["got it"], "end_turn")]);
@@ -4406,7 +4406,7 @@ async fn acp_prompt_links_a_file_the_agent_takes_no_embedded_text_for(cx: &mut T
     assert!(blocks[1]["uri"].as_str().unwrap().starts_with("file://"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_prompt_links_a_file_that_is_not_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_bytes"], &[turn(&["got it"], "end_turn")]);
@@ -4444,7 +4444,7 @@ async fn acp_prompt_links_a_file_that_is_not_text(cx: &mut TestAppContext) {
     assert_eq!(blocks[1]["size"], 2);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_prompt_with_files_waits_for_a_session_that_is_still_starting(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_late"], &[]);
@@ -4495,7 +4495,7 @@ async fn acp_prompt_with_files_waits_for_a_session_that_is_still_starting(cx: &m
     wait_for_status(&id, ThreadStatus::Idle, cx).await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_prompt_refuses_an_image_the_agent_cannot_take(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_no_image"], &[]);
@@ -5202,7 +5202,7 @@ async fn send_two(fixture: &Fixture, cx: &mut TestAppContext) -> (Agent, ThreadI
     (agent, id)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_chat_whose_agent_does_not_fork_has_no_forks(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_plain"], &[turn(&["hi"], "end_turn")]);
@@ -5213,7 +5213,7 @@ async fn a_chat_whose_agent_does_not_fork_has_no_forks(cx: &mut TestAppContext) 
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn edit_sent_without_fork_points_rewinds_and_starts_a_fresh_session_seeded_with_history(
     cx: &mut TestAppContext,
 ) {
@@ -5282,7 +5282,7 @@ async fn edit_sent_without_fork_points_rewinds_and_starts_a_fresh_session_seeded
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn edit_sent_without_history_seeds_no_header_but_still_rewinds(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -5334,7 +5334,7 @@ async fn edit_sent_without_history_seeds_no_header_but_still_rewinds(cx: &mut Te
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn continue_without_fork_points_copies_history_and_seeds_the_fresh_session_on_the_next_prompt(
     cx: &mut TestAppContext,
 ) {
@@ -5404,7 +5404,7 @@ async fn continue_without_fork_points_copies_history_and_seeds_the_fresh_session
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn fork_without_load_is_not_offered(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_noload"], &[turn(&["hi"], "end_turn")]);
@@ -5420,7 +5420,7 @@ async fn fork_without_load_is_not_offered(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn live_cursors_become_fork_points_for_the_message_they_precede(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_agent, id) = send_two(&fixture, cx).await;
@@ -5451,7 +5451,7 @@ async fn live_cursors_become_fork_points_for_the_message_they_precede(cx: &mut T
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn edit_sent_forks_before_the_message_rewinds_and_sends_the_new_text_with_the_lead(
     cx: &mut TestAppContext,
 ) {
@@ -5533,7 +5533,7 @@ async fn edit_sent_forks_before_the_message_rewinds_and_sends_the_new_text_with_
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn edit_sent_while_replying_stops_first_and_the_stop_rows_are_hidden(
     cx: &mut TestAppContext,
 ) {
@@ -5580,7 +5580,7 @@ async fn edit_sent_while_replying_stops_first_and_the_stop_rows_are_hidden(
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn waiting_messages_send_after_the_edited_reply(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(
@@ -5626,7 +5626,7 @@ async fn waiting_messages_send_after_the_edited_reply(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_send_during_an_edit_waits_for_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(
@@ -5666,7 +5666,7 @@ async fn a_send_during_an_edit_waits_for_it(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_second_edit_while_one_starts_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(
@@ -5715,7 +5715,7 @@ async fn a_second_edit_while_one_starts_is_refused(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_refused_fork_changes_nothing_and_reopens_a_running_session(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(&["ses_refuse"], &[turn(&["hi"], "end_turn")]);
@@ -5769,7 +5769,7 @@ async fn a_refused_fork_changes_nothing_and_reopens_a_running_session(cx: &mut T
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_refused_fork_on_a_stopped_thread_stays_idle(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(&["ses_refuse_idle"], &[turn(&["hi"], "end_turn")]);
@@ -5810,7 +5810,7 @@ async fn a_refused_fork_on_a_stopped_thread_stays_idle(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_socket_edit_asks_the_person_and_a_decline_changes_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(&["ses_socket"], &[turn(&["hi"], "end_turn")]);
@@ -5858,7 +5858,7 @@ async fn a_socket_edit_asks_the_person_and_a_decline_changes_nothing(cx: &mut Te
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn replay_that_does_not_line_up_offers_no_fork_points(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(
@@ -5905,7 +5905,7 @@ async fn replay_that_does_not_line_up_offers_no_fork_points(cx: &mut TestAppCont
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_tampered_replay_offers_no_fork_points_to_a_continue(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (agent, id) = send_two(&fixture, cx).await;
@@ -5965,7 +5965,7 @@ async fn a_tampered_replay_offers_no_fork_points_to_a_continue(cx: &mut TestAppC
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn continue_at_the_end_makes_a_sibling_in_the_same_folder_with_the_copy_and_a_whole_fork(
     cx: &mut TestAppContext,
 ) {
@@ -6033,7 +6033,7 @@ async fn continue_at_the_end_makes_a_sibling_in_the_same_folder_with_the_copy_an
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn continue_after_a_reply_forks_before_the_next_message_and_copies_up_to_it(
     cx: &mut TestAppContext,
 ) {
@@ -6088,7 +6088,7 @@ async fn continue_after_a_reply_forks_before_the_next_message_and_copies_up_to_i
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn continue_from_a_rewound_source_copies_only_visible_rows(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(
@@ -6140,7 +6140,7 @@ async fn continue_from_a_rewound_source_copies_only_visible_rows(cx: &mut TestAp
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn continue_while_the_reply_runs_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(&["ses_busy"], &[holding()]);
@@ -6172,7 +6172,7 @@ async fn continue_while_the_reply_runs_is_refused(cx: &mut TestAppContext) {
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failed_continue_fork_fails_the_thread_and_start_again_forks_again_never_new(
     cx: &mut TestAppContext,
 ) {
@@ -6228,7 +6228,7 @@ async fn a_failed_continue_fork_fails_the_thread_and_start_again_forks_again_nev
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restart_reopens_a_pending_continue_as_a_fork(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(
@@ -6276,7 +6276,7 @@ async fn a_restart_reopens_a_pending_continue_as_a_fork(cx: &mut TestAppContext)
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_moved_thread_can_continue_in_a_new_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(&["ses_moved"], &[turn(&["first"], "end_turn")]);

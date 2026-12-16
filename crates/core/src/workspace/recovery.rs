@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     EventKind, OpResult, Thread, ThreadId, ThreadStatus, Timestamp, ToolCall, ToolStatus,
     TurnOutcome,
@@ -212,7 +212,7 @@ pub(super) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut Async
 fn threads_to_resume(
     workspace: &Workspace,
     remembered: &BTreeSet<ThreadId>,
-    cx: &gpui_kit::App,
+    cx: &gpui::App,
 ) -> Vec<(ThreadId, bool)> {
     let mut chosen: Vec<_> = workspace
         .threads

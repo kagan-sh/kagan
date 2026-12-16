@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{
     Op, OpError, OpResult, PreferenceOp, UsageAccount, UsageOp, UsageProvider, UsageStatus,
     UsageView,
@@ -190,14 +190,14 @@ fn error_text(view: &UsageView) -> String {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_preference_is_on_until_someone_saves_it(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let view = show(cx, UsageOp::Show).await;
     assert!(view.enabled, "usage is on when nothing is saved");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn nothing_is_read_while_the_preference_is_off(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -214,7 +214,7 @@ async fn nothing_is_read_while_the_preference_is_off(cx: &mut TestAppContext) {
     assert_eq!(endpoint.hits(), 0);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_signed_in_codex_reading_shows_its_windows(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -242,7 +242,7 @@ async fn a_signed_in_codex_reading_shows_its_windows(cx: &mut TestAppContext) {
     assert!(!serde_json::to_string(&view).unwrap().contains(&token));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn show_asks_again_only_after_two_minutes(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -264,7 +264,7 @@ async fn show_asks_again_only_after_two_minutes(cx: &mut TestAppContext) {
     assert_eq!(endpoint.hits(), 2);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn refresh_waits_thirty_seconds_between_requests(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -282,7 +282,7 @@ async fn refresh_waits_thirty_seconds_between_requests(cx: &mut TestAppContext) 
     assert_eq!(endpoint.hits(), 2);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_busy_answer_backs_off_one_minute_then_five(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -308,7 +308,7 @@ async fn a_busy_answer_backs_off_one_minute_then_five(cx: &mut TestAppContext) {
     assert_eq!(endpoint.hits(), 3);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_server_error_backs_off_too(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -326,7 +326,7 @@ async fn a_server_error_backs_off_too(cx: &mut TestAppContext) {
     assert_eq!(endpoint.hits(), 2);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_expired_token_is_not_sent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -340,7 +340,7 @@ async fn an_expired_token_is_not_sent(cx: &mut TestAppContext) {
     assert_eq!(endpoint.hits(), 0);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_rejected_token_is_expired_and_never_refreshed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -365,7 +365,7 @@ async fn a_rejected_token_is_expired_and_never_refreshed(cx: &mut TestAppContext
     assert!(!serde_json::to_string(&view).unwrap().contains(&token));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failed_refresh_keeps_the_last_reading_as_stale(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -383,7 +383,7 @@ async fn a_failed_refresh_keeps_the_last_reading_as_stale(cx: &mut TestAppContex
     assert_eq!(account.windows.len(), 2, "the last good windows stay");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failed_first_reading_is_an_error_not_zero(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -399,7 +399,7 @@ async fn a_failed_first_reading_is_an_error_not_zero(cx: &mut TestAppContext) {
     assert!(account.windows.is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_redirect_is_not_followed_so_the_token_stays_home(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let first = Endpoint::start();
@@ -417,7 +417,7 @@ async fn a_redirect_is_not_followed_so_the_token_stays_home(cx: &mut TestAppCont
     assert!(!serde_json::to_string(&view).unwrap().contains(&token));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_oversized_reply_is_cut_off_at_one_mebibyte(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -436,7 +436,7 @@ async fn an_oversized_reply_is_cut_off_at_one_mebibyte(cx: &mut TestAppContext) 
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_silent_endpoint_times_out_quickly(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = fixture.dir.path().join("codex");
@@ -455,7 +455,7 @@ async fn a_silent_endpoint_times_out_quickly(cx: &mut TestAppContext) {
     assert!(!serde_json::to_string(&view).unwrap().contains(&token));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn no_sign_in_means_no_account_and_no_request(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -468,7 +468,7 @@ async fn no_sign_in_means_no_account_and_no_request(cx: &mut TestAppContext) {
     assert_eq!(endpoint.hits(), 0);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_unset_source_reads_no_real_sign_in(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     set_enabled(cx, true).await;
@@ -481,7 +481,7 @@ async fn an_unset_source_reads_no_real_sign_in(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_api_key_sign_in_has_no_limits(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -500,7 +500,7 @@ async fn an_api_key_sign_in_has_no_limits(cx: &mut TestAppContext) {
     assert_eq!(endpoint.hits(), 0);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_endpoint_that_is_not_https_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = fixture.dir.path().join("codex");
@@ -512,7 +512,7 @@ async fn an_endpoint_that_is_not_https_is_refused(cx: &mut TestAppContext) {
     assert_eq!(error_text(&view), "Usage is only sent to the provider.");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn turning_the_preference_off_drops_the_readings_at_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let endpoint = Endpoint::start();
@@ -558,7 +558,7 @@ const CLAUDE_REPLY: &str = r#"{"type":"control_response","response":{"subtype":"
 {"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"subscription_type":"max","rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":37,"resets_at":"2099-01-01T05:00:00+00:00"},"seven_day":{"utilization":12,"resets_at":"2099-01-05T00:00:00+00:00"},"model_scoped":[{"display_name":"Sonnet","utilization":9,"resets_at":"2099-01-05T00:00:00+00:00"}]}}}}"#;
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn claude_bars_come_from_the_installed_cli(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fake_claude(&fixture.dir.path().join("bin"), CLAUDE_REPLY);
@@ -593,7 +593,7 @@ async fn claude_bars_come_from_the_installed_cli(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn no_claude_on_the_path_is_a_message_not_a_crash(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let empty = fixture.dir.path().join("empty");
@@ -616,7 +616,7 @@ async fn no_claude_on_the_path_is_a_message_not_a_crash(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_slow_claude_is_stopped_and_says_so(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -652,7 +652,7 @@ async fn a_slow_claude_is_stopped_and_says_so(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_reply_kagan_cannot_read_is_a_message(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fake_claude(&fixture.dir.path().join("bin"), "not json at all");
@@ -687,7 +687,7 @@ const CLAUDE_ARGS: &[&str] = &[
 ];
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn two_quick_asks_start_one_claude(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fake_claude(&fixture.dir.path().join("bin"), CLAUDE_REPLY);
@@ -708,7 +708,7 @@ async fn two_quick_asks_start_one_claude(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn antigravity_bars_come_from_agy_when_installed_and_hide_when_absent(
     cx: &mut TestAppContext,
 ) {
@@ -754,7 +754,7 @@ async fn antigravity_bars_come_from_agy_when_installed_and_hide_when_absent(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_slow_agy_is_stopped_and_says_so(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
 

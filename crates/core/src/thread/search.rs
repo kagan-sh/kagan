@@ -1,4 +1,4 @@
-use gpui_kit::{App, AppContext as _, Entity, Task};
+use gpui::{App, AppContext as _, Entity, Task};
 use kg_domain::{Found, OpResult, SEARCH_DEFAULT, Snippet, Visibility};
 use kg_terminal::View;
 

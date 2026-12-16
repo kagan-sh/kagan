@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
 #[cfg(unix)]
@@ -8,7 +8,7 @@ use super::{
     wait_for_status, wait_saved,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn diagnostics_writes_a_new_file_without_the_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     #[cfg(windows)]
@@ -59,7 +59,7 @@ async fn diagnostics_writes_a_new_file_without_the_screen(cx: &mut TestAppContex
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn diagnostics_omits_secrets_and_names_bad_geometry(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();

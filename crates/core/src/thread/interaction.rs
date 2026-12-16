@@ -1,5 +1,5 @@
 use async_channel::Sender;
-use gpui_kit::{AsyncApp, Entity, WeakEntity};
+use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, PendingInteractionId, ThreadId, Timestamp};
 
 use crate::host::database::Result;

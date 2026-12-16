@@ -5,7 +5,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui_kit::BackgroundExecutor;
+use gpui::BackgroundExecutor;
 use kg_domain::TEXT_MAX;
 use kg_process::Process;
 

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui_kit::BackgroundExecutor;
+use gpui::BackgroundExecutor;
 use kg_domain::{EventKind, ThreadCommand, ThreadOption, ToolStatus, TurnOutcome};
 use kg_process::Process;
 use kg_terminal::Exit;

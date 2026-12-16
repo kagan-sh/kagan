@@ -88,10 +88,10 @@ fn without_credentials(url: &str) -> String {
 }
 
 pub(crate) async fn remove(
-    this: &gpui_kit::WeakEntity<crate::Workspace>,
+    this: &gpui::WeakEntity<crate::Workspace>,
     id: ProjectId,
     requester: Option<crate::Requester>,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<kg_domain::OpResult> {
     let database = crate::workspace::database(this, cx)?;
     let lookup = id.clone();
@@ -134,10 +134,10 @@ pub(crate) async fn remove(
 }
 
 pub(crate) async fn remove_project(
-    this: &gpui_kit::WeakEntity<crate::Workspace>,
+    this: &gpui::WeakEntity<crate::Workspace>,
     id: ProjectId,
     mut expected: Vec<kg_domain::ThreadId>,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<kg_domain::OpResult> {
     let (database, removing) = this
         .update(cx, |workspace, _| {
@@ -224,10 +224,10 @@ pub(crate) async fn remove_project(
 }
 
 async fn remove_worktrees(
-    this: &gpui_kit::WeakEntity<crate::Workspace>,
+    this: &gpui::WeakEntity<crate::Workspace>,
     project: &std::path::Path,
     worktrees: Vec<kg_domain::Environment>,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<Vec<String>> {
     let mut failures = Vec::new();
     for environment in worktrees {

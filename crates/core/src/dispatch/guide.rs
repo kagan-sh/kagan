@@ -42,11 +42,11 @@ pub(crate) fn read(chapter: Option<GuideChapter>) -> OpResult {
 }
 
 pub(crate) async fn status(
-    this: &gpui_kit::WeakEntity<crate::Workspace>,
+    this: &gpui::WeakEntity<crate::Workspace>,
     thread_id: Option<kg_domain::ThreadId>,
     project_id: Option<kg_domain::ProjectId>,
     environment_id: Option<kg_domain::EnvironmentId>,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> crate::host::database::Result<OpResult> {
     let (cli, data_dir) = this
         .update(cx, |workspace, _| {

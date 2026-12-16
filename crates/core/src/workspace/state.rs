@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, WeakEntity};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity, WeakEntity};
 use kg_domain::{EnvironmentId, ProjectId, SavedProgram, ThreadId};
 
 use crate::host::database::Result;

@@ -2,7 +2,7 @@ mod time;
 
 use std::time::Duration;
 
-use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
+use gpui::{AsyncApp, Context, Task, WeakEntity};
 use jiff::tz::TimeZone;
 use kg_domain::{
     Automation, AutomationId, AutomationOp, AutomationTime, Clock, EnvironmentSpec,

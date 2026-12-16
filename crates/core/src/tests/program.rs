@@ -3,7 +3,7 @@ use super::fake_program;
 #[cfg(unix)]
 use super::{Fixture, op};
 #[cfg(unix)]
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 #[cfg(unix)]
 use kg_domain::{EventKind, Op, OpError, OpResult, ProgramOp, ProjectId, ProjectOp};
 
@@ -226,7 +226,7 @@ fn a_version_is_probed_once_per_app_run() {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_catalog_lists_installed_providers_with_their_cached_models(cx: &mut TestAppContext) {
     use kg_domain::{ThreadId, ThreadOption, ThreadOptionValue, Timestamp};
 
@@ -317,7 +317,7 @@ async fn acp_catalog_lists_installed_providers_with_their_cached_models(cx: &mut
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn acp_catalog_lists_installed_saved_acp_programs(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let bin = fixture.dir.path().join("bin");
@@ -359,7 +359,7 @@ async fn acp_catalog_lists_installed_saved_acp_programs(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_projects_installed_program_is_its_new_thread_default(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let bin = fixture.dir.path().join("bin");
@@ -588,7 +588,7 @@ fn a_run_finds_a_known_program_in_its_install_folder() {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_program_in_the_home_install_folder_is_listed_from_the_workspace_home(
     cx: &mut TestAppContext,
 ) {
@@ -670,7 +670,7 @@ fn a_version_is_read_from_a_program_in_its_documented_folder() {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_thread_without_a_title_is_named_by_its_program_not_its_path(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path().join("codex");
@@ -702,7 +702,7 @@ async fn a_thread_without_a_title_is_named_by_its_program_not_its_path(cx: &mut 
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn removing_a_saved_program_waits_for_the_person(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(
@@ -757,7 +757,7 @@ async fn saved_names(cx: &mut TestAppContext) -> Vec<String> {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_thread_from_a_saved_program_takes_its_saved_name_and_stays_renamable(
     cx: &mut TestAppContext,
 ) {
@@ -806,7 +806,7 @@ async fn a_thread_from_a_saved_program_takes_its_saved_name_and_stays_renamable(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_thread_started_with_flags_adds_no_card(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     fake_program(fixture.dir.path(), "claude", "true");
