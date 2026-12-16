@@ -62,3 +62,68 @@ fn a_cancelled_in_flight_fetch_returns_promptly() {
     assert!(started.elapsed() < Duration::from_secs(2));
     server.join().unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn a_plugin_https_redirect_downgrade_to_a_granted_loopback_port_is_refused() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    target.set_nonblocking(true).unwrap();
+    let port = target.local_addr().unwrap().port();
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("fake-curl");
+    let script = format!(
+        "#!/bin/sh
+head_file=''
+out_file=''
+while [ $# -gt 0 ]; do
+  case \"$1\" in
+    --dump-header) head_file=\"$2\"; shift 2 ;;
+    --output) out_file=\"$2\"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+cat > /dev/null
+{{
+  printf 'HTTP/1.1 302 Found\\r\\n'
+  printf 'Location: http://127.0.0.1:{port}/plain\\r\\n'
+  printf 'Content-Length: 0\\r\\n\\r\\n'
+}} > \"$head_file\"
+: > \"$out_file\"
+"
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let grants = vec![
+        Fetch {
+            host: "api.example.test".into(),
+            methods: BTreeSet::from([Method::Get]),
+        },
+        Fetch {
+            host: format!("http://127.0.0.1:{port}"),
+            methods: BTreeSet::from([Method::Get]),
+        },
+    ];
+    let request = Request {
+        url: Url::parse("https://api.example.test/start").unwrap(),
+        method: "GET".into(),
+        headers: Vec::new(),
+        body: Vec::new(),
+    };
+    let cancel = AtomicBool::new(false);
+    let error = kg_core::http::with_test_curl(&program, || execute(&grants, &request, &cancel))
+        .unwrap_err();
+    assert!(
+        error.message().contains("HTTPS downgrade"),
+        "{}",
+        error.message()
+    );
+    assert!(
+        matches!(
+            target.accept(),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+        ),
+        "the downgrade target was contacted"
+    );
+}

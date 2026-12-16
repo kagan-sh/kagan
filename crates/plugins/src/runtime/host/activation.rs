@@ -386,7 +386,6 @@ struct InFlight {
     root: PathBuf,
     entry: String,
     data: PathBuf,
-    data_dir: PathBuf,
     secrets: secret::Store,
 }
 
@@ -413,11 +412,12 @@ fn start_script(
         root,
         entry,
         data,
-        data_dir,
         secrets,
     } = in_flight;
     let (bridge, wakeup) = Bridge::new();
-    let (log_data, log_id) = (data_dir.clone(), id.clone());
+    let log_secrets = secrets.clone();
+    let log_id = id.clone();
+    let log_background = cx.background_executor().clone();
     let mut script_modules =
         kg_script::HostModules::new()
             .data_dir(&data)
@@ -428,7 +428,12 @@ fn start_script(
                     kg_script::LogLevel::Warn => Level::Warn,
                     kg_script::LogLevel::Error => Level::Error,
                 };
-                let _ = crate::log(&log_data, &log_id, level, message);
+                let secrets = log_secrets.clone();
+                let id = log_id.clone();
+                let message = message.to_owned();
+                log_background
+                    .spawn(async move { secrets.note(&id, level, &message) })
+                    .detach();
             });
     for module in modules {
         script_modules = script_modules.module(module.bind(&bridge));
@@ -540,7 +545,6 @@ impl PluginHost {
             root,
             entry,
             data,
-            data_dir: self.data_dir.clone(),
             secrets: self.secrets.clone(),
         };
         let id = id.clone();

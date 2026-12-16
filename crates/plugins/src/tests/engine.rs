@@ -66,6 +66,26 @@ setInterval(() => {
 })();
 "#;
 
+const THROWING_TICK_SCRIPT: &str = r#"
+import { next, reply } from "kagan/jobs";
+let ticks = 0;
+setInterval(() => {
+  ticks += 1;
+  console.log(`tick:${ticks}`);
+  throw new Error("tick boom");
+}, 20);
+(async () => {
+  for (;;) {
+    const job = await next();
+    if (job.name === "probe" && job.input && job.input.op === "ping") {
+      reply(job.id, { text: "pong" });
+    } else {
+      reply(job.id, null);
+    }
+  }
+})();
+"#;
+
 fn probe(cx: &mut TestAppContext, input: Value) -> String {
     let result = answered(
         cx,
@@ -245,6 +265,53 @@ fn wait_for_status_error(cx: &mut TestAppContext) -> String {
         cx.executor().advance_clock(Duration::from_millis(25));
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+fn wait_for_thrown_error(cx: &mut TestAppContext) -> String {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        cx.run_until_parked();
+        if let Some(error) = status_error(cx)
+            && error.contains("tick boom")
+        {
+            return error;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no thrown timer error reached the plugin row"
+        );
+        cx.executor().advance_clock(Duration::from_millis(25));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[gpui_kit::test]
+fn a_crashed_plugin_drops_its_timers(cx: &mut TestAppContext) {
+    let plugin = probe_plugin(&[], THROWING_TICK_SCRIPT);
+    open(cx, &[installed(plugin.path())]);
+    assert_eq!(probe(cx, json!({ "op": "ping" })), "pong");
+    let error = wait_for_thrown_error(cx);
+    assert!(error.contains("tick boom"), "{error}");
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if plugin_log(cx).contains("tick:1") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let stopped = plugin_log(cx);
+    assert!(stopped.contains("tick:1"), "{stopped}");
+    for _ in 0..10 {
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        plugin_log(cx),
+        stopped,
+        "timers kept firing after the crash"
+    );
+    unload(cx);
 }
 
 #[gpui_kit::test]

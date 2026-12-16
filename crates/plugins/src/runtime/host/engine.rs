@@ -55,7 +55,16 @@ impl Bridge {
         call: CallId,
         future: impl Future<Output = Result<Response, HostError>> + Send + 'static,
     ) {
-        self.spawn(future, move |outcome| Delivery::Response(call, outcome));
+        let bridge = self.clone();
+        let _ = with_app(move |cx| {
+            let background = cx.background_executor().clone();
+            cx.foreground_executor()
+                .spawn(async move {
+                    let outcome = on_worker(&background, future).await;
+                    bridge.push(Delivery::Response(call, outcome));
+                })
+                .detach();
+        });
     }
 
     fn spawn<T: Send + 'static>(
@@ -78,6 +87,24 @@ impl Bridge {
     fn pop(&self) -> Option<Delivery> {
         self.state.borrow_mut().deliveries.pop_front()
     }
+}
+
+async fn on_worker<R: Send + 'static>(
+    background: &gpui_kit::BackgroundExecutor,
+    future: impl Future<Output = R> + Send + 'static,
+) -> R {
+    #[cfg(test)]
+    {
+        if background.is_test() {
+            background.allow_parking();
+            let (sender, receiver) = async_channel::bounded(1);
+            std::thread::spawn(move || {
+                let _ = sender.send_blocking(futures::executor::block_on(future));
+            });
+            return receiver.recv().await.expect("the background task ended");
+        }
+    }
+    background.spawn(future).await
 }
 
 pub(crate) struct Runtime {
@@ -117,6 +144,7 @@ async fn drive(
     loop {
         let step = cx.update(|app| step_once(app, script, bridge, &mut pending_jobs));
         if let Some(message) = step.error {
+            script.borrow_mut().clear_timers();
             let _ = this.update(cx, |host, cx| host.runtime_failed(id, &message, cx));
         }
         if step.more {

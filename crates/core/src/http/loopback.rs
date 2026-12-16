@@ -295,6 +295,49 @@ fn read_chunked(reader: &mut Reader<'_>, max: u64, out: &mut Vec<u8>) -> Result<
     }
 }
 
+fn write_all_cancelled(
+    stream: &mut TcpStream,
+    bytes: &[u8],
+    deadline: Instant,
+    cancel: Option<&AtomicBool>,
+) -> Result<(), HttpError> {
+    let mut offset = 0;
+    while offset < bytes.len() {
+        if super::cancelled(cancel) {
+            return Err(HttpError::Cancelled);
+        }
+        let mut wait = remaining(deadline)?;
+        if cancel.is_some() {
+            wait = wait.min(CANCEL_POLL);
+        }
+        stream.set_write_timeout(Some(wait)).map_err(io_error)?;
+        match stream.write(&bytes[offset..]) {
+            Ok(0) => {
+                return Err(io_error(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "write failed",
+                )));
+            }
+            Ok(written) => offset += written,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) =>
+            {
+                if super::cancelled(cancel) {
+                    return Err(HttpError::Cancelled);
+                }
+                if Instant::now() >= deadline {
+                    return Err(HttpError::Timeout);
+                }
+            }
+            Err(error) => return Err(io_error(error)),
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn request(
     url: &Url,
     method: &str,
@@ -310,9 +353,6 @@ pub(super) fn request(
     let addr = loopback_addr(url)?;
     let connect_timeout = remaining(deadline)?.min(request.connect_timeout);
     let mut stream = TcpStream::connect_timeout(&addr, connect_timeout).map_err(io_error)?;
-    stream
-        .set_write_timeout(Some(remaining(deadline)?))
-        .map_err(io_error)?;
     let mut head = format!(
         "{method} {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n",
         request_target(url)?,
@@ -328,9 +368,9 @@ pub(super) fn request(
         let _ = write!(head, "Content-Length: {}\r\n", body.len());
     }
     head.push_str("\r\n");
-    stream.write_all(head.as_bytes()).map_err(io_error)?;
+    write_all_cancelled(&mut stream, head.as_bytes(), deadline, request.cancel)?;
     if !body.is_empty() {
-        stream.write_all(body).map_err(io_error)?;
+        write_all_cancelled(&mut stream, body, deadline, request.cancel)?;
     }
     stream.flush().map_err(io_error)?;
     if super::cancelled(request.cancel) {

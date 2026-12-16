@@ -271,6 +271,10 @@ impl Script {
         self.timers.borrow().values().map(|entry| entry.due).min()
     }
 
+    pub fn clear_timers(&mut self) {
+        self.timers.borrow_mut().clear();
+    }
+
     /// Runs every timer due at or before `now` in one synchronous burst slice.
     ///
     /// # Errors

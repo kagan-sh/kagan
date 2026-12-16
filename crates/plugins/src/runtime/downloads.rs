@@ -152,6 +152,9 @@ pub(crate) fn module(
 
 fn request_limit(url: &Url, grants: &[Download], max_bytes: Option<u64>) -> Result<u64, HostError> {
     let grant = authorize(url, grants)?;
+    if max_bytes == Some(0) {
+        return Err(HostError::new("download maxBytes must be at least 1 byte"));
+    }
     if max_bytes.is_some_and(|asked| asked > HARD_MAX_DOWNLOAD_BYTES) {
         return Err(HostError::new(format!(
             "download request exceeds the {HARD_MAX_DOWNLOAD_BYTES} byte hard cap"
@@ -159,9 +162,9 @@ fn request_limit(url: &Url, grants: &[Download], max_bytes: Option<u64>) -> Resu
     }
     let limit = max_bytes.map_or(grant, |asked| asked.min(grant));
     if limit == 0 {
-        return Err(HostError::new(format!(
-            "download request exceeds the {HARD_MAX_DOWNLOAD_BYTES} byte hard cap"
-        )));
+        return Err(HostError::new(
+            "download byte limit must be at least 1 byte",
+        ));
     }
     Ok(limit)
 }

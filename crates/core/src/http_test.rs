@@ -335,6 +335,37 @@ fn redirects_refuse_an_https_downgrade_to_a_granted_loopback_port() {
 }
 
 #[test]
+fn a_cancelled_in_flight_request_body_write_returns_promptly() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (done, wait) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let _ = wait.recv_timeout(Duration::from_secs(5));
+        drop(stream);
+    });
+    let cancel = AtomicBool::new(false);
+    let body = vec![b'x'; 32 * 1024 * 1024];
+    let url = Url::parse(&format!("http://127.0.0.1:{port}/upload")).unwrap();
+    let started = std::time::Instant::now();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(100));
+            cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        let mut options = request(&[]);
+        options.method = "POST";
+        options.body = &body;
+        options.cancel = Some(&cancel);
+        let error = get(&url, &options).err().expect("a cancelled request");
+        assert!(matches!(error, HttpError::Cancelled), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+    });
+    let _ = done.send(());
+    server.join().unwrap();
+}
+
+#[test]
 fn redirects_refuse_a_disallowed_scheme() {
     let server = Server::start(HashMap::from([(
         "/start".to_owned(),

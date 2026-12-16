@@ -6,10 +6,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use gpui_kit::TestAppContext;
-use kg_domain::{Op, OpResult, ThreadOp};
+use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
 
-use super::{answered, installed, open, probe_plugin, thread};
+use super::{ID, answered, dispatched, installed, open, probe_plugin, run, settled, thread};
 
 const FETCH_PROBE: &str = r#"
 import { next, reply } from "kagan/jobs";
@@ -115,8 +115,44 @@ fn fetch_plugin(cx: &mut TestAppContext, grant: Option<u16>) -> tempfile::TempDi
     fetch_plugin_ports(cx, grant.into_iter().collect())
 }
 
+const CANCEL_PROBE: &str = r#"
+import { next, reply } from "kagan/jobs";
+(async () => {
+  for (;;) {
+    const job = await next();
+    if (job.name !== "probe") { reply(job.id, null); continue; }
+    const input = job.input || {};
+    if (input.op === "slow") {
+      fetch(input.url).then(
+        (response) => reply(job.id, { text: String(response.status) }),
+        (error) => reply(job.id, { text: String(error), isError: true })
+      );
+    } else if (input.op === "crash") {
+      setTimeout(() => { for (;;) {} }, 0);
+      reply(job.id, { text: "armed" });
+    } else {
+      try {
+        const response = await fetch(input.url);
+        const text = await response.text();
+        reply(job.id, { text });
+      } catch (error) {
+        reply(job.id, { text: String(error), isError: true });
+      }
+    }
+  }
+})();
+"#;
+
 fn fetch_plugin_ports(cx: &mut TestAppContext, ports: Vec<u16>) -> tempfile::TempDir {
-    let plugin = probe_plugin(&[], FETCH_PROBE);
+    fetch_plugin_script(cx, ports, FETCH_PROBE)
+}
+
+fn fetch_plugin_script(
+    cx: &mut TestAppContext,
+    ports: Vec<u16>,
+    script: &str,
+) -> tempfile::TempDir {
+    let plugin = probe_plugin(&[], script);
     let path = plugin.path().join(crate::manifest::FILE);
     let mut manifest: Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -186,6 +222,189 @@ fn fetch_runs_off_thread_and_obeys_the_active_policy(cx: &mut TestAppContext) {
         request.contains("user-agent: kagan/"),
         "fetch must send kagan's user agent: {request}"
     );
+}
+
+fn slow_server() -> (
+    u16,
+    std::sync::mpsc::Receiver<()>,
+    std::sync::mpsc::Receiver<bool>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (started_tx, started) = std::sync::mpsc::channel();
+    let (closed_tx, closed) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let _ = read_request(&mut stream);
+        let _ = started_tx.send(());
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut buf = [0u8; 64];
+        let saw_close = loop {
+            match stream.read(&mut buf) {
+                Ok(0) => break true,
+                Ok(_) => continue,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    break false;
+                }
+                Err(_) => break true,
+            }
+        };
+        let _ = closed_tx.send(saw_close);
+    });
+    (port, started, closed)
+}
+
+#[gpui_kit::test]
+fn disabling_cancels_an_in_flight_fetch_and_enabling_resets_it(cx: &mut TestAppContext) {
+    let (slow_port, started, closed) = slow_server();
+    let (fast_port, fast) =
+        serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
+    let _plugin = fetch_plugin_ports(cx, vec![slow_port, fast_port]);
+    let pending = dispatched(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "probe".into(),
+            input: json!({ "url": format!("http://127.0.0.1:{slow_port}/slow") }),
+        }),
+    );
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while started.try_recv().is_err() {
+        cx.run_until_parked();
+        assert!(
+            Instant::now() < deadline,
+            "fetch never reached the slow server"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let disabled_at = Instant::now();
+    run(
+        cx,
+        Op::Plugin(PluginOp::Disable {
+            id: PluginId(ID.into()),
+        }),
+    )
+    .unwrap();
+    let outcome = settled(cx, &pending, Duration::ZERO);
+    assert!(
+        outcome.is_err(),
+        "the pending call must reject: {outcome:?}"
+    );
+    assert!(
+        disabled_at.elapsed() < Duration::from_secs(2),
+        "the pending call took {:?} to reject",
+        disabled_at.elapsed()
+    );
+    assert!(
+        closed
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the server saw the connection end"),
+        "the slow server did not see the socket close after disable"
+    );
+    run(
+        cx,
+        Op::Plugin(PluginOp::Enable {
+            id: PluginId(ID.into()),
+        }),
+    )
+    .unwrap();
+    let answer = fetch(cx, &format!("http://127.0.0.1:{fast_port}/after"), None).unwrap();
+    assert_eq!(answer["text"], "ok");
+    fast.join().unwrap();
+}
+
+#[gpui_kit::test]
+fn a_crashed_plugin_cancels_its_in_flight_fetch_and_reload_resets_it(cx: &mut TestAppContext) {
+    let (slow_port, started, closed) = slow_server();
+    let (fast_port, fast) =
+        serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
+    let _plugin = fetch_plugin_script(cx, vec![slow_port, fast_port], CANCEL_PROBE);
+    let pending = dispatched(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "probe".into(),
+            input: json!({
+                "op": "slow",
+                "url": format!("http://127.0.0.1:{slow_port}/slow")
+            }),
+        }),
+    );
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while started.try_recv().is_err() {
+        cx.run_until_parked();
+        assert!(
+            Instant::now() < deadline,
+            "fetch never reached the slow server"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let crash = answered(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "probe".into(),
+            input: json!({ "op": "crash" }),
+        }),
+    )
+    .unwrap();
+    let OpResult::ToolReply { text, is_error } = crash else {
+        panic!("not a tool reply");
+    };
+    assert!(!is_error && text == "armed", "{text}");
+    let cancelled_at = Instant::now();
+    let outcome = settled(cx, &pending, Duration::from_millis(25));
+    let OpResult::ToolReply { text, is_error } = outcome.unwrap() else {
+        panic!("not a tool reply");
+    };
+    assert!(is_error, "{text}");
+    assert!(text.contains("fetch cancelled"), "{text}");
+    assert!(
+        cancelled_at.elapsed() < Duration::from_secs(3),
+        "the cancelled fetch took {:?}",
+        cancelled_at.elapsed()
+    );
+    assert!(
+        closed
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the server saw the connection end"),
+        "the slow server did not see the socket close after the crash"
+    );
+    run(
+        cx,
+        Op::Plugin(PluginOp::Reload {
+            id: PluginId(ID.into()),
+            thread_id: None,
+        }),
+    )
+    .unwrap();
+    let after = answered(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "probe".into(),
+            input: json!({
+                "op": "fetch",
+                "url": format!("http://127.0.0.1:{fast_port}/after")
+            }),
+        }),
+    )
+    .unwrap();
+    let OpResult::ToolReply { text, is_error } = after else {
+        panic!("not a tool reply");
+    };
+    assert!(!is_error && text == "ok", "{text}");
+    fast.join().unwrap();
 }
 
 #[gpui_kit::test]
@@ -303,6 +522,44 @@ fn fetch_refuses_cross_origin_redirects_with_caller_headers(cx: &mut TestAppCont
     );
     let request = server.join().unwrap().to_ascii_lowercase();
     assert!(request.contains("x-api-key: secret\r\n"), "{request}");
+}
+
+#[gpui_kit::test]
+fn fetch_follows_a_cross_origin_get_redirect_without_caller_headers(cx: &mut TestAppContext) {
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    let target_port = target.local_addr().unwrap().port();
+    let target_server = std::thread::spawn(move || {
+        let (mut stream, _) = target.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let request = read_request(&mut stream);
+        let _ = stream.write_all(&response(
+            "200 OK",
+            &[("Content-Length", "4".to_owned())],
+            b"done",
+        ));
+        let _ = stream.flush();
+        request
+    });
+    let (port, server) = serve_once(move |_| {
+        response(
+            "302 Found",
+            &[
+                ("Location", format!("http://127.0.0.1:{target_port}/target")),
+                ("Content-Length", "0".to_owned()),
+            ],
+            b"",
+        )
+    });
+    let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
+    let answer = fetch(cx, &format!("http://127.0.0.1:{port}/start"), None).unwrap();
+    assert_eq!(answer["status"], 200);
+    assert_eq!(answer["text"], "done");
+    let first = server.join().unwrap().to_ascii_lowercase();
+    assert!(first.contains("user-agent: kagan/"), "{first}");
+    let second = target_server.join().unwrap().to_ascii_lowercase();
+    assert!(second.contains("user-agent: kagan/"), "{second}");
 }
 
 #[gpui_kit::test]

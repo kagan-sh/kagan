@@ -29,6 +29,21 @@ fn max_bytes_over_the_hard_cap_is_refused_even_when_the_grant_is_lower() {
     assert_eq!(request_limit(&url, &grants, Some(10)).unwrap(), 10);
 }
 
+#[test]
+fn max_bytes_zero_is_refused_plainly() {
+    let url = Url::parse("https://cdn.example.test/tool.tgz").unwrap();
+    let grants = vec![Download {
+        host: "cdn.example.test".into(),
+        max_bytes: 1024,
+    }];
+    let error = request_limit(&url, &grants, Some(0)).unwrap_err();
+    let said = error.to_string();
+    assert!(
+        said.contains("maxBytes") && said.contains("at least 1"),
+        "{said}"
+    );
+}
+
 #[cfg(unix)]
 fn fake_curl(dir: &tempfile::TempDir, behavior: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
