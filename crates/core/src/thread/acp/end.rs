@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{ThreadId, ThreadStatus, TurnOutcome};
 
 use crate::Workspace;

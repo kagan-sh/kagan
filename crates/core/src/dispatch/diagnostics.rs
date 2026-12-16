@@ -2,7 +2,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{
     DiagnosticsOp, EventKind, LogCounts, OpError, OpResult, Plugin, PluginLog, Thread, ThreadId,
     ThreadStatus, is_git_source,

@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use async_channel::Sender;
-use gpui_kit::{
+use gpui::{
     App, AppContext, AsyncApp, Context, Entity, EventEmitter, Global, Subscription, Task,
     WeakEntity,
 };

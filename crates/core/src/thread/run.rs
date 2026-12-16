@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     EventKind, Link, MAX_THREAD_HIERARCHY_DEPTH, NoticeSeverity, OpError, OpResult, Run, ThreadId,
     ThreadStatus, program_label,

@@ -1,4 +1,4 @@
-use gpui_kit::AppContext;
+use gpui::AppContext;
 
 use super::busy;
 
@@ -39,8 +39,8 @@ fn a_spinner_that_is_not_first_is_not_busy() {
     assert!(!busy("project \u{23f3} Working"));
 }
 
-#[gpui_kit::test]
-fn a_plain_title_waits_only_after_one_second(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn a_plain_title_waits_only_after_one_second(cx: &mut gpui::TestAppContext) {
     let thread = cx.update(|cx| cx.new(|_| crate::Thread::new(running())));
     let now = std::time::Instant::now();
     cx.update(|cx| {
@@ -83,8 +83,8 @@ fn a_plain_title_waits_only_after_one_second(cx: &mut gpui_kit::TestAppContext) 
     });
 }
 
-#[gpui_kit::test]
-fn a_spinner_after_stop_clears_busy_does_not_open_another_turn(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn a_spinner_after_stop_clears_busy_does_not_open_another_turn(cx: &mut gpui::TestAppContext) {
     let thread = cx.update(|cx| cx.new(|_| crate::Thread::new(running())));
     let now = std::time::Instant::now();
     cx.update(|cx| {
@@ -141,10 +141,8 @@ fn running() -> kg_domain::Thread {
     }
 }
 
-#[gpui_kit::test]
-fn a_hook_turn_is_not_closed_by_a_plain_title_from_an_earlier_turn(
-    cx: &mut gpui_kit::TestAppContext,
-) {
+#[gpui::test]
+fn a_hook_turn_is_not_closed_by_a_plain_title_from_an_earlier_turn(cx: &mut gpui::TestAppContext) {
     use crate::thread::turn_state::{Signal, Source, TurnState};
     let thread = cx.update(|cx| cx.new(|_| crate::Thread::new(running())));
     let first = std::time::Instant::now();

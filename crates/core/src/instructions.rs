@@ -1,7 +1,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, OpError, OpResult, ProjectId};
 
 use crate::Workspace;

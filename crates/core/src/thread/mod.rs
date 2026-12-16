@@ -43,7 +43,7 @@ pub(crate) use terminal::remember;
 pub(crate) use terminal::start_again;
 pub(crate) use terminal::{Run, Shown};
 
-use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
+use gpui::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     EnvironmentProvider, OpError, OpResult, PluginId, ProjectId, ProjectKind, Run as RunOp,
     ThreadId, ThreadOp,

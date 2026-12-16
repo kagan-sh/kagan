@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{MAX_THREAD_HIERARCHY_DEPTH, OpError, OpResult, Thread, ThreadId};
 
 use crate::Workspace;

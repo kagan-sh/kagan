@@ -45,7 +45,7 @@ mod worktree;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{Entity, TestAppContext};
+use gpui::{Entity, TestAppContext};
 
 use kg_domain::*;
 
@@ -115,7 +115,7 @@ impl Fixture {
             project,
             workspace,
         } = self;
-        cx.update(gpui_kit::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+        cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
         drop(workspace);
         cx.run_until_parked();
         let mut store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
@@ -161,7 +161,7 @@ fn open_at(
     dir: &tempfile::TempDir,
     cx: &mut TestAppContext,
     prepare: impl FnOnce(&mut Workspace) + 'static,
-) -> gpui_kit::Task<Result<gpui_kit::Entity<Workspace>>> {
+) -> gpui::Task<Result<gpui::Entity<Workspace>>> {
     let home = dir.path().to_path_buf();
     cx.update(|cx| {
         Workspace::open_with(
@@ -439,7 +439,7 @@ fn pending_delete(cx: &mut TestAppContext) -> (PendingInteractionId, String) {
     })
 }
 
-fn dispatch_delete(id: &ThreadId, cx: &mut TestAppContext) -> gpui_kit::Task<Result<OpResult>> {
+fn dispatch_delete(id: &ThreadId, cx: &mut TestAppContext) -> gpui::Task<Result<OpResult>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Delete {
@@ -657,7 +657,7 @@ fn turn_counts(kinds: &[EventKind]) -> (usize, usize) {
     (started, ended)
 }
 
-async fn finish_quit(cx: &mut TestAppContext, quitting: gpui_kit::Task<Result<()>>) {
+async fn finish_quit(cx: &mut TestAppContext, quitting: gpui::Task<Result<()>>) {
     // stop_for_quit stops every running program and gives up at its 3s test-clock deadline.
     // A stopped program also needs real time: the terminal's exit waits a 500ms drain on the
     // wall clock, and Windows ConPTY keeps the output open until the pty is closed. Advance the
@@ -745,19 +745,19 @@ fn begin_wait(
     id: &ThreadId,
     timeout_ms: u64,
     cx: &mut TestAppContext,
-) -> gpui_kit::Task<Result<OpResult>> {
+) -> gpui::Task<Result<OpResult>> {
     let id = id.clone();
     cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Wait { id, timeout_ms }), cx))
 }
 
 #[cfg(unix)]
-fn finish_wait(task: &gpui_kit::Task<Result<OpResult>>, cx: &mut TestAppContext) {
+fn finish_wait(task: &gpui::Task<Result<OpResult>>, cx: &mut TestAppContext) {
     drive(task, cx);
     assert!(task.is_ready(), "the wait never settled");
 }
 
 // Polls the app until `task` settles, the way a test's own awaits drive it.
-fn drive(task: &gpui_kit::Task<Result<OpResult>>, cx: &mut TestAppContext) {
+fn drive(task: &gpui::Task<Result<OpResult>>, cx: &mut TestAppContext) {
     for _ in 0..400 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
@@ -826,7 +826,7 @@ fn begin_ask(
     fields: Option<Vec<AskField>>,
     other: bool,
     cx: &mut TestAppContext,
-) -> gpui_kit::Task<Result<OpResult>> {
+) -> gpui::Task<Result<OpResult>> {
     let id = id.clone();
     let title = title.to_owned();
     cx.update(|cx| {
@@ -859,11 +859,7 @@ async fn open_ask(id: &ThreadId, cx: &mut TestAppContext) -> PendingInteraction 
 }
 
 #[cfg(unix)]
-async fn answer_ask(
-    ask: gpui_kit::Task<Result<OpResult>>,
-    expected_option: &str,
-    expected_text: &str,
-) {
+async fn answer_ask(ask: gpui::Task<Result<OpResult>>, expected_option: &str, expected_text: &str) {
     let OpResult::Answered { option, text } = ask.await.unwrap() else {
         panic!("asked");
     };
@@ -898,7 +894,7 @@ async fn sleeping(cx: &mut TestAppContext) -> (Fixture, ThreadId) {
     (fixture, id)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn an_ask_that_offers_other_stores_it(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -925,7 +921,7 @@ async fn an_ask_that_offers_other_stores_it(cx: &mut TestAppContext) {
     assert!(pending(&id, cx).await.is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -939,7 +935,7 @@ async fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext
     answer_ask(ask, "other", "Something else entirely").await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn an_ask_refuses_an_option_named_other(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -975,7 +971,7 @@ async fn an_ask_refuses_an_option_named_other(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn an_ask_refuses_an_option_named_cancel(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1011,7 +1007,7 @@ async fn an_ask_refuses_an_option_named_cancel(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn a_cancel_for_another_thread_is_refused(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
@@ -1039,7 +1035,7 @@ async fn a_cancel_for_another_thread_is_refused(cx: &mut TestAppContext) {
     answer_ask(ask, "yes", "Yes").await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn an_answered_permission_leaves_no_answered_line(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1061,7 +1057,7 @@ async fn an_answered_permission_leaves_no_answered_line(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
@@ -1116,7 +1112,7 @@ async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_rejects_duplicate_select_choice_ids(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1197,7 +1193,7 @@ fn select_field(choices: Vec<InteractionOption>, default: Option<&str>) -> AskFi
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_refuses_repeated_field_ids_text_over_its_caps_and_a_default_outside_the_choices(
     cx: &mut TestAppContext,
@@ -1256,7 +1252,7 @@ async fn ask_refuses_repeated_field_ids_text_over_its_caps_and_a_default_outside
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_refuses_more_fields_or_choices_than_the_caps_and_takes_a_full_form(
     cx: &mut TestAppContext,
@@ -1309,7 +1305,7 @@ async fn ask_refuses_more_fields_or_choices_than_the_caps_and_takes_a_full_form(
     answer_ask(ask, "yes", "Yes").await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_answer_refuses_a_missing_unknown_or_wrong_kind_field(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1367,7 +1363,7 @@ async fn ask_answer_refuses_a_missing_unknown_or_wrong_kind_field(cx: &mut TestA
     answer_ask(ask, "yes", "Yes").await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_answer_requires_a_whole_number(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1402,7 +1398,7 @@ async fn ask_answer_requires_a_whole_number(cx: &mut TestAppContext) {
     answer_ask(ask, "yes", "Yes").await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn a_required_select_refuses_none_and_takes_a_choice(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1436,7 +1432,7 @@ async fn a_required_select_refuses_none_and_takes_a_choice(cx: &mut TestAppConte
     answer_ask(ask, "yes", "Yes").await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_answer_accepts_none_for_a_select(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1570,7 +1566,7 @@ fn dispatch_send(
     id: &ThreadId,
     text: &str,
     cx: &mut TestAppContext,
-) -> gpui_kit::Task<Result<OpResult>> {
+) -> gpui::Task<Result<OpResult>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Send {
@@ -2134,7 +2130,7 @@ fn assert_folder_write_absent(fixture: &Fixture) {
     assert!(row.approved["paths"]["notes"].is_null());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_surface_page_verb_is_refused_outside_a_preview(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let plugin = PluginId("dev.example".into());
@@ -2161,7 +2157,7 @@ async fn a_surface_page_verb_is_refused_outside_a_preview(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_browser_command_needs_a_window(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let status = Op::Browser(kg_domain::BrowserOp::Status {
@@ -2241,7 +2237,7 @@ fn set_tool_host(
                 crate::PluginRequest::CallTool { name, .. } => reply(&name),
                 _ => Err(OpError::Failed("unexpected plugin request".into())),
             };
-            gpui_kit::Task::ready(result)
+            gpui::Task::ready(result)
         }));
     });
 }
@@ -2280,7 +2276,7 @@ async fn tool_pair(id: &ThreadId, cx: &mut TestAppContext) -> (String, String, T
     (name.clone(), started.clone(), *status)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_plugin_tool_call_writes_started_then_ended_ok(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |name| {
@@ -2304,7 +2300,7 @@ async fn a_plugin_tool_call_writes_started_then_ended_ok(cx: &mut TestAppContext
     assert!(started.starts_with("tool_"), "{started}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failing_tool_call_writes_ended_error(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |_| {
@@ -2319,7 +2315,7 @@ async fn a_failing_tool_call_writes_ended_error(cx: &mut TestAppContext) {
     assert_eq!(status, ToolOutcome::Error);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_plugin_error_reply_writes_ended_error(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |_| {
@@ -2341,7 +2337,7 @@ async fn a_plugin_error_reply_writes_ended_error(cx: &mut TestAppContext) {
     assert_eq!(status, ToolOutcome::Error);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn two_tool_calls_get_distinct_paired_ids(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |_| {
@@ -2375,7 +2371,7 @@ async fn two_tool_calls_get_distinct_paired_ids(cx: &mut TestAppContext) {
     assert_ne!(first_start, second_start);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_tool_with_no_host_writes_both_rows_with_error(cx: &mut TestAppContext) {
     let (_fixture, id) = tool_thread(cx).await;
     let error = call_tool(&id, "editor_open", json!({}), cx)
@@ -2387,7 +2383,7 @@ async fn a_tool_with_no_host_writes_both_rows_with_error(cx: &mut TestAppContext
     assert_eq!(status, ToolOutcome::Error);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_missing_thread_writes_no_tool_events(cx: &mut TestAppContext) {
     let (fixture, _) = tool_thread(cx).await;
     let missing = ThreadId("thr_missing".into());
@@ -2404,7 +2400,7 @@ async fn a_missing_thread_writes_no_tool_events(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn skill_load_writes_tool_events(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     let folder = fixture.dir.path().join("skills").join("probe");
@@ -2429,7 +2425,7 @@ async fn skill_load_writes_tool_events(cx: &mut TestAppContext) {
     assert_eq!(status, ToolOutcome::Ok);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failing_skill_load_writes_ended_error(cx: &mut TestAppContext) {
     let (_fixture, id) = tool_thread(cx).await;
     let error = call_tool(&id, "skill_load", json!({ "name": "missing" }), cx)

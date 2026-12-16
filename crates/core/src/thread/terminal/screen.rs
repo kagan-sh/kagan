@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, Context, WeakEntity};
+use gpui::{AsyncApp, Context, WeakEntity};
 use kg_domain::{EventKind, ThreadId};
 use kg_terminal::Finished;
 

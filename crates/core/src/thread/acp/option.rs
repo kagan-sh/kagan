@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption};
 
 use super::client::{AcpEvent, Active};

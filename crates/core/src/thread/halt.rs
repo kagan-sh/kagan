@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, Entity, WeakEntity};
+use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, ThreadStatus, TurnOutcome};
 
 use crate::host::database::Result;

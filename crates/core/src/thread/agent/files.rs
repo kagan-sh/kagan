@@ -1,7 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AppContext as _, AsyncApp};
+use gpui::{AppContext as _, AsyncApp};
 use serde_json::json;
 
 use crate::host::database::Result;

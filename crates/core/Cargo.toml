@@ -10,7 +10,7 @@ kg-domain.workspace = true
 kg-process.workspace = true
 kg-store.workspace = true
 kg-terminal.workspace = true
-gpui-kit.workspace = true
+gpui-fast.workspace = true
 async-channel.workspace = true
 url.workspace = true
 jiff = "=1.1.1"
@@ -46,5 +46,5 @@ workspace = true
 clap.workspace = true
 proptest.workspace = true
 minisign = "=0.10.0"
-gpui-kit = { workspace = true, features = ["test-support"] }
+gpui-fast = { workspace = true, features = ["test-support"] }
 rusqlite.workspace = true

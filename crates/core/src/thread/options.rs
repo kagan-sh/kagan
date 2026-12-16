@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, OpError, OptionChoice, ThreadId, ThreadOption, ThreadStatus};
 
 use crate::Requester;

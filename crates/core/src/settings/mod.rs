@@ -6,7 +6,7 @@ pub(crate) use keymap::{chord_at, collisions, keymap_conflict};
 pub use keymap::{fixed_owner, keymap_file, keymap_warnings};
 pub(crate) use keymap::{keymap, read_keymap_file, remember_keymap};
 
-use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};
 
 use crate::Workspace;

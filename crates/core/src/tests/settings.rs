@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 use serde_json::json;
 
@@ -16,7 +16,7 @@ fn host_chord(chord: &str) -> String {
 // The key these tests save: no default and no fixed key takes it on any of the three machines.
 const FREE: &str = "secondary-o";
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn preference_set_stores_a_boolean(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let refused = op(
@@ -54,7 +54,7 @@ async fn preference_set_stores_a_boolean(cx: &mut TestAppContext) {
     assert_eq!(value, json!(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_preference_keys_named_in_help_are_accepted(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for key in [
@@ -77,7 +77,7 @@ async fn the_preference_keys_named_in_help_are_accepted(cx: &mut TestAppContext)
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn plugin_status_is_a_boolean(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let refused = op(
@@ -115,7 +115,7 @@ async fn plugin_status_is_a_boolean(cx: &mut TestAppContext) {
     assert_eq!(value, json!(false));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn terminal_font_size_accepts_only_whole_points_in_range(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for value in [json!(8), json!(25), json!(12.5), json!("12")] {
@@ -145,7 +145,7 @@ async fn terminal_font_size_accepts_only_whole_points_in_range(cx: &mut TestAppC
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_theme_set_after_the_migration_stays(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(
@@ -163,7 +163,7 @@ async fn a_theme_set_after_the_migration_stays(cx: &mut TestAppContext) {
     assert_eq!(settings.theme, "ember");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_saved_fjord_choice_survives_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -188,7 +188,7 @@ async fn a_saved_fjord_choice_survives_a_restart(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -209,7 +209,7 @@ async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     assert_eq!(saved.binding("NewThread"), Some(host_chord(FREE).as_str()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_example_keymap_in_the_book_imports(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let example =
@@ -234,7 +234,7 @@ async fn the_example_keymap_in_the_book_imports(cx: &mut TestAppContext) {
     assert!(fixture.dir.path().join("keymap.json").exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_keymap_file_kagan_cannot_read_does_not_stop_the_app(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -266,7 +266,7 @@ async fn a_keymap_file_kagan_cannot_read_does_not_stop_the_app(cx: &mut TestAppC
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_fixed_system_key_cannot_be_taken_with_replace(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let quit = FIXED_KEYS
@@ -290,7 +290,7 @@ async fn a_fixed_system_key_cannot_be_taken_with_replace(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_saved_binding_cannot_hide_the_fixed_key_it_masks(cx: &mut TestAppContext) {
     let quit = FIXED_KEYS
         .iter()
@@ -353,7 +353,7 @@ fn a_saved_chord_a_fixed_key_owns_is_named() {
     assert_eq!(crate::settings::fixed_owner("f10", KeyPlatform::Mac), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(
@@ -461,7 +461,7 @@ fn a_key_in_another_context_is_not_a_collision() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_built_in_takes_a_two_key_chord(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -489,7 +489,7 @@ async fn a_built_in_takes_a_two_key_chord(cx: &mut TestAppContext) {
     assert!(fixture.dir.path().join("keymap.json").exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn import_replaces_every_override_and_reset_drops_a_context(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -584,7 +584,7 @@ async fn import_replaces_every_override_and_reset_drops_a_context(cx: &mut TestA
     assert_eq!(binding.1, None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path().join("clash.json");
@@ -626,7 +626,7 @@ async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
     assert_eq!(binding.as_deref(), Some("secondary-b"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_keymap_file_reloads_without_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path().join("keymap.json");
@@ -643,7 +643,7 @@ async fn the_keymap_file_reloads_without_a_restart(cx: &mut TestAppContext) {
     assert_eq!(binding.as_deref(), Some("f11"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let announced = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -685,7 +685,7 @@ async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
     assert_eq!(saved.as_deref(), Some(expected.as_str()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn shortcut_keys_are_checked_before_they_are_saved(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for key in ["$(rm)", "cmd-🚀", "f01", "f+1", "f0", "f36", "cmd-f1x"] {
@@ -726,7 +726,7 @@ async fn shortcut_keys_are_checked_before_they_are_saved(cx: &mut TestAppContext
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_plain_key_or_a_bare_ctrl_is_refused_by_the_command_line_too(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for key in ["j", "ctrl-j", "a"] {
@@ -806,7 +806,7 @@ fn an_unreadable_saved_chord_is_judged_as_its_default() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn keymap_check_finds_no_collision_in_the_shipped_table(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let OpResult::Cli {
@@ -824,7 +824,7 @@ async fn keymap_check_finds_no_collision_in_the_shipped_table(cx: &mut TestAppCo
     assert_eq!(stderr, "");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn keymap_check_reports_a_stored_collision(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(
@@ -936,7 +936,7 @@ fn a_collision_is_judged_on_the_machines_keys() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn notify_is_all_asks_or_off(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for refused in [json!(true), json!(false), json!("yes")] {
@@ -967,7 +967,7 @@ async fn notify_is_all_asks_or_off(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn branch_prefix_must_start_a_git_branch(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for good in ["", "feat/", "feat-", "a-b/c-"] {
@@ -1025,7 +1025,7 @@ async fn branch_prefix_must_start_a_git_branch(cx: &mut TestAppContext) {
     assert_eq!(value, json!("a-b/c-"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_built_in_shortcut_can_lose_its_key_and_reset_brings_it_back(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(
@@ -1078,7 +1078,7 @@ async fn a_built_in_shortcut_can_lose_its_key_and_reset_brings_it_back(cx: &mut 
     assert_eq!(reset, None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn font_names_are_family_names_or_empty(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for good in ["", "Helvetica Neue", "JetBrains Mono"] {

@@ -1,5 +1,5 @@
 use async_channel::Sender;
-use gpui_kit::{App, AsyncApp, Context, Task};
+use gpui::{App, AsyncApp, Context, Task};
 
 use crate::host::database::Result;
 use kg_domain::{

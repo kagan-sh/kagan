@@ -2,7 +2,7 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::time::Instant;
 
-use gpui_kit::{App, AsyncApp, Entity, WeakEntity};
+use gpui::{App, AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, KNOWN_PROGRAMS, OpResult, ThreadId, TurnOp, TurnOutcome};
 use kg_terminal::Grid;
 

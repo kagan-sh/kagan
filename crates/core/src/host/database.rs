@@ -1,5 +1,5 @@
 use async_channel::Sender;
-use gpui_kit::{BackgroundExecutor, Task};
+use gpui::{BackgroundExecutor, Task};
 use kg_domain::OpError;
 use kg_store::Store;
 

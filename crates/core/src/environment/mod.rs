@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{App, AsyncApp, Task, WeakEntity};
+use gpui::{App, AsyncApp, Task, WeakEntity};
 use kg_domain::{
     Environment, EnvironmentId, EnvironmentProvider as Provider, EnvironmentSpec,
     EnvironmentStatus, OpError, Project, ProjectId, ProjectKind,

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{InstallKind, Op, OpError, OpResult, PreferenceOp, UpdateOp, UpdateState};
 use serde_json::json;
 
@@ -149,7 +149,7 @@ async fn replace(cx: &mut TestAppContext) -> Result<(), OpError> {
         .await
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_automatic_check_is_off_by_default(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let server = Server::start();
@@ -185,7 +185,7 @@ async fn the_automatic_check_is_off_by_default(cx: &mut TestAppContext) {
     assert!(matches!(state(cx), UpdateState::Available { .. }));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_check_offers_only_a_newer_release(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let server = Server::start();
@@ -215,7 +215,7 @@ async fn a_check_offers_only_a_newer_release(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failed_check_says_why(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let server = Server::start();
@@ -229,7 +229,7 @@ async fn a_failed_check_says_why(cx: &mut TestAppContext) {
     assert!(matches!(state(cx), UpdateState::Failed { .. }));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_list_that_is_unsigned_tampered_or_signed_by_another_key_is_refused(
     cx: &mut TestAppContext,
 ) {
@@ -256,7 +256,7 @@ async fn a_list_that_is_unsigned_tampered_or_signed_by_another_key_is_refused(
     assert!(matches!(state(cx), UpdateState::Failed { .. }));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_update_link_off_https_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let server = Server::start();
@@ -286,7 +286,7 @@ async fn an_update_link_off_https_is_refused(cx: &mut TestAppContext) {
     assert!(refused.contains("HTTPS"), "{refused}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_signature_check_refuses_a_tampered_file_a_wrong_key_and_no_signature(
     cx: &mut TestAppContext,
 ) {
@@ -335,7 +335,7 @@ async fn the_signature_check_refuses_a_tampered_file_a_wrong_key_and_no_signatur
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_folder_kagan_cannot_write_fails_before_the_download(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
     let fixture = Fixture::new(cx).await;
@@ -362,7 +362,7 @@ async fn a_folder_kagan_cannot_write_fails_before_the_download(cx: &mut TestAppC
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_app_update_swaps_the_bundle_in_one_step(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let server = Server::start();
@@ -502,7 +502,7 @@ fn each_install_kind_updates_its_own_way() {
     assert!(!InstallKind::Other.replaces_itself());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn homebrew_and_other_copies_are_not_replaced(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let server = Server::start();

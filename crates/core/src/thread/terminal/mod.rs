@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::{App, AppContext, AsyncApp, Entity, WeakEntity};
+use gpui::{App, AppContext, AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus};
 use kg_terminal::{Finished, Launch, Terminal, View};
 
@@ -289,7 +289,7 @@ pub(crate) fn run(
 pub(crate) struct Run {
     pub(crate) shown: Option<Shown>,
     pub(crate) acp: Option<crate::thread::acp::Acp>,
-    pub(crate) acp_task: Option<gpui_kit::Task<()>>,
+    pub(crate) acp_task: Option<gpui::Task<()>>,
     pub(crate) extras: Extras,
     pub(crate) size: Option<(u16, u16)>,
     pub(crate) started_seq: Option<u64>,

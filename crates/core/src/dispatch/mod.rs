@@ -2,7 +2,7 @@ mod diagnostics;
 mod guide;
 pub(crate) mod ui;
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     AutomationOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PluginKeymap,
     PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, SurfaceOp, TerminalOp, ThemeOp,

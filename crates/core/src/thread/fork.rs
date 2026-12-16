@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     EnvironmentSpec, Event, EventKind, ForkSource, Link, NoticeSeverity, OpError, OpResult, Role,
     ThreadId, ThreadStatus,

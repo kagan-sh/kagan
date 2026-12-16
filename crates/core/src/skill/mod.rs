@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use futures::lock::Mutex;
-use gpui_kit::{AppContext as _, AsyncApp, Entity, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, ProjectId, Skill, SkillOp, SkillSource};
 
 use crate::Workspace;

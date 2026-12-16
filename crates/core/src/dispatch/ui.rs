@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui_kit::{App, AsyncApp, Task, WeakEntity};
+use gpui::{App, AsyncApp, Task, WeakEntity};
 use kg_domain::{BrowserOp, OpError, OpResult, SurfaceOp, ThreadId, UI_UNAVAILABLE, UiOp};
 
 use crate::Workspace;

@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
 use crate::Workspace;
@@ -13,7 +13,7 @@ use super::{
 #[cfg(unix)]
 use super::{script, stop_archive_and_settle};
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_bad_program_does_not_start_a_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let quote = op(fixture.run("\"kg-no-such"), cx).await.unwrap_err();
@@ -42,7 +42,7 @@ async fn a_bad_program_does_not_start_a_thread(cx: &mut TestAppContext) {
     assert!(threads.is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn run_starts_a_thread_and_stop_leaves_it_idle(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -68,7 +68,7 @@ async fn run_starts_a_thread_and_stop_leaves_it_idle(cx: &mut TestAppContext) {
     assert_eq!(thread(&started.id, cx).await.status, ThreadStatus::Idle);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_explicit_run_title_is_cleaned_and_a_blank_one_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let titled = |title: &str| {
@@ -86,7 +86,7 @@ async fn an_explicit_run_title_is_cleaned_and_a_blank_one_is_refused(cx: &mut Te
     assert_eq!(cleaned.title, "Shipit");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn run_starts_a_thread_in_a_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
@@ -134,7 +134,7 @@ async fn run_starts_a_thread_in_a_worktree(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_socket_rename_locks_once_and_the_window_can_rename_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
@@ -231,7 +231,7 @@ async fn a_socket_rename_locks_once_and_the_window_can_rename_again(cx: &mut Tes
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_title_set_at_run_rejects_a_socket_rename(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
@@ -291,7 +291,7 @@ async fn a_title_set_at_run_rejects_a_socket_rename(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn rename_stores_a_title_and_leaves_the_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -367,7 +367,7 @@ async fn rename_stores_a_title_and_leaves_the_program(cx: &mut TestAppContext) {
     assert!(matches!(missing, OpError::NotFound(_)), "{missing}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn move_changes_the_project_and_the_sidebar_group(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fixture.dir.path().join("Target");
@@ -421,7 +421,7 @@ async fn move_changes_the_project_and_the_sidebar_group(cx: &mut TestAppContext)
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn move_from_personal_takes_the_target_projects_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let OpResult::Thread(started) = op(
@@ -490,7 +490,7 @@ async fn move_from_personal_takes_the_target_projects_folder(cx: &mut TestAppCon
     assert_eq!(events(&moved.id, cx).await.len(), before);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn move_from_personal_stops_a_running_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let OpResult::Thread(started) = op(
@@ -527,7 +527,7 @@ async fn move_from_personal_stops_a_running_thread(cx: &mut TestAppContext) {
     assert_ne!(moved.environment_id, started.environment_id);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn move_from_personal_keeps_a_git_backed_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let OpResult::Thread(started) = op(
@@ -577,7 +577,7 @@ async fn move_from_personal_keeps_a_git_backed_folder(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn move_from_personal_clears_the_conversation_for_a_fresh_start(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let agent = super::acp::Agent::new(&["ses_first", "ses_second"], &[]);
@@ -652,7 +652,7 @@ async fn move_from_personal_clears_the_conversation_for_a_fresh_start(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn move_between_standard_projects_keeps_the_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
@@ -693,7 +693,7 @@ async fn move_between_standard_projects_keeps_the_worktree(cx: &mut TestAppConte
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn move_leaves_children_in_their_project(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fixture.dir.path().join("Target");
@@ -732,7 +732,7 @@ async fn move_leaves_children_in_their_project(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn move_refuses_a_missing_project_the_same_project_and_an_empty_id(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fixture.dir.path().join("Target");
@@ -782,7 +782,7 @@ async fn move_refuses_a_missing_project_the_same_project_and_an_empty_id(cx: &mu
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_sidebar_omits_an_archived_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -818,7 +818,7 @@ async fn the_sidebar_omits_an_archived_thread(cx: &mut TestAppContext) {
     assert!(shown.threads.iter().all(|thread| thread.id != started.id));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn pin_and_archive_keep_the_saved_history(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -873,7 +873,7 @@ async fn pin_and_archive_keep_the_saved_history(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(caller) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -963,7 +963,7 @@ async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_delete_without_a_folder_still_names_the_refusal(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(victim) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -989,7 +989,7 @@ async fn a_delete_without_a_folder_still_names_the_refusal(cx: &mut TestAppConte
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_stopped_command_takes_its_delete_question_off_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(caller) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -1048,7 +1048,7 @@ async fn a_stopped_command_takes_its_delete_question_off_the_thread(cx: &mut Tes
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(parent) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -1077,7 +1077,7 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
         panic!()
     };
     let Fixture { dir, workspace, .. } = fixture;
-    cx.update(gpui_kit::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
     drop(workspace);
     cx.run_until_parked();
     let db = dir.path().join("kagan.sqlite3");
@@ -1125,7 +1125,7 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn stop_of_a_running_program_is_recorded_as_stopped(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -1159,7 +1159,7 @@ async fn stop_of_a_running_program_is_recorded_as_stopped(cx: &mut TestAppContex
     )));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_archived_parent_cannot_own_a_new_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(parent) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -1196,7 +1196,7 @@ async fn an_archived_parent_cannot_own_a_new_thread(cx: &mut TestAppContext) {
     assert!(error.to_string().contains("unarchived"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn sweep_stops_a_running_thread_after_archive_grace(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
@@ -1257,7 +1257,7 @@ async fn sweep_stops_a_running_thread_after_archive_grace(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_new_worktree_survives_cleanup_of_a_retired_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
@@ -1295,7 +1295,7 @@ async fn a_new_worktree_survives_cleanup_of_a_retired_folder(cx: &mut TestAppCon
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restart_resumes_a_program_that_was_running(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1314,7 +1314,7 @@ async fn a_restart_resumes_a_program_that_was_running(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_read_running_thread_stays_read_when_a_restart_resumes_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1335,7 +1335,7 @@ async fn a_read_running_thread_stays_read_when_a_restart_resumes_it(cx: &mut Tes
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn mark_read_updates_the_thread_record_in_place(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1356,7 +1356,7 @@ async fn mark_read_updates_the_thread_record_in_place(cx: &mut TestAppContext) {
     assert!(!record.unread(), "{record:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restart_adds_no_turn_to_a_terminal_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1371,7 +1371,7 @@ async fn a_restart_adds_no_turn_to_a_terminal_program(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restart_recovers_a_thread_left_stopping_by_a_quit(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1403,7 +1403,7 @@ async fn a_restart_recovers_a_thread_left_stopping_by_a_quit(cx: &mut TestAppCon
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_program_ended_by_a_signal_fails_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"kill -9 $$\""), cx)
@@ -1429,7 +1429,7 @@ async fn a_program_ended_by_a_signal_fails_the_thread(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_program_that_closes_its_pty_but_keeps_running_stays_active(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(fixture.dir.path(), "quiet", "exec >&- 2>&- <&-\nsleep 30");
@@ -1473,12 +1473,12 @@ async fn a_program_that_closes_its_pty_but_keeps_running_stays_active(cx: &mut T
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_interrupted_recovery_rolls_back_and_the_next_start_retries(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
     let Fixture { dir, workspace, .. } = fixture;
-    cx.update(gpui_kit::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
     drop(workspace);
     cx.run_until_parked();
     let db = dir.path().join("kagan.sqlite3");
@@ -1545,7 +1545,7 @@ async fn an_interrupted_recovery_rolls_back_and_the_next_start_retries(cx: &mut 
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_runs_the_program_in_the_same_thread_and_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1574,7 +1574,7 @@ async fn start_again_runs_the_program_in_the_same_thread_and_folder(cx: &mut Tes
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_refuses_a_running_or_archived_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1596,7 +1596,7 @@ async fn start_again_refuses_a_running_or_archived_thread(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_needs_its_folder_to_be_ready(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1621,7 +1621,7 @@ async fn start_again_needs_its_folder_to_be_ready(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_program_that_vanishes_before_start_refuses_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
@@ -1687,7 +1687,7 @@ async fn a_program_that_vanishes_before_start_refuses_the_thread(cx: &mut TestAp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_stop_after_the_program_ended_records_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"exit 0\""), cx).await.unwrap()
@@ -1708,7 +1708,7 @@ async fn a_stop_after_the_program_ended_records_nothing(cx: &mut TestAppContext)
     assert_eq!(thread(&started.id, cx).await.status, ThreadStatus::Idle);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_new_run_forgets_the_saved_screen_of_the_last_one(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1729,7 +1729,7 @@ async fn a_new_run_forgets_the_saved_screen_of_the_last_one(cx: &mut TestAppCont
     assert!(!saved);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn unarchive_waits_for_an_archived_lifecycle_owner(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(owner) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -1790,7 +1790,7 @@ async fn unarchive_waits_for_an_archived_lifecycle_owner(cx: &mut TestAppContext
     assert!(thread(&dependent.id, cx).await.archived_at.is_some());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_rename_for_a_requester_locks_the_title_after_one(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
@@ -1845,7 +1845,7 @@ async fn a_rename_for_a_requester_locks_the_title_after_one(cx: &mut TestAppCont
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn sending_to_an_unknown_thread_names_the_thread(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let error = op(
@@ -1861,7 +1861,7 @@ async fn sending_to_an_unknown_thread_names_the_thread(cx: &mut TestAppContext) 
     assert_eq!(error.to_string(), "thread thr_nope not found");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_title_longer_than_the_cap_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -1894,7 +1894,7 @@ async fn a_title_longer_than_the_cap_is_refused(cx: &mut TestAppContext) {
     assert_eq!(held.title, "x".repeat(200));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_rename_drops_bidi_marks_from_the_title(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
@@ -1951,7 +1951,7 @@ async fn assert_parents_stay_quiet(
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn set_parent_attaches_reparents_and_detaches(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent_a = started_thread(&fixture, cx).await;
@@ -2025,7 +2025,7 @@ async fn set_parent_attaches_reparents_and_detaches(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn set_parent_refuses_a_missing_or_archived_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent = started_thread(&fixture, cx).await;
@@ -2065,7 +2065,7 @@ async fn set_parent_refuses_a_missing_or_archived_thread(cx: &mut TestAppContext
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn set_parent_refuses_self_cycles_archived_and_cross_project_parents(
     cx: &mut TestAppContext,
 ) {
@@ -2158,7 +2158,7 @@ async fn set_parent_refuses_self_cycles_archived_and_cross_project_parents(
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn set_parent_refuses_a_tree_deeper_than_four(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let first = started_thread(&fixture, cx).await;
@@ -2206,7 +2206,7 @@ async fn set_parent_refuses_a_tree_deeper_than_four(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn set_parent_counts_a_moved_subtree_against_the_depth_limit(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let first = started_thread(&fixture, cx).await;
