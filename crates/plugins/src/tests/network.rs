@@ -247,7 +247,7 @@ fn slow_server() -> (
         let saw_close = loop {
             match stream.read(&mut buf) {
                 Ok(0) => break true,
-                Ok(_) => continue,
+                Ok(_) => {}
                 Err(error)
                     if matches!(
                         error.kind(),
