@@ -24,7 +24,7 @@ fn send_to_page(plugin: &PluginId, panel: &str, message: Result<String, String>,
 // Puts a raw IPC body on the page channel. The drain, not this helper, checks the generation.
 #[cfg(unix)]
 pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> bool {
-    send_to_page(plugin, panel, Ok(raw.to_owned()), cx)
+    send_to_page(plugin, panel, Ok(format!("[\"post\",{raw}]")), cx)
 }
 
 pub(crate) fn page_failed(plugin: &PluginId, panel: &str, cx: &App) -> bool {
@@ -275,4 +275,16 @@ fn a_warning_over_a_page_leaves_the_page_its_room(cx: &mut gpui_kit::TestAppCont
             "the page keeps the rest of the panel, was {page}"
         );
     });
+}
+
+#[test]
+fn a_page_keeps_sixty_four_requests_in_flight() {
+    let requests = std::rc::Rc::new(std::cell::Cell::new(0));
+    for _ in 0..crate::web::MAX_PAGE_REQUESTS {
+        assert!(page_watch::try_begin(&requests));
+    }
+    assert!(!page_watch::try_begin(&requests));
+    page_watch::finish(&requests);
+    assert!(page_watch::try_begin(&requests));
+    assert!(!page_watch::try_begin(&requests));
 }

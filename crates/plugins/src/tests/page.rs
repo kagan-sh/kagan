@@ -7,6 +7,7 @@ use crate::page::{PageFileError, parse_message, read_plugin_file};
 
 use super::{
     PAGE_PLUGIN, deliver_page, flood_page, open_page, open_page_holding_next, pending_page_bytes,
+    request_page,
 };
 
 #[test]
@@ -204,6 +205,69 @@ fn a_page_message_over_the_cap_is_refused(cx: &mut TestAppContext) {
     let error = std::fs::read_to_string(&run.seen).unwrap();
     assert!(error.starts_with("error:"), "{error}");
     assert!(error.contains("over the"), "{error}");
+}
+
+#[gpui_kit::test]
+fn a_page_request_gets_the_jobs_reply(cx: &mut TestAppContext) {
+    let run = open_page(cx);
+    let reply = request_page(cx, &run, r#"{"from":"page"}"#);
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if run.seen.is_file() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let value = cx.foreground_executor().block_test(reply).unwrap();
+    assert_eq!(value, serde_json::json!({"echo":{"from":"page"}}));
+}
+
+#[gpui_kit::test]
+fn a_page_request_that_fails_gets_the_fail_message(cx: &mut TestAppContext) {
+    let run = open_page(cx);
+    let reply = request_page(cx, &run, r#"{"big":true}"#);
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if run.seen.is_file() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let error = cx.foreground_executor().block_test(reply).unwrap_err();
+    assert!(error.contains("over the"), "{error}");
+}
+
+#[gpui_kit::test]
+fn a_page_request_that_is_not_answered_times_out(cx: &mut TestAppContext) {
+    let run = open_page(cx);
+    let reply = request_page(cx, &run, r#"{"hang":true}"#);
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(Duration::from_secs(10) + Duration::from_millis(100));
+    cx.run_until_parked();
+    let error = cx.foreground_executor().block_test(reply).unwrap_err();
+    assert!(
+        error.contains("did not answer board within 10 s"),
+        "{error}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_page_request_reply_over_the_cap_is_refused(cx: &mut TestAppContext) {
+    let run = open_page(cx);
+    let reply = request_page(cx, &run, r#"{"huge":true}"#);
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if run.seen.is_file() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let error = cx.foreground_executor().block_test(reply).unwrap_err();
+    assert!(
+        error.contains("page reply") && error.contains("over the"),
+        "{error}"
+    );
 }
 
 #[gpui_kit::test]

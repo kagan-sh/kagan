@@ -23,6 +23,24 @@ if (theme) theme.addEventListener("load", paint);
 paint();
 
 window.kagan.post({ from: "page", text: "hello" });
+window.kagan.request({ from: "page", ask: "echo" }).then(
+  (value) => {
+    const reply = document.getElementById("reply");
+    if (reply) reply.textContent = "reply: " + JSON.stringify(value);
+  },
+  (error) => {
+    const reply = document.getElementById("reply");
+    if (reply) reply.textContent = "error: " + String(error);
+  },
+);
+
+const menu = document.getElementById("menu");
+const toggle = document.getElementById("menu-toggle");
+if (toggle && menu) {
+  toggle.addEventListener("click", () => {
+    menu.hidden = !menu.hidden;
+  });
+}
 
 const send = document.getElementById("send");
 if (send) send.addEventListener("click", () => window.kagan.post({ from: "page", text: "again" }));

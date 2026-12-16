@@ -6,6 +6,29 @@ use kg_plugins::{PageFileError, SCHEME, ViewGrant, ViewScheme};
 use crate::theme::{Families, ThemeState};
 
 const THEME_FILE: &str = "__kagan/theme.css";
+const MARKS_PREFIX: &str = "__kagan/marks/";
+const MARKS: &[(&str, &[u8])] = &[
+    ("next.svg", include_bytes!("../../../assets/marks/next.svg")),
+    ("run.svg", include_bytes!("../../../assets/marks/run.svg")),
+    (
+        "run-failed.svg",
+        include_bytes!("../../../assets/marks/run-failed.svg"),
+    ),
+    (
+        "seal-ended.svg",
+        include_bytes!("../../../assets/brand/seal-ended.svg"),
+    ),
+    (
+        "seal-failed.svg",
+        include_bytes!("../../../assets/brand/seal-failed.svg"),
+    ),
+    (
+        "seal-working.svg",
+        include_bytes!("../../../assets/brand/seal-working.svg"),
+    ),
+];
+pub(crate) const PAGE_BODY_CAP: usize = kg_plugins::MESSAGE_CAP + 256;
+pub(crate) const MAX_PAGE_REQUESTS: usize = 64;
 
 pub(crate) const REFUSED_SCHEME: &str = "WebView only opens an http or https page.";
 pub(crate) const REFUSED_HOST: &str =
@@ -51,7 +74,7 @@ pub(crate) fn panel_target(
 }
 
 // The page's base layer: no literals beyond structure, so a theme changes the look alone.
-const BASE: &str = r"body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-ui);font-size:var(--text-body);line-height:1.54}
+const BASE: &str = r#"body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-ui);font-size:var(--text-body);line-height:1.54}
 h1,h2{font-size:var(--text-title)}
 h3{font-size:var(--text-body)}
 h1,h2,h3{margin:0 0 var(--space-sm);font-weight:600;line-height:1.25}
@@ -67,7 +90,37 @@ code{padding:0 var(--space-xs);background:var(--surface);border-radius:var(--rad
 .kagan-field{box-sizing:border-box;width:100%;min-height:var(--control);padding:0 var(--space-sm);background:var(--bg);color:var(--ink);border:1px solid var(--input);border-radius:var(--radius-md);font-family:var(--font-ui);font-size:var(--text-small)}
 .kagan-chip{display:inline-block;flex:none;min-width:0;max-width:50%;height:var(--control);padding:0 var(--space-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:var(--control);vertical-align:middle;background:var(--raised);border-radius:var(--radius-xs);font-size:var(--text-small)}
 .kagan-empty{padding:var(--space-xxl);color:var(--muted);font-size:var(--text-small);text-align:center}
-";
+.kagan-menu{position:absolute;z-index:10;box-sizing:border-box;min-width:160px;margin:0;padding:var(--space-xs);background:var(--raised);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-md);font-family:var(--font-ui);font-size:var(--text-small)}
+.kagan-menu-item{display:flex;align-items:center;gap:var(--space-sm);width:100%;min-height:var(--row);padding:0 var(--space-sm);background:none;color:inherit;border:0;border-radius:var(--radius-sm);font:inherit;text-align:left;white-space:nowrap;cursor:pointer}
+.kagan-menu-item:hover,.kagan-menu-item:focus-visible{background:var(--hover)}
+.kagan-menu-item:disabled,.kagan-menu-item[aria-disabled="true"]{color:var(--muted);cursor:default}
+.kagan-select{box-sizing:border-box;min-height:var(--control);padding:0 var(--space-sm);background:var(--bg);color:var(--ink);border:1px solid var(--input);border-radius:var(--radius-md);font-family:var(--font-ui);font-size:var(--text-small);cursor:pointer}
+.kagan-status{display:inline-flex;align-items:center;gap:var(--space-xs);color:var(--muted);font-size:var(--text-small);white-space:nowrap;vertical-align:middle}
+.kagan-status::before{content:"";flex:none;display:inline-block;width:calc(var(--space-md) + var(--space-xs));height:calc(var(--space-md) + var(--space-xs));background-color:currentColor}
+.kagan-status[data-status="idle"],.kagan-status[data-status="pending"]{color:var(--muted)}
+.kagan-status[data-status="idle"]::before,.kagan-status[data-status="pending"]::before{background:radial-gradient(circle,var(--muted) 0,var(--muted) calc(var(--space-xs) / 2),transparent calc(var(--space-xs) / 2))}
+.kagan-status[data-status="starting"],.kagan-status[data-status="active"],.kagan-status[data-status="stopping"]{color:var(--working)}
+.kagan-status[data-status="starting"]::before,.kagan-status[data-status="active"]::before,.kagan-status[data-status="stopping"]::before{background-color:var(--working);-webkit-mask:url("/__kagan/marks/seal-working.svg") center/contain no-repeat;mask:url("/__kagan/marks/seal-working.svg") center/contain no-repeat;animation:kagan-spin .8s linear infinite}
+.kagan-status[data-status="error"]{color:var(--failed)}
+.kagan-status[data-status="error"]::before{background-color:var(--failed);-webkit-mask:url("/__kagan/marks/seal-failed.svg") center/contain no-repeat;mask:url("/__kagan/marks/seal-failed.svg") center/contain no-repeat}
+@keyframes kagan-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.kagan-status::before{animation:none}}
+.kagan-markdown{overflow-wrap:anywhere}
+.kagan-markdown>:first-child{margin-top:0}
+.kagan-markdown>:last-child{margin-bottom:0}
+.kagan-markdown p,.kagan-markdown ul,.kagan-markdown ol,.kagan-markdown blockquote,.kagan-markdown pre,.kagan-markdown table{margin:0 0 var(--space-sm)}
+.kagan-markdown ul,.kagan-markdown ol{padding-left:var(--space-lg)}
+.kagan-markdown li+li{margin-top:var(--space-xs)}
+.kagan-markdown strong{font-weight:600}
+.kagan-markdown a{color:var(--accent)}
+.kagan-markdown blockquote{padding-left:var(--space-md);border-left:2px solid var(--line);color:var(--muted)}
+.kagan-markdown pre{padding:var(--space-sm);overflow:auto;background:var(--surface);border-radius:var(--radius-sm);font-family:var(--font-mono);font-size:var(--text-mono)}
+.kagan-markdown pre code{padding:0;background:none}
+.kagan-markdown table{border-collapse:collapse;width:100%}
+.kagan-markdown th,.kagan-markdown td{padding:var(--space-xs) var(--space-sm);border:1px solid var(--line);text-align:left}
+.kagan-markdown hr{margin:var(--space-md) 0;border:0;border-top:1px solid var(--line)}
+.kagan-markdown img{max-width:100%}
+"#;
 
 pub(crate) struct Served {
     pub(crate) status: u16,
@@ -333,6 +386,25 @@ pub(crate) fn serve(
             csp,
         };
     }
+    let lower = path.to_ascii_lowercase();
+    if let Some(name) = lower.strip_prefix(MARKS_PREFIX) {
+        return match MARKS
+            .iter()
+            .find(|(mark, _)| name.eq_ignore_ascii_case(mark))
+        {
+            Some((_, bytes)) => Served {
+                status: 200,
+                mime: "image/svg+xml",
+                body: if method == "HEAD" {
+                    Vec::new()
+                } else {
+                    bytes.to_vec()
+                },
+                csp,
+            },
+            None => refuse(404),
+        };
+    }
     let body = match kg_plugins::read_plugin_file(root, &path) {
         Ok(body) => body,
         Err(PageFileError::Missing) => return refuse(404),
@@ -427,7 +499,52 @@ pub(crate) fn page_event(message: &str) -> Option<String> {
     ))
 }
 
-pub(crate) const BRIDGE: &str = r#"(function(){function post(message){var text;try{text=JSON.stringify(message);}catch(e){return;}if(typeof text!=="string")return;window.ipc.postMessage(text);}window.kagan=Object.freeze({post:post});var link=document.getElementById("kagan-theme");if(!link){link=document.createElement("link");link.id="kagan-theme";link.rel="stylesheet";link.href=new URL("/__kagan/theme.css",window.location.href).href;var head=document.head||document.documentElement;head.insertBefore(link,head.firstChild);}})();"#;
+pub(crate) enum PageMessage {
+    Post(String),
+    Request { id: String, message: String },
+}
+
+pub(crate) fn decode_page_message(raw: &str) -> Option<PageMessage> {
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let parts = value.as_array()?;
+    match parts.as_slice() {
+        [serde_json::Value::String(kind), message] if kind == "post" => {
+            Some(PageMessage::Post(serde_json::to_string(message).ok()?))
+        }
+        [
+            serde_json::Value::String(kind),
+            serde_json::Value::String(id),
+            message,
+        ] if kind == "request" => {
+            if id.is_empty() || id.len() > 64 {
+                return None;
+            }
+            Some(PageMessage::Request {
+                id: id.clone(),
+                message: serde_json::to_string(message).ok()?,
+            })
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn page_reply(
+    id: &str,
+    reply: &std::result::Result<serde_json::Value, String>,
+) -> Option<String> {
+    let (ok, value) = match reply {
+        Ok(value) => ("true", serde_json::to_string(value).ok()?),
+        Err(message) => ("false", serde_json::to_string(message).ok()?),
+    };
+    let id = serde_json::to_string(id).ok()?;
+    let id = serde_json::to_string(&id).ok()?;
+    let value = serde_json::to_string(&value).ok()?;
+    Some(format!(
+        "window.__kagan_reply(JSON.parse({id}),{ok},JSON.parse({value}))"
+    ))
+}
+
+pub(crate) const BRIDGE: &str = r#"(function(){var cap=1048576,encoder=new TextEncoder(),next=1,inFlight=0,pending=Object.create(null);function bytes(text){return encoder.encode(text).length;}function send(message){var text;try{text=JSON.stringify(message);}catch(e){return null;}return typeof text==="string"?text:null;}function post(message){var text=send(message);if(text===null||bytes(text)>cap)return;window.ipc.postMessage('["post",'+text+']');}function request(message){return new Promise(function(resolve,reject){var text=send(message);if(text===null){reject(new Error("a page message must be JSON"));return;}if(bytes(text)>cap){reject(new Error("a page message is over the "+cap+"-byte limit"));return;}if(inFlight>=64){reject(new Error("the page has 64 requests in flight"));return;}var id=String(next++);pending[id]={resolve:resolve,reject:reject};inFlight++;window.ipc.postMessage('["request","'+id+'",'+text+']');});}window.__kagan_reply=function(id,ok,value){var p=pending[id];if(!p)return;delete pending[id];inFlight--;if(ok)p.resolve(value);else p.reject(new Error(String(value)));};window.kagan=Object.freeze({post:post,request:request});var link=document.getElementById("kagan-theme");if(!link){link=document.createElement("link");link.id="kagan-theme";link.rel="stylesheet";link.href=new URL("/__kagan/theme.css",window.location.href).href;var head=document.head||document.documentElement;head.insertBefore(link,head.firstChild);}})();"#;
 
 // Sets the theme tokens, then changes the stylesheet's `?v=` so the view fetches it again.
 pub(crate) fn theme_refresh(cx: &gpui_kit::App) -> String {

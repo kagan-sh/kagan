@@ -1,5 +1,6 @@
 use super::{
-    REFUSED_HOST, REFUSED_SCHEME, allowed, allows_navigation, csp, mime, page_event, page_url,
+    BRIDGE, MARKS, MAX_PAGE_REQUESTS, PageMessage, REFUSED_HOST, REFUSED_SCHEME, allowed,
+    allows_navigation, csp, decode_page_message, mime, page_event, page_reply, page_url,
     panel_allows, panel_target, percent_decode, percent_encode_non_alphanumeric, refresh, serve,
     stylesheet,
 };
@@ -469,6 +470,86 @@ fn a_page_event_is_json() {
 }
 
 #[test]
+fn the_bridge_posts_requests_and_takes_replies() {
+    assert!(BRIDGE.contains("window.kagan=Object.freeze({post:post,request:request})"));
+    assert!(BRIDGE.contains("window.__kagan_reply=function(id,ok,value)"));
+    assert!(BRIDGE.contains("reject(new Error(String(value)))"));
+    assert!(BRIDGE.contains(&format!("var cap={},", kg_plugins::MESSAGE_CAP)));
+    assert!(BRIDGE.contains(&format!("if(inFlight>={MAX_PAGE_REQUESTS})")));
+    assert!(BRIDGE.contains("window.ipc.postMessage('[\"post\",'+text+']')"));
+    assert!(BRIDGE.contains("window.ipc.postMessage('[\"request\",\"'+id+'\",'+text+']')"));
+}
+
+#[test]
+fn a_page_message_decodes_post_and_request() {
+    let Some(PageMessage::Post(post)) = decode_page_message(r#"["post",{"from":"page"}]"#) else {
+        panic!("a post decodes");
+    };
+    assert_eq!(post, r#"{"from":"page"}"#);
+    let Some(PageMessage::Request { id, message }) =
+        decode_page_message(r#"["request","7",{"ask":true}]"#)
+    else {
+        panic!("a request decodes");
+    };
+    assert_eq!(id, "7");
+    assert_eq!(message, r#"{"ask":true}"#);
+    assert!(decode_page_message(r#"{"from":"page"}"#).is_none());
+    assert!(decode_page_message(r#"["request","",{"ask":true}]"#).is_none());
+    assert!(decode_page_message(r#"["request","7"]"#).is_none());
+    assert!(decode_page_message(r#"["other",1]"#).is_none());
+}
+
+#[test]
+fn a_page_reply_is_json_in_a_script() {
+    let ok = page_reply("7", &Ok(serde_json::json!({"ok": true}))).unwrap();
+    assert!(ok.starts_with("window.__kagan_reply(JSON.parse("));
+    assert!(ok.contains("true,JSON.parse("));
+    assert!(ok.contains(r#"{\"ok\":true}"#));
+    let failed = page_reply("\");alert(1)//", &Err("failed\nline".into())).unwrap();
+    assert!(failed.contains("false,JSON.parse("));
+    assert!(failed.contains(r#"\");"#));
+    assert!(!failed.contains('\n'));
+    assert!(page_reply("7", &Ok(serde_json::Value::String("\u{2028}".into()))).is_some());
+}
+
+#[test]
+fn the_bundled_marks_are_served() {
+    let root = tempfile::tempdir().unwrap();
+    for (name, bytes) in MARKS {
+        let served = serve(
+            root.path(),
+            PLUGIN,
+            "GET",
+            &format!("kagan-plugin://{PLUGIN}/__kagan/marks/{name}"),
+            &[],
+            "",
+        );
+        assert_eq!(served.status, 200, "{name}");
+        assert_eq!(served.mime, "image/svg+xml");
+        assert_eq!(served.body, *bytes, "{name}");
+        assert!(served.csp.contains("img-src 'self' data:"));
+    }
+    let missing = serve(
+        root.path(),
+        PLUGIN,
+        "GET",
+        &format!("kagan-plugin://{PLUGIN}/__kagan/marks/missing.svg"),
+        &[],
+        "",
+    );
+    assert_eq!(missing.status, 404);
+    let traversal = serve(
+        root.path(),
+        PLUGIN,
+        "GET",
+        &format!("kagan-plugin://{PLUGIN}/__kagan/marks/../theme.css"),
+        &[],
+        "",
+    );
+    assert_eq!(traversal.status, 403);
+}
+
+#[test]
 fn page_paths_round_trip_through_the_url() {
     let root = tempfile::tempdir().unwrap();
     let ui = root.path().join("ui");
@@ -608,6 +689,66 @@ fn the_page_gets_the_base_layer() {
         ".kagan-field{",
         ".kagan-chip{",
         ".kagan-empty{",
+    ] {
+        assert!(css.contains(rule), "{rule} missing from {css}");
+    }
+}
+
+#[test]
+fn the_page_gets_the_menu_classes() {
+    let css = stylesheet(&[], "light");
+    for rule in [
+        ".kagan-menu{position:absolute;",
+        ".kagan-menu-item{",
+        ".kagan-menu-item:hover,.kagan-menu-item:focus-visible{background:var(--hover)}",
+        ".kagan-menu-item:disabled,.kagan-menu-item[aria-disabled=\"true\"]",
+    ] {
+        assert!(css.contains(rule), "{rule} missing from {css}");
+    }
+}
+
+#[test]
+fn the_page_gets_the_select_class() {
+    let css = stylesheet(&[], "light");
+    assert!(
+        css.contains(".kagan-select{box-sizing:border-box;min-height:var(--control);"),
+        ".kagan-select missing from {css}"
+    );
+}
+
+#[test]
+fn the_page_gets_every_status_mark() {
+    let css = stylesheet(&[], "light");
+    for rule in [
+        ".kagan-status{",
+        ".kagan-status::before{",
+        ".kagan-status[data-status=\"idle\"]",
+        ".kagan-status[data-status=\"starting\"]",
+        ".kagan-status[data-status=\"active\"]",
+        ".kagan-status[data-status=\"stopping\"]",
+        ".kagan-status[data-status=\"error\"]",
+        ".kagan-status[data-status=\"pending\"]",
+        "url(\"/__kagan/marks/seal-working.svg\")",
+        "url(\"/__kagan/marks/seal-failed.svg\")",
+        "@keyframes kagan-spin{to{transform:rotate(360deg)}}",
+        "@media (prefers-reduced-motion:reduce){.kagan-status::before{animation:none}}",
+    ] {
+        assert!(css.contains(rule), "{rule} missing from {css}");
+    }
+}
+
+#[test]
+fn the_page_gets_markdown_styles() {
+    let css = stylesheet(&[], "light");
+    for rule in [
+        ".kagan-markdown{overflow-wrap:anywhere}",
+        ".kagan-markdown pre{",
+        ".kagan-markdown pre code{",
+        ".kagan-markdown blockquote{",
+        ".kagan-markdown table{border-collapse:collapse;width:100%}",
+        ".kagan-markdown th,.kagan-markdown td{",
+        ".kagan-markdown hr{",
+        ".kagan-markdown img{max-width:100%}",
     ] {
         assert!(css.contains(rule), "{rule} missing from {css}");
     }
