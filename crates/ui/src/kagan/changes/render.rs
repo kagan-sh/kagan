@@ -312,7 +312,6 @@ fn repo_error_line(repo: &str, error: &str, cx: &App) -> AnyElement {
         .min_w_0()
         .type_body(cx)
         .text_color(cx.theme().danger)
-        .text_ellipsis()
         .child(text)
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .into_any_element()

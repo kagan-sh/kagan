@@ -210,7 +210,7 @@ fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) ->
 fn repo_error(error: &OpError) -> String {
     let reason = error.to_string();
     if reason.contains("base branch") {
-        format!("{reason}. Switch to Uncommitted to review this repository's edits.")
+        format!("{reason}. Switch to Uncommitted to review its edits.")
     } else {
         format!(
             "Could not read the changes: {reason}. Check this repository or switch to Uncommitted."
