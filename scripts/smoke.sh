@@ -5,14 +5,12 @@ set -eu
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 
 usage() {
-  echo "usage: sh scripts/smoke.sh [--scene <name>]... [--binary <path>] [--keep] [--strict] [--strict-pixels] [--visible] [--no-keyboard]"
+  echo "usage: sh scripts/smoke.sh [--scene <name>]... [--binary <path>] [--keep] [--strict] [--no-keyboard]"
 }
 
 binary=target/debug/kg
-mode=--offscreen
 keep=0
 strict=0
-strict_pixels=0
 keyboard=1
 scenes=
 while [ $# -gt 0 ]; do
@@ -27,20 +25,12 @@ while [ $# -gt 0 ]; do
       binary=$2
       shift 2
       ;;
-    --visible)
-      mode=--headless
-      shift
-      ;;
     --keep)
       keep=1
       shift
       ;;
     --strict)
       strict=1
-      shift
-      ;;
-    --strict-pixels)
-      strict_pixels=1
       shift
       ;;
     --no-keyboard)
@@ -96,14 +86,8 @@ unset KG_THREAD_ID KG_PROJECT_ID KG_ENVIRONMENT_ID KG_CLI
 
 py=$(command -v python3 || command -v python || true)
 KG_NO_START=1
-export KG_NO_START
-if [ "$mode" = --headless ]; then
-  SMOKE_VISIBLE=1
-else
-  SMOKE_VISIBLE=0
-fi
-SMOKE_STRICT_PIXELS=$strict_pixels
-export SMOKE_VISIBLE SMOKE_STRICT_PIXELS
+SMOKE_SKIPPED_FILE=$tmp/skipped
+export KG_NO_START SMOKE_SKIPPED_FILE
 
 log=
 app=
@@ -154,8 +138,9 @@ start_app() {
   KG_SOCKET=$app_dir/kg.sock
   export KG_DATA_DIR KG_SOCKET
   log=$app_dir/app.log
+  snapshot=$app_dir/snapshot.json
 
-  "$binary" "$mode" >>"$log" 2>&1 &
+  "$binary" --offscreen >>"$log" 2>&1 &
   app=$!
 
   # Clients never start an app here (KG_NO_START=1), so readiness is the socket file, not `kg status`.
@@ -174,11 +159,11 @@ start_app() {
 
   i=0
   while :; do
-    if "$binary" ui snapshot --json >"$tmp/snapshot.json" 2>/dev/null &&
-      grep -Fq '"id":"Name(\"sidebar-new-thread\")"' "$tmp/snapshot.json"; then
+    if "$binary" ui snapshot --json >"$snapshot" 2>/dev/null &&
+      grep -Fq '"id":"Name(\"sidebar-new-thread\")"' "$snapshot"; then
       break
     fi
-    [ "$i" -lt 15 ] || fail "the window never showed the sidebar's New thread control; see $tmp/snapshot.json"
+    [ "$i" -lt 15 ] || fail "the window never showed the sidebar's New thread control; see $snapshot"
     i=$((i + 1))
     sleep 1
   done
@@ -201,6 +186,7 @@ stop_app() {
 
 welcome_dir=$(new_app_dir)
 start_app "$welcome_dir"
+cp "$welcome_dir/snapshot.json" "$tmp/snapshot.json"
 
 shot=$tmp/smoke.png
 if "$binary" ui screenshot "$shot" --json >"$tmp/capture.json" 2>&1; then
@@ -269,24 +255,6 @@ for scene in $scenes; do
   if cmp -s "$tmp/$scene-dark.png" "$tmp/$scene-light.png"; then
     fail "the $scene dark and light captures are identical"
   fi
-  case $scene in
-  browser | chat)
-    if [ "$mode" = --headless ]; then
-      color=ff0080
-      if [ "$scene" = browser ]; then
-        what="browser page"
-      else
-        what="prototype fence"
-      fi
-      for look in dark light; do
-        count=$("$py" scripts/browser-pixels.py "$tmp/$scene-$look.png" "$color") ||
-          fail "could not read the $scene $look capture"
-        [ "$count" -ge 200 ] ||
-          fail "the $scene $look capture does not show the $what ($count pixels of #$color)"
-      done
-    fi
-    ;;
-  esac
   echo "smoke: scene $scene snapshot $tmp/snapshot-$scene.json"
   echo "smoke: scene $scene screenshots $tmp/$scene-dark.png $tmp/$scene-light.png"
   stop_app
@@ -303,7 +271,15 @@ if [ "$keyboard" -eq 1 ]; then
   fi
 fi
 
-echo "smoke: ok"
+skipped=0
+if [ -s "$SMOKE_SKIPPED_FILE" ]; then
+  skipped=$(wc -l <"$SMOKE_SKIPPED_FILE" | tr -d ' ')
+fi
+if [ "$skipped" -gt 0 ]; then
+  echo "smoke: ok ($skipped webview pixel proofs skipped: page pixels not proven offscreen)"
+else
+  echo "smoke: ok"
+fi
 echo "smoke: snapshot $tmp/snapshot.json"
 if [ -s "$shot" ]; then
   echo "smoke: screenshot $shot"

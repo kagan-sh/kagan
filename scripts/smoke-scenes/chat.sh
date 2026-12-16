@@ -5,14 +5,11 @@ set -eu
 
 folder=$tmp/scene-chat
 mkdir -p "$folder"
-# The offscreen window can grow, so all three fences sit in one capture; a visible window keeps
-# its own size.
-if [ "${SMOKE_VISIBLE:-0}" != 1 ]; then
-  "$binary" ui resize 1120 1100 >/dev/null || {
-    echo "smoke: chat: could not grow the offscreen window" >&2
-    exit 1
-  }
-fi
+# The offscreen window grows so all three fences sit in one capture.
+"$binary" ui resize 1120 1100 >/dev/null || {
+  echo "smoke: chat: could not grow the offscreen window" >&2
+  exit 1
+}
 project=$("$binary" --json project add "$folder" | json_get project.id)
 thread=$("$binary" --json thread run --project-id "$project" --program opencode --link acp \
   --environment project-default --title "Fence reply" --prompt fences | json_get thread.id)
@@ -89,4 +86,4 @@ while :; do
   i=$((i + 1))
   sleep 0.25
 done
-wait_pixels "the prototype fence"
+wait_pixels "the prototype page"
