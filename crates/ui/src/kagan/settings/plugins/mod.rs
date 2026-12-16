@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::{App, Context, Entity, Subscription, WeakEntity, Window};
+use gpui_kit::{App, Context, Entity, IntoElement as _, Subscription, WeakEntity, Window};
 use kg_core::Workspace;
 use kg_domain::{ConfigOp, Op, OpError, OpResult, PluginId, PluginOp};
-use kg_plugins::{PluginHost, Setting};
+use kg_plugins::{CommandContribution, PluginHost, RunCommand, Setting};
 use serde_json::{Value, json};
 
 use super::row::{Group, Row, group, row, switch};
@@ -212,23 +212,55 @@ pub(super) fn groups(
     let Some(host) = PluginHost::try_global(cx) else {
         return Vec::new();
     };
-    let settings = host.read(cx).settings(id);
-    let name = host
-        .read(cx)
-        .status()
-        .into_iter()
-        .find(|status| &status.id == id)
-        .map_or_else(|| id.0.clone(), |status| status.name.clone());
-    let rows: Vec<Row> = settings
+    let (settings, name, actions) = {
+        let host = host.read(cx);
+        let name = host
+            .status()
+            .into_iter()
+            .find(|status| &status.id == id)
+            .map_or_else(|| id.0.clone(), |status| status.name.clone());
+        let actions: Vec<CommandContribution> = host
+            .commands()
+            .into_iter()
+            .filter(|command| &command.plugin == id && command.settings)
+            .collect();
+        (host.settings(id), name, actions)
+    };
+    let mut rows: Vec<Row> = settings
         .into_iter()
         .filter_map(|(key, setting, value)| {
             plugin_row(kagan, id, &key, &setting, &value, window, cx)
         })
         .collect();
+    for command in &actions {
+        rows.push(action_row(command, cx));
+    }
     if rows.is_empty() {
         return Vec::new();
     }
     vec![group(format!("plugin-{}", id.0), name, rows)]
+}
+
+fn action_row(command: &CommandContribution, cx: &Context<Kagan>) -> Row {
+    let id = format!("plugin-action-{}/{}", command.plugin.0, command.id);
+    let busy = PluginHost::try_global(cx)
+        .is_some_and(|host| host.read(cx).command_running(&command.plugin, &command.id));
+    let mut button = crate::design::Button::secondary(id.clone(), command.title.clone()).on_click(
+        crate::kagan::controls::dispatch(RunCommand::new(
+            command.plugin.clone(),
+            command.id.clone(),
+        )),
+    );
+    if let Some(description) = &command.description {
+        button = button.tooltip(description.clone());
+    }
+    if busy {
+        button = button.loading().disabled("Running…");
+    }
+    Row {
+        bare: true,
+        ..row(&id, "", "", button.into_any_element())
+    }
 }
 
 fn plugin_row(

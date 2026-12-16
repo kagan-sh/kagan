@@ -16,11 +16,17 @@ pub(super) struct SlotMeta {
     pub(super) panel: String,
     pub(super) file: String,
     pub(super) generation: u64,
+    pub(super) seen: u64,
     pub(super) theme: web::ThemeCss,
     pub(super) _drain: gpui_kit::Task<()>,
     pub(super) ipc: async_channel::Sender<Result<String, String>>,
     pub(super) life: std::sync::Arc<()>,
     pub(super) shown: Option<bool>,
+}
+
+pub(super) fn next_seen() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 struct Shown {
@@ -178,7 +184,12 @@ pub(crate) fn sync(kagan: &Kagan, cx: &mut App) {
     let css = web::theme_css(cx);
     sync_global_visibility::<String, SlotMeta>(cx, |page| {
         match open.iter().find(|(id, _)| id == &page.key) {
-            Some((_, drawn)) => SyncAction::Keep { visible: *drawn },
+            Some((_, drawn)) => {
+                if *drawn {
+                    page.meta.seen = next_seen();
+                }
+                SyncAction::Keep { visible: *drawn }
+            }
             None => SyncAction::Evict,
         }
     });
@@ -276,6 +287,7 @@ fn open_page(
             if let Some(view) = &view {
                 reveal_view(view, cx);
             }
+            cx.default_global::<Pages>().pages[index].meta.seen = next_seen();
             let note = cx.default_global::<Pages>().pages[index].note.clone();
             return Shown {
                 note,
@@ -286,6 +298,7 @@ fn open_page(
         crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
         cx.default_global::<Pages>().pages.remove(index);
     }
+    make_room(cx);
     match build(slot, file, root, grants, generation, window, cx) {
         Ok(built) => {
             let view = built.view.clone();
@@ -301,6 +314,7 @@ fn open_page(
                         panel: slot.contribution.clone(),
                         file: file.to_owned(),
                         generation,
+                        seen: next_seen(),
                         theme: built.theme,
                         _drain: built.drain,
                         ipc: built.ipc,
@@ -329,6 +343,7 @@ fn open_page(
                         panel: slot.contribution.clone(),
                         file: file.to_owned(),
                         generation,
+                        seen: next_seen(),
                         theme: web::ThemeCss::new(String::new()),
                         _drain: gpui_kit::Task::ready(()),
                         ipc,
@@ -340,6 +355,11 @@ fn open_page(
             noted(&message)
         }
     }
+}
+fn make_room(cx: &mut App) {
+    let mut pages = std::mem::take(cx.default_global::<Pages>());
+    pages.evict_oldest_by(crate::web_page::MAX_LIVE_PAGES, |page| page.meta.seen, cx);
+    *cx.default_global::<Pages>() = pages;
 }
 
 fn build(

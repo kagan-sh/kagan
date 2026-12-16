@@ -64,6 +64,7 @@ pub fn init(cx: &mut App, components: gpui_shell::FrozenComponentRegistry) -> Ta
         identities: BTreeMap::new(),
         warnings: BTreeMap::new(),
         records: BTreeMap::new(),
+        running_commands: BTreeMap::new(),
         started: false,
         active: BTreeMap::new(),
         previews: crate::runtime::preview::Previews::new(&workspace, cx),
@@ -196,6 +197,7 @@ pub struct PluginHost {
     pub(crate) identities: BTreeMap<PluginId, (String, String)>,
     pub(crate) warnings: BTreeMap<PluginId, String>,
     pub(crate) records: BTreeMap<PluginId, kg_domain::Plugin>,
+    pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, usize>>,
     // Set once every enabled plugin found at launch has had its start.
     pub(crate) started: bool,
     pub(crate) active: BTreeMap<PluginId, Active>,
@@ -566,6 +568,7 @@ impl PluginHost {
     }
 
     pub(crate) fn unload(&mut self, id: &PluginId, cx: &mut App) {
+        self.running_commands.remove(id);
         if let Some(strip) = crate::PluginStrip::global(cx) {
             strip.update(cx, |strip, cx| strip.clear(id, cx));
         }

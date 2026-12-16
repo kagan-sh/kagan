@@ -6,7 +6,7 @@ use gpui_kit::{
 use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
-use super::native::{Pages, SlotHeld, SlotMeta, find, save};
+use super::native::{Pages, SlotHeld, SlotMeta, find, next_seen, save};
 use super::page_watch;
 
 fn send_to_page(plugin: &PluginId, panel: &str, message: Result<String, String>, cx: &App) -> bool {
@@ -142,6 +142,7 @@ pub(crate) fn testing_page(
                 panel: panel.to_owned(),
                 file: file.to_owned(),
                 generation,
+                seen: next_seen(),
                 theme: crate::web::ThemeCss::new(String::new()),
                 _drain: drain,
                 ipc,
