@@ -1,9 +1,14 @@
+use std::rc::Rc;
+use std::time::Duration;
+
 use gpui_kit::{AnyWindowHandle, App, Context, Entity, Task, Window};
 use gpui_shell::{MountViewError, ScriptView};
 use kg_domain::{OpError, PluginId};
+use serde_json::Value;
 
 use crate::Result;
 use crate::ask::{Job, forget_later};
+use crate::jobs::{Ended, Jobs, Reply};
 
 use super::{MountError, PluginHost};
 
@@ -11,6 +16,12 @@ use super::{MountError, PluginHost};
 enum Mount {
     Interactive,
     PaintOnly,
+}
+
+struct QueuedPage {
+    jobs: Rc<Jobs>,
+    queued: (String, async_channel::Receiver<Reply>),
+    timeout: Duration,
 }
 impl PluginHost {
     /// Mounts the view class of panel `panel` into `window`.
@@ -129,6 +140,49 @@ impl PluginHost {
         alive: std::sync::Weak<()>,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        let queued = self.queue_page(id, panel, raw, alive)?;
+        forget_later(queued.jobs, queued.queued, queued.timeout, cx);
+        Ok(())
+    }
+
+    pub fn request_page(
+        &mut self,
+        id: &PluginId,
+        panel: &str,
+        raw: &str,
+        alive: std::sync::Weak<()>,
+        cx: &mut Context<Self>,
+    ) -> Task<std::result::Result<Value, String>> {
+        let queued = match self.queue_page(id, panel, raw, alive) {
+            Ok(queued) => queued,
+            Err(error) => return Task::ready(Err(error.to_string())),
+        };
+        let unloaded = format!("plugin {id} was unloaded before it answered {panel}");
+        let slow = format!(
+            "plugin {id} did not answer {panel} within {} s",
+            queued.timeout.as_secs()
+        );
+        cx.spawn(async move |_, cx| {
+            let timer = cx.background_executor().timer(queued.timeout);
+            match queued
+                .jobs
+                .settled(&queued.queued.0, &queued.queued.1, timer)
+                .await
+            {
+                Ok(reply) => crate::page::checked_reply(reply),
+                Err(Ended::Unloaded) => Err(unloaded),
+                Err(Ended::TimedOut) => Err(slow),
+            }
+        })
+    }
+
+    fn queue_page(
+        &mut self,
+        id: &PluginId,
+        panel: &str,
+        raw: &str,
+        alive: std::sync::Weak<()>,
+    ) -> Result<QueuedPage> {
         let message = crate::page::parse_message(raw)?;
         if self.web_file(id, panel).is_none() {
             return Err(OpError::Invalid(format!(
@@ -148,13 +202,17 @@ impl PluginHost {
             panel_id: panel,
             message: &message,
         };
+        let timeout = job.timeout();
         let Some(queued) = jobs.send_page(&job, alive, raw.len()) else {
             return Err(OpError::Invalid(format!(
                 "plugin {id} cannot take another page message"
             )));
         };
-        forget_later(jobs, queued, job.timeout(), cx);
-        Ok(())
+        Ok(QueuedPage {
+            jobs,
+            queued,
+            timeout,
+        })
     }
 
     /// Writes a line to the plugin's log: something kagan did with the plugin's request, such as

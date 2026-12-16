@@ -102,6 +102,12 @@ pub enum HostUiEvent {
         message: String,
         reply: Sender<Result<(), String>>,
     },
+    LoadPage {
+        plugin: PluginId,
+        panel: String,
+        url: Option<String>,
+        reply: Sender<Result<(), String>>,
+    },
 }
 
 /// A note a review plugin adds to the review on screen. The host keeps it with its own notes.

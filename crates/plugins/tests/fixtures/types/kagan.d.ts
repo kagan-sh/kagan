@@ -7,6 +7,8 @@ export function fail(id: string, message: string): void;
 declare module "kagan/panel" {
 /** Sends one JSON value to this panel's page. At most 1 MiB. The page hears it as a `kagan` event. */
 export function post(panelId: string, message: unknown): Promise<void>;
+/** Shows an http or https address in this panel's page, or its own HTML for null. */
+export function load(panelId: string, url: string | null): Promise<void>;
 }
 declare module "kagan/host" {
 export function pluginId(): string;

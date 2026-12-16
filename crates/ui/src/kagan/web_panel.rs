@@ -25,7 +25,7 @@ pub(super) fn body(slot: &Slot, window: &mut Window, cx: &mut App) -> AnyElement
 pub(crate) use drive::{
     action as evaluate_action, has_page, panel_for_node, panels, snapshot as evaluate_snapshot,
 };
-pub(crate) use native::{clear, deliver, drop_plugin, forget, repaint, sync};
+pub(crate) use native::{clear, deliver, drop_plugin, forget, load, repaint, sync};
 
 pub(crate) fn failed(slot: &str, cx: &App) -> Option<String> {
     native::failure(slot, cx)

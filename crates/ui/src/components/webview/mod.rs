@@ -16,10 +16,7 @@ use gpui_shell::{
 };
 
 use super::component_error::ComponentError;
-
-pub(crate) const REFUSED_SCHEME: &str = "WebView only opens an http or https page.";
-pub(crate) const REFUSED_HOST: &str =
-    "WebView only opens 127.0.0.1, localhost, or a host this plugin may fetch.";
+use crate::web::allowed;
 
 // The script's root fills its panel, so the panel can sit edge to edge: a web page, or a chat
 // that needs the whole frame for its transcript and box.
@@ -30,26 +27,6 @@ pub(crate) fn fills_panel(view: &Entity<ScriptView>, cx: &App) -> bool {
             Some("WebView" | "ThreadChat")
         )
     })
-}
-
-pub(super) fn allowed(url: &str, grants: &[kg_plugins::ViewGrant]) -> Result<(), &'static str> {
-    let parsed = url::Url::parse(url).map_err(|_| REFUSED_SCHEME)?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(REFUSED_SCHEME);
-    }
-    let Some(host) = parsed.host_str() else {
-        return Err(REFUSED_SCHEME);
-    };
-    let port = parsed.port_or_known_default().ok_or(REFUSED_HOST)?;
-    if grants.iter().any(|grant| {
-        grant.scheme.as_str() == parsed.scheme()
-            && grant.host.eq_ignore_ascii_case(host)
-            && grant.port == port
-    }) {
-        Ok(())
-    } else {
-        Err(REFUSED_HOST)
-    }
 }
 
 pub(super) fn register(registry: &mut ComponentRegistry) -> Result<(), RegistryError> {

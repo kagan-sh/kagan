@@ -161,6 +161,14 @@ impl Kagan {
             } => {
                 let _ = reply.try_send(web_panel::deliver(plugin, panel, message, cx));
             }
+            HostUiEvent::LoadPage {
+                plugin,
+                panel,
+                url,
+                reply,
+            } => {
+                let _ = reply.try_send(web_panel::load(plugin, panel, url.as_deref(), cx));
+            }
         }
     }
 

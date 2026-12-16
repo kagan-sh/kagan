@@ -187,7 +187,7 @@ fn a_plugin_right_panel_mounts_a_web_view(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "webview-editor"));
     assert_eq!(
         label(cx, window, "webview-off-note"),
-        crate::components::REFUSED_HOST
+        crate::web::REFUSED_HOST
     );
     let hidden = cx
         .update_window(window, |_, _, cx| {
