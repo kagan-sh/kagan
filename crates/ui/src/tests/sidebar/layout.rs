@@ -523,6 +523,67 @@ fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_panels_door_count_clears_the_page_header(cx: &mut TestAppContext) {
+    let overlaps = |cx: &mut TestAppContext, window, label_id: &str| -> Vec<String> {
+        cx.update_window(window, |_, window, _| {
+            let label = crate::ui_registry::find(window, &ElementId::Name(label_id.into()))
+                .expect("the door count");
+            crate::ui_registry::snapshots(window)
+                .into_iter()
+                .filter(|element| element.visible && element.role.is_some())
+                .filter_map(|element| {
+                    let id = element.path.last()?.clone();
+                    if id == ElementId::Name(label_id.into())
+                        || id == ElementId::Name("right-sidebar-toggle".into())
+                    {
+                        return None;
+                    }
+                    element
+                        .bounds
+                        .intersects(&label.bounds)
+                        .then(|| format!("{id:?}"))
+                })
+                .collect()
+        })
+        .unwrap()
+    };
+    let (_kagan, window, data) = open(cx);
+    let (id, repo) = repo_thread(cx, window, data.path());
+    for index in 2..=4 {
+        std::fs::write(repo.join(format!("notes-{index}.txt")), "one\n").unwrap();
+    }
+    cx.simulate_window_resize(window, size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    if shows(cx, window, "right-sidebar") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 4 changed")
+    });
+    let changed = overlaps(cx, window, "right-sidebar-changes");
+    assert!(
+        changed.is_empty(),
+        "the changed count overlaps header elements: {changed:?}"
+    );
+    let _asked = ask(cx, &id, "Still there?");
+    cx.run_until_parked();
+    if shows(cx, window, "right-overlay-panel") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    if shows(cx, window, "right-sidebar") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    wait_until(cx, |cx| shows(cx, window, "right-sidebar-waiting"));
+    let waiting = overlaps(cx, window, "right-sidebar-waiting");
+    assert!(
+        waiting.is_empty(),
+        "the waiting count overlaps header elements: {waiting:?}"
+    );
+}
+
+#[gpui_kit::test]
 fn the_left_sidebar_hides_and_shows_from_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert!(left_shown(cx, window));
