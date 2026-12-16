@@ -4,7 +4,7 @@ set -eu
 
 RUN_ID=${RUN_ID:-?}
 ATTEMPT=${ATTEMPT:-?}
-JQ_JOBS='.jobs[] | [.id, (.conclusion // ""), (((.steps // []) | length) | tostring), ((.check_run_url // "") | split("/") | last)] | @tsv'
+JQ_JOBS='.jobs[] | [.id, (.name // ""), (.conclusion // ""), (((.steps // []) | length) | tostring), ((.check_run_url // "") | split("/") | last)] | @tsv'
 
 jobs_tsv() {
   jq -r "$JQ_JOBS" "$1"
@@ -21,7 +21,7 @@ decide() {
   real=0
   ids=
   first=
-  while IFS="$(printf '\t')" read -r id conclusion steps check; do
+  while IFS="$(printf '\t')" read -r id name conclusion steps check; do
     [ -n "$id" ] || continue
     case "$conclusion" in
       success | skipped | neutral) continue ;;
@@ -37,6 +37,12 @@ decide() {
         [ -n "$first" ] || first=$id
         ;;
       *)
+        # The linux/macos/windows gate jobs fail only on their needs results; a lost job explains them.
+        if [ "$conclusion" = failure ]; then
+          case "$name" in
+            linux | macos | windows) continue ;;
+          esac
+        fi
         real=$((real + 1))
         ;;
     esac
@@ -45,11 +51,11 @@ decide() {
     echo "run $RUN_ID attempt $ATTEMPT: no lost runner"
   elif [ "$real" -eq 0 ]; then
     action=rerun-failed-jobs
-    echo "run $RUN_ID attempt $ATTEMPT: jobs $ids were never acquired; rerunning the run"
+    echo "run $RUN_ID attempt $ATTEMPT: jobs $ids were never acquired; rerunning the run (rerun-failed-jobs)"
   else
     action=rerun-job
     target=$first
-    echo "run $RUN_ID attempt $ATTEMPT: job $first was never acquired; rerunning one of $lost lost jobs"
+    echo "run $RUN_ID attempt $ATTEMPT: job $first was never acquired; rerunning one of $lost lost jobs (rerun-job)"
   fi
 }
 
@@ -72,7 +78,7 @@ live() {
   trap 'rm -rf "$tmp"' 0 HUP INT TERM
   gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq "$JQ_JOBS" > "$tmp/jobs.tsv"
   : > "$tmp/notes.tsv"
-  while IFS="$(printf '\t')" read -r id conclusion steps check; do
+  while IFS="$(printf '\t')" read -r id name conclusion steps check; do
     [ -n "$id" ] || continue
     if [ "$conclusion" = cancelled ] && [ "$steps" -eq 0 ]; then
       note=$(gh api "repos/$GH_REPO/check-runs/$check/annotations" --jq '[.[].message] | join(" ")' 2>/dev/null || true)
@@ -93,22 +99,31 @@ selftest() {
   trap 'rm -rf "$d"' 0 HUP INT TERM
   cat > "$d/two.json" <<'JSON'
 {"jobs":[
-  {"id":101,"conclusion":"success","steps":[{"name":"build"}],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/101"},
-  {"id":102,"conclusion":"skipped","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/102"},
-  {"id":103,"conclusion":"cancelled","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/103"},
-  {"id":104,"conclusion":"cancelled","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/104"}
+  {"id":101,"name":"scope","conclusion":"success","steps":[{"name":"build"}],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/101"},
+  {"id":102,"name":"mutants","conclusion":"skipped","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/102"},
+  {"id":103,"name":"macos-clippy","conclusion":"cancelled","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/103"},
+  {"id":104,"name":"macos-build","conclusion":"cancelled","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/104"}
+]}
+JSON
+  cat > "$d/aggregates.json" <<'JSON'
+{"jobs":[
+  {"id":103,"name":"macos-clippy","conclusion":"cancelled","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/103"},
+  {"id":104,"name":"macos-build","conclusion":"cancelled","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/104"},
+  {"id":107,"name":"macos","conclusion":"failure","steps":[{"name":"Run for result in $RESULTS","conclusion":"failure"}],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/107"},
+  {"id":108,"name":"windows","conclusion":"failure","steps":[{"name":"Run for result in $RESULTS","conclusion":"failure"}],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/108"}
 ]}
 JSON
   cat > "$d/mixed.json" <<'JSON'
 {"jobs":[
-  {"id":103,"conclusion":"cancelled","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/103"},
-  {"id":105,"conclusion":"failure","steps":[{"name":"test"}],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/105"}
+  {"id":103,"name":"macos-clippy","conclusion":"cancelled","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/103"},
+  {"id":105,"name":"macos-tests (2)","conclusion":"failure","steps":[{"name":"Tests","conclusion":"failure"}],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/105"},
+  {"id":107,"name":"macos","conclusion":"failure","steps":[{"name":"Run for result in $RESULTS","conclusion":"failure"}],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/107"}
 ]}
 JSON
   cat > "$d/none.json" <<'JSON'
 {"jobs":[
-  {"id":101,"conclusion":"success","steps":[{"name":"build"}],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/101"},
-  {"id":106,"conclusion":"cancelled","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/106"}
+  {"id":101,"name":"scope","conclusion":"success","steps":[{"name":"build"}],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/101"},
+  {"id":106,"name":"macos-clippy","conclusion":"cancelled","steps":[],"check_run_url":"https://api.github.com/repos/kagan-sh/kagan/check-runs/106"}
 ]}
 JSON
   printf '%s\t%s\n' \
@@ -130,7 +145,8 @@ JSON
   }
 
   expect "two lost jobs only" rerun-failed-jobs "" 2 "$d/two.json" "$d/lost.notes"
-  expect "one lost + one real failure" rerun-job 103 1 "$d/mixed.json" "$d/lost.notes"
+  expect "two lost + failed aggregates" rerun-failed-jobs "" 2 "$d/aggregates.json" "$d/lost.notes"
+  expect "one lost + real failure + failed aggregate" rerun-job 103 1 "$d/mixed.json" "$d/lost.notes"
   expect "no lost jobs" none "" 0 "$d/none.json" "$d/none.notes"
   echo "selftest: ok"
 }
