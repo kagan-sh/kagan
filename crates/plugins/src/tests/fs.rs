@@ -3,7 +3,10 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ThreadOp};
 use serde_json::{Value, json};
 
-use super::{ID, answered, installed, open, point_at, probe_plugin, thread};
+use super::{ID, answered, installed, open, probe_plugin, thread};
+
+#[cfg(unix)]
+use super::point_at;
 
 const FS_PROBE: &str = r#"
 import { next, reply } from "kagan/jobs";

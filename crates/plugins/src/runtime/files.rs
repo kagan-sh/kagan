@@ -388,13 +388,13 @@ mod tests {
     use std::path::Path;
 
     #[cfg(unix)]
-    use super::Error;
+    use super::Error as FileError;
     #[cfg(unix)]
     use super::{accept, read_at, read_opened};
     use super::{hold, list_dir, open_roots};
 
     #[cfg(unix)]
-    fn unread(result: &Result<serde_json::Value, Error>, secret: &str) {
+    fn unread(result: &Result<serde_json::Value, FileError>, secret: &str) {
         match result {
             Ok(value) => assert!(!value.to_string().contains(secret), "{value}"),
             Err(error) => assert!(!error.to_string().contains(secret), "{error}"),
