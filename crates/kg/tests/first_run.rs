@@ -302,3 +302,246 @@ impl Drop for Server {
         let _ = std::fs::remove_file(&self.socket);
     }
 }
+
+#[cfg(target_os = "macos")]
+const PINK_PAGE: &str = "<!doctype html><title>Pink page</title><style>html,body{margin:0;height:100%;background:#ff0080}</style><h1>Pink page</h1>";
+
+#[cfg(target_os = "macos")]
+fn serve_pink_page() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{PINK_PAGE}",
+            PINK_PAGE.len()
+        );
+        for stream in listener.incoming().flatten() {
+            let response = response.clone();
+            std::thread::spawn(move || {
+                let mut stream = stream;
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 512];
+                loop {
+                    let n = std::io::Read::read(&mut stream, &mut chunk).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&chunk[..n]);
+                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let _ = std::io::Write::write_all(&mut stream, response.as_bytes());
+            });
+        }
+    });
+    port
+}
+
+#[cfg(target_os = "macos")]
+fn pink_pixels(path: &Path) -> usize {
+    let Ok(image) = image::open(path) else {
+        return 0;
+    };
+    image
+        .to_rgba8()
+        .pixels()
+        .filter(|pixel| {
+            pixel.0[0].abs_diff(255) <= 24 && pixel.0[1] <= 24 && pixel.0[2].abs_diff(128) <= 24
+        })
+        .count()
+}
+
+#[cfg(target_os = "macos")]
+fn kg_ok(server: &Server, args: &[&str], home: &Path, data: &Path, socket: &Path) -> Vec<u8> {
+    let mut full = vec!["kg".to_owned()];
+    full.extend(args.iter().map(|arg| (*arg).to_owned()));
+    let output = kg(&full, home, Some(data), socket);
+    assert!(
+        output.status.success(),
+        "{}",
+        server.failure(&format!(
+            "kg {} failed:\n{}{}",
+            full[1..].join(" "),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        ))
+    );
+    output.stdout
+}
+
+#[cfg(target_os = "macos")]
+fn snapshot(server: &Server, home: &Path, data: &Path, socket: &Path) -> String {
+    let output = kg_ok(server, &["ui", "snapshot"], home, data, socket);
+    String::from_utf8_lossy(&output).into_owned()
+}
+
+#[cfg(target_os = "macos")]
+fn wait_snapshot(server: &Server, needle: &str, home: &Path, data: &Path, socket: &Path) -> String {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let text = snapshot(server, home, data, socket);
+        if text.contains(needle) {
+            return text;
+        }
+        assert!(
+            Instant::now() <= deadline,
+            "{}",
+            server.failure(&format!("kg ui snapshot never showed {needle}:\n{text}"))
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn start_terminal_thread(
+    server: &Server,
+    home: &Path,
+    data: &Path,
+    socket: &Path,
+    dir: &Path,
+) -> String {
+    let project_dir = dir.join("project");
+    std::fs::create_dir(&project_dir).unwrap();
+    let added = kg_ok(
+        server,
+        &["--json", "project", "add", project_dir.to_str().unwrap()],
+        home,
+        data,
+        socket,
+    );
+    let project: serde_json::Value = serde_json::from_slice(&added).unwrap();
+    let project_id = project["project"]["id"].as_str().unwrap().to_owned();
+    let ran = kg_ok(
+        server,
+        &[
+            "--json",
+            "thread",
+            "run",
+            "--project-id",
+            &project_id,
+            "--program",
+            "/usr/bin/true",
+            "--environment",
+            "project-default",
+        ],
+        home,
+        data,
+        socket,
+    );
+    let thread: serde_json::Value = serde_json::from_slice(&ran).unwrap();
+    let thread_id = thread["thread"]["id"].as_str().unwrap().to_owned();
+    let thread_element = format!("thread-{thread_id}");
+    wait_snapshot(server, &thread_element, home, data, socket);
+    kg_ok(
+        server,
+        &["ui", "click", &thread_element],
+        home,
+        data,
+        socket,
+    );
+    wait_snapshot(server, "thread-place", home, data, socket);
+    thread_element
+}
+
+#[cfg(target_os = "macos")]
+fn open_browser_page(server: &Server, home: &Path, data: &Path, socket: &Path, port: u16) {
+    if !snapshot(server, home, data, socket).contains("right-tab-more") {
+        kg_ok(
+            server,
+            &["ui", "click", "right-sidebar-toggle"],
+            home,
+            data,
+            socket,
+        );
+    }
+    wait_snapshot(server, "right-tab-more", home, data, socket);
+    kg_ok(
+        server,
+        &["ui", "click", "right-tab-more"],
+        home,
+        data,
+        socket,
+    );
+    wait_snapshot(server, "right-tab-add", home, data, socket);
+    kg_ok(
+        server,
+        &["ui", "click", "right-tab-add"],
+        home,
+        data,
+        socket,
+    );
+    wait_snapshot(server, "right-add-browser", home, data, socket);
+    kg_ok(
+        server,
+        &["ui", "click", "right-add-browser"],
+        home,
+        data,
+        socket,
+    );
+    wait_snapshot(
+        server,
+        "Type an address and press Enter.",
+        home,
+        data,
+        socket,
+    );
+    kg_ok(
+        server,
+        &["ui", "type", &format!("http://127.0.0.1:{port}/")],
+        home,
+        data,
+        socket,
+    );
+    kg_ok(server, &["ui", "key", "enter"], home, data, socket);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn offscreen_screenshot_draws_browser_page_pixels() {
+    let dir = tempfile::tempdir().unwrap();
+    private(dir.path());
+    let data = dir.path().join("data");
+    let socket = dir.path().join("kg.sock");
+    let _ = std::fs::remove_file(&socket);
+    let log = dir.path().join("server.log");
+    let home = data.parent().unwrap();
+    let port = serve_pink_page();
+    let mut server = Server::start(home, Some(&data), &socket, &log, "--offscreen");
+    server.wait_until_listening();
+    kg_ok(&server, &["status"], home, &data, &socket);
+    kg_ok(&server, &["open"], home, &data, &socket);
+    wait_snapshot(&server, "sidebar-new-thread", home, &data, &socket);
+    start_terminal_thread(&server, home, &data, &socket, dir.path());
+    open_browser_page(&server, home, &data, &socket, port);
+
+    let shot = dir.path().join("page.png");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let output = kg(
+            &[
+                "kg".into(),
+                "ui".into(),
+                "screenshot".into(),
+                shot.display().to_string(),
+                "--json".into(),
+            ],
+            home,
+            Some(&data),
+            &socket,
+        );
+        let pixels = pink_pixels(&shot);
+        if output.status.success() && pixels >= 200 {
+            return;
+        }
+        assert!(
+            Instant::now() <= deadline,
+            "{}",
+            server.failure(&format!(
+                "the screenshot has {pixels} pink page pixels: {}",
+                String::from_utf8_lossy(&output.stdout)
+            ))
+        );
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}

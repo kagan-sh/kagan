@@ -34,6 +34,7 @@ macro_rules! forward_raw_methods {
     };
 }
 
+mod capture;
 mod view;
 
 mod composition;
@@ -52,6 +53,7 @@ use macos::Platform;
 #[cfg(target_os = "windows")]
 use windows::Platform;
 
+pub use capture::{CaptureError, Image, composite};
 pub use view::{WebView, WebViewElement};
 
 #[cfg(test)]

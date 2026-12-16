@@ -285,6 +285,57 @@ mod virtual_keys {
 }
 
 #[test]
+fn png_round_trips_pixels() {
+    let mut image = crate::Image::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]));
+    image.put_pixel(1, 1, image::Rgba([200, 100, 50, 128]));
+    let bytes = crate::capture::encode_png(&image).expect("encode");
+    assert_eq!(crate::capture::decode_png(&bytes).expect("decode"), image);
+    assert!(matches!(
+        crate::capture::decode_png(b"not a png"),
+        Err(crate::CaptureError::Failed(_))
+    ));
+}
+
+#[test]
+fn composite_places_and_clips_page_pixels() {
+    use gpui::{Bounds, point, px, size};
+    let mut scene = crate::Image::from_pixel(20, 20, image::Rgba([0, 0, 0, 255]));
+    let page = crate::Image::from_pixel(4, 4, image::Rgba([255, 0, 0, 255]));
+    let bounds = Bounds::new(point(px(2.0), px(3.0)), size(px(4.0), px(4.0)));
+    let clip = Bounds::new(point(px(4.0), px(3.0)), size(px(2.0), px(4.0)));
+    crate::composite(&mut scene, &page, bounds, clip, 1.0);
+    for y in 0..20 {
+        for x in 0..20 {
+            let expected = if (4..6).contains(&x) && (3..7).contains(&y) {
+                [255, 0, 0, 255]
+            } else {
+                [0, 0, 0, 255]
+            };
+            assert_eq!(scene.get_pixel(x, y).0, expected, "pixel ({x}, {y})");
+        }
+    }
+}
+
+#[test]
+fn composite_scales_the_page_into_its_bounds() {
+    use gpui::{Bounds, point, px, size};
+    let mut scene = crate::Image::from_pixel(8, 8, image::Rgba([0, 0, 0, 255]));
+    let page = crate::Image::from_pixel(1, 1, image::Rgba([0, 255, 0, 255]));
+    let bounds = Bounds::new(point(px(2.0), px(2.0)), size(px(2.0), px(2.0)));
+    crate::composite(&mut scene, &page, bounds, bounds, 2.0);
+    for y in 0..8 {
+        for x in 0..8 {
+            let expected = if (4..8).contains(&x) && (4..8).contains(&y) {
+                [0, 255, 0, 255]
+            } else {
+                [0, 0, 0, 255]
+            };
+            assert_eq!(scene.get_pixel(x, y).0, expected, "pixel ({x}, {y})");
+        }
+    }
+}
+
+#[test]
 fn shifted_symbols_keep_the_key_a_binding_names() {
     assert_eq!(crate::unshifted_char('}'), ']');
     assert_eq!(crate::unshifted_char('+'), '=');

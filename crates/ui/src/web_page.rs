@@ -74,6 +74,37 @@ fn sweep_page_dirs(data: &std::path::Path) {
     }
 }
 
+#[derive(Default)]
+struct Views(Vec<gpui_kit::WeakEntity<kg_webview::WebView>>);
+
+impl gpui_kit::Global for Views {}
+
+fn new_view(view: kg_webview::WebView, cx: &mut App) -> Entity<kg_webview::WebView> {
+    let entity = cx.new(|_| view);
+    let views = cx.default_global::<Views>();
+    views.0.retain(|weak| weak.upgrade().is_some());
+    views.0.push(entity.downgrade());
+    entity
+}
+
+pub(crate) fn visible_views(
+    cx: &App,
+    window: gpui_kit::AnyWindowHandle,
+) -> Vec<Entity<kg_webview::WebView>> {
+    let Some(views) = cx.try_global::<Views>() else {
+        return Vec::new();
+    };
+    views
+        .0
+        .iter()
+        .filter_map(gpui_kit::WeakEntity::upgrade)
+        .filter(|view| {
+            let view = view.read(cx);
+            view.visible() && view.window_handle() == window && !view.clip().is_empty()
+        })
+        .collect()
+}
+
 pub(crate) struct WebPage {
     view: Entity<kg_webview::WebView>,
     loads: async_channel::Sender<u64>,
@@ -252,10 +283,10 @@ fn open_view_with_loads(
     #[cfg(not(target_os = "windows"))]
     {
         let builder = with_loads(configure(private(kg_webview::WebViewBuilder::new())), loads);
-        let view = build_view(builder, window, cx)?;
+        let view = new_view(build_view(builder, window, cx)?, cx);
         #[cfg(target_os = "linux")]
         restrain(&view, cx);
-        Ok(cx.new(|_| view))
+        Ok(view)
     }
 }
 
@@ -321,10 +352,13 @@ fn open_browser_view(
     std::fs::create_dir_all(&storage).map_err(|error| failure(&error.to_string()))?;
     let builder =
         configure(shared(kg_webview::WebViewBuilder::new()).with_data_directory(&storage));
-    let view = build_view(with_loads(builder, Some(loads)), window, cx)?;
+    let view = new_view(
+        build_view(with_loads(builder, Some(loads)), window, cx)?,
+        cx,
+    );
     #[cfg(target_os = "linux")]
     restrain(&view, cx);
-    Ok(cx.new(|_| view))
+    Ok(view)
 }
 
 #[cfg(target_os = "windows")]
@@ -350,7 +384,7 @@ fn open_windows(
         }
     };
     view.remove_user_data_when_closed(storage);
-    Ok(cx.new(|_| view))
+    Ok(new_view(view, cx))
 }
 
 fn unborrowed_host_key(borrowed: bool, dispatch: impl FnOnce() -> bool) -> bool {

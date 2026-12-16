@@ -1,8 +1,9 @@
 use std::{cell::Cell, rc::Rc};
 
-use gpui::{App, Bounds, FocusHandle, MouseDownEvent, Pixels, Window};
+use gpui::{App, BackgroundExecutor, Bounds, FocusHandle, MouseDownEvent, Pixels, Task, Window};
 use objc2::runtime::Sel;
 
+mod capture;
 pub(crate) mod composition;
 pub(crate) mod delegates;
 mod webview;
@@ -13,12 +14,13 @@ use composition::NativeWebViewSurface;
 use delegates::PageClicks;
 use webview::RawWebView;
 
-use crate::{Error, Theme, WebViewBuilder};
+use crate::{CaptureError, Error, Image, Theme, WebViewBuilder};
 
 pub(crate) struct Platform {
     raw: Rc<RawWebView>,
     composition: Option<NativeWebViewSurface>,
     scale_factor: Cell<f32>,
+    executor: BackgroundExecutor,
     _clicks: Option<PageClicks>,
     _release_keyboard: gpui::Subscription,
 }
@@ -59,6 +61,7 @@ impl Platform {
             raw,
             composition,
             scale_factor: Cell::new(window.scale_factor()),
+            executor: cx.background_executor().clone(),
             _clicks: clicks,
             _release_keyboard: release_keyboard,
         })
@@ -98,6 +101,10 @@ impl Platform {
 
     pub(crate) fn is_loading(&self) -> bool {
         self.raw.is_loading()
+    }
+
+    pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
+        crate::capture::capture_task(&self.executor, |sender| self.raw.snapshot(sender))
     }
 
     pub(crate) fn perform_edit_command(&self, command: Sel) {

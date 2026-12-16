@@ -1,11 +1,12 @@
 use std::{cell::Cell, ffi::c_ulong, rc::Rc, time::Duration};
 
 use gpui::{
-    App, Bounds, FocusHandle, Global, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
-    PlatformInput, Point, Subscription, Window, point,
+    App, BackgroundExecutor, Bounds, FocusHandle, Global, Modifiers, MouseButton, MouseDownEvent,
+    MouseUpEvent, Pixels, PlatformInput, Point, Subscription, Task, Window, point,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle, XlibWindowHandle};
 
+mod capture;
 mod composition;
 mod keyboard;
 pub(crate) mod webview;
@@ -13,7 +14,7 @@ pub(crate) mod webview;
 use composition::NativeWebViewSurface;
 use webview::RawWebView;
 
-use crate::{Error, Theme, WebViewBuilder};
+use crate::{CaptureError, Error, Image, Theme, WebViewBuilder};
 
 const GTK_POLL_INTERVAL: Duration = Duration::from_millis(16);
 
@@ -28,6 +29,7 @@ pub(crate) struct Platform {
     scale_factor: Cell<f32>,
     zoom: Cell<f64>,
     host: Option<c_ulong>,
+    executor: BackgroundExecutor,
     _release_keyboard: Option<Subscription>,
 }
 
@@ -80,6 +82,7 @@ impl Platform {
             scale_factor: Cell::new(window.scale_factor()),
             zoom: Cell::new(1.0),
             host,
+            executor: cx.background_executor().clone(),
             _release_keyboard: host.map(|host| {
                 window.on_focus_out(&release_focus, cx, move |_, _, _| {
                     if let Some(page) = page.upgrade() {
@@ -133,6 +136,10 @@ impl Platform {
 
     pub(crate) fn is_loading(&self) -> bool {
         self.raw.is_loading()
+    }
+
+    pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
+        crate::capture::capture_task(&self.executor, |sender| self.raw.snapshot(sender))
     }
 
     pub(crate) fn prepare(&self, document: Bounds<Pixels>, scale: f32, _window: &mut Window) {

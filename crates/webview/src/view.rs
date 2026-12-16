@@ -1,18 +1,21 @@
 use std::cell::Cell;
 
 use gpui::{
-    App, Bounds, ContentMask, DismissEvent, Element, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable, GlobalElementId, Hitbox, HitboxBehavior, InteractiveElement, IntoElement, LayoutId,
-    ParentElement as _, Pixels, Render, Size, Style, Styled as _, Window, canvas, div,
+    AnyWindowHandle, App, Bounds, ContentMask, DismissEvent, Element, ElementId, Entity,
+    EventEmitter, FocusHandle, Focusable, GlobalElementId, Hitbox, HitboxBehavior,
+    InteractiveElement, IntoElement, LayoutId, ParentElement as _, Pixels, Render, Size, Style,
+    Styled as _, Window, canvas, div,
 };
 
-use crate::{Error, Platform, Theme, WebViewBuilder};
+use crate::{CaptureError, Error, Image, Platform, Theme, WebViewBuilder};
 
 pub struct WebView {
     focus_handle: FocusHandle,
     platform: Platform,
     visible: Cell<bool>,
     bounds: Bounds<Pixels>,
+    clip: Cell<Bounds<Pixels>>,
+    window: AnyWindowHandle,
     zoom: Cell<f64>,
     geometry_failed: Cell<bool>,
 }
@@ -28,12 +31,15 @@ impl WebView {
         cx: &mut App,
     ) -> Result<Self, Error> {
         let focus_handle = cx.focus_handle();
+        let handle = window.window_handle();
         let platform = Platform::build(builder, focus_handle.clone(), window, cx)?;
         Ok(Self {
             focus_handle,
             platform,
             visible: Cell::new(true),
             bounds: Bounds::default(),
+            clip: Cell::new(Bounds::default()),
+            window: handle,
             zoom: Cell::new(1.0),
             geometry_failed: Cell::new(false),
         })
@@ -95,6 +101,20 @@ impl WebView {
     #[must_use]
     pub fn zoom(&self) -> f64 {
         self.zoom.get()
+    }
+
+    pub fn capture(&self) -> gpui::Task<Result<Image, CaptureError>> {
+        self.platform.capture()
+    }
+
+    #[must_use]
+    pub fn clip(&self) -> Bounds<Pixels> {
+        self.clip.get()
+    }
+
+    #[must_use]
+    pub fn window_handle(&self) -> AnyWindowHandle {
+        self.window
     }
 
     /// Gives the page keyboard focus.
@@ -288,6 +308,7 @@ impl Element for WebViewElement {
         cx: &mut App,
     ) -> Self::PrepaintState {
         if !self.parent.read(cx).visible() {
+            self.parent.read(cx).clip.set(Bounds::default());
             return None;
         }
 
@@ -297,6 +318,7 @@ impl Element for WebViewElement {
         let clip = window.surface_clip();
         let visible = visible_bounds(bounds, clip);
         if visible.is_empty() {
+            parent.clip.set(Bounds::default());
             if !bounds.is_empty() {
                 let _ = parent.platform.set_geometry(bounds, bounds, scale);
             }
@@ -304,6 +326,7 @@ impl Element for WebViewElement {
             return None;
         }
         if let Err(error) = parent.platform.set_geometry(bounds, visible, scale) {
+            parent.clip.set(Bounds::default());
             if !parent.geometry_failed.replace(true) {
                 eprintln!("kg: WebView geometry update failed: {error}");
             }
@@ -311,6 +334,7 @@ impl Element for WebViewElement {
             return None;
         }
         parent.geometry_failed.set(false);
+        parent.clip.set(visible);
 
         let hitbox = window.insert_hitbox(visible, HitboxBehavior::BlockMouse);
         parent.platform.after_geometry(visible, window);
