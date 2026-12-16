@@ -165,13 +165,13 @@ impl Kagan {
             .changes
             .sections
             .iter()
-            .filter(|section| !section.files.is_empty())
+            .filter(|section| !section.files.is_empty() || section.error.is_some())
             .collect();
         let clean: Vec<String> = self
             .changes
             .sections
             .iter()
-            .filter(|section| section.files.is_empty())
+            .filter(|section| section.files.is_empty() && section.error.is_none())
             .map(|section| section.name.clone())
             .collect();
         let mut column = v_flex().gap(px(space(SpaceStep::Md, cx)));
@@ -185,10 +185,14 @@ impl Kagan {
                 .map(|(_, menu, _)| menu.clone());
             let mut block = v_flex()
                 .gap(px(space(SpaceStep::Xs, cx)))
-                .child(section_header(section, folded, menu, cx));
+                .child(section_header(section, folded, menu, window, cx));
             if !folded {
-                for file in &section.files {
-                    block = block.child(self.change_row(file, section, cx));
+                if let Some(error) = &section.error {
+                    block = block.child(repo_error_line(&section.name, error, cx));
+                } else {
+                    for file in &section.files {
+                        block = block.child(self.change_row(file, section, cx));
+                    }
                 }
             }
             column = column.child(block);
@@ -299,14 +303,31 @@ impl Kagan {
     }
 }
 
+fn repo_error_line(repo: &str, error: &str, cx: &App) -> AnyElement {
+    let text = error.to_owned();
+    let tip = text.clone();
+    div()
+        .id(ElementId::Name(format!("changes-repo-error-{repo}").into()))
+        .ui_observe_as(Facts::label(text.clone(), text.clone()))
+        .min_w_0()
+        .type_body(cx)
+        .text_color(cx.theme().danger)
+        .text_ellipsis()
+        .child(text)
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .into_any_element()
+}
+
 fn section_header(
     section: &Section,
     folded: bool,
     menu: Option<gpui_kit::Entity<PopupMenu>>,
+    window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let name = section.name.clone();
     let toggle_id = format!("changes-repo-toggle-{name}");
+    let button_id = format!("{toggle_id}-button");
     let action = if folded {
         format!("Unfold {name}")
     } else {
@@ -317,13 +338,17 @@ fn section_header(
     } else {
         IconName::ChevronDown
     };
+    let focus = crate::kagan::tab_stop(window, cx, ElementId::Name(button_id.clone().into()));
     let toggle_name = name.clone();
     let chevron = control(
         toggle_id.clone(),
-        Facts::button(action.clone()),
-        IconButton::new(format!("{toggle_id}-button"), icon, action.clone())
+        Facts {
+            focus: Some(focus.clone()),
+            ..Facts::button(action.clone())
+        },
+        IconButton::new(button_id, icon, action.clone())
             .tooltip(action)
-            .skip_tab()
+            .focus(&focus)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.toggle_repo_fold(toggle_name.clone(), cx);
             })),
@@ -352,7 +377,7 @@ fn section_header(
             .text_color(cx.theme().muted_foreground)
             .child(format!("{}", section.files.len())),
     );
-    h_flex()
+    let mut row = h_flex()
         .id(ElementId::Name(format!("changes-repo-{menu_name}").into()))
         .ui_container()
         .items_center()
@@ -373,9 +398,11 @@ fn section_header(
                 .child(menu_name.clone()),
         )
         .child(chip)
-        .child(div().flex_1())
-        .child(stats)
-        .into_any_element()
+        .child(div().flex_1());
+    if section.error.is_none() {
+        row = row.child(stats);
+    }
+    row.into_any_element()
 }
 
 fn worktree_chip(

@@ -243,7 +243,12 @@ pub(crate) async fn dispatch_thread(
         }
         ThreadOp::Turn(op) => terminal::turn_hook(this, op, cx).await,
         ThreadOp::Terminal(op) => extra::run(this, op, cx).await,
-        ThreadOp::Details { id } => details::read(database, id, cx).await,
+        ThreadOp::Details { id } => {
+            let cache = this
+                .update(cx, |workspace, _| workspace.diffs.clone())
+                .map_err(closed)?;
+            details::read(database, cache, id, cx).await
+        }
         ThreadOp::Links { id } => extra::links(this, id, cx).await,
         ThreadOp::Archive { id } => archive(this, database, id, cx).await,
         ThreadOp::Unarchive { id } => unarchive(this, database, id, cx).await,

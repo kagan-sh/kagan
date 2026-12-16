@@ -1,6 +1,103 @@
-use kg_domain::DiffFileView;
+use std::path::Path;
+use std::process::Command;
 
-use super::{Cache, MAX_BYTES, MAX_ENTRIES, cached};
+use kg_domain::{DiffFileView, DiffQuery, DiffScope, ThreadId};
+
+use super::{Cache, MAX_BYTES, MAX_ENTRIES, cached, changed};
+
+fn run_git(root: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .current_dir(root)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .status()
+        .expect("git");
+    assert!(status.success(), "{args:?}");
+}
+
+fn commit_file(root: &Path, name: &str, body: &str) {
+    std::fs::write(root.join(name), body).expect("write");
+    run_git(root, &["add", "."]);
+    run_git(root, &["commit", "-qm", name]);
+}
+
+#[test]
+fn a_linked_worktree_under_the_project_folder_is_the_default_checkout() {
+    let dir = tempfile::tempdir().expect("temp");
+    let main = dir.path().join("main");
+    std::fs::create_dir(&main).expect("main");
+    run_git(&main, &["init", "-q", "-b", "main"]);
+    commit_file(&main, "base.txt", "base\n");
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).expect("project");
+    let linked = project.join("linked");
+    run_git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "linked",
+            linked.to_str().expect("path"),
+        ],
+    );
+    std::fs::write(linked.join("linked.txt"), "changed\n").expect("write");
+
+    let cache = Cache::new();
+    let query = DiffQuery::new(ThreadId("thr_test".into()), DiffScope::Uncommitted);
+    let listed = changed(&cache, &project, None, &query).expect("changes");
+    assert_eq!(listed.repos.len(), 1);
+    let section = &listed.repos[0];
+    assert_eq!(section.name, "linked");
+    assert_eq!(
+        section.worktree,
+        dunce::canonicalize(&linked).expect("linked")
+    );
+    assert!(
+        section.files.iter().any(|file| file.path == "linked.txt"),
+        "{:?}",
+        section.files
+    );
+}
+
+#[test]
+fn discovery_is_cached_until_the_folder_changes_or_the_ttl_ends() {
+    let dir = tempfile::tempdir().expect("temp");
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).expect("project");
+    let cache = Cache::new();
+    let first = cache.discover(&project);
+    assert!(!first.self_repo && first.repos.is_empty());
+    assert_eq!(cache.discoveries.loads(), 1);
+    cache.discover(&project);
+    assert_eq!(
+        cache.discoveries.loads(),
+        1,
+        "a second tick reuses discovery"
+    );
+
+    let api = project.join("api");
+    std::fs::create_dir(&api).expect("api");
+    run_git(&api, &["init", "-q", "-b", "main"]);
+    let rediscovered = cache.discover(&project);
+    assert_eq!(cache.discoveries.loads(), 2, "a direct entry changed");
+    assert_eq!(rediscovered.repos.len(), 1);
+    assert_eq!(rediscovered.repos[0].name, "api");
+
+    cache.discoveries.expire();
+    cache.discover(&project);
+    assert_eq!(
+        cache.discoveries.loads(),
+        3,
+        "discovery expires after its ttl"
+    );
+}
 
 #[test]
 fn the_cache_holds_a_bounded_number_of_scopes() {

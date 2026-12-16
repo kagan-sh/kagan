@@ -1,6 +1,6 @@
 # Review changes
 
-Review is how you read what a thread changed and send comments back to its program. **Changes** in the panels lists those files. In a git folder, **Uncommitted** is the work not yet committed, and **Branch** is this branch against its base. Click a file, or **Open review**, to open the diff in the page. The review can also show **Last commit**. A folder that holds git repositories one level down shows one section per repository with changes, each with its worktree menu, and lists repositories with no changes in one muted line. A folder that is not git and holds no repository one level down says **Not a git folder.**
+Review is how you read what a thread changed and send comments back to its program. **Changes** in the panels lists those files. In a git folder, **Uncommitted** is the work not yet committed, and **Branch** is this branch against its base. Click a file, or **Open review**, to open the diff in the page. The review can also show **Last commit**. A folder that holds git repositories one level down shows one section per repository with changes, each with its worktree menu: the worktree pick belongs to the thread and lasts for the session, and the default is the checkout under the thread's folder. Repositories with no changes are listed in one muted line. A folder that is not git and holds no repository one level down says **Not a git folder.**
 
 ## Send comments to the program
 

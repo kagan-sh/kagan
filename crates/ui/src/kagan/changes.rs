@@ -40,6 +40,7 @@ pub(super) struct Section {
     pub(super) files: Vec<DiffFile>,
     pub(super) added: u32,
     pub(super) removed: u32,
+    pub(super) error: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -360,6 +361,7 @@ impl Kagan {
                         files: repo.files,
                         added: repo.added,
                         removed: repo.removed,
+                        error: repo.error,
                     })
                     .collect();
                 (sections, false, true, None)
@@ -373,6 +375,7 @@ impl Kagan {
                         files: list.files,
                         added: list.added,
                         removed: list.removed,
+                        error: None,
                     }]
                 } else {
                     Vec::new()
@@ -397,9 +400,9 @@ impl Kagan {
             self.changes.menu = None;
         }
         self.changes.folded.retain(|name| {
-            sections
-                .iter()
-                .any(|section| !section.files.is_empty() && &section.name == name)
+            sections.iter().any(|section| {
+                (!section.files.is_empty() || section.error.is_some()) && &section.name == name
+            })
         });
         self.changes.thread = Some(thread);
         self.changes.single = single;

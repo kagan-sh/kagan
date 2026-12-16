@@ -278,7 +278,7 @@ A thread is one program running in one environment, with a status (`pending`, `i
 
 - **Allowed when**: the thread exists and has a folder.
 - **Changes**: nothing. It never fetches, never writes to the repository, and runs no `git status`.
-- **Shows**: the folder, the environment kind, the program line, and, in a git folder, the branch (none on a detached HEAD), the base branch with how many commits the branch is ahead of and behind it (none when the repository has no base branch), and the last five commits with short revs, newest first. Outside git, `git` is none and `repos` lists each direct visible repository folder one level down with its branch; no deeper folder is read.
+- **Shows**: the folder, the environment kind, the program line, and, in a git folder, the branch (none on a detached HEAD), the base branch with how many commits the branch is ahead of and behind it (none when the repository has no base branch), and the last five commits with short revs, newest first. Outside git, `git` is none and `repos` lists each direct visible repository folder one level down with its branch; no deeper folder is read, and discovery is reused until the folder's direct entries change or 30 seconds pass.
 - **Refused when**: a missing thread — `not-found`. A thread with no folder — `invalid` [op/].
 
 ### `Links`
@@ -701,7 +701,7 @@ A thread environment's diff reads git and never writes the worktree [book:cli]. 
 ### `List`
 
 - **Allowed when**: the thread has an environment git can read [book:cli]. `branch` may name a base; `commit` may name a rev [book:cli].
-- **Shows**: the changed files in that scope [book:cli]. Each row shows the kind, the path, and the counts. Nothing marks a file as the agent's. When the thread's folder is not itself a repository, `List` reads every direct, non-hidden repository folder one level down and returns them in `repos`, each with its name, chosen worktree, git worktrees (main checkout first with its branch) and changed files; `--worktree` picks a worktree per repository by path, defaulting to the checkout under the thread's folder. A folder that is itself a repository keeps the flat reply and `repos` is empty.
+- **Shows**: the changed files in that scope [book:cli]. Each row shows the kind, the path, and the counts. Nothing marks a file as the agent's. When the thread's folder is not itself a repository, `List` reads every direct, non-hidden repository folder one level down and returns them in `repos`, each with its name, chosen worktree, git worktrees (each path and branch, main checkout first) and changed files; `--worktree` picks a worktree per repository by path, defaulting to the worktree whose canonical path is that repository folder and otherwise the first. A repository whose changes cannot be read keeps its section with `error` naming why and what to do, and the other repositories still list. Repository discovery and worktree lists are reused until the folder's direct entries change or 30 seconds pass. A folder that is itself a repository keeps the flat reply and `repos` is empty.
 - **Refused when**: a missing git or a missing base — `failed` [docs:architecture] [op/].
 
 ### `Show`

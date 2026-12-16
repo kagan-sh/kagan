@@ -5,13 +5,17 @@ use kg_core::Workspace;
 use kg_domain::{EnvironmentSpec, Link, Op, OpResult, Project, Run, ThreadId, ThreadOp};
 
 use super::{
-    add_project, click, git, label, open, present, repo_thread, shell, show_panels, shows,
-    value_of, wait_until,
+    add_project, click, focused_of, git, label, open, present, press_key, repo_thread, shell,
+    show_panels, shows, value_of, wait_until,
 };
 
 fn init_repo(path: &Path, files: &[(&str, &str)]) {
+    init_repo_on(path, "main", files);
+}
+
+fn init_repo_on(path: &Path, branch: &str, files: &[(&str, &str)]) {
     std::fs::create_dir_all(path).unwrap();
-    git(path, &["init", "-q", "-b", "main"]);
+    git(path, &["init", "-q", "-b", branch]);
     for (name, body) in files {
         std::fs::write(path.join(name), body).unwrap();
     }
@@ -126,6 +130,74 @@ fn sections_render_with_counts_fold_and_pick_a_worktree(cx: &mut TestAppContext)
         value_of(cx, window, "changes-repo-stats-api").as_deref(),
         Some("+1 · 1")
     );
+}
+
+#[gpui_kit::test]
+fn the_fold_chevron_is_a_tab_stop_and_enter_and_space_fold_a_section(cx: &mut TestAppContext) {
+    let (window, _data, root) = folder(cx);
+    init_repo(&root.join("api"), &[("api.txt", "one\n")]);
+    init_repo(&root.join("web"), &[("web.txt", "one\n")]);
+    let (_project, _id) = thread_in(cx, window, &root);
+    std::fs::write(root.join("api").join("api.txt"), "one\ntwo\n").unwrap();
+    std::fs::write(root.join("web").join("web.txt"), "two\n").unwrap();
+    cx.executor().advance_clock(crate::kagan::changes::POLL);
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        shows(cx, window, "change-api/api.txt") && shows(cx, window, "change-web/web.txt")
+    });
+
+    for _ in 0..5 {
+        if focused_of(cx, window, "changes-header") == Some(true) {
+            break;
+        }
+        press_key(cx, window, "f6");
+    }
+    assert_eq!(focused_of(cx, window, "changes-header"), Some(true));
+    let mut reached = false;
+    for _ in 0..80 {
+        press_key(cx, window, "tab");
+        if focused_of(cx, window, "changes-repo-toggle-web") == Some(true) {
+            reached = true;
+            break;
+        }
+    }
+    assert!(reached, "Tab never reached the web section's fold chevron");
+    press_key(cx, window, "enter");
+    assert!(!shows(cx, window, "change-web/web.txt"));
+    assert!(shows(cx, window, "change-api/api.txt"));
+    assert_eq!(
+        focused_of(cx, window, "changes-repo-toggle-web"),
+        Some(true)
+    );
+    press_key(cx, window, "space");
+    assert!(shows(cx, window, "change-web/web.txt"));
+    assert_eq!(
+        focused_of(cx, window, "changes-repo-toggle-web"),
+        Some(true)
+    );
+}
+
+#[gpui_kit::test]
+fn one_bad_repository_shows_its_error_and_the_others_render(cx: &mut TestAppContext) {
+    let (window, _data, root) = folder(cx);
+    init_repo(&root.join("api"), &[("api.txt", "one\n")]);
+    git(&root.join("api"), &["checkout", "-qb", "topic"]);
+    std::fs::write(root.join("api").join("api.txt"), "one\ntwo\n").unwrap();
+    git(&root.join("api"), &["commit", "-qam", "topic"]);
+    init_repo_on(&root.join("legacy"), "trunk", &[("legacy.txt", "one\n")]);
+    let (_project, _id) = thread_in(cx, window, &root);
+    std::fs::write(root.join("api").join("api.txt"), "one\ntwo\nthree\n").unwrap();
+    click(cx, window, "changes-scope-branch");
+    wait_until(cx, |cx| {
+        (shows(cx, window, "change-api/api.txt") && shows(cx, window, "changes-repo-error-legacy"))
+            || shows(cx, window, "changes-error")
+    });
+    assert!(!shows(cx, window, "changes-error"));
+    let error = label(cx, window, "changes-repo-error-legacy");
+    assert!(error.contains("no base branch"), "{error}");
+    assert!(error.contains("Uncommitted"), "{error}");
+    assert!(!present(cx, window, "changes-repo-error-api"));
+    assert!(!present(cx, window, "changes-repos-clean"));
 }
 
 #[gpui_kit::test]

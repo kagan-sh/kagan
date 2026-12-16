@@ -86,7 +86,6 @@ pub enum DiffStatus {
 pub struct RepoWorktree {
     pub path: std::path::PathBuf,
     pub branch: Option<String>,
-    pub main: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +98,8 @@ pub struct RepoChanges {
     pub added: u32,
     pub removed: u32,
     pub base: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 /// Changed files for one scope.

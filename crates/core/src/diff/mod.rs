@@ -16,7 +16,7 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use repos::repositories;
+pub(crate) use repos::Discovery as RepoDiscovery;
 pub(crate) use snapshot::resolve_base;
 
 use git::{git, git_text};
@@ -42,6 +42,7 @@ struct Entry {
 
 pub(crate) struct Cache {
     inner: Mutex<CacheInner>,
+    discoveries: repos::Discoveries,
 }
 
 #[derive(Default)]
@@ -54,7 +55,12 @@ impl Cache {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(CacheInner::default()),
+            discoveries: repos::Discoveries::new(),
         })
+    }
+
+    pub(crate) fn discover(&self, folder: &Path) -> RepoDiscovery {
+        self.discoveries.discover(folder)
     }
 
     #[cfg(test)]
@@ -76,7 +82,7 @@ pub(crate) async fn run(
                 changed(&cache, &root, hint.as_deref(), &query).map(OpResult::Diff)
             }
             DiffOp::Show { query, path } => {
-                let root = shown_root(&root, &query);
+                let root = shown_root(&cache, &root, &query);
                 file(&cache, &root, hint.as_deref(), &query, &path).map(OpResult::DiffFile)
             }
             DiffOp::Commits { .. } => commits(&root).map(OpResult::Commits),
@@ -150,11 +156,11 @@ fn view_bytes(view: &DiffFileView) -> usize {
 }
 
 fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) -> Result<DiffList> {
-    if crate::host::git::is_repository(root) {
+    let discovery = cache.discover(root);
+    if discovery.self_repo {
         return files(cache, root, hint, query);
     }
-    let found = repositories(root);
-    if found.is_empty() {
+    if discovery.repos.is_empty() {
         return Ok(DiffList {
             files: Vec::new(),
             added: 0,
@@ -165,22 +171,30 @@ fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) ->
         });
     }
     let mut sections = Vec::new();
-    for repo in found {
-        let worktrees = repos::worktrees(&repo.path);
-        let worktree = repos::chosen(&worktrees, &query.worktrees).unwrap_or_else(|| {
-            worktrees
-                .first()
-                .map_or_else(|| repo.path.clone(), |main| main.path.clone())
-        });
-        let listed = files(cache, &worktree, hint, query)?;
+    for repo in discovery.repos {
+        let worktrees = repo.worktrees;
+        let worktree = repos::chosen(&worktrees, &query.worktrees)
+            .or_else(|| repos::default_worktree(&worktrees, &repo.path))
+            .unwrap_or_else(|| repo.path.clone());
+        let (files, added, removed, base, error) = match files(cache, &worktree, hint, query) {
+            Ok(listed) => (
+                listed.files,
+                listed.added,
+                listed.removed,
+                listed.base,
+                None,
+            ),
+            Err(error) => (Vec::new(), 0, 0, None, Some(repo_error(&error))),
+        };
         sections.push(RepoChanges {
             name: repo.name,
             worktree,
             worktrees,
-            files: listed.files,
-            added: listed.added,
-            removed: listed.removed,
-            base: listed.base,
+            files,
+            added,
+            removed,
+            base,
+            error,
         });
     }
     Ok(DiffList {
@@ -193,30 +207,30 @@ fn changed(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) ->
     })
 }
 
-fn shown_root(root: &Path, query: &DiffQuery) -> PathBuf {
-    if crate::host::git::is_repository(root) {
+fn repo_error(error: &OpError) -> String {
+    let reason = error.to_string();
+    if reason.contains("base branch") {
+        format!("{reason}. Switch to Uncommitted to review this repository's edits.")
+    } else {
+        format!(
+            "Could not read the changes: {reason}. Check this repository or switch to Uncommitted."
+        )
+    }
+}
+
+fn shown_root(cache: &Cache, root: &Path, query: &DiffQuery) -> PathBuf {
+    let discovery = cache.discover(root);
+    if discovery.self_repo {
         return root.to_path_buf();
     }
-    repositories(root)
+    discovery
+        .repos
         .into_iter()
-        .find_map(|repo| {
-            let worktrees = repos::worktrees(&repo.path);
-            repos::chosen(&worktrees, &query.worktrees)
-        })
+        .find_map(|repo| repos::chosen(&repo.worktrees, &query.worktrees))
         .unwrap_or_else(|| root.to_path_buf())
 }
 
 fn files(cache: &Cache, root: &Path, hint: Option<&str>, query: &DiffQuery) -> Result<DiffList> {
-    if !crate::host::git::is_repository(root) {
-        return Ok(DiffList {
-            files: Vec::new(),
-            added: 0,
-            removed: 0,
-            base: None,
-            repository: false,
-            repos: Vec::new(),
-        });
-    }
     let (left, right, base) = ends(root, hint, query)?;
     listed(cache, root, &cache_key(root, query), &left, &right, base)
 }
