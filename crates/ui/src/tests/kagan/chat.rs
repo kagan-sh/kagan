@@ -19,12 +19,14 @@ use kg_domain::{
 #[cfg(unix)]
 use kg_domain::{EnvironmentSpec, OpResult, Run};
 
+#[cfg(unix)]
+use super::role_of;
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
     focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending, point_at, press,
-    press_key, release, right_click, ringed_box, ringed_with, role_of, row_top, run_shell,
-    selected_of, set_preference, show_panels, shown, shows, shows_within, thread_record, value_of,
-    visible_of, wait_until,
+    press_key, release, right_click, ringed_box, ringed_with, row_top, run_shell, selected_of,
+    set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, visible_of,
+    wait_until,
 };
 use crate::kagan::{ContinueInNewThread, EditMessage};
 use crate::tests::sidebar::layout::span;
