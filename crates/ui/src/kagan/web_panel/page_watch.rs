@@ -1,10 +1,13 @@
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Weak;
 
 use gpui_kit::App;
 use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
-use super::native::{Pages, SlotMeta};
+use super::native::{self, Pages, SlotMeta};
+use crate::web::{self, PageMessage};
 
 pub(super) fn watch(
     receiver: async_channel::Receiver<Result<String, String>>,
@@ -14,32 +17,127 @@ pub(super) fn watch(
     alive: Weak<()>,
     cx: &mut App,
 ) -> gpui_kit::Task<()> {
+    let requests = Rc::new(Cell::new(0));
     cx.spawn(async move |cx| {
         while let Ok(message) = receiver.recv().await {
             let plugin = plugin.clone();
             let panel = panel.clone();
             let alive = alive.clone();
+            let requests = requests.clone();
             cx.update(|cx| {
                 if !live(&plugin, &panel, generation, cx) {
                     return;
                 }
                 match message {
                     Ok(raw) => {
-                        if let Some(host) = PluginHost::try_global(cx) {
-                            host.update(cx, |host, cx| {
-                                if let Err(error) =
-                                    host.deliver_page(&plugin, &panel, &raw, alive, cx)
-                                {
-                                    eprintln!("kg: the page message was not delivered: {error}");
-                                }
-                            });
-                        }
+                        receive(&plugin, &panel, &alive, &raw, &requests, cx);
                     }
                     Err(reason) => failed(&plugin, &panel, generation, reason, cx),
                 }
             });
         }
     })
+}
+
+pub(super) fn try_begin(requests: &Rc<Cell<usize>>) -> bool {
+    if requests.get() >= web::MAX_PAGE_REQUESTS {
+        return false;
+    }
+    requests.set(requests.get() + 1);
+    true
+}
+
+pub(super) fn finish(requests: &Rc<Cell<usize>>) {
+    requests.set(requests.get().saturating_sub(1));
+}
+
+fn receive(
+    plugin: &PluginId,
+    panel: &str,
+    alive: &Weak<()>,
+    raw: &str,
+    requests: &Rc<Cell<usize>>,
+    cx: &mut App,
+) {
+    match web::decode_page_message(raw) {
+        Some(PageMessage::Post(message)) => {
+            if let Some(host) = PluginHost::try_global(cx) {
+                host.update(cx, |host, cx| {
+                    if let Err(error) =
+                        host.deliver_page(plugin, panel, &message, alive.clone(), cx)
+                    {
+                        eprintln!("kg: the page message was not delivered: {error}");
+                    }
+                });
+            }
+        }
+        Some(PageMessage::Request { id, message }) => {
+            request(plugin, panel, &id, &message, alive, requests, cx);
+        }
+        None => eprintln!("kg: the page message was not delivered: a page message must be JSON"),
+    }
+}
+
+fn request(
+    plugin: &PluginId,
+    panel: &str,
+    id: &str,
+    message: &str,
+    alive: &Weak<()>,
+    requests: &Rc<Cell<usize>>,
+    cx: &mut App,
+) {
+    if !try_begin(requests) {
+        reply(plugin, panel, id, &Err(too_many()), cx);
+        return;
+    }
+    let Some(host) = PluginHost::try_global(cx) else {
+        finish(requests);
+        reply(
+            plugin,
+            panel,
+            id,
+            &Err("the plugin is not loaded".into()),
+            cx,
+        );
+        return;
+    };
+    let task = host.update(cx, |host, cx| {
+        host.request_page(plugin, panel, message, alive.clone(), cx)
+    });
+    let (plugin, panel, id, alive, requests) = (
+        plugin.clone(),
+        panel.to_owned(),
+        id.to_owned(),
+        alive.clone(),
+        requests.clone(),
+    );
+    cx.spawn(async move |cx| {
+        let reply_value = task.await;
+        cx.update(|cx| {
+            finish(&requests);
+            if alive.upgrade().is_some() {
+                reply(&plugin, &panel, &id, &reply_value, cx);
+            }
+        });
+    })
+    .detach();
+}
+
+fn too_many() -> String {
+    format!("the page has {} requests in flight", web::MAX_PAGE_REQUESTS)
+}
+
+fn reply(
+    plugin: &PluginId,
+    panel: &str,
+    id: &str,
+    reply: &Result<serde_json::Value, String>,
+    cx: &mut App,
+) {
+    if let Err(error) = native::reply(plugin, panel, id, reply, cx) {
+        eprintln!("kg: the page reply was not delivered: {error}");
+    }
 }
 
 fn failed(plugin: &PluginId, panel: &str, generation: u64, reason: String, cx: &mut App) {

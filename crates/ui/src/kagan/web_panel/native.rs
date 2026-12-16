@@ -75,35 +75,76 @@ pub(crate) fn deliver(
     message: &str,
     cx: &mut App,
 ) -> Result<(), String> {
-    let Some(script) = web::page_event(message) else {
-        return Err("a page message must be JSON".into());
-    };
-    let Some((view, shown)) = cx.try_global::<Pages>().and_then(|pages| {
+    let script = web::page_event(message).ok_or("a page message must be JSON")?;
+    evaluate(plugin, panel, &script, true, cx)
+}
+
+pub(crate) fn reply(
+    plugin: &PluginId,
+    panel: &str,
+    id: &str,
+    reply: &std::result::Result<serde_json::Value, String>,
+    cx: &mut App,
+) -> Result<(), String> {
+    let script = web::page_reply(id, reply).ok_or("a page reply must be JSON")?;
+    evaluate(plugin, panel, &script, false, cx)
+}
+
+fn evaluate(
+    plugin: &PluginId,
+    panel: &str,
+    script: &str,
+    shown_only: bool,
+    cx: &mut App,
+) -> Result<(), String> {
+    let Some(held) = cx.try_global::<Pages>().and_then(|pages| {
         pages
             .pages
             .iter()
             .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
-            .map(|page| {
-                let shown = page.meta.shown.unwrap_or_else(|| {
-                    page.view
-                        .as_ref()
-                        .is_some_and(|view| view.read(cx).visible())
-                });
-                (page.view.clone(), shown)
-            })
     }) else {
         return Err("the web panel is not on screen".into());
     };
-    if !shown {
+    let shown = held.meta.shown.unwrap_or_else(|| {
+        held.view
+            .as_ref()
+            .is_some_and(|view| view.read(cx).visible())
+    });
+    if shown_only && !shown {
         return Err("the web panel is not on screen".into());
     }
-    let Some(view) = view else {
+    let Some(view) = held.view.clone() else {
         return Err("the page could not take the message: it is not open".into());
     };
     view.update(cx, |view, _| {
-        view.evaluate_script(&script)
+        view.evaluate_script(script)
             .map_err(|error| format!("the page could not take the message: {error}"))
     })
+}
+
+pub(crate) fn load(
+    plugin: &PluginId,
+    panel: &str,
+    url: Option<&str>,
+    cx: &mut App,
+) -> Result<(), String> {
+    let Some((file, view)) = cx.try_global::<Pages>().and_then(|pages| {
+        pages
+            .pages
+            .iter()
+            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
+            .map(|page| (page.meta.file.clone(), page.view.clone()))
+    }) else {
+        return Err("the web panel is not open".into());
+    };
+    let Some(view) = view else {
+        return Err("the page could not load the address: it is not open".into());
+    };
+    let grants =
+        PluginHost::try_global(cx).map_or_default(|host| host.read(cx).fetch_hosts(plugin));
+    let target = web::panel_target(&plugin.0, &file, &grants, url)?;
+    view.update(cx, |view, _| view.load_url(&target));
+    Ok(())
 }
 
 pub(crate) fn clear(cx: &mut App) {
@@ -386,6 +427,7 @@ fn build(
     let plugin = slot.plugin.clone();
     let panel = slot.contribution.clone();
     let navigation = plugin_id.clone();
+    let navigation_grants = grants.clone();
     let ipc_plugin = plugin_id.clone();
     let protocol = PageProtocol {
         root,
@@ -403,7 +445,9 @@ fn build(
     let view = crate::web_page::open_view(window, cx, move |builder| {
         let builder = crate::web_page::with_store(builder, store)
             .with_url(&url)
-            .with_navigation_handler(move |target| web::allows_navigation(&navigation, &target))
+            .with_navigation_handler(move |target| {
+                web::panel_allows(&navigation, &navigation_grants, &target)
+            })
             .with_file_dialog(false)
             .with_drag_drop(false)
             .with_initialization_script(BRIDGE)
@@ -412,7 +456,7 @@ fn build(
                     return;
                 }
                 let body = request.into_body();
-                if body.len() <= kg_plugins::MESSAGE_CAP {
+                if body.len() <= web::PAGE_BODY_CAP {
                     if let Err(error) = sender.try_send(Ok(body)) {
                         eprintln!("kg: the page message was not delivered: {error}");
                     }

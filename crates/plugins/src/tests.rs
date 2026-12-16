@@ -1517,6 +1517,7 @@ struct PageRun {
     _plugin: tempfile::TempDir,
     seen: std::path::PathBuf,
     posted: async_channel::Receiver<String>,
+    loaded: async_channel::Receiver<(String, Option<String>)>,
     life: std::sync::Arc<()>,
 }
 
@@ -1526,7 +1527,7 @@ fn page_script(seen: &std::path::Path) -> String {
         r#"
 import {{ View }} from "gpui-kit";
 import {{ next, reply, fail }} from "kagan/jobs";
-import {{ post }} from "kagan/panel";
+import {{ post, load }} from "kagan/panel";
 import {{ writeFile }} from "fs/promises";
 export default class Plugin extends View {{
   init(_props, cx) {{
@@ -1535,17 +1536,32 @@ export default class Plugin extends View {{
         const job = await next();
         try {{
           if (job.kind === "page") {{
-            if (job.message && job.message.big) {{
+            if (job.message && Object.prototype.hasOwnProperty.call(job.message, "load")) {{
+              try {{
+                await load(job.panelId, job.message.load);
+                await writeFile({path}, "load-ok");
+              }} catch (error) {{
+                await writeFile({path}, "load-error:" + String(error));
+              }}
+            }} else if (job.message && job.message.hang) {{
+              continue;
+            }} else if (job.message && job.message.big) {{
               await post(job.panelId, "x".repeat(2 * 1024 * 1024));
-            }} else {{
+              reply(job.id, null);
+            }} else if (job.message && job.message.huge) {{
+              reply(job.id, "z".repeat(1024 * 1024 + 1));
               await writeFile({path}, JSON.stringify(job.message));
+            }} else {{
               await post(job.panelId, {{ echo: job.message }});
+              reply(job.id, {{ echo: job.message }});
+              await writeFile({path}, JSON.stringify(job.message));
             }}
+          }} else {{
+            reply(job.id, null);
           }}
-          reply(job.id, null);
         }} catch (error) {{
-          await writeFile({path}, "error:" + String(error));
           fail(job.id, String(error));
+          await writeFile({path}, "error:" + String(error));
         }}
       }}
     }});
@@ -1588,13 +1604,21 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         .join("seen.json");
     std::fs::write(plugin.path().join("main.js"), page_script(&seen)).unwrap();
     let (sender, posted) = async_channel::bounded(4);
+    let (load_sender, loaded) = async_channel::bounded(4);
     cx.update(|cx| {
         let ui = crate::HostUi::global(cx).unwrap();
-        cx.subscribe(&ui, move |_, event, _| {
-            if let crate::HostUiEvent::PostPage { message, reply, .. } = event {
+        cx.subscribe(&ui, move |_, event, _| match event {
+            crate::HostUiEvent::PostPage { message, reply, .. } => {
                 let _ = sender.try_send(message.clone());
                 let _ = reply.try_send(Ok(()));
             }
+            crate::HostUiEvent::LoadPage {
+                panel, url, reply, ..
+            } => {
+                let _ = load_sender.try_send((panel.clone(), url.clone()));
+                let _ = reply.try_send(Ok(()));
+            }
+            _ => {}
         })
         .detach();
     });
@@ -1613,6 +1637,7 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         _plugin: plugin,
         seen,
         posted,
+        loaded,
         life: std::sync::Arc::new(()),
     }
 }
@@ -1622,6 +1647,19 @@ fn deliver_page(cx: &mut TestAppContext, run: &PageRun, raw: &str) -> Result<(),
     cx.update(|cx| {
         crate::PluginHost::global(cx).update(cx, |host, cx| {
             host.deliver_page(&PluginId(PAGE_PLUGIN.into()), "board", raw, alive, cx)
+        })
+    })
+}
+
+fn request_page(
+    cx: &mut TestAppContext,
+    run: &PageRun,
+    raw: &str,
+) -> gpui_kit::Task<Result<serde_json::Value, String>> {
+    let alive = std::sync::Arc::downgrade(&run.life);
+    cx.update(|cx| {
+        crate::PluginHost::global(cx).update(cx, |host, cx| {
+            host.request_page(&PluginId(PAGE_PLUGIN.into()), "board", raw, alive, cx)
         })
     })
 }
