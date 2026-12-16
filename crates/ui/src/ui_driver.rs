@@ -1,10 +1,15 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+#[cfg(not(target_os = "macos"))]
 use std::sync::Arc;
+#[cfg(not(target_os = "macos"))]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(target_os = "macos"))]
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, ElementId, ScrollDelta, Task, point, px};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Pixels, ScrollDelta, Task, point, px,
+};
 use kg_core::{UiJob, Workspace};
 use kg_domain::{
     BrowserOp, BrowserSnapshot, OpError, OpResult, PageAction, SurfaceOp, UI_PERSON_ONLY,
@@ -22,14 +27,7 @@ pub(crate) fn install(cx: &mut App) {
                 Task::ready(Ok(OpResult::Done))
             }
             UiJob::Browser(op) => browser(op, cx),
-            UiJob::Op(UiOp::Screenshot { window, path })
-                if crate::presentation::is_offscreen(cx) =>
-            {
-                Task::ready(capture_offscreen(window, &path, cx))
-            }
-            UiJob::Op(UiOp::Screenshot { window, path }) => {
-                cx.spawn(async move |cx| capture_after_present(window, path, cx).await)
-            }
+            UiJob::Op(UiOp::Screenshot { window, path }) => screenshot(window, path, cx),
             UiJob::Op(UiOp::Design) => {
                 let shown = crate::kagan::show_design(cx);
                 cx.spawn(async move |_| {
@@ -50,6 +48,21 @@ pub(crate) fn install(cx: &mut App) {
 
 fn browser(op: BrowserOp, cx: &mut App) -> Task<Result<OpResult, OpError>> {
     cx.spawn(async move |cx| crate::kagan::browser::agent::run(op, cx).await)
+}
+
+#[cfg(target_os = "macos")]
+fn screenshot(window: u32, path: PathBuf, cx: &mut App) -> Task<Result<OpResult, OpError>> {
+    cx.spawn(async move |cx| capture_scene(window, path, cx).await)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn screenshot(window: u32, path: PathBuf, cx: &mut App) -> Task<Result<OpResult, OpError>> {
+    if crate::presentation::is_offscreen(cx) {
+        return Task::ready(Err(OpError::Failed(
+            kg_domain::UI_SCREENSHOT_UNAVAILABLE.into(),
+        )));
+    }
+    cx.spawn(async move |cx| capture_after_present(window, path, cx).await)
 }
 
 fn closed() -> OpError {
@@ -253,6 +266,7 @@ async fn drive_surface(op: SurfaceOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpR
     })
 }
 
+#[cfg(not(target_os = "macos"))]
 fn publish(
     claimed: &AtomicBool,
     sender: &async_channel::Sender<Result<(Target, bool), OpError>>,
@@ -269,6 +283,7 @@ fn publish(
 // `on_next_frame` never runs. Capture the last presented buffer instead of
 // waiting for a frame that will not come. If a visible window still does not
 // present, capture that buffer rather than failing the screenshot.
+#[cfg(not(target_os = "macos"))]
 async fn capture_after_present(
     index: u32,
     path: PathBuf,
@@ -284,7 +299,8 @@ async fn capture_after_present(
         .map_err(|_| closed())?;
     if !visible {
         let target = target_in(handle, cx)?;
-        return shoot(target, path, false, cx).await;
+        let (pages, scale) = pages_in(handle, cx)?;
+        return shoot(target, path, false, pages, scale, cx).await;
     }
     let (sender, receiver) = async_channel::bounded(1);
     let claimed = Arc::new(AtomicBool::new(false));
@@ -319,26 +335,157 @@ async fn capture_after_present(
         .recv()
         .await
         .map_err(|_| OpError::Failed("screenshot cancelled".into()))??;
-    shoot(target, path, current, cx).await
+    let (pages, scale) = pages_in(handle, cx)?;
+    shoot(target, path, current, pages, scale, cx).await
+}
+
+struct PageCapture {
+    bounds: Bounds<Pixels>,
+    clip: Bounds<Pixels>,
+    image: Task<Result<kg_webview::Image, kg_webview::CaptureError>>,
+}
+
+struct PagePixels {
+    bounds: Bounds<Pixels>,
+    clip: Bounds<Pixels>,
+    image: kg_webview::Image,
+}
+
+fn start_pages(handle: AnyWindowHandle, cx: &mut App) -> Vec<PageCapture> {
+    crate::web_page::visible_views(cx, handle)
+        .into_iter()
+        .map(|view| {
+            let view = view.read(cx);
+            PageCapture {
+                bounds: view.bounds(),
+                clip: view.clip(),
+                image: view.capture(),
+            }
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pages_in(
+    handle: AnyWindowHandle,
+    cx: &mut gpui_kit::AsyncApp,
+) -> Result<(Vec<PageCapture>, f32), OpError> {
+    cx.update_window(handle, |_, window, cx| {
+        Ok((start_pages(handle, cx), window.scale_factor()))
+    })
+    .map_err(|_| closed())?
+}
+
+async fn collect_pages(pages: Vec<PageCapture>) -> Result<Vec<PagePixels>, OpError> {
+    let mut pixels = Vec::with_capacity(pages.len());
+    for page in pages {
+        let image = page
+            .image
+            .await
+            .map_err(|error| OpError::Failed(error.to_string()))?;
+        pixels.push(PagePixels {
+            bounds: page.bounds,
+            clip: page.clip,
+            image,
+        });
+    }
+    Ok(pixels)
+}
+
+fn composite_pages(scene: &mut image::RgbaImage, pages: &[PagePixels], scale: f32) {
+    for page in pages {
+        kg_webview::composite(scene, &page.image, page.bounds, page.clip, scale);
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WindowRect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ClientCrop {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+// `PrintWindow` paints the whole window rect, frame included; page bounds are client coordinates.
+#[cfg(any(target_os = "windows", test))]
+fn client_crop(
+    window: WindowRect,
+    client_origin: (i32, i32),
+    client_size: (i32, i32),
+) -> Option<ClientCrop> {
+    let window_width = i64::from(window.right) - i64::from(window.left);
+    let window_height = i64::from(window.bottom) - i64::from(window.top);
+    let x = i64::from(client_origin.0) - i64::from(window.left);
+    let y = i64::from(client_origin.1) - i64::from(window.top);
+    let width = i64::from(client_size.0);
+    let height = i64::from(client_size.1);
+    if x < 0
+        || y < 0
+        || width <= 0
+        || height <= 0
+        || x + width > window_width
+        || y + height > window_height
+    {
+        return None;
+    }
+    Some(ClientCrop {
+        x: u32::try_from(x).ok()?,
+        y: u32::try_from(y).ok()?,
+        width: u32::try_from(width).ok()?,
+        height: u32::try_from(height).ok()?,
+    })
 }
 
 // The native id is read on the window's thread; the capture itself runs off it.
+#[cfg(not(target_os = "macos"))]
 fn target_in(handle: AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) -> Result<Target, OpError> {
     cx.update_window(handle, |_, window, _| window_target(window))
         .map_err(|_| closed())?
 }
 
+#[cfg(not(target_os = "macos"))]
 async fn shoot(
     target: Target,
     path: PathBuf,
     current: bool,
+    pages: Vec<PageCapture>,
+    scale: f32,
     cx: &mut gpui_kit::AsyncApp,
 ) -> Result<OpResult, OpError> {
+    let pages = collect_pages(pages).await?;
+    if pages.is_empty() {
+        return cx
+            .background_executor()
+            .spawn(async move { captured(target, &path, current) })
+            .await;
+    }
     cx.background_executor()
-        .spawn(async move { captured(target, &path, current) })
+        .spawn(async move {
+            capture_target(target, &path)?;
+            let mut scene = image::open(&path)
+                .map_err(|error| OpError::Failed(error.to_string()))?
+                .to_rgba8();
+            composite_pages(&mut scene, &pages, scale);
+            write_png(&scene, &path)?;
+            Ok(OpResult::Capture {
+                path: path.display().to_string(),
+                current,
+            })
+        })
         .await
 }
 
+#[cfg(not(target_os = "macos"))]
 fn captured(target: Target, path: &Path, current: bool) -> Result<OpResult, OpError> {
     capture_target(target, path).map(|()| OpResult::Capture {
         path: path.display().to_string(),
@@ -346,36 +493,37 @@ fn captured(target: Target, path: &Path, current: bool) -> Result<OpResult, OpEr
     })
 }
 
-// An offscreen window is never presented, so there is no frame to wait for: render the scene now
-// and write what it drew.
-fn capture_offscreen(index: u32, path: &Path, cx: &mut App) -> Result<OpResult, OpError> {
-    #[cfg(target_os = "macos")]
-    {
-        let handle = window_at(cx, index).ok_or_else(|| missing_window(cx, index))?;
-        let image = cx
-            .update_window(handle, |_, window, cx| {
-                crate::ui_dispatch::render_frame(window, cx);
-                window.render_to_image()
-            })
-            .map_err(|_| closed())?
-            .map_err(|error| OpError::Failed(error.to_string()))?;
-        write_png(&image, path)?;
-        Ok(OpResult::Capture {
-            path: path.display().to_string(),
-            current: true,
+// The window renders its own scene to an image: a visible window needs no Screen Recording permission, and an offscreen one needs no present.
+#[cfg(target_os = "macos")]
+async fn capture_scene(
+    index: u32,
+    path: PathBuf,
+    cx: &mut gpui_kit::AsyncApp,
+) -> Result<OpResult, OpError> {
+    let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
+    let captured = cx
+        .update_window(handle, |_, window, cx| {
+            crate::ui_dispatch::render_frame(window, cx);
+            let image = window
+                .render_to_image()
+                .map_err(|error| OpError::Failed(error.to_string()))?;
+            let pages = start_pages(handle, cx);
+            Ok::<_, OpError>((image, pages, window.scale_factor()))
         })
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (index, path, cx);
-        Err(OpError::Failed(kg_domain::UI_SCREENSHOT_UNAVAILABLE.into()))
-    }
+        .map_err(|_| closed())?;
+    let (mut image, pages, scale) = captured?;
+    let pages = collect_pages(pages).await?;
+    composite_pages(&mut image, &pages, scale);
+    write_png(&image, &path)?;
+    Ok(OpResult::Capture {
+        path: path.display().to_string(),
+        current: true,
+    })
 }
 
 // The image is staged beside the destination and renamed over it only once it is written, as the
 // window capture does, so an older file is never reported as the new capture.
-#[cfg(target_os = "macos")]
-fn write_png(image: &image::RgbaImage, path: &Path) -> Result<(), OpError> {
+pub(crate) fn write_png(image: &image::RgbaImage, path: &Path) -> Result<(), OpError> {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let folder = match path.parent() {
@@ -532,123 +680,33 @@ fn flush(window: &mut gpui_kit::Window, cx: &mut App) {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 type Target = isize;
 
+#[cfg(not(target_os = "macos"))]
 fn window_target(window: &gpui_kit::Window) -> Result<Target, OpError> {
-    #[cfg(target_os = "macos")]
-    {
-        macos::number(window)
-    }
     #[cfg(target_os = "windows")]
     {
         windows::hwnd(window)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = window;
         Err(OpError::Failed(kg_domain::UI_SCREENSHOT_UNAVAILABLE.into()))
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn capture_target(target: Target, path: &Path) -> Result<(), OpError> {
-    #[cfg(target_os = "macos")]
-    {
-        macos::capture(target, path)
-    }
     #[cfg(target_os = "windows")]
     {
         windows::capture(target, path)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = (target, path);
         Err(OpError::Failed(kg_domain::UI_SCREENSHOT_UNAVAILABLE.into()))
     }
-}
-
-#[cfg(target_os = "macos")]
-mod macos {
-    use std::ffi::OsStr;
-    use std::path::Path;
-    use std::process::{Command, ExitStatus, Output};
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    use gpui_kit::Window;
-    use kg_domain::OpError;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-    pub(super) fn number(window: &Window) -> Result<isize, OpError> {
-        use objc2::MainThreadMarker;
-        use objc2_app_kit::NSView;
-
-        let _marker = MainThreadMarker::new()
-            .ok_or_else(|| OpError::Failed("screenshot must run on the main thread".into()))?;
-        let handle = HasWindowHandle::window_handle(window)
-            .map_err(|error| OpError::Failed(error.to_string()))?;
-        match handle.as_raw() {
-            RawWindowHandle::AppKit(appkit) => {
-                // SAFETY: GPUI's AppKit handle points at the content NSView for this window.
-                let view: &NSView = unsafe { &*appkit.ns_view.as_ptr().cast() };
-                Ok(view
-                    .window()
-                    .ok_or_else(|| OpError::Failed("window has no NSWindow".into()))?
-                    .windowNumber())
-            }
-            _ => Err(OpError::Failed("not an AppKit window".into())),
-        }
-    }
-
-    pub(super) fn capture(number: isize, path: &Path) -> Result<(), OpError> {
-        run(OsStr::new("screencapture"), number, path)
-    }
-
-    fn run(program: &OsStr, number: isize, path: &Path) -> Result<(), OpError> {
-        let folder = match path.parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => parent,
-            _ => Path::new("."),
-        };
-        std::fs::create_dir_all(folder)?;
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_nanos());
-        let staged = folder.join(format!("kg-capture-{}-{nanos}.png", std::process::id()));
-        let output = Command::new(program)
-            .args(["-x", "-o", "-l", &number.to_string()])
-            .arg(&staged)
-            .output()
-            .map_err(|error| OpError::Failed(error.to_string()));
-        let finished = output.and_then(|output| finish(&output, &staged, path));
-        if finished.is_err() {
-            let _ = std::fs::remove_file(&staged); // Best effort: the staged file is temporary, and the error to report is `finished`.
-        }
-        finished
-    }
-
-    fn finish(output: &Output, staged: &Path, path: &Path) -> Result<(), OpError> {
-        if !output.status.success() {
-            return Err(OpError::Failed(failure(&output.stderr, output.status)));
-        }
-        if !staged.is_file() {
-            return Err(OpError::Failed(format!(
-                "screencapture wrote no image to {}",
-                path.display()
-            )));
-        }
-        std::fs::rename(staged, path).map_err(OpError::from)
-    }
-
-    fn failure(stderr: &[u8], status: ExitStatus) -> String {
-        let reason = String::from_utf8_lossy(stderr);
-        let reason = reason.trim();
-        if reason.is_empty() {
-            format!("screencapture failed: {status}")
-        } else {
-            format!("screencapture failed: {reason}")
-        }
-    }
-
-    #[cfg(test)]
-    mod tests;
 }
 
 #[cfg(target_os = "windows")]

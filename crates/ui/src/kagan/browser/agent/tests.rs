@@ -3,10 +3,28 @@ use crate::kagan::Kagan;
 use crate::kagan::browser::page_url;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{OpError, ThreadId};
+use kg_domain::{BrowserOp, Op, OpError, OpResult, ThreadId};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 const IDLE_ENDED: &str = "the browser session ended after 30 idle minutes";
+
+thread_local! {
+    static FAKE_PAGE_CAPTURES: RefCell<HashMap<ThreadId, kg_webview::Image>> =
+        RefCell::new(HashMap::new());
+}
+
+fn fake_page_capture(thread: &ThreadId, image: kg_webview::Image) {
+    FAKE_PAGE_CAPTURES.with(|captures| {
+        captures.borrow_mut().insert(thread.clone(), image);
+    });
+}
+
+pub(super) fn take_fake_page_capture(thread: &ThreadId) -> Option<kg_webview::Image> {
+    FAKE_PAGE_CAPTURES.with(|captures| captures.borrow().get(thread).cloned())
+}
 
 fn thread(name: &str) -> ThreadId {
     ThreadId(name.to_owned())
@@ -134,4 +152,57 @@ fn another_thread_is_refused_with_the_owners_name(cx: &mut TestAppContext) {
             "the owner keeps the drive, begin={begin}"
         );
     }
+}
+
+#[gpui_kit::test]
+fn a_browser_screenshot_writes_a_png_from_the_fake_page_host(cx: &mut TestAppContext) {
+    let (kagan, _window, data) = crate::tests::kagan::open(cx);
+    let owner = crate::tests::kagan::run_shell(cx);
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, _| {
+            kagan.drive_browser_for_test(owner.clone(), "https://example.test/");
+        });
+    });
+    let image = kg_webview::Image::from_pixel(4, 3, image::Rgba([12, 34, 56, 255]));
+    fake_page_capture(&owner, image.clone());
+
+    let path = data.path().join("browser.png");
+    let explicit = Op::Browser(BrowserOp::Screenshot {
+        path: Some(path.clone()),
+        thread_id: owner.clone(),
+    });
+    let task = cx.update(|cx| Workspace::dispatch(explicit, cx));
+    assert_eq!(
+        cx.foreground_executor().block_test(task),
+        Ok(OpResult::Capture {
+            path: path.display().to_string(),
+            current: true,
+        })
+    );
+    let saved = image::open(&path).expect("screenshot is a PNG").to_rgba8();
+    assert_eq!(saved, image);
+
+    let defaulted = Op::Browser(BrowserOp::Screenshot {
+        path: None,
+        thread_id: owner,
+    });
+    let task = cx.update(|cx| Workspace::dispatch(defaulted, cx));
+    let Ok(OpResult::Capture {
+        path,
+        current: true,
+    }) = cx.foreground_executor().block_test(task)
+    else {
+        panic!("browser screenshot answers with the saved path");
+    };
+    assert!(
+        Path::new(&path).starts_with(
+            std::fs::canonicalize(data.path())
+                .unwrap()
+                .join("screenshots")
+        )
+    );
+    assert_eq!(
+        image::open(&path).expect("screenshot is a PNG").to_rgba8(),
+        image
+    );
 }

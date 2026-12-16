@@ -6,13 +6,15 @@ use std::{
 };
 
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, DispatchEventResult, Hitbox,
-    HitboxBehavior, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, PlatformInput, Point, Window, WindowCompositionSurface,
+    AnyWindowHandle, App, AppContext as _, AsyncApp, BackgroundExecutor, Bounds,
+    DispatchEventResult, Hitbox, HitboxBehavior, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, Task, Window,
+    WindowCompositionSurface,
 };
 use raw_window_handle::RawWindowHandle;
 use windows::Win32::Foundation::HWND;
 
+mod capture;
 pub(crate) mod pointer;
 pub(crate) mod webview;
 
@@ -23,7 +25,7 @@ use pointer::{
 };
 use webview::RawWebView;
 
-use crate::{Error, Theme, WebViewBuilder};
+use crate::{CaptureError, Error, Image, Theme, WebViewBuilder};
 
 pub(crate) struct Platform {
     raw: Rc<RawWebView>,
@@ -38,6 +40,7 @@ pub(crate) struct Platform {
     window: AnyWindowHandle,
     cx: AsyncApp,
     user_data: Option<PathBuf>,
+    executor: BackgroundExecutor,
 }
 
 impl Platform {
@@ -85,6 +88,7 @@ impl Platform {
                 window: window.window_handle(),
                 cx: async_cx,
                 user_data: None,
+                executor: cx.background_executor().clone(),
             };
             platform.forward(raw.clone(), window)?;
             platform.bind(raw.clone())?;
@@ -142,6 +146,10 @@ impl Platform {
     pub(crate) fn is_loading(&self) -> bool {
         let _ = self;
         false
+    }
+
+    pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
+        crate::capture::capture_task(&self.executor, |sender| self.raw.snapshot(sender))
     }
 
     pub(crate) fn prepare(&self, _document: Bounds<Pixels>, scale: f32, _window: &mut Window) {

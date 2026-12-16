@@ -1,6 +1,6 @@
 use kg_domain::{
-    ConfigOp, EnvOp, IndexOp, InstructionsOp, Op, OpError, PluginId, PluginOp, ProjectId, TEXT_MAX,
-    ThreadId, ThreadOp,
+    BrowserOp, ConfigOp, EnvOp, IndexOp, InstructionsOp, Op, OpError, PluginId, PluginOp,
+    ProjectId, TEXT_MAX, ThreadId, ThreadOp,
 };
 use serde_json::json;
 
@@ -420,6 +420,25 @@ fn install_sends_a_bare_name_to_the_indexes_and_a_folder_as_its_path() {
         String::new(),
         "search with no text lists every plugin"
     );
+}
+
+#[test]
+fn a_browser_screenshot_path_is_absolute_from_the_cli_cwd() {
+    use crate::cli::paths;
+    let Op::Browser(BrowserOp::Screenshot {
+        path: Some(path), ..
+    }) = paths(parse(&[
+        "browser",
+        "screenshot",
+        "--path",
+        "shot.png",
+        "thr_1",
+    ]))
+    .unwrap()
+    else {
+        panic!("a browser screenshot with a path");
+    };
+    assert_eq!(path, std::env::current_dir().unwrap().join("shot.png"));
 }
 
 #[test]

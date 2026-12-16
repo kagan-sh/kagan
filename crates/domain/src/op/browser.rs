@@ -111,6 +111,13 @@ pub enum BrowserOp {
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
+    #[command(about = "Capture only the Browser tab's page to a PNG")]
+    Screenshot {
+        #[arg(long, help = "File to write. Omit to write under the data directory")]
+        path: Option<PathBuf>,
+        #[arg(env = "KG_THREAD_ID")]
+        thread_id: ThreadId,
+    },
     /// Stop driving; the page stays as the person's
     Close {
         #[arg(env = "KG_THREAD_ID")]
@@ -136,6 +143,7 @@ impl BrowserOp {
             | Self::Press { thread_id, .. }
             | Self::Select { thread_id, .. }
             | Self::Scroll { thread_id, .. }
+            | Self::Screenshot { thread_id, .. }
             | Self::Close { thread_id } => thread_id,
         }
     }
@@ -163,6 +171,7 @@ impl BrowserOp {
             | Self::Back { .. }
             | Self::Forward { .. }
             | Self::Reload { .. }
+            | Self::Screenshot { .. }
             | Self::Close { .. } => return None,
         })
     }

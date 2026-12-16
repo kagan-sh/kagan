@@ -4463,21 +4463,22 @@ The Browser tab's page, driven by this thread
 Usage: kg browser [OPTIONS] <COMMAND>
 
 Commands:
-  open      Give this thread the Browser tab's page and load a URL
-  status    The page this thread drives: thread, url, title, and whether the tab is drawn
-  snapshot  Controls and text on the page, each control with a ref for the next command
-  goto      Load another URL in the page
-  back      Go back in the page's history
-  forward   Go forward in the page's history
-  reload    Load the page again
-  click     Click the control with this ref
-  fill      Set a control's text, or read it from --file
-  type      Insert text into the focused control
-  press     Press enter, escape, tab, a letter, or an arrow
-  select    Choose a <select> option by value or label
-  scroll    Scroll the page by dy pixels
-  close     Stop driving; the page stays as the person's
-  help      Print this message or the help of the given subcommand(s)
+  open        Give this thread the Browser tab's page and load a URL
+  status      The page this thread drives: thread, url, title, and whether the tab is drawn
+  snapshot    Controls and text on the page, each control with a ref for the next command
+  goto        Load another URL in the page
+  back        Go back in the page's history
+  forward     Go forward in the page's history
+  reload      Load the page again
+  click       Click the control with this ref
+  fill        Set a control's text, or read it from --file
+  type        Insert text into the focused control
+  press       Press enter, escape, tab, a letter, or an arrow
+  select      Choose a <select> option by value or label
+  scroll      Scroll the page by dy pixels
+  screenshot  Capture only the Browser tab's page to a PNG
+  close       Stop driving; the page stays as the person's
+  help        Print this message or the help of the given subcommand(s)
 
 Options:
       --json
@@ -4724,6 +4725,25 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+  -h, --help
+          Print help
+```
+
+## `kg browser screenshot`
+
+```text
+Capture only the Browser tab's page to a PNG
+
+Usage: kg browser screenshot [OPTIONS] <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --path <PATH>
+          File to write. Omit to write under the data directory
+
   -h, --help
           Print help
 ```

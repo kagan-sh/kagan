@@ -1130,6 +1130,20 @@ fn cli_browser_verbs_parse_and_take_the_thread_from_the_environment() {
             thread_id: id.clone(),
         })
     );
+    assert_eq!(
+        parse(&["browser", "screenshot"]),
+        Op::Browser(kg_domain::BrowserOp::Screenshot {
+            path: None,
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "screenshot", "--path", "shot.png"]),
+        Op::Browser(kg_domain::BrowserOp::Screenshot {
+            path: Some(PathBuf::from("shot.png")),
+            thread_id: id.clone(),
+        })
+    );
     for (verb, want) in [
         (
             "back",

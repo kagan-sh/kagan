@@ -1,4 +1,5 @@
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, Window};
 use kg_domain::{BrowserOp, BrowserView, OpError, OpResult, ThreadId};
@@ -34,6 +35,9 @@ pub(crate) async fn run(op: BrowserOp, cx: &mut AsyncApp) -> Result<OpResult, Op
         | BrowserOp::Press { .. }
         | BrowserOp::Select { .. }
         | BrowserOp::Scroll { .. }) => act(&kagan, handle, op, cx).await,
+        BrowserOp::Screenshot {
+            path, thread_id, ..
+        } => screenshot(&kagan, handle, &thread_id, path, cx).await,
         BrowserOp::Close { thread_id } => close(&kagan, handle, &thread_id, cx),
     }
 }
@@ -166,6 +170,80 @@ async fn reload(
     Ok(OpResult::Done)
 }
 
+enum CaptureTarget {
+    View(Entity<kg_webview::WebView>),
+    #[cfg(test)]
+    Fake(kg_webview::Image),
+}
+
+async fn screenshot(
+    kagan: &Entity<Kagan>,
+    handle: AnyWindowHandle,
+    thread_id: &ThreadId,
+    path: Option<PathBuf>,
+    cx: &mut AsyncApp,
+) -> Result<OpResult, OpError> {
+    cx.update_window(handle, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .map_err(|_| OpError::NotFound(ENDED.into()))?;
+    let target = on_window(kagan, handle, cx, |kagan, window, cx| {
+        kagan.capture_target(thread_id, Instant::now(), window, cx)
+    })??;
+    let image = match target {
+        CaptureTarget::View(view) => cx
+            .update(|cx| view.read(cx).capture())
+            .await
+            .map_err(|error| OpError::Failed(error.to_string()))?,
+        #[cfg(test)]
+        CaptureTarget::Fake(image) => image,
+    };
+    let data_dir = cx.update(|cx| {
+        kg_core::Workspace::global(cx)
+            .read(cx)
+            .data_dir()
+            .to_owned()
+    });
+    let thread_id = thread_id.clone();
+    let written = cx
+        .background_spawn(async move {
+            let path = match path {
+                Some(path) => path,
+                None => default_path(&data_dir, &thread_id)?,
+            };
+            crate::ui_driver::write_png(&image, &path)?;
+            Ok::<PathBuf, OpError>(path)
+        })
+        .await?;
+    Ok(OpResult::Capture {
+        path: written.display().to_string(),
+        current: true,
+    })
+}
+
+fn default_path(data_dir: &Path, thread_id: &ThreadId) -> Result<PathBuf, OpError> {
+    let dir = data_dir.join("screenshots");
+    std::fs::create_dir_all(&dir)?;
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis());
+    let stem = format!("browser-{}-{millis}", thread_id.0);
+    for index in 1..50 {
+        let name = if index == 1 {
+            format!("{stem}.png")
+        } else {
+            format!("{stem}-{index}.png")
+        };
+        let path = dir.join(name);
+        if !path.exists() {
+            return Ok(path);
+        }
+    }
+    Err(OpError::Failed(
+        "could not choose a screenshot file name".into(),
+    ))
+}
+
 fn close(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
@@ -246,13 +324,13 @@ fn touch(
 }
 
 impl Kagan {
-    fn require(
+    fn check_driver(
         &mut self,
         thread_id: &ThreadId,
         now: Instant,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<Entity<WebPage>, OpError> {
+    ) -> Result<(), OpError> {
         if self
             .browser
             .agent
@@ -270,10 +348,45 @@ impl Kagan {
         if !owns(&agent.thread, thread_id) {
             return Err(OpError::Invalid(self.owner_refusal(&agent.thread, cx)));
         }
+        Ok(())
+    }
+
+    fn require(
+        &mut self,
+        thread_id: &ThreadId,
+        now: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Entity<WebPage>, OpError> {
+        self.check_driver(thread_id, now, window, cx)?;
         self.browser
             .page
             .clone()
             .ok_or_else(|| OpError::NotFound(ENDED.into()))
+    }
+
+    fn capture_target(
+        &mut self,
+        thread_id: &ThreadId,
+        now: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<CaptureTarget, OpError> {
+        self.check_driver(thread_id, now, window, cx)?;
+        #[cfg(test)]
+        if let Some(image) = tests::take_fake_page_capture(thread_id) {
+            if let Some(agent) = &mut self.browser.agent {
+                agent.used = now;
+            }
+            return Ok(CaptureTarget::Fake(image));
+        }
+        let page = self
+            .browser
+            .page
+            .clone()
+            .ok_or_else(|| OpError::NotFound(ENDED.into()))?;
+        self.touch(&page, cx)?;
+        Ok(CaptureTarget::View(page.read(cx).view().clone()))
     }
 
     fn begin_open(

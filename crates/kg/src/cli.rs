@@ -540,7 +540,10 @@ pub(crate) fn paths(mut op: Op) -> Result<Op, OpError> {
         )
         | Op::Skill(kg_domain::SkillOp::Add { path, .. })
         | Op::Project(kg_domain::ProjectOp::Add { path })
-        | Op::Diagnostics(kg_domain::DiagnosticsOp::Export { path: Some(path) }) => {
+        | Op::Diagnostics(kg_domain::DiagnosticsOp::Export { path: Some(path) })
+        | Op::Browser(BrowserOp::Screenshot {
+            path: Some(path), ..
+        }) => {
             absolute(path);
         }
         Op::Plugin(PluginOp::New { name, dir }) => {
