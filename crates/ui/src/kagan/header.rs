@@ -1,13 +1,15 @@
 use gpui_kit::component::Placement;
 use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, App, ElementId, IntoElement, ParentElement as _, Role, SharedString, Styled as _,
-    Window, div, px,
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::PluginId;
 use kg_plugins::{CommandContribution, CommandWhen, PluginHost, RunCommand};
 
-use super::controls::{control, dispatch};
+use super::controls::dispatch;
+use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const MOST_PROMPT: usize = 4;
@@ -42,20 +44,21 @@ pub(super) fn menu_item(command: CommandContribution, cx: &App) -> PopupMenuItem
         &run,
         cx,
     );
-    let hint: SharedString = tip.into();
+    let hint: SharedString = tip.clone().into();
     let id = menu_id_for(&command.plugin, &command.id);
     let title: SharedString = command.title.into();
     let accessibility = title.clone();
     PopupMenuItem::element(move |_, _| {
-        control(
-            id.clone(),
-            Facts {
+        let tip = tip.clone();
+        div()
+            .id(id.clone())
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .ui_observe_as(Facts {
                 role: Role::MenuItem,
                 hint: Some(hint.clone()),
                 ..Facts::button(title.clone())
-            },
-            title.clone(),
-        )
+            })
+            .child(title.clone())
     })
     .accessibility_label(accessibility)
     .action(Box::new(run))

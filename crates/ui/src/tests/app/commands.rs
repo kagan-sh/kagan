@@ -1218,7 +1218,7 @@ fn a_header_command_is_a_top_row_in_the_thread_menu(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_header_tooltip_shows_that_command_s_shortcut(cx: &mut TestAppContext) {
+fn a_header_menu_row_hints_its_command_s_shortcut(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_header);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));

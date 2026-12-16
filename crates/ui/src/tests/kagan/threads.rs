@@ -1564,8 +1564,8 @@ fn a_running_terminal_stops_from_the_thread_menu(cx: &mut TestAppContext) {
     );
 }
 
-// A chat thread has no title-bar Stop: its prompt row is the one place, and StopThread still
-// stops the shown thread.
+// A running chat's prompt row cancels its reply and keeps the agent; its thread menu starts
+// with Stop agent, which ends the thread and the agent.
 #[gpui_kit::test]
 fn a_chat_has_no_stop_in_its_title_bar(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
@@ -1573,6 +1573,19 @@ fn a_chat_has_no_stop_in_its_title_bar(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-{}", id.0));
     wait_until(cx, |cx| shows(cx, window, "thread-actions-trigger"));
     assert!(!shows(cx, window, "stop"));
+    click(cx, window, "thread-actions-trigger");
+    wait_until(cx, |cx| shows(cx, window, "thread-stop"));
+    assert_eq!(label(cx, window, "thread-stop"), "Stop agent");
+    assert_eq!(
+        role_of(cx, window, "thread-stop"),
+        Some(gpui_kit::Role::MenuItem)
+    );
+    let stop_top = bounds_of(cx, window, "thread-stop").origin.y;
+    let pin_top = bounds_of(cx, window, "thread-pin").origin.y;
+    assert!(
+        stop_top < pin_top,
+        "Stop agent is the first row: {stop_top} against pin {pin_top}"
+    );
 }
 
 // A chat thread as a seeded store record, so a test picks whether a turn is open.

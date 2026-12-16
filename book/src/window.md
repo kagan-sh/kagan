@@ -54,11 +54,12 @@ Above the foot, a status line shows **Quiet** or **N working**:
 
 ## Page and header
 
-The page header shows the thread title, its project, and (for terminal threads) where it runs (`repo · worktree feat/x`, `repo · project folder`, or `repo · <personal folder>`). Chat threads show their branch under the composer.
+The page header shows the thread title, its project, and (for terminal threads) where it runs (`repo · worktree feat/x`, `repo · project folder`, or `repo · <personal folder>`). It holds the thread menu, and **Restore** while the thread is archived. Chat threads show their branch under the composer.
 
 - **Panels** (`Cmd+Alt+B`): opens or closes the right panels; shows **N waiting** or **N changed** when closed.
-- **Stop** (`Cmd+.`): stops the running program (or **Stop agent** during a chat turn).
-- **Thread menu** (`Cmd+Shift+M`): **Pin/Unpin**, **Archive**, **Rename…**, **Copy thread ID**, **Move to project**, **Notifications**, **New automation…**, and **Save diagnostics**.
+- **Stop** (`Cmd+.`): the first row of the thread menu while the thread runs: **Stop agent** for a chat, **Stop** for a terminal. It ends the thread and its agent or program.
+- **Cancel reply** (Escape): in a chat's prompt row while the agent answers, it ends the reply and keeps the agent.
+- **Thread menu** (`Cmd+Shift+M`): **Stop** or **Stop agent** while running, plugin commands with `"header": true`, then **Pin/Unpin**, **Archive**, **Rename…**, **Copy thread ID**, **Move to project**, **Notifications**, **New automation…**, and **Save diagnostics**.
 
 Pages like Settings, Archived, Skills, Automations, or a diff review open in the center with their own title and **Close** button.
 

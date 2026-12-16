@@ -33,14 +33,14 @@ kg plugin dev ./hello
 - `instruct`: when `true`, the plugin gets a job each time a program starts, and may append text for that start only.
 - `schedules`: runs a job every so many minutes while kagan is open, for example `[{ "id": "sync", "every": 15 }]`. kagan loads the plugin for each run. A missed run is not made up.
 - `powers`: what it can do. The starter asks for none.
-- `commands`: commands you can bind to a key. `"header": true` with `"when": "thread"` also draws the command on the page header. `"menu": true` with `"when": "thread"` also lists it in the thread actions menu.
+- `commands`: commands you can bind to a key. `"header": true` with `"when": "thread"` puts the command at the top of the thread actions menu, above the thread's own rows. `"menu": true` with `"when": "thread"` lists it below the notifications.
 - `ui.panels`: `"placement": "left"` is a tool below the threads in the list. `"placement": "center"` is a page that replaces the work. `"placement": "right"` is a tab in the panels. A panel names `"view"` (a class the entry exports) or `"web"` (an HTML file in the plugin, such as `ui/index.html`). A web panel draws that file. The page calls `kagan.post` and the script answers with `kagan/panel`. See `examples/plugins/web-panel`.
 - `tools` and `skills`: agent tools and skills. The starter has none.
 - `ui.status`: one plain line in the [foot of the list](window.md#the-lists-foot). See [Status line](#status-line).
 
 kagan refuses a manifest with an unknown key. `kg plugin check ./hello` reports those errors. [docs/plugin-api.md](https://github.com/kagan-sh/kagan/blob/main/docs/plugin-api.md) lists every key, power, and the JavaScript API.
 
-[`examples/plugins`](https://github.com/kagan-sh/kagan/tree/main/examples/plugins) has a panel, a web panel, a sidebar, a review, an overlay, a header button, a `kg` command, a theme, and a schedule that runs every minute.
+[`examples/plugins`](https://github.com/kagan-sh/kagan/tree/main/examples/plugins) has a panel, a web panel, a sidebar, a review, an overlay, a header command in the thread menu, a `kg` command, a theme, and a schedule that runs every minute.
 
 ## Status line
 

@@ -43,19 +43,6 @@ pub(super) fn interactive_chip(
 }
 
 impl ChatView {
-    fn stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let op = Op::Thread(ThreadOp::Stop {
-            id: self.thread.clone(),
-        });
-        self.run(op, window, cx, |this, result, _window, _cx| {
-            if let Err(error) = result {
-                this.notice = Some(ComposerNote::failed(format!(
-                    "Could not stop the thread: {error}"
-                )));
-            }
-        });
-    }
-
     pub(super) fn choose(&mut self, option: String, value: String, cx: &mut Context<Self>) {
         let (name, picked) = self
             .transcript
@@ -550,23 +537,21 @@ fn action(
         );
     }
     if matches!(shown.turn, Turn::Answering) {
-        let stop_focus = crate::kagan::tab_stop(window, cx, "chat-stop-focus");
-        let stop_tip = crate::kagan::controls::tip("Stop", &crate::kagan::StopThread, cx);
+        let cancel_focus = crate::kagan::tab_stop(window, cx, "chat-cancel-focus");
         return Some(
             h_flex()
                 .items_center()
                 .gap(px(space(SpaceStep::Sm, cx)))
                 .child(reported(
-                    "chat-stop",
+                    "chat-cancel",
                     Facts {
-                        focus: Some(stop_focus.clone()),
-                        hint: Some(stop_tip.clone().into()),
-                        ..Facts::button("Stop")
+                        focus: Some(cancel_focus.clone()),
+                        ..Facts::button("Cancel")
                     },
-                    design::IconButton::new("chat-stop-button", IconName::CircleStop, "Stop")
-                        .tooltip(stop_tip)
-                        .focus(&stop_focus)
-                        .on_click(cx.listener(|this, _, window, cx| this.stop(window, cx))),
+                    design::IconButton::new("chat-cancel-button", IconName::CircleStop, "Cancel")
+                        .tooltip("Cancel the agent's reply (Esc)")
+                        .focus(&cancel_focus)
+                        .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
                 ))
                 .child(send(view, shown, window, cx))
                 .into_any_element(),

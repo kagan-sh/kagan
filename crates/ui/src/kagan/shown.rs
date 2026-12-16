@@ -284,7 +284,12 @@ impl Kagan {
         let focus = self.focus.clone();
         let header_commands = super::header::top(cx);
         let menu_commands = super::header::menu_rows(cx);
-        let stop = thread.link != kg_domain::Link::Acp && thread.status.running();
+        let stop = thread.status.running();
+        let stop_label = if thread.link == kg_domain::Link::Acp {
+            "Stop agent"
+        } else {
+            "Stop"
+        };
         let parent_id = thread.parent_thread_id.clone();
         let parent_title = parent_id
             .as_ref()
@@ -305,7 +310,7 @@ impl Kagan {
                 let on_stop = stop_pick.clone();
                 rows.push(
                     PopupMenuItem::element(move |_, _| {
-                        menu_item_with_keys("thread-stop", "Stop", key.clone(), height, gap)
+                        menu_item_with_keys("thread-stop", stop_label, key.clone(), height, gap)
                     })
                     .on_click(move |_, window, cx| on_stop(ThreadPick::Stop, window, cx)),
                 );
