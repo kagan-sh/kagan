@@ -81,7 +81,7 @@ windows = { version = "0.62", features = [
 
 [dev-dependencies]
 kg-kit = { path = ".", features = ["test-support"] }
-gpui = { package = "gpui-fast", version = "=0.1.22", features = ["test-support", "windows-manifest-provided-by-host"] }
+gpui = { package = "gpui-fast", version = "=0.1.22", features = ["test-support"] }
 gpui-fast-platform = { version = "=0.1.22", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
 
 [package.metadata.cargo-shear]
