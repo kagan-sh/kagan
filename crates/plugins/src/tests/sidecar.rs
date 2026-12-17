@@ -365,6 +365,53 @@ fn a_listening_sidecar_returns_its_status_on_a_repeated_start(cx: &mut TestAppCo
 
 #[cfg(unix)]
 #[gpui::test]
+fn closing_processes_before_the_first_poll_spawns_nothing(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("late.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "late.sh", "#!/bin/sh\ntouch spawned\nsleep 30\n");
+    let receive = dispatched(
+        cx,
+        probe_op("start", json!(["late.sh", [], { "port": port }])),
+    );
+    let mut launched = false;
+    for _ in 0..2000 {
+        if let Some(sidecar) = cx.read(|cx| {
+            cx.global::<PluginHostGlobal>()
+                .0
+                .read(cx)
+                .active
+                .get(&PluginId(ID.into()))
+                .and_then(|active| active.loaded.as_ref())
+                .map(|loaded| loaded.sidecar.clone())
+        }) && sidecar.kept().is_some()
+        {
+            launched = true;
+            break;
+        }
+        if !cx.executor().tick() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    assert!(launched, "the start reached launch");
+    let finished = close_processes(cx);
+    let refused = decode(settled(cx, &receive, Duration::ZERO))
+        .expect_err("start is refused after processes close");
+    assert_eq!(refused["kind"], "unloaded", "{refused}");
+    assert!(!data_dir(cx).join("spawned").exists());
+    for _ in 0..2000 {
+        if finished.iter().all(async_channel::Receiver::is_closed) {
+            break;
+        }
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(finished.iter().all(async_channel::Receiver::is_closed));
+}
+
+#[cfg(unix)]
+#[gpui::test]
 fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let port = free_port();

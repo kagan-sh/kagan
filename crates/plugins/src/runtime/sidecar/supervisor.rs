@@ -39,6 +39,17 @@ pub(super) async fn supervise(run: Run) {
 impl Run {
     async fn run(mut self) {
         let _finish = self.finish.clone();
+        if self.killed.is_closed() || self.shared.lock().closed {
+            end_control(&self.shared, &self.config, Control::Unload, self.restarts);
+            if let Some(reply) = self.spawned.take() {
+                let _ = reply
+                    .send(Err(
+                        HostError::new("the plugin was unloaded").with_kind("unloaded")
+                    ))
+                    .await;
+            }
+            return;
+        }
         let mut current = match self.spawn() {
             Ok(child) => child,
             Err(error) => {
@@ -132,7 +143,18 @@ impl Run {
                     );
                     match wait_backoff(&self.executor, delay, &self.killed).await {
                         Backoff::Ready => {
-                            self.shared.lock().backoff = None;
+                            let mut inner = self.shared.lock();
+                            inner.backoff = None;
+                            if inner.closed || self.killed.is_closed() {
+                                drop(inner);
+                                end_control(
+                                    &self.shared,
+                                    &self.config,
+                                    Control::Unload,
+                                    self.restarts,
+                                );
+                                return None;
+                            }
                         }
                         Backoff::Control(control) => {
                             end_control(&self.shared, &self.config, control, self.restarts);
