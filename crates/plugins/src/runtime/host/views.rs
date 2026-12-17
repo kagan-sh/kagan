@@ -220,6 +220,7 @@ impl PluginHost {
         self.unload(id, cx);
         self.active.remove(id);
         self.warnings.remove(id);
+        self.drop_pages(id, &[], cx);
         cx.notify();
     }
 }
