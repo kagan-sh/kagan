@@ -1,0 +1,19 @@
+[package]
+name = "kg-watch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+rustix = { workspace = true, features = ["fs", "event"] }
+
+[dev-dependencies]
+async-channel.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

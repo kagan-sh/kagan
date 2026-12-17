@@ -1,0 +1,53 @@
+use std::collections::BTreeSet;
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use crate::{Fingerprint, Folder, SourceEvent};
+
+pub(crate) struct Backend;
+pub(crate) struct Wake;
+
+fn unsupported() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "file watching is not available on this platform",
+    )
+}
+
+pub(crate) fn new() -> io::Result<(Backend, Wake)> {
+    Err(unsupported())
+}
+
+impl Backend {
+    pub(crate) fn add_folder(
+        &mut self,
+        _id: u64,
+        _folder: &Folder,
+        _names: &BTreeSet<OsString>,
+    ) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    pub(crate) fn remove_folder(&mut self, _id: u64) {}
+
+    pub(crate) fn wait(&mut self, _timeout: Option<Duration>) -> io::Result<Vec<SourceEvent>> {
+        Err(unsupported())
+    }
+}
+
+impl Wake {
+    pub(crate) fn wake(&self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(crate) fn open_folder(_root: &File, _relative: &Path, _absolute: &Path) -> io::Result<Folder> {
+    Err(unsupported())
+}
+
+pub(crate) fn fingerprint(_folder: &Folder, _name: &OsStr) -> Option<Fingerprint> {
+    None
+}
