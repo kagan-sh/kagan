@@ -34,12 +34,6 @@ fn manifests_reject_unknown_keys_bad_ids_and_newer_requirements() {
         "unknown field `serve`",
     );
     rejected(
-        &|value| {
-            value["powers"]["keep"] = json!([{ "program": "codium/bin/codium", "ports": [47321] }]);
-        },
-        "unknown field `keep`",
-    );
-    rejected(
         &|value| value["powers"]["areas"] = json!(["downloads"]),
         "unknown variant",
     );
@@ -1074,7 +1068,7 @@ fn sidecar_card_lines_show_one_per_entry() {
         &lines[..2],
         [
             "keeps codium/bin/codium running from its own data folder while kagan is open (ports 47321, 47322), with your files and this app's access",
-            "keeps other/tool running from its own data folder while kagan is open (ports 47322), with your files and this app's access (sets ELECTRON_OZONE_PLATFORM_HINT)",
+            "keeps other/tool running from its own data folder while kagan is open (ports 47322) (sets ELECTRON_OZONE_PLATFORM_HINT), with your files and this app's access",
         ],
         "{lines:?}"
     );
@@ -1140,13 +1134,40 @@ fn sidecar_changes_ask_again_only_when_they_grow() {
     assert!(!with_env.within(&base), "an added env name asks again");
     assert!(
         with_env.added(&base).iter().any(|line| line
-            == "keeps codium/bin/codium running from its own data folder while kagan is open (ports 47321, 47322, 47323), with your files and this app's access (sets ELECTRON_OZONE_PLATFORM_HINT)"),
+            == "keeps codium/bin/codium running from its own data folder while kagan is open (ports 47321, 47322, 47323) (sets ELECTRON_OZONE_PLATFORM_HINT), with your files and this app's access"),
         "{:?}",
         with_env.added(&base)
     );
     assert!(
         base.within(&with_env),
         "a removed env name does not ask again"
+    );
+
+    let renamed = sidecar_grant(dir.path(), &|value| {
+        value["powers"]["sidecar"] = json!([{
+            "program": "codium/bin/other",
+            "ports": [47321, 47322, 47323]
+        }]);
+    });
+    assert!(!renamed.within(&base), "a renamed program asks again");
+
+    let reordered_env_base = sidecar_grant(dir.path(), &|value| {
+        value["powers"]["sidecar"] = json!([{
+            "program": "codium/bin/codium",
+            "ports": [47321, 47322, 47323],
+            "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT", "TZ"]
+        }]);
+    });
+    let reordered = sidecar_grant(dir.path(), &|value| {
+        value["powers"]["sidecar"] = json!([{
+            "program": "codium/bin/codium",
+            "ports": [47323, 47321, 47322],
+            "allowEnv": ["TZ", "ELECTRON_OZONE_PLATFORM_HINT"]
+        }]);
+    });
+    assert!(
+        reordered.within(&reordered_env_base),
+        "reordered ports and env names do not ask again"
     );
 }
 

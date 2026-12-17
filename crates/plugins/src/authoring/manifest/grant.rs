@@ -264,10 +264,11 @@ impl Grant {
                 .collect::<Vec<_>>()
                 .join(", ");
             let mut line = format!(
-                "keeps {} running from its own data folder while kagan is open (ports {ports}), with your files and this app's access",
+                "keeps {} running from its own data folder while kagan is open (ports {ports})",
                 entry.program
             );
             push_sets(&mut line, &entry.allow_env);
+            line.push_str(", with your files and this app's access");
             lines.push(line);
         }
         for download in &powers.downloads {

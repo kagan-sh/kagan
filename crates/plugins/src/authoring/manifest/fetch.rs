@@ -491,9 +491,13 @@ fn check_inside_data(data_dir: &Path, name: &str, kind: &str) -> Result<(), Erro
     Ok(())
 }
 
+fn valid_program_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains('\0') && !name.contains('\\')
+}
+
 pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Error> {
     check_allow_env("run", &program.name, &program.allow_env)?;
-    if program.name.is_empty() || program.name.contains('\0') || program.name.contains('\\') {
+    if !valid_program_name(&program.name) {
         return Err(Error::Invalid(
             "run program must be a name on PATH, or with from data a relative path in the plugin's data folder".into(),
         ));
@@ -518,10 +522,7 @@ pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Er
 
 pub(crate) fn check_sidecar_program(sidecar: &Sidecar, data_dir: &Path) -> Result<(), Error> {
     check_allow_env("sidecar", &sidecar.program, &sidecar.allow_env)?;
-    if sidecar.program.is_empty()
-        || sidecar.program.contains('\0')
-        || sidecar.program.contains('\\')
-    {
+    if !valid_program_name(&sidecar.program) {
         return Err(Error::Invalid(
             "sidecar program must be a relative path inside the plugin's data folder".into(),
         ));
