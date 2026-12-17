@@ -169,6 +169,10 @@ _Avoid_: Extension, add-on
 The crate that runs one plugin's JavaScript: one JavaScript VM per plugin, its module resolver inside the plugin folder, time, memory and stack budgets, timers, and the bridge to host modules. `kg-script` has no GPUI or kagan dependencies.
 _Avoid_: Plugin runtime, engine, sandbox
 
+**Sidecar**:
+A long-lived program a plugin keeps running while kagan is open, declared in `powers.sidecar` and controlled with `kagan/sidecar`. It runs from the plugin's data folder on a declared loopback port, the host restarts it after a crash up to three times in ten minutes, and its process tree ends with the plugin's load or kagan quitting.
+_Avoid_: Kept program, daemon, service
+
 **Plugin index**:
 A JSON list of plugins a team publishes, by name, with each one's git source. Search reads it; install by name still asks a person.
 _Avoid_: Marketplace (the old index goal, not the file), catalog, store, registry
