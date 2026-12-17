@@ -4,11 +4,11 @@ mod flow;
 mod scalar;
 
 use scalar::{
-    find_quote_close, fold_quoted, parse_double_quoted, parse_plain_scalar, parse_single_quoted,
-    strip_plain_comment,
+    find_quote_close, parse_double_quoted, parse_plain_scalar, parse_quoted_body,
+    parse_single_quoted, strip_plain_comment,
 };
 
-pub(super) const MAX_DEPTH: usize = 128;
+const MAX_DEPTH: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("line {line}: {kind}")]
@@ -170,8 +170,16 @@ impl Parser<'_> {
             return Ok(Value::Null);
         }
         match text.as_bytes()[0] {
-            b'\'' | b'"' => self.parse_quoted_scalar(text, start_line, min_indent),
-            b'[' | b'{' => parse_inline(text, start_line),
+            b'\'' | b'"' => self.parse_quoted_scalar(text, start_line),
+            b'[' | b'{' => {
+                let (value, end) = flow::parse_value(text, 0, 0, start_line)?;
+                ensure_trailing(&text[end..], start_line)?;
+                Ok(value)
+            }
+            b'&' | b'*' => Err(FrontmatterError::at(
+                start_line,
+                "anchors are not supported",
+            )),
             _ => self.parse_plain_multiline(text, start_line, min_indent),
         }
     }
@@ -197,16 +205,13 @@ impl Parser<'_> {
             if at < min_indent || content.starts_with('#') {
                 break;
             }
-            if split_key_value(content, index)?.is_some() || is_seq_item(content) {
+            if split_key_value(content, index)?.is_some() || flow_line_has_mapping(content) {
                 return Err(FrontmatterError::at(
                     index,
                     "unexpected indentation in mapping",
                 ));
             }
             let piece = strip_plain_comment(content).trim_end();
-            if piece.is_empty() {
-                break;
-            }
             if blanks == 0 {
                 out.push(' ');
             } else {
@@ -227,7 +232,6 @@ impl Parser<'_> {
         &mut self,
         text: &str,
         start_line: usize,
-        min_indent: usize,
     ) -> Result<Value, FrontmatterError> {
         let quote = text.as_bytes()[0];
         let unterminated = if quote == b'\'' {
@@ -240,16 +244,7 @@ impl Parser<'_> {
         loop {
             if let Some(close) = find_quote_close(&raw, quote) {
                 ensure_trailing(&raw[close + 1..], last_line)?;
-                let folded = fold_quoted(&raw[1..close], quote);
-                let mut quoted = String::with_capacity(folded.len() + 2);
-                quoted.push(quote as char);
-                quoted.push_str(&folded);
-                quoted.push(quote as char);
-                let value = if quote == b'\'' {
-                    parse_single_quoted(&quoted, start_line)?.0
-                } else {
-                    parse_double_quoted(&quoted, start_line)?.0
-                };
+                let value = parse_quoted_body(&raw[1..close], quote, start_line)?;
                 self.pos = last_line + 1;
                 return Ok(Value::String(value));
             }
@@ -258,10 +253,7 @@ impl Parser<'_> {
                 return Err(FrontmatterError::at(start_line, unterminated));
             };
             if !line.trim().is_empty() {
-                let (at, _) = line_info(line, next_line)?;
-                if at < min_indent {
-                    return Err(FrontmatterError::at(start_line, unterminated));
-                }
+                line_info(line, next_line)?;
             }
             raw.push('\n');
             raw.push_str(line);
@@ -445,6 +437,17 @@ fn is_seq_item(content: &str) -> bool {
             .is_some_and(|rest| rest.starts_with([' ', '\t']))
 }
 
+fn flow_line_has_mapping(content: &str) -> bool {
+    content.starts_with(['{', '['])
+        && content.bytes().enumerate().any(|(index, byte)| {
+            byte == b':'
+                && content
+                    .as_bytes()
+                    .get(index + 1)
+                    .is_none_or(|next| matches!(next, b' ' | b'\t'))
+        })
+}
+
 fn split_key_value(
     content: &str,
     line_no: usize,
@@ -500,37 +503,6 @@ pub(super) fn insert(
     }
     map.insert(key, value);
     Ok(())
-}
-
-fn parse_inline(rest: &str, line_no: usize) -> Result<Value, FrontmatterError> {
-    let text = rest.trim_start_matches([' ', '\t']);
-    if text.is_empty() || text.starts_with('#') {
-        return Ok(Value::Null);
-    }
-    match text.as_bytes()[0] {
-        b'\'' => {
-            let (value, end) = parse_single_quoted(text, line_no)?;
-            ensure_trailing(&text[end..], line_no)?;
-            Ok(Value::String(value))
-        }
-        b'"' => {
-            let (value, end) = parse_double_quoted(text, line_no)?;
-            ensure_trailing(&text[end..], line_no)?;
-            Ok(Value::String(value))
-        }
-        b'[' | b'{' => {
-            let (value, end) = flow::parse_value(text, 0, 0, line_no)?;
-            ensure_trailing(&text[end..], line_no)?;
-            Ok(value)
-        }
-        _ => {
-            let plain = strip_plain_comment(text).trim_end();
-            if plain.is_empty() {
-                return Ok(Value::Null);
-            }
-            parse_plain_scalar(plain, line_no)
-        }
-    }
 }
 
 fn ensure_trailing(rest: &str, line_no: usize) -> Result<(), FrontmatterError> {

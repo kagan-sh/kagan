@@ -65,6 +65,88 @@ fn frontmatter_folds_multiline_single_quoted_scalars() {
 }
 
 #[test]
+fn frontmatter_keeps_quoted_trailing_spaces_and_blank_lines() {
+    let double = parse("description: \"first\n  second   \"\n").expect("trailing spaces");
+    assert_eq!(double["description"], json!("first second   "));
+    let single = parse("description: 'first\n  second   '\n").expect("single trailing spaces");
+    assert_eq!(single["description"], json!("first second   "));
+    let escaped =
+        parse("description: \"first\\\n\n  second\"\n").expect("escaped newline before blank");
+    assert_eq!(escaped["description"], json!("first\nsecond"));
+    let two_blanks =
+        parse("description: \"first\\\n\n\n  second\"\n").expect("escaped newline before blanks");
+    assert_eq!(two_blanks["description"], json!("first\n\nsecond"));
+}
+
+#[test]
+fn frontmatter_accepts_quoted_continuations_anywhere() {
+    let col0 = parse("description: \"first\nsecond\"\n").expect("column zero continuation");
+    assert_eq!(col0["description"], json!("first second"));
+    let single = parse("description: 'first\nsecond'\n").expect("single column zero");
+    assert_eq!(single["description"], json!("first second"));
+    let key_indent = parse("a:\n  b: \"first\n  second\"\n").expect("key-indent continuation");
+    assert_eq!(key_indent["a"]["b"], json!("first second"));
+    let seq = parse("items:\n  - \"first\n second\"\n").expect("sequence continuation");
+    assert_eq!(seq["items"][0], json!("first second"));
+    let close =
+        parse("description: \"first\n  second\n\"\n").expect("closing quote on its own line");
+    assert_eq!(close["description"], json!("first second "));
+}
+
+#[test]
+fn frontmatter_reports_escape_error_line_in_multiline_quote() {
+    let error = parse("name: demo\ndescription: \"first\n  bad\\q\"\n").expect_err("bad escape");
+    assert_eq!(error.line, 3);
+    assert_eq!(error.to_string(), "line 3: invalid escape sequence");
+    let hex = parse("name: demo\ndescription: \"first\n  bad\\xZZ\"\n").expect_err("bad hex");
+    assert_eq!(hex.line, 3);
+    assert_eq!(hex.to_string(), "line 3: invalid hex escape");
+}
+
+#[test]
+fn frontmatter_plain_continuations_match_serde_shapes() {
+    let dash = parse("description: first\n  - second\n").expect("dash continuation");
+    assert_eq!(dash["description"], json!("first - second"));
+    let next_line = parse("description:\n  - second\n").expect("sequence on the next line");
+    assert_eq!(next_line["description"], json!(["second"]));
+    let bracket = parse("description: first\n  [a]\n").expect("bracket continuation");
+    assert_eq!(bracket["description"], json!("first [a]"));
+    let braces = parse("description: first\n  {a:b}\n").expect("braces without mapping colon");
+    assert_eq!(braces["description"], json!("first {a:b}"));
+    let flow = parse("description: first\n  {a: 1}\n").expect_err("flow mapping continuation");
+    assert_eq!(
+        flow.to_string(),
+        "line 2: unexpected indentation in mapping"
+    );
+    let bracket_flow =
+        parse("description: first\n  [a: 1]\n").expect_err("bracket mapping continuation");
+    assert_eq!(
+        bracket_flow.to_string(),
+        "line 2: unexpected indentation in mapping"
+    );
+}
+
+#[test]
+fn frontmatter_anchor_and_alias_block_values_name_their_line() {
+    let anchor = parse("a: &x\n  b: 1\n").expect_err("anchor block value");
+    assert_eq!(anchor.to_string(), "line 1: anchors are not supported");
+    let alias = parse("a: *x\n  b: 1\n").expect_err("alias block value");
+    assert_eq!(alias.to_string(), "line 1: anchors are not supported");
+}
+
+#[test]
+fn frontmatter_error_lines_cover_remaining_paths() {
+    let duplicate = parse("name: demo\nname: other\n").expect_err("duplicate key");
+    assert_eq!(duplicate.to_string(), "line 2: duplicate key name");
+    let tab = parse("name: demo\n\tdescription: bad\n").expect_err("tab indentation");
+    assert_eq!(tab.to_string(), "line 2: tab indentation is not allowed");
+    let block = parse("description: |\n    one\n  two\n").expect_err("bad block indentation");
+    assert_eq!(block.to_string(), "line 3: bad indentation in block scalar");
+    let trailing = parse("- one\nname: demo\n").expect_err("trailing content");
+    assert_eq!(trailing.to_string(), "line 2: unexpected trailing content");
+}
+
+#[test]
 fn frontmatter_parses_the_math_olympiad_skill() {
     let (skill, body) = Skill::parse("math-olympiad", MATH_OLYMPIAD, SkillSource::Plugin, None)
         .expect("math-olympiad skill");
