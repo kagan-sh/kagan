@@ -1566,6 +1566,54 @@ fn the_refreshed_generation_is_not_stale_while_loading(cx: &mut TestAppContext) 
     assert!(!cx.read(|cx| host.read(cx).mount_stale(&id, refreshed.unwrap(), false)));
 }
 
+#[gpui::test]
+fn re_enabling_a_plugin_does_not_reuse_a_page_generation(cx: &mut TestAppContext) {
+    let plugin = plugin_dir();
+    open(cx, &[installed(plugin.path())]);
+    let id = PluginId(ID.into());
+    let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+    let load = host.update(cx, |host, cx| host.load(&id, cx));
+    cx.foreground_executor().block_test(load).unwrap();
+    let before = cx
+        .read(|cx| host.read(cx).generation(&id))
+        .expect("the first load");
+    run(cx, Op::Plugin(PluginOp::Disable { id: id.clone() })).unwrap();
+    run(cx, Op::Plugin(PluginOp::Enable { id: id.clone() })).unwrap();
+    let load = host.update(cx, |host, cx| host.load(&id, cx));
+    cx.foreground_executor().block_test(load).unwrap();
+    let after = cx
+        .read(|cx| host.read(cx).generation(&id))
+        .expect("the second load");
+    assert!(
+        after > before,
+        "re-enable reused generation {before} as {after}"
+    );
+}
+
+#[gpui::test]
+fn disabling_a_plugin_drops_its_pages(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    let plugin = plugin_dir();
+    open(cx, &[installed(plugin.path())]);
+    let dropped = Rc::new(Cell::new(0));
+    let count = Rc::clone(&dropped);
+    cx.update(|cx| {
+        crate::PluginHost::global(cx).update(cx, |host, _| {
+            host.set_drop_pages(Rc::new(move |_, _, _| count.set(count.get() + 1)));
+        });
+    });
+    run(
+        cx,
+        Op::Plugin(PluginOp::Disable {
+            id: PluginId(ID.into()),
+        }),
+    )
+    .unwrap();
+    assert_eq!(dropped.get(), 1, "disable did not drop the plugin's pages");
+}
+
 // A failed load keeps its slot in place: the mount's own task records the error, not a remount.
 #[gpui::test]
 fn a_failed_load_is_not_stale_for_its_slot(cx: &mut TestAppContext) {

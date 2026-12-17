@@ -1,4 +1,4 @@
-use std::{cell::RefCell, ptr, rc::Rc};
+use std::ptr;
 
 use objc2::{
     AllocAnyThread, ClassType as _, DeclaredClass, MainThreadMarker, MainThreadOnly, define_class,
@@ -292,7 +292,7 @@ pub(super) struct KaganNavigationDelegateIvars {
     pub(super) navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
     pub(super) page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
     pub(super) termination_handler: Option<Box<dyn Fn()>>,
-    pub(super) pending_scripts: Rc<RefCell<Option<Vec<String>>>>,
+    pub(super) pending_scripts: crate::pending::Pending,
 }
 
 define_class!(
@@ -390,7 +390,7 @@ impl KaganNavigationDelegate {
         navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
         page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
         termination_handler: Option<Box<dyn Fn()>>,
-        pending_scripts: Rc<RefCell<Option<Vec<String>>>>,
+        pending_scripts: crate::pending::Pending,
     ) -> Retained<Self> {
         let delegate = mtm.alloc::<Self>().set_ivars(KaganNavigationDelegateIvars {
             navigation_handler,
