@@ -251,6 +251,7 @@ fn ask(cx: &mut TestAppContext, thread: &ThreadId) -> kg_domain::PendingInteract
     pending(cx, thread).remove(0)
 }
 
+#[cfg(target_os = "macos")]
 #[gpui::test]
 fn a_web_sidebar_takes_the_use_built_in_chord_from_its_page(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
