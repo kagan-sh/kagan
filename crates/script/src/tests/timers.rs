@@ -90,20 +90,32 @@ setInterval(() => {
     assert!(next <= at + Duration::from_millis(11));
 }
 
+const TIMER_REFERENCE_MS: u64 = 1000;
+const TIMER_WINDOW_MS: u64 = 2;
+
 #[test]
 fn a_zero_delay_timer_respects_the_floor() {
     let (probe, _records) = Probe::new();
     let source = r"
 setTimeout(() => {}, 0);
-setInterval(() => {}, 0);
+setTimeout(() => {}, 1000);
 ";
-    let before = Instant::now();
-    let (_root, script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let due = script.next_timer().expect("a timer is pending");
+    let (_root, mut script) =
+        load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    let zero = script.next_timer().expect("a timer is pending");
+    script
+        .fire_timers(zero)
+        .expect("fire the zero-delay timeout");
+    let reference = script.next_timer().expect("the reference timer is pending");
+    let gap = reference.duration_since(zero);
+    let floor = Duration::from_millis(4);
+    let expected = Duration::from_millis(TIMER_REFERENCE_MS)
+        .checked_sub(floor)
+        .expect("the reference delay exceeds the floor");
+    let window = Duration::from_millis(TIMER_WINDOW_MS);
     assert!(
-        due >= before + Duration::from_millis(4),
-        "the zero-delay timeout was due after {:?}",
-        due.duration_since(before)
+        gap >= expected.saturating_sub(window) && gap <= expected + window,
+        "the zero-delay timeout gap was {gap:?}, not {expected:?} ± {window:?}"
     );
 }
 
@@ -111,15 +123,27 @@ setInterval(() => {}, 0);
 fn a_zero_delay_interval_respects_the_floor() {
     let (probe, _records) = Probe::new();
     let source = r"
-setInterval(() => {}, 0);
+const handle = setInterval(() => clearInterval(handle), 0);
+setInterval(() => {}, 1000);
 ";
-    let before = Instant::now();
-    let (_root, script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let due = script.next_timer().expect("the interval is pending");
+    let (_root, mut script) =
+        load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    let zero = script.next_timer().expect("the interval is pending");
+    script
+        .fire_timers(zero)
+        .expect("fire the zero-delay interval");
+    let reference = script
+        .next_timer()
+        .expect("the reference interval is pending");
+    let gap = reference.duration_since(zero);
+    let floor = Duration::from_millis(10);
+    let expected = Duration::from_millis(TIMER_REFERENCE_MS)
+        .checked_sub(floor)
+        .expect("the reference delay exceeds the floor");
+    let window = Duration::from_millis(TIMER_WINDOW_MS);
     assert!(
-        due >= before + Duration::from_millis(10),
-        "the zero-delay interval was due after {:?}",
-        due.duration_since(before)
+        gap >= expected.saturating_sub(window) && gap <= expected + window,
+        "the zero-delay interval gap was {gap:?}, not {expected:?} ± {window:?}"
     );
 }
 

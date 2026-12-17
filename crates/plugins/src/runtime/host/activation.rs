@@ -12,11 +12,9 @@ use crate::host::{Bridge, ScriptRuntime};
 use crate::jobs::Jobs;
 use crate::manifest::{self, AgentChoice, Grant, Setting, Tool};
 use crate::module::HostModule;
-use crate::{
-    Level, Result, area, commands, downloads, process, schedule, secret, sidecar, watchdog,
-};
+use crate::{Level, Result, area, commands, downloads, process, schedule, secret, sidecar};
 
-use super::{Active, Discovered, Hold, Loaded, Loading, PluginHost, Schema, hold};
+use super::{Active, Discovered, Hold, Loaded, Loading, PluginHost, Schema, failed_earlier, hold};
 
 pub(crate) fn discover(root: &Path, data_dir: &Path) -> Result<Discovered> {
     let manifest = manifest::read(root, data_dir)?;
@@ -508,19 +506,8 @@ impl PluginHost {
     }
 
     pub(crate) fn load(&mut self, id: &PluginId, cx: &mut Context<Self>) -> Task<Result<Rc<Jobs>>> {
-        // A load whose script failed is dead: retire it before handing out its queue again.
-        let crashed = self
-            .active
-            .get(id)
-            .and_then(|active| active.loaded.as_ref())
-            .is_some_and(|loaded| loaded.watchdog.error.is_some());
-        if crashed {
-            self.unload(id, cx);
-        }
         if let Some(reason) = self.runtime_failure(id) {
-            return Task::ready(Err(OpError::Failed(format!(
-                "plugin {id} failed earlier: {reason}; reload it to try again"
-            ))));
+            return Task::ready(Err(OpError::Failed(failed_earlier(id, &reason))));
         }
         if let Some(jobs) = self
             .active
@@ -699,7 +686,6 @@ impl PluginHost {
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
-            watchdog: watchdog::Watchdog::default(),
             _runtime: runtime,
             jobs: jobs.clone(),
             processes,

@@ -216,21 +216,61 @@ fn internal_host_globals_are_not_reachable_from_plugin_code() {
     let (probe, records) = Probe::new();
     let source = r#"
 import { record } from "probe";
+import * as probe from "probe";
 const internal = Object.getOwnPropertyNames(globalThis)
   .filter((name) => name.startsWith("__kg_"))
   .sort();
+const leaks = [];
+function checkFunction(label, value) {
+  if (typeof value !== "function") return;
+  const source = Function.prototype.toString.call(value);
+  if (source.includes("__kg_")) leaks.push(`${label}:source`);
+}
+function inspect(label, value) {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return;
+  let names;
+  try { names = Object.getOwnPropertyNames(value); } catch { return; }
+  for (const name of names) {
+    if (name.startsWith("__kg_")) leaks.push(`${label}.${name}`);
+    let descriptor;
+    try { descriptor = Object.getOwnPropertyDescriptor(value, name); } catch { continue; }
+    if (!descriptor) continue;
+    if (descriptor.get) checkFunction(`${label}.${name}:get`, descriptor.get);
+    if (descriptor.set) checkFunction(`${label}.${name}:set`, descriptor.set);
+    if (typeof descriptor.value === "function") checkFunction(`${label}.${name}`, descriptor.value);
+  }
+}
+for (const name of Object.getOwnPropertyNames(globalThis)) {
+  let descriptor;
+  try { descriptor = Object.getOwnPropertyDescriptor(globalThis, name); } catch { continue; }
+  if (!descriptor) continue;
+  if (descriptor.get) checkFunction(`${name}:get`, descriptor.get);
+  if (descriptor.set) checkFunction(`${name}:set`, descriptor.set);
+  if (typeof descriptor.value === "function") checkFunction(name, descriptor.value);
+  if (descriptor.value !== null && typeof descriptor.value === "object"
+      && (name === "console" || name === "crypto" || name === "process")) {
+    inspect(name, descriptor.value);
+  }
+}
+const moduleExports = Object.keys(probe).sort();
+for (const name of moduleExports) {
+  if (name.startsWith("__kg_")) leaks.push(`probe.${name}`);
+  checkFunction(`probe.${name}`, probe[name]);
+}
 record([
   typeof globalThis.__kg_timer_add,
   typeof globalThis.__kg_timer_cancel,
   typeof globalThis.__kg_log,
   typeof __kg_timers,
   internal.length,
+  leaks.length,
+  moduleExports.join(","),
 ].join("|"));
 "#;
     let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
     assert_eq!(
         &*records.borrow(),
-        &["undefined|undefined|undefined|undefined|0"]
+        &["undefined|undefined|undefined|undefined|0|0|record"]
     );
 }
 

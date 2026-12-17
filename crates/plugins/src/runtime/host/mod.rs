@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
 use kg_core::{PluginRequest, Workspace};
@@ -18,12 +17,11 @@ use crate::manifest::{self, AgentChoice, Grant, Manifest};
 use crate::secret;
 use crate::source;
 use crate::{
-    DropPages, HostUi, Result, commands, downloads, event_data, index, ops, process, watchdog,
-    web_store,
+    DropPages, HostUi, Result, commands, downloads, event_data, index, ops, process, web_store,
 };
 
 mod activation;
-mod engine;
+pub(crate) mod engine;
 mod plugin_commands;
 mod status;
 mod tools;
@@ -75,16 +73,6 @@ pub fn init(cx: &mut App) -> Task<Result<()>> {
         drop_pages: None,
         _events: cx.subscribe(&workspace, |_, _, event, cx| {
             PluginHost::deliver_workspace_event(event, cx);
-        }),
-        _watchdog: cx.spawn(async move |host, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(500))
-                    .await;
-                if host.update(cx, PluginHost::sample).is_err() {
-                    break;
-                }
-            }
         }),
         _quit: cx.on_app_quit(PluginHost::stop_programs),
         #[cfg(test)]
@@ -164,14 +152,19 @@ async fn boot(
                 host.warnings.insert(record.id.clone(), error.to_string());
             });
         }
-        let failed = host.read_with(cx, |host, _| host.runtime_failure(&record.id));
-        if let Some(reason) = failed {
-            let message = format!(
-                "plugin {} failed earlier: {reason}; reload it to try again",
-                record.id
-            );
+        if record.enabled
+            && outdated.is_none()
+            && let Some(reason) = host.read_with(cx, |host, _| host.runtime_failure(&record.id))
+        {
+            let message = failed_earlier(&record.id, &reason);
             host.update(cx, |host, _| {
-                host.warnings.insert(record.id.clone(), message);
+                host.warnings
+                    .entry(record.id.clone())
+                    .and_modify(|warning| {
+                        warning.push_str("; ");
+                        warning.push_str(&message);
+                    })
+                    .or_insert(message);
             });
         }
     }
@@ -218,7 +211,6 @@ pub struct PluginHost {
     pub(crate) permits: BTreeMap<PluginId, Arc<Mutex<Option<u64>>>>,
     pub(crate) drop_pages: Option<DropPages>,
     pub(crate) _events: Subscription,
-    pub(crate) _watchdog: Task<()>,
     pub(crate) _quit: Subscription,
     #[cfg(test)]
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
@@ -296,7 +288,6 @@ pub(crate) struct Schema {
 }
 
 pub(crate) struct Loaded {
-    pub(crate) watchdog: watchdog::Watchdog,
     pub(crate) _runtime: ScriptRuntime,
     pub(crate) jobs: Rc<Jobs>,
     pub(crate) processes: Entity<process::Processes>,
@@ -389,6 +380,10 @@ impl PluginHost {
 // No activation is numbered 0, so no write matches a paused gate.
 const PAUSED: u64 = 0;
 
+fn failed_earlier(id: &PluginId, reason: &str) -> String {
+    format!("plugin {id} failed earlier: {reason}; reload it to try again")
+}
+
 pub(crate) struct Paused {
     gate: Arc<Mutex<Option<u64>>>,
     was: Option<u64>,
@@ -475,28 +470,6 @@ impl PluginHost {
     }
 }
 impl PluginHost {
-    pub(crate) fn sample(&mut self, cx: &mut Context<Self>) {
-        let mut crashed = Vec::new();
-        for (id, active) in &mut self.active {
-            let Some(loaded) = &mut active.loaded else {
-                continue;
-            };
-            if loaded.watchdog.error.is_some() {
-                loaded.downloads.close();
-                crashed.push(id.clone());
-            }
-        }
-        if !crashed.is_empty()
-            && let Some(strip) = crate::PluginStrip::global(cx)
-        {
-            strip.update(cx, |strip, cx| {
-                for id in &crashed {
-                    strip.clear(id, cx);
-                }
-            });
-        }
-    }
-
     fn deliver_event(
         &mut self,
         event: &Event,

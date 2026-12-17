@@ -1,22 +1,22 @@
 (() => {
-const __kg_timer_add = globalThis.__kg_timer_add;
-const __kg_timer_cancel = globalThis.__kg_timer_cancel;
-const __kg_sync_call = globalThis.__kg_sync_call;
-const __kg_async_start = globalThis.__kg_async_start;
-const __kg_log = globalThis.__kg_log;
-const __kg_utf8_encode = globalThis.__kg_utf8_encode;
-const __kg_encode_into = globalThis.__kg_encode_into;
-const __kg_utf8_decode = globalThis.__kg_utf8_decode;
-const __kg_form_parse = globalThis.__kg_form_parse;
-const __kg_form_stringify = globalThis.__kg_form_stringify;
-const __kg_url_parse = globalThis.__kg_url_parse;
-const __kg_url_set_part = globalThis.__kg_url_set_part;
-const __kg_url_set_query = globalThis.__kg_url_set_query;
-const __kg_random_bytes = globalThis.__kg_random_bytes;
-const __kg_sha256 = globalThis.__kg_sha256;
-const __kg_platform = globalThis.__kg_platform;
-const __kg_arch = globalThis.__kg_arch;
-const __kg_data_dir = globalThis.__kg_data_dir;
+const kg_timer_add = globalThis.__kg_timer_add;
+const kg_timer_cancel = globalThis.__kg_timer_cancel;
+const kg_sync_call = globalThis.__kg_sync_call;
+const kg_async_start = globalThis.__kg_async_start;
+const kg_log = globalThis.__kg_log;
+const kg_utf8_encode = globalThis.__kg_utf8_encode;
+const kg_encode_into = globalThis.__kg_encode_into;
+const kg_utf8_decode = globalThis.__kg_utf8_decode;
+const kg_form_parse = globalThis.__kg_form_parse;
+const kg_form_stringify = globalThis.__kg_form_stringify;
+const kg_url_parse = globalThis.__kg_url_parse;
+const kg_url_set_part = globalThis.__kg_url_set_part;
+const kg_url_set_query = globalThis.__kg_url_set_query;
+const kg_random_bytes = globalThis.__kg_random_bytes;
+const kg_sha256 = globalThis.__kg_sha256;
+const kg_platform = globalThis.__kg_platform;
+const kg_arch = globalThis.__kg_arch;
+const kg_data_dir = globalThis.__kg_data_dir;
 for (const name of [
   "__kg_timer_add",
   "__kg_timer_cancel",
@@ -44,79 +44,79 @@ for (const name of [
 ]) {
   delete globalThis[name];
 }
-const __kg_property_getter = (prototype, name) => {
+const kg_property_getter = (prototype, name) => {
   const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
   if (!descriptor || typeof descriptor.get !== "function") {
     throw new Error(`missing built-in ${name} getter`);
   }
   return descriptor.get;
 };
-const __kg_typed_array_prototype = Object.getPrototypeOf(Uint8Array.prototype);
-const __kg_view_getters = Object.freeze({
-  typedArrayBuffer: __kg_property_getter(__kg_typed_array_prototype, "buffer"),
-  typedArrayByteOffset: __kg_property_getter(__kg_typed_array_prototype, "byteOffset"),
-  typedArrayByteLength: __kg_property_getter(__kg_typed_array_prototype, "byteLength"),
-  dataViewBuffer: __kg_property_getter(DataView.prototype, "buffer"),
-  dataViewByteOffset: __kg_property_getter(DataView.prototype, "byteOffset"),
-  dataViewByteLength: __kg_property_getter(DataView.prototype, "byteLength"),
+const kg_typed_array_prototype = Object.getPrototypeOf(Uint8Array.prototype);
+const kg_view_getters = Object.freeze({
+  typedArrayBuffer: kg_property_getter(kg_typed_array_prototype, "buffer"),
+  typedArrayByteOffset: kg_property_getter(kg_typed_array_prototype, "byteOffset"),
+  typedArrayByteLength: kg_property_getter(kg_typed_array_prototype, "byteLength"),
+  dataViewBuffer: kg_property_getter(DataView.prototype, "buffer"),
+  dataViewByteOffset: kg_property_getter(DataView.prototype, "byteOffset"),
+  dataViewByteLength: kg_property_getter(DataView.prototype, "byteLength"),
   typedArraySet: Uint8Array.prototype.set,
 });
 
-const __kg_timers = Object.create(null);
-let __kg_next_timer = 0;
+const kg_timers = Object.create(null);
+let kg_next_timer = 0;
 
 globalThis.setTimeout = function setTimeout(callback, delay, ...args) {
   if (typeof callback !== "function") throw new TypeError("setTimeout expects a function");
-  __kg_next_timer += 1;
-  const id = __kg_next_timer;
-  __kg_timer_add(id, Number(delay) || 0, false);
-  __kg_timers[id] = { fn: callback, args };
+  kg_next_timer += 1;
+  const id = kg_next_timer;
+  kg_timer_add(id, Number(delay) || 0, false);
+  kg_timers[id] = { fn: callback, args };
   return id;
 };
 
 globalThis.setInterval = function setInterval(callback, delay, ...args) {
   if (typeof callback !== "function") throw new TypeError("setInterval expects a function");
-  __kg_next_timer += 1;
-  const id = __kg_next_timer;
-  __kg_timer_add(id, Number(delay) || 0, true);
-  __kg_timers[id] = { fn: callback, args };
+  kg_next_timer += 1;
+  const id = kg_next_timer;
+  kg_timer_add(id, Number(delay) || 0, true);
+  kg_timers[id] = { fn: callback, args };
   return id;
 };
 
 globalThis.clearTimeout = function clearTimeout(id) {
   const key = Number(id);
   if (!Number.isInteger(key) || key < 1) return;
-  delete __kg_timers[key];
-  __kg_timer_cancel(key);
+  delete kg_timers[key];
+  kg_timer_cancel(key);
 };
 
 globalThis.clearInterval = globalThis.clearTimeout;
 
-const __kg_timer_run = function __kg_timer_run(id, repeat) {
-  const entry = __kg_timers[id];
+const kg_timer_run = function kg_timer_run(id, repeat) {
+  const entry = kg_timers[id];
   if (!entry) return;
-  if (!repeat) delete __kg_timers[id];
+  if (!repeat) delete kg_timers[id];
   entry.fn(...entry.args);
 };
 
-const __kg_async_call = function __kg_async_call(kind, owner, functionName, args) {
+const kg_async_call = function kg_async_call(kind, owner, functionName, args) {
   return new Promise((resolve, reject) => {
-    __kg_async_start(kind, owner, functionName, resolve, reject, ...args);
+    kg_async_start(kind, owner, functionName, resolve, reject, ...args);
   });
 };
 
 const defineGlobals = (entries) => {
   for (const [name, kind, methods] of entries) {
     if (kind === 1) {
-      globalThis[name] = (...args) => __kg_sync_call(1, name, "", ...args);
+      globalThis[name] = (...args) => kg_sync_call(1, name, "", ...args);
     } else if (kind === 2) {
-      globalThis[name] = (...args) => __kg_async_call(1, name, "", args);
+      globalThis[name] = (...args) => kg_async_call(1, name, "", args);
     } else {
       const object = {};
       for (const [methodName, isAsync] of methods) {
         object[methodName] = isAsync
-          ? (...args) => __kg_async_call(2, name, methodName, args)
-          : (...args) => __kg_sync_call(2, name, methodName, ...args);
+          ? (...args) => kg_async_call(2, name, methodName, args)
+          : (...args) => kg_sync_call(2, name, methodName, ...args);
       }
       Object.freeze(object);
       globalThis[name] = object;
@@ -125,11 +125,11 @@ const defineGlobals = (entries) => {
 };
 
 globalThis.console = {
-  debug: (message, ...rest) => __kg_log(0, message, ...rest),
-  log: (message, ...rest) => __kg_log(1, message, ...rest),
-  info: (message, ...rest) => __kg_log(1, message, ...rest),
-  warn: (message, ...rest) => __kg_log(2, message, ...rest),
-  error: (message, ...rest) => __kg_log(3, message, ...rest),
+  debug: (message, ...rest) => kg_log(0, message, ...rest),
+  log: (message, ...rest) => kg_log(1, message, ...rest),
+  info: (message, ...rest) => kg_log(1, message, ...rest),
+  warn: (message, ...rest) => kg_log(2, message, ...rest),
+  error: (message, ...rest) => kg_log(3, message, ...rest),
 };
 
 class TextEncoder {
@@ -138,11 +138,11 @@ class TextEncoder {
   }
 
   encode(input = "") {
-    return __kg_utf8_encode(input);
+    return kg_utf8_encode(input);
   }
 
   encodeInto(source, destination) {
-    return __kg_encode_into(String(source), destination, __kg_view_getters);
+    return kg_encode_into(String(source), destination, kg_view_getters);
   }
 }
 
@@ -182,7 +182,7 @@ class TextDecoder {
       (this._ignoreBOM ? 2 : 0) |
       (this._started ? 4 : 0) |
       (stream ? 8 : 0);
-    const result = __kg_utf8_decode(flags, this._pending, input, __kg_view_getters);
+    const result = kg_utf8_decode(flags, this._pending, input, kg_view_getters);
     this._pending = result.pending;
     this._started = result.started;
     return result.text;
@@ -195,7 +195,7 @@ class URLSearchParams {
     this._onchange = null;
     if (typeof init === "string") {
       const query = init.startsWith("?") ? init.slice(1) : init;
-      this._pairs = query === "" ? [] : __kg_form_parse(query);
+      this._pairs = query === "" ? [] : kg_form_parse(query);
     } else if (init !== null && init !== undefined) {
       if (typeof init[Symbol.iterator] === "function") {
         for (const pair of init) {
@@ -220,7 +220,7 @@ class URLSearchParams {
   _reset(search) {
     const query =
       typeof search === "string" && search.startsWith("?") ? search.slice(1) : search || "";
-    this._pairs = query === "" ? [] : __kg_form_parse(query);
+    this._pairs = query === "" ? [] : kg_form_parse(query);
   }
 
   append(name, value) {
@@ -269,7 +269,7 @@ class URLSearchParams {
   }
 
   toString() {
-    return __kg_form_stringify(this._pairs);
+    return kg_form_stringify(this._pairs);
   }
 
   get size() {
@@ -301,15 +301,15 @@ class URLSearchParams {
 
 class URL {
   constructor(input, base) {
-    this._fields = __kg_url_parse(String(input), base === undefined ? null : String(base));
+    this._fields = kg_url_parse(String(input), base === undefined ? null : String(base));
     this._params = new URLSearchParams(this._fields.search);
     this._params._onchange = (pairs) => {
-      this._fields = __kg_url_set_query(this._fields.href, __kg_form_stringify(pairs));
+      this._fields = kg_url_set_query(this._fields.href, kg_form_stringify(pairs));
     };
   }
 
   _set(part, value) {
-    this._fields = __kg_url_set_part(this._fields.href, part, value);
+    this._fields = kg_url_set_part(this._fields.href, part, value);
     if (part === "search") this._params._reset(this._fields.search);
   }
 
@@ -318,7 +318,7 @@ class URL {
   }
 
   set href(value) {
-    this._fields = __kg_url_parse(String(value), null);
+    this._fields = kg_url_parse(String(value), null);
     this._params._reset(this._fields.search);
   }
 
@@ -416,9 +416,9 @@ globalThis.TextDecoder = TextDecoder;
 globalThis.URL = URL;
 globalThis.URLSearchParams = URLSearchParams;
 
-const __kg_crypto = {
+const kg_crypto = {
   randomUUID() {
-    const bytes = __kg_random_bytes(16);
+    const bytes = kg_random_bytes(16);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -437,7 +437,7 @@ const __kg_crypto = {
     if (array.byteLength > 65536) {
       throw new RangeError("crypto.getRandomValues may fill at most 65536 bytes");
     }
-    const bytes = __kg_random_bytes(array.byteLength);
+    const bytes = kg_random_bytes(array.byteLength);
     new Uint8Array(array.buffer, array.byteOffset, array.byteLength).set(bytes);
     return array;
   },
@@ -447,7 +447,7 @@ const __kg_crypto = {
     if (!Number.isInteger(count) || count < 0 || count > 16 * 1024 * 1024) {
       throw new RangeError("randomBytes size must be a non-negative integer within the 16 MiB limit");
     }
-    const bytes = __kg_random_bytes(count);
+    const bytes = kg_random_bytes(count);
     bytes.toString = function (encoding) {
       if (encoding === undefined) return Uint8Array.prototype.toString.call(this);
       const label = String(encoding).toLowerCase();
@@ -480,20 +480,20 @@ const __kg_crypto = {
       },
       digest(encoding) {
         const label = encoding === undefined || encoding === null ? "hex" : String(encoding);
-        return __kg_sha256(label, __kg_view_getters, ...chunks);
+        return kg_sha256(label, kg_view_getters, ...chunks);
       },
     };
   },
 };
 
-globalThis.crypto = __kg_crypto;
+globalThis.crypto = kg_crypto;
 
 globalThis.process = {
   env: {},
-  platform: __kg_platform,
-  arch: __kg_arch,
-  dataDir: __kg_data_dir,
+  platform: kg_platform,
+  arch: kg_arch,
+  dataDir: kg_data_dir,
 };
 
-return { runTimer: __kg_timer_run, defineGlobals };
+return { runTimer: kg_timer_run, defineGlobals };
 })();

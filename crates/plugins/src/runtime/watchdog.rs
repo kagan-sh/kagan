@@ -1,8 +1,3 @@
-#[derive(Default)]
-pub(crate) struct Watchdog {
-    pub(crate) error: Option<String>,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginState {
     Ready,

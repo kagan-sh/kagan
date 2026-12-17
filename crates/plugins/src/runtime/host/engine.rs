@@ -7,14 +7,15 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, AsyncApp, Context, Task, WeakEntity};
 use kg_domain::PluginId;
-use kg_script::{CallId, Response, Script, ScriptError};
+use kg_script::{CallId, Response, Script, ScriptError, ScriptErrorKind};
 
 use crate::area::{enter_app, with_app};
 use crate::host::PluginHost;
 use crate::module::{HostError, HostFuture, HostValue};
 
-const FOREGROUND_WINDOW: Duration = Duration::from_secs(5);
-const FOREGROUND_SHARE: f32 = 0.30;
+pub(crate) const FOREGROUND_WINDOW: Duration = Duration::from_secs(5);
+pub(crate) const FOREGROUND_SHARE: f32 = 0.30;
+const BUDGET_REASON: &str = "a plugin script ran too long and was stopped; reload it to try again";
 
 enum Delivery {
     Value(CallId, Result<HostValue, HostError>),
@@ -151,8 +152,11 @@ async fn drive(
         let spent = started.elapsed();
         if let Some(error) = step.error {
             script.borrow_mut().clear_timers();
-            let message = error.to_string();
             let kind = error.kind();
+            let message = match kind {
+                ScriptErrorKind::Budget => BUDGET_REASON.to_owned(),
+                _ => error.to_string(),
+            };
             let _ = this.update(cx, |host, cx| {
                 host.runtime_failed(id, &message, Some(kind), cx);
             });
@@ -169,8 +173,9 @@ async fn drive(
         let active: Duration = foreground.iter().map(|(_, spent)| *spent).sum();
         if active > FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE) {
             script.borrow_mut().clear_timers();
+            let share = FOREGROUND_SHARE * 100.0;
             let message = format!(
-                "a plugin used more than 30% of the UI thread over the last {} seconds; its timers were cleared and it was stopped",
+                "a plugin used more than {share:.0}% of the UI thread over the last {} seconds; it was stopped — reload it to try again",
                 FOREGROUND_WINDOW.as_secs()
             );
             let _ = this.update(cx, |host, cx| {

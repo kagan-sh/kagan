@@ -47,21 +47,12 @@ impl PluginHost {
         self.active
             .get(id)
             .and_then(|active| {
-                active
-                    .fault
-                    .clone()
-                    .or_else(|| {
-                        active
-                            .loaded
-                            .as_ref()
-                            .and_then(|loaded| loaded.watchdog.error.clone())
-                    })
-                    .or_else(|| {
-                        active
-                            .loaded
-                            .as_ref()
-                            .and_then(|loaded| loaded.sidecar.failure())
-                    })
+                active.fault.clone().or_else(|| {
+                    active
+                        .loaded
+                        .as_ref()
+                        .and_then(|loaded| loaded.sidecar.failure())
+                })
             })
             .or_else(|| self.warnings.get(id).cloned())
             .map(|failure| self.secrets.redact(id, &failure))

@@ -69,6 +69,42 @@ fn shared_logs_escape_messages_and_resume_after_complete_lines() {
     assert!("unknown".parse::<crate::Level>().is_err());
 }
 
+#[gpui::test]
+fn the_log_queue_drops_messages_past_its_byte_budget(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let id = PluginId(ID.into());
+    let store = crate::secret::Store::new(None, data.path().to_path_buf());
+    let message = "x".repeat(64 * 1024);
+    cx.update(|cx| {
+        let sink = crate::log::sink(cx, id.clone(), store);
+        for _ in 0..64 {
+            sink(kg_script::LogLevel::Info, &message);
+        }
+    });
+    let path = kg_core::plugin_log_file(data.path(), &id);
+    let mut last = 0;
+    let mut stable = 0;
+    for _ in 0..200 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+        let lines = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .lines()
+            .count();
+        if lines > 0 && lines == last {
+            stable += 1;
+            if stable == 10 {
+                break;
+            }
+        } else {
+            stable = 0;
+            last = lines;
+        }
+    }
+    assert!(last > 0, "the log queue delivered nothing");
+    assert!(last <= 16, "the log queue kept {last} 64 KiB messages");
+}
+
 #[test]
 fn scaffold_and_types_match_the_running_shell() {
     let directory = tempfile::tempdir().unwrap();

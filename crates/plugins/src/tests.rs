@@ -832,16 +832,46 @@ fn hides_agent(value: &Value) {
     assert!(!value.to_string().contains("claude-code"), "{value}");
 }
 
-fn free_port() -> u16 {
-    use std::net::TcpListener;
-    loop {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("free port");
-        let port = listener.local_addr().expect("address").port();
-        drop(listener);
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            return port;
+struct Port {
+    listener: Option<std::net::TcpListener>,
+    number: u16,
+}
+
+impl Port {
+    fn free() -> Self {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("free port");
+        let number = listener.local_addr().expect("address").port();
+        Self {
+            listener: Some(listener),
+            number,
         }
     }
+
+    fn number(&self) -> u16 {
+        self.number
+    }
+
+    fn release(&mut self) {
+        drop(self.listener.take());
+    }
+}
+
+fn free_port() -> Port {
+    Port::free()
+}
+
+#[test]
+fn a_free_port_is_bound_until_released() {
+    let mut port = free_port();
+    assert!(
+        std::net::TcpListener::bind(("127.0.0.1", port.number())).is_err(),
+        "the free port was not held"
+    );
+    port.release();
+    assert!(
+        std::net::TcpListener::bind(("127.0.0.1", port.number())).is_ok(),
+        "the released port stayed bound"
+    );
 }
 
 fn sleep_command() -> Command {

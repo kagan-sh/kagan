@@ -19,7 +19,7 @@ use crate::sidecar::{Restart, StartOptions, bind_port, plan_start, restart_polic
 #[cfg(unix)]
 use super::run;
 use super::{
-    dispatched, free_port, installed_at, open, sample_manifest, settled, thread, write_plugin,
+    Port, dispatched, free_port, installed_at, open, sample_manifest, settled, thread, write_plugin,
 };
 
 const ID: &str = "dev.test.echo";
@@ -113,6 +113,50 @@ fn sidecar_call_tick(
 ) -> Result<Value, Value> {
     let receive = dispatched(cx, probe_op(call, args));
     decode(settled(cx, &receive, tick))
+}
+
+fn start_with(
+    cx: &mut TestAppContext,
+    port: &mut Port,
+    program: &str,
+    env: Option<Value>,
+) -> Result<Value, Value> {
+    let number = port.number();
+    port.release();
+    let mut options = json!({ "port": number });
+    if let Some(env) = env {
+        options["env"] = env;
+    }
+    let args = json!([program, [], options]);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let outcome = sidecar_call(cx, "start", args.clone());
+        match outcome {
+            Err(error) if error["kind"] == "port-busy" && Instant::now() < deadline => {
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            other => return other,
+        }
+    }
+}
+
+fn start(cx: &mut TestAppContext, port: &mut Port, program: &str) -> Value {
+    start_with(cx, port, program, None).unwrap()
+}
+
+#[cfg(unix)]
+fn listen(port: u16) -> std::net::TcpListener {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match std::net::TcpListener::bind(("127.0.0.1", port)) {
+            Ok(listener) => return listener,
+            Err(_) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("cannot bind port {port}: {error}"),
+        }
+    }
 }
 
 fn data_dir(cx: &mut TestAppContext) -> PathBuf {
@@ -238,8 +282,9 @@ fn start_checks_refuse_bad_program_port_env_and_busy_port() {
         )
         .unwrap();
     }
-    let port = free_port();
-    let grant = sidecar_grant("tool", port, &["NAME"]);
+    let mut port = free_port();
+    let number = port.number();
+    let grant = sidecar_grant("tool", number, &["NAME"]);
     let check = |program: &str, port: u16, pairs: &[(&str, &str)]| {
         plan_start(
             program,
@@ -250,52 +295,58 @@ fn start_checks_refuse_bad_program_port_env_and_busy_port() {
         )
         .map(|_| ())
     };
-    assert!(check("tool", port, &[]).is_ok());
+    assert!(check("tool", number, &[]).is_ok());
     assert_eq!(
-        check("other", port, &[]).unwrap_err().kind(),
+        check("other", number, &[]).unwrap_err().kind(),
         Some("not-granted")
     );
     assert_eq!(
-        check("tool", free_port(), &[]).unwrap_err().kind(),
+        check("tool", free_port().number(), &[]).unwrap_err().kind(),
         Some("port-not-declared")
     );
     assert_eq!(
-        check("tool", port, &[("OTHER", "1")]).unwrap_err().kind(),
+        check("tool", number, &[("OTHER", "1")]).unwrap_err().kind(),
         Some("not-granted")
     );
     assert_eq!(
-        check("tool", port, &[("NAME", "a\0b")]).unwrap_err().kind(),
+        check("tool", number, &[("NAME", "a\0b")])
+            .unwrap_err()
+            .kind(),
         Some("invalid")
     );
-    assert!(check("missing", port, &[]).is_err());
-    let busy = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
-    assert_eq!(bind_port(port).unwrap_err().kind(), Some("port-busy"));
-    drop(busy);
-    assert!(bind_port(port).is_ok());
+    assert!(check("missing", number, &[]).is_err());
+    assert_eq!(bind_port(number).unwrap_err().kind(), Some("port-busy"));
+    port.release();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while bind_port(number).is_err() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(bind_port(number).is_ok());
 }
 
 #[cfg(unix)]
 #[gpui::test]
 fn sidecar_start_reports_running_and_stop_kills_the_tree(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("server.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("server.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "server.sh", "#!/bin/sh\necho run >> runs\nsleep 30\n");
-    let started = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
+    let started = start(cx, &mut port, "server.sh");
     assert_eq!(started["state"], "running");
     assert_eq!(started["reason"], Value::Null);
     assert_eq!(started["program"], "server.sh");
-    assert_eq!(started["port"], port);
+    assert_eq!(started["port"], number);
     let pid = started["pid"].as_u64().expect("pid");
     assert!(super::alive(&pid.to_string()));
     assert_eq!(
         listed(cx).note,
-        Some(format!("Keeps server.sh running on port {port}."))
+        Some(format!("Keeps server.sh running on port {number}."))
     );
     assert_eq!(
         serde_json::to_value(listed(cx)).unwrap()["note"],
-        format!("Keeps server.sh running on port {port}.")
+        format!("Keeps server.sh running on port {number}.")
     );
     let kept = cx.read(|cx| {
         cx.global::<PluginHostGlobal>()
@@ -308,9 +359,9 @@ fn sidecar_start_reports_running_and_stop_kills_the_tree(cx: &mut TestAppContext
     });
     assert_eq!(
         kept.as_deref(),
-        Some(format!("Keeps server.sh running on port {port}.").as_str())
+        Some(format!("Keeps server.sh running on port {number}.").as_str())
     );
-    let again = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
+    let again = start(cx, &mut port, "server.sh");
     assert_eq!(again["pid"], started["pid"]);
     wait_file(&data_dir(cx).join("runs"));
     let stopped = sidecar_call(cx, "stop", json!([])).unwrap();
@@ -333,23 +384,24 @@ fn sidecar_start_reports_running_and_stop_kills_the_tree(cx: &mut TestAppContext
 #[gpui::test]
 fn a_listening_sidecar_returns_its_status_on_a_repeated_start(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("server.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("server.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "server.sh", "#!/bin/sh\necho run >> runs\nsleep 30\n");
-    let started = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
+    let started = start(cx, &mut port, "server.sh");
     assert_eq!(started["state"], "running");
     let pid = started["pid"].as_u64().expect("pid");
     assert!(super::alive(&pid.to_string()));
-    let _listening = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
-    let again = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
+    let _listening = listen(number);
+    let again = start(cx, &mut port, "server.sh");
     assert_eq!(again["pid"], started["pid"]);
     assert_eq!(again["seq"], started["seq"]);
     assert_eq!(again["state"], "running");
     let other = sidecar_call(
         cx,
         "start",
-        json!(["server.sh", ["--other"], { "port": port }]),
+        json!(["server.sh", ["--other"], { "port": number }]),
     )
     .unwrap_err();
     assert_eq!(other["kind"], "program-running", "{other}");
@@ -364,13 +416,15 @@ fn a_listening_sidecar_returns_its_status_on_a_repeated_start(cx: &mut TestAppCo
 #[gpui::test]
 fn closing_processes_before_the_first_poll_spawns_nothing(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("late.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("late.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "late.sh", "#!/bin/sh\ntouch spawned\nsleep 30\n");
+    port.release();
     let receive = dispatched(
         cx,
-        probe_op("start", json!(["late.sh", [], { "port": port }])),
+        probe_op("start", json!(["late.sh", [], { "port": number }])),
     );
     let mut launched = false;
     for _ in 0..2000 {
@@ -411,15 +465,16 @@ fn closing_processes_before_the_first_poll_spawns_nothing(cx: &mut TestAppContex
 #[gpui::test]
 fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("crash.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("crash.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(
         cx,
         "crash.sh",
         "#!/bin/sh\nn=0\n[ -f runs ] && n=$(cat runs)\necho $((n + 1)) > runs\necho \"run $n\" >&2\nif [ \"$n\" = \"0\" ]; then exit 3; fi\nsleep 30\n",
     );
-    let started = sidecar_call(cx, "start", json!(["crash.sh", [], { "port": port }])).unwrap();
+    let started = start(cx, &mut port, "crash.sh");
     assert_eq!(started["state"], "running");
     assert_eq!(
         cx.read(|cx| {
@@ -490,8 +545,9 @@ fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppCont
 #[gpui::test]
 fn stopping_around_the_third_fast_crash_resolves_stopped(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("third.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("third.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(
         cx,
@@ -513,7 +569,7 @@ fi
 exit 2
 "#,
     );
-    let started = sidecar_call(cx, "start", json!(["third.sh", [], { "port": port }])).unwrap();
+    let started = start(cx, &mut port, "third.sh");
     let seq = started["seq"].as_u64().expect("seq");
     let restarting = sidecar_call(cx, "changed", json!([seq])).unwrap();
     assert_eq!(restarting["state"], "restarting");
@@ -573,15 +629,16 @@ exit 2
 #[gpui::test]
 fn three_fast_crashes_fail_and_stop_spawning(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("fail.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("fail.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(
         cx,
         "fail.sh",
         "#!/bin/sh\necho run >> runs\necho boom >&2\nexit 2\n",
     );
-    let mut current = sidecar_call(cx, "start", json!(["fail.sh", [], { "port": port }])).unwrap();
+    let mut current = start(cx, &mut port, "fail.sh");
     for _ in 0..2 {
         let seq = current["seq"].as_u64().expect("seq");
         current = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
@@ -620,15 +677,16 @@ fn three_fast_crashes_fail_and_stop_spawning(cx: &mut TestAppContext) {
 #[gpui::test]
 fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("tree.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("tree.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(
         cx,
         "tree.sh",
         "#!/bin/sh\nsleep 1000 &\necho $! > grandchild.pid\nsleep 1000\n",
     );
-    let started = sidecar_call(cx, "start", json!(["tree.sh", [], { "port": port }])).unwrap();
+    let started = start(cx, &mut port, "tree.sh");
     let parent = started["pid"].as_u64().expect("pid").to_string();
     let grandchild = wait_file(&data_dir(cx).join("grandchild.pid"));
     let grandchild = grandchild.trim().to_owned();
@@ -652,11 +710,12 @@ fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestApp
 #[gpui::test]
 fn stop_programs_kills_a_running_sidecar(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("quit.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("quit.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "quit.sh", "#!/bin/sh\nsleep 30\n");
-    let started = sidecar_call(cx, "start", json!(["quit.sh", [], { "port": port }])).unwrap();
+    let started = start(cx, &mut port, "quit.sh");
     let pid = started["pid"].as_u64().expect("pid").to_string();
     assert!(super::alive(&pid));
     let wait = cx.update(|cx| {
@@ -671,11 +730,12 @@ fn stop_programs_kills_a_running_sidecar(cx: &mut TestAppContext) {
 #[gpui::test]
 fn closing_processes_while_restarting_spawns_nothing_after(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("restart.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("restart.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "restart.sh", "#!/bin/sh\necho run >> runs\nexit 5\n");
-    let started = sidecar_call(cx, "start", json!(["restart.sh", [], { "port": port }])).unwrap();
+    let started = start(cx, &mut port, "restart.sh");
     let seq = started["seq"].as_u64().expect("seq");
     let restarting = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
     assert_eq!(restarting["state"], "restarting");
@@ -701,36 +761,33 @@ fn closing_processes_while_restarting_spawns_nothing_after(cx: &mut TestAppConte
 #[gpui::test]
 fn a_busy_port_refuses_start_and_spawns_nothing(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("busy.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("busy.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "busy.sh", "#!/bin/sh\necho spawned > spawned\nexit 0\n");
-    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
-    let refused = sidecar_call(cx, "start", json!(["busy.sh", [], { "port": port }])).unwrap_err();
+    let refused =
+        sidecar_call(cx, "start", json!(["busy.sh", [], { "port": number }])).unwrap_err();
     assert_eq!(refused["kind"], "port-busy", "{refused}");
     assert_eq!(sidecar_call(cx, "status", json!([])).unwrap(), Value::Null);
     assert!(!data_dir(cx).join("spawned").exists());
-    drop(listener);
+    port.release();
 }
 
 #[cfg(unix)]
 #[gpui::test]
 fn a_bind_failure_during_restart_reports_port_busy_reason(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("busy-restart.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("busy-restart.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "busy-restart.sh", "#!/bin/sh\necho first >&2\nexit 3\n");
-    let started = sidecar_call(
-        cx,
-        "start",
-        json!(["busy-restart.sh", [], { "port": port }]),
-    )
-    .unwrap();
+    let started = start(cx, &mut port, "busy-restart.sh");
     let seq = started["seq"].as_u64().expect("seq");
     let crashed = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
     assert_eq!(crashed["state"], "restarting");
-    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let listener = listen(number);
     let seq = crashed["seq"].as_u64().expect("seq");
     let busy = sidecar_call_tick(cx, "changed", json!([seq]), Duration::from_secs(1)).unwrap();
     assert_eq!(busy["state"], "restarting");
@@ -750,28 +807,29 @@ fn start_refuses_undeclared_port_ungranted_program_and_second_program_by_kind(
     cx: &mut TestAppContext,
 ) {
     cx.executor().allow_parking();
-    let (p1, p2) = (free_port(), free_port());
-    let plugin = sidecar_plugin(&[("one.sh", p1, &[]), ("two.sh", p2, &[])]);
+    let (mut p1, mut p2) = (free_port(), free_port());
+    let (n1, n2) = (p1.number(), p2.number());
+    let plugin = sidecar_plugin(&[("one.sh", n1, &[]), ("two.sh", n2, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "one.sh", "#!/bin/sh\ntouch ran-one\nsleep 30\n");
     install_script(cx, "two.sh", "#!/bin/sh\ntouch ran-two\nsleep 30\n");
-    sidecar_call(cx, "start", json!(["one.sh", [], { "port": p1 }])).unwrap();
-    let undeclared = sidecar_call(cx, "start", json!(["one.sh", [], { "port": p2 }])).unwrap_err();
+    start(cx, &mut p1, "one.sh");
+    let undeclared = sidecar_call(cx, "start", json!(["one.sh", [], { "port": n2 }])).unwrap_err();
     assert_eq!(undeclared["kind"], "port-not-declared", "{undeclared}");
-    let ungranted = sidecar_call(cx, "start", json!(["ghost.sh", [], { "port": p1 }])).unwrap_err();
+    let ungranted = sidecar_call(cx, "start", json!(["ghost.sh", [], { "port": n1 }])).unwrap_err();
     assert_eq!(ungranted["kind"], "not-granted", "{ungranted}");
-    let second = sidecar_call(cx, "start", json!(["two.sh", [], { "port": p2 }])).unwrap_err();
+    let second = sidecar_call(cx, "start", json!(["two.sh", [], { "port": n2 }])).unwrap_err();
     assert_eq!(second["kind"], "program-running", "{second}");
     assert!(!data_dir(cx).join("ran-two").exists());
     let ungranted_env = sidecar_call(
         cx,
         "start",
-        json!(["one.sh", [], { "port": p1, "env": { "NOPE": "1" } }]),
+        json!(["one.sh", [], { "port": n1, "env": { "NOPE": "1" } }]),
     )
     .unwrap_err();
     assert_eq!(ungranted_env["kind"], "not-granted", "{ungranted_env}");
     sidecar_call(cx, "stop", json!([])).unwrap();
-    let two = sidecar_call(cx, "start", json!(["two.sh", [], { "port": p2 }])).unwrap();
+    let two = start(cx, &mut p2, "two.sh");
     assert_eq!(two["state"], "running");
     sidecar_call(cx, "stop", json!([])).unwrap();
 }
@@ -780,16 +838,12 @@ fn start_refuses_undeclared_port_ungranted_program_and_second_program_by_kind(
 #[gpui::test]
 fn sidecar_env_drops_host_names_and_tokens(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("env.sh", port, &["ALLOWED"])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("env.sh", number, &["ALLOWED"])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "env.sh", "#!/bin/sh\nenv\nexit 0\n");
-    let started = sidecar_call(
-        cx,
-        "start",
-        json!(["env.sh", [], { "port": port, "env": { "ALLOWED": "yes" } }]),
-    )
-    .unwrap();
+    let started = start_with(cx, &mut port, "env.sh", Some(json!({ "ALLOWED": "yes" }))).unwrap();
     let seq = started["seq"].as_u64().expect("seq");
     let restarting = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
     let tail = restarting["tail"].as_str().unwrap_or_default();
@@ -804,15 +858,16 @@ fn sidecar_env_drops_host_names_and_tokens(cx: &mut TestAppContext) {
 #[gpui::test]
 fn changed_returns_the_newest_state_after_skipped_changes(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("skip.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("skip.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(
         cx,
         "skip.sh",
         "#!/bin/sh\nn=0\n[ -f runs ] && n=$(cat runs)\necho $((n + 1)) > runs\nif [ \"$n\" = \"0\" ]; then exit 1; fi\nsleep 30\n",
     );
-    let started = sidecar_call(cx, "start", json!(["skip.sh", [], { "port": port }])).unwrap();
+    let started = start(cx, &mut port, "skip.sh");
     let old_seq = started["seq"].as_u64().expect("seq");
     let runs = data_dir(cx).join("runs");
     let mut latest = started.clone();
@@ -840,11 +895,12 @@ fn changed_returns_the_newest_state_after_skipped_changes(cx: &mut TestAppContex
 #[gpui::test]
 fn changed_rejects_when_the_plugin_unloads(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("wait.sh", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("wait.sh", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "wait.sh", "#!/bin/sh\nsleep 30\n");
-    let started = sidecar_call(cx, "start", json!(["wait.sh", [], { "port": port }])).unwrap();
+    let started = start(cx, &mut port, "wait.sh");
     let seq = started["seq"].as_u64().expect("seq");
     let sidecar = cx.read(|cx| {
         cx.global::<PluginHostGlobal>()
@@ -876,11 +932,12 @@ fn changed_rejects_when_the_plugin_unloads(cx: &mut TestAppContext) {
 #[gpui::test]
 fn windows_sidecar_starts_a_cmd_and_kills_it(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let port = free_port();
-    let plugin = sidecar_plugin(&[("server.cmd", port, &[])]);
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("server.cmd", number, &[])]);
     open(cx, &[installed_at(plugin.path())]);
     install_script(cx, "server.cmd", "@echo off\r\nping -t 127.0.0.1 > nul\r\n");
-    let started = sidecar_call(cx, "start", json!(["server.cmd", [], { "port": port }])).unwrap();
+    let started = start(cx, &mut port, "server.cmd");
     assert_eq!(started["state"], "running");
     let pid = started["pid"].as_u64().expect("pid");
     sidecar_call(cx, "stop", json!([])).unwrap();
