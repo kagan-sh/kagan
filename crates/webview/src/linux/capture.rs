@@ -7,7 +7,7 @@ use crate::capture::SnapshotSender;
 use super::webview::RawWebView;
 
 impl RawWebView {
-    pub(super) fn snapshot(&self, sender: SnapshotSender) -> Result<(), CaptureError> {
+    pub(super) fn snapshot(&self, sender: SnapshotSender) {
         let webview = self.webview.clone();
         webview.snapshot(
             SnapshotRegion::Visible,
@@ -20,7 +20,6 @@ impl RawWebView {
                 let _ = sender.try_send(bytes);
             },
         );
-        Ok(())
     }
 }
 
@@ -42,26 +41,22 @@ fn surface_image(surface: &gtk::cairo::Surface) -> Result<Vec<u8>, CaptureError>
                 let row_start = y * stride;
                 let row_end = row_start + usize::try_from(width).unwrap_or(0) * 4;
                 let row = &data[row_start..row_end];
-                for pixel in row.chunks_exact(4) {
-                    let (red, green, blue, alpha) = match format {
-                        Format::Rgb24 => (pixel[2], pixel[1], pixel[0], 255),
-                        _ => {
-                            let alpha = u32::from(pixel[3]);
-                            let channel = |value: u8| -> u8 {
-                                if alpha == 0 {
-                                    0
-                                } else {
-                                    u8::try_from((u32::from(value) * 255 + alpha / 2) / alpha)
-                                        .unwrap_or(255)
-                                }
-                            };
-                            (
-                                channel(pixel[2]),
-                                channel(pixel[1]),
-                                channel(pixel[0]),
-                                pixel[3],
-                            )
-                        }
+                for pixel in row.as_chunks::<4>().0 {
+                    let (red, green, blue, alpha) = if format == Format::Rgb24 {
+                        (pixel[2], pixel[1], pixel[0], 255)
+                    } else {
+                        let alpha = u32::from(pixel[3]);
+                        let channel = |value: u8| -> u8 {
+                            (u32::from(value) * 255 + alpha / 2)
+                                .checked_div(alpha)
+                                .map_or(0, |ratio| u8::try_from(ratio).unwrap_or(255))
+                        };
+                        (
+                            channel(pixel[2]),
+                            channel(pixel[1]),
+                            channel(pixel[0]),
+                            pixel[3],
+                        )
                     };
                     pixels.extend_from_slice(&[red, green, blue, alpha]);
                 }
