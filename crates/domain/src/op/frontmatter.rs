@@ -1,10 +1,32 @@
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 
 mod flow;
+mod scalar;
 
-const MAX_DEPTH: usize = 128;
+use scalar::{
+    find_quote_close, fold_quoted, parse_double_quoted, parse_plain_scalar, parse_single_quoted,
+    strip_plain_comment,
+};
 
-pub(super) fn parse(input: &str) -> Result<Value, String> {
+pub(super) const MAX_DEPTH: usize = 128;
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("line {line}: {kind}")]
+pub(super) struct FrontmatterError {
+    pub(super) line: usize,
+    pub(super) kind: String,
+}
+
+impl FrontmatterError {
+    fn at(line: usize, kind: impl Into<String>) -> Self {
+        Self {
+            line: line + 1,
+            kind: kind.into(),
+        }
+    }
+}
+
+pub(super) fn parse(input: &str) -> Result<Value, FrontmatterError> {
     let input = input.strip_suffix('\n').unwrap_or(input);
     let lines: Vec<&str> = input.split('\n').collect();
     let mut parser = Parser { lines, pos: 0 };
@@ -12,11 +34,14 @@ pub(super) fn parse(input: &str) -> Result<Value, String> {
     if parser.pos >= parser.lines.len() {
         return Ok(Value::Null);
     }
-    let (indent, _) = line_info(parser.lines[parser.pos])?;
+    let (indent, _) = line_info(parser.lines[parser.pos], parser.pos)?;
     let value = parser.parse_block(indent, 0)?;
     parser.skip_ignored();
     if parser.pos < parser.lines.len() {
-        return Err("unexpected trailing content".into());
+        return Err(FrontmatterError::at(
+            parser.pos,
+            "unexpected trailing content",
+        ));
     }
     Ok(value)
 }
@@ -39,31 +64,37 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_block(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
-        check_depth(depth)?;
-        let line = self.lines.get(self.pos).ok_or("unexpected end of input")?;
-        let (at, content) = line_info(line)?;
+    fn parse_block(&mut self, indent: usize, depth: usize) -> Result<Value, FrontmatterError> {
+        let line_no = self.pos;
+        check_depth(depth, line_no)?;
+        let line = self
+            .lines
+            .get(line_no)
+            .ok_or_else(|| FrontmatterError::at(line_no, "unexpected end of input"))?;
+        let (at, content) = line_info(line, line_no)?;
         if at != indent {
-            return Err("bad indentation".into());
+            return Err(FrontmatterError::at(line_no, "bad indentation"));
         }
         if is_seq_item(content) {
             return self.parse_sequence(indent, depth);
         }
-        if split_key_value(content)?.is_some() {
+        if split_key_value(content, line_no)?.is_some() {
             return self.parse_mapping(indent, depth);
         }
         self.pos += 1;
-        parse_inline(content)
+        self.parse_scalar(content, line_no, indent)
     }
 
-    fn parse_mapping(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
-        let line = self.lines[self.pos];
-        let (_, content) = line_info(line)?;
-        let (key, rest) = split_key_value(content)?.ok_or("expected a mapping entry")?;
+    fn parse_mapping(&mut self, indent: usize, depth: usize) -> Result<Value, FrontmatterError> {
+        let line_no = self.pos;
+        let line = self.lines[line_no];
+        let (_, content) = line_info(line, line_no)?;
+        let (key, rest) = split_key_value(content, line_no)?
+            .ok_or_else(|| FrontmatterError::at(line_no, "expected a mapping entry"))?;
         self.pos += 1;
         let mut map = Map::new();
-        let value = self.parse_mapping_value(indent, rest, depth)?;
-        insert(&mut map, key, value)?;
+        let value = self.parse_mapping_value(indent, rest, depth, line_no)?;
+        insert(&mut map, key, value, line_no)?;
         self.parse_mapping_tail(indent, map, depth)
     }
 
@@ -72,23 +103,28 @@ impl Parser<'_> {
         indent: usize,
         mut map: Map<String, Value>,
         depth: usize,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, FrontmatterError> {
         loop {
             self.skip_ignored();
             let Some(line) = self.lines.get(self.pos) else {
                 break;
             };
-            let (at, content) = line_info(line)?;
+            let line_no = self.pos;
+            let (at, content) = line_info(line, line_no)?;
             if at < indent {
                 break;
             }
             if at > indent || is_seq_item(content) {
-                return Err("unexpected indentation in mapping".into());
+                return Err(FrontmatterError::at(
+                    line_no,
+                    "unexpected indentation in mapping",
+                ));
             }
-            let (key, rest) = split_key_value(content)?.ok_or("expected a mapping entry")?;
+            let (key, rest) = split_key_value(content, line_no)?
+                .ok_or_else(|| FrontmatterError::at(line_no, "expected a mapping entry"))?;
             self.pos += 1;
-            let value = self.parse_mapping_value(indent, rest, depth)?;
-            insert(&mut map, key, value)?;
+            let value = self.parse_mapping_value(indent, rest, depth, line_no)?;
+            insert(&mut map, key, value, line_no)?;
         }
         Ok(Value::Object(map))
     }
@@ -98,15 +134,17 @@ impl Parser<'_> {
         indent: usize,
         rest: &str,
         depth: usize,
-    ) -> Result<Value, String> {
-        check_depth(depth)?;
+        line_no: usize,
+    ) -> Result<Value, FrontmatterError> {
+        check_depth(depth, line_no)?;
         let rest = rest.trim_start_matches([' ', '\t']);
         if rest.is_empty() || rest.starts_with('#') {
             self.skip_ignored();
             let Some(line) = self.lines.get(self.pos) else {
                 return Ok(Value::Null);
             };
-            let (at, content) = line_info(line)?;
+            let next_line = self.pos;
+            let (at, content) = line_info(line, next_line)?;
             if at > indent {
                 return self.parse_block(at, depth + 1);
             }
@@ -116,17 +154,132 @@ impl Parser<'_> {
             return Ok(Value::Null);
         }
         if rest.starts_with('|') || rest.starts_with('>') {
-            return self.parse_block_scalar(indent, rest);
+            return self.parse_block_scalar(indent, rest, line_no);
         }
-        parse_inline(rest)
+        self.parse_scalar(rest, line_no, indent + 1)
     }
 
-    fn parse_block_scalar(&mut self, indent: usize, rest: &str) -> Result<Value, String> {
+    fn parse_scalar(
+        &mut self,
+        text: &str,
+        start_line: usize,
+        min_indent: usize,
+    ) -> Result<Value, FrontmatterError> {
+        let text = text.trim_start_matches([' ', '\t']);
+        if text.is_empty() || text.starts_with('#') {
+            return Ok(Value::Null);
+        }
+        match text.as_bytes()[0] {
+            b'\'' | b'"' => self.parse_quoted_scalar(text, start_line, min_indent),
+            b'[' | b'{' => parse_inline(text, start_line),
+            _ => self.parse_plain_multiline(text, start_line, min_indent),
+        }
+    }
+
+    fn parse_plain_multiline(
+        &mut self,
+        text: &str,
+        start_line: usize,
+        min_indent: usize,
+    ) -> Result<Value, FrontmatterError> {
+        let mut out = strip_plain_comment(text).trim_end().to_owned();
+        let mut index = self.pos;
+        let mut consumed_to = self.pos;
+        let mut blanks = 0usize;
+        while index < self.lines.len() {
+            let line = self.lines[index];
+            if line.trim().is_empty() {
+                blanks += 1;
+                index += 1;
+                continue;
+            }
+            let (at, content) = line_info(line, index)?;
+            if at < min_indent || content.starts_with('#') {
+                break;
+            }
+            if split_key_value(content, index)?.is_some() || is_seq_item(content) {
+                return Err(FrontmatterError::at(
+                    index,
+                    "unexpected indentation in mapping",
+                ));
+            }
+            let piece = strip_plain_comment(content).trim_end();
+            if piece.is_empty() {
+                break;
+            }
+            if blanks == 0 {
+                out.push(' ');
+            } else {
+                for _ in 0..blanks {
+                    out.push('\n');
+                }
+            }
+            out.push_str(piece);
+            blanks = 0;
+            consumed_to = index + 1;
+            index += 1;
+        }
+        self.pos = consumed_to;
+        parse_plain_scalar(&out, start_line)
+    }
+
+    fn parse_quoted_scalar(
+        &mut self,
+        text: &str,
+        start_line: usize,
+        min_indent: usize,
+    ) -> Result<Value, FrontmatterError> {
+        let quote = text.as_bytes()[0];
+        let unterminated = if quote == b'\'' {
+            "unterminated single-quoted string"
+        } else {
+            "unterminated double-quoted string"
+        };
+        let mut raw = text.to_owned();
+        let mut last_line = start_line;
+        loop {
+            if let Some(close) = find_quote_close(&raw, quote) {
+                ensure_trailing(&raw[close + 1..], last_line)?;
+                let folded = fold_quoted(&raw[1..close], quote);
+                let mut quoted = String::with_capacity(folded.len() + 2);
+                quoted.push(quote as char);
+                quoted.push_str(&folded);
+                quoted.push(quote as char);
+                let value = if quote == b'\'' {
+                    parse_single_quoted(&quoted, start_line)?.0
+                } else {
+                    parse_double_quoted(&quoted, start_line)?.0
+                };
+                self.pos = last_line + 1;
+                return Ok(Value::String(value));
+            }
+            let next_line = last_line + 1;
+            let Some(line) = self.lines.get(next_line) else {
+                return Err(FrontmatterError::at(start_line, unterminated));
+            };
+            if !line.trim().is_empty() {
+                let (at, _) = line_info(line, next_line)?;
+                if at < min_indent {
+                    return Err(FrontmatterError::at(start_line, unterminated));
+                }
+            }
+            raw.push('\n');
+            raw.push_str(line);
+            last_line = next_line;
+        }
+    }
+
+    fn parse_block_scalar(
+        &mut self,
+        indent: usize,
+        rest: &str,
+        line_no: usize,
+    ) -> Result<Value, FrontmatterError> {
         let folded = rest.starts_with('>');
         let token = rest.split_whitespace().next().unwrap_or("");
         let trailing = rest[token.len()..].trim_start();
         if !trailing.is_empty() && !trailing.starts_with('#') {
-            return Err("invalid block scalar header".into());
+            return Err(FrontmatterError::at(line_no, "invalid block scalar header"));
         }
         let mut strip = false;
         let mut keep = false;
@@ -136,7 +289,9 @@ impl Parser<'_> {
                 b'-' if !strip && !keep => strip = true,
                 b'+' if !strip && !keep => keep = true,
                 b'1'..=b'9' if explicit.is_none() => explicit = Some(usize::from(byte - b'0')),
-                _ => return Err("invalid block scalar header".into()),
+                _ => {
+                    return Err(FrontmatterError::at(line_no, "invalid block scalar header"));
+                }
             }
         }
         let mut content: Vec<String> = Vec::new();
@@ -170,7 +325,10 @@ impl Parser<'_> {
                 if spaces <= indent {
                     break;
                 }
-                return Err("bad indentation in block scalar".into());
+                return Err(FrontmatterError::at(
+                    self.pos,
+                    "bad indentation in block scalar",
+                ));
             }
             content.push(raw[block_indent..].to_owned());
             self.pos += 1;
@@ -195,20 +353,25 @@ impl Parser<'_> {
         Ok(Value::String(chomped))
     }
 
-    fn parse_sequence(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
-        check_depth(depth)?;
+    fn parse_sequence(&mut self, indent: usize, depth: usize) -> Result<Value, FrontmatterError> {
+        let line_no = self.pos;
+        check_depth(depth, line_no)?;
         let mut items = Vec::new();
         loop {
             self.skip_ignored();
             let Some(line) = self.lines.get(self.pos) else {
                 break;
             };
-            let (at, content) = line_info(line)?;
+            let line_no = self.pos;
+            let (at, content) = line_info(line, line_no)?;
             if at < indent {
                 break;
             }
             if at > indent {
-                return Err("unexpected indentation in sequence".into());
+                return Err(FrontmatterError::at(
+                    line_no,
+                    "unexpected indentation in sequence",
+                ));
             }
             if !is_seq_item(content) {
                 break;
@@ -219,27 +382,32 @@ impl Parser<'_> {
             let value = if after.is_empty() || after.starts_with('#') {
                 self.parse_nested_value(indent, depth)?
             } else if after.starts_with('|') || after.starts_with('>') {
-                self.parse_block_scalar(indent, after)?
-            } else if let Some((key, rest)) = split_key_value(after)? {
+                self.parse_block_scalar(indent, after, line_no)?
+            } else if let Some((key, rest)) = split_key_value(after, line_no)? {
                 let mut map = Map::new();
-                let value = self.parse_mapping_value(column, rest, depth + 1)?;
-                insert(&mut map, key, value)?;
+                let value = self.parse_mapping_value(column, rest, depth + 1, line_no)?;
+                insert(&mut map, key, value, line_no)?;
                 self.parse_mapping_tail(column, map, depth + 1)?
             } else {
-                parse_inline(after)?
+                self.parse_scalar(after, line_no, indent + 1)?
             };
             items.push(value);
         }
         Ok(Value::Array(items))
     }
 
-    fn parse_nested_value(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
-        check_depth(depth)?;
+    fn parse_nested_value(
+        &mut self,
+        indent: usize,
+        depth: usize,
+    ) -> Result<Value, FrontmatterError> {
+        check_depth(depth, self.pos)?;
         self.skip_ignored();
         let Some(line) = self.lines.get(self.pos) else {
             return Ok(Value::Null);
         };
-        let (at, _) = line_info(line)?;
+        let line_no = self.pos;
+        let (at, _) = line_info(line, line_no)?;
         if at > indent {
             self.parse_block(at, depth + 1)
         } else {
@@ -248,18 +416,24 @@ impl Parser<'_> {
     }
 }
 
-fn check_depth(depth: usize) -> Result<(), String> {
+pub(super) fn check_depth(depth: usize, line: usize) -> Result<(), FrontmatterError> {
     if depth > MAX_DEPTH {
-        Err("frontmatter nesting is too deep".into())
+        Err(FrontmatterError::at(
+            line,
+            "frontmatter nesting is too deep",
+        ))
     } else {
         Ok(())
     }
 }
 
-fn line_info(line: &str) -> Result<(usize, &str), String> {
+fn line_info(line: &str, line_no: usize) -> Result<(usize, &str), FrontmatterError> {
     let spaces = line.bytes().take_while(|byte| *byte == b' ').count();
     if line.as_bytes().get(spaces) == Some(&b'\t') {
-        return Err("tab indentation is not allowed".into());
+        return Err(FrontmatterError::at(
+            line_no,
+            "tab indentation is not allowed",
+        ));
     }
     Ok((spaces, &line[spaces..]))
 }
@@ -271,15 +445,21 @@ fn is_seq_item(content: &str) -> bool {
             .is_some_and(|rest| rest.starts_with([' ', '\t']))
 }
 
-fn split_key_value(content: &str) -> Result<Option<(String, &str)>, String> {
+fn split_key_value(
+    content: &str,
+    line_no: usize,
+) -> Result<Option<(String, &str)>, FrontmatterError> {
     if content.starts_with(['[', '{']) {
         return Ok(None);
     }
     if content.starts_with('\'') || content.starts_with('"') {
-        let (key, end) = if content.starts_with('\'') {
-            parse_single_quoted(content)?
+        let parsed = if content.starts_with('\'') {
+            parse_single_quoted(content, line_no)
         } else {
-            parse_double_quoted(content)?
+            parse_double_quoted(content, line_no)
+        };
+        let Ok((key, end)) = parsed else {
+            return Ok(None);
         };
         let after = content[end..].trim_start_matches([' ', '\t']);
         let Some(rest) = after.strip_prefix(':') else {
@@ -298,7 +478,7 @@ fn split_key_value(content: &str) -> Result<Option<(String, &str)>, String> {
         if next.is_none_or(|byte| matches!(byte, b' ' | b'\t')) {
             let key = content[..index].trim_end();
             if key.is_empty() {
-                return Err("empty mapping key".into());
+                return Err(FrontmatterError::at(line_no, "empty mapping key"));
             }
             return Ok(Some((key.to_owned(), &content[index + 1..])));
         }
@@ -310,33 +490,37 @@ pub(super) fn insert(
     map: &mut Map<String, Value>,
     key: String,
     value: Value,
-) -> Result<(), String> {
+    line_no: usize,
+) -> Result<(), FrontmatterError> {
     if map.contains_key(&key) {
-        return Err(format!("duplicate key {key}"));
+        return Err(FrontmatterError::at(
+            line_no,
+            format!("duplicate key {key}"),
+        ));
     }
     map.insert(key, value);
     Ok(())
 }
 
-fn parse_inline(rest: &str) -> Result<Value, String> {
+fn parse_inline(rest: &str, line_no: usize) -> Result<Value, FrontmatterError> {
     let text = rest.trim_start_matches([' ', '\t']);
     if text.is_empty() || text.starts_with('#') {
         return Ok(Value::Null);
     }
     match text.as_bytes()[0] {
         b'\'' => {
-            let (value, end) = parse_single_quoted(text)?;
-            ensure_trailing(&text[end..])?;
+            let (value, end) = parse_single_quoted(text, line_no)?;
+            ensure_trailing(&text[end..], line_no)?;
             Ok(Value::String(value))
         }
         b'"' => {
-            let (value, end) = parse_double_quoted(text)?;
-            ensure_trailing(&text[end..])?;
+            let (value, end) = parse_double_quoted(text, line_no)?;
+            ensure_trailing(&text[end..], line_no)?;
             Ok(Value::String(value))
         }
         b'[' | b'{' => {
-            let (value, end) = flow::parse_value(text, 0, 0)?;
-            ensure_trailing(&text[end..])?;
+            let (value, end) = flow::parse_value(text, 0, 0, line_no)?;
+            ensure_trailing(&text[end..], line_no)?;
             Ok(value)
         }
         _ => {
@@ -344,183 +528,21 @@ fn parse_inline(rest: &str) -> Result<Value, String> {
             if plain.is_empty() {
                 return Ok(Value::Null);
             }
-            parse_plain_scalar(plain)
+            parse_plain_scalar(plain, line_no)
         }
     }
 }
 
-fn ensure_trailing(rest: &str) -> Result<(), String> {
+fn ensure_trailing(rest: &str, line_no: usize) -> Result<(), FrontmatterError> {
     let rest = rest.trim_start_matches([' ', '\t']);
     if rest.is_empty() || rest.starts_with('#') {
         Ok(())
     } else {
-        Err("unexpected characters after value".into())
+        Err(FrontmatterError::at(
+            line_no,
+            "unexpected characters after value",
+        ))
     }
-}
-
-fn strip_plain_comment(text: &str) -> &str {
-    for (index, byte) in text.bytes().enumerate() {
-        if byte == b'#' && (index == 0 || matches!(text.as_bytes()[index - 1], b' ' | b'\t')) {
-            return &text[..index];
-        }
-    }
-    text
-}
-
-pub(super) fn parse_plain_scalar(text: &str) -> Result<Value, String> {
-    if matches!(text, "null" | "Null" | "NULL" | "~") {
-        return Ok(Value::Null);
-    }
-    if matches!(text, "true" | "True" | "TRUE") {
-        return Ok(Value::Bool(true));
-    }
-    if matches!(text, "false" | "False" | "FALSE") {
-        return Ok(Value::Bool(false));
-    }
-    if matches!(
-        text.as_bytes()[0],
-        b'&' | b'*' | b'!' | b'%' | b'@' | b'`' | b'|' | b'>'
-    ) {
-        return Err("unsupported YAML indicator".into());
-    }
-    if let Some(number) = parse_int(text) {
-        return Ok(Value::Number(number));
-    }
-    if let Some(number) = parse_float(text) {
-        return Ok(Value::Number(number));
-    }
-    Ok(Value::String(text.to_owned()))
-}
-
-fn parse_int(text: &str) -> Option<Number> {
-    let (negative, body) = match text.as_bytes().first() {
-        Some(b'-') => (true, &text[1..]),
-        Some(b'+') => (false, &text[1..]),
-        _ => (false, text),
-    };
-    let (radix, digits) = match body.get(..2) {
-        Some("0x") => (16, &body[2..]),
-        Some("0o") => (8, &body[2..]),
-        Some("0b") => (2, &body[2..]),
-        _ => (10, body),
-    };
-    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
-        return None;
-    }
-    if radix == 10 && digits.len() > 1 && digits.starts_with('0') {
-        return None;
-    }
-    if negative {
-        i64::from_str_radix(&format!("-{digits}"), radix)
-            .ok()
-            .map(Number::from)
-    } else {
-        u64::from_str_radix(digits, radix).ok().map(Number::from)
-    }
-}
-
-fn parse_float(text: &str) -> Option<Number> {
-    if !text.bytes().any(|byte| matches!(byte, b'.' | b'e' | b'E')) {
-        return None;
-    }
-    Number::from_f64(text.parse::<f64>().ok().filter(|value| value.is_finite())?)
-}
-
-pub(super) fn parse_single_quoted(text: &str) -> Result<(String, usize), String> {
-    let mut chars = text.char_indices().peekable();
-    if !matches!(chars.next(), Some((_, '\''))) {
-        return Err("expected a single-quoted string".into());
-    }
-    let mut out = String::new();
-    loop {
-        match chars.next() {
-            Some((_, '\'')) => {
-                if matches!(chars.peek(), Some((_, '\''))) {
-                    chars.next();
-                    out.push('\'');
-                } else {
-                    let end = chars.peek().map_or(text.len(), |(index, _)| *index);
-                    return Ok((out, end));
-                }
-            }
-            Some((_, c)) => out.push(c),
-            None => return Err("unterminated single-quoted string".into()),
-        }
-    }
-}
-
-pub(super) fn parse_double_quoted(text: &str) -> Result<(String, usize), String> {
-    let mut chars = text.char_indices().peekable();
-    if !matches!(chars.next(), Some((_, '"'))) {
-        return Err("expected a double-quoted string".into());
-    }
-    let mut out = String::new();
-    loop {
-        match chars.next() {
-            Some((_, '"')) => {
-                let end = chars.peek().map_or(text.len(), |(index, _)| *index);
-                return Ok((out, end));
-            }
-            Some((_, '\\')) => parse_escape(&mut chars, &mut out)?,
-            Some((_, c)) => out.push(c),
-            None => return Err("unterminated double-quoted string".into()),
-        }
-    }
-}
-
-fn parse_escape(
-    chars: &mut std::iter::Peekable<std::str::CharIndices<'_>>,
-    out: &mut String,
-) -> Result<(), String> {
-    let (_, escape) = chars.next().ok_or("unterminated escape sequence")?;
-    let simple = match escape {
-        '0' => Some('\0'),
-        'a' => Some('\u{7}'),
-        'b' => Some('\u{8}'),
-        't' | '\t' => Some('\t'),
-        'n' => Some('\n'),
-        'v' => Some('\u{b}'),
-        'f' => Some('\u{c}'),
-        'r' => Some('\r'),
-        'e' => Some('\u{1b}'),
-        ' ' => Some(' '),
-        '"' => Some('"'),
-        '/' => Some('/'),
-        '\\' => Some('\\'),
-        'N' => Some('\u{85}'),
-        '_' => Some('\u{a0}'),
-        'L' => Some('\u{2028}'),
-        'P' => Some('\u{2029}'),
-        _ => None,
-    };
-    if let Some(c) = simple {
-        out.push(c);
-        return Ok(());
-    }
-    let width = match escape {
-        'x' => 2,
-        'u' => 4,
-        'U' => 8,
-        '\n' | '\r' => {
-            while matches!(chars.peek(), Some((_, c)) if matches!(c, ' ' | '\t')) {
-                chars.next();
-            }
-            return Ok(());
-        }
-        _ => return Err("invalid escape sequence".into()),
-    };
-    let mut code = 0u32;
-    for _ in 0..width {
-        let (_, c) = chars.next().ok_or("incomplete escape sequence")?;
-        let digit = c.to_digit(16).ok_or("invalid hex escape")?;
-        code = code
-            .checked_mul(16)
-            .and_then(|value| value.checked_add(digit))
-            .ok_or("invalid escape")?;
-    }
-    let c = char::from_u32(code).ok_or("invalid unicode escape")?;
-    out.push(c);
-    Ok(())
 }
 
 fn fold_lines(lines: &[String]) -> String {
