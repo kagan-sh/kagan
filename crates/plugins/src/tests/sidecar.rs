@@ -12,7 +12,7 @@ use tempfile::TempDir;
 #[cfg(unix)]
 use crate::PluginHostGlobal;
 use crate::manifest::Sidecar as SidecarGrant;
-use crate::sidecar::{Restart, StartOptions, plan_start, restart_policy};
+use crate::sidecar::{Restart, StartOptions, bind_port, plan_start, restart_policy};
 
 #[cfg(unix)]
 use super::run;
@@ -258,11 +258,9 @@ fn start_checks_refuse_bad_program_port_env_and_busy_port() {
     );
     assert!(check("missing", port, &[]).is_err());
     let busy = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
-    assert_eq!(
-        check("tool", port, &[]).unwrap_err().kind(),
-        Some("port-busy")
-    );
+    assert_eq!(bind_port(port).unwrap_err().kind(), Some("port-busy"));
     drop(busy);
+    assert!(bind_port(port).is_ok());
 }
 
 #[cfg(unix)]
@@ -316,6 +314,37 @@ fn sidecar_start_reports_running_and_stop_kills_the_tree(cx: &mut TestAppContext
         1,
         "a repeated start did not spawn again"
     );
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_listening_sidecar_returns_its_status_on_a_repeated_start(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("server.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "server.sh", "#!/bin/sh\necho run >> runs\nsleep 30\n");
+    let started = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
+    assert_eq!(started["state"], "running");
+    let pid = started["pid"].as_u64().expect("pid");
+    assert!(super::alive(&pid.to_string()));
+    let _listening = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let again = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
+    assert_eq!(again["pid"], started["pid"]);
+    assert_eq!(again["seq"], started["seq"]);
+    assert_eq!(again["state"], "running");
+    let other = sidecar_call(
+        cx,
+        "start",
+        json!(["server.sh", ["--other"], { "port": port }]),
+    )
+    .unwrap_err();
+    assert_eq!(other["kind"], "program-running", "{other}");
+    wait_file(&data_dir(cx).join("runs"));
+    sidecar_call(cx, "stop", json!([])).unwrap();
+    assert!(super::gone(&pid.to_string()));
+    let runs = std::fs::read_to_string(data_dir(cx).join("runs")).unwrap();
+    assert_eq!(runs.lines().count(), 1);
 }
 
 #[cfg(unix)]

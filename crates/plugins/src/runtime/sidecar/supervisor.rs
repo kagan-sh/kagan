@@ -275,7 +275,7 @@ fn log_exit(shared: &Shared, config: &RunConfig, exit_code: Option<i32>, tail: &
     );
 }
 
-pub(super) fn bind_port(port: u16) -> Result<(), HostError> {
+pub(crate) fn bind_port(port: u16) -> Result<(), HostError> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", port))
         .map_err(|_| HostError::new(format!("port {port} is busy")).with_kind("port-busy"))?;
     drop(listener);

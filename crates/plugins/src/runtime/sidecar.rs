@@ -26,7 +26,8 @@ pub(crate) const DECLARATIONS: &str = include_str!("sidecar.d.ts");
 
 mod supervisor;
 
-use supervisor::{Run, bind_port, make_status, supervise};
+pub(crate) use supervisor::bind_port;
+use supervisor::{Run, make_status, supervise};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -295,6 +296,7 @@ impl Sidecar {
                         .with_kind("program-running"),
                 );
             }
+            bind_port(config.port)?;
             let (kill, killed) = async_channel::bounded(1);
             let (finish, finished) = async_channel::bounded(1);
             inner.backoff = None;
@@ -460,7 +462,6 @@ pub(crate) fn plan_start(
         .map_err(|error| error.with_kind("invalid"))?;
     let resolved = crate::process::resolve_data(program, data_dir)
         .map_err(|error| error.with_kind("invalid"))?;
-    bind_port(options.port)?;
     Ok(StartPlan {
         config: RunConfig {
             program: program.to_owned(),
