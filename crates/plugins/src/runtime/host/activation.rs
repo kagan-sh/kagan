@@ -527,8 +527,9 @@ impl PluginHost {
                 Ok(prepared) => prepared,
                 Err(error) => return Task::ready(Err(error)),
             };
-        active.generation += 1;
-        let generation = active.generation;
+        self.next_generation += 1;
+        let generation = self.next_generation;
+        active.generation = generation;
         let root = active.root.clone();
         let entry = active.manifest.entry.clone();
         let (starter, receiver) = async_channel::bounded(1);

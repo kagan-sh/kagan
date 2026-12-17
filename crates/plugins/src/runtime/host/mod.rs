@@ -68,6 +68,7 @@ pub fn init(cx: &mut App) -> Task<Result<()>> {
         active: BTreeMap::new(),
         previews: crate::runtime::preview::Previews::new(&workspace, cx),
         next_activation: 0,
+        next_generation: 0,
         permits: BTreeMap::new(),
         drop_pages: None,
         _events: cx.subscribe(&workspace, |_, _, event, cx| {
@@ -221,6 +222,7 @@ pub struct PluginHost {
     pub(crate) active: BTreeMap<PluginId, Active>,
     pub(crate) previews: crate::runtime::preview::Previews,
     pub(crate) next_activation: u64,
+    pub(crate) next_generation: u64,
     pub(crate) permits: BTreeMap<PluginId, Arc<Mutex<Option<u64>>>>,
     pub(crate) drop_pages: Option<DropPages>,
     pub(crate) _events: Subscription,
@@ -361,7 +363,7 @@ fn dispatch(request: PluginRequest, cx: &mut App) -> Task<Result<OpResult>> {
     }
 }
 impl PluginHost {
-    /// Registers a UI hook that drops native pages for a plugin before `WebKit` store removal.
+    /// Registers a UI hook that drops a plugin's native pages when it stops or is removed.
     pub fn set_drop_pages(&mut self, drop_pages: DropPages) {
         self.drop_pages = Some(drop_pages);
     }

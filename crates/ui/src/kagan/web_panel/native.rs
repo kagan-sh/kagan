@@ -585,11 +585,10 @@ fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
     {
         open.push((slot.id.clone(), left));
     }
-    if let Some(page) = kagan.screen.committed_page()
+    if let Some(page) = kagan.screen.page()
         && page.web.is_some()
     {
-        let drawn = !full && kagan.screen.page().is_some_and(|shown| shown.id == page.id);
-        open.push((page.id.clone(), drawn));
+        open.push((page.id.clone(), !full));
     }
     for (slot, drawn) in [
         (HostSlot::Threads, left),
