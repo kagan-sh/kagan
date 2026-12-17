@@ -179,7 +179,7 @@ _Avoid_: cron job, cron, background job, service
 
 **Watch**:
 A plugin's request to hear when a file inside its read roots changes. One watch thread in kagan sleeps in the kernel and wakes only for a change or a control message, so plugins never poll.
-_Avoid_: Poll, watcher
+_Avoid_: Poll
 
 **Automation**:
 A named text, a program line, and a time, that starts a thread in one project. The time is every N minutes, every day or every weekday at a local clock time, a five-field cron expression, or once at a time. Each run starts a thread in a chosen environment, with the program line and the agent options it names, and sends the text once the program is running. The history lists the last ten threads a run started. A paused automation does not start another thread. A thread it already started is left alone. It does not run while kagan is quit.

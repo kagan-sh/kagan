@@ -160,7 +160,7 @@ impl Watcher {
     ///
     /// # Errors
     ///
-    /// When the platform platform cannot watch the folder or its file.
+    /// When the platform cannot watch the folder or its file.
     pub fn watch(
         &self,
         folder: Folder,
