@@ -31,7 +31,7 @@ import { next, reply } from "kagan/jobs";
         header: response.headers.get("x-probe"),
       }) });
     } catch (error) {
-      reply(job.id, { text: String(error), isError: true });
+      reply(job.id, { text: JSON.stringify({ message: String(error), kind: error.kind ?? null }), isError: true });
     }
   }
 })();
@@ -115,6 +115,86 @@ fn fetch_plugin(cx: &mut TestAppContext, grant: Option<u16>) -> tempfile::TempDi
     fetch_plugin_ports(cx, grant.into_iter().collect())
 }
 
+const CONCURRENCY_PROBE: &str = r#"
+import { next, reply } from "kagan/jobs";
+(async () => {
+  for (;;) {
+    const job = await next();
+    if (job.name !== "probe") { reply(job.id, null); continue; }
+    const input = job.input || {};
+    const answers = await Promise.all(input.urls.map((url) =>
+      fetch(url).then((response) => response.text(), (error) => "error:" + String(error))
+    ));
+    reply(job.id, { text: JSON.stringify(answers) });
+  }
+})();
+"#;
+
+#[gpui::test]
+fn a_plugin_runs_at_most_four_network_calls_at_once(cx: &mut TestAppContext) {
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Observed {
+        active: usize,
+        max: usize,
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let observed = Arc::new(Mutex::new(Observed::default()));
+    let seen = observed.clone();
+    let server = std::thread::spawn(move || {
+        let mut workers = Vec::new();
+        for _ in 0..6 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let seen = seen.clone();
+            workers.push(std::thread::spawn(move || {
+                let _ = read_request(&mut stream);
+                {
+                    let mut seen = seen.lock().unwrap();
+                    seen.active += 1;
+                    seen.max = seen.max.max(seen.active);
+                }
+                std::thread::sleep(Duration::from_millis(200));
+                let _ = stream.write_all(&response(
+                    "200 OK",
+                    &[("Content-Length", "2".to_owned())],
+                    b"ok",
+                ));
+                let _ = stream.flush();
+                seen.lock().unwrap().active -= 1;
+            }));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+    });
+    let _plugin = fetch_plugin_script(cx, vec![port], CONCURRENCY_PROBE);
+    let urls: Vec<String> = (0..6)
+        .map(|index| format!("http://127.0.0.1:{port}/{index}"))
+        .collect();
+    let result = answered(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "probe".into(),
+            input: json!({ "urls": urls }),
+        }),
+    )
+    .unwrap();
+    let OpResult::ToolReply { text, is_error } = result else {
+        panic!("not a tool reply");
+    };
+    assert!(!is_error, "{text}");
+    assert_eq!(
+        serde_json::from_str::<Vec<String>>(&text).unwrap(),
+        vec!["ok"; 6]
+    );
+    server.join().unwrap();
+    assert_eq!(observed.lock().unwrap().max, 4);
+}
+
 const CANCEL_PROBE: &str = r#"
 import { next, reply } from "kagan/jobs";
 (async () => {
@@ -174,7 +254,29 @@ fn fetch_plugin_script(
     plugin
 }
 
-fn fetch(cx: &mut TestAppContext, url: &str, init: Option<Value>) -> Result<Value, String> {
+#[derive(Debug)]
+struct Failure {
+    message: String,
+    kind: Option<String>,
+}
+
+impl Failure {
+    fn message(&self) -> &str {
+        &self.message
+    }
+
+    fn kind(&self) -> Option<&str> {
+        self.kind.as_deref()
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+fn fetch(cx: &mut TestAppContext, url: &str, init: Option<Value>) -> Result<Value, Failure> {
     let input = match init {
         Some(init) => json!({ "url": url, "init": init }),
         None => json!({ "url": url }),
@@ -192,7 +294,13 @@ fn fetch(cx: &mut TestAppContext, url: &str, init: Option<Value>) -> Result<Valu
         panic!("not a tool reply")
     };
     if is_error {
-        Err(text)
+        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        Err(Failure {
+            message: value["text"]
+                .as_str()
+                .map_or_else(|| text.clone(), str::to_owned),
+            kind: value["kind"].as_str().map(str::to_owned),
+        })
     } else {
         Ok(serde_json::from_str(&text).unwrap())
     }
@@ -475,10 +583,7 @@ fn fetch_refuses_cross_origin_307_and_308_posts(cx: &mut TestAppContext) {
             Some(json!({ "method": "POST", "body": "payload" })),
         )
         .unwrap_err();
-        assert!(
-            error.contains("cross-origin") && error.contains("POST"),
-            "{status}: {error}"
-        );
+        assert_eq!(error.kind(), Some("redirect-refused"), "{status}: {error}");
         assert!(
             matches!(
                 target.accept(),
@@ -512,7 +617,7 @@ fn fetch_refuses_cross_origin_redirects_with_caller_headers(cx: &mut TestAppCont
         Some(json!({ "headers": { "X-Api-Key": "secret" } })),
     )
     .unwrap_err();
-    assert!(error.contains("request headers"), "{error}");
+    assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
     assert!(
         matches!(
             target.accept(),
@@ -579,7 +684,7 @@ fn fetch_reauthorizes_every_redirect_target(cx: &mut TestAppContext) {
     });
     let _plugin = fetch_plugin(cx, Some(port));
     let error = fetch(cx, &format!("http://127.0.0.1:{port}/redirect"), None).unwrap_err();
-    assert!(error.contains("redirect target is not allowed"), "{error}");
+    assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
     assert!(
         matches!(
             target.accept(),
@@ -601,7 +706,8 @@ fn fetch_rejects_a_response_over_the_buffer_limit(cx: &mut TestAppContext) {
     });
     let _plugin = fetch_plugin(cx, Some(port));
     let error = fetch(cx, &format!("http://127.0.0.1:{port}/large"), None).unwrap_err();
-    assert!(error.contains("8388608 byte limit"), "{error}");
+    assert_eq!(error.kind(), Some("too-big"), "{error}");
+    assert!(error.message().contains("8388608 byte limit"), "{error}");
     server.join().unwrap();
 }
 
@@ -614,13 +720,25 @@ fn fetch_refuses_prohibited_headers_userinfo_and_ip_literals(cx: &mut TestAppCon
         Some(json!({ "headers": { "Host": "evil.example" } })),
     )
     .unwrap_err();
-    assert!(bad_header.contains("may not set `Host`"), "{bad_header}");
+    assert!(
+        bad_header.message().contains("may not set `Host`"),
+        "{bad_header}"
+    );
     let userinfo = fetch(cx, "https://user:pass@example.test/x", None).unwrap_err();
-    assert!(userinfo.contains("must not carry userinfo"), "{userinfo}");
+    assert!(
+        userinfo.message().contains("must not carry userinfo"),
+        "{userinfo}"
+    );
     let literal = fetch(cx, "https://192.0.2.1/x", None).unwrap_err();
-    assert!(literal.contains("names an IP literal"), "{literal}");
+    assert!(
+        literal.message().contains("names an IP literal"),
+        "{literal}"
+    );
     let ungranted = fetch(cx, "http://127.0.0.1:9/x", None).unwrap_err();
-    assert!(ungranted.contains("is not granted"), "{ungranted}");
+    assert!(
+        ungranted.message().contains("is not granted"),
+        "{ungranted}"
+    );
 }
 
 struct ProxyEnv {

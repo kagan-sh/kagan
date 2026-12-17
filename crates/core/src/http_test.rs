@@ -176,6 +176,7 @@ fn request<'a>(headers: &'a [(&'a str, &'a str)]) -> Request<'a> {
         limit: 1024 * 1024,
         redirects: Redirects::None,
         cancel: None,
+        proxy: Proxy::Refuse,
     }
 }
 
@@ -217,7 +218,6 @@ fn redirects_follow_relative_locations_and_keep_authorization_same_origin() {
     options.redirects = Redirects::Follow {
         max: 2,
         allowed: Box::new(|url, _| loopback(url)),
-        limit: None,
     };
     let response = get(&server.url("/start"), &options).unwrap();
     assert_eq!(response.body, b"done");
@@ -238,11 +238,13 @@ fn redirects_refuse_cross_origin_authorization() {
     options.redirects = Redirects::Follow {
         max: 2,
         allowed: Box::new(|url, _| loopback(url)),
-        limit: None,
     };
     let error = get(&first.url("/start"), &options).err().unwrap();
     assert!(
-        matches!(error, HttpError::Redirect(ref message) if message.contains("Authorization")),
+        matches!(
+            error,
+            HttpError::Redirect(RedirectRefused::Authorization { .. })
+        ),
         "{error}"
     );
     assert!(
@@ -262,11 +264,10 @@ fn redirects_refuse_cross_origin_caller_headers() {
     options.redirects = Redirects::Follow {
         max: 2,
         allowed: Box::new(|url, _| loopback(url)),
-        limit: None,
     };
     let error = get(&first.url("/start"), &options).err().unwrap();
     assert!(
-        matches!(error, HttpError::Redirect(ref message) if message.contains("request headers")),
+        matches!(error, HttpError::Redirect(RedirectRefused::Headers { .. })),
         "{error}"
     );
     assert!(
@@ -288,11 +289,13 @@ fn redirects_refuse_cross_origin_for_non_get() {
     options.redirects = Redirects::Follow {
         max: 2,
         allowed: Box::new(|url, _| loopback(url)),
-        limit: None,
     };
     let error = get(&first.url("/start"), &options).err().unwrap();
     assert!(
-        matches!(error, HttpError::Redirect(ref message) if message.contains("POST") && message.contains("cross-origin")),
+        matches!(
+            error,
+            HttpError::Redirect(RedirectRefused::CrossOriginWrite { .. })
+        ),
         "{error}"
     );
     assert!(
@@ -308,10 +311,11 @@ fn redirects_refuse_an_https_downgrade_to_a_granted_loopback_port() {
     target.set_nonblocking(true).unwrap();
     let port = target.local_addr().unwrap().port();
     let dir = tempfile::tempdir().unwrap();
-    let program = write_fake_curl(
-        &dir,
+    let program = fake_curl(
+        dir.path(),
         &format!("status='302 Found'\nlocation='http://127.0.0.1:{port}/plain'\n"),
-    );
+    )
+    .unwrap();
     let url = Url::parse("https://api.example.test/start").unwrap();
     let mut options = request(&[]);
     options.redirects = Redirects::Follow {
@@ -319,13 +323,15 @@ fn redirects_refuse_an_https_downgrade_to_a_granted_loopback_port() {
         allowed: Box::new(|url, _| {
             url.host_str() == Some("api.example.test") || url.host_str() == Some("127.0.0.1")
         }),
-        limit: None,
     };
     let error = with_test_curl(&program, || get(&url, &options))
         .err()
         .unwrap();
     assert!(
-        matches!(error, HttpError::Redirect(ref message) if message.contains("HTTPS downgrade")),
+        matches!(
+            error,
+            HttpError::Redirect(RedirectRefused::Downgrade { .. })
+        ),
         "{error}"
     );
     assert!(
@@ -375,10 +381,12 @@ fn redirects_refuse_a_disallowed_scheme() {
     options.redirects = Redirects::Follow {
         max: 2,
         allowed: Box::new(|url, _| loopback(url)),
-        limit: None,
     };
     let error = get(&server.url("/start"), &options).err().unwrap();
-    assert!(matches!(error, HttpError::Redirect(_)));
+    assert!(matches!(
+        error,
+        HttpError::Redirect(RedirectRefused::NotAllowed)
+    ));
 }
 
 #[test]
@@ -391,10 +399,12 @@ fn redirects_stop_at_the_hop_limit() {
     options.redirects = Redirects::Follow {
         max: 2,
         allowed: Box::new(|url, _| loopback(url)),
-        limit: None,
     };
     let error = get(&server.url("/loop"), &options).err().unwrap();
-    assert!(matches!(error, HttpError::Redirect(_)));
+    assert!(matches!(
+        error,
+        HttpError::Redirect(RedirectRefused::TooMany)
+    ));
     assert_eq!(server.seen().len(), 3);
 }
 
@@ -490,15 +500,51 @@ fn cancelling_a_loopback_request_closes_the_socket_promptly() {
 }
 
 #[test]
+fn methods_other_than_get_and_post_are_refused_before_connecting() {
+    for method in ["HEAD", "PUT", "DELETE", "PATCH"] {
+        let mut options = request(&[]);
+        options.method = method;
+        let url = Url::parse("http://127.0.0.1:9/x").unwrap();
+        let error = get(&url, &options).err().unwrap();
+        assert!(
+            matches!(error, HttpError::InvalidMethod),
+            "{method}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_loopback_reply_over_the_limit_is_too_big() {
+    let server = Server::start(HashMap::from([("/big".to_owned(), Reply::ok("12345"))]));
+    let mut options = request(&[]);
+    options.limit = 4;
+    let error = get(&server.url("/big"), &options).err().unwrap();
+    assert!(matches!(error, HttpError::TooBig(4)), "{error}");
+    assert_eq!(server.seen().len(), 1);
+}
+
+#[test]
+fn a_refused_loopback_connection_says_nothing_is_listening() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let url = Url::parse(&format!("http://127.0.0.1:{port}/x")).unwrap();
+    let error = get(&url, &request(&[])).err().unwrap();
+    assert_eq!(
+        error.to_string(),
+        format!("nothing is listening on 127.0.0.1:{port}")
+    );
+}
+
+#[test]
 fn download_checks_http_status_before_writing_to_the_sink() {
     let mut reply = Reply::ok("missing");
     reply.status = 404;
     let server = Server::start(HashMap::from([("/gone".to_owned(), reply)]));
     let url = server.url("/gone");
     let options = request(&[]);
-    let cancel = AtomicBool::new(false);
     let mut written = Vec::new();
-    let error = download(&url, &options, &cancel, |chunk| {
+    let error = download(&url, &options, None, |chunk| {
         written.extend_from_slice(chunk);
         Ok(())
     })
@@ -527,65 +573,17 @@ fn download_stall_timeout_fires_before_the_total_deadline() {
     let mut options = request(&[]);
     options.timeout = Duration::from_secs(5);
     options.stall_timeout = Some(Duration::from_millis(80));
-    let cancel = AtomicBool::new(false);
     let mut written = Vec::new();
     let started = std::time::Instant::now();
-    let error = download(&url, &options, &cancel, |chunk| {
+    let error = download(&url, &options, None, |chunk| {
         written.extend_from_slice(chunk);
         Ok(())
     })
     .unwrap_err();
     assert!(matches!(error, HttpError::Timeout), "{error}");
-    assert!(started.elapsed() < Duration::from_millis(700));
+    assert!(started.elapsed() < options.timeout);
     assert!(written.is_empty());
     server.join().unwrap();
-}
-
-#[cfg(unix)]
-fn write_fake_curl(dir: &tempfile::TempDir, behavior: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let program = dir.path().join("fake-curl");
-    let args = dir.path().join("args.txt");
-    let config = dir.path().join("config.txt");
-    let body = dir.path().join("upload.bin");
-    let script = format!(
-        "#!/bin/sh
-printf '%s\\n' \"$@\" > '{args}'
-head_file=''
-out_file=''
-data_arg=''
-while [ $# -gt 0 ]; do
-  case \"$1\" in
-    --dump-header) head_file=\"$2\"; shift 2 ;;
-    --output) out_file=\"$2\"; shift 2 ;;
-    --data-binary) data_arg=\"$2\"; shift 2 ;;
-    *) shift ;;
-  esac
-done
-cat > '{config}'
-if [ -n \"$data_arg\" ]; then cp \"${{data_arg#@}}\" '{body}'; fi
-status='200 OK'
-location=''
-reply_body=''
-exit_code=0
-{behavior}
-if [ \"$exit_code\" != 0 ]; then exit \"$exit_code\"; fi
-{{
-  printf 'HTTP/1.1 %s\\r\\n' \"$status\"
-  if [ -n \"$location\" ]; then printf 'Location: %s\\r\\n' \"$location\"; fi
-  printf 'Content-Length: %s\\r\\n\\r\\n' \"$(printf '%s' \"$reply_body\" | wc -c | tr -d ' ')\"
-}} > \"$head_file\"
-printf '%s' \"$reply_body\" > \"$out_file\"
-",
-        args = args.display(),
-        config = config.display(),
-        body = body.display(),
-        behavior = behavior,
-    );
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    program
 }
 
 #[cfg(unix)]
@@ -599,7 +597,7 @@ fn flag_value<'a>(args: &'a [&'a str], flag: &str) -> Option<&'a str> {
 #[test]
 fn curl_size_exceeded_is_too_big_not_a_truncated_reply() {
     let dir = tempfile::tempdir().unwrap();
-    let program = write_fake_curl(&dir, "exit_code=63");
+    let program = fake_curl(dir.path(), "exit_code=63").unwrap();
     let url = Url::parse("https://example.test/a?x=1").unwrap();
     let options = request(&[]);
     let error = super::curl::https_get_with(
@@ -619,13 +617,14 @@ fn curl_size_exceeded_is_too_big_not_a_truncated_reply() {
     assert_eq!(args.first(), Some(&"--disable"));
     assert!(args.contains(&"--globoff"));
     assert!(!args.iter().any(|arg| arg.contains("example.test")));
+    assert_eq!(flag_value(&args, "--max-filesize"), Some("1048577"));
 }
 
 #[cfg(unix)]
 #[test]
 fn curl_transport_keeps_its_proxy_protocol_redirect_and_upload_guards() {
     let dir = tempfile::tempdir().unwrap();
-    let program = write_fake_curl(&dir, "reply_body='ok'");
+    let program = fake_curl(dir.path(), "reply_body='ok'").unwrap();
     let url = Url::parse("https://example.test/upload?x=1").unwrap();
     let mut options = request(&[]);
     options.stall_timeout = Some(Duration::from_secs(60));
@@ -657,6 +656,11 @@ fn curl_transport_keeps_its_proxy_protocol_redirect_and_upload_guards() {
     assert_eq!(flag_value(&args, "--request"), Some("POST"), "{args:?}");
     assert_eq!(flag_value(&args, "--speed-limit"), Some("1"), "{args:?}");
     assert_eq!(flag_value(&args, "--speed-time"), Some("60"), "{args:?}");
+    let max_time: f64 = flag_value(&args, "--max-time")
+        .expect("max-time")
+        .parse()
+        .unwrap();
+    assert!((4.9..=5.0).contains(&max_time), "{args:?}");
     let upload = flag_value(&args, "--data-binary").expect("upload flag");
     assert!(upload.starts_with('@'), "{upload}");
     assert_eq!(
@@ -667,4 +671,90 @@ fn curl_transport_keeps_its_proxy_protocol_redirect_and_upload_guards() {
     assert!(config.contains("url = \"https://example.test/upload?x=1\""));
     assert!(config.contains("header = \"X-Test: value\""));
     assert!(config.contains("header = \"User-Agent: kagan/"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_system_proxy_request_leaves_curl_proxy_environment_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = fake_curl(dir.path(), "reply_body='ok'").unwrap();
+    let url = Url::parse("https://example.test/plain").unwrap();
+    let mut options = request(&[]);
+    options.proxy = Proxy::System;
+    let response = super::curl::https_get_with(
+        program.to_str().unwrap(),
+        &url,
+        "GET",
+        &[],
+        &[("User-Agent".to_owned(), USER_AGENT.to_owned())],
+        &options,
+        std::time::Instant::now() + Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(response.body, b"ok");
+    let text = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    let args: Vec<&str> = text.lines().collect();
+    assert_eq!(flag_value(&args, "--noproxy"), None, "{args:?}");
+}
+
+#[test]
+fn a_missing_curl_says_how_to_install_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("no-such-curl");
+    let url = Url::parse("https://example.test/plain").unwrap();
+    let options = request(&[]);
+    let error = with_test_curl(&program, || get(&url, &options))
+        .err()
+        .unwrap();
+    assert!(matches!(error, HttpError::MissingCurl), "{error}");
+    assert_eq!(
+        error.to_string(),
+        "kagan needs curl to reach HTTPS; install curl"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn curl_exit_codes_become_plain_sentences() {
+    let cases = [
+        (6, "could not find example.test", false),
+        (7, "could not connect to example.test", false),
+        (28, "the request timed out", true),
+        (
+            35,
+            "could not establish a secure connection to example.test",
+            false,
+        ),
+        (60, "the certificate for example.test did not verify", false),
+    ];
+    for (code, sentence, timeout) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let program = fake_curl(dir.path(), &format!("exit_code={code}")).unwrap();
+        let url = Url::parse("https://example.test/a").unwrap();
+        let options = request(&[]);
+        let error = with_test_curl(&program, || get(&url, &options))
+            .err()
+            .unwrap();
+        if timeout {
+            assert!(matches!(error, HttpError::Timeout), "exit {code}: {error}");
+        }
+        assert_eq!(error.to_string(), sentence, "exit {code}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn curl_stderr_is_not_prefixed_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = fake_curl(
+        dir.path(),
+        "echo 'curl: (1) unsupported protocol' >&2\nexit_code=1",
+    )
+    .unwrap();
+    let url = Url::parse("https://example.test/a").unwrap();
+    let options = request(&[]);
+    let error = with_test_curl(&program, || get(&url, &options))
+        .err()
+        .unwrap();
+    assert_eq!(error.to_string(), "curl: (1) unsupported protocol");
 }

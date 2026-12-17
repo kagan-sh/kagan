@@ -42,6 +42,8 @@ Homebrew 7 loads a cask from a tap outside `homebrew/cask` only after you trust 
 
 The app needs WebKitGTK 4.1 and `libxkbcommon-x11.so.0` (`libwebkit2gtk-4.1-0` and `libxkbcommon-x11-0` on Debian and Ubuntu). The `.deb` asks for both. The AppImage uses those same libraries from the system.
 
+kagan needs `curl` 8.4.0 or later for HTTPS requests. Older curl ignores `--max-filesize` when a reply's length is unknown, so a large download can grow until its time limit. Install a newer curl if your distribution's package is older.
+
 1. Download the file for your architecture from [Releases](https://github.com/kagan-sh/kagan/releases). The names look like `kagan_<version>_amd64.deb`, `kagan_<version>_arm64.deb`, `kagan_<version>_x86_64.AppImage`, and `kagan_<version>_aarch64.AppImage`.
 2. For a `.deb`, install that file. The package name is `kagan`. For example: `sudo apt install ./kagan_<version>_amd64.deb`.
 3. For an AppImage, mark it executable and open it. For example: `chmod +x kagan_<version>_x86_64.AppImage`, then run that file.
@@ -54,7 +56,7 @@ The app needs WebKitGTK 4.1 and `libxkbcommon-x11.so.0` (`libwebkit2gtk-4.1-0` a
    - Debian or Ubuntu:
 
      ```bash
-     sudo apt-get install build-essential pkg-config \
+     sudo apt-get install build-essential pkg-config curl \
        libfontconfig-dev libwayland-dev libxkbcommon-x11-dev \
        libx11-xcb-dev libssl-dev libzstd-dev libvulkan1 libasound2-dev \
        libwebkit2gtk-4.1-dev libgtk-3-dev
