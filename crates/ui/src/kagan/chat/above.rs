@@ -91,6 +91,10 @@ fn children_body(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView
         .children
         .iter()
         .map(|(id, title)| {
+            let busy = kg_core::Workspace::global(cx)
+                .read(cx)
+                .thread(id)
+                .is_some_and(|child| child.read(cx).busy());
             let row = ElementId::Name(format!("chat-card-child-{}", id.0).into());
             let focus = crate::kagan::tab_stop(window, cx, row.clone());
             let open_name = format!("Open {title}");
@@ -116,7 +120,11 @@ fn children_body(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView
                 .on_click(move |_, window, cx| {
                     _ = kagan.update(cx, |kagan, cx| kagan.select(child.clone(), window, cx));
                 })
-                .child(Tone::Busy.mark(cx))
+                .child(if busy {
+                    Tone::Busy.mark(cx)
+                } else {
+                    Tone::Idle.mark(cx)
+                })
                 .child(div().min_w_0().text_ellipsis().child(title.clone()))
                 .into_any_element()
         })
