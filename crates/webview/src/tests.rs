@@ -1,5 +1,11 @@
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
 use gpui::{Bounds, point, px, size};
 
+use crate::pending::{Eval, Pending};
 use crate::view::visible_bounds;
 
 #[test]
@@ -13,6 +19,61 @@ fn visible_bounds_clip_at_fractional_scale() {
         Bounds::new(point(px(200.0), px(200.0)), size(px(10.0), px(10.0))),
     );
     assert!(empty.is_empty());
+}
+
+#[test]
+fn a_script_queued_before_navigation_keeps_its_callback() {
+    let pending = Pending::new();
+    let ran = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&ran);
+    let eval = Eval::new(
+        "1 + 1",
+        Some(Box::new(move |value| {
+            assert_eq!(value, "2");
+            flag.store(true, Ordering::SeqCst);
+        })),
+    );
+    assert!(pending.queue(eval).is_ok(), "the evaluation was not held");
+    let queued = pending.take().expect("the first commit drains the queue");
+    assert_eq!(queued.len(), 1);
+    let first = queued.into_iter().next().expect("one evaluation");
+    assert_eq!(first.script, "1 + 1");
+    let callback = first.callback.expect("the callback survives the wait");
+    callback("2".to_owned());
+    assert!(
+        ran.load(Ordering::SeqCst),
+        "the queued callback did not run"
+    );
+    let later = Eval::new("2 + 2", None);
+    assert!(
+        pending.queue(later).is_err(),
+        "a script after the first commit must run at once"
+    );
+}
+
+#[test]
+fn closing_a_page_before_commit_answers_queued_callbacks() {
+    let pending = Pending::new();
+    let copy = pending.clone();
+    let (sender, receiver) = async_channel::bounded(1);
+    let eval = Eval::new(
+        "1 + 1",
+        Some(Box::new(move |value| {
+            let _ = sender.try_send(value);
+        })),
+    );
+    assert!(pending.queue(eval).is_ok(), "the evaluation was not held");
+    drop(pending);
+    assert!(
+        receiver.try_recv().is_err(),
+        "a copy of the queue still holds the page open"
+    );
+    drop(copy);
+    assert_eq!(
+        receiver.try_recv(),
+        Ok(String::new()),
+        "closing the page answers queued callbacks at once"
+    );
 }
 
 #[cfg(target_os = "macos")]

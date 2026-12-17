@@ -62,6 +62,43 @@ fn a_web_panel_is_labeled_for_kg_ui(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, &center), "Stage");
 }
 
+#[gpui::test]
+fn a_center_web_panel_keeps_its_page_in_the_opening_frame(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
+    wide(cx, window);
+    let plugin = PluginId(WEB_PANEL.into());
+    let load = cx.update(|cx| {
+        kg_plugins::PluginHost::global(cx).update(cx, |host, cx| host.load_plugin(&plugin, cx))
+    });
+    cx.foreground_executor().block_test(load).unwrap();
+    let slot = format!("panel-{WEB_PANEL}-stage");
+    cx.update(|cx| {
+        crate::kagan::testing_page(&plugin, "stage", "ui/index.html", &slot, true, cx);
+    });
+    cx.update_window(window, |_, window, cx| {
+        kagan
+            .update(cx, |kagan, cx| {
+                kagan.commit(
+                    kg_domain::SurfaceOp::Open {
+                        plugin: plugin.clone(),
+                        id: "stage".into(),
+                    },
+                    None,
+                    window,
+                    cx,
+                    None,
+                )
+            })
+            .unwrap();
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    assert!(
+        cx.update(|cx| crate::kagan::page_held(&slot, cx)),
+        "the opening frame evicted the center page it had open"
+    );
+}
+
 // The page is native, so it starts 8 points inside the drawer and its seam never sits under it.
 #[gpui::test]
 fn a_web_panel_in_the_drawer_starts_clear_of_its_seam(cx: &mut TestAppContext) {

@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::cell::RefCell;
 
 use block2::RcBlock;
 use objc2::{
@@ -21,6 +21,7 @@ use objc2_web_kit::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+use crate::pending::{Eval, Pending};
 use crate::{Error, Theme, WebViewBuilder};
 
 use super::delegates::{
@@ -32,7 +33,7 @@ pub(super) struct RawWebView {
     pub(super) webview: Retained<KaganWebView>,
     manager: Retained<WKUserContentController>,
     window_view: *mut NSView,
-    pending_scripts: Rc<RefCell<Option<Vec<String>>>>,
+    pending_scripts: Pending,
     ipc_delegate: Option<Retained<KaganScriptMessageHandler>>,
     _navigation_delegate: Retained<KaganNavigationDelegate>,
     _ui_delegate: Retained<KaganUIDelegate>,
@@ -102,13 +103,13 @@ impl RawWebView {
         );
 
         let webview = KaganWebView::new(mtm, &config, drag_drop, host_key_handler);
-        let pending_scripts = Rc::new(RefCell::new(Some(Vec::new())));
+        let pending_scripts = Pending::new();
         let navigation_delegate = KaganNavigationDelegate::new(
             mtm,
             navigation_handler,
             page_load_handler,
             termination_handler,
-            Rc::clone(&pending_scripts),
+            pending_scripts.clone(),
         );
         let ui_delegate = KaganUIDelegate::new(mtm, file_dialog, new_window_handler);
         // SAFETY: the webview and delegates are live main-thread objects.
@@ -178,55 +179,8 @@ impl RawWebView {
         callback: Option<Box<dyn FnOnce(String) + Send>>,
     ) -> Result<(), Error> {
         self.require_window()?;
-        if let Some(pending) = self.pending_scripts.borrow_mut().as_mut() {
-            pending.push(script.to_owned());
-            return Ok(());
-        }
-        let script = NSString::from_str(script);
-        match callback {
-            Some(callback) => {
-                let callback = RefCell::new(Some(callback));
-                let handler = RcBlock::new(move |value: *mut AnyObject, _error: *mut NSError| {
-                    let mut result = String::new();
-                    if !value.is_null() {
-                        // SAFETY: WebKit passes a live object pointer to the completion handler.
-                        let object = unsafe { &*value };
-                        // SAFETY: the object may be any JSON value and the call runs on the main thread.
-                        let data = unsafe {
-                            NSJSONSerialization::dataWithJSONObject_options_error(
-                                object,
-                                NSJSONWritingOptions::FragmentsAllowed,
-                            )
-                        }
-                        .ok();
-                        if let Some(data) = data {
-                            let string = NSString::initWithData_encoding(
-                                NSString::alloc(),
-                                &data,
-                                NSUTF8StringEncoding,
-                            );
-                            if let Some(string) = string {
-                                result = string.to_string();
-                            }
-                        }
-                    }
-                    if let Some(callback) = callback.borrow_mut().take() {
-                        callback(result);
-                    }
-                });
-                // SAFETY: the webview is live on the main thread; the block stays alive for the call.
-                unsafe {
-                    self.webview
-                        .evaluateJavaScript_completionHandler(&script, Some(&handler));
-                }
-            }
-            None => {
-                // SAFETY: the webview is live on the main thread.
-                unsafe {
-                    self.webview
-                        .evaluateJavaScript_completionHandler(&script, None);
-                }
-            }
+        if let Err(eval) = self.pending_scripts.queue(Eval::new(script, callback)) {
+            run_eval(&self.webview, eval);
         }
         Ok(())
     }
@@ -438,17 +392,59 @@ fn add_script(mtm: MainThreadMarker, manager: &WKUserContentController, script: 
     unsafe { manager.addUserScript(&script) };
 }
 
-pub(super) fn eval_pending_scripts(
-    webview: &WKWebView,
-    pending_scripts: &Rc<RefCell<Option<Vec<String>>>>,
-) {
-    let scripts = pending_scripts.borrow_mut().take();
-    if let Some(scripts) = scripts {
-        for script in scripts {
+fn run_eval(webview: &WKWebView, eval: Eval) {
+    let Eval { script, callback } = eval;
+    let script = NSString::from_str(&script);
+    match callback {
+        Some(callback) => {
+            let callback = RefCell::new(Some(callback));
+            let handler = RcBlock::new(move |value: *mut AnyObject, _error: *mut NSError| {
+                let mut result = String::new();
+                if !value.is_null() {
+                    // SAFETY: WebKit passes a live object pointer to the completion handler.
+                    let object = unsafe { &*value };
+                    // SAFETY: the object may be any JSON value and the call runs on the main thread.
+                    let data = unsafe {
+                        NSJSONSerialization::dataWithJSONObject_options_error(
+                            object,
+                            NSJSONWritingOptions::FragmentsAllowed,
+                        )
+                    }
+                    .ok();
+                    if let Some(data) = data {
+                        let string = NSString::initWithData_encoding(
+                            NSString::alloc(),
+                            &data,
+                            NSUTF8StringEncoding,
+                        );
+                        if let Some(string) = string {
+                            result = string.to_string();
+                        }
+                    }
+                }
+                if let Some(callback) = callback.borrow_mut().take() {
+                    callback(result);
+                }
+            });
+            // SAFETY: the webview is live on the main thread; the block stays alive for the call.
+            unsafe {
+                webview.evaluateJavaScript_completionHandler(&script, Some(&handler));
+            }
+        }
+        None => {
             // SAFETY: the webview is live on the main thread.
             unsafe {
-                webview.evaluateJavaScript_completionHandler(&NSString::from_str(&script), None);
+                webview.evaluateJavaScript_completionHandler(&script, None);
             }
+        }
+    }
+}
+
+pub(super) fn eval_pending_scripts(webview: &WKWebView, pending_scripts: &Pending) {
+    let scripts = pending_scripts.take();
+    if let Some(scripts) = scripts {
+        for eval in scripts {
+            run_eval(webview, eval);
         }
     }
 }
