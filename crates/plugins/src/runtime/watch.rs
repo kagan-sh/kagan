@@ -225,7 +225,35 @@ fn notify(inner: &WatchInner, target: &Path, ended: bool) {
     }
     state.pending.insert(written);
     if let Some(waiter) = state.waiter.take() {
-        let paths: Vec<String> = std::mem::take(&mut state.pending).into_iter().collect();
-        let _ = waiter.try_send(Ok(paths));
+        let paths: Vec<String> = state.pending.iter().cloned().collect();
+        if waiter.try_send(Ok(paths)).is_ok() {
+            state.pending.clear();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{Watches, notify};
+
+    #[test]
+    fn a_dropped_waiter_keeps_the_change_pending() {
+        let watches = Watches::new();
+        let target = PathBuf::from("/watched/note.txt");
+        {
+            let mut state = watches.lock();
+            state.targets.insert(target.clone(), "note.txt".to_owned());
+            let (sender, receiver) = async_channel::bounded(1);
+            drop(receiver);
+            state.waiter = Some(sender);
+        }
+        notify(&watches.inner, &target, false);
+        let receiver = watches.changed().unwrap();
+        assert_eq!(
+            receiver.try_recv().unwrap(),
+            Ok(vec!["note.txt".to_owned()])
+        );
     }
 }
