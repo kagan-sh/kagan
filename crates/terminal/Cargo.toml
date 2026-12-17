@@ -16,6 +16,9 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Securit
 libc.workspace = true
 rustix.workspace = true
 
+[features]
+test = []
+
 [dev-dependencies]
 proptest.workspace = true
 tempfile.workspace = true

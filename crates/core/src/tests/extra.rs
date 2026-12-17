@@ -337,6 +337,14 @@ async fn an_extra_program_that_exits_while_the_pty_stays_open_closes_its_tab(
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
     let number = open(&id, cx).await;
+    let (release, gate) = std::sync::mpsc::channel();
+    cx.update(|cx| {
+        let workspace = Workspace::global(cx);
+        let workspace = workspace.read(cx);
+        let terminal = crate::thread::extra::find(&workspace, &id, number)
+            .expect("the extra terminal is open");
+        terminal.hold_eof(gate);
+    });
     let marker = fixture.dir.path().join("detached");
     let script = fixture.dir.path().join("hold.sh");
     std::fs::write(
@@ -358,4 +366,5 @@ async fn an_extra_program_that_exits_while_the_pty_stays_open_closes_its_tab(
     )
     .await;
     until(cx, async |cx| numbers(&id, cx).await.is_empty()).await;
+    release.send(()).unwrap();
 }

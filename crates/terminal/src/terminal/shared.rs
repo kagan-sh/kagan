@@ -41,7 +41,7 @@ pub(super) struct SharedInner {
     #[cfg(test)]
     pub(super) builds: AtomicUsize,
     // Test only: the reader waits on this before it reports end of file.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test"))]
     pub(super) eof_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     // Test only: the teardown waits on this before it publishes the final screen.
     #[cfg(test)]
@@ -81,7 +81,7 @@ impl Shared {
             wake: Mutex::new(None),
             #[cfg(test)]
             builds: AtomicUsize::default(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test"))]
             eof_gate: Mutex::default(),
             #[cfg(test)]
             publish_gate: Mutex::default(),

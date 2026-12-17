@@ -149,7 +149,7 @@ impl Workspace {
     }
 }
 
-pub(super) fn find<'a>(
+pub(crate) fn find<'a>(
     workspace: &'a Workspace,
     id: &ThreadId,
     number: u32,

@@ -10,7 +10,7 @@ use crate::pty::PtySize;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 
 use super::shared::Shared;
-#[cfg(test)]
+#[cfg(any(test, feature = "test"))]
 use super::shared::lock;
 use crate::screen::MIN_COLS;
 
@@ -97,7 +97,7 @@ pub(super) fn thread_read(
                 Err(_) => break,
             }
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test"))]
         if let Some(gate) = lock(&shared.eof_gate).take() {
             let _ = gate.recv();
         }

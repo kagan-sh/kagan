@@ -318,6 +318,11 @@ impl Terminal {
         self.fail_write.store(true, Ordering::Release);
     }
 
+    #[cfg(any(test, feature = "test"))]
+    pub fn hold_eof(&self, gate: std::sync::mpsc::Receiver<()>) {
+        *lock(&self.view.shared.eof_gate) = Some(gate);
+    }
+
     /// The title the program set, if any. A program that never sets one has none.
     #[must_use]
     pub fn title(&self) -> Option<String> {
