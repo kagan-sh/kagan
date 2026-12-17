@@ -1,12 +1,12 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+};
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
-};
 use kg_domain::{PlanEntry, PlanStatus};
 
 use crate::design::geometry::chat::BODY_MAX;
@@ -77,7 +77,7 @@ pub(super) fn work_body(
         .then(|| command_out(row, tool, cx))
         .flatten();
     div()
-        .id(gpui_kit::ElementId::Name(
+        .id(gpui::ElementId::Name(
             format!("chat-work-body-{row}").into(),
         ))
         .py(px(space(SpaceStep::Xs, cx)))
@@ -138,7 +138,7 @@ fn link(
     let focus = crate::kagan::tab_stop(window, cx, id.clone());
     let muted = cx.theme().muted_foreground;
     div()
-        .id(gpui_kit::ElementId::Name(id.into()))
+        .id(gpui::ElementId::Name(id.into()))
         .flex()
         .self_start()
         .items_center()
@@ -183,7 +183,7 @@ fn mcp_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     let count = items.map(|items| {
         let id = format!("chat-items-{row}");
         div()
-            .id(gpui_kit::ElementId::Name(id.into()))
+            .id(gpui::ElementId::Name(id.into()))
             .ui_observe_as(Facts::button(format!(
                 "{items} {}",
                 if items == 1 { "item" } else { "items" }
@@ -215,7 +215,7 @@ pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoEleme
     // The scroll area needs its own id: the kit keys one scroll handle per element id, so a
     // shared call site would share one offset between every thought.
     div()
-        .id(gpui_kit::ElementId::Name(
+        .id(gpui::ElementId::Name(
             format!("chat-thought-body-{row}").into(),
         ))
         .ui_container()
@@ -223,11 +223,11 @@ pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoEleme
             div()
                 .max_h(px(BODY_MAX))
                 .overflow_y_scrollbar()
-                .id(gpui_kit::ElementId::Name(
+                .id(gpui::ElementId::Name(
                     format!("chat-thought-{row}-scroll").into(),
                 ))
                 .type_body(cx)
-                .line_height(gpui_kit::relative(crate::design::prose::LINE_HEIGHT))
+                .line_height(gpui::relative(crate::design::prose::LINE_HEIGHT))
                 .text_color(quiet_ink(cx))
                 .child(crate::design::prose::view(
                     format!("chat-thought-md-{row}"),
@@ -268,7 +268,7 @@ pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl I
         }
         steps.push(
             div()
-                .id(gpui_kit::ElementId::Name(
+                .id(gpui::ElementId::Name(
                     format!("chat-plan-{row}-{index}").into(),
                 ))
                 .h(px(control_height(cx)))
@@ -288,7 +288,7 @@ pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl I
         );
     }
     div()
-        .id(gpui_kit::ElementId::Name(
+        .id(gpui::ElementId::Name(
             format!("chat-plan-body-{row}").into(),
         ))
         .py(px(space(SpaceStep::Xs, cx)))
@@ -363,7 +363,7 @@ fn args(
     });
     Some(
         div()
-            .id(gpui_kit::ElementId::Name(format!("chat-args-{row}").into()))
+            .id(gpui::ElementId::Name(format!("chat-args-{row}").into()))
             .py(px(space(SpaceStep::Xs, cx)))
             .flex()
             .flex_col()
@@ -382,7 +382,7 @@ fn value_text(value: &serde_json::Value) -> String {
 
 fn output_fact(text: &str, word: &'static str) -> Facts {
     Facts {
-        role: gpui_kit::Role::Label,
+        role: gpui::Role::Label,
         value: Some(text.to_owned().into()),
         ..Facts::button(word)
     }
@@ -415,13 +415,13 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         terminal,
         copy,
     } = block;
-    let id = gpui_kit::ElementId::Name(name.to_owned().into());
+    let id = gpui::ElementId::Name(name.to_owned().into());
     // A body taller than the block scrolls on its own, and its thumb shows where it is. The
     // scroll area carries its own id so two blocks never share one scroll handle.
     let block = div()
         .max_h(px(BODY_MAX))
         .overflow_y_scrollbar()
-        .id(gpui_kit::ElementId::Name(format!("{name}-scroll").into()))
+        .id(gpui::ElementId::Name(format!("{name}-scroll").into()))
         .px(px(space(SpaceStep::Sm, cx)))
         .py(px(space(SpaceStep::Xs, cx)))
         .whitespace_nowrap()
@@ -445,7 +445,7 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
             .bg(cx.theme().secondary)
     }
     .children(lines.into_iter().enumerate().map(|(index, (line, color))| {
-        let id = gpui_kit::ElementId::Name(format!("{name}-line-{index}").into());
+        let id = gpui::ElementId::Name(format!("{name}-line-{index}").into());
         let run = SelectableText::new(id, line).document_order(super::order(
             row,
             place,
@@ -458,7 +458,7 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         };
         match color {
             Some(color) => run
-                .text_style(gpui_kit::TextStyleRefinement {
+                .text_style(gpui::TextStyleRefinement {
                     color: Some(color),
                     ..Default::default()
                 })
@@ -492,13 +492,13 @@ fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> Any
     let id = format!("{name}-copy");
     let label = format!("Copy the {}", word.to_lowercase());
     div()
-        .id(gpui_kit::ElementId::Name(id.clone().into()))
+        .id(gpui::ElementId::Name(id.clone().into()))
         .ui_observe_as(Facts::button(label.clone()))
         .absolute()
         .top(px(fixed::GAP_TIGHT))
         .right(px(fixed::GAP_TIGHT))
         .invisible()
-        .group_hover("chat-block", gpui_kit::Styled::visible)
+        .group_hover("chat-block", gpui::Styled::visible)
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
         .child(
@@ -508,7 +508,7 @@ fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> Any
                 label,
             )
             .on_click(move |_, _, cx| {
-                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
             }),
         )
         .into_any_element()
@@ -636,7 +636,7 @@ fn diff_out(
                 })
                 .collect();
             div()
-                .id(gpui_kit::ElementId::Name(
+                .id(gpui::ElementId::Name(
                     format!("chat-diff-file-{row}-{index}").into(),
                 ))
                 .flex()
@@ -684,7 +684,7 @@ fn diff_header(
     let full = path.to_owned();
     // The path is one run: the folder and the name sit flush, and only their colour differs.
     h_flex()
-        .id(gpui_kit::ElementId::Name(
+        .id(gpui::ElementId::Name(
             format!("chat-diff-head-{row}-{index}").into(),
         ))
         .h(px(crate::theme::row_height(cx)))
@@ -692,7 +692,7 @@ fn diff_header(
         .px(px(space(SpaceStep::Sm, cx)))
         .child(
             div()
-                .id(gpui_kit::ElementId::Name(
+                .id(gpui::ElementId::Name(
                     format!("chat-diff-folder-{row}-{index}").into(),
                 ))
                 .flex_none()
@@ -707,7 +707,7 @@ fn diff_header(
         )
         .child(
             div()
-                .id(gpui_kit::ElementId::Name(
+                .id(gpui::ElementId::Name(
                     format!("chat-diff-name-{row}-{index}").into(),
                 ))
                 .min_w_0()
@@ -716,7 +716,7 @@ fn diff_header(
                 .whitespace_nowrap()
                 .font_family(cx.theme().mono_font_family.clone())
                 .type_caption(cx)
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(name.to_owned())
                 .ui_container(),
         )
@@ -730,7 +730,7 @@ fn diff_header(
                     "Copy path",
                 )
                 .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(full.clone()));
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(full.clone()));
                 }),
             )),
         )

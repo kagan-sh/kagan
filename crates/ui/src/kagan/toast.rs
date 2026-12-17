@@ -8,15 +8,15 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, ease_in_out, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{h_flex, v_flex};
 use kg_domain::ThreadId;
 use kg_plugins::RunCommand;
 
@@ -430,7 +430,7 @@ impl Kagan {
                 .on_action(cx.listener(Self::dismiss_toast))
                 .children(cards)
                 .ui_report_as(Facts {
-                    role: gpui_kit::Role::Group,
+                    role: gpui::Role::Group,
                     focus: Some(focus),
                     ..Facts::button("Toasts")
                 })
@@ -517,11 +517,11 @@ impl Kagan {
                         let text = shown_message.clone();
                         move |window, cx| Tooltip::new(text.clone()).build(window, cx)
                     })
-                    .role(gpui_kit::Role::Status)
+                    .role(gpui::Role::Status)
                     .aria_label(shown_message.clone())
                     .child(shown_message.clone())
                     .ui_observe_as(Facts {
-                        role: gpui_kit::Role::Status,
+                        role: gpui::Role::Status,
                         value: Some(shown_message),
                         ..Facts::button(message.clone())
                     }),

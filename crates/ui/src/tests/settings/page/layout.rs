@@ -1,8 +1,8 @@
-use gpui_kit::component::scroll::Scrollbar;
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, InputEvent as _, Modifiers, MouseMoveEvent,
     Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, point, px, size,
 };
+use gpui_kit::component::scroll::Scrollbar;
 use kg_domain::{Op, UiOp};
 use serde_json::json;
 
@@ -12,7 +12,7 @@ use crate::tests::kagan::{
 };
 use crate::tests::sidebar::layout::span;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn settings_saves_terminal_size_and_notifications(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -26,7 +26,7 @@ fn settings_saves_terminal_size_and_notifications(cx: &mut TestAppContext) {
     wait_until(cx, |cx| saved(cx, "notify") == json!("off"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn clicking_a_setting_out_of_view_scrolls_to_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1100.), px(560.)));
@@ -49,7 +49,7 @@ fn clicking_a_setting_out_of_view_scrolls_to_it(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "slot-review"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn scrolling_an_element_out_of_view_first_brings_it_into_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1100.), px(560.)));
@@ -72,7 +72,7 @@ fn scrolling_an_element_out_of_view_first_brings_it_into_view(cx: &mut TestAppCo
     assert!(shows(cx, window, "slot-review"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_settings_scrollbar_hugs_the_window_edge(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -113,7 +113,7 @@ fn the_settings_scrollbar_hugs_the_window_edge(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "plugin-source"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_settings_thumb_follows_the_page_down(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -163,7 +163,7 @@ pub(in crate::tests) fn wheel(
         delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
         modifiers: Modifiers::default(),
         touch_phase: TouchPhase::Moved,
-        source: gpui_kit::ScrollSource::Pointer,
+        source: gpui::ScrollSource::Pointer,
     };
     let hover = MouseMoveEvent {
         position: at,

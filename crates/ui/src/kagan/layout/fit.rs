@@ -1,4 +1,4 @@
-use gpui_kit::{App, Context, Pixels, Window, px};
+use gpui::{App, Context, Pixels, Window, px};
 
 use crate::design::fixed::PAGE_INSET;
 use crate::kagan::{Kagan, right};

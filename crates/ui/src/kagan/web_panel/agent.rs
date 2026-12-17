@@ -1,4 +1,4 @@
-use gpui_kit::AppContext as _;
+use gpui::AppContext as _;
 
 use kg_domain::{OpError, OpResult, SurfaceOp};
 
@@ -8,7 +8,7 @@ use crate::kagan::browser::{act, snapshot};
 const NEEDS_WINDOW: &str = "web panel control needs a kagan window";
 
 // `kg surface` and `kg ui` driving a panel's page through the same fixed scripts.
-pub(crate) async fn run(op: SurfaceOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
+pub(crate) async fn run(op: SurfaceOp, cx: &mut gpui::AsyncApp) -> Result<OpResult, OpError> {
     let Some(act) = op.act() else {
         return Err(OpError::Invalid(
             "this surface verb does not drive a page".into(),

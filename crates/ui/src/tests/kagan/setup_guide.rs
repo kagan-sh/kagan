@@ -1,5 +1,5 @@
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PreferenceOp};
 use serde_json::Value;
@@ -32,7 +32,7 @@ fn replay(cx: &mut TestAppContext, kagan: &Entity<Kagan>, window: AnyWindowHandl
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_fresh_window_shows_the_guide_and_stores_that_it_is_shown(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     assert!(shows(cx, window, "setup-guide"));
@@ -43,7 +43,7 @@ fn a_fresh_window_shows_the_guide_and_stores_that_it_is_shown(cx: &mut TestAppCo
 
 // One action per screen: the guide's next unfinished step is the filled one, and the two top
 // buttons stay away until the guide is hidden.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_guide_offers_the_one_filled_action_and_the_welcome_buttons_wait(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     let next = (1..=4)
@@ -84,14 +84,14 @@ fn open_upgrader(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, te
     (kagan, window, data)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_upgrader_with_a_project_never_sees_the_guide(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_upgrader(cx);
     assert!(!shows(cx, window, "setup-guide"));
     assert_eq!(stored(cx), Value::Bool(false));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn hide_stores_the_choice_and_the_guide_stays_hidden(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     click(cx, window, "setup-guide-dismiss");
@@ -100,7 +100,7 @@ fn hide_stores_the_choice_and_the_guide_stays_hidden(cx: &mut TestAppContext) {
     assert_eq!(stored(cx), Value::Bool(false));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn replay_brings_the_guide_back_after_hide(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_empty(cx);
     click(cx, window, "setup-guide-dismiss");
@@ -109,7 +109,7 @@ fn replay_brings_the_guide_back_after_hide(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "setup-guide"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn adding_a_project_marks_step_two_done(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_empty(cx);
     let folder = data.path().join("project");
@@ -119,7 +119,7 @@ fn adding_a_project_marks_step_two_done(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "setup-guide-step-2"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn starting_a_thread_marks_step_three_done(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_empty(cx);
     let folder = data.path().join("project");
@@ -146,7 +146,7 @@ fn starting_a_thread_marks_step_three_done(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "setup-guide-done-3"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_installed_plugin_marks_step_four_done(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -154,7 +154,7 @@ fn an_installed_plugin_marks_step_four_done(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "setup-guide-done-4"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn general_settings_has_the_command_line_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -162,9 +162,9 @@ fn general_settings_has_the_command_line_row(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::scroll_within(
             window,
-            &gpui_kit::ElementId::Name("settings-page".into()),
+            &gpui::ElementId::Name("settings-page".into()),
             None,
-            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-3000.))),
+            gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-3000.))),
             cx,
         )
         .unwrap();
@@ -174,7 +174,7 @@ fn general_settings_has_the_command_line_row(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "setting-row-kg-command"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn hiding_the_guide_says_where_to_bring_it_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     click(cx, window, "setup-guide-dismiss");
@@ -185,7 +185,7 @@ fn hiding_the_guide_says_where_to_bring_it_back(cx: &mut TestAppContext) {
 }
 
 // The guide's last step and the Installed page name one list of what a plugin adds.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_guide_and_installed_name_the_same_plugin_additions(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     let guide = aria_label(cx, window, "setup-guide-step-4-note").unwrap_or_default();
@@ -202,7 +202,7 @@ fn the_guide_and_installed_name_the_same_plugin_additions(cx: &mut TestAppContex
 
 // The guide is drawn on the empty window, so asking for it with a thread open says where it is
 // instead of leaving the row looking dead.
-#[gpui_kit::test]
+#[gpui::test]
 fn showing_the_guide_with_a_thread_open_says_it_shows_on_the_empty_window(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);

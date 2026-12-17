@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
     ConfigOp, Op, OpError, OpResult, OutdatedPlugin, Plugin, PluginId, PluginOp, ThreadOp,
@@ -120,7 +120,7 @@ fn git_fetch_respects_proxy_and_ssh_settings() {
     run("ssh", ssh, &[("KAGAN_TEST_SSH", "custom")], Some("unset"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_install_or_removal_whose_command_stopped_never_acts(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let source = plugin.path().display().to_string();
@@ -181,7 +181,7 @@ fn an_install_or_removal_whose_command_stopped_never_acts(cx: &mut TestAppContex
     assert_eq!(records(cx).len(), 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn installing_needs_a_person_with_or_without_a_thread(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let source = plugin.path().display().to_string();
@@ -252,7 +252,7 @@ fn installing_needs_a_person_with_or_without_a_thread(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn git_installs_lock_to_a_commit_and_updates_ask_only_for_new_powers(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -322,7 +322,7 @@ fn git_sources_need_a_ref() {
     assert!(source::Source::parse("git:git@github.com:o/r@v1").is_ok());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn powers_that_grow_on_disk_are_not_loaded_until_approved(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -365,7 +365,7 @@ fn powers_that_grow_on_disk_are_not_loaded_until_approved(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_restart_does_not_load_powers_nobody_approved(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let mut record = installed(plugin.path());
@@ -375,7 +375,7 @@ fn a_restart_does_not_load_powers_nobody_approved(cx: &mut TestAppContext) {
     assert!(!loaded(cx));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_setting_is_approved_by_a_person(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let notes = tempfile::tempdir().unwrap();
@@ -416,7 +416,7 @@ fn a_folder_setting_is_approved_by_a_person(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_update_that_adds_a_read_folder_asks_again(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -445,7 +445,7 @@ fn an_update_that_adds_a_read_folder_asks_again(cx: &mut TestAppContext) {
     cx.foreground_executor().block_test(updating).unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn disabling_while_a_folder_waits_for_approval_keeps_it_disabled(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let notes = tempfile::tempdir().unwrap();
@@ -489,7 +489,7 @@ fn disabling_while_a_folder_waits_for_approval_keeps_it_disabled(cx: &mut TestAp
     assert_eq!(stored_value(cx, "notes"), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_save_held_across_reload_does_not_persist(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -538,7 +538,7 @@ fn a_save_held_across_reload_does_not_persist(cx: &mut TestAppContext) {
     assert_eq!(stored_value(cx, "sounds"), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_save_held_across_disable_and_enable_does_not_persist(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -587,7 +587,7 @@ fn a_save_held_across_disable_and_enable_does_not_persist(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_save_queued_across_reload_does_not_persist(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -605,7 +605,7 @@ fn a_folder_save_queued_across_reload_does_not_persist(cx: &mut TestAppContext) 
     assert_folder_did_not_land(cx);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_update_leaves_a_running_plugin_active(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -629,7 +629,7 @@ fn a_failed_update_leaves_a_running_plugin_active(cx: &mut TestAppContext) {
     assert_eq!(activation_of(cx), before);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_save_queued_across_update_does_not_persist(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -647,7 +647,7 @@ fn a_folder_save_queued_across_update_does_not_persist(cx: &mut TestAppContext) 
     assert_folder_did_not_land(cx);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_save_queued_across_disable_and_enable_does_not_persist(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -673,7 +673,7 @@ fn a_folder_save_queued_across_disable_and_enable_does_not_persist(cx: &mut Test
     assert!(record.enabled);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_save_on_the_new_activation_survives_enable(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let mut installed = installed(plugin.path());
@@ -694,7 +694,7 @@ fn a_folder_save_on_the_new_activation_survives_enable(cx: &mut TestAppContext) 
     assert!(record.enabled);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_save_on_the_new_activation_survives_reload(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -714,7 +714,7 @@ fn a_folder_save_on_the_new_activation_survives_reload(cx: &mut TestAppContext) 
     assert_folder_landed(cx, &path);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_save_on_the_new_activation_survives_disable(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -738,7 +738,7 @@ fn a_folder_save_on_the_new_activation_survives_disable(cx: &mut TestAppContext)
     assert_folder_landed(cx, &path);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_save_held_across_remove_and_reinstall_does_not_persist(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let notes = tempfile::tempdir().unwrap();
@@ -781,7 +781,7 @@ fn a_folder_save_held_across_remove_and_reinstall_does_not_persist(cx: &mut Test
     assert_eq!(stored_value(cx, "notes"), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_save_keeps_the_activation_and_a_decline_stores_nothing(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let notes = tempfile::tempdir().unwrap();
@@ -819,7 +819,7 @@ fn a_folder_save_keeps_the_activation_and_a_decline_stores_nothing(cx: &mut Test
     assert_eq!(activation_of(cx), before);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_approved_while_an_update_waits_is_kept(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let notes = tempfile::tempdir().unwrap();
@@ -876,7 +876,7 @@ fn a_folder_approved_while_an_update_waits_is_kept(cx: &mut TestAppContext) {
     assert_eq!(approved.paths.get("notes"), Some(&path));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn reload_and_dev_wait_for_app_approval_for_added_powers(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -954,7 +954,7 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn removing_a_plugin_waits_for_a_person(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -982,7 +982,7 @@ fn removing_a_plugin_waits_for_a_person(cx: &mut TestAppContext) {
     assert!(records(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn removing_a_plugin_defers_and_retries_store_delete_past_the_drop_turn(cx: &mut TestAppContext) {
     use std::cell::Cell;
     use std::rc::Rc;
@@ -1068,7 +1068,7 @@ fn removing_a_plugin_defers_and_retries_store_delete_past_the_drop_turn(cx: &mut
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn reload_stops_when_the_plugin_was_removed(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -1100,7 +1100,7 @@ fn reload_stops_when_the_plugin_was_removed(cx: &mut TestAppContext) {
     assert!(records(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn cancel_stops_a_git_install_and_leaves_nothing_staged(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
@@ -1155,7 +1155,7 @@ fn cancel_stops_a_git_install_and_leaves_nothing_staged(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_plugin_list_hides_a_token_in_a_git_source(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     write_plugin(plugin.path(), &sample_manifest());
@@ -1180,7 +1180,7 @@ fn the_plugin_list_hides_a_token_in_a_git_source(cx: &mut TestAppContext) {
     assert!(!list[0].source.contains("tok3n"), "{}", list[0].source);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_that_did_not_start_says_why_when_listed(cx: &mut TestAppContext) {
     // An install from before the refusal: its manifest still declares a toolbar.
     let plugin = plugin_dir();
@@ -1210,7 +1210,7 @@ fn a_plugin_that_did_not_start_says_why_when_listed(cx: &mut TestAppContext) {
     assert!(error.contains("toolbar"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_second_install_is_refused_while_one_waits_for_approval(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[]);
@@ -1231,7 +1231,7 @@ fn a_second_install_is_refused_while_one_waits_for_approval(cx: &mut TestAppCont
     assert!(installing_now(cx).is_none(), "the slot is free again");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_store_delete_keeps_its_id_and_says_why(cx: &mut TestAppContext) {
     let _hook = crate::web_store::set_remove_hook(|_| {
         crate::web_store::StoreAttempt::Failed("the store is locked".into())
@@ -1247,7 +1247,7 @@ fn a_failed_store_delete_keeps_its_id_and_says_why(cx: &mut TestAppContext) {
     assert_eq!(removal.warnings, vec!["the store is locked".to_owned()]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn outdated_lists_a_git_plugin_behind_its_ref_and_update_all_moves_it(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -1307,7 +1307,7 @@ fn outdated_lists_a_git_plugin_behind_its_ref_and_update_all_moves_it(cx: &mut T
     assert_eq!(records(cx)[0].commit.as_deref(), Some(second.as_str()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_pinned_to_a_commit_is_not_checked(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -1334,7 +1334,7 @@ fn a_plugin_pinned_to_a_commit_is_not_checked(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn outdated_checks_a_branch_whose_name_looks_like_a_hash(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(
@@ -1364,7 +1364,7 @@ fn outdated_checks_a_branch_whose_name_looks_like_a_hash(cx: &mut TestAppContext
     assert_eq!(plugins[0].latest, second);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_annotated_tag_pin_is_not_behind(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -1392,7 +1392,7 @@ fn an_annotated_tag_pin_is_not_behind(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_whose_remote_is_gone_is_reported_not_hidden(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -1422,7 +1422,7 @@ fn a_plugin_whose_remote_is_gone_is_reported_not_hidden(cx: &mut TestAppContext)
     assert!(failed[0].starts_with(ID), "{failed:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn update_all_reports_a_plugin_that_needs_approval_and_leaves_it(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -1459,7 +1459,7 @@ fn update_all_reports_a_plugin_that_needs_approval_and_leaves_it(cx: &mut TestAp
     assert_eq!(records(cx)[0].commit.as_deref(), Some(first.as_str()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_uninstalled_plugins_held_store_is_deleted_by_the_retry(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let orphan = PluginId("gone.plugin".into());

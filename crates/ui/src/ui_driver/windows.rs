@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::Window;
+use gpui::Window;
 use kg_domain::OpError;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 

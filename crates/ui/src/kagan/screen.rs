@@ -1,6 +1,6 @@
 #[cfg(test)]
 pub(crate) mod tests;
-use gpui_kit::{App, Context, Entity, WeakFocusHandle, Window};
+use gpui::{App, Context, Entity, WeakFocusHandle, Window};
 
 use super::settings;
 use super::{

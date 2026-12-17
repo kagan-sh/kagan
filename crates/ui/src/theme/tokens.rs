@@ -1,4 +1,4 @@
-use gpui_kit::{App, Hsla};
+use gpui::{App, Hsla};
 use kg_domain::Color;
 
 use super::{ThemeState, token_color};

@@ -1,9 +1,9 @@
 use super::chord;
 use crate::kagan::screen_read;
 
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::{InputEvent as _, Modifiers, MouseMoveEvent};
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
-use gpui_kit::{InputEvent as _, Modifiers, MouseMoveEvent};
 #[cfg(unix)]
 use kg_core::Color;
 use kg_core::{Workspace, WorkspaceEvent};
@@ -15,7 +15,7 @@ use super::{
 };
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn cells_paint_their_background_where_they_are(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -33,7 +33,7 @@ fn cells_paint_their_background_where_they_are(cx: &mut TestAppContext) {
             .all(|color| quads.iter().any(|quad| quad.background == (*color).into()))
     });
     let quads = painted(cx, window);
-    let place = |color: gpui_kit::Hsla| {
+    let place = |color: gpui::Hsla| {
         let quad = quads
             .iter()
             .find(|quad| quad.background == color.into())
@@ -179,7 +179,7 @@ pub(in crate::tests) fn role_of(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
-) -> Option<gpui_kit::Role> {
+) -> Option<gpui::Role> {
     cx.update_window(window, |_, window, _| {
         crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
             .and_then(|element| element.role)
@@ -217,7 +217,7 @@ pub(in crate::tests) fn bounds_of(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
-) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+) -> gpui::Bounds<gpui::Pixels> {
     cx.update_window(window, |_, window, _| {
         crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
             .expect("an element")
@@ -239,7 +239,7 @@ pub(in crate::tests) fn quad_at_row(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
-    color: gpui_kit::Hsla,
+    color: gpui::Hsla,
 ) -> bool {
     let (top, scale) = cx
         .update_window(window, |_, window, _| {
@@ -259,7 +259,7 @@ pub(in crate::tests) fn border_at_row(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
-    color: gpui_kit::Hsla,
+    color: gpui::Hsla,
 ) -> bool {
     let (top, scale) = cx
         .update_window(window, |_, window, _| {
@@ -310,18 +310,18 @@ pub(in crate::tests) fn point_at(cx: &mut TestAppContext, window: AnyWindowHandl
 pub(in crate::tests) fn painted(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-) -> Vec<gpui_kit::Quad> {
+) -> Vec<gpui::Quad> {
     cx.update_window(window, |_, window, _| window.painted_quads())
         .unwrap()
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_light_fjord_terminal_paints_its_light_page_and_not_the_dark_set(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let dark_fill: gpui_kit::Hsla = gpui_kit::rgb(0x1a_1d24).into();
+    let dark_fill: gpui::Hsla = gpui::rgb(0x1a_1d24).into();
     cx.update(|cx| {
         Workspace::dispatch(
             kg_domain::Op::Theme(kg_domain::ThemeOp::Set {
@@ -333,7 +333,7 @@ fn a_light_fjord_terminal_paints_its_light_page_and_not_the_dark_set(cx: &mut Te
         .detach();
     });
     // In light the page itself is this fill; the old dark terminal stood out against it.
-    let page: gpui_kit::Hsla = gpui_kit::rgb(0xee_f1f5).into();
+    let page: gpui::Hsla = gpui::rgb(0xee_f1f5).into();
     wait_until(cx, |cx| {
         let quads = painted(cx, window);
         quads.iter().all(|quad| quad.background != dark_fill.into())
@@ -341,7 +341,7 @@ fn a_light_fjord_terminal_paints_its_light_page_and_not_the_dark_set(cx: &mut Te
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_screen_for_another_thread_does_not_repaint_the_shown_one(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let shown = run_shell(cx);
@@ -376,7 +376,7 @@ fn a_screen_for_another_thread_does_not_repaint_the_shown_one(cx: &mut TestAppCo
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_screen_for_the_shown_thread_reads_and_repaints_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -403,7 +403,7 @@ fn a_screen_for_the_shown_thread_reads_and_repaints_it(cx: &mut TestAppContext) 
     assert!(repaints.get() > 0, "the shown view never repainted");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_resize_reaches_the_host_at_the_size_the_view_fitted(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -432,7 +432,7 @@ fn a_resize_reaches_the_host_at_the_size_the_view_fitted(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn terminal_text_size_keys_save_and_refit_the_program(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -477,7 +477,7 @@ pub(in crate::tests) fn host_dimensions(cx: &mut TestAppContext, id: &ThreadId) 
     )
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn switching_threads_shows_each_threads_own_screen(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let first = run_shell(cx);
@@ -502,7 +502,7 @@ fn switching_threads_shows_each_threads_own_screen(cx: &mut TestAppContext) {
 
 #[cfg(target_os = "macos")]
 // Reopening in this process after the last window closes is macOS only: elsewhere that close quits kagan.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_keeps_its_screen_when_the_window_closes_and_reopens(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -537,7 +537,7 @@ pub(in crate::tests) fn filled_with(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
-    color: gpui_kit::Hsla,
+    color: gpui::Hsla,
 ) -> bool {
     cx.update_window(window, |_, window, _| {
         let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
@@ -565,8 +565,8 @@ pub(in crate::tests) fn filled_with(
 }
 
 /// The WCAG contrast ratio between two opaque colours.
-pub(in crate::tests) fn contrast(a: gpui_kit::Hsla, b: gpui_kit::Hsla) -> f32 {
-    let luminance = |color: gpui_kit::Hsla| {
+pub(in crate::tests) fn contrast(a: gpui::Hsla, b: gpui::Hsla) -> f32 {
+    let luminance = |color: gpui::Hsla| {
         let rgb = color.to_rgb();
         let channel = |value: f32| {
             if value <= 0.039_28 {
@@ -588,7 +588,7 @@ pub(in crate::tests) fn ringed_inside(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
-    color: gpui_kit::Hsla,
+    color: gpui::Hsla,
 ) -> bool {
     cx.update_window(window, |_, window, _| {
         let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
@@ -625,7 +625,7 @@ pub(in crate::tests) fn ringed_with(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
-    color: gpui_kit::Hsla,
+    color: gpui::Hsla,
 ) -> bool {
     cx.update_window(window, |_, window, _| {
         let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
@@ -658,7 +658,7 @@ pub(in crate::tests) fn ringed_box(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
-    color: gpui_kit::Hsla,
+    color: gpui::Hsla,
 ) -> Option<(f32, f32, f32, f32)> {
     cx.update_window(window, |_, window, _| {
         let outer = crate::ui_registry::find(window, &ElementId::Name(name.into()))?.bounds;
@@ -701,7 +701,7 @@ pub(in crate::tests) fn ringed_box(
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_corner_mask_paints_only_inside_its_radius(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);

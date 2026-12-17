@@ -25,13 +25,9 @@ pub(in crate::tests) use pages::{origin_x, origin_y};
 pub(in crate::tests) use prompt::{plugin_agent, use_environment, wait_for_plugin};
 
 use crate::tests::kagan::focused_of;
-use gpui_kit::{AppContext as _, TestAppContext};
+use gpui::{AppContext as _, TestAppContext};
 
-pub(in crate::tests) fn tab_to(
-    cx: &mut TestAppContext,
-    window: gpui_kit::AnyWindowHandle,
-    id: &str,
-) {
+pub(in crate::tests) fn tab_to(cx: &mut TestAppContext, window: gpui::AnyWindowHandle, id: &str) {
     for _ in 0..80 {
         if focused_of(cx, window, id) == Some(true) {
             return;

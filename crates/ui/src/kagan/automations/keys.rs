@@ -1,4 +1,4 @@
-use gpui_kit::{Context, FocusHandle, Focusable as _, Window};
+use gpui::{Context, FocusHandle, Focusable as _, Window};
 
 use super::Page;
 use crate::kagan::focus_ring;
@@ -51,7 +51,7 @@ impl Page {
 
     // The page's controls in the order the keyboard walks them: Close first, then the header's own
     // action and the list's row, switch and menu per automation, or the one automation's fields.
-    fn ring(&self, cx: &gpui_kit::App) -> Vec<FocusHandle> {
+    fn ring(&self, cx: &gpui::App) -> Vec<FocusHandle> {
         let mut ring = vec![self.close_focus.clone()];
         if let Some(open) = &self.open {
             ring.extend(open.tab_order(&self.programs, &self.runs_opens, cx));
@@ -70,7 +70,7 @@ impl Page {
     }
 
     // The page scrolls the control the keyboard just reached into view.
-    pub(super) fn reveal_focused(&self, window: &Window, cx: &gpui_kit::App) {
+    pub(super) fn reveal_focused(&self, window: &Window, cx: &gpui::App) {
         let Some(id) = self.focused_id(window, cx) else {
             return;
         };
@@ -78,7 +78,7 @@ impl Page {
     }
 
     // The id the page draws the focused control under, so Tab can scroll it into view.
-    pub(super) fn focused_id(&self, window: &Window, cx: &gpui_kit::App) -> Option<String> {
+    pub(super) fn focused_id(&self, window: &Window, cx: &gpui::App) -> Option<String> {
         let focus = window.focused(cx)?;
         if self.close_focus.contains(&focus, window) {
             return Some("automations-close".to_owned());

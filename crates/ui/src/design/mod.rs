@@ -31,13 +31,13 @@ pub(crate) use field::{
 /// The one serif style: the display size in the bundled Instrument Serif italic. Its three product
 /// callers are the welcome title, a page-filling `Empty` title, and kagan's name in About; the
 /// gallery's Display sample demonstrates it.
-pub(crate) fn display_serif(cx: &gpui_kit::App) -> gpui_kit::Div {
+pub(crate) fn display_serif(cx: &gpui::App) -> gpui::Div {
     use crate::theme::TypeScale as _;
-    use gpui_kit::Styled as _;
-    let mut line = gpui_kit::div()
+    use gpui::Styled as _;
+    let mut line = gpui::div()
         .type_display(cx)
         .font(crate::theme::serif_font());
-    line.text_style().font_style = Some(gpui_kit::FontStyle::Italic);
+    line.text_style().font_style = Some(gpui::FontStyle::Italic);
     line
 }
 pub(crate) use icon_button::IconButton;
@@ -50,18 +50,15 @@ pub(crate) use segmented::{Segment, Segmented};
 
 /// The brand's own colour: the ember a theme names, never the kit's `accent` role, which is the
 /// `raised` swatch.
-pub(crate) fn brand(cx: &gpui_kit::App) -> gpui_kit::Hsla {
+pub(crate) fn brand(cx: &gpui::App) -> gpui::Hsla {
     token_color(palette_tokens(cx).accent)
 }
 
 /// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
-pub(crate) fn control_label(
-    text: impl Into<gpui_kit::SharedString>,
-    cx: &gpui_kit::App,
-) -> gpui_kit::Div {
-    use gpui_kit::{ParentElement as _, Styled as _};
-    gpui_kit::div()
-        .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+pub(crate) fn control_label(text: impl Into<gpui::SharedString>, cx: &gpui::App) -> gpui::Div {
+    use gpui::{ParentElement as _, Styled as _};
+    gpui::div()
+        .text_size(gpui::px(crate::theme::type_body(cx)))
         .child(text.into())
 }
 
@@ -79,14 +76,14 @@ pub(crate) const POWERS: usize = 5;
 pub(crate) mod prose {
     use std::time::Duration;
 
+    use gpui::{
+        App, ClipboardItem, ElementId, FontWeight, HighlightStyle, InteractiveElement as _,
+        ParentElement as _, SharedString, StyleRefinement, Styled as _, div, px,
+    };
     use gpui_kit::assets::IconName;
     use gpui_kit::base::{TextView, TextViewStyle};
     use gpui_kit::component::ActiveTheme as _;
     use gpui_kit::component::h_flex;
-    use gpui_kit::{
-        App, ClipboardItem, ElementId, FontWeight, HighlightStyle, InteractiveElement as _,
-        ParentElement as _, SharedString, StyleRefinement, Styled as _, div, px,
-    };
 
     use super::{IconButton, SpaceStep, space};
     use crate::design::geometry::chat::CODE_BLOCK_TOP;
@@ -158,7 +155,7 @@ pub(crate) mod prose {
                 let state = window.use_keyed_state(
                     ElementId::Name(format!("{id}-copied").into()),
                     cx,
-                    |_, _| None::<gpui_kit::Task<()>>,
+                    |_, _| None::<gpui::Task<()>>,
                 );
                 let done = state.read(cx).is_some();
                 let (icon, name) = if done {

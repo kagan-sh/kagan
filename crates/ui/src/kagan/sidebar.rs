@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use gpui_kit::AppContext as _;
-use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::{
+use gpui::AppContext as _;
+use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable as _, KeyBinding,
     ScrollHandle, SharedString, Subscription, Window, actions, px,
 };
+use gpui_kit::component::menu::PopupMenu;
 use kg_core::Workspace;
 use kg_domain::{PluginId, Project, ProjectId, ProjectKind, Thread, ThreadId};
 
@@ -112,7 +112,7 @@ pub(super) struct Sidebar {
     shown: Option<Shows>,
     // The open plugins shelf, and the width the foot last measured.
     shelf: Option<Entity<shelf::Shelf>>,
-    room: Option<gpui_kit::Pixels>,
+    room: Option<gpui::Pixels>,
     chosen: Option<ProjectId>,
     // Projects whose threads are hidden. Kept on this window only, and not saved.
     closed: BTreeSet<ProjectId>,
@@ -281,7 +281,7 @@ impl Sidebar {
             return;
         };
         self.thread_scroll
-            .set_offset(gpui_kit::point(px(0.), px(-y.max(0.))));
+            .set_offset(gpui::point(px(0.), px(-y.max(0.))));
     }
 
     pub(super) fn row_for_focus(&self, focus: Option<&FocusHandle>) -> Option<String> {

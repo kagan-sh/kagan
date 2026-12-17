@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AppContext as _, AsyncApp, Entity};
+use gpui::{AppContext as _, AsyncApp, Entity};
 use kg_domain::{GIT_SOURCE, IndexEntry, IndexOp, Listing, OpError, OpResult, is_git_source};
 
 use crate::manifest::inside;

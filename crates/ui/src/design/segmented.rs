@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
 
 use super::choice::ChoiceExt as _;
 use super::{SpaceStep, TypeScale as _, space};
@@ -127,7 +127,7 @@ impl Segmented {
             .rounded(cx.theme().radius)
             .bg(cx.theme().tab_bar_segmented)
             .ui_observe_as(Facts {
-                role: gpui_kit::Role::RadioGroup,
+                role: gpui::Role::RadioGroup,
                 ..Facts::button(self.name.clone())
             });
         if self.full_width {
@@ -195,7 +195,7 @@ impl Segmented {
                 .h_full()
                 .occlude()
                 .ui_report_as(Facts {
-                    role: gpui_kit::Role::RadioButton,
+                    role: gpui::Role::RadioButton,
                     disabled: item.disabled,
                     selected: Some(item.selected),
                     focus: Some(focus),

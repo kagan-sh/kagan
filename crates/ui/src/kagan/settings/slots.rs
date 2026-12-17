@@ -1,5 +1,5 @@
-use gpui_kit::App;
-use gpui_kit::Window;
+use gpui::App;
+use gpui::Window;
 use gpui_kit::component::menu::PopupMenu;
 use kg_domain::{Op, PluginId, PluginOp, Slot, SlotChoice};
 use kg_plugins::PluginHost;

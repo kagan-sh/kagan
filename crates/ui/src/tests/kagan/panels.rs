@@ -1,5 +1,5 @@
 use super::chord;
-use gpui_kit::{AppContext as _, TestAppContext, px, size};
+use gpui::{AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{ApprovalDetail, InteractionOption, Op, PluginId, PluginOp, ProjectId};
 
@@ -14,7 +14,7 @@ use super::{
     setup, show_panels, shows, thread_record, value_of, wait_until,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn opening_again_brings_the_same_window_forward(cx: &mut TestAppContext) {
     let _data = setup(cx);
     let first = cx.update(crate::open_window);
@@ -28,7 +28,7 @@ fn opening_again_brings_the_same_window_forward(cx: &mut TestAppContext) {
 
 // Two shows while the first open is still in flight share that one window, and the queued
 // actions run in order: settings first, then skills, so the skills page is showing.
-#[gpui_kit::test]
+#[gpui::test]
 fn concurrent_shows_while_opening_share_one_window_and_run_actions_in_order(
     cx: &mut TestAppContext,
 ) {
@@ -48,7 +48,7 @@ fn concurrent_shows_while_opening_share_one_window_and_run_actions_in_order(
 
 // Dropping the first show's task cannot cancel the in-flight open: the driver is detached, so
 // the second waiter still resolves and the main window is never wedged in `Opening`.
-#[gpui_kit::test]
+#[gpui::test]
 fn dropping_the_first_show_does_not_wedge_the_main_window(cx: &mut TestAppContext) {
     let _data = setup(cx);
     let first = cx.update(crate::kagan::show);
@@ -59,7 +59,7 @@ fn dropping_the_first_show_does_not_wedge_the_main_window(cx: &mut TestAppContex
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_right_sidebar_opens_and_closes_from_its_shortcut(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -85,7 +85,7 @@ fn the_right_sidebar_opens_and_closes_from_its_shortcut(cx: &mut TestAppContext)
     assert!(shows(cx, window, "needs-you"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_waits_while_the_person_types(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -114,7 +114,7 @@ fn a_question_waits_while_the_person_types(cx: &mut TestAppContext) {
     assert!(shows(cx, window, &format!("answer-{question}-yes")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn dock_count_tracks_distinct_threads_after_the_window_closes(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let first = run_shell(cx);
@@ -153,7 +153,7 @@ fn dock_count_tracks_distinct_threads_after_the_window_closes(cx: &mut TestAppCo
 
 // A permission waiting in another thread's drawer says how long ago it was asked, in the words a
 // question's own card says: a person can tell a fresh wait from one that has waited.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_permission_from_another_thread_says_how_long_ago_it_was_asked(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -177,7 +177,7 @@ fn a_permission_from_another_thread_says_how_long_ago_it_was_asked(cx: &mut Test
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_drawer_permission_names_the_command_it_asks_for(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -219,7 +219,7 @@ fn a_drawer_permission_names_the_command_it_asks_for(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_drawer_permission_jumps_to_the_thread_it_came_from(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let first = run_shell(cx);
@@ -280,7 +280,7 @@ fn a_drawer_permission_jumps_to_the_thread_it_came_from(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn questions_from_every_thread_wait_in_needs_you(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let first = run_shell(cx);
@@ -303,7 +303,7 @@ fn questions_from_every_thread_wait_in_needs_you(cx: &mut TestAppContext) {
     assert!(shows(cx, window, &format!("answer-{two}-yes")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn changes_lists_the_files_the_shown_thread_changed(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (thread, _repo) = repo_thread(cx, window, data.path());
@@ -322,7 +322,7 @@ fn changes_lists_the_files_the_shown_thread_changed(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_open_diff_follows_the_disk_without_a_click(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -345,7 +345,7 @@ fn an_open_diff_follows_the_disk_without_a_click(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn disabling_a_plugin_takes_its_panel_away(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins(cx, true);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -367,7 +367,7 @@ fn disabling_a_plugin_takes_its_panel_away(cx: &mut TestAppContext) {
 
 // Full screen stops drawing the center, so the terminal keeps a focus handle with no node in the
 // frame. The exit button still gives the window back.
-#[gpui_kit::test]
+#[gpui::test]
 fn full_screen_gives_the_drawer_the_window_and_the_page_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -393,7 +393,7 @@ fn full_screen_gives_the_drawer_the_window_and_the_page_back(cx: &mut TestAppCon
 }
 
 // Full screen is drawn at rest and the keyboard reaches it and presses it.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_full_screen_control_is_drawn_at_rest_and_answers_the_keyboard(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -433,7 +433,7 @@ fn the_full_screen_control_is_drawn_at_rest_and_answers_the_keyboard(cx: &mut Te
 }
 
 // Full screen ends with the drawer it filled: a drawer closed and opened again shows the page.
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_drawer_in_full_screen_gives_the_page_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -450,7 +450,7 @@ fn closing_the_drawer_in_full_screen_gives_the_page_back(cx: &mut TestAppContext
 }
 
 // With the keyboard on Full screen, the frame drawn around the control changes.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -486,11 +486,11 @@ fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut Test
 // The quads that touch the named element and the 4 points around it, as the frame paints them.
 fn painted_around(
     cx: &mut TestAppContext,
-    window: gpui_kit::AnyWindowHandle,
+    window: gpui::AnyWindowHandle,
     name: &str,
-) -> Vec<(f32, f32, f32, f32, gpui_kit::Hsla)> {
+) -> Vec<(f32, f32, f32, f32, gpui::Hsla)> {
     cx.update_window(window, |_, window, _| {
-        let outer = crate::ui_registry::find(window, &gpui_kit::ElementId::Name(name.into()))
+        let outer = crate::ui_registry::find(window, &gpui::ElementId::Name(name.into()))
             .expect("an element to frame")
             .bounds;
         let scale = window.scale_factor();
@@ -519,7 +519,7 @@ fn painted_around(
 // macOS draws its window buttons over the window's top-left, so in Full screen the drawer's first
 // tab starts past them.
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 fn full_screen_tab_row_starts_clear_of_the_traffic_lights(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -534,7 +534,7 @@ fn full_screen_tab_row_starts_clear_of_the_traffic_lights(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_right_sidebar_keeps_its_width_when_collapsed(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -560,7 +560,7 @@ fn the_right_sidebar_keeps_its_width_when_collapsed(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_preference_read_is_not_an_unset_value(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let unset = cx.update(|cx| crate::kagan::layout_read::<u8>("terminal-font-size", cx));
@@ -572,7 +572,7 @@ fn a_failed_preference_read_is_not_an_unset_value(cx: &mut TestAppContext) {
     assert!(cx.foreground_executor().block_test(unknown).is_err());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_on_a_hidden_thread_waits_in_needs_you(cx: &mut TestAppContext) {
     let (kagan, _window, _data) = open(cx);
     let id = run_hidden_shell(cx);
@@ -592,7 +592,7 @@ fn a_question_on_a_hidden_thread_waits_in_needs_you(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_already_on_screen_stays_up_while_the_person_types(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -632,7 +632,7 @@ fn a_question_already_on_screen_stays_up_while_the_person_types(cx: &mut TestApp
     assert!(shows(cx, window, &format!("answer-{second}-yes")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_panel_is_told_the_shown_thread_and_project(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins(cx, true);
     let id = run_shell(cx);
@@ -644,7 +644,7 @@ fn a_plugin_panel_is_told_the_shown_thread_and_project(cx: &mut TestAppContext) 
     assert_eq!(shown, Some((Some(id), Some(ProjectId("prj_kagan".into())))));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_reaches_a_changed_file_and_enter_or_space_opens_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -697,7 +697,7 @@ fn tab_reaches_a_changed_file_and_enter_or_space_opens_it(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_answered_elsewhere_leaves_needs_you(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);

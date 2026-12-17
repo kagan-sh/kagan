@@ -1,9 +1,9 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
 
 use crate::theme::{SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -58,7 +58,7 @@ impl Row {
         self
     }
 
-    pub(crate) fn build(self, cx: &App) -> gpui_kit::Stateful<Div> {
+    pub(crate) fn build(self, cx: &App) -> gpui::Stateful<Div> {
         let height = row_height(cx);
         let pad = space(SpaceStep::Sm, cx);
         let base = crate::theme::sky(cx);
@@ -120,8 +120,8 @@ impl Row {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .when(!shows_action, gpui_kit::Styled::invisible)
-                    .group_hover("design-row", gpui_kit::Styled::visible)
+                    .when(!shows_action, gpui::Styled::invisible)
+                    .group_hover("design-row", gpui::Styled::visible)
                     .child(action),
             );
         }

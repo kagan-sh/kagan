@@ -1,15 +1,15 @@
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Styled as _,
     WeakEntity, Window, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, IconName, h_flex};
 use kg_domain::{ProjectId, ProjectKind};
 
 use super::order::{DragProject, Place};
@@ -78,11 +78,8 @@ pub(super) fn project_shell(
     dragged: bool,
     drop: Option<&(ProjectId, Place)>,
     cx: &App,
-) -> impl gpui_kit::ParentElement
-+ gpui_kit::Styled
-+ gpui_kit::StatefulInteractiveElement
-+ IntoElement
-+ use<> {
+) -> impl gpui::ParentElement + gpui::Styled + gpui::StatefulInteractiveElement + IntoElement + use<>
+{
     h_flex()
         .id(ElementId::Name(format!("project-drag-{id}").into()))
         .group("project-row")
@@ -115,7 +112,7 @@ pub(super) fn project_shell(
 }
 
 pub(super) fn reorder_line(
-    line: impl gpui_kit::StatefulInteractiveElement + IntoElement,
+    line: impl gpui::StatefulInteractiveElement + IntoElement,
     id: &ProjectId,
     label: &str,
     view: WeakEntity<Sidebar>,
@@ -305,8 +302,8 @@ fn row_controls(controls: RowControls, focused: bool, cx: &mut Context<Sidebar>)
         .right(px(space(SpaceStep::Sm, cx)))
         .flex()
         .items_center()
-        .when(!focused, gpui_kit::Styled::invisible)
-        .group_hover("project-row", gpui_kit::Styled::visible)
+        .when(!focused, gpui::Styled::invisible)
+        .group_hover("project-row", gpui::Styled::visible)
         .child(buttons)
         .into_any_element()
 }
@@ -412,16 +409,16 @@ pub(super) fn row_face(
             .when(mark.is_none() && inset, |line| {
                 line.child(div().w(px(fixed::MARK_SLOT)).flex_shrink_0())
             })
-            .when_some(mark, gpui_kit::ParentElement::child)
+            .when_some(mark, gpui::ParentElement::child)
             .child(row_text(name, detail, name_id, suffix_id, cx))
-            .when_some(pin, gpui_kit::ParentElement::child);
+            .when_some(pin, gpui::ParentElement::child);
         return row_interaction(face, row, focus, state, tip, cx);
     }
     let title = h_flex()
         .flex_1()
         .min_w_0()
         .child(row_text(name, detail, name_id, suffix_id, cx))
-        .when_some(pin, gpui_kit::ParentElement::child);
+        .when_some(pin, gpui::ParentElement::child);
     let mut line = DesignRow::new(id, title)
         .selected(row.selected)
         .focused(focused || popup.is_some());
@@ -450,10 +447,10 @@ fn row_interaction<E>(
     cx: &mut Context<Sidebar>,
 ) -> AnyElement
 where
-    E: gpui_kit::StatefulInteractiveElement
-        + gpui_kit::prelude::FluentBuilder
-        + gpui_kit::Styled
-        + gpui_kit::ParentElement
+    E: gpui::StatefulInteractiveElement
+        + gpui::prelude::FluentBuilder
+        + gpui::Styled
+        + gpui::ParentElement
         + crate::ui_observe::UiObserveExt,
 {
     let kind = &row.kind;
@@ -492,7 +489,7 @@ where
 mod tests {
     use std::path::PathBuf;
 
-    use gpui_kit::{
+    use gpui::{
         AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
         TestAppContext, Window, div,
     };
@@ -504,8 +501,8 @@ mod tests {
     use crate::theme::{Density, ThemeState};
 
     struct FaceHarness {
-        sidebar: gpui_kit::Entity<Sidebar>,
-        focus: gpui_kit::FocusHandle,
+        sidebar: gpui::Entity<Sidebar>,
+        focus: gpui::FocusHandle,
     }
 
     impl Render for FaceHarness {
@@ -539,7 +536,7 @@ mod tests {
         }
     }
 
-    #[gpui_kit::test]
+    #[gpui::test]
     fn inset_project_row_keeps_fixed_mark_slot_across_densities(cx: &mut TestAppContext) {
         let (kagan, _window, _data) = open(cx);
         let sidebar = kagan.read_with(cx, |kagan, _| kagan.sidebar.clone());
@@ -547,7 +544,7 @@ mod tests {
             sidebar,
             focus: cx.focus_handle(),
         });
-        let window: gpui_kit::AnyWindowHandle = handle.into();
+        let window: gpui::AnyWindowHandle = handle.into();
         let slot_at = |density: Density, cx: &mut TestAppContext| -> f32 {
             let inset_and_gap = cx.update(|cx| {
                 ThemeState::global(cx).update(cx, |state, cx| {

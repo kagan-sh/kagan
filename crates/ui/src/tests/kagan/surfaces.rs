@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp};
 
@@ -6,7 +6,7 @@ use kg_plugins::PluginHost;
 
 use super::{PAGE, PAGE_FRAME, open_with_plugins, shows, wait_until};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn reloading_a_plugin_mounts_its_panel_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins(cx, true);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));

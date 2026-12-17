@@ -1,7 +1,7 @@
 use crate::kagan::screen_read;
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_domain::ProjectId;
 
 #[cfg(unix)]
@@ -15,11 +15,11 @@ use crate::tests::kagan::{
 #[cfg(unix)]
 use crate::tests::kagan::{press, release};
 #[cfg(unix)]
-use gpui_kit::Entity;
+use gpui::Entity;
 #[cfg(unix)]
-use gpui_kit::Role;
+use gpui::Role;
 #[cfg(unix)]
-use gpui_kit::{Modifiers, point};
+use gpui::{Modifiers, point};
 #[cfg(unix)]
 use kg_core::Workspace;
 #[cfg(unix)]
@@ -141,7 +141,7 @@ fn bounds(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_list_names_every_installed_agent_and_the_shell(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["claude", "codex", "agy"]);
@@ -167,7 +167,7 @@ fn the_list_names_every_installed_agent_and_the_shell(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_custom_command_typed_in_its_fields_runs_as_one_program(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["agy"]);
@@ -195,7 +195,7 @@ fn a_custom_command_typed_in_its_fields_runs_as_one_program(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_card_click_selects_it_and_closes_the_custom_command(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["aider"]);
@@ -215,7 +215,7 @@ fn a_card_click_selects_it_and_closes_the_custom_command(cx: &mut TestAppContext
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_click_selects_a_card_and_start_starts_that_one(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -237,7 +237,7 @@ fn a_click_selects_a_card_and_start_starts_that_one(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_click_and_enter_pick_the_seal_and_only_start_starts_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["aider"]);
@@ -262,7 +262,7 @@ fn a_click_and_enter_pick_the_seal_and_only_start_starts_it(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_double_click_on_another_seal_selects_it_and_enter_keeps_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -295,7 +295,7 @@ fn a_double_click_on_another_seal_selects_it_and_enter_keeps_it(cx: &mut TestApp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn space_selects_the_card_and_closes_the_custom_command(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
@@ -314,7 +314,7 @@ fn space_selects_the_card_and_closes_the_custom_command(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_row_that_holds_every_seal_ends_in_all_programs(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
@@ -335,7 +335,7 @@ fn a_row_that_holds_every_seal_ends_in_all_programs(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_form_with_no_agents_still_offers_the_shell(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let empty = data.path().join("empty-programs");
@@ -359,7 +359,7 @@ fn a_form_with_no_agents_still_offers_the_shell(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_search_keeps_only_the_matching_program_selected(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -369,7 +369,7 @@ fn a_search_keeps_only_the_matching_program_selected(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_closed_cards_search_is_cleared_for_the_row(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -405,7 +405,7 @@ const NO_MATCH: &str = "#nothing-matches";
 // A query that matches nothing never moves the choice: the card opened on it, so closing it
 // leaves the row on the same program.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_closed_card_keeps_the_chosen_program_when_no_row_matched(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -435,7 +435,7 @@ fn a_closed_card_keeps_the_chosen_program_when_no_row_matched(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_closed_cards_search_does_not_filter_the_next_screen(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -454,7 +454,7 @@ fn a_closed_cards_search_does_not_filter_the_next_screen(cx: &mut TestAppContext
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_the_custom_command_from_its_fields_and_its_opener(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
@@ -482,7 +482,7 @@ fn escape_closes_the_custom_command_from_its_fields_and_its_opener(cx: &mut Test
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_chosen_seal_wears_the_ember_ring_and_says_so_in_words(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex"]);
@@ -539,7 +539,7 @@ fn the_chosen_seal_wears_the_ember_ring_and_says_so_in_words(cx: &mut TestAppCon
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_search_with_no_match_says_what_to_do_and_gives_no_second_reason(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["codex"]);
@@ -556,7 +556,7 @@ fn a_search_with_no_match_says_what_to_do_and_gives_no_second_reason(cx: &mut Te
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_known_agent_row_shows_its_version_and_a_shell_row_shows_its_command(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex"]);
@@ -570,7 +570,7 @@ fn a_known_agent_row_shows_its_version_and_a_shell_row_shows_its_command(cx: &mu
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_start_title_keeps_its_spine_when_the_custom_command_opens(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["codex"]);
@@ -590,7 +590,7 @@ fn the_start_title_keeps_its_spine_when_the_custom_command_opens(cx: &mut TestAp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn start_sits_under_the_last_field_and_on_screen_in_a_worktree(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     // A program that does not answer ACP, so the last field is the worktree hint and the form's
@@ -616,7 +616,7 @@ fn start_sits_under_the_last_field_and_on_screen_in_a_worktree(cx: &mut TestAppC
     assert!(shows(cx, window, "start"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_program_form_keeps_a_readable_width_and_reads_top_down(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -653,7 +653,7 @@ fn the_program_form_keeps_a_readable_width_and_reads_top_down(cx: &mut TestAppCo
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_empty_center_offers_a_personal_thread_and_a_project(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     // While the guide shows, its next step is the one action; the two buttons return once hidden.
@@ -668,7 +668,7 @@ fn an_empty_center_offers_a_personal_thread_and_a_project(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_leaves_the_program_picker(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     click(cx, window, "setup-guide-dismiss");
@@ -697,7 +697,7 @@ fn escape_leaves_the_program_picker(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_from_the_title_closes_the_card_and_keeps_the_name(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
@@ -741,7 +741,7 @@ fn escape_from_the_title_closes_the_card_and_keeps_the_name(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn an_archived_program_is_not_the_default(cx: &mut TestAppContext) {
     let (_kagan, _window, data) = open(cx);
     let data = data.path().to_path_buf();
@@ -800,7 +800,7 @@ fn an_archived_program_is_not_the_default(cx: &mut TestAppContext) {
     assert_eq!(default_program(cx), Some("codex".to_owned()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_custom_command_key_opens_and_closes_the_fields(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -813,7 +813,7 @@ fn the_custom_command_key_opens_and_closes_the_fields(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "custom-program"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_empty_custom_command_says_why_start_is_off(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -840,7 +840,7 @@ fn an_empty_custom_command_says_why_start_is_off(cx: &mut TestAppContext) {
     assert!(hint_y < arguments_y, "the hint is above Arguments");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_custom_command_entry_opens_its_fields(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -861,7 +861,7 @@ fn the_custom_command_entry_opens_its_fields(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_custom_preview_says_the_argument_count_in_plain_words(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -883,7 +883,7 @@ fn the_custom_preview_says_the_argument_count_in_plain_words(cx: &mut TestAppCon
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_command_line_in_program_shows_a_hint(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["claude"]);
@@ -905,7 +905,7 @@ fn a_command_line_in_program_shows_a_hint(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_start_that_works_clears_an_earlier_start_error(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["aider"]);
@@ -930,7 +930,7 @@ fn a_start_that_works_clears_an_earlier_start_error(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_broken_argument_is_said_under_arguments(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -982,7 +982,7 @@ fn assert_close(actual: f32, expected: f32, what: &str) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_from_the_search_reaches_the_grid_where_the_arrows_move_the_seals(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -1002,7 +1002,7 @@ fn tab_from_the_search_reaches_the_grid_where_the_arrows_move_the_seals(cx: &mut
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_search_leaves_only_its_matching_cards_and_the_custom_button(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &ROW_NAMES);
@@ -1015,7 +1015,7 @@ fn a_search_leaves_only_its_matching_cards_and_the_custom_button(cx: &mut TestAp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_the_custom_command_and_start_starts_exactly_one_thread(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["aider"]);
@@ -1040,7 +1040,7 @@ fn escape_closes_the_custom_command_and_start_starts_exactly_one_thread(cx: &mut
     assert_eq!(thread_record(cx, &started).provider, "aider");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_welcome_add_project_opens_the_new_projects_start_screen(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     click(cx, window, "setup-guide-dismiss");
@@ -1066,7 +1066,7 @@ fn the_welcome_add_project_opens_the_new_projects_start_screen(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_second_workspace_does_not_inherit_the_first_discovery(cx: &mut TestAppContext) {
     let (_kagan, _window, data) = open(cx);
     let first = fixture_programs(cx, data.path(), &["amp"]);
@@ -1096,7 +1096,7 @@ fn a_second_workspace_does_not_inherit_the_first_discovery(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_program_list_scrolls_to_its_last_row(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &ROW_NAMES);
@@ -1122,7 +1122,7 @@ fn a_long_program_list_scrolls_to_its_last_row(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_version_shows_its_number_without_its_build_suffix_or_full_stop(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex", "copilot"]);
@@ -1148,7 +1148,7 @@ fn a_version_shows_its_number_without_its_build_suffix_or_full_stop(cx: &mut Tes
 
 #[cfg(unix)]
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_version_written_with_a_v_shows_its_number(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["opencode"]);
@@ -1164,7 +1164,7 @@ fn a_version_written_with_a_v_shows_its_number(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn reopening_the_screen_closes_the_custom_command(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["codex"]);
@@ -1193,7 +1193,7 @@ fn in_program_list(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str) 
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_remembered_program_past_the_row_is_in_view_on_every_open(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &ROW_NAMES);
@@ -1224,7 +1224,7 @@ fn a_remembered_program_past_the_row_is_in_view_on_every_open(cx: &mut TestAppCo
             window,
             &ElementId::Name("program-list".into()),
             None,
-            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(2000.))),
+            gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(2000.))),
             cx,
         )
         .unwrap();
@@ -1239,7 +1239,7 @@ fn a_remembered_program_past_the_row_is_in_view_on_every_open(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn programs_show_while_versions_are_loading_and_keep_the_choice(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -1271,7 +1271,7 @@ fn programs_show_while_versions_are_loading_and_keep_the_choice(cx: &mut TestApp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_selected_program_row_reports_selected_as_the_arrow_keys_move(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex"]);
@@ -1287,7 +1287,7 @@ fn the_selected_program_row_reports_selected_as_the_arrow_keys_move(cx: &mut Tes
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_program_and_arguments_fields_report_which_one_has_focus(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["agy"]);
@@ -1314,7 +1314,7 @@ fn the_program_and_arguments_fields_report_which_one_has_focus(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_search_box_filters_the_programs_as_you_type(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -1340,7 +1340,7 @@ fn the_search_box_filters_the_programs_as_you_type(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn retry_lists_the_programs_once_the_shell_is_back(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex"]);
@@ -1372,7 +1372,7 @@ fn retry_lists_the_programs_once_the_shell_is_back(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_in_the_search_picks_the_program_not_the_custom_command(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let _bin = fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -1407,7 +1407,7 @@ fn enter_in_the_search_picks_the_program_not_the_custom_command(cx: &mut TestApp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn an_agent_shows_its_icon_and_an_unknown_program_keeps_its_letter(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["claude", "agy"]);
@@ -1432,7 +1432,7 @@ fn painted_border(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     id: &str,
-) -> Option<gpui_kit::Hsla> {
+) -> Option<gpui::Hsla> {
     painted_borders(cx, window, id).first().copied()
 }
 
@@ -1442,7 +1442,7 @@ fn painted_borders_at(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     (x, y, width, height): (f32, f32, f32, f32),
-) -> Vec<gpui_kit::Hsla> {
+) -> Vec<gpui::Hsla> {
     cx.update_window(window, |_, window, _| {
         let scale = window.scale_factor();
         window
@@ -1464,11 +1464,7 @@ fn painted_borders_at(
 
 // Every border colour the window paints on the quads that cover the element's bounds.
 #[cfg(unix)]
-fn painted_borders(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    id: &str,
-) -> Vec<gpui_kit::Hsla> {
+fn painted_borders(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Vec<gpui::Hsla> {
     let Some(bounds) = bounds(cx, window, id) else {
         return Vec::new();
     };
@@ -1477,7 +1473,7 @@ fn painted_borders(
 
 // A row that holds every seal still ends in its opener; the seals past it are one click away.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_row_past_its_seals_offers_the_rest(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
@@ -1545,7 +1541,7 @@ fn a_row_past_its_seals_offers_the_rest(cx: &mut TestAppContext) {
 
 // A narrower form holds fewer seals in its row, so every name still reads.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_form_holds_fewer_seals_in_its_row(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &ROW_NAMES);
@@ -1570,7 +1566,7 @@ fn a_narrow_form_holds_fewer_seals_in_its_row(cx: &mut TestAppContext) {
 // The card opens beside its opener, inside the column, and inside the window when the window is
 // narrower than the column. It draws four whole rows of `ROW_ONE_LINE`, never shrunk to fit.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_program_card_stays_inside_the_column_and_the_window(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &ROW_NAMES);
@@ -1644,7 +1640,7 @@ fn assert_card_in_its_column(cx: &mut TestAppContext, window: AnyWindowHandle) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn an_agent_with_no_readable_version_draws_no_version_line(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex"]);
@@ -1663,7 +1659,7 @@ fn an_agent_with_no_readable_version_draws_no_version_line(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_focused_search_has_the_focus_ring_and_an_idle_field_the_line_border(
     cx: &mut TestAppContext,
 ) {
@@ -1689,7 +1685,7 @@ fn the_focused_search_has_the_focus_ring_and_an_idle_field_the_line_border(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_custom_fields_sit_under_the_row_of_seals(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &ROW_NAMES);

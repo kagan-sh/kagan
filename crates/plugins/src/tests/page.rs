@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::PluginId;
 
 use crate::page::{PageFileError, parse_message, read_plugin_file};
@@ -126,7 +126,7 @@ fn the_reserved_folder_is_not_a_plugin_file() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_panel_load_round_trips_through_the_plugin(cx: &mut TestAppContext) {
     let run = open_page(cx);
     let wait_loaded = |cx: &mut TestAppContext| {
@@ -162,7 +162,7 @@ fn a_panel_load_round_trips_through_the_plugin(cx: &mut TestAppContext) {
     assert!(error.contains("URL string or null"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_message_round_trips_through_the_plugin(cx: &mut TestAppContext) {
     let run = open_page(cx);
     deliver_page(cx, &run, r#"{"from":"page"}"#).unwrap();
@@ -189,7 +189,7 @@ fn a_page_message_round_trips_through_the_plugin(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_message_over_the_cap_is_refused(cx: &mut TestAppContext) {
     let run = open_page(cx);
     let over = deliver_page(cx, &run, &format!("\"{}\"", "y".repeat(crate::MESSAGE_CAP)));
@@ -207,7 +207,7 @@ fn a_page_message_over_the_cap_is_refused(cx: &mut TestAppContext) {
     assert!(error.contains("over the"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_request_gets_the_jobs_reply(cx: &mut TestAppContext) {
     let run = open_page(cx);
     let reply = request_page(cx, &run, r#"{"from":"page"}"#);
@@ -222,7 +222,7 @@ fn a_page_request_gets_the_jobs_reply(cx: &mut TestAppContext) {
     assert_eq!(value, serde_json::json!({"echo":{"from":"page"}}));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_request_that_fails_gets_the_fail_message(cx: &mut TestAppContext) {
     let run = open_page(cx);
     let reply = request_page(cx, &run, r#"{"big":true}"#);
@@ -237,7 +237,7 @@ fn a_page_request_that_fails_gets_the_fail_message(cx: &mut TestAppContext) {
     assert!(error.contains("over the"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_request_that_is_not_answered_times_out(cx: &mut TestAppContext) {
     let run = open_page(cx);
     let reply = request_page(cx, &run, r#"{"hang":true}"#);
@@ -252,7 +252,7 @@ fn a_page_request_that_is_not_answered_times_out(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_request_reply_over_the_cap_is_refused(cx: &mut TestAppContext) {
     let run = open_page(cx);
     let reply = request_page(cx, &run, r#"{"huge":true}"#);
@@ -270,7 +270,7 @@ fn a_page_request_reply_over_the_cap_is_refused(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_flood_while_next_is_withheld_is_bounded(cx: &mut TestAppContext) {
     let _plugin = open_page_holding_next(cx);
     let life = std::sync::Arc::new(());
@@ -330,7 +330,7 @@ fn a_page_flood_while_next_is_withheld_is_bounded(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_job_expires_when_its_page_token_dies(cx: &mut TestAppContext) {
     let run = open_page(cx);
     cx.update(|cx| {

@@ -1,18 +1,18 @@
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::row;
 use crate::theme::{SpaceStep, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use gpui::prelude::FluentBuilder as _;
 use gpui_kit::component::StyledExt as _;
-use gpui_kit::prelude::FluentBuilder as _;
 
 pub(super) fn group_block(group: row::Group, cx: &App) -> AnyElement {
     let radius = cx.theme().radius;
@@ -150,7 +150,7 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
                 .id(row.id.clone())
                 .group("shortcut-row")
                 .ui_observe_as(Facts {
-                    role: gpui_kit::Role::Group,
+                    role: gpui::Role::Group,
                     name: row.title.clone(),
                     value: None,
                     disabled: false,
@@ -216,7 +216,7 @@ pub(super) fn row_element(
             .items_center()
     };
     let body = frame
-        .when_some(mark, gpui_kit::ParentElement::child)
+        .when_some(mark, gpui::ParentElement::child)
         .when(
             show_text && (!row.title.is_empty() || !row.note.is_empty()),
             |frame| {
@@ -248,7 +248,7 @@ pub(super) fn row_element(
     let item = div()
         .id(row.id)
         .ui_observe_as(Facts {
-            role: gpui_kit::Role::Group,
+            role: gpui::Role::Group,
             name: row.title.clone(),
             value: None,
             disabled: false,

@@ -1,7 +1,7 @@
 use crate::kagan::screen_read;
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Focusable as _, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, Focusable as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, PluginId, PluginOp};
 
@@ -11,7 +11,7 @@ use super::{
 };
 use crate::tests::kagan::{click, focused_of, open_with_plugins_then, shows, value_of, wait_until};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_right_panel_opens_as_a_tab_and_the_tool_still_opens(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_blank);
     wide(cx, window);
@@ -25,7 +25,7 @@ fn a_right_panel_opens_as_a_tab_and_the_tool_still_opens(cx: &mut TestAppContext
     assert!(shows(cx, window, "right-tab-bar"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_right_panel_and_a_tool_open_together(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -51,7 +51,7 @@ fn set_plugin(cx: &mut TestAppContext, enabled: bool) {
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn removing_a_focused_plugin_view_moves_focus_and_leaves_other_focus(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -90,7 +90,7 @@ pub(in crate::tests) fn reload_moves_focus_to_close(
 pub(in crate::tests) fn disable_moves_focus_to_the_terminal(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) {
     focus_page_input(cx, window);
     set_plugin(cx, false);
@@ -101,7 +101,7 @@ pub(in crate::tests) fn disable_moves_focus_to_the_terminal(
 pub(in crate::tests) fn disable_leaves_terminal_focus(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) {
     set_plugin(cx, true);
     open_surface(cx, ALPHA, "page").unwrap();
@@ -134,7 +134,7 @@ pub(in crate::tests) fn disable_moves_tool_focus_to_the_door(
 pub(in crate::tests) fn removal_moves_focus_to_the_terminal(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) {
     set_plugin(cx, true);
     show_thread(cx, window);

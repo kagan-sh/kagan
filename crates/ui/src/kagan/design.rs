@@ -1,13 +1,13 @@
-use gpui_kit::component::FocusableExt as _;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{ActiveTheme as _, IconName, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, actions, div, px, relative,
 };
+use gpui_kit::component::FocusableExt as _;
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::{ActiveTheme as _, IconName, StyledExt as _, h_flex, v_flex};
 use kg_domain::{Color, Palette};
 
 use super::Kagan;
@@ -778,7 +778,7 @@ impl Page {
                     design::Button::quiet("design-button-top", "Back to top")
                         .tooltip("Scroll the gallery to the top")
                         .skip_tab()
-                        .on_click(move |_, _, _| scroll.set_offset(gpui_kit::point(px(0.), px(0.))))
+                        .on_click(move |_, _, _| scroll.set_offset(gpui::point(px(0.), px(0.))))
                         .into_any_element(),
                 ],
             ),

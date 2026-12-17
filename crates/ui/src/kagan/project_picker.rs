@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 
 use super::sidebar::{parent_suffixes, project_name};
 use crate::design;

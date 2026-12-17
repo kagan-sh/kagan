@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, Window};
+use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, Window};
 use kg_domain::{BrowserOp, BrowserView, OpError, OpResult, ThreadId};
 
 use super::Agent;

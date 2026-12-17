@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use gpui_kit::{App, Pixels, px};
+use gpui::{App, Pixels, px};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PreferenceOp};
 use serde::{Serialize, de::DeserializeOwned};
@@ -107,7 +107,7 @@ mod panels;
 
 #[cfg(test)]
 mod clamp_tests {
-    use gpui_kit::px;
+    use gpui::px;
 
     use super::{LEFT_RANGE, clamp_width};
 

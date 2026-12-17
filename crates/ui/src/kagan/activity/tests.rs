@@ -1,7 +1,7 @@
 use super::*;
 use kg_domain::{Event, EventKind, ThreadId, Timestamp, TurnOutcome};
 
-fn strip(cx: &mut gpui_kit::TestAppContext) -> Strip {
+fn strip(cx: &mut gpui::TestAppContext) -> Strip {
     cx.update(Strip::new)
 }
 
@@ -22,8 +22,8 @@ fn titles(strip: &Strip) -> Vec<String> {
         .collect()
 }
 
-#[gpui_kit::test]
-fn the_log_keeps_the_last_hundred_entries(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn the_log_keeps_the_last_hundred_entries(cx: &mut gpui::TestAppContext) {
     let mut strip = strip(cx);
     for seq in 0..120 {
         let at = i64::try_from(seq).unwrap_or(i64::MAX);
@@ -43,8 +43,8 @@ fn the_log_keeps_the_last_hundred_entries(cx: &mut gpui_kit::TestAppContext) {
     assert_eq!(strip.entries.back().map(|entry| entry.seq), Some(119));
 }
 
-#[gpui_kit::test]
-fn the_log_reads_newest_first(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn the_log_reads_newest_first(cx: &mut gpui::TestAppContext) {
     let mut strip = strip(cx);
     strip.thread(
         &event(
@@ -72,8 +72,8 @@ fn the_log_reads_newest_first(cx: &mut gpui_kit::TestAppContext) {
 }
 
 // One stop is one batch of events at one time, and it is one row.
-#[gpui_kit::test]
-fn a_stop_batch_is_one_row(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn a_stop_batch_is_one_row(cx: &mut gpui::TestAppContext) {
     let mut strip = strip(cx);
     for (seq, kind) in [
         (
@@ -92,8 +92,8 @@ fn a_stop_batch_is_one_row(cx: &mut gpui_kit::TestAppContext) {
 }
 
 // A failed end is one row, and it keeps the exit code a batch also carries.
-#[gpui_kit::test]
-fn a_failed_end_is_one_row_with_its_exit_code(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn a_failed_end_is_one_row_with_its_exit_code(cx: &mut gpui::TestAppContext) {
     let mut strip = strip(cx);
     for (seq, kind) in [
         (
@@ -116,8 +116,8 @@ fn a_failed_end_is_one_row_with_its_exit_code(cx: &mut gpui_kit::TestAppContext)
 }
 
 // An agent that fails its own turn writes one `failed` event, and the log says why.
-#[gpui_kit::test]
-fn a_bare_failed_end_says_its_reason(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn a_bare_failed_end_says_its_reason(cx: &mut gpui::TestAppContext) {
     let mut strip = strip(cx);
     strip.thread(
         &event(
@@ -133,17 +133,15 @@ fn a_bare_failed_end_says_its_reason(cx: &mut gpui_kit::TestAppContext) {
 }
 
 // A turn starting is not something the person did or needs; the typed log cannot say it happened.
-#[gpui_kit::test]
-fn a_turn_started_never_writes_a_row(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn a_turn_started_never_writes_a_row(cx: &mut gpui::TestAppContext) {
     let mut strip = strip(cx);
     strip.thread(&event(1, 1, EventKind::TurnStarted), "One");
     assert_eq!(strip.kept(), 0);
 }
 
-#[gpui_kit::test]
-fn a_stopped_turn_says_stopped_and_a_failed_one_keeps_its_reason(
-    cx: &mut gpui_kit::TestAppContext,
-) {
+#[gpui::test]
+fn a_stopped_turn_says_stopped_and_a_failed_one_keeps_its_reason(cx: &mut gpui::TestAppContext) {
     let mut strip = strip(cx);
     strip.thread(
         &event(
@@ -173,9 +171,9 @@ fn a_stopped_turn_says_stopped_and_a_failed_one_keeps_its_reason(
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_repeated_install_line_is_written_once_and_its_end_names_the_plugin(
-    cx: &mut gpui_kit::TestAppContext,
+    cx: &mut gpui::TestAppContext,
 ) {
     let mut strip = strip(cx);
     strip.installing(Some("/tmp/work/demo"), Timestamp(1));
@@ -190,9 +188,9 @@ fn a_repeated_install_line_is_written_once_and_its_end_names_the_plugin(
     assert_eq!(strip.entries[0].title(), "demo");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_install_from_a_path_reads_as_a_plugin_and_keeps_the_path_in_the_hint(
-    cx: &mut gpui_kit::TestAppContext,
+    cx: &mut gpui::TestAppContext,
 ) {
     let mut strip = strip(cx);
     let path = "/Users/me/.kagan/worktrees/kagan/review-night-sky/plugin";
@@ -212,15 +210,15 @@ fn an_install_from_a_path_reads_as_a_plugin_and_keeps_the_path_in_the_hint(
     assert_eq!(install.line.as_ref(), "Waiting to install a plugin");
 }
 
-#[gpui_kit::test]
-fn an_automation_pause_is_written_to_the_log(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn an_automation_pause_is_written_to_the_log(cx: &mut gpui::TestAppContext) {
     let mut strip = strip(cx);
     strip.automation_paused("Morning", "3 runs failed in a row", Timestamp(1));
     assert_eq!(titles(&strip), ["Paused: 3 runs failed in a row"]);
     assert_eq!(strip.entries[0].title(), "Morning");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_time_reads_as_it_ages() {
     let at = Timestamp(1_000_000);
     let later = |seconds: i64| Timestamp(at.0 + seconds * 1000);

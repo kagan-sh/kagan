@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::AsyncApp;
+use gpui::AsyncApp;
 use kg_domain::{OpError, PluginId};
 
 #[must_use]

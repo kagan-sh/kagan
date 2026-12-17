@@ -1,16 +1,16 @@
 use crate::design::{Empty, PageClose, PageHeader, scroll_port};
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, row_height, space};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
     actions, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentId, EnvironmentOp, EnvironmentProvider, Op, OpResult, Thread, ThreadId, ThreadOp,
@@ -344,7 +344,7 @@ pub(super) fn list(
                     .ui_observe_as(Facts::input("Search archived threads", &query_entity, cx))
                     .child(
                         Input::new(&query_entity)
-                            .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                            .text_size(gpui::px(crate::theme::type_body(cx)))
                             .prefix(IconName::Search),
                     ),
             )

@@ -1,4 +1,4 @@
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled, Window, div, px,
 };
@@ -174,7 +174,7 @@ impl Kagan {
             match self.overlay_focus(cx) {
                 crate::kagan::needs::OverlayFocus::Answer(key) => {
                     let answer =
-                        crate::kagan::tab_stop(window, cx, gpui_kit::ElementId::Name(key.into()));
+                        crate::kagan::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
                     window.focus(&answer, cx);
                 }
                 crate::kagan::needs::OverlayFocus::Panel => self.focus_right_panel(window, cx),

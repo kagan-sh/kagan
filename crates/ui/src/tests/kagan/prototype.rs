@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, TestAppContext, px};
+use gpui::{AnyWindowHandle, TestAppContext, px};
 use kg_domain::{
     EventKind, Link, ProjectId, Role, Thread, ThreadId, ThreadStatus, Timestamp, Visibility,
 };
@@ -114,7 +114,7 @@ fn open_preview(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId,
     wait_until(cx, |cx| shows(cx, window, "preview-prototype"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_preview_runs_a_pages_scripts_only_after_the_persons_press(cx: &mut TestAppContext) {
     let (window, id, offset, _data) = show(cx, &message_text(PAGE));
     open_preview(cx, window, &id, offset);
@@ -133,7 +133,7 @@ fn the_preview_runs_a_pages_scripts_only_after_the_persons_press(cx: &mut TestAp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_changed_page_runs_no_script_again(cx: &mut TestAppContext) {
     let other = "<section><p>Other</p></section>";
     let text = format!("```prototype\n{PAGE}\n```\n\n```prototype\n{other}\n```\n");
@@ -152,7 +152,7 @@ fn a_changed_page_runs_no_script_again(cx: &mut TestAppContext) {
     assert_eq!(preview_scripts(cx), Some(Scripts::Inert));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_switch_returns_the_preview_to_inert(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let text = message_text(PAGE);
@@ -172,7 +172,7 @@ fn a_thread_switch_returns_the_preview_to_inert(cx: &mut TestAppContext) {
     assert_eq!(preview_scripts(cx), Some(Scripts::Inert));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_closed_preview_tab_runs_no_script_when_it_opens_again(cx: &mut TestAppContext) {
     let (window, id, offset, _data) = show(cx, &message_text(PAGE));
     open_preview(cx, window, &id, offset);
@@ -187,7 +187,7 @@ fn a_closed_preview_tab_runs_no_script_when_it_opens_again(cx: &mut TestAppConte
     assert_eq!(preview_scripts(cx), Some(Scripts::Inert));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_frame_is_the_message_width_and_holds_the_page(cx: &mut TestAppContext) {
     let (window, id, offset, _data) = show(cx, &message_text(PAGE));
     let frame = name(&id, offset, "");
@@ -222,7 +222,7 @@ fn the_frame_is_the_message_width_and_holds_the_page(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn open_in_preview_shows_the_same_page_in_the_tab(cx: &mut TestAppContext) {
     let (window, id, offset, _data) = show(cx, &message_text(PAGE));
     click(cx, window, &name(&id, offset, "open"));
@@ -241,7 +241,7 @@ fn open_in_preview_shows_the_same_page_in_the_tab(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn show_source_reveals_the_fence_text(cx: &mut TestAppContext) {
     let (window, id, offset, _data) = show(cx, &message_text(PAGE));
     let text = name(&id, offset, "text");
@@ -256,7 +256,7 @@ fn show_source_reveals_the_fence_text(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, &text));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_second_prototype_in_one_message_has_its_own_frame(cx: &mut TestAppContext) {
     let text = format!("```prototype\n{PAGE}\n```\n\n```prototype\n{PAGE}\n```\n");
     let (window, id, offset, _data) = show(cx, &text);
@@ -268,7 +268,7 @@ fn a_second_prototype_in_one_message_has_its_own_frame(cx: &mut TestAppContext) 
     assert!(shows(cx, window, &name(&id, second_offset, "")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_fourth_prototype_drops_the_first_frame(cx: &mut TestAppContext) {
     let page = "<p>x</p>";
     let mut text = String::new();
@@ -297,7 +297,7 @@ fn a_fourth_prototype_drops_the_first_frame(cx: &mut TestAppContext) {
     let _ = id;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_reopened_thread_draws_its_prototype_again(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let text = message_text(PAGE);
@@ -335,11 +335,11 @@ fn seed_chat_other(data: &Path, text: &str) -> (ThreadId, usize) {
     (id, 0)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_frame_fits_the_narrowest_center(cx: &mut TestAppContext) {
     let (window, id, offset, _data) = show(cx, &message_text(PAGE));
     set_preference(cx, "main.left-sidebar", serde_json::json!(false));
-    cx.simulate_window_resize(window, gpui_kit::size(px(528.), px(600.)));
+    cx.simulate_window_resize(window, gpui::size(px(528.), px(600.)));
     cx.run_until_parked();
     let center = bounds_of(cx, window, "center");
     let frame = bounds_of(cx, window, &name(&id, offset, ""));
@@ -353,7 +353,7 @@ fn the_frame_fits_the_narrowest_center(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_keyboard_reaches_the_frame_and_enter_reveals_the_source(cx: &mut TestAppContext) {
     let (window, id, offset, _data) = show(cx, &message_text(PAGE));
     let reveal = name(&id, offset, "reveal");
@@ -375,7 +375,7 @@ fn the_keyboard_reaches_the_frame_and_enter_reveals_the_source(cx: &mut TestAppC
     assert!(shows(cx, window, &name(&id, offset, "text")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_open_shows_the_page_in_preview(cx: &mut TestAppContext) {
     let (window, id, offset, _data) = show(cx, &message_text(PAGE));
     let open = name(&id, offset, "open");

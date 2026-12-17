@@ -1,6 +1,6 @@
 use super::text::renamed_from;
 
-use gpui_kit::{Context, Window};
+use gpui::{Context, Window};
 
 use crate::kagan::Kagan;
 

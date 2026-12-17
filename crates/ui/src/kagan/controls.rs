@@ -1,3 +1,10 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, FocusHandle,
+    Font, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement, Keystroke,
+    LayoutId, ParentElement as _, Pixels, Point, Position, Role, SharedString, Size,
+    StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window, deferred, div, point, px,
+};
 use gpui_kit::base::actions::{Cancel, Confirm};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::h_flex;
@@ -5,13 +12,6 @@ use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    Action, AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, FocusHandle,
-    Font, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement, Keystroke,
-    LayoutId, ParentElement as _, Pixels, Point, Position, Role, SharedString, Size,
-    StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window, deferred, div, point, px,
-};
 use kg_domain::{PluginId, Program, ProgramSource};
 
 use super::Kagan;
@@ -172,20 +172,20 @@ fn choice(
 }
 
 pub(super) fn control(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<gpui::ElementId>,
     facts: Facts,
     child: impl IntoElement,
-) -> impl gpui_kit::Styled + IntoElement {
+) -> impl gpui::Styled + IntoElement {
     div().id(id).ui_observe_as(facts).child(child)
 }
 
 // A named control whose button tracks its own focus handle, so the wrapper reports the focus
 // without adding a focusable node of its own, and blocks the window's drag area behind it.
 pub(super) fn reported(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<gpui::ElementId>,
     facts: Facts,
     child: impl IntoElement,
-) -> impl gpui_kit::Styled + IntoElement {
+) -> impl gpui::Styled + IntoElement {
     div().id(id).occlude().ui_report_as(facts).child(child)
 }
 
@@ -500,7 +500,7 @@ pub(crate) fn text_width(
     text: &str,
     family: &SharedString,
     size: f32,
-    weight: gpui_kit::FontWeight,
+    weight: gpui::FontWeight,
     window: &mut Window,
 ) -> f32 {
     let run = TextRun {

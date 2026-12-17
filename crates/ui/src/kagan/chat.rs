@@ -2,19 +2,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::theme::TypeScale as _;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render,
+    ScrollHandle, SharedString, StyleRefinement, Styled as _, Subscription, Window, actions, div,
+    px,
+};
 use gpui_kit::base::TextSelection;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render,
-    ScrollHandle, SharedString, StyleRefinement, Styled as _, Subscription, Window, actions, div,
-    px,
-};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
     EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, ProviderCatalog,
@@ -155,27 +155,27 @@ struct Ticker {
     live: bool,
     // Whether the task is still looping, so a start after a stop makes a new one.
     running: bool,
-    task: Option<gpui_kit::Task<()>>,
+    task: Option<gpui::Task<()>>,
 }
 
 pub(crate) struct ChatView {
     thread: ThreadId,
-    kagan: gpui_kit::WeakEntity<Kagan>,
+    kagan: gpui::WeakEntity<Kagan>,
     place: embed::Place,
     transcript: part::Transcript,
     pages: Pages,
     pending: Vec<Event>,
     // The log this transcript holds, ascending, so the page above refolds into it.
     events: Vec<Event>,
-    older_task: Option<gpui_kit::Task<()>>,
-    prompt: gpui_kit::Entity<TextareaState>,
+    older_task: Option<gpui::Task<()>>,
+    prompt: gpui::Entity<TextareaState>,
     // The files the next send carries, in the order the box draws them.
     attachments: Vec<attach::Staged>,
     pub(super) thread_refs: Vec<ThreadId>,
     pub(super) handoff: Option<Handoff>,
     pub(super) acp_catalog: Option<Vec<ProviderCatalog>>,
-    catalog_task: Option<gpui_kit::Task<()>>,
-    scroller: gpui_kit::Entity<MessageScrollerState>,
+    catalog_task: Option<gpui::Task<()>>,
+    scroller: gpui::Entity<MessageScrollerState>,
     more: BTreeSet<u64>,
     // The one open popover over the composer, and the scroll the mode card keeps so a long list
     // opens on the value in force and follows the keyboard.
@@ -200,7 +200,7 @@ pub(crate) struct ChatView {
     // for the frame that redraws it at the new width.
     column: Option<f32>,
     notice: Option<ComposerNote>,
-    sending: Option<gpui_kit::Task<()>>,
+    sending: Option<gpui::Task<()>>,
     // The focus path of the composer's controls row, so the row's reveal covers every Tab stop in
     // it, including a plugin's prompt buttons, without naming each handle.
     controls_focus: FocusHandle,
@@ -208,7 +208,7 @@ pub(crate) struct ChatView {
     cards: above::Cards,
     children: Vec<(ThreadId, SharedString)>,
     asking: bool,
-    load_task: Option<gpui_kit::Task<()>>,
+    load_task: Option<gpui::Task<()>>,
     // A seeded thread never takes the agent's connection, so a test stands in for a live turn.
     #[cfg(test)]
     pretend_answering: Option<()>,
@@ -278,7 +278,7 @@ struct Restored {
 
 fn restore_draft(
     thread: &ThreadId,
-    prompt: &gpui_kit::Entity<TextareaState>,
+    prompt: &gpui::Entity<TextareaState>,
     window: &mut Window,
     cx: &mut App,
 ) -> Restored {
@@ -373,7 +373,7 @@ impl ChatView {
 
     pub(crate) fn new(
         thread: ThreadId,
-        kagan: gpui_kit::WeakEntity<Kagan>,
+        kagan: gpui::WeakEntity<Kagan>,
         place: embed::Place,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -655,7 +655,7 @@ impl ChatView {
             // the list stays where it is until a row names its place.
             if let Some(at) = at {
                 state.scroll_to_offset(
-                    gpui_kit::ListOffset {
+                    gpui::ListOffset {
                         item_ix: at,
                         offset_in_item: anchor.offset_in_item,
                     },
@@ -993,7 +993,7 @@ impl ChatView {
 
 impl Kagan {
     // The chat on screen, for the UI driver's attach step; a terminal thread has none.
-    pub(crate) fn shown_chat(&self) -> Option<gpui_kit::Entity<ChatView>> {
+    pub(crate) fn shown_chat(&self) -> Option<gpui::Entity<ChatView>> {
         match self.screen.current() {
             screen::Center::Work(Shown::Chat(view)) => Some(view.clone()),
             _ => None,
@@ -1155,7 +1155,7 @@ impl ChatView {
             )
             // Opt+Up and Opt+Down step between the person's messages while they read. The chord
             // is not bound anywhere else; in a text field the field keeps it.
-            .capture_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, _, cx| {
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                 if !event.keystroke.modifiers.alt {
                     return;
                 }
@@ -1268,10 +1268,10 @@ fn top_fade(cx: &App) -> AnyElement {
         .right(Scrollbar::width())
         .top_0()
         .h(px(space(SpaceStep::Xl, cx)))
-        .bg(gpui_kit::linear_gradient(
+        .bg(gpui::linear_gradient(
             180.,
-            gpui_kit::linear_color_stop(ground, 0.),
-            gpui_kit::linear_color_stop(ground.opacity(0.), 1.),
+            gpui::linear_color_stop(ground, 0.),
+            gpui::linear_color_stop(ground.opacity(0.), 1.),
         ))
         .into_any_element()
 }
@@ -1279,7 +1279,7 @@ fn top_fade(cx: &App) -> AnyElement {
 // The one way back to the live end: a circle over the transcript's foot that takes the keyboard
 // and says its name, so a pointer, a key and a screen reader all reach it.
 fn jump_to_latest(
-    scroller: gpui_kit::Entity<MessageScrollerState>,
+    scroller: gpui::Entity<MessageScrollerState>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -1329,7 +1329,7 @@ fn read_page(
     thread: &ThreadId,
     before: Option<u64>,
     cx: &mut App,
-) -> gpui_kit::Task<Result<Page, OpError>> {
+) -> gpui::Task<Result<Page, OpError>> {
     let newest = read_log(
         thread,
         Log {
@@ -1421,7 +1421,7 @@ fn read_offered(
     thread: &ThreadId,
     kind: &'static str,
     cx: &mut App,
-) -> gpui_kit::Task<Result<OpResult, OpError>> {
+) -> gpui::Task<Result<OpResult, OpError>> {
     read_log(
         thread,
         Log {
@@ -1455,7 +1455,7 @@ fn turn_start(
     thread: &ThreadId,
     before: u64,
     cx: &mut App,
-) -> gpui_kit::Task<Result<Option<u64>, OpError>> {
+) -> gpui::Task<Result<Option<u64>, OpError>> {
     let read = read_log(
         thread,
         Log {
@@ -1470,11 +1470,7 @@ fn turn_start(
     cx.spawn(async move |_| Ok(events_of(read.await)?.first().map(|event| event.seq)))
 }
 
-fn read_log(
-    thread: &ThreadId,
-    log: Log,
-    cx: &mut App,
-) -> gpui_kit::Task<Result<OpResult, OpError>> {
+fn read_log(thread: &ThreadId, log: Log, cx: &mut App) -> gpui::Task<Result<OpResult, OpError>> {
     Workspace::dispatch(
         Op::Thread(ThreadOp::Events {
             id: thread.clone(),
@@ -1499,7 +1495,7 @@ fn events_of(result: Result<OpResult, OpError>) -> Result<Vec<Event>, OpError> {
 }
 
 fn row_at(
-    weak: &gpui_kit::WeakEntity<ChatView>,
+    weak: &gpui::WeakEntity<ChatView>,
     index: usize,
     window: &mut Window,
     cx: &mut App,
@@ -1552,7 +1548,7 @@ fn row_at(
 
 // The one column the transcript and the prompt box share: the scroller fills the panel, so every
 // row brings the column back to COLUMN wide and centres it.
-fn column() -> gpui_kit::Div {
+fn column() -> gpui::Div {
     div().max_w(px(composer::COLUMN)).mx_auto().w_full()
 }
 

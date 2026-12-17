@@ -1,13 +1,13 @@
 //! A `prototype` fence in a reply: a live page, inert, drawn where the fence sits.
 
-use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, Styled as _, Window, div, px,
 };
+use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{h_flex, v_flex};
 use kg_domain::ThreadId;
 
 use crate::design::Button;
@@ -155,7 +155,7 @@ pub(crate) struct Prototypes {
     theme: String,
 }
 
-impl gpui_kit::Global for Prototypes {}
+impl gpui::Global for Prototypes {}
 
 struct Placed {
     view: Option<Entity<kg_webview::WebView>>,
@@ -222,7 +222,7 @@ pub(crate) fn panel(text: &str, scripts: Scripts, window: &mut Window, cx: &mut 
         .relative()
         .size_full()
         .min_h_0()
-        .when_some(placed.view, gpui_kit::ParentElement::child)
+        .when_some(placed.view, gpui::ParentElement::child)
         .when_some(placed.note, |area, note| {
             area.child(sentence(
                 ElementId::Name("preview-prototype-note".into()),
@@ -354,7 +354,7 @@ fn page_area(fence: &Fence, placed: &Placed, cx: &App) -> AnyElement {
         .w_full()
         .h(px(fixed::PROTOTYPE_HEIGHT))
         .bg(cx.theme().background)
-        .when_some(placed.view.clone(), gpui_kit::ParentElement::child)
+        .when_some(placed.view.clone(), gpui::ParentElement::child)
         .when_some(placed.note.clone(), |area, note| {
             area.child(sentence(element_id(&fence.key(), "note"), note, cx))
         })

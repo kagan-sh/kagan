@@ -1,10 +1,10 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::screen::Center;
 use super::{Kagan, Shown, ToggleRightSidebar};
@@ -252,7 +252,7 @@ impl Kagan {
             focus: Some(self.right.toggle_focus.clone()),
             hint: Some(tip.into()),
         };
-        let toggle = cx.listener(|this, _: &gpui_kit::ClickEvent, window, cx| {
+        let toggle = cx.listener(|this, _: &gpui::ClickEvent, window, cx| {
             this.toggle_right(&ToggleRightSidebar, window, cx);
         });
         let button = design::IconButton::new(
@@ -277,11 +277,11 @@ impl Kagan {
                         .type_caption(cx)
                         .text_color(tone)
                         .when(!disabled, |el| {
-                            el.on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
+                            el.on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                                 window.prevent_default();
                             })
                             .on_click(cx.listener(
-                                |this, _: &gpui_kit::ClickEvent, window, cx| {
+                                |this, _: &gpui::ClickEvent, window, cx| {
                                     this.toggle_right(&ToggleRightSidebar, window, cx);
                                 },
                             ))
@@ -468,7 +468,7 @@ impl Kagan {
             .left_0()
             .right_0()
             .h(px(crate::design::fixed::HEADER_HEIGHT))
-            .window_control_area(gpui_kit::WindowControlArea::Drag)
+            .window_control_area(gpui::WindowControlArea::Drag)
             .ui_container()
     }
 }

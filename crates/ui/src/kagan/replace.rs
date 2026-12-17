@@ -4,7 +4,7 @@ pub(crate) mod tests;
 use crate::kagan::dispatch;
 use std::collections::BTreeMap;
 
-use gpui_kit::{
+use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window, WindowId, actions, div,
 };

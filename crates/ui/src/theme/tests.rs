@@ -410,7 +410,7 @@ fn a_selection_differs_from_the_fills_it_is_drawn_on() {
 #[test]
 fn a_terminal_selection_changes_the_terminal_fill() {
     for (id, set) in [("fjord light", FJORD_LIGHT), ("fjord dark", FJORD_DARK)] {
-        let tone: gpui_kit::Rgba = super::colors::terminal_selection_of(&set).into();
+        let tone: gpui::Rgba = super::colors::terminal_selection_of(&set).into();
         let [_, red, green, blue] = set.bg.rgb().to_be_bytes();
         let fill = [f32::from(red), f32::from(green), f32::from(blue)];
         let wash: f32 = [tone.r, tone.g, tone.b]

@@ -1,4 +1,4 @@
-use gpui_kit::{Element, Hitbox, InteractiveElement};
+use gpui::{Element, Hitbox, InteractiveElement};
 
 use crate::ui_registry::{Facts, Observed};
 

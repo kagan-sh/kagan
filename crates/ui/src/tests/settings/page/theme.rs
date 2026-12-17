@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Pixels, Point, TestAppContext, point, px, size,
 };
+use gpui_kit::component::ActiveTheme as _;
 use kg_domain::{Color, Op, OpResult, PluginId, PluginOp, ThemeFile, ThemeOp};
 use serde_json::json;
 
@@ -17,7 +17,7 @@ use crate::tests::kagan::{
 };
 use crate::theme::ThemeState;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_fresh_window_paints_night_before_the_saved_theme_loads(cx: &mut TestAppContext) {
     let _data = setup(cx);
     assert_eq!(
@@ -27,7 +27,7 @@ fn a_fresh_window_paints_night_before_the_saved_theme_loads(cx: &mut TestAppCont
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_fresh_app_starts_on_night_and_settings_shows_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert_eq!(get_theme(cx).theme, "night");
@@ -39,7 +39,7 @@ fn a_fresh_app_starts_on_night_and_settings_shows_it(cx: &mut TestAppContext) {
 // The chosen tile is the quiet choice: it carries the same ink check as every other chosen thing,
 // and a theme nobody chose carries none. The fill and hairline are the shared `choice` component,
 // drawn and checked in the gallery.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_chosen_theme_tile_is_a_quiet_choice(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -54,7 +54,7 @@ fn the_chosen_theme_tile_is_a_quiet_choice(cx: &mut TestAppContext) {
 // The tiles fill the row: four share the first row at this width, and a fifth wraps to the first
 // tile's spine; every tile is 72 high and the same width.
 // The two theme doors sit on the Theme row's title line, at its right, above the notice and grid.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_theme_doors_sit_on_the_title_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -63,7 +63,7 @@ fn the_theme_doors_sit_on_the_title_line(cx: &mut TestAppContext) {
     let new = bounds_of(cx, window, "theme-new");
     let folder = bounds_of(cx, window, "theme-folder");
     let grid = bounds_of(cx, window, "theme-fjord");
-    let y = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.y);
+    let y = |b: &gpui::Bounds<gpui::Pixels>| f32::from(b.origin.y);
     assert!(
         (y(&new) - y(&title)).abs() < 8.,
         "Copy theme sits on the title line"
@@ -82,7 +82,7 @@ fn the_theme_doors_sit_on_the_title_line(cx: &mut TestAppContext) {
 
 // A long theme name is one line with an ellipsis inside its tile; the whole name stays in its
 // accessible name and tooltip.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_theme_name_keeps_one_line_inside_its_tile(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("themes");
@@ -119,7 +119,7 @@ fn a_long_theme_name_keeps_one_line_inside_its_tile(cx: &mut TestAppContext) {
 
 // A name at the documented 64 characters shrinks the copy door's label; it never pushes the
 // folder door past the row.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_theme_name_leaves_the_folder_door_on_screen(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("themes");
@@ -157,7 +157,7 @@ fn a_long_theme_name_leaves_the_folder_door_on_screen(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_theme_grid_wraps_at_the_fifth_tile(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("themes");
@@ -172,9 +172,9 @@ fn the_theme_grid_wraps_at_the_fifth_tile(cx: &mut TestAppContext) {
     let third = bounds_of(cx, window, "theme-grey");
     let fourth = bounds_of(cx, window, "theme-night");
     let fifth = bounds_of(cx, window, "theme-tide");
-    let x = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.x);
-    let y = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.origin.y);
-    let w = |b: &gpui_kit::Bounds<gpui_kit::Pixels>| f32::from(b.size.width);
+    let x = |b: &gpui::Bounds<gpui::Pixels>| f32::from(b.origin.x);
+    let y = |b: &gpui::Bounds<gpui::Pixels>| f32::from(b.origin.y);
+    let w = |b: &gpui::Bounds<gpui::Pixels>| f32::from(b.size.width);
     for tile in [&second, &third, &fourth] {
         assert!(
             (y(tile) - y(&first)).abs() < 0.5,
@@ -206,7 +206,7 @@ fn the_theme_grid_wraps_at_the_fifth_tile(cx: &mut TestAppContext) {
     assert!(y(&fifth) > y(&first), "and starts a second row");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_theme_missing_at_start_says_nothing_and_paints_night(cx: &mut TestAppContext) {
     let _data = setup(cx);
     set_theme(cx, "ocean");
@@ -223,7 +223,7 @@ fn a_saved_theme_missing_at_start_says_nothing_and_paints_night(cx: &mut TestApp
     assert_eq!(get_theme(cx).theme, "ocean", "the saved id is kept");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn appearance_shows_a_missing_theme_and_keeps_its_id(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_theme(cx, "ocean");
@@ -237,7 +237,7 @@ fn appearance_shows_a_missing_theme_and_keeps_its_id(cx: &mut TestAppContext) {
     assert_eq!(selected_of(cx, window, "theme-fjord"), Some(false));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_broken_theme_file_shows_one_notice_and_no_raw_parser_text(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("themes");
@@ -269,7 +269,7 @@ fn a_broken_theme_file_shows_one_notice_and_no_raw_parser_text(cx: &mut TestAppC
     assert_eq!(selected_of(cx, window, "theme-tide"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_oversized_odd_or_special_theme_file_shows_on_its_card(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("themes");
@@ -317,7 +317,7 @@ fn an_oversized_odd_or_special_theme_file_shows_on_its_card(cx: &mut TestAppCont
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_invalid_edit_keeps_the_last_good_theme_and_says_so_once(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     open_settings(cx, window);
@@ -354,7 +354,7 @@ fn an_invalid_edit_keeps_the_last_good_theme_and_says_so_once(cx: &mut TestAppCo
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn appearance_lists_built_in_user_and_plugin_themes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_theme_plugin);
     let path = data.path().join("themes");
@@ -377,7 +377,7 @@ fn appearance_lists_built_in_user_and_plugin_themes(cx: &mut TestAppContext) {
     assert_eq!(painted_bg(cx), Color::new(0x10_1010));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn disabling_a_plugin_drops_its_theme_and_says_so_once(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_theme_plugin);
     set_theme(cx, "dev.test.themes/midnight");
@@ -411,7 +411,7 @@ fn disabling_a_plugin_drops_its_theme_and_says_so_once(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn new_theme_copies_the_theme_in_use_and_opens_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     open_settings(cx, window);
@@ -436,7 +436,7 @@ fn new_theme_copies_the_theme_in_use_and_opens_it(cx: &mut TestAppContext) {
     assert!(data.path().join("themes/night-copy-2.json").is_file());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn kg_theme_new_copies_a_named_theme_and_keeps_existing_files(cx: &mut TestAppContext) {
     let (_kagan, _window, data) = open(cx);
     let new = |id: &str, from: Option<&str>| {
@@ -465,7 +465,7 @@ fn kg_theme_new_copies_a_named_theme_and_keeps_existing_files(cx: &mut TestAppCo
     assert_eq!(missing, "theme ocean");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn open_themes_folder_makes_the_folder_and_opens_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("themes");
@@ -481,7 +481,7 @@ fn open_themes_folder_makes_the_folder_and_opens_it(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn density_scales_the_look_and_is_saved(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let default = cx.update(|cx| crate::theme::look(cx).space.xs);
@@ -521,7 +521,7 @@ fn density_scales_the_look_and_is_saved(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_previewed_theme_is_put_back_when_it_ends(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     cx.run_until_parked();
@@ -538,7 +538,7 @@ fn a_previewed_theme_is_put_back_when_it_ends(cx: &mut TestAppContext) {
     assert_eq!(painted_bg(cx), saved);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn keyboard_focus_on_a_card_previews_and_leaving_it_restores(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     cx.run_until_parked();
@@ -555,7 +555,7 @@ fn keyboard_focus_on_a_card_previews_and_leaving_it_restores(cx: &mut TestAppCon
     assert_eq!(painted_bg(cx), saved);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_font_is_used_when_installed_and_the_default_otherwise(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -605,7 +605,7 @@ fn preview_ember(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_preview_survives_the_store_refresh_tick(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     cx.run_until_parked();
@@ -622,7 +622,7 @@ fn a_preview_survives_the_store_refresh_tick(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_settings_ends_a_preview(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -640,7 +640,7 @@ fn closing_settings_ends_a_preview(cx: &mut TestAppContext) {
     assert_eq!(painted_bg(cx), saved, "the preview outlived settings");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_hovered_card_previews_until_the_pointer_leaves(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -660,7 +660,7 @@ fn a_hovered_card_previews_until_the_pointer_leaves(cx: &mut TestAppContext) {
     assert_eq!(painted_bg(cx), saved, "leaving the card did not restore");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_font_is_shown_by_its_picker_once_it_is_installed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.update(|cx| {
@@ -695,7 +695,7 @@ fn a_saved_font_is_shown_by_its_picker_once_it_is_installed(cx: &mut TestAppCont
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_click_keeps_the_previewed_theme_on_screen_before_the_save_lands(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     cx.run_until_parked();
@@ -711,7 +711,7 @@ fn a_click_keeps_the_previewed_theme_on_screen_before_the_save_lands(cx: &mut Te
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_new_theme_door_says_it_copies_the_theme_in_use(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);

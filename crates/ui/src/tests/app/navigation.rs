@@ -1,5 +1,5 @@
 use crate::kagan::screen_read;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{InteractionOption, Op, ThreadOp, WindowOp};
 
@@ -23,7 +23,7 @@ fn command(cx: &mut TestAppContext, op: WindowOp) {
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn thread_shortcuts_follow_visible_order_and_focus_the_terminal(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let mut threads: Vec<_> = (0..10)
@@ -70,7 +70,7 @@ fn thread_shortcuts_follow_visible_order_and_focus_the_terminal(cx: &mut TestApp
     assert_eq!(shown(cx, &kagan).as_ref(), threads.first());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn next_needing_you_opens_the_oldest_question_in_a_collapsed_project(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let oldest = run_shell(cx);
@@ -108,7 +108,7 @@ fn next_needing_you_opens_the_oldest_question_in_a_collapsed_project(cx: &mut Te
     drop((first, second));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_attention_pair_cycles_through_each_thread_that_needs_you(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let oldest = run_shell(cx);
@@ -167,7 +167,7 @@ fn the_attention_pair_cycles_through_each_thread_that_needs_you(cx: &mut TestApp
     drop((first, second));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn navigation_with_no_threads_keeps_the_welcome_screen(cx: &mut TestAppContext) {
     let (kagan, _window, _data) = open(cx);
     for op in [
@@ -182,7 +182,7 @@ fn navigation_with_no_threads_keeps_the_welcome_screen(cx: &mut TestAppContext) 
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn next_thread_from_settings_moves_from_the_covered_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     for _ in 0..2 {
@@ -205,7 +205,7 @@ fn next_thread_from_settings_moves_from_the_covered_thread(cx: &mut TestAppConte
     assert_eq!(shown(cx, &kagan), second);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn needing_you_from_settings_keeps_the_covered_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let asked = run_shell(cx);
@@ -232,7 +232,7 @@ fn needing_you_from_settings_keeps_the_covered_thread(cx: &mut TestAppContext) {
     drop(question);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn archiving_a_child_moves_to_the_next_row_on_screen(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let tick = |cx: &mut TestAppContext| {
@@ -253,7 +253,7 @@ fn archiving_a_child_moves_to_the_next_row_on_screen(cx: &mut TestAppContext) {
     assert_eq!(shown(cx, &kagan), Some(second));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn next_needing_you_reveals_a_folded_child(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let parent = run_shell(cx);

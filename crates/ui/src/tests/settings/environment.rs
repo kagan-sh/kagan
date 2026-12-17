@@ -1,6 +1,6 @@
 #[cfg(unix)]
-use gpui_kit::Role;
-use gpui_kit::TestAppContext;
+use gpui::Role;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{EnvOp, Op, OpResult, ProjectId, ProjectOp, SettingsOp};
 
@@ -30,7 +30,7 @@ fn snapshot(cx: &mut TestAppContext) -> String {
     serde_json::to_string(&cx.foreground_executor().block_test(task).unwrap()).unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_variable_set_in_general_is_listed_by_name_and_its_value_never_shown(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.run_until_parked();
@@ -51,7 +51,7 @@ fn a_variable_set_in_general_is_listed_by_name_and_its_value_never_shown(cx: &mu
     wait_until(cx, |cx| names(cx, None).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_project_page_sets_its_own_variables_and_leaves_the_global_ones(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -92,7 +92,7 @@ fn open_project_page(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_leaves_the_project_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -103,7 +103,7 @@ fn escape_leaves_the_project_page(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "project-settings-close"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_stored_program_that_is_not_installed_is_named_on_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -143,7 +143,7 @@ fn a_stored_program_that_is_not_installed_is_named_on_the_page(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_program_menu_shows_the_choice_and_first_installed_clears_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     crate::tests::app::picker::fixture_programs(cx, data.path(), &["codex", "agy"]);
@@ -198,7 +198,7 @@ fn stored_program(cx: &mut TestAppContext) -> Option<String> {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_variable_set_elsewhere_is_listed_while_settings_is_open(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -219,7 +219,7 @@ fn a_variable_set_elsewhere_is_listed_while_settings_is_open(cx: &mut TestAppCon
     wait_until(cx, |cx| present(cx, window, "env-remove-CLI_ONLY"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_hand_edited_variables_file_shows_when_settings_opens(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     std::fs::write(

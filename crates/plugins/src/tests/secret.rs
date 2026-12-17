@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{ConfigOp, DiagnosticsOp, Op, OpError, OpResult, PluginId, PluginOp, ThreadId};
 use serde_json::{Value, json};
@@ -106,7 +106,7 @@ fn holding(dir: &Path, needle: &str, skip: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_secret_reaches_its_plugin_and_no_one_else(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -198,7 +198,7 @@ fn a_secret_reaches_its_plugin_and_no_one_else(cx: &mut TestAppContext) {
     assert!(error.contains("not a secret"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_secret_is_read_again_on_enable_and_goes_with_its_plugin(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -235,7 +235,7 @@ fn a_secret_is_read_again_on_enable_and_goes_with_its_plugin(cx: &mut TestAppCon
     assert!(!file.exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_error_holding_a_secret_shows_it_hidden_to_every_caller(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -284,7 +284,7 @@ fn remove(cx: &mut TestAppContext) -> OpResult {
     cx.foreground_executor().block_test(removing).unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_keychain_secret_goes_with_its_plugin_even_when_its_folder_is_gone(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -310,7 +310,7 @@ fn a_keychain_secret_goes_with_its_plugin_even_when_its_folder_is_gone(cx: &mut 
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_update_that_drops_a_secret_forgets_it(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -328,7 +328,7 @@ fn an_update_that_drops_a_secret_forgets_it(cx: &mut TestAppContext) {
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_keychain_that_refuses_does_not_block_a_removal(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -387,7 +387,7 @@ fn a_secret_key_fits_the_keychain() {
     assert!(error.to_string().contains("at most 64 bytes"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_toast_holding_a_secret_shows_it_hidden(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -433,7 +433,7 @@ impl keyring_core::api::CredentialStoreApi for Unreachable {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_keychain_out_of_reach_keeps_the_names_of_the_secrets_it_holds(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);

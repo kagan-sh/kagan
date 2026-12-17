@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp, PreferenceOp, Slot};
 use serde_json::json;
@@ -18,7 +18,7 @@ const PREFS: &str = "dev.test.prefs";
 const OTHER: &str = "dev.test.other";
 const OLD: &str = "dev.test.old";
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_text_setting_shows_a_change_from_kg_without_saving(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -35,7 +35,7 @@ fn a_text_setting_shows_a_change_from_kg_without_saving(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_approval_shows_in_settings(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -85,7 +85,7 @@ fn a_folder_approval_shows_in_settings(cx: &mut TestAppContext) {
     assert_eq!(plugin_config(cx, "folder"), json!(folder));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_installed_switch_disables_and_enables_a_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -100,7 +100,7 @@ fn the_installed_switch_disables_and_enables_a_plugin(cx: &mut TestAppContext) {
     assert!(plugin_enabled(cx), "and on again");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_that_did_not_start_offers_update_and_remove(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_old_plugin);
     cx.run_until_parked();
@@ -187,7 +187,7 @@ pub(in crate::tests) fn install_old_plugin(data: &Path) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn two_plugins_with_the_same_key_stay_apart(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -208,7 +208,7 @@ fn two_plugins_with_the_same_key_stay_apart(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_entry_and_its_control_expose_a_label(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -220,7 +220,7 @@ fn an_entry_and_its_control_expose_a_label(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_text_field_states_its_value_and_saves_on_enter(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -249,7 +249,7 @@ fn a_plugin_text_field_states_its_value_and_saves_on_enter(cx: &mut TestAppConte
     assert_eq!(plugin_config(cx, "label"), json!("hi!"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_number_field_saves_a_finite_number_on_enter(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -312,7 +312,7 @@ fn a_plugin_number_field_saves_a_finite_number_on_enter(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_turns_off_and_on_from_the_installed_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -338,7 +338,7 @@ fn a_plugin_turns_off_and_on_from_the_installed_page(cx: &mut TestAppContext) {
 }
 
 // A plugin row's anchor is its own controls: nothing is drawn in front of them.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_row_starts_with_its_controls_and_no_bullet(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -358,7 +358,7 @@ fn a_plugin_row_starts_with_its_controls_and_no_bullet(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_outdated_plugin_row_says_its_sentence_and_offers_update_and_disable(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_outdated_git_plugin);
     cx.run_until_parked();

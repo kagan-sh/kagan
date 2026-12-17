@@ -1,9 +1,9 @@
-use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme as _, FocusableExt as _, Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     App, Context, Focusable as _, IntoElement, ParentElement as _, Styled as _, Window, div, px,
 };
+use gpui_kit::component::input::Input;
+use gpui_kit::component::{ActiveTheme as _, FocusableExt as _, Sizable as _, h_flex};
 use kg_domain::{NotifyLevel, Op, PreferenceOp};
 use serde_json::json;
 

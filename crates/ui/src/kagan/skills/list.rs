@@ -1,12 +1,12 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div,
+};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{FocusableExt as _, Icon, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div,
-};
 use kg_domain::{Skill, SkillSource, SkillTemplate};
 
 use super::{LeaveSkills, New, Page, Save, Sort};
@@ -76,7 +76,7 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
         .size_full()
         .min_h_0()
         .p_xl(cx)
-        .gap(gpui_kit::px(space(SpaceStep::Md, cx)))
+        .gap(gpui::px(space(SpaceStep::Md, cx)))
         .child(header(window, cx))
         .child(toolbar(page, window, cx))
         .when_some(page.new.clone(), |this, new| match new {
@@ -150,7 +150,7 @@ fn toolbar(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl Int
         .focus(&focus)
         .on_click(cx.listener(|this, _, window, cx| this.start_ask(window, cx)));
     h_flex()
-        .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
+        .gap(gpui::px(space(SpaceStep::Sm, cx)))
         .child(
             div().flex_1().min_w_0().child(
                 div()
@@ -167,7 +167,7 @@ fn toolbar(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl Int
 // The main path: one question, then a Personal thread whose agent writes and checks the skill.
 fn ask_form(
     page: &Page,
-    input: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    input: &gpui::Entity<gpui_kit::component::input::InputState>,
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> AnyElement {
@@ -325,7 +325,7 @@ fn source_icon(source: SkillSource) -> IconName {
 
 fn create_form(
     page: &Page,
-    input: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    input: &gpui::Entity<gpui_kit::component::input::InputState>,
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> AnyElement {
@@ -362,7 +362,7 @@ fn create_form(
 fn field(
     id: &str,
     name: &str,
-    input: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    input: &gpui::Entity<gpui_kit::component::input::InputState>,
     window: &Window,
     cx: &App,
 ) -> AnyElement {
@@ -373,8 +373,8 @@ fn field(
             Input::new(input)
                 .bordered(false)
                 .focus_ring(false)
-                .text_size(gpui_kit::px(crate::theme::type_body(cx)))
-                .min_h(gpui_kit::px(fixed::FORM_CONTROL_HEIGHT)),
+                .text_size(gpui::px(crate::theme::type_body(cx)))
+                .min_h(gpui::px(fixed::FORM_CONTROL_HEIGHT)),
             cx,
         )
 }
@@ -383,7 +383,7 @@ fn field(
 fn scope_row(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
     v_flex()
         .items_start()
-        .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+        .gap(gpui::px(space(SpaceStep::Xs, cx)))
         .child(scope_menu(page, window, cx))
         .when(page.project.is_none(), |column| {
             column.child(scope_reason(cx))
@@ -455,19 +455,19 @@ fn row(skill: &Skill, window: &mut Window, cx: &mut Context<Page>) -> impl IntoE
     let focus = crate::kagan::tab_stop(
         window,
         cx,
-        gpui_kit::ElementId::Name(format!("skill-focus-{}", skill.name).into()),
+        gpui::ElementId::Name(format!("skill-focus-{}", skill.name).into()),
     );
     h_flex()
-        .id(gpui_kit::ElementId::Name(
+        .id(gpui::ElementId::Name(
             format!("skill-row-{}", skill.name).into(),
         ))
         .key_context(super::ROW_CONTEXT)
         .track_focus(&focus)
         .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
         .w_full()
-        .px(gpui_kit::px(space(SpaceStep::Md, cx)))
-        .py(gpui_kit::px(space(SpaceStep::Sm, cx)))
-        .gap(gpui_kit::px(space(SpaceStep::Md, cx)))
+        .px(gpui::px(space(SpaceStep::Md, cx)))
+        .py(gpui::px(space(SpaceStep::Sm, cx)))
+        .gap(gpui::px(space(SpaceStep::Md, cx)))
         .items_center()
         .cursor_pointer()
         .border_b_1()
@@ -492,7 +492,7 @@ fn row(skill: &Skill, window: &mut Window, cx: &mut Context<Page>) -> impl IntoE
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+                .gap(gpui::px(space(SpaceStep::Xs, cx)))
                 .child(
                     div()
                         .min_w_0()

@@ -1,4 +1,4 @@
-use gpui_kit::{App, Context, Window};
+use gpui::{App, Context, Window};
 use kg_domain::{Op, PluginId, PreferenceOp, Slot};
 use kg_plugins::{PluginHost, Setting};
 use serde_json::json;

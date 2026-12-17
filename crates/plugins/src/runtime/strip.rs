@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::module::{HostArguments, HostError, HostValue};
-use gpui_kit::{App, AppContext as _, Context, Entity, Global};
+use gpui::{App, AppContext as _, Context, Entity, Global};
 
 use crate::area::with_app;
 use crate::authoring::contributions::StatusContribution;

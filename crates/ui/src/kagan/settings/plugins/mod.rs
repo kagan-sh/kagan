@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use gpui::{App, Context, Entity, IntoElement as _, Subscription, WeakEntity, Window};
 use gpui_kit::component::input::InputState;
-use gpui_kit::{App, Context, Entity, IntoElement as _, Subscription, WeakEntity, Window};
 use kg_core::Workspace;
 use kg_domain::{ConfigOp, Op, OpError, OpResult, PluginId, PluginOp};
 use kg_plugins::{CommandContribution, PluginHost, RunCommand, Setting};

@@ -2,7 +2,7 @@ use std::borrow::Cow;
 #[cfg(target_os = "linux")]
 use std::sync::{Arc, OnceLock};
 
-use gpui_kit::{AssetSource, Hsla, IntoElement, SharedString, Styled, img, px, svg};
+use gpui::{AssetSource, Hsla, IntoElement, SharedString, Styled, img, px, svg};
 
 // Desktop id for the Linux window. Matches the notification identity.
 #[cfg(target_os = "linux")]
@@ -110,14 +110,14 @@ const BRAND: &[(&str, &[u8])] = &[
 pub struct Assets;
 
 impl AssetSource for Assets {
-    fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         if let Some(bytes) = brand_bytes(path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
         gpui_kit::assets::AllAssets.load(path)
     }
 
-    fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
         let mut paths = gpui_kit::assets::AllAssets.list(path)?;
         for (name, _) in BRAND {
             if name.starts_with(path) {
@@ -141,10 +141,7 @@ fn brand_bytes(path: &str) -> Option<&'static [u8]> {
 // and has no window-icon call. A `.desktop` file would supply that icon,
 // and a packaged `.app` or `.desktop` entry is a follow-up.
 #[must_use]
-pub fn prepare_window(
-    options: gpui_kit::WindowOptions,
-    cx: &gpui_kit::App,
-) -> gpui_kit::WindowOptions {
+pub fn prepare_window(options: gpui::WindowOptions, cx: &gpui::App) -> gpui::WindowOptions {
     let mut options = options;
     crate::presentation::apply(&mut options, cx);
     #[cfg(target_os = "linux")]

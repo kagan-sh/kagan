@@ -1,13 +1,13 @@
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
-use gpui_kit::FocusHandle;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::FocusHandle;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, Role, Styled as _, Subscription, Window, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::v_flex;
 use kg_domain::ThreadId;
 
 use super::Kagan;
@@ -17,7 +17,7 @@ use crate::ui_registry::Facts;
 use std::time::Instant;
 
 #[cfg(target_os = "linux")]
-use gpui_kit::Task;
+use gpui::Task;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 

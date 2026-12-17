@@ -4,7 +4,7 @@ use super::surface::ClosePage;
 use super::{FocusSidebar, FocusWalk, Kagan, OpenSettings};
 use kg_domain::ProjectOp;
 
-use gpui_kit::{App, Context, Focusable as _, Window};
+use gpui::{App, Context, Focusable as _, Window};
 use kg_domain::{Op, ProjectId, SurfaceOp};
 
 impl Kagan {

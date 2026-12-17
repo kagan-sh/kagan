@@ -157,7 +157,7 @@ impl Store {
         id: &PluginId,
         level: crate::Level,
         message: &str,
-        cx: &gpui_kit::App,
+        cx: &gpui::App,
     ) {
         let (store, id, message) = (self.clone(), id.clone(), message.to_owned());
         cx.background_executor()

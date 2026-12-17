@@ -6,7 +6,7 @@ use std::time::UNIX_EPOCH;
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use gpui_kit::AppContext as _;
+use gpui::AppContext as _;
 use serde_json::json;
 
 use crate::area::{to_host, with_app};

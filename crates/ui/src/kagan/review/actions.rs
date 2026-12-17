@@ -5,15 +5,15 @@ use super::{
 
 use crate::design::{IconButton, SpaceScale as _, SpaceStep, fixed, space};
 use crate::ui_registry::Facts;
+use gpui::{
+    Action, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Keystroke,
+    ParentElement as _, Role, Styled as _, Window, div, px,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex};
-use gpui_kit::{
-    Action, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Keystroke,
-    ParentElement as _, Role, Styled as _, Window, div, px,
-};
 
 impl Kagan {
     pub(super) fn review_actions(&self, review: &Review, cx: &mut Context<Self>) -> AnyElement {

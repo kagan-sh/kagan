@@ -1,12 +1,12 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, Size, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, Entity, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, Size, h_flex, v_flex};
 
 use super::{SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -119,8 +119,8 @@ impl Field {
                     .right_0()
                     .bottom_0()
                     .rounded(radius)
-                    .when(self.focused, gpui_kit::Styled::border_2)
-                    .when(!self.focused, gpui_kit::Styled::border_1)
+                    .when(self.focused, gpui::Styled::border_2)
+                    .when(!self.focused, gpui::Styled::border_1)
                     .border_color(if self.focused {
                         ring
                     } else {
@@ -154,7 +154,7 @@ pub(crate) fn flush_input(state: &Entity<InputState>) -> Input {
 ///
 /// The kit gives a multi-line editor an inset of its own size on every render; the wrapper gives
 /// the same inset back on both sides, so the first ink starts on the spine and the width holds.
-pub(crate) fn flush_body(state: &Entity<TextareaState>, cx: &App) -> gpui_kit::Div {
+pub(crate) fn flush_body(state: &Entity<TextareaState>, cx: &App) -> gpui::Div {
     let size = Size::Small;
     let inset = size.input_px();
     div().ml(-inset).mr(-inset).child(
@@ -201,12 +201,7 @@ pub(crate) fn search_field(
         .render(input, cx)
 }
 
-fn clear_control(
-    id: &str,
-    state: &Entity<InputState>,
-    muted: gpui_kit::Hsla,
-    cx: &App,
-) -> AnyElement {
+fn clear_control(id: &str, state: &Entity<InputState>, muted: gpui::Hsla, cx: &App) -> AnyElement {
     let focus = state.focus_handle(cx);
     let state = state.clone();
     h_flex()

@@ -1,4 +1,4 @@
-use gpui_kit::{
+use gpui::{
     Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ScrollEvent, Window, px,
 };
@@ -12,7 +12,7 @@ use super::{TerminalView, dispatch, steps};
 #[derive(Clone, Copy)]
 pub(super) struct Geometry {
     pub(super) origin: Point<Pixels>,
-    pub(super) cell: gpui_kit::Size<Pixels>,
+    pub(super) cell: gpui::Size<Pixels>,
 }
 
 pub(super) struct Pointer {

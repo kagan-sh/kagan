@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui::{AnyWindowHandle, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp, UiOp};
 use serde_json::{Value, json};
@@ -72,7 +72,7 @@ fn type_into_field(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str)
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_secret_field_masks_what_is_typed_and_never_shows_it_back(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install);
     cx.run_until_parked();

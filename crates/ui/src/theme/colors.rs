@@ -1,14 +1,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui::{
+    AnimationExt as _, App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
+    Transformation, div, percentage, rgb,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::highlighter::{HighlightTheme, HighlightThemeStyle};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Theme, ThemeConfig, ThemeConfigColors, ThemeMode,
-};
-use gpui_kit::{
-    AnimationExt as _, App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
-    Transformation, div, percentage, rgb,
 };
 use kg_domain::{Color, ThemeFile, Thread, ThreadStatus};
 
@@ -100,9 +100,9 @@ impl Tone {
         }
     }
 
-    pub(crate) fn mark(self, cx: &App) -> gpui_kit::AnyElement {
+    pub(crate) fn mark(self, cx: &App) -> gpui::AnyElement {
+        use gpui::px;
         use gpui_kit::component::Sizable as _;
-        use gpui_kit::px;
         let color = self.color(cx);
         match self.shape() {
             Shape::Spinner => div()

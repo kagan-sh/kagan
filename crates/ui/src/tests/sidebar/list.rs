@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use kg_domain::{Link, ProjectId, Thread, ThreadId, ThreadStatus, Timestamp, Visibility};
 
 use crate::tests::kagan::{focused_of, host_then, open, present, role_of, run_shell, shows};
@@ -71,7 +71,7 @@ fn path(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Vec<Str
         .collect()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_list_draws_only_the_rows_the_window_shows(cx: &mut TestAppContext) {
     let _data = host_then(cx, |dir| seed_many(dir, MANY));
     let task = cx.update(crate::kagan::open);
@@ -121,18 +121,18 @@ fn a_long_list_draws_only_the_rows_the_window_shows(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_threads_are_a_list_and_the_foot_has_its_own_toolbar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     assert!(present(cx, window, &format!("thread-{id}")));
     assert_eq!(
         role_of(cx, window, "sidebar-threads"),
-        Some(gpui_kit::Role::List)
+        Some(gpui::Role::List)
     );
     assert_eq!(
         role_of(cx, window, "sidebar-nav-landmark"),
-        Some(gpui_kit::Role::Toolbar)
+        Some(gpui::Role::Toolbar)
     );
     let nav = path(cx, window, "automations-door");
     assert!(

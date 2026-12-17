@@ -1,9 +1,7 @@
 use std::sync::OnceLock;
 
+use gpui::{AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
 use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::{
-    AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, div, px,
-};
 use kg_plugins::PluginHost;
 use serde::Deserialize;
 

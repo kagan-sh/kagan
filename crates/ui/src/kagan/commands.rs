@@ -1,17 +1,17 @@
 use crate::kagan::dispatch;
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
+    SharedString, Styled as _, Task, WeakEntity, Window, actions, div, px, relative,
+};
 use gpui_kit::base::actions::{Cancel, SelectDown, SelectUp};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::input::{Escape, InputEvent, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    Action, AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
-    SharedString, Styled as _, Task, WeakEntity, Window, actions, div, px, relative,
-};
 use kg_domain::{
     Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, SurfaceOp, WindowOp,
 };
@@ -81,7 +81,7 @@ impl Mode {
 pub(super) struct CommandList {
     state: Entity<CommandState>,
     query: Entity<InputState>,
-    changes: gpui_kit::Subscription,
+    changes: gpui::Subscription,
     mode: Mode,
     back: Option<FocusHandle>,
     found: Vec<Found>,
@@ -93,7 +93,7 @@ pub(super) struct CommandList {
     search: Task<()>,
     menu: Option<(
         Entity<gpui_kit::component::menu::PopupMenu>,
-        gpui_kit::Subscription,
+        gpui::Subscription,
         kg_domain::SavedPromptId,
     )>,
 }
@@ -353,11 +353,7 @@ fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKey
 
 // The card's frame and the keys every mode shares; the Tab ring and Enter targets stay with
 // the mode's own key list.
-fn layer_card(
-    id: &'static str,
-    mode: Mode,
-    cx: &mut Context<Kagan>,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn layer_card(id: &'static str, mode: Mode, cx: &mut Context<Kagan>) -> gpui::Stateful<gpui::Div> {
     design::overlay::card(id, cx)
         .key_context("CommandList")
         .occlude()
@@ -387,7 +383,7 @@ fn layer_card(
             cx.stop_propagation();
         }))
         .on_mouse_down_out(
-            cx.listener(|this, event: &gpui_kit::MouseDownEvent, window, cx| {
+            cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
                 // A toast is above the layer and its press is not a press outside the card.
                 if let Some(stack) = crate::ui_registry::bounds(window, "toast-stack")
                     && stack.contains(&event.position)
@@ -721,14 +717,14 @@ pub(super) fn holds<'a>(
             .any(|word| word.to_lowercase().contains(&query))
 }
 
-pub(super) fn strokes(chord: &str) -> Vec<gpui_kit::Keystroke> {
+pub(super) fn strokes(chord: &str) -> Vec<gpui::Keystroke> {
     chord
         .split_whitespace()
         .filter_map(|key| kg_core::parse_key(key).ok())
         .collect()
 }
 
-fn command_item(entry: Entry, keys: Vec<gpui_kit::Keystroke>) -> CommandItem {
+fn command_item(entry: Entry, keys: Vec<gpui::Keystroke>) -> CommandItem {
     let Entry {
         id,
         label,
@@ -750,7 +746,7 @@ pub(super) fn key_item(
     prefix: &str,
     id: &str,
     label: &str,
-    keys: Vec<gpui_kit::Keystroke>,
+    keys: Vec<gpui::Keystroke>,
     off: Option<&'static str>,
     keywords: Vec<SharedString>,
 ) -> CommandItem {
@@ -801,7 +797,7 @@ pub(super) fn key_item(
         })
 }
 
-fn key_cap(stroke: gpui_kit::Keystroke) -> Kbd {
+fn key_cap(stroke: gpui::Keystroke) -> Kbd {
     if stroke.key == "escape" && !stroke.modifiers.modified() {
         Kbd::label("Esc")
     } else {

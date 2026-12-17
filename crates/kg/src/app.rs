@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result};
 use async_channel::{Receiver, Sender};
 use futures::executor::block_on;
 use futures::future::{Either, select};
-use gpui_kit::QuitMode;
+use gpui::QuitMode;
 use kg_domain::{Op, OpError, OpResult};
 
 use crate::socket;
@@ -18,13 +18,13 @@ const PID_FILE: &str = "kagan.pid";
 type Request = (Op, kg_core::Requester, Sender<Result<OpResult, OpError>>);
 
 struct Opened;
-impl gpui_kit::Global for Opened {}
+impl gpui::Global for Opened {}
 
 // Offscreen windows need no display, so they run on the headless platform on every OS.
-fn desktop(presentation: kg_ui::Presentation) -> gpui_kit::Application {
+fn desktop(presentation: kg_ui::Presentation) -> gpui::Application {
     match presentation {
         kg_ui::Presentation::Offscreen => {
-            gpui_kit::Application::with_platform(gpui_kit::platform::current_platform(true))
+            gpui::Application::with_platform(gpui_kit::platform::current_platform(true))
         }
         kg_ui::Presentation::Window => windowed(),
     }
@@ -54,21 +54,21 @@ fn force_x11(display: Option<&OsStr>, gdk: Option<&OsStr>) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn windowed() -> gpui_kit::Application {
+fn windowed() -> gpui::Application {
     let force = force_x11(
         std::env::var_os("DISPLAY").as_deref(),
         std::env::var_os("GDK_BACKEND").as_deref(),
     );
     let modes = if force {
-        gpui_kit::WindowingModes::X11 | gpui_kit::WindowingModes::HEADLESS
+        gpui::WindowingModes::X11 | gpui::WindowingModes::HEADLESS
     } else {
-        gpui_kit::WindowingModes::all()
+        gpui::WindowingModes::all()
     };
     gpui_kit::platform::linux(modes)
 }
 
 #[cfg(not(target_os = "linux"))]
-fn windowed() -> gpui_kit::Application {
+fn windowed() -> gpui::Application {
     gpui_kit::application()
 }
 

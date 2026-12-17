@@ -1,13 +1,13 @@
 #[cfg(test)]
 use std::collections::BTreeMap;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription,
     WeakEntity, Window, div, px,
 };
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use kg_domain::{OpError, OpResult, PluginId};
 use serde_json::{Value, json};
 
@@ -17,7 +17,7 @@ use crate::design::{self, SpaceScale as _, geometry::forms};
 use crate::kagan::Kagan;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::Role;
+use gpui::Role;
 
 pub(super) fn string_control(
     title: &str,
@@ -70,7 +70,7 @@ pub(super) fn string_control(
             .h(px(forms::PLUGIN_FIELD_HEIGHT))
             .child(
                 Input::new(state)
-                    .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                    .text_size(gpui::px(crate::theme::type_body(cx)))
                     .small(),
             )
             .into_any_element(),
@@ -78,7 +78,7 @@ pub(super) fn string_control(
             .w_full()
             .child(
                 Textarea::new(state)
-                    .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                    .text_size(gpui::px(crate::theme::type_body(cx)))
                     .small(),
             )
             .into_any_element(),
@@ -385,9 +385,9 @@ pub(super) fn revert(field: &Entity<TextField>, window: &mut Window, cx: &mut Ap
 
 #[cfg(test)]
 thread_local! {
-    static TEXT_INPUTS: std::cell::RefCell<BTreeMap<String, gpui_kit::WeakEntity<InputState>>> =
+    static TEXT_INPUTS: std::cell::RefCell<BTreeMap<String, gpui::WeakEntity<InputState>>> =
         const { std::cell::RefCell::new(BTreeMap::new()) };
-    static TEXTAREAS: std::cell::RefCell<BTreeMap<String, gpui_kit::WeakEntity<TextareaState>>> =
+    static TEXTAREAS: std::cell::RefCell<BTreeMap<String, gpui::WeakEntity<TextareaState>>> =
         const { std::cell::RefCell::new(BTreeMap::new()) };
 }
 

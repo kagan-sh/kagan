@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 
 pub(in crate::tests) fn origin_x(
     cx: &mut TestAppContext,

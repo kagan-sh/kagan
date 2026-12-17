@@ -1,7 +1,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::{App, Context, Task};
+use gpui::{App, Context, Task};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 

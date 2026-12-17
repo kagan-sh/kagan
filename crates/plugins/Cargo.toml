@@ -14,6 +14,7 @@ async-channel.workspace = true
 cap-std = "=4.0.3"
 dunce.workspace = true
 futures.workspace = true
+gpui-fast.workspace = true
 gpui-kit.workspace = true
 indexmap = { version = "=2.14.2", features = ["serde"] }
 keyring-core.workspace = true
@@ -43,6 +44,7 @@ zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["rt-async-
 test = []
 
 [dev-dependencies]
+gpui-fast = { workspace = true, features = ["test-support"] }
 gpui-kit = { workspace = true, features = ["test-support"] }
 kg-core = { workspace = true, features = ["test"] }
 kg-store.workspace = true

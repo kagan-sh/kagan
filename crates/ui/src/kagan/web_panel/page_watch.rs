@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Weak;
 
-use gpui_kit::App;
+use gpui::App;
 use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
@@ -16,7 +16,7 @@ pub(super) fn watch(
     generation: u64,
     alive: Weak<()>,
     cx: &mut App,
-) -> gpui_kit::Task<()> {
+) -> gpui::Task<()> {
     let requests = Rc::new(Cell::new(0));
     cx.spawn(async move |cx| {
         while let Ok(message) = receiver.recv().await {

@@ -1,15 +1,15 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Anchor, AnyElement, App, Bounds, Context, ElementId, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, point, px, size,
+};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, Context, ElementId, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, point, px, size,
-};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramOp, ProviderCatalog, ThreadOption, ThreadOptionValue};
 
@@ -595,7 +595,7 @@ fn section(
                 .when(chosen, |b| {
                     b.border_color(cx.theme().border)
                         .bg(cx.theme().secondary)
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                 })
                 .when(!chosen, |b| b.hover(|b| b.bg(cx.theme().list_hover)))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -621,10 +621,10 @@ fn section(
         .into_any_element()
 }
 
-fn provider_mark(provider: &str, label: &str, color: gpui_kit::Hsla, cx: &App) -> AnyElement {
+fn provider_mark(provider: &str, label: &str, color: gpui::Hsla, cx: &App) -> AnyElement {
     let slot = px(fixed::MARK_SLOT);
     if let Some(path) = crate::kagan::picker::mark::command_mark(provider) {
-        return gpui_kit::svg()
+        return gpui::svg()
             .path(path)
             .size(slot)
             .text_color(color)
@@ -651,7 +651,7 @@ fn provider_mark(provider: &str, label: &str, color: gpui_kit::Hsla, cx: &App) -
         .items_center()
         .justify_center()
         .type_caption(cx)
-        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(color)
         .child(letter)
         .into_any_element()
@@ -916,7 +916,7 @@ fn provider_header(provider: &str, label: &str, cx: &App) -> AnyElement {
         .child(
             div()
                 .type_caption(cx)
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(cx.theme().foreground)
                 .child(label.to_owned()),
         )
@@ -1039,7 +1039,7 @@ fn row(
         })
         .child(
             div()
-                .id(gpui_kit::ElementId::Name(format!("{id}-text").into()))
+                .id(gpui::ElementId::Name(format!("{id}-text").into()))
                 .ui_container()
                 .flex_1()
                 .min_w_0()
@@ -1049,7 +1049,7 @@ fn row(
             chosen.then(|| design::choice::check(format!("{id}-check"), cx)),
         ))
         .ui_observe_as(Facts {
-            role: gpui_kit::Role::MenuItem,
+            role: gpui::Role::MenuItem,
             selected: Some(chosen),
             hint: Some(hint),
             ..Facts::button(observed)
@@ -1288,7 +1288,7 @@ pub(super) fn overlay(id: &'static str, cx: &App, children: Vec<AnyElement>) -> 
 }
 
 pub(super) fn count_line(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<gpui::ElementId>,
     name: &str,
     text: String,
     cx: &App,

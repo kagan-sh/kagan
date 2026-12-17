@@ -19,7 +19,7 @@ mod ui_registry;
 mod web;
 mod web_page;
 
-use gpui_kit::{App, Task};
+use gpui::{App, Task};
 
 pub use brand::{Assets, prepare_window};
 pub use presentation::{Presentation, set_presentation};
@@ -34,9 +34,9 @@ pub fn init(cx: &mut App) {
         .join("themes");
     theme::init_in(themes, cx);
     // A popover binds space to confirm, which would swallow it while typing in a list's search.
-    cx.bind_keys([gpui_kit::KeyBinding::new(
+    cx.bind_keys([gpui::KeyBinding::new(
         "space",
-        gpui_kit::NoAction,
+        gpui::NoAction,
         Some("List > Input"),
     )]);
     kagan::install_keys(cx);
@@ -84,7 +84,7 @@ pub fn plugins_ready(cx: &mut App) {
 /// # Errors
 ///
 /// When the platform cannot open a window.
-pub fn open_window(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub fn open_window(cx: &mut App) -> Task<gpui::Result<()>> {
     kagan::show(cx)
 }
 
@@ -99,7 +99,7 @@ pub(crate) fn show_preview(thread: Option<kg_domain::ThreadId>, path: String, cx
 /// # Errors
 ///
 /// When the platform cannot open a window.
-pub fn show_start_failure(message: String, cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub fn show_start_failure(message: String, cx: &mut App) -> Task<gpui::Result<()>> {
     gpui_kit::init(cx);
     failed::show(message.into(), cx)
 }

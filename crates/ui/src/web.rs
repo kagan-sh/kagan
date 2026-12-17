@@ -213,7 +213,7 @@ pub(crate) fn mime(path: &str) -> &'static str {
     }
 }
 
-pub(crate) fn theme_css(cx: &gpui_kit::App) -> String {
+pub(crate) fn theme_css(cx: &gpui::App) -> String {
     let state = ThemeState::global(cx);
     let state = state.read(cx);
     stylesheet(&state_tokens(state), scheme(state.mode))
@@ -223,7 +223,7 @@ fn state_tokens(state: &ThemeState) -> Vec<(&'static str, String)> {
     tokens(&state.palette, &state.look(), &state.families())
 }
 
-pub(crate) fn workbench_theme(cx: &gpui_kit::App) -> kg_plugins::WorkbenchTheme {
+pub(crate) fn workbench_theme(cx: &gpui::App) -> kg_plugins::WorkbenchTheme {
     let state = ThemeState::global(cx);
     workbench_theme_of(state.read(cx))
 }
@@ -549,7 +549,7 @@ pub(crate) fn page_reply(
 pub(crate) const BRIDGE: &str = r#"(function(){var cap=1048576,encoder=new TextEncoder(),next=1,inFlight=0,pending=Object.create(null);function bytes(text){return encoder.encode(text).length;}function send(message){var text;try{text=JSON.stringify(message);}catch(e){return null;}return typeof text==="string"?text:null;}function post(message){var text=send(message);if(text===null||bytes(text)>cap)return;window.ipc.postMessage('["post",'+text+']');}function request(message){return new Promise(function(resolve,reject){var text=send(message);if(text===null){reject(new Error("a page message must be JSON"));return;}if(bytes(text)>cap){reject(new Error("a page message is over the "+cap+"-byte limit"));return;}if(inFlight>=64){reject(new Error("the page has 64 requests in flight"));return;}var id=String(next++);pending[id]={resolve:resolve,reject:reject};inFlight++;window.ipc.postMessage('["request","'+id+'",'+text+']');});}window.__kagan_reply=function(id,ok,value){var p=pending[id];if(!p)return;delete pending[id];inFlight--;if(ok)p.resolve(value);else p.reject(new Error(String(value)));};window.kagan=Object.freeze({post:post,request:request});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;setTimeout(function(){if(!event.defaultPrevented)window.ipc.postMessage('["escape"]');},0);},true);var link=document.getElementById("kagan-theme");if(!link){link=document.createElement("link");link.id="kagan-theme";link.rel="stylesheet";link.href=new URL("/__kagan/theme.css",window.location.href).href;var head=document.head||document.documentElement;head.insertBefore(link,head.firstChild);}})();"#;
 
 // Sets the theme tokens, then changes the stylesheet's `?v=` so the view fetches it again.
-pub(crate) fn theme_refresh(cx: &gpui_kit::App) -> String {
+pub(crate) fn theme_refresh(cx: &gpui::App) -> String {
     let state = ThemeState::global(cx);
     let state = state.read(cx);
     refresh(&state_tokens(state), scheme(state.mode))

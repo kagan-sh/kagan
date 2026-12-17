@@ -1,14 +1,14 @@
 use crate::design::{self, FOCUS_WIDTH, SpaceScale as _, geometry::forms};
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::ThemeMode;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px,
 };
+use gpui_kit::component::ThemeMode;
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_domain::{Appearance, DEFAULT_THEME, Op, PreferenceOp, ThemeFile, ThemeOp};
 use serde_json::json;
 

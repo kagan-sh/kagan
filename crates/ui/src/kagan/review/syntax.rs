@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use gpui::{HighlightStyle, Hsla, StyledText};
 use gpui_kit::component::highlighter::HighlightTheme;
-use gpui_kit::{HighlightStyle, Hsla, StyledText};
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffSide};
 
 mod languages;

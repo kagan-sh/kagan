@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, FocusHandle, Image, ImageFormat,
     PathPromptOptions, ScrollHandle, SharedString, Task, Window,
 };

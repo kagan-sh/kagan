@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Appearance, ConfigOp, Op, OpResult, Plugin, PluginId, PluginOp, ThemeOp};
 use serde_json::{Value, json};

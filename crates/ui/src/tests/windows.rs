@@ -1,6 +1,6 @@
-use gpui_kit::{TestAppContext, WindowBounds};
+use gpui::{TestAppContext, WindowBounds};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_about_window_is_a_fixed_titled_window(cx: &mut TestAppContext) {
     let options = cx.update(crate::about::options);
     assert!(matches!(
@@ -18,7 +18,7 @@ fn the_about_window_is_a_fixed_titled_window(cx: &mut TestAppContext) {
     assert!(!options.is_minimizable);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_start_failed_window_is_a_fixed_titled_window(cx: &mut TestAppContext) {
     let options = cx.update(crate::failed::options);
     assert!(matches!(

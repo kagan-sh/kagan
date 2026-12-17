@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui_kit::{AsyncApp, Entity};
+use gpui::{AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{
     Op, OpError, OpResult, Plugin, PluginId, PluginOp, PreferenceOp, ProjectId, ProjectOp, Slot,

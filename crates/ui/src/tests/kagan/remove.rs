@@ -3,8 +3,8 @@ use std::path::Path;
 #[cfg(unix)]
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
-use gpui_kit::{
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use gpui::{
     InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, point,
 };
 use kg_core::Workspace;
@@ -23,7 +23,7 @@ use super::{
 };
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_blocked_removal_is_shown_and_can_be_tried_again(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -156,7 +156,7 @@ pub(in crate::tests) fn right_click(cx: &mut TestAppContext, window: AnyWindowHa
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_retried_remove_clears_the_refusal_before_it_asks(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let folder = data.path().join("busy-project");
@@ -221,7 +221,7 @@ fn answer(cx: &mut TestAppContext, option: &str) {
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn project_menu_asks_and_removal_updates_the_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("project-to-remove");
@@ -271,7 +271,7 @@ fn project_menu_asks_and_removal_updates_the_sidebar(cx: &mut TestAppContext) {
     assert!(folder.exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_personal_project_has_no_remove_menu(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("standard-project");

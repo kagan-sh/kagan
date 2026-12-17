@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp};
 use serde_json::{Value, json};
 
@@ -115,7 +115,7 @@ fn config(op: ConfigOp) -> Op {
     })
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn config_set_checks_strings_and_numbers_against_the_schema(cx: &mut TestAppContext) {
     let dir = plugin(&json!({
         "notes": {
@@ -190,7 +190,7 @@ fn config_set_checks_strings_and_numbers_against_the_schema(cx: &mut TestAppCont
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn config_set_checks_select_project_and_secret_settings(cx: &mut TestAppContext) {
     let dir = plugin(&json!({
         "mode": { "type": "select", "title": "Mode", "options": ["fast", "slow"] },

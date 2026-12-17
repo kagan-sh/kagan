@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 #[cfg(unix)]
 use kg_core::Workspace;
 use kg_domain::EnvironmentStatus;
@@ -44,7 +44,7 @@ pub(in crate::tests) fn commit_setup(repo: &Path, body: &str) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_start_screen_names_setup_before_start(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -61,7 +61,7 @@ fn the_start_screen_names_setup_before_start(cx: &mut TestAppContext) {
     assert!(label(cx, window, "setup-consent-note").contains("setup script"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_folder_choice_does_not_name_setup(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -81,7 +81,7 @@ fn the_project_folder_choice_does_not_name_setup(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_setup_link_is_named_and_not_offered_as_a_run(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -110,7 +110,7 @@ fn a_setup_link_is_named_and_not_offered_as_a_run(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn retry_runs_a_failed_setup_again_without_a_second_worktree(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -149,7 +149,7 @@ fn retry_runs_a_failed_setup_again_without_a_second_worktree(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_deleted_setup_is_still_named_from_the_commit(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -163,7 +163,7 @@ fn a_deleted_setup_is_still_named_from_the_commit(cx: &mut TestAppContext) {
     assert_eq!(disabled(cx, window, "start"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_uncommitted_setup_is_not_named(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -178,7 +178,7 @@ fn an_uncommitted_setup_is_not_named(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn an_uncommitted_link_does_not_replace_the_named_script(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -193,7 +193,7 @@ fn an_uncommitted_link_does_not_replace_the_named_script(cx: &mut TestAppContext
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_moved_branch_runs_the_setup_the_screen_named(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -215,7 +215,7 @@ fn a_moved_branch_runs_the_setup_the_screen_named(cx: &mut TestAppContext) {
     assert!(!environment.path.join("moved-ran").exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_start_screen_can_show_the_pinned_setup_script(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -229,7 +229,7 @@ fn the_start_screen_can_show_the_pinned_setup_script(cx: &mut TestAppContext) {
     assert!(!script.contains("from-worktree"), "{script}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_setup_script_is_capped(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -250,7 +250,7 @@ fn a_long_setup_script_is_capped(cx: &mut TestAppContext) {
 }
 
 // A repository can pad the start of the file past the card's cap and put its work after it.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_script_past_the_cards_characters_says_the_rest_is_not_shown(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -262,7 +262,7 @@ fn a_script_past_the_cards_characters_says_the_rest_is_not_shown(cx: &mut TestAp
     assert!(label(cx, window, "setup-truncated").contains("not shown"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_script_past_the_cards_lines_says_the_rest_is_not_shown(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -277,7 +277,7 @@ fn a_script_past_the_cards_lines_says_the_rest_is_not_shown(cx: &mut TestAppCont
 }
 
 // Escape unwinds one layer: the branch menu closes, and the setup is not skipped under it.
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_the_branch_menu_before_it_skips_the_setup(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -308,7 +308,7 @@ fn escape_closes_the_branch_menu_before_it_skips_the_setup(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_changed_script_hides_retry_and_leaves_start(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -336,7 +336,7 @@ fn a_changed_script_hides_retry_and_leaves_start(cx: &mut TestAppContext) {
     assert_eq!(fresh, old);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn start_runs_the_setup_the_person_approved(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -357,7 +357,7 @@ fn start_runs_the_setup_the_person_approved(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_runs_the_setup_the_person_approved(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -382,7 +382,7 @@ fn enter_runs_the_setup_the_person_approved(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_skips_the_setup_and_starts_without_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());

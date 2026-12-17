@@ -1,6 +1,6 @@
 use crate::kagan::screen_read;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PluginId, PreferenceOp};
 use serde_json::json;
@@ -26,7 +26,7 @@ pub(in crate::tests) fn saved(cx: &mut TestAppContext, key: &str) -> serde_json:
 pub(in crate::tests) fn terminal_focused(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) -> bool {
     cx.update_window(window, |_, window, cx| {
         screen_read::terminal_view(kagan.read(cx)).is_some_and(|view| view.read(cx).focused(window))
@@ -80,7 +80,7 @@ pub(in crate::tests) fn focus_page_input(cx: &mut TestAppContext, window: AnyWin
     assert_eq!(focused_of(cx, window, &body(ALPHA, "page")), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn full_screen_gives_the_right_sidebar_the_window_and_gives_it_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -103,7 +103,7 @@ fn full_screen_gives_the_right_sidebar_the_window_and_gives_it_back(cx: &mut Tes
     assert_eq!(selected_of(cx, window, "right-full"), Some(false));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_open_keeps_the_saved_layout(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_blank);
     wide(cx, window);
@@ -128,7 +128,7 @@ fn a_failed_open_keeps_the_saved_layout(cx: &mut TestAppContext) {
     assert_eq!(saved(cx, "main.left-sidebar"), json!(false));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn opening_the_same_surface_again_keeps_its_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -175,7 +175,7 @@ fn opening_the_same_surface_again_keeps_its_view(cx: &mut TestAppContext) {
     assert_eq!(page.clicked(), vec![1]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_and_space_open_a_plugin_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -192,7 +192,7 @@ fn enter_and_space_open_a_plugin_row(cx: &mut TestAppContext) {
     close_surface(cx, ALPHA, "tool").unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn overlapping_host_opens_keep_the_first_request(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         install_pair(data);

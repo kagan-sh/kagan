@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::{Duration, Instant};
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{OpResult, PluginOp, PluginPreview, PluginPreviewOp};
 use serde_json::Value;
 
@@ -83,7 +83,7 @@ fn field_text(snapshot: &Value) -> &str {
     snapshot["text"].as_str().unwrap_or_default()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_preview_page_takes_a_fill_a_click_and_a_plugin_answer(cx: &mut TestAppContext) {
     let kg = kg_binary();
     let data = tempfile::tempdir().unwrap();

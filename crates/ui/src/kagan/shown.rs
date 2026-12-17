@@ -1,15 +1,15 @@
 use crate::theme::TypeScale as _;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Action, Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Edges, ElementId,
     Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
     anchored, deferred, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_core::{Color, Workspace};
 use kg_domain::{EnvironmentProvider, Op, ProjectKind, Thread, ThreadId, ThreadNotify, ThreadOp};
 use kg_plugins::RunCommand;
@@ -32,11 +32,11 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 // A menu is as tall as its rows; past the window's own inset it scrolls rather than reaching off.
-fn menu_cap(window: &Window) -> gpui_kit::Pixels {
+fn menu_cap(window: &Window) -> gpui::Pixels {
     window.viewport_size().height - px(2. * crate::design::fixed::PAGE_INSET)
 }
 
-pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui_kit::App) -> String {
+pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui::App) -> String {
     let workspace = Workspace::global(cx);
     let workspace = workspace.read(cx);
     let mut line = workspace
@@ -611,27 +611,23 @@ impl Kagan {
         )
         .ui_container()
         .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-        .capture_key_down(
-            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                use crate::kagan::search::CardAction;
-                if event.keystroke.key.as_str() == "tab" {
-                    this.move_card_cursor(1, cx);
-                    cx.stop_propagation();
-                    return;
-                }
-                match CardAction::from_key(event.keystroke.key.as_str()) {
-                    Some(CardAction::Step(delta)) => this.move_card_cursor(delta, cx),
-                    Some(CardAction::Close) => this.close_move_card(window, cx),
-                    _ => return,
-                }
+        .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+            use crate::kagan::search::CardAction;
+            if event.keystroke.key.as_str() == "tab" {
+                this.move_card_cursor(1, cx);
                 cx.stop_propagation();
-            }),
-        )
-        .on_mouse_down_out(
-            cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| {
-                this.close_move_card(window, cx);
-            }),
-        )
+                return;
+            }
+            match CardAction::from_key(event.keystroke.key.as_str()) {
+                Some(CardAction::Step(delta)) => this.move_card_cursor(delta, cx),
+                Some(CardAction::Close) => this.close_move_card(window, cx),
+                _ => return,
+            }
+            cx.stop_propagation();
+        }))
+        .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, window, cx| {
+            this.close_move_card(window, cx);
+        }))
         .child(control(
             ElementId::Name("thread-move-heading".into()),
             Facts::label(heading.clone(), heading),
@@ -803,7 +799,7 @@ impl Kagan {
                 .min_w_0()
                 .text_ellipsis()
                 .type_body(cx)
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(thread.title.clone());
             if thread.notify != ThreadNotify::Muted {
                 return title.into_any_element();
@@ -830,7 +826,7 @@ impl Kagan {
                 this.cancel_rename_to_terminal(window, cx);
             }))
             .ui_observe_as(Facts::input("Thread title", input, cx))
-            .child(Input::new(input).text_size(gpui_kit::px(crate::theme::type_body(cx))))
+            .child(Input::new(input).text_size(gpui::px(crate::theme::type_body(cx))))
             .into_any_element()
     }
 
@@ -1126,7 +1122,7 @@ impl Kagan {
 fn welcome_keycap(
     id: &'static str,
     action: &dyn Action,
-    color: gpui_kit::Hsla,
+    color: gpui::Hsla,
     cx: &App,
 ) -> impl IntoElement {
     let text = bound_keys(action, cx);

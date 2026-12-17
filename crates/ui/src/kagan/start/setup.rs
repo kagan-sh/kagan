@@ -1,12 +1,12 @@
 use crate::design::{self, SpaceScale as _};
 use crate::theme::{SpaceStep, TypeScale as _, space};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::v_flex;
 use kg_domain::{ProjectId, SetupFile};
 
 use super::{StartFolder, setup_announcement, setup_script};
@@ -247,7 +247,7 @@ fn setup_not_shown(cx: &mut Context<Kagan>) -> AnyElement {
 // The script in the theme's mono face. Long lines wrap, so a wide line is never cut away.
 fn script_body<'a>(
     lines: impl IntoIterator<Item = &'a str>,
-    ink: &gpui_kit::Hsla,
+    ink: &gpui::Hsla,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     v_flex()
@@ -256,7 +256,7 @@ fn script_body<'a>(
             let shown = if line.is_empty() { " " } else { line };
             div()
                 .type_caption(cx)
-                .font(gpui_kit::font(cx.theme().mono_font_family.clone()))
+                .font(gpui::font(cx.theme().mono_font_family.clone()))
                 .text_color(*ink)
                 .child(shown.to_owned())
         }))

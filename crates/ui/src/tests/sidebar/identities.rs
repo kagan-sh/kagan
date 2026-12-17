@@ -1,5 +1,5 @@
 use crate::kagan::screen_read;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, InputEvent as _, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, InputEvent as _, TestAppContext};
 #[cfg(unix)]
 use kg_core::Workspace;
 #[cfg(unix)]
@@ -29,7 +29,7 @@ fn program_receives(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &En
     wait_for_screen(cx, kagan, |cx| grid_text(cx, kagan).contains("qx"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn rename_keeps_the_program_and_a_click_on_the_title_does_not_start_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -64,7 +64,7 @@ fn rename_keeps_the_program_and_a_click_on_the_title_does_not_start_it(cx: &mut 
     program_receives(cx, window, &kagan);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_cancels_a_rename(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -82,7 +82,7 @@ fn escape_cancels_a_rename(cx: &mut TestAppContext) {
     program_receives(cx, window, &kagan);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_good_rename_clears_an_earlier_error(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -103,7 +103,7 @@ fn a_good_rename_clears_an_earlier_error(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "note"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_rename_keeps_its_error_and_a_later_focus(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -120,7 +120,7 @@ fn a_failed_rename_keeps_its_error_and_a_later_focus(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         let keystroke = kg_core::parse_key("enter").unwrap();
         window.dispatch_event(
-            gpui_kit::KeyDownEvent {
+            gpui::KeyDownEvent {
                 keystroke: keystroke.clone(),
                 is_held: false,
                 prefer_character_input: false,
@@ -128,7 +128,7 @@ fn a_failed_rename_keeps_its_error_and_a_later_focus(cx: &mut TestAppContext) {
             .to_platform_input(),
             cx,
         );
-        window.dispatch_event(gpui_kit::KeyUpEvent { keystroke }.to_platform_input(), cx);
+        window.dispatch_event(gpui::KeyUpEvent { keystroke }.to_platform_input(), cx);
         let kagan = kagan.clone();
         window.defer(cx, move |window, cx| {
             kagan.update(cx, |kagan, cx| {
@@ -154,7 +154,7 @@ fn a_failed_rename_keeps_its_error_and_a_later_focus(cx: &mut TestAppContext) {
 // C23: Enter on a project row opens its New thread form. It must never start a program, because a
 // normal install's default is a real agent and the row gives no cue that Enter starts one.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_a_project_opens_the_form_and_starts_no_thread(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     // One installed program, so the old Enter path really would have started a thread; it is a
@@ -179,7 +179,7 @@ fn enter_on_a_project_opens_the_form_and_starts_no_thread(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_name_selects_and_the_plus_starts_a_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -230,7 +230,7 @@ fn the_project_name_selects_and_the_plus_starts_a_thread(cx: &mut TestAppContext
     assert!(shows(cx, window, "start-prompt"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_pinned_thread_shows_a_pin_and_keeps_its_mark(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -252,7 +252,7 @@ fn a_pinned_thread_shows_a_pin_and_keeps_its_mark(cx: &mut TestAppContext) {
     assert!(shows(cx, window, &mark));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn archived_threads_leave_the_sidebar_and_can_be_searched(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -282,7 +282,7 @@ fn archived_threads_leave_the_sidebar_and_can_be_searched(cx: &mut TestAppContex
     assert!(shows(cx, window, &row));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_archive_toast_keeps_the_archived_note_in_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -298,7 +298,7 @@ fn an_archive_toast_keeps_the_archived_note_in_view(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn clicking_an_archived_row_out_of_view_scrolls_to_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let id = run_shell(cx);
@@ -347,13 +347,13 @@ fn clicking_an_archived_row_out_of_view_scrolls_to_it(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn archived_is_hidden_when_there_is_nothing_to_restore(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert!(!shows(cx, window, "archived"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn sidebar_arrows_move_focus_and_leave_the_terminal_its_keys(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let older = run_shell(cx);
@@ -393,7 +393,7 @@ fn sidebar_arrows_move_focus_and_leave_the_terminal_its_keys(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn needs_you_says_a_terminal_prompt_is_not_a_question(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();

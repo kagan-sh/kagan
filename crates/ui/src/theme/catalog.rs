@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::SharedString;
-use gpui_kit::component::ThemeMode;
-use gpui_kit::{
+use gpui::SharedString;
+use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FontFallbacks, Global, Hsla, Subscription,
     Task, Window, px,
 };
+use gpui_kit::component::ThemeMode;
 use kg_domain::{
     Appearance, DEFAULT_THEME, Look, Op, OpError, OpResult, Palette, PreferenceOp, Space,
     ThemeFile, ThemeOp, ThemeSettings, prefs,
@@ -225,7 +225,7 @@ impl ThemeState {
                     let faces = names
                         .iter()
                         .filter_map(|name| {
-                            let id = text.resolve_font(&gpui_kit::font(name.clone()));
+                            let id = text.resolve_font(&gpui::font(name.clone()));
                             let kind = face_kind(|ch| {
                                 text.advance(id, px(16.), ch)
                                     .ok()

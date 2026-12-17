@@ -1,4 +1,4 @@
-use gpui_kit::{FontStyle, FontWeight, TestAppContext, font, px, size};
+use gpui::{FontStyle, FontWeight, TestAppContext, font, px, size};
 use kg_core::{Cell, Color, Weight};
 
 use super::pointer::cell_at;
@@ -106,7 +106,7 @@ fn only_colored_backgrounds_are_painted() {
     );
 }
 
-fn near(length: gpui_kit::Pixels, want: f32) -> bool {
+fn near(length: gpui::Pixels, want: f32) -> bool {
     (length.as_f32() - want).abs() < 0.001
 }
 
@@ -153,7 +153,7 @@ fn init_theme(cx: &mut TestAppContext) -> tempfile::TempDir {
     dir
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_bold_italic_run_is_drawn_so(cx: &mut TestAppContext) {
     let _data = init_theme(cx);
     let family = font("Inter");
@@ -165,7 +165,7 @@ fn a_bold_italic_run_is_drawn_so(cx: &mut TestAppContext) {
     assert!(run.strikethrough.is_some());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plain_run_is_regular_and_undecorated(cx: &mut TestAppContext) {
     let _data = init_theme(cx);
     let family = font("Inter");
@@ -177,7 +177,7 @@ fn a_plain_run_is_regular_and_undecorated(cx: &mut TestAppContext) {
     assert!((run.color.a - 1.).abs() < 0.001);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_dim_run_is_faded(cx: &mut TestAppContext) {
     let _data = init_theme(cx);
     let family = font("Inter");
@@ -187,9 +187,9 @@ fn a_dim_run_is_faded(cx: &mut TestAppContext) {
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_nerd_font_icon_draws_from_the_installed_nerd_font(cx: &mut TestAppContext) {
-    use gpui_kit::PlatformTextSystem as _;
+    use gpui::PlatformTextSystem as _;
 
     // A file icon, which eza prints in front of `README.md` and `AGENTS.md`.
     const ICON: char = '\u{f48a}';
@@ -240,7 +240,7 @@ fn a_nerd_font_icon_draws_from_the_installed_nerd_font(cx: &mut TestAppContext) 
     let nerd = text
         .font_id(&font(first.clone()))
         .expect("the Nerd Font resolves");
-    let runs = [gpui_kit::FontRun {
+    let runs = [gpui::FontRun {
         len: ICON.len_utf8(),
         font_id: drawn,
     }];
@@ -272,7 +272,7 @@ fn a_nerd_font_icon_draws_from_the_installed_nerd_font(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_terminal_font_falls_back_to_the_installed_nerd_fonts(cx: &mut TestAppContext) {
     let _data = init_theme(cx);
     let installed = [
