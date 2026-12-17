@@ -581,10 +581,15 @@ fn an_untrusted_fallback_directory_is_refused() {
     listener.set_nonblocking(true).unwrap();
     let error = socket::before_connect(located.as_os_str()).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    let started = std::time::Instant::now();
     let Err(error) = Client::connect_or_start() else {
         panic!("connected through an untrusted folder");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "connect_or_start waited on a refused socket"
+    );
     match listener.accept() {
         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
         other => panic!("a client connected to the planted socket: {other:?}"),
@@ -618,6 +623,29 @@ fn an_untrusted_fallback_directory_is_refused() {
     let _ = std::fs::remove_file(&link);
     let _ = std::fs::remove_dir_all(&real);
     let _ = std::fs::remove_dir_all(&owned);
+}
+
+#[cfg(unix)]
+#[test]
+fn wait_for_socket_stops_at_once_on_a_refused_socket() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_data, _socket, located) = fallback_socket("wait-refused");
+    let dir = located.parent().expect("fallback folder").to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let started = std::time::Instant::now();
+    let Err(error) =
+        socket::wait_for_socket(located.as_os_str(), std::time::Duration::from_secs(10))
+    else {
+        panic!("a refused socket answered");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "wait_for_socket kept retrying a refused socket"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]

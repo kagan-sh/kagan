@@ -510,8 +510,10 @@ impl Client {
 
     pub(crate) fn connect_or_start() -> io::Result<Self> {
         let location = location()?;
-        if let Ok(client) = Self::open(&location) {
-            return Ok(client);
+        match Self::open(&location) {
+            Ok(client) => return Ok(client),
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
+            Err(_) => {}
         }
         if non_empty(std::env::var_os("KG_NO_START")).is_some() {
             return Err(io::Error::new(
@@ -575,6 +577,7 @@ pub(crate) fn wait_for_socket(location: &std::ffi::OsStr, timeout: Duration) -> 
     loop {
         match Client::open(location) {
             Ok(client) => return Ok(client),
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
             Err(error) if Instant::now() > deadline => return Err(error),
             Err(_) => thread::sleep(Duration::from_millis(50)),
         }

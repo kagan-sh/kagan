@@ -343,7 +343,7 @@ fn server_user_sid(handle: &OwnedHandle) -> io::Result<String> {
     use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
-    // SAFETY: `handle` is a connected pipe; the pid and opened process handle are valid, and the handle is closed here.
+    // SAFETY: `handle` is a connected pipe; the pid and opened process handle are valid, and OwnedHandle closes the process.
     unsafe {
         let mut pid = 0_u32;
         if GetNamedPipeServerProcessId(handle.as_raw_handle(), &raw mut pid) == 0 {
@@ -353,9 +353,8 @@ fn server_user_sid(handle: &OwnedHandle) -> io::Result<String> {
         if process.is_null() {
             return Err(io::Error::last_os_error());
         }
-        let sid = crate::pipe::process_user_sid(process);
-        CloseHandle(process);
-        sid
+        let process = OwnedHandle::from_raw_handle(process);
+        crate::pipe::process_user_sid(process.as_raw_handle())
     }
 }
 
