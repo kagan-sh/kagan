@@ -18,6 +18,7 @@ fn a_cancelled_fetch_does_not_start_a_request() {
     };
     let error = execute(&[], &request, &cancel).unwrap_err();
     assert_eq!(error.message(), "fetch cancelled");
+    assert_eq!(error.kind(), Some("cancelled"));
 }
 
 #[test]
@@ -59,6 +60,7 @@ fn a_cancelled_in_flight_fetch_returns_promptly() {
     let started = Instant::now();
     let error = worker.join().unwrap().unwrap_err();
     assert_eq!(error.message(), "fetch cancelled");
+    assert_eq!(error.kind(), Some("cancelled"));
     assert!(started.elapsed() < Duration::from_secs(2));
     server.join().unwrap();
 }
@@ -114,8 +116,9 @@ cat > /dev/null
     let cancel = AtomicBool::new(false);
     let error = kg_core::http::with_test_curl(&program, || execute(&grants, &request, &cancel))
         .unwrap_err();
-    assert!(
-        error.message().contains("HTTPS downgrade"),
+    assert_eq!(
+        error.kind(),
+        Some("redirect-refused"),
         "{}",
         error.message()
     );

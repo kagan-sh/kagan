@@ -2,13 +2,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use kg_core::http::{self, HttpError, Redirects, Request as HttpRequest};
+use kg_core::http::{self, Redirects, Request as HttpRequest};
 use kg_script::HostModules;
 use url::Url;
 
 use crate::area::byte;
+use crate::downloads::{Network, http_error};
 use crate::host::Bridge;
 use crate::manifest::Fetch;
+use crate::manifest::fetch::{LocalHost, local_host};
 use crate::module::{HostArguments, HostError, HostValue};
 
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
@@ -25,17 +27,20 @@ pub(crate) fn install(
     modules: HostModules,
     bridge: &Bridge,
     grants: &[Fetch],
-    cancel: &Arc<AtomicBool>,
+    network: &Arc<Network>,
 ) -> HostModules {
     let grants = Arc::new(grants.to_vec());
     let bridge = bridge.clone();
-    let cancel = cancel.clone();
+    let network = network.clone();
     modules.global_async_function("fetch", move |args, call| {
         let request = parse_request(&args)?;
         let grants = grants.clone();
         let bridge = bridge.clone();
-        let cancel = cancel.clone();
-        bridge.resolve_response(call, async move { execute(&grants, &request, &cancel) });
+        let network = network.clone();
+        bridge.resolve_response(call, async move {
+            let _slot = network.acquire().await;
+            execute(&grants, &request, network.cancel())
+        });
         Ok(())
     })
 }
@@ -187,8 +192,9 @@ fn authorize(grants: &[Fetch], url: &Url, method: &str) -> Result<(), String> {
         return Err("fetch URL must not carry userinfo".into());
     }
     let host = url.host_str().unwrap_or_default();
-    let bare = host.trim_start_matches('[').trim_end_matches(']');
-    if bare.parse::<std::net::IpAddr>().is_ok() && !host.eq_ignore_ascii_case("127.0.0.1") {
+    if matches!(local_host(host), Some(LocalHost::IpLiteral))
+        && !host.eq_ignore_ascii_case("127.0.0.1")
+    {
         return Err(format!("fetch URL {url} names an IP literal"));
     }
     if grants.iter().any(|grant| grant.allows(url, method)) {
@@ -204,7 +210,7 @@ fn execute(
     cancel: &AtomicBool,
 ) -> Result<kg_script::Response, HostError> {
     if cancel.load(Ordering::Acquire) {
-        return Err(HostError::new("fetch cancelled"));
+        return Err(HostError::new("fetch cancelled").with_kind("cancelled"));
     }
     authorize(grants, &request.url, &request.method).map_err(HostError::new)?;
     let header_refs: Vec<(&str, &str)> = request
@@ -228,33 +234,21 @@ fn execute(
                 allowed: Box::new(move |url, method| {
                     authorize(&redirect_grants, url, method).is_ok()
                 }),
-                limit: None,
             },
             cancel: Some(cancel),
+            proxy: http::Proxy::Refuse,
         },
     )
-    .map_err(|error| http_error(&error))?;
-    if response
-        .content_length
-        .is_some_and(|length| length > MAX_BODY_BYTES)
-        || response.body.len() as u64 > MAX_BODY_BYTES
-    {
-        return Err(HostError::new(format!(
-            "fetch reply is over the {MAX_BODY_BYTES} byte limit"
-        )));
-    }
+    .map_err(|error| {
+        http_error(error, "fetch", |limit| {
+            format!("fetch reply is over the {limit} byte limit")
+        })
+    })?;
     let mut answer = kg_script::Response::new(response.status, response.url, response.body);
     for (name, value) in response.headers {
         answer = answer.header(name, value);
     }
     Ok(answer)
-}
-
-fn http_error(error: &HttpError) -> HostError {
-    match error {
-        HttpError::Cancelled => HostError::new("fetch cancelled"),
-        other => HostError::new(other.to_string()),
-    }
 }
 
 #[cfg(test)]

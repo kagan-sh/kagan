@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod cli;
-mod fetch;
+pub(crate) mod fetch;
 mod grant;
 mod roots;
 mod settings;
@@ -16,7 +16,7 @@ pub(crate) use settings::schema_failure;
 pub(crate) use fetch::Method;
 pub(crate) use fetch::{
     Area, Download, Env, Fetch, FetchKind, LOCAL_FETCH_CAP, MAX_SIDECAR, MAX_SIDECAR_PORTS, Powers,
-    Program, ProgramSource, Sidecar, is_forbidden_child_env, is_ip_literal, parse_fetch_host,
+    Program, ProgramSource, Sidecar, is_forbidden_child_env, parse_fetch_host,
 };
 pub use fetch::{ViewGrant, ViewScheme};
 pub(crate) use grant::Grant;
@@ -555,7 +555,7 @@ impl Manifest {
     fn check_downloads(&self) -> Result<(), Error> {
         let mut seen = BTreeSet::new();
         for download in &self.powers.downloads {
-            if fetch::is_ip_literal(&download.host) {
+            if let Some(fetch::LocalHost::IpLiteral) = fetch::local_host(&download.host) {
                 return Err(Error::Invalid(format!(
                     "downloads host {:?} must be a hostname, not an IP literal",
                     download.host
@@ -588,7 +588,7 @@ impl Manifest {
     fn check_fetch(&self) -> Result<(), Error> {
         let mut local = 0;
         for fetch in &self.powers.fetch {
-            if fetch::is_ip_literal(&fetch.host) {
+            if let Some(fetch::LocalHost::IpLiteral) = fetch::local_host(&fetch.host) {
                 return Err(Error::Invalid(format!(
                     "fetch host {:?} must be a hostname, not an IP literal",
                     fetch.host
