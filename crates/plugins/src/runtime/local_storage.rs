@@ -4,15 +4,14 @@ use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::rc::Rc;
 
-use cap_std::fs::OpenOptions;
 use kg_domain::PluginId;
 use kg_script::{HostGlobal, HostModules};
 
 use crate::files::{self, Root};
 use crate::module::{HostError, HostValue};
+use crate::runtime::atomic::write_atomic;
 
 const FILE: &str = ".local-storage.json";
-const TEMP: &str = ".local-storage.json.tmp";
 const CAP: usize = 1024 * 1024;
 
 struct Storage {
@@ -66,19 +65,29 @@ impl Storage {
     }
 
     fn persist(&self, values: &BTreeMap<String, String>) -> Result<(), String> {
-        let root = self.root.as_ref().map_err(Clone::clone)?;
         let bytes =
             serde_json::to_vec(values).map_err(|error| format!("cannot encode {FILE}: {error}"))?;
+        self.persist_bytes(&bytes)
+    }
+
+    fn persist_bytes(&self, bytes: &[u8]) -> Result<(), String> {
         if bytes.len() > CAP {
             return Err(format!(
                 "localStorage is {} bytes, over the {CAP}-byte limit",
                 bytes.len()
             ));
         }
-        persist_bytes(root, &bytes, |file, bytes| {
-            file.write_all(bytes)?;
-            file.flush()
-        })
+        let root = self.root.as_ref().map_err(Clone::clone)?;
+        write_atomic(
+            &root.dir,
+            Path::new(FILE),
+            |file| {
+                file.write_all(bytes)
+                    .and_then(|()| file.flush())
+                    .map_err(|error| format!("cannot write {FILE}: {error}"))
+            },
+            |_, error| format!("cannot write {FILE}: {error}"),
+        )
     }
 
     fn get(&mut self, key: &str) -> Result<Option<String>, String> {
@@ -96,13 +105,7 @@ impl Storage {
         next.insert(key, value);
         let bytes =
             serde_json::to_vec(&next).map_err(|error| format!("cannot encode {FILE}: {error}"))?;
-        if bytes.len() > CAP {
-            return Err(format!(
-                "localStorage is {} bytes, over the {CAP}-byte limit",
-                bytes.len()
-            ));
-        }
-        self.persist(&next)?;
+        self.persist_bytes(&bytes)?;
         self.values = Some(next);
         Ok(())
     }
@@ -122,31 +125,6 @@ impl Storage {
         self.values = Some(next);
         Ok(())
     }
-}
-
-fn persist_bytes(
-    root: &Root,
-    bytes: &[u8],
-    write: impl FnOnce(&mut cap_std::fs::File, &[u8]) -> std::io::Result<()>,
-) -> Result<(), String> {
-    let _ = root.dir.remove_file(TEMP);
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    let mut file = root
-        .dir
-        .open_with(TEMP, &options)
-        .map_err(|error| format!("cannot write {FILE}: {error}"))?;
-    let written = write(&mut file, bytes);
-    drop(file);
-    if let Err(error) = written {
-        let _ = root.dir.remove_file(TEMP);
-        return Err(format!("cannot write {FILE}: {error}"));
-    }
-    if let Err(error) = root.dir.rename(TEMP, &root.dir, FILE) {
-        let _ = root.dir.remove_file(TEMP);
-        return Err(format!("cannot write {FILE}: {error}"));
-    }
-    Ok(())
 }
 
 pub(crate) fn install(
@@ -198,6 +176,7 @@ pub(crate) fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::atomic::AtomicStage;
 
     #[test]
     fn a_write_error_removes_the_temp_file() {
@@ -205,9 +184,16 @@ mod tests {
         let data = dir.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
         let root = files::hold(&data).unwrap();
-        let error = persist_bytes(&root, b"{}", |_, _| Err(std::io::Error::other("disk full")))
-            .unwrap_err();
-        assert!(error.contains("disk full"), "{error}");
+        let error = write_atomic(
+            &root.dir,
+            Path::new(FILE),
+            |_| Err::<(), _>(std::io::Error::other("disk full")),
+            |stage, error| match stage {
+                AtomicStage::Create | AtomicStage::Rename => error,
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("disk full"), "{error}");
         let left: Vec<_> = std::fs::read_dir(&data)
             .unwrap()
             .map(|entry| entry.unwrap().file_name())

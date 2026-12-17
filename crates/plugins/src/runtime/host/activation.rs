@@ -155,6 +155,7 @@ pub(crate) async fn activate(
                 agents: Rc::new(RefCell::new(agents)),
                 bindings,
                 fault: None,
+                fault_kind: None,
                 loaded: None,
                 loading: None,
                 generation,
@@ -448,26 +449,8 @@ fn start_script(
         secrets,
     } = in_flight;
     let (bridge, wakeup) = Bridge::new();
-    let log_secrets = secrets.clone();
-    let log_id = id.clone();
-    let log_background = cx.background_executor().clone();
-    let mut script_modules =
-        kg_script::HostModules::new()
-            .data_dir(&data)
-            .log(move |level, message| {
-                let level = match level {
-                    kg_script::LogLevel::Debug => Level::Debug,
-                    kg_script::LogLevel::Info => Level::Info,
-                    kg_script::LogLevel::Warn => Level::Warn,
-                    kg_script::LogLevel::Error => Level::Error,
-                };
-                let secrets = log_secrets.clone();
-                let id = log_id.clone();
-                let message = message.to_owned();
-                log_background
-                    .spawn(async move { secrets.note(&id, level, &message) })
-                    .detach();
-            });
+    let log = crate::log::sink(cx, id.clone(), secrets.clone());
+    let mut script_modules = kg_script::HostModules::new().data_dir(&data).log(log);
     for module in modules {
         script_modules = script_modules.module(module.bind(&bridge));
     }
@@ -533,6 +516,11 @@ impl PluginHost {
             .is_some_and(|loaded| loaded.watchdog.error.is_some());
         if crashed {
             self.unload(id, cx);
+        }
+        if let Some(reason) = self.runtime_failure(id) {
+            return Task::ready(Err(OpError::Failed(format!(
+                "plugin {id} failed earlier: {reason}; reload it to try again"
+            ))));
         }
         if let Some(jobs) = self
             .active

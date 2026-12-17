@@ -18,7 +18,9 @@ use crate::sidecar::{Restart, StartOptions, bind_port, plan_start, restart_polic
 
 #[cfg(unix)]
 use super::run;
-use super::{dispatched, installed_at, open, sample_manifest, settled, thread, write_plugin};
+use super::{
+    dispatched, free_port, installed_at, open, sample_manifest, settled, thread, write_plugin,
+};
 
 const ID: &str = "dev.test.echo";
 
@@ -39,13 +41,6 @@ import * as sidecar from "kagan/sidecar";
   }
 })();
 "#;
-
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("free port");
-    let port = listener.local_addr().expect("address").port();
-    drop(listener);
-    port
-}
 
 fn sidecar_grant(program: &str, port: u16, allow_env: &[&str]) -> Vec<SidecarGrant> {
     vec![SidecarGrant {

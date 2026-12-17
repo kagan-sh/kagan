@@ -621,7 +621,7 @@ fn real_call(cx: &mut TestAppContext, name: &str) -> Result<OpResult, OpError> {
 
 fn answered(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     let receive = dispatched(cx, op);
-    settled(cx, &receive, Duration::ZERO)
+    settled(cx, &receive, Duration::from_millis(5))
 }
 
 fn dispatched(
@@ -830,6 +830,18 @@ fn hides_agent(value: &Value) {
         );
     }
     assert!(!value.to_string().contains("claude-code"), "{value}");
+}
+
+fn free_port() -> u16 {
+    use std::net::TcpListener;
+    loop {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("free port");
+        let port = listener.local_addr().expect("address").port();
+        drop(listener);
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 fn sleep_command() -> Command {

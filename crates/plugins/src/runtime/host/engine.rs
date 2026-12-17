@@ -7,11 +7,14 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, AsyncApp, Context, Task, WeakEntity};
 use kg_domain::PluginId;
-use kg_script::{CallId, Response, Script};
+use kg_script::{CallId, Response, Script, ScriptError};
 
 use crate::area::{enter_app, with_app};
 use crate::host::PluginHost;
 use crate::module::{HostError, HostFuture, HostValue};
+
+const FOREGROUND_WINDOW: Duration = Duration::from_secs(5);
+const FOREGROUND_SHARE: f32 = 0.30;
 
 enum Delivery {
     Value(CallId, Result<HostValue, HostError>),
@@ -129,7 +132,7 @@ impl Runtime {
 
 struct Step {
     more: bool,
-    error: Option<String>,
+    error: Option<ScriptError>,
 }
 
 async fn drive(
@@ -141,11 +144,39 @@ async fn drive(
     id: &PluginId,
 ) {
     let mut pending_jobs = true;
+    let mut foreground: VecDeque<(Instant, Duration)> = VecDeque::new();
     loop {
+        let started = Instant::now();
         let step = cx.update(|app| step_once(app, script, bridge, &mut pending_jobs));
-        if let Some(message) = step.error {
+        let spent = started.elapsed();
+        if let Some(error) = step.error {
             script.borrow_mut().clear_timers();
-            let _ = this.update(cx, |host, cx| host.runtime_failed(id, &message, cx));
+            let message = error.to_string();
+            let kind = error.kind();
+            let _ = this.update(cx, |host, cx| {
+                host.runtime_failed(id, &message, Some(kind), cx);
+            });
+            return;
+        }
+        let finished = Instant::now();
+        foreground.push_back((finished, spent));
+        while foreground
+            .front()
+            .is_some_and(|(at, _)| finished.saturating_duration_since(*at) > FOREGROUND_WINDOW)
+        {
+            foreground.pop_front();
+        }
+        let active: Duration = foreground.iter().map(|(_, spent)| *spent).sum();
+        if active > FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE) {
+            script.borrow_mut().clear_timers();
+            let message = format!(
+                "a plugin used more than 30% of the UI thread over the last {} seconds; its timers were cleared and it was stopped",
+                FOREGROUND_WINDOW.as_secs()
+            );
+            let _ = this.update(cx, |host, cx| {
+                host.runtime_failed(id, &message, None, cx);
+            });
+            return;
         }
         if step.more {
             cx.background_executor().timer(Duration::ZERO).await;
@@ -185,12 +216,8 @@ fn step_once(
         let mut script = script.borrow_mut();
         if let Some(delivery) = bridge.pop() {
             let outcome = match delivery {
-                Delivery::Value(call, result) => script
-                    .resolve(call, result)
-                    .map_err(|error| error.to_string()),
-                Delivery::Response(call, result) => script
-                    .resolve_response(call, result)
-                    .map_err(|error| error.to_string()),
+                Delivery::Value(call, result) => script.resolve(call, result),
+                Delivery::Response(call, result) => script.resolve_response(call, result),
             };
             *pending_jobs = true;
             return Step {
@@ -209,13 +236,13 @@ fn step_once(
                 }
                 Err(error) => Step {
                     more: true,
-                    error: Some(error.to_string()),
+                    error: Some(error),
                 },
             };
         }
         let now = Instant::now();
         if script.next_timer().is_some_and(|deadline| deadline <= now) {
-            let error = script.fire_timers(now).err().map(|error| error.to_string());
+            let error = script.fire_timers(now).err();
             *pending_jobs = true;
             return Step { more: true, error };
         }

@@ -6,7 +6,8 @@ use std::{
 };
 
 use rquickjs::{
-    Context, Ctx, Error as JsError, Exception, Function, Module, Runtime, Value as JsValue,
+    Context, Ctx, Error as JsError, Exception, Function, Module, Persistent, Runtime,
+    Value as JsValue,
 };
 
 use crate::{
@@ -33,7 +34,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             load: Duration::from_secs(5),
-            slice: Duration::from_millis(500),
+            slice: Duration::from_millis(50),
             memory: 64 * 1024 * 1024,
             stack: 1024 * 1024,
         }
@@ -44,6 +45,7 @@ impl Default for Limits {
 pub struct Script {
     state: Rc<HostState>,
     context: Context,
+    run_timer: Persistent<Function<'static>>,
     _runtime: Runtime,
     budget: SharedBudget,
     timers: SharedTimers,
@@ -141,7 +143,7 @@ impl Script {
         if interrupted {
             return Err(ScriptError::Budget);
         }
-        let timers = installed?;
+        let builtins::Installed { timers, run_timer } = installed?;
 
         let entry_name = format!("file:{entry_relative}");
         budget::arm(&budget, limits.load);
@@ -179,6 +181,7 @@ impl Script {
         Ok(Self {
             state,
             context,
+            run_timer,
             _runtime: runtime,
             budget,
             timers,
@@ -292,8 +295,9 @@ impl Script {
             let Some(repeat) = self.timers.borrow().get(&id).map(|entry| entry.repeat) else {
                 continue;
             };
+            let run_timer = self.run_timer.clone();
             let result = self.with_armed_slice(|ctx| {
-                let run: Function = ctx.globals().get("__kg_timer_run")?;
+                let run: Function = run_timer.restore(ctx)?;
                 run.call::<_, ()>((f64::from(id), repeat.is_some()))
             });
             {

@@ -295,6 +295,7 @@ async fn start(
         });
     }
     if started.is_ok() {
+        host.update(cx, |host, _| host.clear_runtime_failure(&record.id));
         crate::host::load_status(host, &record.id, cx).await;
     }
     started

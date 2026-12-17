@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::area::{awaited, from_host, to_host, with_app};
 use crate::authoring::contributions::StatusContribution;
+use crate::runtime::error_kind::UNLOADED;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -618,12 +619,7 @@ fn context_functions(module: HostModule, plugin: &PluginId) -> HostModule {
                 });
                 Ok(())
             })?;
-            Ok(async move {
-                receiver
-                    .recv()
-                    .await
-                    .map_err(|_| HostError::new("the plugin was unloaded"))
-            })
+            Ok(async move { receiver.recv().await.map_err(|_| HostError::new(UNLOADED)) })
         })
 }
 

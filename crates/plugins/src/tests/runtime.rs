@@ -634,7 +634,7 @@ fn unloading_a_plugin_cancels_its_downloads(cx: &mut TestAppContext) {
                 .map(|loaded| loaded.downloads.shared())
         })
         .expect("the download test plugin is loaded");
-    assert!(!cancel.load(Ordering::SeqCst));
+    assert!(!cancel.cancel().load(Ordering::SeqCst));
     run(
         cx,
         Op::Plugin(PluginOp::Disable {
@@ -642,7 +642,7 @@ fn unloading_a_plugin_cancels_its_downloads(cx: &mut TestAppContext) {
         }),
     )
     .unwrap();
-    assert!(cancel.load(Ordering::SeqCst));
+    assert!(cancel.cancel().load(Ordering::SeqCst));
 }
 
 // The manifest never grants a denied variable, but a tampered in-memory grant must still lose

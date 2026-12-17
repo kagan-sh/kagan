@@ -27,7 +27,9 @@ async function handle(job) {
 }
 ```
 
-Jobs may be handled at once and replied to in any order (`reply(id, value)`, `fail(id, message)` are sync). Budgets: 5 s for the synchronous part of load, 500 ms per synchronous slice of a job, event, timer or page call; 64 MiB memory and 1 MiB stack per plugin. A loop past a budget fails that call and the app keeps running; heavy work goes to `process.run`.
+Jobs may be handled at once and replied to in any order (`reply(id, value)`, `fail(id, message)` are sync). Budgets: 5 s for the synchronous part of load, 50 ms per synchronous slice of a job, event, timer or page call; more than 30% of any sliding 5 s of UI-thread time stops the script and clears its timers; 64 MiB memory and 1 MiB stack per plugin. A loop past a budget fails that call, unloads the script (its continuations do not run, and its processes, sidecar, watches and downloads close), and the plugin row says why until the person reloads it; heavy work goes to `process.run`. A failed plugin does not load again on restart until the person reloads or re-enables it.
+
+Values crossing the host boundary may nest at most 16 levels deep and hold at most 10,000 items in one array; a script may have at most 1,024 host calls pending. Timers are clamped in the host: timeouts wait at least 4 ms and intervals at least 10 ms, a plugin may have at most 10,000 timers pending, and adding one past that throws a `RangeError`.
 
 Job kinds the loop receives, and the reply each expects:
 

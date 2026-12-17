@@ -84,10 +84,43 @@ setInterval(() => {
     assert_eq!(&*records.borrow(), &["boom"]);
     let next = script.next_timer().expect("the interval stays scheduled");
     assert!(
-        next > at,
-        "the failing interval was rescheduled at the same instant: {next:?} <= {at:?}"
+        next >= at + Duration::from_millis(10),
+        "the failing interval was rescheduled before the interval floor: {next:?}"
     );
-    assert!(next <= at + Duration::from_millis(1));
+    assert!(next <= at + Duration::from_millis(11));
+}
+
+#[test]
+fn a_zero_delay_timer_respects_the_floor() {
+    let (probe, _records) = Probe::new();
+    let source = r"
+setTimeout(() => {}, 0);
+setInterval(() => {}, 0);
+";
+    let before = Instant::now();
+    let (_root, script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    let due = script.next_timer().expect("a timer is pending");
+    assert!(
+        due >= before + Duration::from_millis(4),
+        "the zero-delay timeout was due after {:?}",
+        due.duration_since(before)
+    );
+}
+
+#[test]
+fn a_zero_delay_interval_respects_the_floor() {
+    let (probe, _records) = Probe::new();
+    let source = r"
+setInterval(() => {}, 0);
+";
+    let before = Instant::now();
+    let (_root, script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    let due = script.next_timer().expect("the interval is pending");
+    assert!(
+        due >= before + Duration::from_millis(10),
+        "the zero-delay interval was due after {:?}",
+        due.duration_since(before)
+    );
 }
 
 #[test]

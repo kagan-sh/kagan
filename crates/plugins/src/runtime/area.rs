@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{App, Entity};
+use gpui::{App, AppContext as _, Entity};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, PluginId, ThreadOp};
 use serde::Deserialize;
@@ -12,6 +12,7 @@ use serde_json::{Map, Number, Value};
 
 use crate::manifest::{Area, Grant};
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
+use crate::runtime::error_kind::UNLOADED;
 
 pub(crate) struct Bound<'a> {
     pub grant: &'a Grant,
@@ -85,12 +86,7 @@ pub(crate) fn awaited<T: Send + 'static, F: Future<Output = T> + 'static>(
         let _ = sender.send(task.await).await;
     })
     .detach();
-    async move {
-        receive
-            .recv()
-            .await
-            .map_err(|_| HostError::new("the plugin was unloaded"))
-    }
+    async move { receive.recv().await.map_err(|_| HostError::new(UNLOADED)) }
 }
 
 pub(crate) fn dispatch(
@@ -255,4 +251,26 @@ pub(crate) fn byte(number: f64) -> Option<u8> {
     (number.is_finite() && number.fract() == 0.0 && (0.0..=255.0).contains(&number))
         .then(|| number.to_string().parse::<u8>().ok())
         .flatten()
+}
+
+pub(crate) fn bytes_from_items(items: &[HostValue], message: &str) -> Result<Vec<u8>, HostError> {
+    items
+        .iter()
+        .map(|item| {
+            item.as_number()
+                .and_then(byte)
+                .ok_or_else(|| HostError::new(message))
+        })
+        .collect()
+}
+
+pub(crate) fn spawn<T, E>(
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<impl Future<Output = Result<T, E>> + Send, HostError>
+where
+    T: Send + 'static,
+    E: Send + 'static,
+{
+    let task = with_app(|cx| cx.background_spawn(async move { work() }))?;
+    Ok(task)
 }

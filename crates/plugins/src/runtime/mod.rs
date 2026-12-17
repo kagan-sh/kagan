@@ -1,11 +1,13 @@
 pub(crate) mod area;
 pub(crate) mod ask;
+pub(crate) mod atomic;
 pub(crate) mod browser;
 pub(crate) mod chat;
 pub(crate) mod clipboard;
 pub(crate) mod commands;
 pub(crate) mod database;
 pub(crate) mod downloads;
+pub(crate) mod error_kind;
 pub(crate) mod fetch;
 pub(crate) mod files;
 pub(crate) mod fs;

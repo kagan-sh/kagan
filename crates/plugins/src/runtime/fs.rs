@@ -1,15 +1,14 @@
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
-use cap_std::fs::OpenOptions;
 use kg_domain::PluginId;
 
-use crate::area::{Bound, byte};
+use crate::area::{Bound, bytes_from_items, spawn};
 use crate::files::{self, Root};
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
+use crate::runtime::atomic::write_atomic;
 
 const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_WRITE_BYTES: usize = 8 * 1024 * 1024;
@@ -65,7 +64,7 @@ fn host(module: HostModule, fs: &Arc<Fs>) -> HostModule {
             let path = args.string(0)?.to_owned();
             let encoding = read_encoding(args)?;
             let fs = read_file.clone();
-            Ok(spawn(move || fs.read_file(&path, encoding)))
+            spawn(move || fs.read_file(&path, encoding))
         })
         .async_function("writeFile", move |args| {
             let path = args.string(0)?.to_owned();
@@ -77,29 +76,29 @@ fn host(module: HostModule, fs: &Arc<Fs>) -> HostModule {
                 )));
             }
             let fs = write_file.clone();
-            Ok(spawn(move || fs.write_file(&path, &contents)))
+            spawn(move || fs.write_file(&path, &contents))
         })
         .async_function("mkdir", move |args| {
             let path = args.string(0)?.to_owned();
             let recursive = options_flag(args, "recursive")?;
             let fs = make_dir.clone();
-            Ok(spawn(move || fs.make_dir(&path, recursive)))
+            spawn(move || fs.make_dir(&path, recursive))
         })
         .async_function("readdir", move |args| {
             let path = args.string(0)?.to_owned();
             let with_file_types = options_flag(args, "withFileTypes")?;
             let fs = read_dir.clone();
-            Ok(spawn(move || fs.read_dir(&path, with_file_types)))
+            spawn(move || fs.read_dir(&path, with_file_types))
         })
         .async_function("stat", move |args| {
             let path = args.string(0)?.to_owned();
             let fs = stat.clone();
-            Ok(spawn(move || fs.stat(&path)))
+            spawn(move || fs.stat(&path))
         })
         .async_function("unlink", move |args| {
             let path = args.string(0)?.to_owned();
             let fs = unlink.clone();
-            Ok(spawn(move || {
+            spawn(move || {
                 let relative = fs.writable(&path)?;
                 fs.check_parents(&relative)?;
                 let name = fs.shown(&fs.data.path.join(&relative));
@@ -108,13 +107,13 @@ fn host(module: HostModule, fs: &Arc<Fs>) -> HostModule {
                     .remove_file(&relative)
                     .map_err(|error| message("remove", &name, &error))?;
                 Ok(HostValue::Null)
-            }))
+            })
         })
         .async_function("rename", move |args| {
             let from = args.string(0)?.to_owned();
             let to = args.string(1)?.to_owned();
             let fs = rename.clone();
-            Ok(spawn(move || {
+            spawn(move || {
                 let from_relative = fs.writable(&from)?;
                 let to_relative = fs.writable(&to)?;
                 fs.check_parents(&from_relative)?;
@@ -125,23 +124,17 @@ fn host(module: HostModule, fs: &Arc<Fs>) -> HostModule {
                     .rename(&from_relative, &fs.data.dir, &to_relative)
                     .map_err(|error| message("rename", &name, &error))?;
                 Ok(HostValue::Null)
-            }))
+            })
         })
         .async_function("exists", move |args| {
             let path = args.string(0)?.to_owned();
             let fs = exists.clone();
-            Ok(spawn(move || {
+            spawn(move || {
                 let opened = fs.accept_read(&path)?;
                 let there = opened.dir.try_exists(&opened.relative).unwrap_or(false);
                 Ok(HostValue::Bool(there))
-            }))
+            })
         })
-}
-
-fn spawn(
-    work: impl FnOnce() -> Result<HostValue, HostError> + Send + 'static,
-) -> impl std::future::Future<Output = Result<HostValue, HostError>> + Send {
-    futures::future::lazy(move |_| work())
 }
 
 fn read_encoding(args: &HostArguments) -> Result<Option<&'static str>, HostError> {
@@ -182,17 +175,10 @@ fn file_contents(value: &HostValue) -> Result<Vec<u8>, HostError> {
     match value {
         HostValue::Str(text) => Ok(text.as_bytes().to_vec()),
         HostValue::Bytes(bytes) => Ok(bytes.clone()),
-        HostValue::Array(items) => items
-            .iter()
-            .map(|item| {
-                item.as_number()
-                    .filter(|number| number.fract() == 0.0 && (0.0..=255.0).contains(number))
-                    .and_then(byte)
-                    .ok_or_else(|| {
-                        HostError::new("fs.writeFile bytes must be whole numbers from 0 to 255")
-                    })
-            })
-            .collect(),
+        HostValue::Array(items) => bytes_from_items(
+            items,
+            "fs.writeFile bytes must be whole numbers from 0 to 255",
+        ),
         _ => Err(HostError::new(
             "fs.writeFile(path, contents) expects a string or Uint8Array",
         )),
@@ -324,55 +310,22 @@ impl Fs {
     }
 
     fn write_file(&self, path: &str, contents: &[u8]) -> Result<HostValue, HostError> {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
         let relative = self.writable(path)?;
         self.check_no_links(&relative)?;
-        let parent = relative
-            .parent()
-            .unwrap_or_else(|| Path::new(""))
-            .to_path_buf();
-        let name = relative
-            .file_name()
-            .ok_or_else(|| HostError::new("fs.writeFile needs a file path"))?
-            .to_string_lossy()
-            .into_owned();
-        let temp = parent.join(format!(
-            ".{name}.tmp-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        let mut file = self.data.dir.open_with(&temp, &options).map_err(|error| {
-            message(
-                "write",
-                &self.data.path.join(&relative).display().to_string(),
-                &error,
-            )
-        })?;
-        let result = file
-            .write_all(contents)
-            .and_then(|()| file.flush())
-            .map_err(|error| {
-                message(
-                    "write",
-                    &self.data.path.join(&relative).display().to_string(),
-                    &error,
-                )
-            });
-        drop(file);
-        if let Err(error) = result {
-            let _ = self.data.dir.remove_file(&temp);
-            return Err(error);
+        if relative.file_name().is_none_or(std::ffi::OsStr::is_empty) {
+            return Err(HostError::new("fs.writeFile needs a file path"));
         }
-        if let Err(error) = self.data.dir.rename(&temp, &self.data.dir, &relative) {
-            let _ = self.data.dir.remove_file(&temp);
-            return Err(message(
-                "write",
-                &self.data.path.join(&relative).display().to_string(),
-                &error,
-            ));
-        }
+        let shown = self.data.path.join(&relative).display().to_string();
+        write_atomic(
+            &self.data.dir,
+            &relative,
+            |file| {
+                file.write_all(contents)
+                    .and_then(|()| file.flush())
+                    .map_err(|error| message("write", &shown, &error))
+            },
+            |_, error| message("write", &shown, &error),
+        )?;
         Ok(HostValue::Null)
     }
 
@@ -468,7 +421,11 @@ impl Fs {
             ("isSymbolicLink".into(), bool_method(file_type.is_symlink())),
             (
                 "size".into(),
-                HostValue::Number(metadata.len().to_string().parse().unwrap_or_default()),
+                HostValue::Number(
+                    serde_json::Number::from(metadata.len())
+                        .as_f64()
+                        .unwrap_or_default(),
+                ),
             ),
             ("mtimeMs".into(), HostValue::Number(mtime_ms)),
         ]))

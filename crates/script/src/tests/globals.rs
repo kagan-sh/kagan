@@ -212,6 +212,50 @@ Promise.resolve().then(() => record(`limit:${rejected}:${limited}`));
 }
 
 #[test]
+fn internal_host_globals_are_not_reachable_from_plugin_code() {
+    let (probe, records) = Probe::new();
+    let source = r#"
+import { record } from "probe";
+const internal = Object.getOwnPropertyNames(globalThis)
+  .filter((name) => name.startsWith("__kg_"))
+  .sort();
+record([
+  typeof globalThis.__kg_timer_add,
+  typeof globalThis.__kg_timer_cancel,
+  typeof globalThis.__kg_log,
+  typeof __kg_timers,
+  internal.length,
+].join("|"));
+"#;
+    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    assert_eq!(
+        &*records.borrow(),
+        &["undefined|undefined|undefined|undefined|0"]
+    );
+}
+
+#[test]
+fn timers_hit_the_per_script_cap() {
+    let (probe, records) = Probe::new();
+    let source = r#"
+import { record } from "probe";
+let capped = false;
+let count = 0;
+try {
+  for (let index = 0; index < 10001; index += 1) {
+    setTimeout(() => {}, 1000);
+    count += 1;
+  }
+} catch (error) {
+  capped = error instanceof RangeError && String(error.message).includes("10000");
+}
+record(`${count}|${capped}`);
+"#;
+    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    assert_eq!(&*records.borrow(), &["10000|true"]);
+}
+
+#[test]
 fn a_failed_load_with_a_pending_async_call_returns_an_error() {
     let calls = CallLog::default();
     let source = r#"

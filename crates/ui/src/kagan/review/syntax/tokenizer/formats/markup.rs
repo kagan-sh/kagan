@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use super::super::{
-    Token, byte, emit, is_ident_start, line_end, punctuation, quoted_end, scan_nested, starts, step,
+    Token, byte, count_work, emit, is_ident_start, line_end, punctuation, quoted_end, scan_nested,
+    starts, step,
 };
 use super::{next_nonspace_pos_within, trim_end_range};
 
@@ -106,6 +107,7 @@ fn markdown_link(
     out: &mut Vec<Token>,
     links: &mut LinkState,
 ) -> Option<usize> {
+    count_work(end.saturating_sub(start));
     let Some(close_label) = text.get(start + 1..end)?.find(']') else {
         links.no_close = true;
         return None;
@@ -139,6 +141,7 @@ fn backtick_closes(text: &str, start: usize, end: usize) -> HashMap<usize, usize
     let mut runs = Vec::new();
     let mut i = start;
     while i < end {
+        count_work(1);
         if bytes[i] == b'`' {
             let begin = i;
             while i < end && bytes[i] == b'`' {
@@ -166,6 +169,7 @@ fn markdown_inline(text: &str, start: usize, end: usize, base: usize, out: &mut 
     let mut links = LinkState::default();
     let mut i = start;
     while i < end {
+        count_work(1);
         let b = bytes[i];
         if b == b'\\' && i + 1 < end {
             let next = step(text, i + 1).min(end);
@@ -188,6 +192,7 @@ fn markdown_inline(text: &str, start: usize, end: usize, base: usize, out: &mut 
             continue;
         }
         if starts(text, i, "<!--") {
+            count_work(end.saturating_sub(i));
             let close = text
                 .get(i + 4..end)
                 .and_then(|rest| rest.find("-->"))
@@ -206,6 +211,7 @@ fn markdown_inline(text: &str, start: usize, end: usize, base: usize, out: &mut 
             continue;
         }
         if starts(text, i, "**") || starts(text, i, "__") {
+            count_work(end.saturating_sub(i));
             let marker = &text[i..i + 2];
             if let Some(offset) = text.get(i + 2..end).and_then(|rest| rest.find(marker)) {
                 let close_end = i + 2 + offset + 2;
@@ -214,14 +220,14 @@ fn markdown_inline(text: &str, start: usize, end: usize, base: usize, out: &mut 
                 continue;
             }
         }
-        if (b == b'*' || b == b'_')
-            && i + 1 < end
-            && let Some(offset) = text.get(i + 1..end).and_then(|rest| rest.find(b as char))
-        {
-            let close_end = i + 1 + offset + 1;
-            emit(out, base, i, close_end, "emphasis");
-            i = close_end;
-            continue;
+        if (b == b'*' || b == b'_') && i + 1 < end {
+            count_work(end.saturating_sub(i));
+            if let Some(offset) = text.get(i + 1..end).and_then(|rest| rest.find(b as char)) {
+                let close_end = i + 1 + offset + 1;
+                emit(out, base, i, close_end, "emphasis");
+                i = close_end;
+                continue;
+            }
         }
         i = step(text, i);
     }
@@ -362,8 +368,10 @@ fn scan_html_text(text: &str, start: usize, end: usize, base: usize, out: &mut V
     let bytes = text.as_bytes();
     let mut i = start;
     while i < end {
+        count_work(1);
         if bytes[i] == b'&' {
             let limit = (i + 13).min(end);
+            count_work(limit.saturating_sub(i));
             if let Some(j) = (i + 1..limit).find(|&j| bytes[j] == b';') {
                 emit(out, base, i, j + 1, "string.special");
                 i = j + 1;
@@ -459,6 +467,7 @@ pub(crate) fn scan_html(text: &str, base: usize, out: &mut Vec<Token>, depth: u8
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
+        count_work(bytes.len().saturating_sub(i));
         let Some(offset) = text.get(i..).and_then(|rest| rest.find('<')) else {
             scan_html_text(text, i, bytes.len(), base, out);
             break;

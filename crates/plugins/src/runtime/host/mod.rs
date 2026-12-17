@@ -32,6 +32,7 @@ mod views;
 pub(crate) use engine::{Bridge, Runtime as ScriptRuntime};
 
 pub(crate) use activation::{activate, discover};
+pub(crate) use status::load_status;
 pub(crate) use tools::instruct;
 
 use tools::{call_tool, tools};
@@ -163,6 +164,16 @@ async fn boot(
                 host.warnings.insert(record.id.clone(), error.to_string());
             });
         }
+        let failed = host.read_with(cx, |host, _| host.runtime_failure(&record.id));
+        if let Some(reason) = failed {
+            let message = format!(
+                "plugin {} failed earlier: {reason}; reload it to try again",
+                record.id
+            );
+            host.update(cx, |host, _| {
+                host.warnings.insert(record.id.clone(), message);
+            });
+        }
     }
     host.update(cx, |host, cx| {
         host.started = true;
@@ -179,27 +190,6 @@ async fn boot(
         load_status(&host, &id, cx).await;
     }
     Ok(())
-}
-
-/// Loads a plugin whose manifest declares `ui.status`, so its line can appear without opening a
-/// panel. Failures go to the plugin log and do not stop the others.
-pub(crate) async fn load_status(host: &Entity<PluginHost>, id: &PluginId, cx: &mut AsyncApp) {
-    let declared = host.read_with(cx, |host, _| {
-        host.active
-            .get(id)
-            .is_some_and(|active| active.manifest.ui.status.is_some())
-    });
-    if !declared {
-        return;
-    }
-    let load = host.update(cx, |host, cx| host.load(id, cx));
-    if let Err(error) = load.await {
-        let message = error.to_string();
-        host.update(cx, |host, cx| {
-            host.secrets
-                .note_later(id, crate::Level::Warn, &message, cx);
-        });
-    }
 }
 
 pub struct PluginHost {
@@ -276,6 +266,7 @@ pub(crate) struct Active {
     pub(crate) agents: Agents,
     pub(crate) bindings: BTreeMap<String, Option<String>>,
     pub(crate) fault: Option<String>,
+    pub(crate) fault_kind: Option<kg_script::ScriptErrorKind>,
     pub(crate) loaded: Option<Loaded>,
     pub(crate) loading: Option<Loading>,
     /// Counts each load of this plugin, so a view from an older load can be told apart.

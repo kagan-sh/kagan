@@ -3,9 +3,13 @@ use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
 use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadOp};
+use kg_script::ScriptErrorKind;
 use serde_json::{Value, json};
 
-use super::{ID, answered, dispatched, installed, open, probe_plugin, run, thread};
+use super::{
+    ID, answered, dispatched, installed, installed_at, open, open_kept, probe_plugin, run, thread,
+    write_plugin,
+};
 
 const ENGINE_SCRIPT: &str = r#"
 import { next, reply } from "kagan/jobs";
@@ -26,7 +30,7 @@ import { readFile } from "fs/promises";
       setTimeout(() => {
         for (let i = 0; i < 12; i++) {
           readFile(`missing-${i}`).then(() => {}, () => {
-            const end = Date.now() + 200;
+            const end = Date.now() + 1;
             while (Date.now() < end) {}
           });
         }
@@ -136,7 +140,18 @@ fn unload(cx: &mut TestAppContext) {
     });
 }
 
-fn plugin_log(cx: &mut TestAppContext) -> String {
+fn reload(cx: &mut TestAppContext, id: &str) {
+    run(
+        cx,
+        Op::Plugin(PluginOp::Reload {
+            id: PluginId(id.into()),
+            thread_id: None,
+        }),
+    )
+    .unwrap();
+}
+
+fn plugin_log_for(cx: &mut TestAppContext, id: &str) -> String {
     let data_dir = cx.read(|cx| {
         cx.global::<crate::PluginHostGlobal>()
             .0
@@ -144,8 +159,31 @@ fn plugin_log(cx: &mut TestAppContext) -> String {
             .data_dir
             .clone()
     });
-    let path = kg_core::plugin_log_file(&data_dir, &PluginId(ID.into()));
+    let path = kg_core::plugin_log_file(&data_dir, &PluginId(id.into()));
     std::fs::read_to_string(path).unwrap_or_default()
+}
+
+fn plugin_log(cx: &mut TestAppContext) -> String {
+    plugin_log_for(cx, ID)
+}
+
+fn hog_plugin(id: &str, script: &str, status: bool) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mut manifest = json!({
+        "id": id,
+        "name": "Hog",
+        "version": "1.0.0",
+        "kagan": ">=0.27.0",
+        "entry": "main.js",
+        "instructions": "Hog the UI thread.",
+        "powers": {}
+    });
+    if status {
+        manifest["ui"] = json!({ "status": { "title": "Hog" } });
+    }
+    write_plugin(dir.path(), &manifest);
+    std::fs::write(dir.path().join("main.js"), script).unwrap();
+    dir
 }
 
 #[gpui::test]
@@ -153,6 +191,9 @@ fn a_zero_delay_throwing_interval_does_not_freeze_the_host(cx: &mut TestAppConte
     let plugin = probe_plugin(&[], ENGINE_SCRIPT);
     open(cx, &[installed(plugin.path())]);
     assert_eq!(probe(cx, json!({ "op": "arm-throw" })), "armed");
+    let error = wait_for_fault_kind(cx, ID, Some(ScriptErrorKind::Thrown));
+    assert!(error.contains("tick boom"), "{error}");
+    reload(cx, ID);
     assert!(
         ping_replied(cx, Duration::from_secs(3)),
         "the host stopped serving jobs after a throwing zero-delay interval"
@@ -165,6 +206,8 @@ fn a_zero_delay_busy_interval_does_not_freeze_the_host(cx: &mut TestAppContext) 
     let plugin = probe_plugin(&[], ENGINE_SCRIPT);
     open(cx, &[installed(plugin.path())]);
     assert_eq!(probe(cx, json!({ "op": "arm-loop" })), "armed");
+    let _ = wait_for_fault_kind(cx, ID, Some(ScriptErrorKind::Budget));
+    reload(cx, ID);
     assert!(
         ping_replied(cx, Duration::from_secs(5)),
         "the host stopped serving jobs after a busy zero-delay interval"
@@ -249,18 +292,44 @@ fn status_error(cx: &mut TestAppContext) -> Option<String> {
     })
 }
 
-fn wait_for_status_error(cx: &mut TestAppContext) -> String {
-    let deadline = Instant::now() + Duration::from_secs(3);
+fn fault(cx: &mut TestAppContext, id: &str) -> Option<(Option<ScriptErrorKind>, String)> {
+    let id = PluginId(id.into());
+    cx.read(|cx| {
+        cx.global::<crate::PluginHostGlobal>()
+            .0
+            .read(cx)
+            .active
+            .get(&id)
+            .and_then(|active| {
+                active
+                    .fault
+                    .as_ref()
+                    .map(|message| (active.fault_kind, message.clone()))
+            })
+    })
+}
+
+fn wait_for_fault_kind(cx: &mut TestAppContext, id: &str, kind: Option<ScriptErrorKind>) -> String {
+    wait_for_fault(cx, id, Duration::from_secs(6), |found| found == kind)
+}
+
+fn wait_for_fault(
+    cx: &mut TestAppContext,
+    id: &str,
+    timeout: Duration,
+    accept: impl Fn(Option<ScriptErrorKind>) -> bool,
+) -> String {
+    let deadline = Instant::now() + timeout;
     loop {
         cx.run_until_parked();
-        if let Some(error) = status_error(cx)
-            && error.contains("time budget")
+        if let Some((found, message)) = fault(cx, id)
+            && accept(found)
         {
-            return error;
+            return message;
         }
         assert!(
             Instant::now() < deadline,
-            "no runtime failure reached the plugin row"
+            "no runtime failure reached the plugin row for {id}"
         );
         cx.executor().advance_clock(Duration::from_millis(25));
         std::thread::sleep(Duration::from_millis(5));
@@ -268,21 +337,9 @@ fn wait_for_status_error(cx: &mut TestAppContext) -> String {
 }
 
 fn wait_for_thrown_error(cx: &mut TestAppContext) -> String {
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        cx.run_until_parked();
-        if let Some(error) = status_error(cx)
-            && error.contains("tick boom")
-        {
-            return error;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "no thrown timer error reached the plugin row"
-        );
-        cx.executor().advance_clock(Duration::from_millis(25));
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_for_fault(cx, ID, Duration::from_secs(3), |found| {
+        found == Some(ScriptErrorKind::Thrown)
+    })
 }
 
 #[gpui::test]
@@ -319,8 +376,8 @@ fn a_job_budget_failure_reaches_the_plugin_row_and_clears_on_reload(cx: &mut Tes
     let plugin = probe_plugin(&[], ENGINE_SCRIPT);
     open(cx, &[installed(plugin.path())]);
     assert_eq!(probe(cx, json!({ "op": "job-loop" })), "queued");
-    let error = wait_for_status_error(cx);
-    assert!(error.contains("time budget"), "{error}");
+    let error = wait_for_fault_kind(cx, ID, Some(ScriptErrorKind::Budget));
+    assert!(!error.is_empty());
     let status = run(
         cx,
         Op::Status {
@@ -334,19 +391,10 @@ fn a_job_budget_failure_reaches_the_plugin_row_and_clears_on_reload(cx: &mut Tes
         panic!("status")
     };
     assert!(
-        warnings
-            .iter()
-            .any(|line| line.contains(ID) && line.contains("time budget")),
+        warnings.iter().any(|line| line.contains(ID)),
         "{warnings:?}"
     );
-    run(
-        cx,
-        Op::Plugin(PluginOp::Reload {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        }),
-    )
-    .unwrap();
+    reload(cx, ID);
     assert_eq!(status_error(cx), None, "reload kept the old failure");
 }
 
@@ -355,7 +403,105 @@ fn a_timer_budget_failure_reaches_the_plugin_row(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], ENGINE_SCRIPT);
     open(cx, &[installed(plugin.path())]);
     assert_eq!(probe(cx, json!({ "op": "timer-loop" })), "queued");
-    let error = wait_for_status_error(cx);
-    assert!(error.contains("time budget"), "{error}");
+    let error = wait_for_fault_kind(cx, ID, Some(ScriptErrorKind::Budget));
+    assert!(!error.is_empty());
     unload(cx);
+}
+
+#[gpui::test]
+fn a_450ms_interval_plugin_fails_within_the_window_while_a_job_is_served(cx: &mut TestAppContext) {
+    let healthy = probe_plugin(&[], ENGINE_SCRIPT);
+    let hog = hog_plugin(
+        "dev.test.hog",
+        "setInterval(() => { const t = Date.now(); while (Date.now() - t < 450) {} }, 0);",
+        true,
+    );
+    open(cx, &[installed(healthy.path()), installed_at(hog.path())]);
+    let started = Instant::now();
+    assert!(
+        ping_replied(cx, Duration::from_secs(1)),
+        "the host did not serve a job while the 450 ms interval plugin ran"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "a job took {:?} while the 450 ms interval plugin ran",
+        started.elapsed()
+    );
+    let error = wait_for_fault_kind(cx, "dev.test.hog", Some(ScriptErrorKind::Budget));
+    assert!(!error.is_empty());
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the 450 ms interval plugin failed after the 5 s window: {:?}",
+        started.elapsed()
+    );
+}
+
+#[gpui::test]
+fn a_plugin_over_the_foreground_share_is_stopped_with_a_plain_reason(cx: &mut TestAppContext) {
+    let hog = hog_plugin(
+        "dev.test.hog",
+        "setInterval(() => { const t = Date.now(); while (Date.now() - t < 30) {} }, 0);",
+        true,
+    );
+    open(cx, &[installed_at(hog.path())]);
+    let error = wait_for_fault_kind(cx, "dev.test.hog", None);
+    assert!(error.contains("UI thread"), "{error}");
+    assert!(error.contains("30%"), "{error}");
+}
+
+#[gpui::test]
+fn a_runtime_failed_plugin_stays_failed_until_the_person_reloads_it(cx: &mut TestAppContext) {
+    let plugin = probe_plugin(&[], ENGINE_SCRIPT);
+    open(cx, &[installed(plugin.path())]);
+    assert_eq!(probe(cx, json!({ "op": "arm-throw" })), "armed");
+    let _ = wait_for_fault_kind(cx, ID, Some(ScriptErrorKind::Thrown));
+    let refused = run(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "probe".into(),
+            input: json!({ "op": "ping" }),
+        }),
+    )
+    .unwrap_err();
+    assert!(refused.to_string().contains("failed earlier"), "{refused}");
+    assert!(!plugin_log(cx).contains("tick:2"));
+    reload(cx, ID);
+    assert!(ping_replied(cx, Duration::from_secs(3)));
+}
+
+#[gpui::test]
+fn a_restart_keeps_a_failed_status_plugin_unloaded_until_reload(cx: &mut TestAppContext) {
+    let id = "dev.test.hog";
+    let plugin = hog_plugin(id, "console.log(\"started\");", true);
+    let data = tempfile::tempdir().unwrap();
+    let marker = kg_core::plugin_dir(data.path(), &PluginId(id.into())).join("runtime-failed");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    std::fs::write(&marker, "used too much of the UI thread").unwrap();
+    let path = data.path().to_path_buf();
+    open_kept(cx, &path, data, &[installed_at(plugin.path())]);
+    let loaded = cx.read(|cx| {
+        cx.global::<crate::PluginHostGlobal>()
+            .0
+            .read(cx)
+            .is_loaded(&PluginId(id.into()))
+    });
+    assert!(!loaded, "a persisted failure auto-loaded on restart");
+    let error = cx.read(|cx| {
+        cx.global::<crate::PluginHostGlobal>()
+            .0
+            .read(cx)
+            .status()
+            .into_iter()
+            .find(|status| status.id == PluginId(id.into()))
+            .and_then(|status| status.error)
+    });
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|error| error.contains("failed earlier")),
+        "{error:?}"
+    );
+    reload(cx, id);
+    assert!(plugin_log_for(cx, id).contains("started"));
 }

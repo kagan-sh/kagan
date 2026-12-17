@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 use crate::area::{from_host, to_host};
 use crate::ask::Job;
 use crate::page::MESSAGE_CAP;
+use crate::runtime::error_kind::UNLOADED;
 
 type Fields = Map<String, Value>;
 pub(crate) type Reply = Result<Value, String>;
@@ -235,7 +236,7 @@ impl Jobs {
                         let queued = receiver
                             .recv()
                             .await
-                            .map_err(|_| HostError::new("the plugin was unloaded"))?;
+                            .map_err(|_| HostError::new(UNLOADED))?;
                         match queued {
                             Queued::Job(job) => return Ok(to_host(Value::Object(job))),
                             Queued::Page(id) => {

@@ -1,10 +1,8 @@
-use std::ops::Deref;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use cap_std::fs::OpenOptions;
 use kg_core::http::{self, HttpError, RedirectLimit, Redirects, Request as HttpRequest};
 use kg_domain::PluginId;
 use serde::Deserialize;
@@ -17,11 +15,11 @@ use crate::manifest::Download;
 use crate::manifest::Grant;
 use crate::manifest::fetch::{LocalHost, local_host};
 use crate::module::{HostError, HostModule, HostValue};
+use crate::runtime::atomic::{AtomicStage, write_atomic};
 
 pub(crate) const HARD_MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 pub(crate) const MAX_CONCURRENT_NETWORK: usize = 4;
 const MAX_REDIRECTS: usize = 10;
-static NEXT: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) struct Network {
     cancel: AtomicBool,
@@ -59,14 +57,6 @@ impl Network {
         Slot {
             network: self.clone(),
         }
-    }
-}
-
-impl Deref for Network {
-    type Target = AtomicBool;
-
-    fn deref(&self) -> &AtomicBool {
-        &self.cancel
     }
 }
 
@@ -326,53 +316,38 @@ fn execute(
             .create_dir_all(&parent)
             .map_err(|cause| error(format!("cannot create the download folder: {cause}")))?;
     }
-    let name = relative
+    relative
         .file_name()
-        .ok_or_else(|| HostError::new("download destination needs a file name"))?
-        .to_string_lossy()
-        .into_owned();
-    let temp = parent.join(format!(
-        ".{name}.part-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = root.dir.remove_file(&temp);
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    let file = root
-        .dir
-        .open_with(&temp, &options)
-        .map_err(|cause| HostError::new(format!("cannot create the download file: {cause}")))?;
-    let mut file = file.into_std();
+        .ok_or_else(|| HostError::new("download destination needs a file name"))?;
     let cap_grants = grants.to_vec();
     let cap = move |url: &Url| authorize(url, &cap_grants).map_err(|error| error.to_string());
-    let response = {
-        let mut sink = |chunk: &[u8]| -> Result<(), String> {
-            use std::io::Write as _;
-            file.write_all(chunk).map_err(|cause| cause.to_string())
-        };
-        let request = request(grants, limit, cancel);
-        http::download(url, &request, Some(&cap as &RedirectLimit), &mut sink)
-    };
-    let outcome = match response {
-        Ok(outcome) => outcome,
-        Err(error) => {
-            drop(file);
-            let _ = root.dir.remove_file(&temp);
-            return Err(http_error(error, "download", |limit| {
-                format!("download body exceeded the {limit} byte limit")
-            }));
-        }
-    };
-    drop(file);
-    if outcome.sha256 != kg_domain::hex::encode(&expected) {
-        let _ = root.dir.remove_file(&temp);
-        return Err(HostError::new("download body does not match its SHA-256"));
-    }
-    if let Err(error) = root.dir.rename(&temp, &root.dir, relative) {
-        let _ = root.dir.remove_file(&temp);
-        return Err(HostError::new(format!("cannot save the download: {error}")));
-    }
+    let outcome = write_atomic(
+        &root.dir,
+        relative,
+        |file| {
+            let mut sink = |chunk: &[u8]| -> Result<(), String> {
+                use std::io::Write as _;
+                file.write_all(chunk).map_err(|cause| cause.to_string())
+            };
+            let request = request(grants, limit, cancel);
+            let outcome = http::download(url, &request, Some(&cap as &RedirectLimit), &mut sink)
+                .map_err(|error| {
+                    http_error(error, "download", |limit| {
+                        format!("download body exceeded the {limit} byte limit")
+                    })
+                })?;
+            if outcome.sha256 != kg_domain::hex::encode(&expected) {
+                return Err(HostError::new("download body does not match its SHA-256"));
+            }
+            Ok(outcome)
+        },
+        |stage, error| match stage {
+            AtomicStage::Create => {
+                HostError::new(format!("cannot create the download file: {error}"))
+            }
+            AtomicStage::Rename => HostError::new(format!("cannot save the download: {error}")),
+        },
+    )?;
     Ok(to_host(json!({
         "bytes": outcome.bytes,
         "sha256": outcome.sha256,
