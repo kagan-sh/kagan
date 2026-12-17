@@ -248,7 +248,7 @@ fn a_program_that_ends_keeps_its_last_output_on_screen(cx: &mut TestAppContext) 
     wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("keyed"));
 
     cx.dispatch_action(window, StopThread);
-    wait_for_screen(cx, &kagan, |cx| !shows(cx, window, "stop"));
+    wait_for_screen(cx, &kagan, |cx| shows(cx, window, "ended"));
     assert!(
         shows(cx, window, "terminal"),
         "the terminal left the window"

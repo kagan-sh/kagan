@@ -5,8 +5,6 @@ import sys
 import zlib
 
 MARKER = (255, 0, 128)
-if len(sys.argv) > 2:
-    MARKER = tuple(int(sys.argv[2][at : at + 2], 16) for at in (0, 2, 4))
 TOLERANCE = 24
 
 
@@ -90,4 +88,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2:
+        MARKER = tuple(int(sys.argv[2][at : at + 2], 16) for at in (0, 2, 4))
     main()

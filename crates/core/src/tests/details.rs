@@ -57,6 +57,63 @@ async fn a_branch_shows_its_base_counts_and_last_commits(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+async fn repository_branches_come_from_the_cached_worktree_list(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let project = fixture.dir.path();
+    let main = project.join("main");
+    let linked = project.join("linked");
+    std::fs::create_dir_all(&main).unwrap();
+    git_in(&main, &["init", "-q", "-b", "main"]);
+    commit(&main, &["commit", "--allow-empty", "-m", "base"]);
+    git_in(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    );
+    let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
+    op(
+        Op::Diff(DiffOp::List {
+            query: DiffQuery::new(id.clone(), DiffScope::Uncommitted),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    git_in(&linked, &["checkout", "-q", "-b", "moved"]);
+    let OpResult::Details(details) = op(Op::Thread(ThreadOp::Details { id }), cx).await.unwrap()
+    else {
+        panic!("details")
+    };
+    assert_eq!(details.repos.len(), 2, "{details:?}");
+    assert_eq!(
+        details
+            .repos
+            .iter()
+            .find(|repo| repo.name == "linked")
+            .unwrap()
+            .branch
+            .as_deref(),
+        Some("linked")
+    );
+    assert_eq!(
+        details
+            .repos
+            .iter()
+            .find(|repo| repo.name == "main")
+            .unwrap()
+            .branch
+            .as_deref(),
+        Some("main")
+    );
+}
+
+#[gpui::test]
 async fn a_missing_thread_is_not_found(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let missing = op(

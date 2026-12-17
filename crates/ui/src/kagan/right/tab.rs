@@ -114,7 +114,7 @@ impl Kagan {
             // A thread with nothing to look at opens on Details: an empty or non-git Changes tab
             // is a dead end, and only a read with files in it earns the first tab.
             let nothing_to_show =
-                self.changes.thread == self.shown_thread(cx) && self.changes.files.is_empty();
+                self.changes.thread == self.shown_thread(cx) && self.changes.total_files() == 0;
             return Some(if nothing_to_show {
                 Tab::Details
             } else {

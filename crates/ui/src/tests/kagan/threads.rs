@@ -3,6 +3,7 @@ use crate::kagan::screen_read;
 use crate::tests::kagan::open_settings;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, point, px, size};
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use kg_core::Workspace;
 use kg_domain::{
@@ -16,11 +17,11 @@ use crate::tests::settings::page::saved;
 use crate::tests::sidebar::layout::{hover_row, named_thread};
 
 use super::{
-    add_project, bounds_of, click, committed_repo, contrast, disabled, filled_with, focused_name,
-    focused_of, highlighted_at, hover_to, label, open, open_with_plugins, point_at, press_key,
-    quad_at_row, repo_thread, ringed_inside, role_of, row_top, run_child, run_hidden_child,
-    run_program, run_shell, selected_of, set_preference, shell, show_panels, shows, thread_record,
-    value_of, wait_until,
+    add_project, bounds_of, click, committed_repo, contrast, filled_with, focused_name, focused_of,
+    highlighted_at, hover_to, label, open, open_with_plugins, point_at, press_key, quad_at_row,
+    repo_thread, ringed_inside, role_of, row_top, run_child, run_hidden_child, run_program,
+    run_shell, selected_of, set_preference, shell, show_panels, shows, thread_record, value_of,
+    wait_until,
 };
 use crate::kagan::parent::eligible_parents;
 
@@ -377,7 +378,7 @@ fn the_thread_actions_button_opens_its_menu_on_click(cx: &mut TestAppContext) {
     click(cx, window, "thread-actions-trigger");
     cx.run_until_parked();
     assert!(shows(cx, window, "popup-menu"), "the menu did not open");
-    cx.simulate_keystrokes(window, "down enter");
+    click(cx, window, "thread-pin");
     wait_until(cx, |cx| thread_record(cx, &id).pinned);
 }
 
@@ -511,7 +512,7 @@ fn the_move_card_keeps_the_cursor_row_in_view(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
-    cx.simulate_keystrokes(window, "down down down down down down down down down");
+    cx.simulate_keystrokes(window, "up up up up up up up up up");
     cx.run_until_parked();
     let cursor = candidates
         .iter()
@@ -652,6 +653,81 @@ fn the_move_card_footer_takes_the_keyboard(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
 }
 
+#[gpui::test]
+fn the_move_card_steps_with_tab_and_shift_tab(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    let start = cx.update(|cx| screen_read::move_card_selected(kagan.read(cx)));
+    assert!(start.is_some(), "the move card opens on a row");
+    press_key(cx, window, "tab");
+    let stepped = cx.update(|cx| screen_read::move_card_selected(kagan.read(cx)));
+    assert_ne!(stepped, start, "Tab did not step the move card");
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
+        start,
+        "Shift+Tab did not step the move card back"
+    );
+}
+
+#[gpui::test]
+fn an_open_move_card_does_not_take_tab_from_a_command_list(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    assert!(shows(cx, window, "thread-move-search"));
+    let before = cx.update(|cx| screen_read::move_card_selected(kagan.read(cx)));
+    assert!(before.is_some(), "the move card opens on a row");
+
+    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "command-list"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
+        before,
+        "Shift+Tab on the command list moved the hidden move card"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    assert_eq!(
+        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
+        before,
+        "Tab on the command list moved the hidden move card"
+    );
+
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "command-list"));
+    cx.simulate_keystrokes(window, &chord("OpenSavedPrompts"));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "command-list"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("saved-prompt-new"),
+        "Tab did not move inside the saved prompts"
+    );
+    assert_eq!(
+        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
+        before,
+        "Tab on the saved prompts moved the hidden move card"
+    );
+    press_key(cx, window, "shift-tab");
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    assert_eq!(
+        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
+        before,
+        "Shift+Tab on the saved prompts moved the hidden move card"
+    );
+}
+
 // An empty move-card search still offers `+ Add project`, and Enter takes it.
 #[gpui::test]
 fn the_move_card_footer_survives_an_empty_search(cx: &mut TestAppContext) {
@@ -748,7 +824,7 @@ fn archive_from_the_thread_actions_menu_archives_the_thread(cx: &mut TestAppCont
     click(cx, window, &format!("thread-{}", id.0));
 
     click(cx, window, "thread-actions-trigger");
-    cx.simulate_keystrokes(window, "down down enter");
+    cx.simulate_keystrokes(window, "down down down enter");
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
 }
 
@@ -765,7 +841,7 @@ fn the_thread_actions_shortcut_opens_the_menu_with_focus_in_it(cx: &mut TestAppC
         "the shortcut did not open the menu"
     );
     // Only the menu answers these keys, so Pin being chosen shows focus was inside it.
-    cx.simulate_keystrokes(window, "down enter");
+    cx.simulate_keystrokes(window, "down down enter");
     wait_until(cx, |cx| thread_record(cx, &id).pinned);
 }
 
@@ -1441,31 +1517,75 @@ fn a_muted_thread_shows_its_mark_beside_the_title(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "title-muted"));
 }
 
-// A terminal program is stopped from the title bar whatever its pty title says, and the control
-// is named for what it stops: a program, not an agent.
+// A running terminal program stops from the thread menu's first row, and the row is absent once
+// it has stopped.
 #[gpui::test]
-fn the_title_bar_names_the_program_it_stops(cx: &mut TestAppContext) {
+fn a_running_terminal_stops_from_the_thread_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    wait_until(cx, |cx| shows(cx, window, "stop"));
-    assert_eq!(label(cx, window, "stop"), "Stop");
+    wait_until(cx, |cx| shows(cx, window, "thread-actions-trigger"));
+    assert!(
+        !shows(cx, window, "stop"),
+        "the title bar has a Stop button"
+    );
+    click(cx, window, "thread-actions-trigger");
+    wait_until(cx, |cx| shows(cx, window, "thread-stop"));
+    assert_eq!(label(cx, window, "thread-stop"), "Stop");
     assert_eq!(
-        disabled(cx, window, "stop"),
-        Some(false),
-        "a live shell is stopped from here, busy or not"
+        role_of(cx, window, "thread-stop"),
+        Some(gpui::Role::MenuItem)
+    );
+    let stop_key = Kbd::format(
+        &kg_core::parse_chord(&chord("StopThread"), kg_domain::KeyPlatform::host()).unwrap(),
+    );
+    assert!(shows(cx, window, "thread-stop-key"));
+    assert_eq!(
+        value_of(cx, window, "thread-stop-key"),
+        Some(stop_key),
+        "Stop shows the key it answers to"
+    );
+    let stop_top = bounds_of(cx, window, "thread-stop").origin.y;
+    let pin_top = bounds_of(cx, window, "thread-pin").origin.y;
+    assert!(
+        stop_top < pin_top,
+        "Stop is the first row: {stop_top} against pin {pin_top}"
+    );
+    click(cx, window, "thread-stop");
+    wait_until(cx, |cx| {
+        thread_record(cx, &id).status == kg_domain::ThreadStatus::Idle
+    });
+    wait_until(cx, |cx| shows(cx, window, "ended"));
+    click(cx, window, "thread-actions-trigger");
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    assert!(
+        !shows(cx, window, "thread-stop"),
+        "a stopped program still offers Stop"
     );
 }
 
-// A chat's stop ends its turn, so between turns it has nothing to do.
+// A running chat's prompt row cancels its reply and keeps the agent; its thread menu starts
+// with Stop agent, which ends the thread and the agent.
 #[gpui::test]
-fn a_chats_stop_is_off_while_no_turn_is_open(cx: &mut TestAppContext) {
+fn a_chat_has_no_stop_in_its_title_bar(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = idle_chat(cx, data.path());
     click(cx, window, &format!("thread-{}", id.0));
-    wait_until(cx, |cx| shows(cx, window, "stop"));
-    assert_eq!(label(cx, window, "stop"), "Stop agent");
-    assert_eq!(disabled(cx, window, "stop"), Some(true));
+    wait_until(cx, |cx| shows(cx, window, "thread-actions-trigger"));
+    assert!(!shows(cx, window, "stop"));
+    click(cx, window, "thread-actions-trigger");
+    wait_until(cx, |cx| shows(cx, window, "thread-stop"));
+    assert_eq!(label(cx, window, "thread-stop"), "Stop agent");
+    assert_eq!(
+        role_of(cx, window, "thread-stop"),
+        Some(gpui::Role::MenuItem)
+    );
+    let stop_top = bounds_of(cx, window, "thread-stop").origin.y;
+    let pin_top = bounds_of(cx, window, "thread-pin").origin.y;
+    assert!(
+        stop_top < pin_top,
+        "Stop agent is the first row: {stop_top} against pin {pin_top}"
+    );
 }
 
 // A chat thread as a seeded store record, so a test picks whether a turn is open.

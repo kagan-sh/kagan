@@ -40,7 +40,9 @@ kg ui screenshot
 - `chat-transcript` — message transcript
 - `chat-prompt` — prompt input box
 - `chat-send` — send button
-- `chat-cancel` — cancel button
+- `chat-cancel` — cancel the running reply and keep the agent
+- `thread-actions-trigger` — open the thread actions menu
+- `thread-stop` — in the open menu while the thread runs: `Stop agent` in a chat, `Stop` in a terminal; ends the thread
 - `prompt/<plugin>/<command>` — plugin prompt buttons
 
 ## Approvals rule

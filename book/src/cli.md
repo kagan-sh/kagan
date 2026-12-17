@@ -4806,6 +4806,9 @@ Options:
       --rev <REV>
           
 
+      --worktree <PATH>
+          
+
   -h, --help
           Print help
 ```
@@ -4832,6 +4835,9 @@ Options:
           
 
       --rev <REV>
+          
+
+      --worktree <PATH>
           
 
   -h, --help

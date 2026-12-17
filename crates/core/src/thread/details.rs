@@ -1,16 +1,24 @@
 use std::path::Path;
 
 use gpui::{AppContext as _, AsyncApp};
-use kg_domain::{BaseBranch, DiffCommit, GitDetails, OpError, OpResult, ThreadDetails, ThreadId};
+use kg_domain::{
+    BaseBranch, DiffCommit, GitDetails, OpError, OpResult, ThreadDetails, ThreadId, ThreadRepo,
+};
 
+use crate::diff::Cache;
 use crate::host::database::{Database, Result};
-use crate::host::git::{current_branch, git, is_repository};
+use crate::host::git::{current_branch, git};
 use crate::workspace::missing;
 
 const COMMITS: &str = "5";
 
 /// Reads a thread's details off the window's thread. Nothing here fetches or writes to the repository.
-pub(crate) async fn read(database: Database, id: ThreadId, cx: &mut AsyncApp) -> Result<OpResult> {
+pub(crate) async fn read(
+    database: Database,
+    cache: std::sync::Arc<Cache>,
+    id: ThreadId,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
     let lookup = id.clone();
     let (thread, environment) = database
         .call(move |store| {
@@ -30,14 +38,38 @@ pub(crate) async fn read(database: Database, id: ThreadId, cx: &mut AsyncApp) ->
     let folder = environment.path;
     let hint = environment.base_branch;
     let root = folder.clone();
-    let git = cx
-        .background_spawn(async move { git_details(&root, hint.as_deref()) })
+    let (git, repos) = cx
+        .background_spawn(async move {
+            let discovery = cache.discover(&root);
+            if discovery.self_repo {
+                (Some(git_details(&root, hint.as_deref())), Vec::new())
+            } else {
+                let repos = discovery
+                    .repos
+                    .into_iter()
+                    .map(|repo| {
+                        let branch = repo
+                            .worktrees
+                            .iter()
+                            .find(|worktree| worktree.path == repo.path)
+                            .or_else(|| repo.worktrees.first())
+                            .and_then(|worktree| worktree.branch.clone());
+                        ThreadRepo {
+                            name: repo.name,
+                            branch,
+                        }
+                    })
+                    .collect();
+                (None, repos)
+            }
+        })
         .await;
     Ok(OpResult::Details(ThreadDetails {
         folder,
         environment: environment.provider,
         program: thread.provider,
         git,
+        repos,
     }))
 }
 
@@ -49,10 +81,7 @@ fn safe_range(name: &str) -> Option<String> {
 #[path = "details_test.rs"]
 mod tests;
 
-fn git_details(root: &Path, hint: Option<&str>) -> Option<GitDetails> {
-    if !is_repository(root) {
-        return None;
-    }
+fn git_details(root: &Path, hint: Option<&str>) -> GitDetails {
     let base = crate::diff::resolve_base(root, None, hint)
         .ok()
         .and_then(|name| {
@@ -90,9 +119,9 @@ fn git_details(root: &Path, hint: Option<&str>) -> Option<GitDetails> {
             })
             .collect()
     });
-    Some(GitDetails {
+    GitDetails {
         branch: current_branch(root),
         base,
         commits,
-    })
+    }
 }

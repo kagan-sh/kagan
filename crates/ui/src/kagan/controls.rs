@@ -209,28 +209,28 @@ pub(super) fn note(
 // The menu, under the button it is wrapped in.
 pub(super) fn menu_popup(
     menu: &Entity<PopupMenu>,
-    layer: &'static str,
-    id: &'static str,
-    label: &'static str,
+    layer: impl Into<SharedString>,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
 ) -> impl IntoElement {
-    menu_popup_at(menu, layer, id, label, Side::Below)
+    menu_popup_at(menu, layer.into(), id.into(), label.into(), Side::Below)
 }
 
 // The menu over the button, for a row near the bottom of its card.
 pub(super) fn menu_popup_above(
     menu: &Entity<PopupMenu>,
-    layer: &'static str,
-    id: &'static str,
-    label: &'static str,
+    layer: impl Into<SharedString>,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
 ) -> impl IntoElement {
-    menu_popup_at(menu, layer, id, label, Side::Above)
+    menu_popup_at(menu, layer.into(), id.into(), label.into(), Side::Above)
 }
 
 fn menu_popup_at(
     menu: &Entity<PopupMenu>,
-    layer: &'static str,
-    id: &'static str,
-    label: &'static str,
+    layer: SharedString,
+    id: SharedString,
+    label: SharedString,
     side: Side,
 ) -> impl IntoElement {
     div().absolute().inset_0().child(deferred(MenuPlacement {
@@ -240,7 +240,7 @@ fn menu_popup_at(
             .absolute()
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(control(
-                id,
+                ElementId::Name(id),
                 Facts {
                     role: Role::Menu,
                     ..Facts::button(label)

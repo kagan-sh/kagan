@@ -444,6 +444,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         match pick {
+            ThreadPick::Stop => self.stop(&StopThread, window, cx),
             ThreadPick::Pin => self.set_pinned(id, cx),
             ThreadPick::Notify(level) => self.run(
                 Op::Thread(ThreadOp::Notify {

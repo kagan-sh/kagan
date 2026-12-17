@@ -92,7 +92,30 @@ ASKTHREE = [
     {"message": "All three are done."},
 ]
 
-SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK, "asktwo": ASKTWO, "askthree": ASKTHREE, "prototype": PROTOTYPE}
+# A reply with a Rust fence, a TypeScript fence and one prototype fence, for the chat smoke scene.
+FENCES = [
+    {
+        "message": "The same greeting in Rust and TypeScript:\n\n"
+        "```rust\n"
+        "pub fn greet(name: &str) -> String {\n"
+        '    format!("hello {name}")\n'
+        "}\n"
+        "```\n\n"
+        "```ts\n"
+        "export function greet(name: string): string {\n"
+        "  return `hello ${name}`;\n"
+        "}\n"
+        "```\n\n"
+        "```prototype\n"
+        "<!doctype html>\n"
+        "<style>html,body{margin:0;display:grid;place-items:center;height:100%;"
+        "background:#ff0080;color:#fff;font:16px sans-serif}</style>\n"
+        "<p>Prototype frame</p>\n"
+        "```"
+    }
+]
+
+SCRIPTS = {"steps": STEPS, "hold": HOLD, "copy": COPY, "ask": ASK, "asktwo": ASKTWO, "askthree": ASKTHREE, "prototype": PROTOTYPE, "fences": FENCES}
 
 PERMISSION_ID = 4242
 
@@ -278,6 +301,7 @@ def main() -> int:
     session = SESSION if not args.fork else f"sess_{uuid.uuid4().hex[:8]}"
 
     lines = iter(sys.stdin)
+    held_request = None
     for line in lines:
         line = line.strip()
         if not line:
@@ -372,6 +396,18 @@ def main() -> int:
             held = play(session, script, lines)
             if not held:
                 send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+            else:
+                held_request = rid
+        elif method == "session/cancel":
+            if held_request is not None:
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": held_request,
+                        "result": {"stopReason": "cancelled"},
+                    }
+                )
+                held_request = None
         elif method in ("session/set_mode", "session/set_config_option"):
             send({"jsonrpc": "2.0", "id": rid, "result": {}})
         elif rid is not None:

@@ -11,8 +11,9 @@ use kg_core::Workspace;
 use kg_domain::ProjectId;
 
 use super::ChatView;
-use super::composer::{PopoverTrigger, interactive_chip};
+use super::composer::interactive_chip;
 use super::option_menu;
+use crate::design::popover::PopoverTrigger;
 use crate::design::{self, SpaceStep, geometry::composer as geo, space};
 use crate::kagan::AddProject;
 use crate::kagan::controls::reported;
@@ -229,11 +230,6 @@ fn card(
     .capture_key_down(
         cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
             use crate::kagan::search::CardAction;
-            if event.keystroke.key.as_str() == "tab" {
-                this.project_step(1, cx);
-                cx.stop_propagation();
-                return;
-            }
             match CardAction::from_key(event.keystroke.key.as_str()) {
                 Some(CardAction::Step(delta)) => this.project_step(delta, cx),
                 Some(CardAction::Pick) => this.project_pick(window, cx),

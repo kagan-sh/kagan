@@ -193,7 +193,7 @@ fn a_shortcut_works_after_stop(cx: &mut TestAppContext) {
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     cx.dispatch_action(window, StopThread);
-    wait_until(cx, |cx| !shows(cx, window, "stop"));
+    wait_until(cx, |cx| shows(cx, window, "ended"));
 
     cx.simulate_keystrokes(window, &chord("NewThread"));
     cx.run_until_parked();
@@ -265,7 +265,7 @@ fn a_window_chord_fires_while_the_terminal_has_the_keys(cx: &mut TestAppContext)
     wait_until(cx, |cx| !shows(cx, window, "settings-page"));
 
     cx.simulate_keystrokes(window, &chord("StopThread"));
-    wait_until(cx, |cx| !shows(cx, window, "stop"));
+    wait_until(cx, |cx| shows(cx, window, "ended"));
 }
 
 #[gpui::test]

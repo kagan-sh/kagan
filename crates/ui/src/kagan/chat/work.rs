@@ -142,6 +142,12 @@ pub(super) fn work_row(
 ) -> AnyElement {
     let kind = kind::of(&tool.call);
     let stage = tool.stage();
+    let active = frame.live && stage == ToolStage::Running;
+    let stage = if stage == ToolStage::Running && !frame.live {
+        ToolStage::Settled
+    } else {
+        stage
+    };
     let folder = weak.read_with(cx, ChatView::folder).ok().flatten();
     let body = frame
         .open
@@ -173,7 +179,7 @@ pub(super) fn work_row(
             name: kind::name(&kind, &tool.call),
             title_mono: kind::mono_title(&kind),
             badge: kind::badge(&kind),
-            meta: kind::meta(&kind, tool, frame.now),
+            meta: kind::meta(&kind, tool, frame.now.filter(|_| active)),
             icons: Vec::new(),
             word: kind.word(),
             fold: Fold::of(kind::has_body(&kind, tool), frame.open),
@@ -189,7 +195,7 @@ pub(super) fn work_row(
         window,
         cx,
     );
-    match live_preview(row.id, tool, cx) {
+    match active.then(|| live_preview(row.id, tool, cx)).flatten() {
         Some(preview) => div().child(face).child(preview).into_any_element(),
         None => face,
     }
@@ -321,6 +327,7 @@ pub(super) fn bundle_row(
         members_under(
             members,
             false,
+            frame.live,
             frame.indent + body_indent(frame.rail),
             weak,
             window,
@@ -456,6 +463,7 @@ pub(super) fn turn_row(
         members_under(
             members,
             failed,
+            live,
             frame.indent + body_indent(frame.rail),
             weak,
             window,
@@ -496,6 +504,7 @@ pub(super) fn turn_row(
 fn members_under(
     members: &[Rc<Row>],
     failed_turn: bool,
+    live: bool,
     indent: f32,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
@@ -510,7 +519,9 @@ fn members_under(
                 .flatten();
             let failed = matches!(&member.kind, RowKind::Work(tool) if tool.failed());
             let open = chosen.unwrap_or(failed_turn && failed);
-            row_element(member, open, false, indent, weak, window, cx)
+            let active = live
+                && matches!(&member.kind, RowKind::Work(tool) if tool.stage() == ToolStage::Running);
+            row_element(member, open, active, indent, weak, window, cx)
         })
         .collect();
     div()

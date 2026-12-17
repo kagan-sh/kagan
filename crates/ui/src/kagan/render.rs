@@ -297,13 +297,16 @@ fn window_body(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> impl IntoElement {
+    let right = kagan.right_layer(window, cx);
+    let toggles = kagan.window_toggles(cx);
     let body = h_flex()
         .flex_1()
         .min_h_0()
         .relative()
         .overflow_hidden()
         .child(div().flex_1().min_w_0().h_full().child(columns))
-        .children(kagan.right_layer(window, cx));
+        .children(right)
+        .child(toggles);
     kagan.focus_panel_on_paint(window, cx);
     body
 }

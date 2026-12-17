@@ -103,7 +103,7 @@ impl Kagan {
         let query = review.filter.read(cx).value().to_lowercase();
         let files: Vec<_> = self
             .changes
-            .files
+            .files(review.repo.as_deref())
             .iter()
             .filter(|file| !visible || file.path.to_lowercase().contains(&query))
             .collect();
@@ -142,7 +142,7 @@ impl Kagan {
         let query = review.filter.read(cx).value().to_lowercase();
         let files: Vec<&DiffFile> = self
             .changes
-            .files
+            .files(review.repo.as_deref())
             .iter()
             .filter(|file| file.path.to_lowercase().contains(&query))
             .collect();

@@ -25,6 +25,7 @@ pub(super) struct Sidebar {
     // Whether the column is drawn for the shown thread. A thread starts closed, and the toggle
     // opens it for that thread alone.
     pub(super) open: bool,
+    pub(super) worktrees: BTreeMap<String, std::path::PathBuf>,
     // The thread the live record belongs to, and the records of the threads left behind.
     thread: Option<ThreadId>,
     parked: BTreeMap<Option<ThreadId>, Panel>,
@@ -54,6 +55,7 @@ struct Panel {
     open: bool,
     tab: Option<Tab>,
     tabs: Vec<OpenPanel>,
+    worktrees: BTreeMap<String, std::path::PathBuf>,
 }
 
 struct OpenPanel {
@@ -72,6 +74,7 @@ impl Sidebar {
             slots: Vec::new(),
             tab: None,
             open: false,
+            worktrees: BTreeMap::new(),
             thread: None,
             parked: BTreeMap::new(),
             menu: None,
@@ -252,6 +255,7 @@ impl Kagan {
                     details: slot.details,
                 })
                 .collect(),
+            worktrees: std::mem::take(&mut self.right.worktrees),
         };
         self.right.parked.insert(leaving, panel);
         let next = self
@@ -261,6 +265,7 @@ impl Kagan {
             .unwrap_or_default();
         self.right.open = next.open;
         self.right.tab = next.tab;
+        self.right.worktrees = next.worktrees;
         self.right.slots = Vec::new();
         self.tell_host(window, cx);
         self.right.slots = next

@@ -23,7 +23,10 @@ async fn a_natural_exit_cancels_the_questions_and_clears_busy(cx: &mut TestAppCo
     let program = script(
         fixture.dir.path(),
         "busy",
-        "printf '\\033]0;\\342\\240\\213 working\\007'\nsleep 1\nexit 0",
+        "dir=$(CDPATH= cd -- \"$(dirname \"$0\")\" && pwd)\n\
+         printf '\\033]0;\\342\\240\\213 working\\007'\n\
+         while [ ! -f \"$dir/go\" ]; do sleep 0.05; done\n\
+         exit 0",
     );
     let OpResult::Thread(started) = op(fixture.run(&program), cx).await.unwrap() else {
         panic!("thread")
@@ -46,29 +49,10 @@ async fn a_natural_exit_cancels_the_questions_and_clears_busy(cx: &mut TestAppCo
         Workspace::ask_for_person(Some(&started.id), None, "Keep going?".into(), options, cx)
     });
     cx.run_until_parked();
-    let mut busy_seen = false;
-    for _ in 0..200 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(20));
-        cx.run_until_parked();
-        if busy_of(&fixture, &started.id, cx) {
-            busy_seen = true;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert!(busy_seen, "the spinner title never made the thread busy");
-    let OpResult::Interactions(pending) = op(
-        Op::Thread(ThreadOp::Interactions {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("interactions")
-    };
-    assert_eq!(pending.len(), 1);
+    wait_until_busy(&fixture, &started.id, cx);
+    let open = open_ask(&started.id, cx).await;
+    assert_eq!(open.title, "Keep going?");
+    std::fs::write(fixture.dir.path().join("go"), b"go").unwrap();
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
     assert!(!busy_of(&fixture, &started.id, cx));
     let OpResult::Interactions(pending) = op(

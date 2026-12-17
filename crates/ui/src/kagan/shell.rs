@@ -77,12 +77,9 @@ impl Kagan {
                         .child(place),
                 )
             });
-        let changed = self.changed_files(cx);
         if let Some(thread) = thread.as_ref() {
             let first = if thread.archived_at.is_some() {
                 super::tab_stop(window, cx, "restore-focus")
-            } else if thread.status.running() {
-                super::tab_stop(window, cx, "stop-focus")
             } else {
                 super::tab_stop(window, cx, "thread-actions-focus")
             };
@@ -91,6 +88,9 @@ impl Kagan {
         let controls = thread
             .as_ref()
             .map(|thread| self.thread_controls(thread, window, cx));
+        let inset = design::fixed::PAGE_INSET + space(SpaceStep::Md, cx);
+        let reserved = design::fixed::ICON_SLOT + space(SpaceStep::Sm, cx);
+        let right_reserved = self.header_right_reserved(window, cx);
         h_flex()
             .id("page-header")
             .track_focus(&self.header_group)
@@ -99,12 +99,13 @@ impl Kagan {
             .w_full()
             .items_center()
             .gap_sm(cx)
-            .px(px(design::fixed::PAGE_INSET + space(SpaceStep::Md, cx)))
+            .pl(px(if !self.panes.left && cfg!(target_os = "macos") {
+                design::fixed::TRAFFIC_LIGHT_INSET + reserved
+            } else {
+                inset + reserved
+            }))
+            .pr(px(inset + right_reserved))
             .h(px(design::fixed::HEADER_HEIGHT))
-            .when(!self.panes.left && cfg!(target_os = "macos"), |row| {
-                row.pl(px(design::fixed::TRAFFIC_LIGHT_INSET))
-            })
-            .child(self.left_toggle(self.in_settings(), cx))
             .child(heading)
             .child(
                 div()
@@ -118,6 +119,50 @@ impl Kagan {
                         ..Facts::button("Header actions")
                     }),
             )
+            .into_any_element()
+    }
+
+    fn header_right_reserved(&self, window: &mut Window, cx: &App) -> f32 {
+        let reserved = design::fixed::ICON_SLOT + space(SpaceStep::Sm, cx);
+        let counted = Self::drawer_door_count(
+            self.changed_files(cx),
+            self.right_drawn(),
+            self.pane_count(cx),
+            cx,
+        );
+        let Some((line, ..)) = counted else {
+            return reserved;
+        };
+        let family = cx.theme().font_family.clone();
+        let size = crate::theme::type_caption(cx);
+        design::fixed::ICON_SLOT
+            + design::fixed::GAP_ICON
+            + crate::kagan::text_width(&line, &family, size, gpui::FontWeight::NORMAL, window)
+            + space(SpaceStep::Sm, cx)
+    }
+
+    pub(super) fn window_toggles(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let full = self.panes.right && self.right.fill == super::right::Fill::Window;
+        let changed = self.changed_files(cx);
+        let inset = px(design::fixed::PAGE_INSET + space(SpaceStep::Md, cx));
+        let left = (!full).then(|| self.left_toggle(self.in_settings(), cx));
+        div()
+            .id("window-toggles")
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(if full { 0. } else { design::fixed::PAGE_INSET }))
+            .h(px(design::fixed::HEADER_HEIGHT))
+            .pl(px(if cfg!(target_os = "macos") {
+                design::fixed::TRAFFIC_LIGHT_INSET
+            } else {
+                design::fixed::PAGE_INSET + space(SpaceStep::Md, cx)
+            }))
+            .pr(inset)
+            .flex()
+            .items_center()
+            .children(left)
+            .child(div().flex_1())
             .child(self.drawer_door(changed, cx))
             .into_any_element()
     }
@@ -178,7 +223,7 @@ impl Kagan {
         if !self.thread_visible(cx) || self.changes.thread != self.shown_thread(cx) {
             return 0;
         }
-        self.changes.files.len()
+        self.changes.total_files()
     }
 
     fn drawer_door_count(

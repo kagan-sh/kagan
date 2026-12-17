@@ -5,7 +5,9 @@ use gpui::{
 };
 use gpui_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 use kg_core::Workspace;
-use kg_domain::{EnvironmentProvider, GitDetails, Op, OpResult, ThreadDetails, ThreadId, ThreadOp};
+use kg_domain::{
+    EnvironmentProvider, GitDetails, Op, OpResult, ThreadDetails, ThreadId, ThreadOp, ThreadRepo,
+};
 
 use super::Kagan;
 use super::changes::line;
@@ -105,6 +107,7 @@ impl Kagan {
                     ))
                     .child(match &details.git {
                         Some(git) => git_facts(git, cx),
+                        None if !details.repos.is_empty() => repo_rows(&details.repos, cx),
                         None => line("details-not-git", "Not a git folder.", muted, cx)
                             .into_any_element(),
                     })
@@ -205,5 +208,48 @@ fn git_facts(git: &GitDetails, cx: &App) -> AnyElement {
                 )
                 .children(commits),
         )
+        .into_any_element()
+}
+
+fn repo_rows(repos: &[ThreadRepo], cx: &App) -> AnyElement {
+    let mono = cx.theme().mono_font_family.clone();
+    let muted = cx.theme().muted_foreground;
+    let rows = repos.iter().map(|repo| {
+        let branch = repo.branch.clone().unwrap_or_else(|| "Detached".to_owned());
+        let full = format!("{} · {branch}", repo.name);
+        h_flex()
+            .id(SharedString::from(format!("details-repo-{}", repo.name)))
+            .ui_observe_as(Facts::label(repo.name.clone(), full))
+            .gap(px(space(SpaceStep::Xs, cx)))
+            .min_w_0()
+            .items_center()
+            .child(
+                div()
+                    .type_body(cx)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(repo.name.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .type_caption(cx)
+                    .text_color(muted)
+                    .child("·"),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .text_ellipsis()
+                    .type_caption(cx)
+                    .font_family(mono.clone())
+                    .text_color(muted)
+                    .child(branch),
+            )
+    });
+    v_flex()
+        .id("details-repos")
+        .ui_container()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .children(rows)
         .into_any_element()
 }

@@ -247,6 +247,8 @@ settings::NextItem
 settings::OpenSection
 settings::PreviousControl
 settings::PreviousItem
+shown::MoveCardNext
+shown::MoveCardPrevious
 sidebar::ActivateRow
 sidebar::Collapse
 sidebar::EnterRow

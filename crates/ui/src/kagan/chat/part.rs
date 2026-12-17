@@ -11,6 +11,7 @@ use kg_domain::{
 
 mod diff;
 mod messages;
+mod rows;
 
 use super::kind;
 use crate::design::prose;
@@ -24,17 +25,6 @@ const SETTLE_ROWS: usize = 32;
 pub(super) struct Row {
     pub(super) id: u64,
     pub(super) kind: RowKind,
-}
-
-fn settles(row: &Row, id: u64) -> bool {
-    if row.id == id && matches!(&row.kind, RowKind::Work(_) | RowKind::Thought(_)) {
-        return true;
-    }
-    match &row.kind {
-        RowKind::Turn(turn) => turn.members.iter().any(|member| settles(member, id)),
-        RowKind::Bundle(members) => members.iter().any(|member| settles(member, id)),
-        _ => false,
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -261,7 +251,9 @@ impl Transcript {
         let fold = self.absorb(event);
         if let Fold::Dirty(from) = fold
             && matches!(&event.kind, EventKind::Tool(_) | EventKind::Thought { .. })
-            && self.rows[from..].iter().any(|row| settles(row, event.seq))
+            && self.rows[from..]
+                .iter()
+                .any(|row| rows::settles(row, event.seq))
         {
             self.settling
                 .retain(|_, at| now.saturating_duration_since(*at) < crate::design::motion::SETTLE);
@@ -353,20 +345,26 @@ impl Transcript {
             }
             EventKind::TurnStarted => {
                 // The group of a turn that stopped without its own end, because kagan quit, is over.
+                let calls = rows::interrupt_open_calls(&mut self.rows);
                 let settled = self.finish(GroupState::Ended(TurnOutcome::Interrupted), None);
                 self.streams.clear();
                 self.turn_seq = Some(event.seq);
                 self.started = Some(event.at);
                 self.plan = None;
                 self.last_outcome = None;
-                settled
+                if calls && matches!(settled, Fold::Ignored) {
+                    Fold::Dirty(0)
+                } else {
+                    settled
+                }
             }
             EventKind::TurnEnded { outcome, .. } => {
                 self.streams.clear();
                 self.last_outcome = Some(*outcome);
                 self.plan = None;
+                let calls = rows::interrupt_open_calls(&mut self.rows);
                 if self.started.take().is_none() {
-                    return Fold::Ignored;
+                    return if calls { Fold::Dirty(0) } else { Fold::Ignored };
                 }
                 self.finish(GroupState::Ended(*outcome), Some(event.at))
             }

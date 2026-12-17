@@ -29,7 +29,7 @@ You are running inside the **kagan desktop IDE**. The running app is the contrac
 
 ## Build order
 
-1. **Scaffold:** `kg plugin new <name>` writes `kagan.json`, `main.js`, `jsconfig.json`, `kagan.d.ts`, `ui/index.html`, and `ui/app.js` (id `dev.kagan.<name>`, keyless command `hello`—bind via `kg keymap set <id>:hello <key>`; `"header": true` + `"when": "thread"` draws a thread-title button).
+1. **Scaffold:** `kg plugin new <name>` writes `kagan.json`, `main.js`, `jsconfig.json`, `kagan.d.ts`, `ui/index.html`, and `ui/app.js` (id `dev.kagan.<name>`, keyless command `hello`—bind via `kg keymap set <id>:hello <key>`; `"header": true` + `"when": "thread"` puts the command at the top of the thread actions menu).
 2. **Manifest (`kagan.json`):** required fields are `id` (reverse-DNS), `name`, `version`, `kagan` (`">=0.27.0"`), and `entry` (`"main.js"`).
 3. **Entry & jobs (`main.js`):** default-export class whose `init` starts the job loop with `cx.spawn` and `next()`; its `render()` returns nothing. No native view is drawn.
 4. **Pages (`ui/`):** each panel is HTML/CSS/JS served from the plugin folder. It talks to the script with `window.kagan.post`/`request` and the `kagan` event; the script receives `page` jobs `{ panelId, message }` and replies or calls `post(panelId, message)`.

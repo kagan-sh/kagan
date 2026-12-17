@@ -11,17 +11,22 @@ use super::rows::{ReviewRow, review_rows};
 
 use super::{Pane, ReadExpect, Review};
 use crate::kagan::Kagan;
-use crate::kagan::changes::query;
+use crate::kagan::changes::{FileRef, query};
 impl Kagan {
     pub(crate) fn open_review(
         &mut self,
-        path: String,
+        target: FileRef,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(thread) = self.changes.thread.clone() else {
             return;
         };
+        let FileRef {
+            repo,
+            worktree,
+            path,
+        } = target;
         if self.screen.review().is_none() {
             self.screen.remember_center(window, cx);
         }
@@ -34,10 +39,10 @@ impl Kagan {
             cx.notify();
         });
         let focus = cx.focus_handle().tab_stop(true);
-        self.changes.selected = Some(path.clone());
+        self.changes.selected = Some(super::super::changes::file_key(repo.as_deref(), &path));
         let renamed = self
             .changes
-            .files
+            .files(repo.as_deref())
             .iter()
             .find(|file| file.path == path)
             .and_then(renamed_from);
@@ -51,6 +56,8 @@ impl Kagan {
                 thread,
                 scope: self.changes.scope,
                 path,
+                repo,
+                worktree: worktree.clone(),
                 window: window.window_handle(),
                 search,
                 _search_watch: search_watch,
@@ -89,34 +96,39 @@ impl Kagan {
             cx,
         );
         self.focus_review(window, cx);
-        if self.changes.viewed_checking.is_none() {
-            let loaded = crate::kagan::layout::read::<std::collections::BTreeMap<String, String>>(
-                kg_domain::prefs::REVIEW_VIEWED,
-                cx,
-            );
-            cx.spawn(async move |this, cx| {
-                let Ok(marks) = loaded.await else {
-                    return;
-                };
-                let marks = marks.unwrap_or_default();
-                _ = this.update(cx, |this, cx| {
-                    if this.changes.viewed_checking.is_none() {
-                        this.changes.viewed = marks;
-                        this.changes.viewed_checking = Some(false);
-                        this.validate_viewed(cx);
-                        if this.screen.review().is_some_and(|review| !review.loading) {
-                            this.invalidate_viewed(cx);
-                        }
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
+        self.load_viewed_marks(cx);
         self.sync_panels_keeping_widths(window, cx);
         self.slots.replaced.forget_review();
         self.refresh_review(cx);
         cx.notify();
+    }
+
+    fn load_viewed_marks(&mut self, cx: &mut Context<Self>) {
+        if self.changes.viewed_checking.is_some() {
+            return;
+        }
+        let loaded = crate::kagan::layout::read::<std::collections::BTreeMap<String, String>>(
+            kg_domain::prefs::REVIEW_VIEWED,
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let Ok(marks) = loaded.await else {
+                return;
+            };
+            let marks = marks.unwrap_or_default();
+            _ = this.update(cx, |this, cx| {
+                if this.changes.viewed_checking.is_none() {
+                    this.changes.viewed = marks;
+                    this.changes.viewed_checking = Some(false);
+                    this.validate_viewed(cx);
+                    if this.screen.review().is_some_and(|review| !review.loading) {
+                        this.invalidate_viewed(cx);
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(in crate::kagan) fn focus_review(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -140,10 +152,15 @@ impl Kagan {
             thread: review.thread.clone(),
             scope: review.scope,
             path: review.path.clone(),
+            worktree: review.worktree.clone(),
         };
         let shown = Workspace::dispatch(
             Op::Diff(DiffOp::Show {
-                query: query(expect.thread.clone(), expect.scope),
+                query: query(
+                    expect.thread.clone(),
+                    expect.scope,
+                    expect.worktree.clone().into_iter().collect(),
+                ),
                 path: expect.path.clone(),
             }),
             cx,
@@ -176,6 +193,7 @@ impl Kagan {
             || review.thread != expect.thread
             || review.scope != expect.scope
             || review.path != expect.path
+            || review.worktree != expect.worktree
         {
             return;
         }
