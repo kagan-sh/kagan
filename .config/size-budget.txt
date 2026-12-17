@@ -23,7 +23,7 @@ crates/ui/src/kagan/threads.rs 717
 crates/core/src/thread/mod.rs 630
 crates/ui/src/kagan/picker/render.rs 563
 crates/kg/src/socket.rs 639
-crates/plugins/src/authoring/manifest/mod.rs 700
+crates/plugins/src/authoring/manifest/mod.rs 744
 crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 628
 crates/ui/src/kagan/archived.rs 767
@@ -58,3 +58,4 @@ crates/ui/src/web.rs 628
 crates/webview/src/macos/delegates.rs 887
 crates/webview/src/windows/mod.rs 629
 crates/webview/src/windows/webview.rs 906
+# Cost: product Rust went from epic/decouple-deps's 159918 to 160064 (+146), tests not counted: `powers.sidecar` manifest parsing and refusals, grant within/intersect/lines, one install card line per entry, and the docs and skill sentences. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 744 for the sidecar check and shown programs.

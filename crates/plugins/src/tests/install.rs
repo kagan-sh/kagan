@@ -253,6 +253,46 @@ fn installing_needs_a_person_with_or_without_a_thread(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_sidecar_manifest_installs_and_the_card_lists_its_program(cx: &mut TestAppContext) {
+    let plugin = plugin_dir();
+    let mut value = sample_manifest();
+    value["powers"]["fetch"] = json!([
+        { "host": "http://127.0.0.1:47321", "methods": ["GET"] }
+    ]);
+    value["powers"]["sidecar"] = json!([{
+        "program": "codium/bin/codium",
+        "ports": [47321],
+        "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]
+    }]);
+    write_plugin(plugin.path(), &value);
+    let source = plugin.path().display().to_string();
+    open(cx, &[]);
+
+    let pending = plugin_op(cx, install(source, None, None));
+    let approval = cx.read(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .cloned()
+            .unwrap()
+    });
+    let detail = approval.detail.expect("the card's parts");
+    assert!(
+        detail.powers.iter().any(|power| power
+            == "keeps codium/bin/codium running from its own data folder while kagan is open (ports 47321), with your files and this app's access (sets ELECTRON_OZONE_PLATFORM_HINT)"),
+        "{:?}",
+        detail.powers
+    );
+    answer_standalone(cx, "approve");
+    assert_eq!(
+        cx.foreground_executor().block_test(pending).unwrap(),
+        OpResult::Done
+    );
+    assert_eq!(records(cx).len(), 1);
+}
+
+#[gpui::test]
 fn git_installs_lock_to_a_commit_and_updates_ask_only_for_new_powers(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);

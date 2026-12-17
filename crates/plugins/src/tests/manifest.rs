@@ -34,6 +34,12 @@ fn manifests_reject_unknown_keys_bad_ids_and_newer_requirements() {
         "unknown field `serve`",
     );
     rejected(
+        &|value| {
+            value["powers"]["keep"] = json!([{ "program": "codium/bin/codium", "ports": [47321] }]);
+        },
+        "unknown field `keep`",
+    );
+    rejected(
         &|value| value["powers"]["areas"] = json!(["downloads"]),
         "unknown variant",
     );
@@ -788,6 +794,31 @@ fn present_data_files_are_held_to_the_folder_and_to_executable() {
     )
     .unwrap();
     read("tool").unwrap();
+    let sidecar = |program: &str| {
+        let mut value = sample_manifest();
+        value["powers"]["fetch"] =
+            json!([{ "host": "http://127.0.0.1:47321", "methods": ["GET"] }]);
+        value["powers"]["sidecar"] = json!([{ "program": program, "ports": [47321] }]);
+        std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
+        crate::manifest::read(dir.path(), data.path()).map_err(|error| error.to_string())
+    };
+    assert!(
+        sidecar("link/tool")
+            .unwrap_err()
+            .contains("inside the plugin's data folder")
+    );
+    std::fs::set_permissions(
+        plugin_data.join("tool"),
+        std::fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    assert!(sidecar("tool").unwrap_err().contains("is not executable"));
+    std::fs::set_permissions(
+        plugin_data.join("tool"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    sidecar("tool").unwrap();
 }
 
 #[test]
@@ -877,6 +908,276 @@ fn fetch_needs_a_hostname_not_an_ip_literal() {
             .any(|line| line == "talks to api.github.com (GET)"),
         "{:?}",
         grant.lines()
+    );
+}
+
+fn rejected_sidecar(dir: &std::path::Path, edit: &dyn Fn(&mut Value), expected: &str) {
+    let mut value = sample_manifest();
+    value["powers"]["fetch"] = json!([{ "host": "http://127.0.0.1:47321", "methods": ["GET"] }]);
+    edit(&mut value);
+    std::fs::write(dir.join(crate::manifest::FILE), value.to_string()).unwrap();
+    let error = read_manifest(dir).unwrap_err().to_string();
+    assert!(error.contains(expected), "{error}");
+}
+
+fn sidecar_grant(dir: &std::path::Path, edit: &dyn Fn(&mut Value)) -> Grant {
+    let mut value = sample_manifest();
+    value["powers"]["fetch"] = json!([
+        { "host": "http://127.0.0.1:47321", "methods": ["GET"] },
+        { "host": "http://127.0.0.1:47322", "methods": ["GET"] },
+        { "host": "http://127.0.0.1:47323", "methods": ["GET"] }
+    ]);
+    value["powers"]["sidecar"] = json!([{
+        "program": "codium/bin/codium",
+        "ports": [47321, 47322, 47323]
+    }]);
+    edit(&mut value);
+    std::fs::write(dir.join(crate::manifest::FILE), value.to_string()).unwrap();
+    Grant::of(&read_manifest(dir).unwrap(), dir)
+}
+
+#[test]
+fn sidecar_entries_refuse_bad_shape_and_paths() {
+    let dir = plugin_dir();
+    for field in ["from", "env", "cwd"] {
+        rejected_sidecar(
+            dir.path(),
+            &|value| {
+                let mut entry = json!({ "program": "codium/bin/codium", "ports": [47321] });
+                entry[field] = json!("x");
+                value["powers"]["sidecar"] = json!([entry]);
+            },
+            &format!("unknown field `{field}`"),
+        );
+    }
+    rejected_sidecar(
+        dir.path(),
+        &|value| {
+            value["powers"]["sidecar"] = json!(
+                (0..5)
+                    .map(|index| json!({
+                        "program": format!("codium/bin/codium-{index}"),
+                        "ports": [47321]
+                    }))
+                    .collect::<Vec<_>>()
+            );
+        },
+        "at most 4 sidecar entries",
+    );
+    rejected_sidecar(
+        dir.path(),
+        &|value| {
+            value["powers"]["sidecar"] = json!([
+                { "program": "codium/bin/codium", "ports": [47321] },
+                { "program": "codium/bin/codium", "ports": [47321] }
+            ]);
+        },
+        "listed twice",
+    );
+    for program in ["", "../tool", "/abs/tool", "sub\\tool", "sub/../../tool"] {
+        rejected_sidecar(
+            dir.path(),
+            &|value| {
+                value["powers"]["sidecar"] = json!([{ "program": program, "ports": [47321] }]);
+            },
+            "inside the plugin's data folder",
+        );
+    }
+    for program in ["kg", "sub/kg.exe"] {
+        rejected_sidecar(
+            dir.path(),
+            &|value| {
+                value["powers"]["sidecar"] = json!([{ "program": program, "ports": [47321] }]);
+            },
+            "kg cannot be granted",
+        );
+    }
+    rejected_sidecar(
+        dir.path(),
+        &|value| {
+            value["powers"]["sidecar"] = json!([{ "program": "codium/bin/codium", "ports": [] }]);
+        },
+        "1 to 8",
+    );
+    rejected_sidecar(
+        dir.path(),
+        &|value| {
+            value["powers"]["sidecar"] = json!([{
+                "program": "codium/bin/codium",
+                "ports": (0..9).map(|index| 47321 + index).collect::<Vec<_>>()
+            }]);
+        },
+        "1 to 8",
+    );
+    rejected_sidecar(
+        dir.path(),
+        &|value| {
+            value["powers"]["fetch"] =
+                json!([{ "host": "http://127.0.0.1:47322", "methods": ["GET"] }]);
+            value["powers"]["sidecar"] =
+                json!([{ "program": "codium/bin/codium", "ports": [47321] }]);
+        },
+        "matching loopback fetch",
+    );
+}
+
+#[test]
+fn sidecar_allow_env_follows_runs_rules() {
+    let dir = plugin_dir();
+    for name in ["PATH", "KG_SOCKET", "lowercase", "1BAD"] {
+        rejected_sidecar(
+            dir.path(),
+            &|value| {
+                value["powers"]["sidecar"] = json!([{
+                    "program": "codium/bin/codium",
+                    "ports": [47321],
+                    "allowEnv": [name]
+                }]);
+            },
+            "cannot set environment variable",
+        );
+    }
+    rejected_sidecar(
+        dir.path(),
+        &|value| {
+            value["powers"]["sidecar"] = json!([{
+                "program": "codium/bin/codium",
+                "ports": [47321],
+                "allowEnv": (0..17).map(|index| format!("VAR_{index}")).collect::<Vec<_>>()
+            }]);
+        },
+        "at most 16",
+    );
+}
+
+#[test]
+fn sidecar_card_lines_show_one_per_entry() {
+    let dir = plugin_dir();
+    let mut value = sample_manifest();
+    value["powers"]["fetch"] = json!([
+        { "host": "http://127.0.0.1:47321", "methods": ["GET"] },
+        { "host": "http://localhost:47322", "methods": ["POST"] }
+    ]);
+    value["powers"]["sidecar"] = json!([
+        { "program": "codium/bin/codium", "ports": [47321, 47322] },
+        {
+            "program": "other/tool",
+            "ports": [47322],
+            "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]
+        }
+    ]);
+    write_plugin(dir.path(), &value);
+    let manifest = read_manifest(dir.path()).unwrap();
+    let grant = Grant::of(&manifest, dir.path());
+    let lines = grant.lines();
+    assert_eq!(
+        &lines[..2],
+        [
+            "keeps codium/bin/codium running from its own data folder while kagan is open (ports 47321, 47322), with your files and this app's access",
+            "keeps other/tool running from its own data folder while kagan is open (ports 47322), with your files and this app's access (sets ELECTRON_OZONE_PLATFORM_HINT)",
+        ],
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn sidecar_changes_ask_again_only_when_they_grow() {
+    let dir = plugin_dir();
+    let base = sidecar_grant(dir.path(), &|_| {});
+    let removed_port = sidecar_grant(dir.path(), &|value| {
+        value["powers"]["sidecar"] = json!([{
+            "program": "codium/bin/codium",
+            "ports": [47321, 47322]
+        }]);
+    });
+    assert!(
+        removed_port.within(&base),
+        "a removed port does not ask again"
+    );
+    assert!(!base.within(&removed_port));
+
+    let added_port = sidecar_grant(dir.path(), &|value| {
+        value["powers"]["fetch"] = json!([
+            { "host": "http://127.0.0.1:47321", "methods": ["GET"] },
+            { "host": "http://127.0.0.1:47322", "methods": ["GET"] },
+            { "host": "http://127.0.0.1:47323", "methods": ["GET"] },
+            { "host": "http://127.0.0.1:47324", "methods": ["GET"] }
+        ]);
+        value["powers"]["sidecar"] = json!([{
+            "program": "codium/bin/codium",
+            "ports": [47321, 47322, 47323, 47324]
+        }]);
+    });
+    assert!(!added_port.within(&base), "an added port asks again");
+    assert!(
+        added_port.added(&base).iter().any(|line| line
+            == "keeps codium/bin/codium running from its own data folder while kagan is open (ports 47321, 47322, 47323, 47324), with your files and this app's access"),
+        "{:?}",
+        added_port.added(&base)
+    );
+
+    let added_entry = sidecar_grant(dir.path(), &|value| {
+        value["powers"]["sidecar"] = json!([
+            { "program": "codium/bin/codium", "ports": [47321, 47322, 47323] },
+            { "program": "other/tool", "ports": [47323] }
+        ]);
+    });
+    assert!(!added_entry.within(&base), "an added entry asks again");
+    assert!(
+        added_entry.added(&base).iter().any(|line| line
+            == "keeps other/tool running from its own data folder while kagan is open (ports 47323), with your files and this app's access"),
+        "{:?}",
+        added_entry.added(&base)
+    );
+
+    let with_env = sidecar_grant(dir.path(), &|value| {
+        value["powers"]["sidecar"] = json!([{
+            "program": "codium/bin/codium",
+            "ports": [47321, 47322, 47323],
+            "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]
+        }]);
+    });
+    assert!(!with_env.within(&base), "an added env name asks again");
+    assert!(
+        with_env.added(&base).iter().any(|line| line
+            == "keeps codium/bin/codium running from its own data folder while kagan is open (ports 47321, 47322, 47323), with your files and this app's access (sets ELECTRON_OZONE_PLATFORM_HINT)"),
+        "{:?}",
+        with_env.added(&base)
+    );
+    assert!(
+        base.within(&with_env),
+        "a removed env name does not ask again"
+    );
+}
+
+#[test]
+fn sidecar_intersect_keeps_only_approved_ports_and_env() {
+    let dir = plugin_dir();
+    let wide = sidecar_grant(dir.path(), &|value| {
+        value["powers"]["sidecar"] = json!([{
+            "program": "codium/bin/codium",
+            "ports": [47321, 47322, 47323],
+            "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT", "TZ"]
+        }]);
+    });
+    let asked = sidecar_grant(dir.path(), &|value| {
+        value["powers"]["fetch"] = json!([
+            { "host": "http://127.0.0.1:47321", "methods": ["GET"] },
+            { "host": "http://127.0.0.1:47322", "methods": ["GET"] },
+            { "host": "http://127.0.0.1:47323", "methods": ["GET"] },
+            { "host": "http://127.0.0.1:47324", "methods": ["GET"] }
+        ]);
+        value["powers"]["sidecar"] = json!([{
+            "program": "codium/bin/codium",
+            "ports": [47321, 47322, 47324],
+            "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT", "TZ", "TERM_PROGRAM"]
+        }]);
+    });
+    let both = serde_json::to_value(&wide.intersect(&asked).powers).unwrap();
+    assert_eq!(both["sidecar"][0]["ports"], json!([47321, 47322]));
+    assert_eq!(
+        both["sidecar"][0]["allowEnv"],
+        json!(["ELECTRON_OZONE_PLATFORM_HINT", "TZ"])
     );
 }
 
