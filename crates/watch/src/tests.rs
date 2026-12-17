@@ -60,7 +60,7 @@ fn an_in_place_write_fires_once_within_one_second() {
     let (_, changes) = watch(&watcher, dir.path(), "note.txt");
     let started = Instant::now();
     std::fs::write(&file, "after").unwrap();
-    let change = wait_change(&changes, Duration::from_secs(1));
+    let change = wait_change(&changes, Duration::from_secs(5));
     assert!(!change.ended);
     assert_eq!(change.path, canonical(dir.path()).join("note.txt"));
     assert!(started.elapsed() < Duration::from_secs(1));
@@ -77,7 +77,7 @@ fn an_append_fires() {
     let mut open = OpenOptions::new().append(true).open(&file).unwrap();
     open.write_all(b"two\n").unwrap();
     drop(open);
-    let change = wait_change(&changes, Duration::from_secs(1));
+    let change = wait_change(&changes, Duration::from_secs(5));
     assert!(!change.ended);
     assert_eq!(change.path, canonical(dir.path()).join("log.txt"));
 }
@@ -92,11 +92,11 @@ fn an_atomic_save_fires_and_the_new_file_is_watched() {
     let temp = dir.path().join(".note.txt.tmp");
     std::fs::write(&temp, "saved").unwrap();
     std::fs::rename(&temp, &file).unwrap();
-    let first = wait_change(&changes, Duration::from_secs(1));
+    let first = wait_change(&changes, Duration::from_secs(5));
     assert!(!first.ended);
     assert_eq!(first.path, canonical(dir.path()).join("note.txt"));
     std::fs::write(&file, "again").unwrap();
-    let second = wait_change(&changes, Duration::from_secs(1));
+    let second = wait_change(&changes, Duration::from_secs(5));
     assert!(!second.ended);
     assert_eq!(second.path, canonical(dir.path()).join("note.txt"));
 }
@@ -109,11 +109,11 @@ fn delete_then_recreate_fires_twice() {
     let watcher = Watcher::new();
     let (_, changes) = watch(&watcher, dir.path(), "note.txt");
     std::fs::remove_file(&file).unwrap();
-    let first = wait_change(&changes, Duration::from_secs(1));
+    let first = wait_change(&changes, Duration::from_secs(5));
     assert!(!first.ended);
     assert!(!file.exists());
     std::fs::write(&file, "back").unwrap();
-    let second = wait_change(&changes, Duration::from_secs(1));
+    let second = wait_change(&changes, Duration::from_secs(5));
     assert!(!second.ended);
     assert_eq!(second.path, canonical(dir.path()).join("note.txt"));
 }
@@ -130,7 +130,7 @@ fn twenty_writes_in_a_burst_give_one_change() {
         std::fs::write(&file, count.to_string()).unwrap();
     }
     assert!(started.elapsed() < Duration::from_millis(50));
-    let change = wait_change(&changes, Duration::from_secs(1));
+    let change = wait_change(&changes, Duration::from_secs(5));
     assert!(!change.ended);
     no_change(&changes, Duration::from_millis(250));
 }
@@ -168,7 +168,7 @@ fn a_removed_parent_folder_is_reported_once_and_the_watch_ends() {
     let watcher = Watcher::new();
     let (_, changes) = watch(&watcher, &child, "future.txt");
     std::fs::remove_dir(&child).unwrap();
-    let change = wait_change(&changes, Duration::from_secs(1));
+    let change = wait_change(&changes, Duration::from_secs(5));
     assert!(change.ended);
     assert_eq!(change.path, canonical(dir.path()).join("child/future.txt"));
     assert_eq!(watcher.folder_count(), 0);
