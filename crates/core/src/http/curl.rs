@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 use super::{
-    HttpError, MAX_HEAD, Request, Response, io_error, is_forbidden_control, parse_content_length,
-    parse_head, remaining,
+    HttpError, MAX_HEAD, Proxy, Request, Response, io_error, is_forbidden_control,
+    parse_content_length, parse_head, remaining,
 };
 
 const CURL_MAX_FILESIZE_EXIT: i32 = 63;
@@ -180,7 +180,6 @@ pub(super) fn https_download_to(
     request: &Request<'_>,
     deadline: Instant,
     output: &Path,
-    cancel: &AtomicBool,
     limit: u64,
 ) -> Result<CurlHead, HttpError> {
     let program = active_program();
@@ -193,7 +192,7 @@ pub(super) fn https_download_to(
         request,
         deadline,
         output,
-        Some(cancel),
+        request.cancel,
         HttpErrors::Fail,
         limit,
     )
@@ -241,8 +240,6 @@ fn run_curl(
             "--globoff",
             "--silent",
             "--show-error",
-            "--noproxy",
-            "*",
             "--max-redirs",
             "0",
             "--proto",
@@ -274,12 +271,21 @@ fn run_curl(
     if matches!(http_errors, HttpErrors::Fail) {
         command.arg("--fail");
     }
+    if matches!(request.proxy, Proxy::Refuse) {
+        command.args(["--noproxy", "*"]);
+    }
     if let Some(upload) = &upload {
         command
             .arg("--data-binary")
             .arg(format!("@{}", upload.path().display()));
     }
-    let mut child = command.spawn().map_err(HttpError::Io)?;
+    let mut child = command.spawn().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            HttpError::MissingCurl
+        } else {
+            HttpError::Io(error)
+        }
+    })?;
     let write_result = if let Some(mut stdin) = child.stdin.take() {
         let result = stdin.write_all(config.as_bytes());
         drop(stdin);
@@ -293,7 +299,7 @@ fn run_curl(
         return Err(if status.code() == Some(CURL_MAX_FILESIZE_EXIT) {
             HttpError::TooBig(limit)
         } else {
-            curl_failure(&mut child, status)
+            curl_failure(&mut child, status, url)
         });
     }
     write_result.map_err(|error| HttpError::Curl(error.to_string()))?;
@@ -331,7 +337,22 @@ fn wait_for_curl(
     }
 }
 
-fn curl_failure(child: &mut std::process::Child, status: std::process::ExitStatus) -> HttpError {
+fn curl_failure(
+    child: &mut std::process::Child,
+    status: std::process::ExitStatus,
+    url: &Url,
+) -> HttpError {
+    let host = url.host_str().unwrap_or("the server");
+    match status.code() {
+        Some(6) => return HttpError::Curl(format!("could not find {host}")),
+        Some(7) => return HttpError::Curl(format!("could not connect to {host}")),
+        Some(28) => return HttpError::Timeout,
+        Some(35) => {
+            return HttpError::Curl(format!("could not establish a secure connection to {host}"));
+        }
+        Some(60) => return HttpError::Curl(format!("the certificate for {host} did not verify")),
+        _ => {}
+    }
     let stderr = child.stderr.take().map_or_else(String::new, |mut pipe| {
         let mut text = String::new();
         let _ = pipe.read_to_string(&mut text);
@@ -343,4 +364,57 @@ fn curl_failure(child: &mut std::process::Child, status: std::process::ExitStatu
         stderr
     };
     HttpError::Curl(reason)
+}
+
+#[cfg(all(unix, any(test, feature = "test")))]
+pub fn fake_curl(dir: &std::path::Path, behavior: &str) -> std::io::Result<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let program = dir.join("fake-curl");
+    let args = dir.join("args.txt");
+    let config = dir.join("config.txt");
+    let urls = dir.join("urls.txt");
+    let upload = dir.join("upload.bin");
+    let script = format!(
+        "#!/bin/sh
+printf '%s\\n' \"$@\" > '{args}'
+head_file=''
+out_file=''
+data_arg=''
+while [ $# -gt 0 ]; do
+  case \"$1\" in
+    --dump-header) head_file=\"$2\"; shift 2 ;;
+    --output) out_file=\"$2\"; shift 2 ;;
+    --data-binary) data_arg=\"$2\"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+cat > '{config}'
+url=\"$(sed -n 's/^url = \"\\(.*\\)\"$/\\1/p' '{config}')\"
+printf '%s\\n' \"$url\" >> '{urls}'
+if [ -n \"$data_arg\" ]; then cp \"${{data_arg#@}}\" '{upload}'; fi
+status='200 OK'
+location=''
+reply_body=''
+exit_code=0
+omit_length=0
+{behavior}
+if [ \"$exit_code\" != 0 ]; then exit \"$exit_code\"; fi
+{{
+  printf 'HTTP/1.1 %s\\r\\n' \"$status\"
+  if [ -n \"$location\" ]; then printf 'Location: %s\\r\\n' \"$location\"; fi
+  if [ \"$omit_length\" != 1 ]; then printf 'Content-Length: %s\\r\\n' \"$(printf '%s' \"$reply_body\" | wc -c | tr -d ' ')\"; fi
+  printf '\\r\\n'
+}} > \"$head_file\"
+printf '%s' \"$reply_body\" > \"$out_file\"
+",
+        args = args.display(),
+        config = config.display(),
+        urls = urls.display(),
+        upload = upload.display(),
+        behavior = behavior,
+    );
+    std::fs::write(&program, script)?;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))?;
+    Ok(program)
 }
