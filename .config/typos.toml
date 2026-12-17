@@ -1,6 +1,6 @@
 [files]
 # Generated upstream license texts. Crate names and copyright lines are not ours to correct.
-extend-exclude = ["assets/THIRD-PARTY-NOTICES.txt"]
+extend-exclude = ["assets/THIRD-PARTY-NOTICES.txt", "vendor/**"]
 
 [default]
 # Minisign public keys are base64.

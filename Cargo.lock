@@ -4853,6 +4853,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "kg-kit"
+version = "0.27.0"
+dependencies = [
+ "aho-corasick",
+ "anyhow",
+ "ashpd 0.13.13",
+ "data-url",
+ "futures",
+ "gpui-fast",
+ "gpui-fast-platform",
+ "gpui_sum_tree",
+ "html5ever",
+ "image",
+ "itertools 0.14.0",
+ "jiff 1.1.1",
+ "kg-kit",
+ "log",
+ "lsp-types",
+ "markdown",
+ "markup5ever_rcdom",
+ "notify",
+ "num-traits",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "once_cell",
+ "raw-window-handle",
+ "regex",
+ "ropey",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_repr",
+ "smallvec",
+ "smol",
+ "sys-locale",
+ "tracing",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "unicode-segmentation",
+ "uuid",
+ "web-time",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "kg-plugins"
 version = "0.27.0"
 dependencies = [

@@ -32,6 +32,7 @@ EXPECTED = {
     "kg-process": set(),
     "kg-terminal": {"kg-process"},
     "kg-webview": set(),
+    "kg-kit": set(),
 }
 
 WORKSPACE = set(EXPECTED)
@@ -100,8 +101,8 @@ for pkg in meta["packages"]:
         dep_name = dep["name"]
         if dep_name == "kg-store" and name != "kg-core":
             errors.append(f"only kg-core may depend on {dep_name}; {name} does too")
-        if dep_name == "anyhow" and name != "kg":
-            errors.append(f"only the kg binary may depend on {dep_name}; {name} does too")
+        if dep_name == "anyhow" and name not in {"kg", "kg-kit"}:
+            errors.append(f"only kg and kg-kit may depend on {dep_name}; {name} does too")
 
 for crate, want in sorted(EXPECTED.items()):
     have = normal_dep_names(crate)

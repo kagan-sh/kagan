@@ -10,6 +10,7 @@
     "**/tests.rs",
     "**/*_test.rs",
     "**/*.test.js",
-    "**/test/**"
+    "**/test/**",
+    "vendor/**"
   ]
 }
