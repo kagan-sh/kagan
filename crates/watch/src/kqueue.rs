@@ -13,6 +13,7 @@ use rustix::fs::{AtFlags, Mode, OFlags, fstat, openat, statat};
 use crate::{Folder, SourceEvent};
 
 const WAKE_IDENT: usize = 1;
+const SYNC_ATTEMPTS: usize = 4;
 
 pub(crate) struct Platform {
     kq: OwnedFd,
@@ -20,7 +21,7 @@ pub(crate) struct Platform {
     folder_fds: HashMap<RawFd, u64>,
     file_fds: HashMap<RawFd, u64>,
     #[cfg(test)]
-    after_stat: Option<Box<dyn FnOnce() + Send>>,
+    after_stat: Option<Box<dyn Fn() + Send>>,
 }
 
 pub(crate) struct Wake {
@@ -196,12 +197,12 @@ impl Platform {
     }
 
     fn sync_file(&mut self, id: u64, dir: &std::fs::File, name: &OsStr) -> io::Result<()> {
-        loop {
+        for _ in 0..SYNC_ATTEMPTS {
             let current = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)
                 .ok()
                 .map(|stat| file_id(&stat));
             #[cfg(test)]
-            if let Some(after_stat) = self.after_stat.take() {
+            if let Some(after_stat) = self.after_stat.as_ref() {
                 after_stat();
             }
             let held = self
@@ -260,6 +261,10 @@ impl Platform {
             }
             return Ok(());
         }
+        self.remove_file(id, name);
+        Err(io::Error::other(
+            "file kept changing while arming its watch",
+        ))
     }
 
     fn remove_file(&mut self, id: u64, name: &OsStr) {
@@ -331,8 +336,12 @@ mod tests {
 
         let replacement = dir.path().join("replacement.txt");
         fs::write(&replacement, "two").unwrap();
+        let replaced = std::sync::atomic::AtomicBool::new(false);
         let race_path = path.clone();
         platform.after_stat = Some(Box::new(move || {
+            if replaced.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
             let temp = race_path.with_extension("race");
             fs::write(&temp, "three").unwrap();
             fs::rename(&temp, &race_path).unwrap();
@@ -359,5 +368,44 @@ mod tests {
                 .any(|event| matches!(event, SourceEvent::Activity(0))),
             "no file watch event"
         );
+    }
+
+    #[test]
+    fn a_file_replaced_on_every_attempt_ends_with_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.txt");
+        fs::write(&path, "one").unwrap();
+        let folder = Folder {
+            path: dir.path().to_path_buf(),
+            dir: File::open(dir.path()).unwrap(),
+        };
+        let (mut platform, _wake) = new().unwrap();
+        let names = BTreeSet::from([OsString::from("note.txt")]);
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_hook = std::sync::Arc::clone(&stop);
+        let race_path = path.clone();
+        platform.after_stat = Some(Box::new(move || {
+            if stop_hook.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            let temp = race_path.with_extension("race");
+            fs::write(&temp, "two").unwrap();
+            fs::rename(&temp, &race_path).unwrap();
+        }));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = platform.add_folder(0, &folder, &names);
+            let _ = sender.send((result, platform));
+        });
+        let (result, platform) = match receiver.recv_timeout(Duration::from_secs(2)) {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                stop.store(true, std::sync::atomic::Ordering::SeqCst);
+                panic!("sync_file kept retrying without a bound");
+            }
+        };
+        assert!(result.is_err(), "sync_file reported success on exhaustion");
+        assert!(platform.folders.is_empty());
+        assert!(platform.file_fds.is_empty());
     }
 }
