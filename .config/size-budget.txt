@@ -5,7 +5,7 @@ target 35000
 vendor_ceiling 200198
 allow_expect 26
 crates/plugins/src/runtime/ui_host.rs 670
-crates/plugins/src/runtime/process.rs 712
+crates/plugins/src/runtime/process.rs 716
 crates/plugins/src/runtime/threads.rs 697
 crates/plugins/src/runtime/host/activation.rs 700
 crates/plugins/src/runtime/host/mod.rs 612

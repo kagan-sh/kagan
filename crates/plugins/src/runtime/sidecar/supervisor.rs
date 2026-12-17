@@ -32,12 +32,8 @@ pub(super) struct Run {
     pub(super) crashes: Vec<Instant>,
 }
 
-pub(super) async fn supervise(run: Run) {
-    run.run().await;
-}
-
 impl Run {
-    async fn run(mut self) {
+    pub(super) async fn run(mut self) {
         let _finish = self.finish.clone();
         if self.killed.is_closed() || self.shared.lock().closed {
             end_control(&self.shared, &self.config, Control::Unload, self.restarts);
@@ -50,7 +46,13 @@ impl Run {
             }
             return;
         }
-        let mut current = match self.spawn() {
+        let mut current = match spawn_child(
+            &self.shared,
+            &self.resolved,
+            &self.config.args,
+            &self.extra,
+            &self.executor,
+        ) {
             Ok(child) => child,
             Err(error) => {
                 finish_state(
@@ -93,16 +95,6 @@ impl Run {
                 None => return,
             }
         }
-    }
-
-    fn spawn(&self) -> Result<ChildRun, HostError> {
-        spawn_child(
-            &self.shared,
-            &self.resolved,
-            &self.config.args,
-            &self.extra,
-            &self.executor,
-        )
     }
 
     async fn restart(
@@ -174,7 +166,13 @@ impl Run {
                         self.crashes.push(Instant::now());
                         continue;
                     }
-                    match self.spawn() {
+                    match spawn_child(
+                        &self.shared,
+                        &self.resolved,
+                        &self.config.args,
+                        &self.extra,
+                        &self.executor,
+                    ) {
                         Ok(child) => {
                             publish_running(&self.shared, &self.config, child.pid, self.restarts);
                             return Some(child);

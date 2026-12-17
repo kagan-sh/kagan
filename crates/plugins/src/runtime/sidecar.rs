@@ -27,9 +27,9 @@ pub(crate) const DECLARATIONS: &str = include_str!("sidecar.d.ts");
 mod supervisor;
 
 pub(crate) use supervisor::bind_port;
-use supervisor::{Run, make_status, supervise};
+use supervisor::{Run, make_status};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SidecarState {
     Starting,
@@ -39,7 +39,7 @@ pub(crate) enum SidecarState {
     Failed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SidecarStatus {
     pub(crate) seq: u64,
@@ -329,7 +329,7 @@ impl Sidecar {
                 crashes: Vec::new(),
             };
             let background = executor.spawn(async move {
-                supervise(run).await;
+                run.run().await;
             });
             let key = format!("sidecar-{}", NEXT.fetch_add(1, Ordering::Relaxed));
             let cleanup_key = key.clone();
@@ -453,16 +453,7 @@ pub(crate) fn plan_start(
         ))
         .with_kind("port-not-declared"));
     }
-    for key in env.keys() {
-        if !entry.allow_env.contains(key) {
-            return Err(HostError::new(format!(
-                "environment variable {key} is not granted for sidecar"
-            ))
-            .with_kind("not-granted"));
-        }
-    }
-    let extra = crate::process::env_options(&entry.allow_env, Some(env.clone()), "sidecar")
-        .map_err(|error| error.with_kind("invalid"))?;
+    let extra = crate::process::env_options(&entry.allow_env, Some(&env), "sidecar")?;
     let resolved = crate::process::resolve_data(program, data_dir)
         .map_err(|error| error.with_kind("invalid"))?;
     Ok(StartPlan {

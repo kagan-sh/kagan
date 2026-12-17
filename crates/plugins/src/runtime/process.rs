@@ -344,7 +344,7 @@ fn call(
     let wanted = options.cwd.unwrap_or_else(|| root.to_owned());
     let cwd = with_app(|cx| allowed_folder(cx, &wanted, root, data_dir))
         .and_then(|folder| folder.map_err(HostError::new))?;
-    let extra = env_options(&entry.allow_env, options.env, "run")?;
+    let extra = env_options(&entry.allow_env, options.env.as_ref(), "run")?;
     let timeout = capped_timeout(options.timeout_ms)?;
     Ok(Call {
         program,
@@ -360,33 +360,37 @@ fn call(
 
 pub(crate) fn env_options(
     allow_env: &BTreeSet<String>,
-    env: Option<BTreeMap<String, String>>,
+    env: Option<&BTreeMap<String, String>>,
     kind: &str,
 ) -> Result<Vec<(OsString, OsString)>, HostError> {
     let mut extra = Vec::new();
     if let Some(env) = env {
         for (key, value) in env {
-            if !allow_env.contains(&key) {
+            if !allow_env.contains(key) {
                 return Err(HostError::new(format!(
                     "environment variable {key} is not granted for {kind}"
-                )));
+                ))
+                .with_kind("not-granted"));
             }
-            if is_forbidden_child_env(&key) {
+            if is_forbidden_child_env(key) {
                 return Err(HostError::new(format!(
                     "environment variable {key} cannot be set for {kind}"
-                )));
+                ))
+                .with_kind("invalid"));
             }
             if value.contains('\0') {
                 return Err(HostError::new(format!(
                     "environment variable {key} cannot hold a NUL byte"
-                )));
+                ))
+                .with_kind("invalid"));
             }
             if value.len() > MAX_ENV_VALUE {
                 return Err(HostError::new(format!(
                     "environment variable {key} is longer than {MAX_ENV_VALUE} bytes"
-                )));
+                ))
+                .with_kind("invalid"));
             }
-            extra.push((OsString::from(key), OsString::from(value)));
+            extra.push((OsString::from(key.as_str()), OsString::from(value.as_str())));
         }
     }
     Ok(extra)
