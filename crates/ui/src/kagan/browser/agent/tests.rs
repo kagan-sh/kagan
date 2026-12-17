@@ -6,7 +6,6 @@ use kg_core::Workspace;
 use kg_domain::{BrowserOp, Op, OpError, OpResult, ThreadId};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 const IDLE_ENDED: &str = "the browser session ended after 30 idle minutes";
