@@ -1208,12 +1208,12 @@ fn the_plugin_declarations_match_the_golden() {
     )
     .unwrap();
     let watch = "export function watch(path: string): Promise<void>;\nexport function unwatch(path: string): void;\nexport function changed(): Promise<string[]>;\n";
+    assert!(
+        golden.contains(watch),
+        "the golden lacks the watch declarations"
+    );
     #[cfg(unix)]
     {
-        assert!(
-            golden.contains(watch),
-            "the golden lacks the watch declarations"
-        );
         assert_eq!(generated, golden);
     }
     #[cfg(not(unix))]
