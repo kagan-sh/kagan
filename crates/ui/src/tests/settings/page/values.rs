@@ -231,6 +231,7 @@ pub(in crate::tests) fn write_plugin(data: &Path, folder: &str, manifest: &Value
             approved: json!({"powers": {}, "downloads": {}, "folders": folders}),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

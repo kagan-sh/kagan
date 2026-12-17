@@ -1,0 +1,437 @@
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use async_channel::{Receiver, Sender};
+use futures::FutureExt as _;
+use futures::io::{AsyncRead, AsyncReadExt as _};
+use gpui::{BackgroundExecutor, Task};
+use kg_process::Process;
+
+use crate::Level;
+use crate::module::HostError;
+
+use super::{
+    OUTPUT_TAIL, Restart, RunConfig, Shared, SidecarState, SidecarStatus, program_label,
+    restart_policy,
+};
+
+pub(super) struct Run {
+    pub(super) shared: Arc<Shared>,
+    pub(super) config: RunConfig,
+    pub(super) resolved: PathBuf,
+    pub(super) extra: Vec<(OsString, OsString)>,
+    pub(super) killed: Receiver<()>,
+    pub(super) finish: Sender<()>,
+    pub(super) spawned: Option<Sender<Result<SidecarStatus, HostError>>>,
+    pub(super) executor: BackgroundExecutor,
+    pub(super) restarts: u32,
+    pub(super) crashes: Vec<Instant>,
+}
+
+impl Run {
+    pub(super) async fn run(mut self) {
+        let _finish = self.finish.clone();
+        if self.killed.is_closed() || self.shared.lock().closed {
+            end_control(&self.shared, &self.config, Control::Unload, self.restarts);
+            if let Some(reply) = self.spawned.take() {
+                let _ = reply
+                    .send(Err(
+                        HostError::new("the plugin was unloaded").with_kind("unloaded")
+                    ))
+                    .await;
+            }
+            return;
+        }
+        let mut current = match spawn_child(
+            &self.shared,
+            &self.resolved,
+            &self.config.args,
+            &self.extra,
+            &self.executor,
+        ) {
+            Ok(child) => child,
+            Err(error) => {
+                finish_state(
+                    &self.shared,
+                    &self.config,
+                    SidecarState::Stopped,
+                    self.restarts,
+                    None,
+                    String::new(),
+                );
+                if let Some(reply) = self.spawned.take() {
+                    let _ = reply.send(Err(error)).await;
+                }
+                return;
+            }
+        };
+        let status = publish_running(&self.shared, &self.config, current.pid, self.restarts);
+        if let Some(reply) = self.spawned.take() {
+            let _ = reply.send(Ok(status)).await;
+        }
+        loop {
+            let exit = match wait_child(&mut current.process, &self.killed).await {
+                WaitOutcome::Exited(result) => result,
+                WaitOutcome::Control(control) => {
+                    let _ = current.finish().await;
+                    end_control(&self.shared, &self.config, control, self.restarts);
+                    return;
+                }
+            };
+            let tail = current.finish().await;
+            let last_exit = exit.as_ref().ok().and_then(std::process::ExitStatus::code);
+            let mut last_tail = match &exit {
+                Ok(_) => tail,
+                Err(error) => format!("{error}: {tail}"),
+            };
+            log_exit(&self.shared, &self.config, last_exit, &last_tail);
+            self.crashes.push(Instant::now());
+            match self.restart(last_exit, &mut last_tail).await {
+                Some(child) => current = child,
+                None => return,
+            }
+        }
+    }
+
+    async fn restart(
+        &mut self,
+        mut last_exit: Option<i32>,
+        last_tail: &mut String,
+    ) -> Option<ChildRun> {
+        loop {
+            match restart_policy(&self.crashes, Instant::now()) {
+                Restart::GiveUp => {
+                    finish_state(
+                        &self.shared,
+                        &self.config,
+                        SidecarState::Failed,
+                        self.restarts,
+                        last_exit,
+                        last_tail.clone(),
+                    );
+                    self.shared.log(
+                        Level::Error,
+                        &format!(
+                            "{} stopped 3 times in 10 minutes; not restarting: exit {:?}: {last_tail}",
+                            program_label(&self.config.program),
+                            last_exit
+                        ),
+                    );
+                    return None;
+                }
+                Restart::After(delay) => {
+                    self.restarts = self.restarts.saturating_add(1);
+                    publish_restarting(
+                        &self.shared,
+                        &self.config,
+                        self.restarts,
+                        last_exit,
+                        last_tail.clone(),
+                        delay,
+                    );
+                    match wait_backoff(&self.executor, delay, &self.killed).await {
+                        Backoff::Ready => {
+                            let mut inner = self.shared.lock();
+                            inner.backoff = None;
+                            if inner.closed || self.killed.is_closed() {
+                                drop(inner);
+                                end_control(
+                                    &self.shared,
+                                    &self.config,
+                                    Control::Unload,
+                                    self.restarts,
+                                );
+                                return None;
+                            }
+                        }
+                        Backoff::Control(control) => {
+                            end_control(&self.shared, &self.config, control, self.restarts);
+                            return None;
+                        }
+                    }
+                    if let Err(error) = bind_port(self.config.port) {
+                        self.shared.log(
+                            Level::Warn,
+                            &format!(
+                                "{} cannot restart: {error}",
+                                program_label(&self.config.program)
+                            ),
+                        );
+                        last_exit = None;
+                        *last_tail = error.to_string();
+                        self.crashes.push(Instant::now());
+                        continue;
+                    }
+                    match spawn_child(
+                        &self.shared,
+                        &self.resolved,
+                        &self.config.args,
+                        &self.extra,
+                        &self.executor,
+                    ) {
+                        Ok(child) => {
+                            publish_running(&self.shared, &self.config, child.pid, self.restarts);
+                            return Some(child);
+                        }
+                        Err(error) => {
+                            self.shared.log(
+                                Level::Warn,
+                                &format!(
+                                    "{} cannot restart: {error}",
+                                    program_label(&self.config.program)
+                                ),
+                            );
+                            last_exit = None;
+                            *last_tail = error.to_string();
+                            self.crashes.push(Instant::now());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn end_control(shared: &Shared, config: &RunConfig, control: Control, restarts: u32) {
+    match control {
+        Control::Stop => {
+            finish_state(
+                shared,
+                config,
+                SidecarState::Stopped,
+                restarts,
+                None,
+                String::new(),
+            );
+        }
+        Control::Unload => {
+            let mut inner = shared.lock();
+            inner.active = None;
+            inner.backoff = None;
+            inner.closed = true;
+            inner.notify();
+        }
+    }
+}
+
+pub(super) fn make_status(
+    config: &RunConfig,
+    state: SidecarState,
+    pid: Option<u32>,
+    restarts: u32,
+    exit_code: Option<i32>,
+    tail: String,
+) -> SidecarStatus {
+    SidecarStatus {
+        seq: 0,
+        program: config.program.clone(),
+        state,
+        port: config.port,
+        pid,
+        restarts,
+        exit_code,
+        tail,
+    }
+}
+
+fn publish_running(shared: &Shared, config: &RunConfig, pid: u32, restarts: u32) -> SidecarStatus {
+    let mut inner = shared.lock();
+    inner.publish(make_status(
+        config,
+        SidecarState::Running,
+        Some(pid),
+        restarts,
+        None,
+        String::new(),
+    ))
+}
+
+fn publish_restarting(
+    shared: &Shared,
+    config: &RunConfig,
+    restarts: u32,
+    exit_code: Option<i32>,
+    tail: String,
+    delay: Duration,
+) -> SidecarStatus {
+    let mut inner = shared.lock();
+    inner.backoff = Some(Instant::now() + delay);
+    inner.publish(make_status(
+        config,
+        SidecarState::Restarting,
+        None,
+        restarts,
+        exit_code,
+        tail,
+    ))
+}
+
+fn finish_state(
+    shared: &Shared,
+    config: &RunConfig,
+    state: SidecarState,
+    restarts: u32,
+    exit_code: Option<i32>,
+    tail: String,
+) -> SidecarStatus {
+    let mut inner = shared.lock();
+    let stop_requested = inner
+        .active
+        .as_ref()
+        .is_some_and(|active| active.stop_requested);
+    inner.active = None;
+    inner.backoff = None;
+    let (state, exit_code, tail) = if stop_requested && state == SidecarState::Failed {
+        (SidecarState::Stopped, None, String::new())
+    } else {
+        (state, exit_code, tail)
+    };
+    inner.publish(make_status(config, state, None, restarts, exit_code, tail))
+}
+
+fn log_exit(shared: &Shared, config: &RunConfig, exit_code: Option<i32>, tail: &str) {
+    let code = exit_code.map_or_else(|| "signal".to_owned(), |code| code.to_string());
+    shared.log(
+        Level::Warn,
+        &format!(
+            "sidecar {} exited with code {code}: {tail}",
+            program_label(&config.program)
+        ),
+    );
+}
+
+pub(crate) fn bind_port(port: u16) -> Result<(), HostError> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port))
+        .map_err(|_| HostError::new(format!("port {port} is busy")).with_kind("port-busy"))?;
+    drop(listener);
+    Ok(())
+}
+
+type Tail = Arc<Mutex<VecDeque<u8>>>;
+
+struct ChildRun {
+    process: Process,
+    pid: u32,
+    readers: Vec<Task<()>>,
+    tail: Tail,
+}
+
+impl ChildRun {
+    async fn finish(mut self) -> String {
+        self.process.kill();
+        for reader in self.readers.drain(..) {
+            let () = reader.await;
+        }
+        let ring = self.tail.lock().unwrap_or_else(PoisonError::into_inner);
+        String::from_utf8_lossy(&ring.iter().copied().collect::<Vec<_>>()).into_owned()
+    }
+}
+
+fn spawn_child(
+    shared: &Shared,
+    resolved: &Path,
+    args: &[String],
+    extra: &[(OsString, OsString)],
+    executor: &BackgroundExecutor,
+) -> Result<ChildRun, HostError> {
+    let command = crate::process::command(
+        resolved,
+        true,
+        args,
+        &shared.data_dir,
+        false,
+        extra.to_vec(),
+    )?;
+    let mut process = Process::spawn(command, Stdio::null(), Stdio::piped(), Stdio::piped())
+        .map_err(|error| {
+            HostError::new(format!("cannot start {}: {error}", resolved.display()))
+                .with_kind("invalid")
+        })?;
+    let child = process.child();
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| HostError::new("missing stdout"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| HostError::new("missing stderr"))?;
+    let pid = child.id();
+    let tail: Tail = Arc::new(Mutex::new(VecDeque::new()));
+    let readers = vec![
+        drain(stdout, tail.clone(), executor),
+        drain(stderr, tail.clone(), executor),
+    ];
+    Ok(ChildRun {
+        process,
+        pid,
+        readers,
+        tail,
+    })
+}
+
+fn drain(
+    mut pipe: impl AsyncRead + Unpin + Send + 'static,
+    tail: Tail,
+    executor: &BackgroundExecutor,
+) -> Task<()> {
+    executor.spawn(async move {
+        let mut buffer = [0_u8; 4096];
+        loop {
+            match pipe.read(&mut buffer).await {
+                Ok(0) | Err(_) => break,
+                Ok(read) => {
+                    let mut ring = tail.lock().unwrap_or_else(PoisonError::into_inner);
+                    ring.extend(buffer[..read].iter().copied());
+                    let excess = ring.len().saturating_sub(OUTPUT_TAIL);
+                    ring.drain(..excess);
+                }
+            }
+        }
+    })
+}
+
+enum WaitOutcome {
+    Exited(std::io::Result<std::process::ExitStatus>),
+    Control(Control),
+}
+
+#[derive(Clone, Copy)]
+enum Control {
+    Stop,
+    Unload,
+}
+
+enum Backoff {
+    Ready,
+    Control(Control),
+}
+
+fn control(message: Result<(), async_channel::RecvError>) -> Control {
+    match message {
+        Ok(()) => Control::Stop,
+        Err(_) => Control::Unload,
+    }
+}
+
+async fn wait_child(process: &mut Process, killed: &Receiver<()>) -> WaitOutcome {
+    futures::select_biased! {
+        message = killed.recv().fuse() => WaitOutcome::Control(control(message)),
+        status = process.child().status().fuse() => WaitOutcome::Exited(status),
+    }
+}
+
+async fn wait_backoff(
+    executor: &BackgroundExecutor,
+    delay: Duration,
+    killed: &Receiver<()>,
+) -> Backoff {
+    futures::select_biased! {
+        message = killed.recv().fuse() => Backoff::Control(control(message)),
+        () = executor.timer(delay).fuse() => Backoff::Ready,
+    }
+}

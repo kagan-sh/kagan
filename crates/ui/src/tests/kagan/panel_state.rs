@@ -44,6 +44,7 @@ fn install_side(data: &Path) {
             approved: serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

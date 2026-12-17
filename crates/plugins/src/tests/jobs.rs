@@ -326,6 +326,7 @@ fn a_cli_command_two_plugins_declare_is_refused(cx: &mut TestAppContext) {
             enabled: true,
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         }
     };

@@ -172,6 +172,7 @@ impl Workspace {
                 approved,
                 skills,
                 error: None,
+                note: None,
                 state: None,
             }))
         })

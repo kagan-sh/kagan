@@ -70,6 +70,7 @@ fn install(data: &Path) {
             approved: json!({"powers": {}, "page_store": true}),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

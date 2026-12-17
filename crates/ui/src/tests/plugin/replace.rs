@@ -92,6 +92,7 @@ fn install_web(data: &Path, id: &str, proof: Option<&Path>) {
             approved: json!({"powers": {"areas": ["threads", "chat"]}, "downloads": {}, "folders": {}}),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

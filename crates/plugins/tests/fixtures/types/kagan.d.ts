@@ -73,6 +73,15 @@ export function run(program: string, args: string[], options?: { cwd?: string; s
 declare module "kagan/downloads" {
 export function download(url: string, dest: string, options: { sha256: string; maxBytes?: number }): Promise<{ bytes: number; sha256: string; url: string }>;
 }
+declare module "kagan/sidecar" {
+export type SidecarState = "starting" | "running" | "restarting" | "stopped" | "failed";
+export type SidecarStatus = { seq: number; program: string; state: SidecarState; port: number; pid: number | null; restarts: number; exitCode: number | null; tail: string };
+export function start(program: string, args: string[], options: { port: number; env?: Record<string, string> }): Promise<SidecarStatus>;
+export function stop(): Promise<void>;
+export function status(): SidecarStatus | null;
+export function changed(afterSeq: number): Promise<SidecarStatus>;
+
+}
 declare module "kagan/threads" {
 export type Status = "pending" | "idle" | "starting" | "active" | "stopping" | "error";
 export interface Thread {

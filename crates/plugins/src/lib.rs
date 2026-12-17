@@ -15,8 +15,8 @@ pub(crate) use runtime::log::{Level, log};
 pub use runtime::strip::{PluginStrip, StatusItem, StatusTone};
 pub(crate) use runtime::{
     area, ask, browser, chat, clipboard, commands, database, downloads, fetch, files, fs, host,
-    jobs, local_storage, module, ops, page, process, programs, secret, strip, threads, ui_host,
-    watchdog, web_store,
+    jobs, local_storage, module, ops, page, process, programs, secret, sidecar, strip, threads,
+    ui_host, watchdog, web_store,
 };
 
 #[cfg(test)]
