@@ -10,13 +10,14 @@ use async_channel::Receiver;
 use crate::{Change, Folder, Watcher};
 
 fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap()
+    std::fs::canonicalize(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
 fn fold(path: &Path) -> Folder {
     let path = canonical(path);
-    let root = File::open(&path).unwrap();
-    Folder::open(&root, Path::new(""), &path).unwrap()
+    let root = File::open(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    Folder::open(&root, Path::new(""), &path)
+        .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
 fn watch(watcher: &Watcher, folder: &Path, name: &str) -> (crate::WatchId, Receiver<Change>) {
@@ -25,7 +26,7 @@ fn watch(watcher: &Watcher, folder: &Path, name: &str) -> (crate::WatchId, Recei
         .watch(fold(folder), OsString::from(name), move |change| {
             let _ = sender.try_send(change);
         })
-        .unwrap();
+        .unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
     (id, receiver)
 }
 

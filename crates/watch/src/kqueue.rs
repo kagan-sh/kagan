@@ -397,12 +397,9 @@ mod tests {
             let result = platform.add_folder(0, &folder, &names);
             let _ = sender.send((result, platform));
         });
-        let (result, platform) = match receiver.recv_timeout(Duration::from_secs(2)) {
-            Ok(outcome) => outcome,
-            Err(_) => {
-                stop.store(true, std::sync::atomic::Ordering::SeqCst);
-                panic!("sync_file kept retrying without a bound");
-            }
+        let Ok((result, platform)) = receiver.recv_timeout(Duration::from_secs(2)) else {
+            stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            panic!("sync_file kept retrying without a bound");
         };
         assert!(result.is_err(), "sync_file reported success on exhaustion");
         assert!(platform.folders.is_empty());
