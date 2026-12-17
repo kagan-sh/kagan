@@ -15,20 +15,7 @@ const MAX_BYTES: u64 = 1024 * 1024;
 const MAX_LIST_ENTRIES: usize = 10_000;
 const MAX_LIST_NAME_BYTES: usize = 1024 * 1024;
 
-const READ_DECLARATIONS: &str = "export function read(path: string, options: { offset: number; maxBytes: number }): Promise<{ text: string; next: number; size: number }>;\nexport function list(dir: string): Promise<{ path: string; size: number; modifiedMs: number }[]>;";
-#[cfg(unix)]
-const WATCH_DECLARATIONS: &str = "\nexport function watch(path: string): Promise<void>;\nexport function unwatch(path: string): void;\nexport function changed(): Promise<string[]>;";
-
-fn declarations() -> String {
-    #[cfg(unix)]
-    {
-        format!("{READ_DECLARATIONS}{WATCH_DECLARATIONS}")
-    }
-    #[cfg(not(unix))]
-    {
-        READ_DECLARATIONS.to_owned()
-    }
-}
+const DECLARATIONS: &str = "export function read(path: string, options: { offset: number; maxBytes: number }): Promise<{ text: string; next: number; size: number }>;\nexport function list(dir: string): Promise<{ path: string; size: number; modifiedMs: number }[]>;\nexport function watch(path: string): Promise<void>;\nexport function unwatch(path: string): void;\nexport function changed(): Promise<string[]>;";
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
@@ -55,16 +42,12 @@ pub(crate) enum Error {
     ListLimit,
     #[error("{0}")]
     IoMessage(std::io::Error),
-    #[cfg(unix)]
     #[error("{} is not a file", .0.display())]
     NotAFile(PathBuf),
-    #[cfg(unix)]
     #[error("the folder of {} is missing", .0.display())]
     NoFolder(PathBuf),
-    #[cfg(unix)]
     #[error("a plugin may watch at most 16 files")]
     TooManyWatches,
-    #[cfg(unix)]
     #[error("changed() is already waiting")]
     AlreadyWaiting,
 }
@@ -77,12 +60,12 @@ impl From<std::io::Error> for Error {
 
 pub(crate) fn module(
     roots: Option<&[PathBuf]>,
-    #[cfg(unix)] watch: Option<(&kg_watch::Watcher, &crate::runtime::watch::Watches)>,
+    watch: Option<(&kg_watch::Watcher, &crate::runtime::watch::Watches)>,
     id: &kg_domain::PluginId,
     secrets: &crate::secret::Store,
-    #[cfg(unix)] data: &Path,
+    data: &Path,
 ) -> HostModule {
-    let module = HostModule::new("kagan/files").declarations(declarations());
+    let module = HostModule::new("kagan/files").declarations(DECLARATIONS);
     let Some(roots) = roots else {
         return module;
     };
@@ -105,8 +88,7 @@ pub(crate) fn module(
             let roots = Arc::clone(&list_roots);
             spawn(move || list_dir(&roots, Path::new(&path)))
         });
-    #[cfg(unix)]
-    let module = match watch {
+    match watch {
         Some((source, registry)) => {
             let watch_roots = Arc::clone(&held);
             let watch_source = source.clone();
@@ -146,8 +128,7 @@ pub(crate) fn module(
             })
         }
         None => module,
-    };
-    module
+    }
 }
 
 fn spawn(
@@ -403,6 +384,13 @@ fn held_key(dir: &Dir) -> std::io::Result<(u32, u64)> {
 pub(crate) fn root_file(dir: &Dir) -> std::io::Result<std::fs::File> {
     use std::os::fd::{AsFd as _, OwnedFd};
     let owned: OwnedFd = dir.as_fd().try_clone_to_owned()?;
+    Ok(std::fs::File::from(owned))
+}
+
+#[cfg(windows)]
+pub(crate) fn root_file(dir: &Dir) -> std::io::Result<std::fs::File> {
+    use std::os::windows::io::{AsHandle, OwnedHandle};
+    let owned: OwnedHandle = dir.as_handle().try_clone_to_owned()?;
     Ok(std::fs::File::from(owned))
 }
 
