@@ -91,59 +91,43 @@ setInterval(() => {
 }
 
 const TIMER_REFERENCE_MS: u64 = 1000;
-const TIMER_WINDOW_MS: u64 = 2;
+
+fn assert_zero_delay_floor(source: &str, floor_ms: u64, label: &str) {
+    let (probe, _records) = Probe::new();
+    let (_root, script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    let mut delays = script.timer_delays();
+    delays.sort_unstable();
+    assert_eq!(
+        delays,
+        [
+            Duration::from_millis(floor_ms),
+            Duration::from_millis(TIMER_REFERENCE_MS)
+        ],
+        "the zero-delay {label} and reference delays"
+    );
+}
 
 #[test]
 fn a_zero_delay_timer_respects_the_floor() {
-    let (probe, _records) = Probe::new();
-    let source = r"
+    assert_zero_delay_floor(
+        r"
 setTimeout(() => {}, 0);
 setTimeout(() => {}, 1000);
-";
-    let (_root, mut script) =
-        load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let zero = script.next_timer().expect("a timer is pending");
-    script
-        .fire_timers(zero)
-        .expect("fire the zero-delay timeout");
-    let reference = script.next_timer().expect("the reference timer is pending");
-    let gap = reference.duration_since(zero);
-    let floor = Duration::from_millis(4);
-    let expected = Duration::from_millis(TIMER_REFERENCE_MS)
-        .checked_sub(floor)
-        .expect("the reference delay exceeds the floor");
-    let window = Duration::from_millis(TIMER_WINDOW_MS);
-    assert!(
-        gap >= expected.saturating_sub(window) && gap <= expected + window,
-        "the zero-delay timeout gap was {gap:?}, not {expected:?} ± {window:?}"
+",
+        4,
+        "timeout",
     );
 }
 
 #[test]
 fn a_zero_delay_interval_respects_the_floor() {
-    let (probe, _records) = Probe::new();
-    let source = r"
+    assert_zero_delay_floor(
+        r"
 const handle = setInterval(() => clearInterval(handle), 0);
 setInterval(() => {}, 1000);
-";
-    let (_root, mut script) =
-        load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let zero = script.next_timer().expect("the interval is pending");
-    script
-        .fire_timers(zero)
-        .expect("fire the zero-delay interval");
-    let reference = script
-        .next_timer()
-        .expect("the reference interval is pending");
-    let gap = reference.duration_since(zero);
-    let floor = Duration::from_millis(10);
-    let expected = Duration::from_millis(TIMER_REFERENCE_MS)
-        .checked_sub(floor)
-        .expect("the reference delay exceeds the floor");
-    let window = Duration::from_millis(TIMER_WINDOW_MS);
-    assert!(
-        gap >= expected.saturating_sub(window) && gap <= expected + window,
-        "the zero-delay interval gap was {gap:?}, not {expected:?} ± {window:?}"
+",
+        10,
+        "interval",
     );
 }
 

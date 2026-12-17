@@ -19,7 +19,8 @@ use crate::sidecar::{Restart, StartOptions, bind_port, plan_start, restart_polic
 #[cfg(unix)]
 use super::run;
 use super::{
-    Port, dispatched, free_port, installed_at, open, sample_manifest, settled, thread, write_plugin,
+    Port, dispatched, free_port, installed_at, listen, open, sample_manifest, settled, thread,
+    write_plugin,
 };
 
 const ID: &str = "dev.test.echo";
@@ -143,20 +144,6 @@ fn start_with(
 
 fn start(cx: &mut TestAppContext, port: &mut Port, program: &str) -> Value {
     start_with(cx, port, program, None).unwrap()
-}
-
-#[cfg(unix)]
-fn listen(port: u16) -> std::net::TcpListener {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        match std::net::TcpListener::bind(("127.0.0.1", port)) {
-            Ok(listener) => return listener,
-            Err(_) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(error) => panic!("cannot bind port {port}: {error}"),
-        }
-    }
 }
 
 fn data_dir(cx: &mut TestAppContext) -> PathBuf {
@@ -317,11 +304,7 @@ fn start_checks_refuse_bad_program_port_env_and_busy_port() {
     assert!(check("missing", number, &[]).is_err());
     assert_eq!(bind_port(number).unwrap_err().kind(), Some("port-busy"));
     port.release();
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while bind_port(number).is_err() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(bind_port(number).is_ok());
+    let _listening = listen(number);
 }
 
 #[cfg(unix)]

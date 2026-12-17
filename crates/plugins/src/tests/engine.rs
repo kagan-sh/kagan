@@ -344,6 +344,18 @@ fn wait_for_thrown_error(cx: &mut TestAppContext) -> String {
     })
 }
 
+fn write_failure_marker(data: &std::path::Path, id: &str) -> std::path::PathBuf {
+    let marker = kg_core::plugin_dir(data, &PluginId(id.into())).join("runtime-failed");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    std::fs::write(&marker, "used too much of the UI thread").unwrap();
+    marker
+}
+
+fn assert_budget_reason(error: &str) {
+    assert!(error.contains("ran too long"), "{error}");
+    assert!(error.contains("reload it to try again"), "{error}");
+}
+
 #[gpui::test]
 fn a_crashed_plugin_drops_its_timers(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], THROWING_TICK_SCRIPT);
@@ -379,8 +391,7 @@ fn a_job_budget_failure_reaches_the_plugin_row_and_clears_on_reload(cx: &mut Tes
     open(cx, &[installed(plugin.path())]);
     assert_eq!(probe(cx, json!({ "op": "job-loop" })), "queued");
     let error = wait_for_fault_kind(cx, ID, Some(ScriptErrorKind::Budget));
-    assert!(error.contains("ran too long"), "{error}");
-    assert!(error.contains("reload it to try again"), "{error}");
+    assert_budget_reason(&error);
     let status = run(
         cx,
         Op::Status {
@@ -407,7 +418,7 @@ fn a_timer_budget_failure_reaches_the_plugin_row(cx: &mut TestAppContext) {
     open(cx, &[installed(plugin.path())]);
     assert_eq!(probe(cx, json!({ "op": "timer-loop" })), "queued");
     let error = wait_for_fault_kind(cx, ID, Some(ScriptErrorKind::Budget));
-    assert!(!error.is_empty());
+    assert_budget_reason(&error);
     unload(cx);
 }
 
@@ -431,8 +442,7 @@ fn a_450ms_interval_plugin_fails_within_the_window_while_a_job_is_served(cx: &mu
         started.elapsed()
     );
     let error = wait_for_fault_kind(cx, "dev.test.hog", Some(ScriptErrorKind::Budget));
-    assert!(error.contains("ran too long"), "{error}");
-    assert!(error.contains("reload it to try again"), "{error}");
+    assert_budget_reason(&error);
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "the 450 ms interval plugin failed after the 5 s window: {:?}",
@@ -453,12 +463,7 @@ fn a_plugin_over_the_foreground_share_is_stopped_with_a_plain_reason(cx: &mut Te
     });
     let kind = fault(cx, "dev.test.hog").and_then(|(kind, _)| kind);
     match kind {
-        Some(ScriptErrorKind::Budget) => {
-            assert!(
-                error.contains("ran too long") && error.contains("reload it to try again"),
-                "the slice failure lost its plain reason: {error}"
-            );
-        }
+        Some(ScriptErrorKind::Budget) => assert_budget_reason(&error),
         None => {
             let share = FOREGROUND_SHARE * 100.0;
             assert!(error.contains("UI thread"), "{error}");
@@ -503,9 +508,7 @@ fn a_restart_keeps_a_failed_status_plugin_unloaded_until_reload(cx: &mut TestApp
     let id = "dev.test.hog";
     let plugin = hog_plugin(id, "console.log(\"started\");", true);
     let data = tempfile::tempdir().unwrap();
-    let marker = kg_core::plugin_dir(data.path(), &PluginId(id.into())).join("runtime-failed");
-    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
-    std::fs::write(&marker, "used too much of the UI thread").unwrap();
+    write_failure_marker(data.path(), id);
     let path = data.path().to_path_buf();
     open_kept(cx, &path, data, &[installed_at(plugin.path())]);
     let loaded = cx.read(|cx| {
@@ -539,9 +542,7 @@ fn removing_a_failed_plugin_clears_its_marker(cx: &mut TestAppContext) {
     let id = "dev.test.hog";
     let plugin = hog_plugin(id, "console.log(\"started\");", false);
     let data = tempfile::tempdir().unwrap();
-    let marker = kg_core::plugin_dir(data.path(), &PluginId(id.into())).join("runtime-failed");
-    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
-    std::fs::write(&marker, "used too much of the UI thread").unwrap();
+    let marker = write_failure_marker(data.path(), id);
     let path = data.path().to_path_buf();
     open_kept(cx, &path, data, &[installed_at(plugin.path())]);
     let removed = plugin_op(
@@ -564,9 +565,7 @@ fn a_disabled_plugin_ignores_an_old_failure_marker(cx: &mut TestAppContext) {
     let mut record = installed_at(plugin.path());
     record.enabled = false;
     let data = tempfile::tempdir().unwrap();
-    let marker = kg_core::plugin_dir(data.path(), &PluginId(id.into())).join("runtime-failed");
-    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
-    std::fs::write(&marker, "used too much of the UI thread").unwrap();
+    write_failure_marker(data.path(), id);
     let path = data.path().to_path_buf();
     open_kept(cx, &path, data, &[record]);
     let error = cx.read(|cx| {

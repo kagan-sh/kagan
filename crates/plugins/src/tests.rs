@@ -32,7 +32,7 @@ mod watch;
 
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
 use kg_core::Workspace;
@@ -860,6 +860,19 @@ fn free_port() -> Port {
     Port::free()
 }
 
+fn listen(port: u16) -> std::net::TcpListener {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match std::net::TcpListener::bind(("127.0.0.1", port)) {
+            Ok(listener) => return listener,
+            Err(_) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("cannot bind port {port}: {error}"),
+        }
+    }
+}
+
 #[test]
 fn a_free_port_is_bound_until_released() {
     let mut port = free_port();
@@ -868,10 +881,7 @@ fn a_free_port_is_bound_until_released() {
         "the free port was not held"
     );
     port.release();
-    assert!(
-        std::net::TcpListener::bind(("127.0.0.1", port.number())).is_ok(),
-        "the released port stayed bound"
-    );
+    let _listening = listen(port.number());
 }
 
 fn sleep_command() -> Command {

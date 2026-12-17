@@ -278,6 +278,15 @@ impl Script {
         self.timers.borrow().values().map(|entry| entry.due).min()
     }
 
+    #[cfg(test)]
+    pub(crate) fn timer_delays(&self) -> Vec<Duration> {
+        self.timers
+            .borrow()
+            .values()
+            .map(|entry| entry.delay)
+            .collect()
+    }
+
     pub fn clear_timers(&mut self) {
         self.timers.borrow_mut().clear();
     }
@@ -298,22 +307,18 @@ impl Script {
             let run_timer = self.run_timer.clone();
             let result = self.with_armed_slice(|ctx| {
                 let run: Function = run_timer.restore(ctx)?;
-                run.call::<_, ()>((f64::from(id), repeat.is_some()))
+                run.call::<_, ()>((f64::from(id), repeat))
             });
             {
                 let mut timers = self.timers.borrow_mut();
-                if matches!(result, Err(ScriptError::Budget)) {
+                if matches!(result, Err(ScriptError::Budget)) || !repeat {
                     timers.remove(&id);
                 } else if let Some(entry) = timers.get_mut(&id) {
-                    match entry.repeat {
-                        Some(interval) if result.is_ok() => entry.due = now + interval,
-                        Some(interval) => {
-                            let base = Instant::now().max(now);
-                            entry.due = base + interval.max(Duration::from_millis(1));
-                        }
-                        None => {
-                            timers.remove(&id);
-                        }
+                    if result.is_ok() {
+                        entry.due = now + entry.delay;
+                    } else {
+                        let base = Instant::now().max(now);
+                        entry.due = base + entry.delay.max(Duration::from_millis(1));
                     }
                 }
             }

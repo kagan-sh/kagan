@@ -14,7 +14,8 @@ pub(crate) const INTERVAL_FLOOR_MS: f64 = 10.0;
 
 pub(crate) struct TimerEntry {
     pub due: Instant,
-    pub repeat: Option<Duration>,
+    pub delay: Duration,
+    pub repeat: bool,
 }
 
 pub(crate) type SharedTimers = Rc<RefCell<BTreeMap<u32, TimerEntry>>>;
@@ -47,16 +48,10 @@ pub(crate) fn install(ctx: &Ctx<'_>, timers: SharedTimers) -> JsResult<()> {
                     floor
                 };
                 let delay = Duration::from_secs_f64(delay / 1000.0);
-                let entry = if repeat {
-                    TimerEntry {
-                        due: Instant::now() + delay,
-                        repeat: Some(delay),
-                    }
-                } else {
-                    TimerEntry {
-                        due: Instant::now() + delay,
-                        repeat: None,
-                    }
+                let entry = TimerEntry {
+                    due: Instant::now() + delay,
+                    delay,
+                    repeat,
                 };
                 entries.insert(id, entry);
                 Ok(())
