@@ -25,7 +25,7 @@ function render(snapshot) {
   }
 }
 
-window.kagan.addEventListener("kagan", (event) => {
+window.addEventListener("kagan", (event) => {
   if (event.detail && event.detail.lines) render(event.detail);
 });
 window.kagan.post({ type: "refresh" });

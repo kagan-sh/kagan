@@ -22,7 +22,7 @@ A chat thread draws its transcript in the window. A plugin may draw that body wi
    await cancel(job.threadId); // ends the reply, keeps the agent; refused when no turn is open
    ```
 
-   Every event type and its fields are the log's own, the ones `threads.events` returns and `chat.d.ts` types, written by `kg plugin types`. Every call names a chat: a visible, unarchived `acp` thread. Any other thread is refused with `thread <id> is not a chat; its transcript is its terminal`.
+   Every event type and its fields are the log's own, the ones `threads.events` returns and the `kagan/chat` types in `kagan.d.ts` declare (`kg plugin types` writes them). Every call names a chat: a visible, unarchived `acp` thread. Any other thread is refused with `thread <id> is not a chat; its transcript is its terminal`.
 
    The open approvals and questions are `approvals(id)` — `{ interactionId, title, options: { id, label, role }[] }[]`, oldest first, never paged — where `role` is `"primary"`, `"safe"`, `"destructive"` or `null` and says how the host draws that option. The host draws and answers them, so a plugin keeps them by `interactionId` and never draws the buttons.
 

@@ -31,6 +31,7 @@ declare module "process" {
   const process: { env: Record<string, string | undefined>; platform: string; arch: string; dataDir: string };
   export default process;
 }
+declare const process: { env: Record<string, string | undefined>; platform: string; arch: string; dataDir: string };
 declare module "crypto" {
   export function randomBytes(size: number): Uint8Array;
   export function randomUUID(): string;
