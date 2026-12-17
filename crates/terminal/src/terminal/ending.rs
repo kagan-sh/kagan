@@ -56,5 +56,6 @@ impl Ending {
         self.shared.publish(&screen);
         drop(screen);
         self.shared.settled.store(true, Ordering::Release);
+        self.shared.wake();
     }
 }

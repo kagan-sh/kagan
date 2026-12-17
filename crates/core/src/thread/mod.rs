@@ -41,7 +41,7 @@ pub(crate) use terminal::exited;
 #[cfg(test)]
 pub(crate) use terminal::remember;
 pub(crate) use terminal::start_again;
-pub(crate) use terminal::{Run, Shown};
+pub(crate) use terminal::{Run, Shown, Watch};
 
 use gpui::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{

@@ -36,6 +36,8 @@ pub(in crate::tests) fn app_then(
     let data = tempfile::tempdir().unwrap();
     seed(data.path());
     install(data.path());
+    // A terminal's reader and exit threads wake the workspace from outside the test thread.
+    cx.executor().allow_parking();
     let opened = cx.update(|cx| {
         Workspace::open(
             data.path().into(),
@@ -132,6 +134,8 @@ pub(in crate::tests) fn setup_then(
     if seeded {
         seed(data.path());
     }
+    // A terminal's reader and exit threads wake the workspace from outside the test thread.
+    cx.executor().allow_parking();
     let opened = cx.update(|cx| {
         Workspace::open(
             data.path().into(),
@@ -418,9 +422,9 @@ pub(in crate::tests) fn wait_for_output(
 }
 
 // A wait ends when its event happens, never when the clock says so: a loaded machine runs the same
-// test as an idle one. STEP is one app tick — the workspace's own watch runs every 33 ms — so a
-// timer a test waits on fires within a few polls. POLL is real time only for what happens outside
-// the app (a program's output, another thread's write), which the app's clock cannot move.
+// test as an idle one. STEP is one app tick, and the test clock advances 50 ms per poll, so a timer
+// a test waits on fires within a few polls. POLL is real time only for what happens outside the app
+// (a program's output, another thread's write), which the app's clock cannot move.
 const STEP: Duration = Duration::from_millis(50);
 const POLL: Duration = Duration::from_millis(20);
 // A safety net, not a speed limit: a wait that has run this long with no event found the app

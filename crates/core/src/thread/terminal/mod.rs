@@ -20,18 +20,26 @@ mod exit;
 mod screen;
 mod turn;
 
+pub(super) fn wake_sender(
+    this: &WeakEntity<Workspace>,
+    cx: &mut AsyncApp,
+) -> Option<async_channel::Sender<()>> {
+    this.read_with(cx, |workspace, _| workspace.watch.tx.clone())
+        .ok()
+}
+
 pub(crate) use exit::{exit_end, exited, request_stop, start_again};
-pub(crate) use screen::follow_terminals;
 #[cfg(test)]
 pub(crate) use screen::remember;
+pub(crate) use screen::{Watch, follow_terminals};
 pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 
 #[cfg(test)]
 pub(super) use turn::{Spin, busy, follow};
 
+pub(crate) const EXIT_RECHECK: Duration = Duration::from_millis(50);
 pub(super) const COLS: u16 = 80;
 pub(super) const ROWS: u16 = 24;
-const TICK: Duration = Duration::from_millis(33);
 
 pub(crate) async fn start(
     this: &WeakEntity<Workspace>,
@@ -103,8 +111,15 @@ async fn spawn(
         cwd: Some(folder.clone()),
         env,
     };
-    Terminal::spawn(launch, cols, rows)
-        .map_err(|error| OpError::Failed(start_failure(&program.path, &folder, &error)))
+    let wake = wake_sender(this, cx);
+    let terminal = Terminal::spawn(launch, cols, rows)
+        .map_err(|error| OpError::Failed(start_failure(&program.path, &folder, &error)))?;
+    if let Some(wake) = wake {
+        terminal.view().on_wake(move || {
+            let _ = wake.try_send(());
+        });
+    }
+    Ok(terminal)
 }
 
 fn start_failure(program: &Path, folder: &Path, error: &std::io::Error) -> String {

@@ -524,6 +524,7 @@ impl Workspace {
                 cx.notify();
             });
         }
+        self.watch.wake();
     }
 }
 

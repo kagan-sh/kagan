@@ -37,10 +37,11 @@ pub(super) struct SharedInner {
     pub(super) changed: AtomicBool,
     pub(super) settled: AtomicBool,
     pub(super) snapshot_bound: AtomicUsize,
+    pub(super) wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     #[cfg(test)]
     pub(super) builds: AtomicUsize,
     // Test only: the reader waits on this before it reports end of file.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test"))]
     pub(super) eof_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     // Test only: the teardown waits on this before it publishes the final screen.
     #[cfg(test)]
@@ -77,15 +78,27 @@ impl Shared {
             changed: AtomicBool::new(false),
             settled: AtomicBool::new(settled),
             snapshot_bound: AtomicUsize::new(SNAPSHOT_MAX),
+            wake: Mutex::new(None),
             #[cfg(test)]
             builds: AtomicUsize::default(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test"))]
             eof_gate: Mutex::default(),
             #[cfg(test)]
             publish_gate: Mutex::default(),
             #[cfg(test)]
             poll_gate: Mutex::default(),
         }))
+    }
+
+    pub(super) fn on_wake(&self, wake: impl Fn() + Send + Sync + 'static) {
+        *lock(&self.wake) = Some(Arc::new(wake));
+    }
+
+    pub(super) fn wake(&self) {
+        let wake = lock(&self.wake).clone();
+        if let Some(wake) = wake {
+            wake();
+        }
     }
 
     pub(super) fn feed(&self, bytes: &[u8]) -> Vec<u8> {
@@ -140,6 +153,7 @@ impl Shared {
             self.build(screen);
         }
         self.changed.store(true, Ordering::Release);
+        self.wake();
     }
 
     // Call with the screen locked.

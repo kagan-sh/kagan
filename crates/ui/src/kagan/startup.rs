@@ -64,7 +64,7 @@ impl Kagan {
             typed_watch: None,
             changes: Changes::new(),
             details: details::Details::default(),
-            tabs: tabs::Tabs::default(),
+            tabs: tabs::Tabs::new(None),
             review_drafts: review::Drafts::default(),
             plugins: Plugins::new(window, cx),
             right: right::Sidebar::new(cx),
@@ -277,6 +277,12 @@ fn listen(
                     this.activity
                         .automation_paused(name, reason, super::activity::now());
                 }
+                WorkspaceEvent::Screen(id, _) => {
+                    if this.shown_thread(cx).as_ref() == Some(id) {
+                        this.refresh_local_link(cx);
+                        this.refresh_closed_changes(cx);
+                    }
+                }
                 WorkspaceEvent::Open
                 | WorkspaceEvent::Settings
                 | WorkspaceEvent::SettingsPlugins
@@ -288,8 +294,7 @@ fn listen(
                 | WorkspaceEvent::Window(_)
                 | WorkspaceEvent::Notice(..)
                 | WorkspaceEvent::NotifyTest
-                | WorkspaceEvent::Queue(..)
-                | WorkspaceEvent::Screen(..) => {}
+                | WorkspaceEvent::Queue(..) => {}
             },
         ),
         cx.subscribe_in(picker, window, |this, _, _: &picker::Start, window, cx| {

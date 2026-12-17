@@ -2,7 +2,7 @@ use crate::kagan::screen_read;
 use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext, point, px, size,
 };
-use kg_core::Workspace;
+use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
     DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadOp, UiOp,
 };
@@ -521,6 +521,64 @@ fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
         Some("shown")
     );
     assert!(!shows(cx, window, "right-sidebar-changes"));
+}
+
+#[gpui::test]
+fn hidden_panels_refresh_the_changed_count_from_a_screen_event(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (id, repo) = repo_thread(cx, window, data.path());
+    if shows(cx, window, "right-sidebar") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    wait_until(cx, |cx| {
+        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 1 changed")
+    });
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    std::fs::write(repo.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(repo.join("added.txt"), "new\n").unwrap();
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(WorkspaceEvent::Screen(id.clone(), None));
+        });
+    });
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 2 changed")
+    });
+}
+
+#[gpui::test]
+fn a_throttled_screen_event_still_refreshes_the_changed_count(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (id, repo) = repo_thread(cx, window, data.path());
+    if shows(cx, window, "right-sidebar") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    wait_until(cx, |cx| {
+        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 1 changed")
+    });
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    let emit = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            Workspace::global(cx).update(cx, |_, cx| {
+                cx.emit(WorkspaceEvent::Screen(id.clone(), None));
+            });
+        });
+        cx.run_until_parked();
+    };
+    emit(cx);
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).changes_idle_for_test())
+    });
+    std::fs::write(repo.join("added.txt"), "new\n").unwrap();
+    emit(cx);
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 2 changed")
+    });
 }
 
 #[gpui::test]

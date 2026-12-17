@@ -145,6 +145,16 @@ impl Terminal {
             return Err(io::Error::other("program has no process id"));
         }
         let shared = Shared::running(Screen::new(cols, rows));
+        let exit_watch = shared.clone();
+        if let Err(error) = std::thread::Builder::new()
+            .name("kg-terminal-exit".into())
+            .spawn(move || {
+                exit::wait_exit(process_id);
+                exit_watch.wake();
+            })
+        {
+            eprintln!("kg: could not watch a program for exit: {error}");
+        }
         let ended = Arc::new(AtomicBool::new(false));
         let write_stop = Arc::new(AtomicBool::new(false));
         #[cfg(test)]
@@ -306,6 +316,11 @@ impl Terminal {
     #[cfg(test)]
     pub(crate) fn fail_next_write(&self) {
         self.fail_write.store(true, Ordering::Release);
+    }
+
+    #[cfg(any(test, feature = "test"))]
+    pub fn hold_eof(&self, gate: std::sync::mpsc::Receiver<()>) {
+        *lock(&self.view.shared.eof_gate) = Some(gate);
     }
 
     /// The title the program set, if any. A program that never sets one has none.

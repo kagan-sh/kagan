@@ -43,6 +43,7 @@ test = []
 workspace = true
 
 [dev-dependencies]
+kg-terminal = { workspace = true, features = ["test"] }
 clap.workspace = true
 proptest.workspace = true
 minisign = "=0.10.0"

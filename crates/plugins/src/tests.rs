@@ -212,6 +212,8 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
         store.insert_plugin(plugin).unwrap();
     }
     drop(store);
+    // A terminal's reader and exit threads wake the workspace from outside the test thread.
+    cx.executor().allow_parking();
     let opened = cx.update(|cx| {
         Workspace::open(
             data.to_path_buf(),

@@ -162,6 +162,8 @@ fn open_at(
     cx: &mut TestAppContext,
     prepare: impl FnOnce(&mut Workspace) + 'static,
 ) -> gpui::Task<Result<gpui::Entity<Workspace>>> {
+    // A terminal's reader and exit threads wake the workspace from outside the test thread.
+    cx.executor().allow_parking();
     let home = dir.path().to_path_buf();
     cx.update(|cx| {
         Workspace::open_with(

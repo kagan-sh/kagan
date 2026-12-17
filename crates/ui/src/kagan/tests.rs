@@ -150,4 +150,19 @@ impl Kagan {
     pub(crate) fn window_handle(&self) -> gpui::AnyWindowHandle {
         self.window
     }
+
+    #[cfg(unix)]
+    pub(crate) fn open_review_for_test(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_review(super::changes::FileRef::from(path), window, cx);
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn link_loads_for_test(&self) -> usize {
+        self.tabs.link_loads
+    }
 }

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -11,6 +13,7 @@ use kg_domain::{Op, OpResult, SurfaceOp, TerminalOp, ThreadId, ThreadOp, WindowO
 
 use super::controls::{control, dispatch, tip};
 use super::right::{ActivatePanelHeader, Tab};
+use super::throttle::Throttle;
 use super::{Kagan, Shown, window};
 use crate::terminal::{TerminalView, Typed};
 use crate::ui_observe::UiObserveExt as _;
@@ -46,7 +49,8 @@ pub(super) fn perform(op: WindowOp, cx: &mut App) {
     });
 }
 
-#[derive(Default)]
+const LINK_REFRESH: Duration = Duration::from_millis(100);
+
 pub(super) struct Tabs {
     thread: Option<ThreadId>,
     views: Vec<(u32, Entity<TerminalView>, Subscription)>,
@@ -54,9 +58,26 @@ pub(super) struct Tabs {
     pub(super) preview: Option<super::preview::Preview>,
     local: Option<String>,
     looking: Option<Task<()>>,
+    link_throttle: Throttle,
+    #[cfg(all(test, unix))]
+    pub(super) link_loads: usize,
 }
 
 impl Tabs {
+    pub(super) fn new(thread: Option<ThreadId>) -> Self {
+        Self {
+            thread,
+            views: Vec::new(),
+            browser: false,
+            preview: None,
+            local: None,
+            looking: None,
+            link_throttle: Throttle::new(LINK_REFRESH),
+            #[cfg(all(test, unix))]
+            link_loads: 0,
+        }
+    }
+
     pub(super) fn set_font_size(&self, size: u8, cx: &mut App) {
         for (_, view, _) in &self.views {
             view.update(cx, |view, cx| view.set_font_size(size, cx));
@@ -80,10 +101,7 @@ impl Kagan {
         let thread = self.screen.covered_thread(cx);
         self.switch_panel(thread.clone(), window, cx);
         if self.tabs.thread != thread {
-            self.tabs = Tabs {
-                thread: thread.clone(),
-                ..Tabs::default()
-            };
+            self.tabs = Tabs::new(thread.clone());
             self.browser.leave_thread(window, cx);
             // A thread's page outlives the switch; the tab comes back with the thread.
             if self
@@ -399,7 +417,22 @@ impl Kagan {
 }
 
 impl Kagan {
+    pub(super) fn refresh_local_link(&mut self, cx: &mut Context<Self>) {
+        if !self.tabs.link_throttle.fire(
+            |this| &mut this.tabs.link_throttle,
+            Self::refresh_local_link,
+            cx,
+        ) {
+            return;
+        }
+        self.load_local_link(cx);
+    }
+
     pub(super) fn load_local_link(&mut self, cx: &mut Context<Self>) {
+        #[cfg(all(test, unix))]
+        {
+            self.tabs.link_loads += 1;
+        }
         let Some(id) = self.tabs.thread.clone() else {
             return;
         };
