@@ -12,16 +12,17 @@ GPUI's own executors only (`cx.spawn` on the foreground, `cx.background_spawn` f
 
 ## Crates
 
-Normal dependencies (dev-dependencies omitted). `cargo metadata` is the check. `kg-script` is a leaf with no kagan edges, beside `domain`.
+Normal dependencies (dev-dependencies omitted). `cargo metadata` is the check. `kg-script` and `kg-watch` are leaves with no kagan edges, beside `domain`.
 
 ```text
 kg ──► ui ──► plugins ──► core ──► store ──► domain     kg-script (leaf, no kg edges)
- │      │        │          ├──► terminal ──► process
+ │      │        │          ├──► terminal ──► process   kg-watch (leaf, no kg edges)
  │      │        │          ├──► process
  │      │        │          └──► domain
  │      │        ├──► process
  │      │        ├──► domain
  │      │        ├──► script
+ │      │        ├──► watch
  │      │        └──► webview
  │      ├──► core
  │      ├──► domain
@@ -125,6 +126,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 - A manifest declaring a native plugin view (`ui.panels[].view`), `ui.overlay`, string `ui.settings`, or a `kagan` floor before `WEB_UI_SINCE` (`0.27.0`) is outdated: it stays installed and visible in Settings → Installed, `kg plugin list` (`state: "outdated"`) and `kg status` warnings, contributes nothing and is never loaded. Install, folder update and check refuse it with `OLD_UI_SENTENCE`; Update on an outdated git install resolves the newest tag whose manifest fits and matches, with the usual approval card, or fails with `no version for kagan <major.minor> yet`.
 - Fetch refuses IP literals. Manifest entries, tool inputs and script folders refuse symlinks and verify the canonical path stays inside the plugin. The run environment drops `KG_*` and `KAGAN_*`, host tokens, socket variables, `GIT_*` and tool-injection variables; each of stdout and stderr is capped and every timeout is bounded.
 - Teardown runs only when the base commit holds the same file and the stored script consent allows it, else it is skipped with a notice. Git calls carry config-execution guards and `--end-of-options`, reject leading-dash revisions, and validate `.git` pointers with back-references before mounting. Saved icons are parsed as data with strict size, element and reference limits.
+- One watch thread serves every plugin. It sleeps in the kernel and wakes only for a change or a control message; it sets a timer only while a burst settles. A watch says only which granted path changed.
 - Updates stage into random private paths with pinned helper binaries; HTTP loopback and test URL overrides exist only in test and debug builds. Sockets check the peer user and the folder ownership; the data folder refuses links and foreign owners; a thread ask stays on its bound thread.
 
 ### UI and WebView

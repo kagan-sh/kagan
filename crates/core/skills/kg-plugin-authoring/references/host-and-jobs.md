@@ -65,6 +65,20 @@ Refused imports: `node:*`, `buffer`, `zlib`, `net`, `url`, `websocket` (module n
 
 Synchronous `getItem(key)` → string or `null`, `setItem(key, value)`, `removeItem(key)`, `clear()`. Values are strings and persist in one JSON file in the plugin data folder, capped at 1 MiB (one value and the whole file). It needs no power. Writes use a temp file and rename.
 
+### `kagan/files` watches
+
+`watch(path)` arms a watch on one file inside the read roots (16 paths per plugin), `unwatch(path)` stops it, and `changed()` waits for the sorted paths that changed since the last call. A watch says only that the file changed, including an editor's temp-file rename; read the file again after `changed()`.
+
+```js
+await watch(join(process.dataDir, "timeline.json"));
+for (;;) {
+  await changed();
+  // read again, then post the update
+}
+```
+
+Never poll a file or a page; watch the file and `post`. One `changed()` may wait at a time, and unload drops the watches.
+
 ## Host calls
 
 Host calls come from `kagan/host` (`pluginId`, `log`, `settings`, `call`, `context`, `onContextChanged`, `theme`, `setStatus`, `threadOnScreen`, `openThread`, `openPanel`, `openUrl`, `toast`, `addComment`, `pasteIntoThread`, `writeClipboardPng`), `kagan/panel` (`post`, `load`), `kagan/threads`, `kagan/chat`, and the other `kagan/*` modules named by `powers.areas`; `fs/promises`, `kagan/files`, `kagan/jobs`, `kagan/panel` and `kagan/host` are always granted. An unlisted area fails with an error that names it. `settings()` returns the declared settings, with a secret's text or `null`; never put a secret in a page, log or reply. `writeClipboardPng(pngBase64)` is sync and needs `powers.clipboard.write` (Linux refuses it).

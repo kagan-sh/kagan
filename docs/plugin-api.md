@@ -90,7 +90,7 @@ Rules:
 1. **Discover**: read `kagan.json` from each installed plugin folder. Register commands, keys, UI contributions, tools, CLI names, settings and skills. No script runs.
 2. **Load** on first use: a panel comes on screen, a command runs, a tool is called, a CLI command runs, a subscribed event fires, a schedule is due, or the plugin declares `ui.status` and kagan starts. Declaring `ui.status` also loads it again after a reload or update, so its line stays. For a plugin that is not outdated, kagan loads the entry as an ES module with `kg-script` under the plugin's own HostModule registry and grants. Top-level code runs until it suspends or completes, with no hidden window; the synchronous part has a 5 s budget.
 3. **Serve**: the top-level job loop awaits `next()` and answers jobs; kagan draws no native view from the entry, and the plugin's HTML pages talk to the loop through page jobs. An outdated plugin is never loaded; it contributes nothing.
-4. **Unload** on disable, uninstall or reload: kagan closes the plugin's job queue (its pending `next()` rejects, so it cannot take anyone else's job), drops the script and its VM, fails its open jobs, and kills every process tree it started for the plugin.
+4. **Unload** on disable, uninstall or reload: kagan closes the plugin's job queue (its pending `next()` rejects, so it cannot take anyone else's job), drops the script and its VM, fails its open jobs, drops every watch it holds (a pending `changed()` rejects with `the plugin was unloaded`), and kills every process tree it started for the plugin.
 
 A crash is an exception, not a process death: kagan logs it, shows it on the plugin row, and reloads on the next use.
 
@@ -197,10 +197,13 @@ The plugin's own SQLite file in its data folder, opened with `foreign_keys = ON`
 
 ### `files`
 
-Always available. Reads stay inside the plugin's read roots (the plugin folder, its data folder, approved folder settings, and the declared home folders). Both calls run off the UI thread.
+Always available. Reads and watches stay inside the plugin's read roots (the plugin folder, its data folder, approved folder settings, and the declared home folders). Read and list run off the UI thread. A watch needs no new power: it says only that a path the plugin may already read changed, and contents still come through `readFile` or `read`.
 
 - `read(path, { offset, maxBytes })` → `{ text, next, size }`. `offset` and `maxBytes` are whole numbers. `maxBytes` is at most 1 MiB. `text` is the UTF-8 in that byte range, shortened so it does not end mid-character; a range that starts mid-character is an error. `next` is the byte offset after `text`. `size` is the file length.
 - `list(dir)` → `{ path, size, modifiedMs }[]` for one directory, skipping an entry the handle cannot open. A listing stops at 10,000 entries or 1 MiB of names. Each read root is opened once when the plugin loads, and reads go through that handle. Replacing the directory with a symlink or junction afterwards cannot redirect a read or a listing. A symlink that leaves a root is refused, including one created after the path was accepted.
+- `watch(path)` → a promise that resolves once the watch is armed. `path` is absolute or relative to the data folder, and must name a file inside a read root: a directory is refused, and a missing file is allowed when its parent folder exists so creating it is a change. A change is any difference in the file's existence, size, mtime (ns) or file id, so an editor saving a temp file and renaming it, an in-place write, an append, delete, recreate and `touch` all count; a sibling or the editor's temp file alone does not. Watching a path already watched resolves and changes nothing. A plugin may watch 16 paths; the 17th is refused with `TooManyWatches`. If the parent folder is deleted, the path is reported once and its watch ends.
+- `unwatch(path)` sync stops watching `path` and forgets a change not yet taken. Unwatching a path that is not watched does nothing; unwatching the last path leaves a pending `changed()` waiting.
+- `changed()` → a promise of the paths as the plugin wrote them, sorted. It resolves at once when a change already happened, else with every watched path that changes; a burst gives one change after 100 ms of quiet in that folder, and changes made between two calls pile up so none is lost. One `changed()` may wait per plugin; a second is refused with `AlreadyWaiting`. On unload a pending `changed()` rejects with `the plugin was unloaded`, and an ended watch reports its path once with no event kind (call `stat` for details).
 
 ### `process`
 
