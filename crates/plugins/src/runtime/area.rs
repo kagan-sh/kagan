@@ -3,7 +3,6 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 use gpui::{App, Entity};
 use kg_core::Workspace;
@@ -19,7 +18,7 @@ pub(crate) struct Bound<'a> {
     pub root: &'a Path,
     pub read_roots: &'a [PathBuf],
     pub processes: &'a Entity<crate::process::Processes>,
-    pub downloads: Arc<AtomicBool>,
+    pub downloads: Arc<crate::downloads::Network>,
     pub watcher: &'a kg_watch::Watcher,
     pub watches: &'a crate::runtime::watch::Watches,
     pub sidecar: &'a crate::sidecar::Sidecar,

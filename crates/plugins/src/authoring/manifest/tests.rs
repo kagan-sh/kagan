@@ -317,6 +317,6 @@ fn a_loopback_grant_is_http_on_its_port() {
     assert_eq!(grant.port, 8080);
     let grant = fetch("http://LOCALHOST:8080").view_grant().unwrap();
     assert_eq!(grant.scheme, super::fetch::ViewScheme::Http);
-    assert_eq!(grant.host, "localhost");
+    assert_eq!(grant.host, "127.0.0.1");
     assert_eq!(grant.port, 8080);
 }

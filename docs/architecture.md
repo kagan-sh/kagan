@@ -106,6 +106,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 - Only folders kagan created are ever removed, and a personal folder only by Delete after the person approves it. The readiness check and the removal are one commit. A dirty worktree is never force-removed: the removal is refused, the reason is stored and shown, and Remove again runs only while that error stands.
 - A restart starts again any thread that was still running; a thread left stopping is marked failed ("kagan quit while the program was running"). A settled screen is kept (10,000 lines, one replay of at most 4 MiB); a screen from a program that was still running is not.
 - Quitting ends programs. On macOS, closing the window leaves programs running and a Dock click reopens it; on Windows and Linux, closing the last window quits.
+- HTTPS goes through the system curl; loopback HTTP is in-process. Fetch and downloads refuse system proxies; the updater and usage meters use them.
 
 ### ACP and terminal
 

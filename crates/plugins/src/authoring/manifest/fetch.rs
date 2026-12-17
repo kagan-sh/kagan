@@ -118,6 +118,33 @@ pub(crate) enum FetchError {
     BadPort(String),
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_localhost_grant_is_normalised_to_127_0_0_1() {
+        let fetch: Fetch = serde_json::from_value(serde_json::json!({
+            "host": "http://localhost:3847",
+            "methods": ["GET"]
+        }))
+        .unwrap();
+        assert_eq!(
+            fetch.kind().unwrap(),
+            FetchKind::Loopback {
+                host: "127.0.0.1".into(),
+                port: 3847
+            }
+        );
+        let view = fetch.view_grant().unwrap();
+        assert_eq!(view.scheme, ViewScheme::Http);
+        assert_eq!(view.host, "127.0.0.1");
+        assert_eq!(view.port, 3847);
+        assert!(fetch.allows(&url::Url::parse("http://127.0.0.1:3847/x").unwrap(), "GET"));
+        assert!(!fetch.allows(&url::Url::parse("http://localhost:3847/x").unwrap(), "GET"));
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Fetch {
@@ -251,7 +278,7 @@ pub(crate) fn parse_fetch_host(raw: &str) -> Result<FetchKind, FetchError> {
                 return Err(FetchError::LocalShape(raw.to_owned()));
             }
             Ok(FetchKind::Loopback {
-                host: host.to_ascii_lowercase(),
+                host: "127.0.0.1".to_owned(),
                 port,
             })
         }
@@ -268,20 +295,27 @@ pub(crate) fn parse_fetch_host(raw: &str) -> Result<FetchKind, FetchError> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LocalHost {
+    IpLiteral,
+    ThisComputer,
+}
+
+pub(crate) fn local_host(host: &str) -> Option<LocalHost> {
+    if is_ip_literal(host) {
+        return Some(LocalHost::IpLiteral);
+    }
+    let dns = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    (dns == "localhost" || dns.ends_with(".localhost")).then_some(LocalHost::ThisComputer)
+}
+
 // Names that dial this computer must not become a remote HTTPS grant.
-// Every IPv6 literal counts as this computer, not only IPv6 loopback.
-fn reaches_this_computer(raw: &str) -> bool {
-    let name = raw.trim_start_matches('[').trim_end_matches(']');
-    let bare = name.trim_end_matches('.');
-    let dns = bare.to_ascii_lowercase();
-    if dns == "localhost" || dns.ends_with(".localhost") {
-        return true;
-    }
-    match bare.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_unspecified(),
-        Ok(std::net::IpAddr::V6(_)) => true,
-        Err(_) => false,
-    }
+pub(crate) fn reaches_this_computer(raw: &str) -> bool {
+    local_host(raw).is_some()
 }
 
 // `Url::port` drops a scheme's default, so `http://127.0.0.1:80` looks unported.

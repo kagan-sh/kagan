@@ -413,9 +413,9 @@ fn get(url: &str) -> std::result::Result<Vec<u8>, UpdateError> {
             redirects: crate::http::Redirects::Follow {
                 max: 10,
                 allowed: Box::new(|url, _| allowed(url)),
-                limit: None,
             },
             cancel: None,
+            proxy: crate::http::Proxy::System,
         },
     )
     .map_err(|error| match error {
@@ -437,17 +437,7 @@ fn get(url: &str) -> std::result::Result<Vec<u8>, UpdateError> {
             reason: format!("HTTP status {}", response.status),
         });
     }
-    let too_big = || UpdateError::TooBig {
-        url: url.to_owned(),
-    };
-    if response.content_length.is_some_and(|length| length > LIMIT) {
-        return Err(too_big());
-    }
-    let bytes = response.body;
-    if bytes.len() as u64 > LIMIT {
-        return Err(too_big());
-    }
-    Ok(bytes)
+    Ok(response.body)
 }
 
 fn manifest(url: &str, key: &str) -> std::result::Result<Manifest, UpdateError> {
@@ -478,5 +468,16 @@ mod tests {
         assert!(!allowed(
             &url::Url::parse("http://example.com/update.json").unwrap()
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn update_requests_use_the_system_proxy() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = crate::http::fake_curl(dir.path(), "reply_body='{}'").unwrap();
+        crate::http::with_test_curl(&program, || get("https://example.test/update.json"))
+            .expect("an update reply");
+        let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+        assert!(!args.lines().any(|arg| arg == "--noproxy"), "{args}");
     }
 }

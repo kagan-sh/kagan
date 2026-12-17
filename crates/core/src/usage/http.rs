@@ -65,6 +65,7 @@ pub(super) fn get(
             limit: LIMIT,
             redirects: crate::http::Redirects::None,
             cancel: None,
+            proxy: crate::http::Proxy::System,
         },
     )
     .map_err(|failure| match failure {
@@ -90,10 +91,29 @@ pub(super) fn get(
             "{provider} answered {status}."
         ))));
     }
-    if response.body.len() as u64 > LIMIT {
-        return Err(Refused::Status(error(&format!(
-            "{provider}'s reply is too large."
-        ))));
-    }
     Ok(response.body)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usage_requests_use_the_system_proxy() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = crate::http::fake_curl(dir.path(), "reply_body='{}'").unwrap();
+        let reply = crate::http::with_test_curl(&program, || {
+            get(
+                "Codex",
+                "https://api.openai.com/usage",
+                "api.openai.com",
+                "token",
+                &[],
+                Duration::from_secs(1),
+            )
+        });
+        assert!(reply.is_ok(), "usage request failed");
+        let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+        assert!(!args.lines().any(|arg| arg == "--noproxy"), "{args}");
+    }
 }
