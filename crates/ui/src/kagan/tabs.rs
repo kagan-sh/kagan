@@ -416,7 +416,7 @@ impl Kagan {
             .filter(|elapsed| *elapsed < LINK_REFRESH)
         {
             if self.tabs.link_timer.is_none() {
-                let wait = LINK_REFRESH - elapsed;
+                let wait = LINK_REFRESH.saturating_sub(elapsed);
                 self.tabs.link_timer = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(wait).await;
                     _ = this.update(cx, |this, cx| {
