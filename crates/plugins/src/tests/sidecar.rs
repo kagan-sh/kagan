@@ -650,6 +650,25 @@ fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestApp
 
 #[cfg(unix)]
 #[gpui::test]
+fn stop_programs_kills_a_running_sidecar(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("quit.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "quit.sh", "#!/bin/sh\nsleep 30\n");
+    let started = sidecar_call(cx, "start", json!(["quit.sh", [], { "port": port }])).unwrap();
+    let pid = started["pid"].as_u64().expect("pid").to_string();
+    assert!(super::alive(&pid));
+    let wait = cx.update(|cx| {
+        let host = cx.global::<PluginHostGlobal>().0.clone();
+        host.update(cx, |host, cx| host.stop_programs(cx))
+    });
+    cx.foreground_executor().block_test(wait);
+    assert!(super::gone(&pid));
+}
+
+#[cfg(unix)]
+#[gpui::test]
 fn closing_processes_while_restarting_spawns_nothing_after(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let port = free_port();
