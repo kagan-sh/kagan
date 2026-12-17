@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt as _;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use rustix::event::{EventfdFlags, Nsecs, PollFd, PollFlags, Secs, Timespec, eventfd, poll};
@@ -17,6 +18,9 @@ pub(crate) struct Platform {
     wake: OwnedFd,
     folders: BTreeMap<u64, FolderWatch>,
     wd_to_folder: HashMap<i32, u64>,
+    folder_paths: HashMap<PathBuf, i32>,
+    parent_watches: HashMap<i32, ParentWatch>,
+    parent_paths: HashMap<PathBuf, i32>,
 }
 
 pub(crate) struct Wake {
@@ -25,7 +29,15 @@ pub(crate) struct Wake {
 
 struct FolderWatch {
     wd: i32,
+    path: PathBuf,
+    parent_wd: i32,
+    parent_name: OsString,
     names: BTreeSet<OsString>,
+}
+
+#[derive(Default)]
+struct ParentWatch {
+    children: HashMap<OsString, Vec<u64>>,
 }
 
 pub(crate) fn new() -> io::Result<(Platform, Wake)> {
@@ -38,6 +50,9 @@ pub(crate) fn new() -> io::Result<(Platform, Wake)> {
             wake,
             folders: BTreeMap::new(),
             wd_to_folder: HashMap::new(),
+            folder_paths: HashMap::new(),
+            parent_watches: HashMap::new(),
+            parent_paths: HashMap::new(),
         },
         Wake { wake: wake_copy },
     ))
@@ -76,11 +91,53 @@ impl Platform {
             | WatchFlags::ONLYDIR
             | WatchFlags::DONT_FOLLOW;
         let wd = inotify::add_watch(&self.inotify, &folder.path, flags)?;
+        let Some(parent_path) = folder.path.parent().map(PathBuf::from) else {
+            let _ = inotify::remove_watch(&self.inotify, wd);
+            return Err(io::Error::other("the watched folder has no parent"));
+        };
+        let Some(parent_name) = folder.path.file_name().map(OsString::from) else {
+            let _ = inotify::remove_watch(&self.inotify, wd);
+            return Err(io::Error::other("the watched folder has no name"));
+        };
+        let parent_wd = if let Some(&parent_wd) = self
+            .parent_paths
+            .get(&parent_path)
+            .or_else(|| self.folder_paths.get(&parent_path))
+        {
+            self.parent_paths.insert(parent_path, parent_wd);
+            parent_wd
+        } else {
+            let flags = WatchFlags::DELETE
+                | WatchFlags::MOVED_FROM
+                | WatchFlags::ONLYDIR
+                | WatchFlags::DONT_FOLLOW;
+            match inotify::add_watch(&self.inotify, &parent_path, flags) {
+                Ok(parent_wd) => {
+                    self.parent_paths.insert(parent_path, parent_wd);
+                    parent_wd
+                }
+                Err(error) => {
+                    let _ = inotify::remove_watch(&self.inotify, wd);
+                    return Err(error.into());
+                }
+            }
+        };
         self.wd_to_folder.insert(wd, id);
+        self.folder_paths.insert(folder.path.clone(), wd);
+        self.parent_watches
+            .entry(parent_wd)
+            .or_default()
+            .children
+            .entry(parent_name.clone())
+            .or_default()
+            .push(id);
         self.folders.insert(
             id,
             FolderWatch {
                 wd,
+                path: folder.path.clone(),
+                parent_wd,
+                parent_name,
                 names: names.clone(),
             },
         );
@@ -88,9 +145,31 @@ impl Platform {
     }
 
     pub(crate) fn remove_folder(&mut self, id: u64) {
-        if let Some(watch) = self.folders.remove(&id) {
-            self.wd_to_folder.remove(&watch.wd);
+        let Some(watch) = self.folders.remove(&id) else {
+            return;
+        };
+        self.wd_to_folder.remove(&watch.wd);
+        self.folder_paths.remove(&watch.path);
+        if !self.parent_watches.contains_key(&watch.wd) {
             let _ = inotify::remove_watch(&self.inotify, watch.wd);
+        }
+        let mut remove_parent = false;
+        if let Some(parent) = self.parent_watches.get_mut(&watch.parent_wd) {
+            if let Some(children) = parent.children.get_mut(&watch.parent_name) {
+                children.retain(|&child| child != id);
+                if children.is_empty() {
+                    parent.children.remove(&watch.parent_name);
+                }
+            }
+            remove_parent = parent.children.is_empty();
+        }
+        if remove_parent {
+            self.parent_watches.remove(&watch.parent_wd);
+            self.parent_paths
+                .retain(|_, &mut parent_wd| parent_wd != watch.parent_wd);
+            if !self.wd_to_folder.contains_key(&watch.parent_wd) {
+                let _ = inotify::remove_watch(&self.inotify, watch.parent_wd);
+            }
         }
     }
 
@@ -129,25 +208,42 @@ impl Platform {
                 );
                 continue;
             }
-            let Some(&id) = self.wd_to_folder.get(&entry.wd()) else {
-                continue;
-            };
-            if events.intersects(ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF | ReadFlags::IGNORED)
-            {
-                out.push(SourceEvent::Gone(id));
-                continue;
+            let wd = entry.wd();
+            if let Some(&id) = self.wd_to_folder.get(&wd) {
+                if events
+                    .intersects(ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF | ReadFlags::IGNORED)
+                {
+                    out.push(SourceEvent::Gone(id));
+                } else if let Some(name) = entry.file_name()
+                    && self.folders.get(&id).is_some_and(|folder| {
+                        folder
+                            .names
+                            .contains(std::ffi::OsStr::from_bytes(name.to_bytes()))
+                    })
+                {
+                    out.push(SourceEvent::Activity(id));
+                }
             }
-            let Some(name) = entry.file_name() else {
-                continue;
-            };
-            let Some(folder) = self.folders.get(&id) else {
-                continue;
-            };
-            if folder
-                .names
-                .contains(std::ffi::OsStr::from_bytes(name.to_bytes()))
-            {
-                out.push(SourceEvent::Activity(id));
+            if let Some(parent) = self.parent_watches.get(&wd) {
+                if events
+                    .intersects(ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF | ReadFlags::IGNORED)
+                {
+                    out.extend(
+                        parent
+                            .children
+                            .values()
+                            .flatten()
+                            .copied()
+                            .map(SourceEvent::Gone),
+                    );
+                } else if events.intersects(ReadFlags::DELETE | ReadFlags::MOVED_FROM)
+                    && let Some(name) = entry.file_name()
+                    && let Some(ids) = parent
+                        .children
+                        .get(std::ffi::OsStr::from_bytes(name.to_bytes()))
+                {
+                    out.extend(ids.iter().copied().map(SourceEvent::Gone));
+                }
             }
         }
     }

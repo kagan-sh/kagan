@@ -179,13 +179,15 @@ fn a_removed_parent_folder_is_reported_once_and_the_watch_ends() {
 
 #[test]
 fn idle_sixteen_watches_stay_asleep() {
-    let dir = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("watched");
+    std::fs::create_dir(&dir).unwrap();
     let watcher = Watcher::new();
     let mut changes = Vec::new();
     for index in 0..16 {
         let name = format!("file-{index}.txt");
-        std::fs::write(dir.path().join(&name), format!("{index}")).unwrap();
-        let (_, receiver) = watch(&watcher, dir.path(), &name);
+        std::fs::write(dir.join(&name), format!("{index}")).unwrap();
+        let (_, receiver) = watch(&watcher, &dir, &name);
         changes.push(receiver);
     }
     assert_eq!(watcher.folder_count(), 1);
