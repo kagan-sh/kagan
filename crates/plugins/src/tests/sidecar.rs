@@ -516,16 +516,20 @@ while not os.path.exists("release"):
 ' &
   while [ ! -f held ]; do sleep 0.01; done
 fi
+while [ ! -f "crash-$((n + 1))" ]; do sleep 0.01; done
 exit 2
 "#,
     );
     let started = sidecar_call(cx, "start", json!(["third.sh", [], { "port": port }])).unwrap();
     let seq = started["seq"].as_u64().expect("seq");
+    std::fs::write(data_dir(cx).join("crash-1"), "go").unwrap();
     let restarting = sidecar_call(cx, "changed", json!([seq])).unwrap();
     assert_eq!(restarting["state"], "restarting");
     let seq = restarting["seq"].as_u64().expect("seq");
     let running = sidecar_call_tick(cx, "changed", json!([seq]), Duration::from_secs(1)).unwrap();
+    assert_eq!(running["state"], "running");
     let seq = running["seq"].as_u64().expect("seq");
+    std::fs::write(data_dir(cx).join("crash-2"), "go").unwrap();
     let restarting = sidecar_call(cx, "changed", json!([seq])).unwrap();
     assert_eq!(restarting["state"], "restarting");
     let seq = restarting["seq"].as_u64().expect("seq");
@@ -533,6 +537,7 @@ exit 2
     assert_eq!(third["state"], "running");
     let held = wait_file(&data_dir(cx).join("held"));
     assert!(!held.trim().is_empty());
+    std::fs::write(data_dir(cx).join("crash-3"), "go").unwrap();
     let third_pid = third["pid"].as_u64().expect("third pid").to_string();
     let deadline = Instant::now() + Duration::from_secs(5);
     while super::alive(&third_pid) && Instant::now() < deadline {
@@ -585,11 +590,12 @@ fn three_fast_crashes_fail_and_stop_spawning(cx: &mut TestAppContext) {
     install_script(
         cx,
         "fail.sh",
-        "#!/bin/sh\necho run >> runs\necho boom >&2\nexit 2\n",
+        "#!/bin/sh\nn=0\n[ -f runs ] && n=$(wc -l < runs)\necho run >> runs\necho boom >&2\nwhile [ ! -f \"crash-$((n + 1))\" ]; do sleep 0.01; done\nexit 2\n",
     );
     let mut current = sidecar_call(cx, "start", json!(["fail.sh", [], { "port": port }])).unwrap();
-    for _ in 0..2 {
+    for run in 1..=2 {
         let seq = current["seq"].as_u64().expect("seq");
+        std::fs::write(data_dir(cx).join(format!("crash-{run}")), "go").unwrap();
         current = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
         assert_eq!(current["state"], "restarting");
         assert_eq!(current["reason"], "crashed");
@@ -599,6 +605,7 @@ fn three_fast_crashes_fail_and_stop_spawning(cx: &mut TestAppContext) {
         assert_eq!(current["state"], "running");
     }
     let seq = current["seq"].as_u64().expect("seq");
+    std::fs::write(data_dir(cx).join("crash-3"), "go").unwrap();
     let failed = sidecar_call(cx, "changed", json!([seq])).expect("failed");
     assert_eq!(failed["state"], "failed");
     assert_eq!(failed["reason"], "crashed");
