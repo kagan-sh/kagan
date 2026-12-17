@@ -20,6 +20,10 @@ pub(crate) struct Bound<'a> {
     pub read_roots: &'a [PathBuf],
     pub processes: &'a Entity<crate::process::Processes>,
     pub downloads: Arc<AtomicBool>,
+    #[cfg(unix)]
+    pub watcher: &'a kg_watch::Watcher,
+    #[cfg(unix)]
+    pub watches: &'a crate::runtime::watch::Watches,
 }
 
 /// What `host.settings()` reads.
@@ -134,7 +138,15 @@ pub(crate) fn modules(
         }
         None => HostModule::new("kagan/downloads").declarations(crate::downloads::DECLARATIONS),
     };
-    let files = crate::files::module(bound.map(|bound| bound.read_roots), id, &values.secrets);
+    let files = crate::files::module(
+        bound.map(|bound| bound.read_roots),
+        #[cfg(unix)]
+        bound.map(|bound| (bound.watcher, bound.watches)),
+        id,
+        &values.secrets,
+        #[cfg(unix)]
+        data,
+    );
     let status = values.status.clone();
     let secrets = values.secrets.clone();
     let filesystem = crate::fs::module(id, &secrets, data, bound);

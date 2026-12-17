@@ -32,5 +32,7 @@ pub(crate) mod secret;
 pub(crate) mod strip;
 pub(crate) mod threads;
 pub(crate) mod ui_host;
+#[cfg(unix)]
+pub(crate) mod watch;
 pub(crate) mod watchdog;
 pub(crate) mod web_store;

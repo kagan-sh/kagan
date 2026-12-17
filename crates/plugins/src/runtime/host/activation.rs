@@ -276,12 +276,14 @@ async fn plugin_setting(
         })
         .await
 }
-type Prepared = (
-    Vec<HostModule>,
-    Vec<manifest::Fetch>,
-    Entity<process::Processes>,
-    downloads::Downloads,
-);
+struct Prepared {
+    modules: Vec<HostModule>,
+    fetch: Vec<manifest::Fetch>,
+    processes: Entity<process::Processes>,
+    downloads: downloads::Downloads,
+    #[cfg(unix)]
+    watches: crate::runtime::watch::Watches,
+}
 
 impl Active {
     pub(super) fn value(&self, key: &str) -> Option<Value> {
@@ -303,6 +305,10 @@ impl Active {
         Ok(())
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "prepare wires a plugin load's handles and grants in one place"
+    )]
     fn prepare(
         &self,
         id: &PluginId,
@@ -310,6 +316,7 @@ impl Active {
         workspace_dir: &Path,
         jobs: &Rc<Jobs>,
         secrets: &secret::Store,
+        #[cfg(unix)] watcher: &kg_watch::Watcher,
         cx: &mut App,
     ) -> Result<Prepared> {
         let failed = |error: &dyn std::fmt::Display| {
@@ -339,12 +346,18 @@ impl Active {
         }
         let processes = cx.new(|_| process::Processes::default());
         let downloads = downloads::Downloads::default();
+        #[cfg(unix)]
+        let registry = crate::runtime::watch::Watches::new();
         let bound = area::Bound {
             grant: &self.grant,
             root: &self.root,
             read_roots: &read,
             processes: &processes,
             downloads: downloads.shared(),
+            #[cfg(unix)]
+            watcher,
+            #[cfg(unix)]
+            watches: &registry,
         };
         let modules = area::modules(
             id,
@@ -365,7 +378,14 @@ impl Active {
         })
         .map(|(_, module)| module)
         .collect();
-        Ok((modules, powers.fetch.clone(), processes, downloads))
+        Ok(Prepared {
+            modules,
+            fetch: powers.fetch.clone(),
+            processes,
+            downloads,
+            #[cfg(unix)]
+            watches: registry,
+        })
     }
 
     pub(super) fn tool(&self, name: &str) -> Option<(&Tool, &Schema)> {
@@ -382,6 +402,10 @@ struct InFlight {
     fetch: Vec<manifest::Fetch>,
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
+    #[cfg(unix)]
+    watches: crate::runtime::watch::Watches,
+    #[cfg(unix)]
+    watcher: kg_watch::Watcher,
     jobs: Rc<Jobs>,
     root: PathBuf,
     entry: String,
@@ -396,6 +420,8 @@ struct ScriptLoaded {
     jobs: Rc<Jobs>,
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
+    #[cfg(unix)]
+    watches: crate::runtime::watch::Watches,
 }
 
 fn start_script(
@@ -408,6 +434,10 @@ fn start_script(
         fetch,
         processes,
         downloads,
+        #[cfg(unix)]
+        watches,
+        #[cfg(unix)]
+        watcher,
         jobs,
         root,
         entry,
@@ -451,12 +481,16 @@ fn start_script(
             jobs,
             processes,
             downloads,
+            #[cfg(unix)]
+            watches,
         }),
         Err(error) => {
             processes.update(cx, |processes, _| {
                 processes.close();
             });
             downloads.close();
+            #[cfg(unix)]
+            watches.close(&watcher);
             Err(error.to_string())
         }
     }
@@ -516,17 +550,34 @@ impl PluginHost {
         if let Err(error) = std::fs::create_dir_all(&data).map_err(|e| failed(&e)) {
             return Task::ready(Err(error));
         }
+        #[cfg(unix)]
+        let watcher = self.watcher.clone();
         let Some(active) = self.active.get_mut(id) else {
             return Task::ready(Err(OpError::NotFound(format!(
                 "plugin {id} is not enabled"
             ))));
         };
         let jobs = Jobs::new();
-        let (modules, fetch, processes, downloads) =
-            match active.prepare(id, &data, &self.data_dir, &jobs, &self.secrets, cx) {
-                Ok(prepared) => prepared,
-                Err(error) => return Task::ready(Err(error)),
-            };
+        let Prepared {
+            modules,
+            fetch,
+            processes,
+            downloads,
+            #[cfg(unix)]
+            watches,
+        } = match active.prepare(
+            id,
+            &data,
+            &self.data_dir,
+            &jobs,
+            &self.secrets,
+            #[cfg(unix)]
+            &watcher,
+            cx,
+        ) {
+            Ok(prepared) => prepared,
+            Err(error) => return Task::ready(Err(error)),
+        };
         active.generation += 1;
         let generation = active.generation;
         let root = active.root.clone();
@@ -541,6 +592,10 @@ impl PluginHost {
             fetch,
             processes,
             downloads,
+            #[cfg(unix)]
+            watches,
+            #[cfg(unix)]
+            watcher,
             jobs,
             root,
             entry,
@@ -621,12 +676,16 @@ impl PluginHost {
         cx: &mut Context<Self>,
     ) -> Result<Rc<Jobs>> {
         let unloaded = || OpError::Failed(format!("plugin {id} was unloaded while loading"));
+        #[cfg(unix)]
+        let watcher = self.watcher.clone();
         let stale = self
             .active
             .get(id)
             .and_then(|active| active.loading.as_ref())
             .is_none_or(|loading| loading.generation != generation);
         if stale {
+            #[cfg(unix)]
+            loaded.watches.close(&watcher);
             let ScriptLoaded {
                 processes,
                 downloads,
@@ -645,6 +704,8 @@ impl PluginHost {
             jobs,
             processes,
             downloads,
+            #[cfg(unix)]
+            watches,
         } = loaded;
         let runtime = ScriptRuntime::start(cx, id.clone(), script, bridge, wakeup);
         let Some(active) = self.active.get_mut(id).filter(|active| {
@@ -657,6 +718,8 @@ impl PluginHost {
                 processes.close();
             });
             downloads.close();
+            #[cfg(unix)]
+            watches.close(&watcher);
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
@@ -665,6 +728,8 @@ impl PluginHost {
             jobs: jobs.clone(),
             processes,
             downloads,
+            #[cfg(unix)]
+            watches,
         });
         let waiters = active
             .loading

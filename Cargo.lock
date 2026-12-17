@@ -4916,6 +4916,7 @@ dependencies = [
  "kg-process",
  "kg-script",
  "kg-store",
+ "kg-watch",
  "kg-webview",
  "objc2-foundation 0.3.2",
  "rusqlite",
@@ -5010,6 +5011,16 @@ dependencies = [
  "thiserror 2.0.21",
  "url",
  "windows 0.101.0",
+]
+
+[[package]]
+name = "kg-watch"
+version = "0.27.0"
+dependencies = [
+ "async-channel",
+ "libc",
+ "rustix",
+ "tempfile",
 ]
 
 [[package]]
