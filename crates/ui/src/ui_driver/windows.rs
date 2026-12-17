@@ -3,6 +3,7 @@ use std::path::Path;
 use gpui::Window;
 use kg_domain::OpError;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows::Win32::Foundation::HWND;
 
 pub(super) fn hwnd(window: &Window) -> Result<isize, OpError> {
     let handle = HasWindowHandle::window_handle(window)
@@ -14,18 +15,32 @@ pub(super) fn hwnd(window: &Window) -> Result<isize, OpError> {
 }
 
 pub(super) fn capture(target: isize, path: &Path) -> Result<(), OpError> {
-    use windows::Win32::Foundation::{HWND, POINT, RECT};
-    use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateCompatibleBitmap,
-        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetWindowDC, HGDIOBJ, ReleaseDC,
-        SelectObject,
-    };
-    use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetClientRect, GetWindowRect, PW_RENDERFULLCONTENT,
-    };
-
     let hwnd = HWND(target as _);
+    let (window, crop) = window_bounds(hwnd)?;
+    let width = window.right - window.left;
+    let height = window.bottom - window.top;
+    let mut pixels = grab(hwnd, width, height)?;
+    for chunk in pixels.chunks_mut(4) {
+        chunk.swap(0, 2);
+    }
+    let full = image::RgbaImage::from_raw(width.cast_unsigned(), height.cast_unsigned(), pixels)
+        .ok_or_else(|| OpError::Failed("screenshot buffer is invalid".into()))?;
+    let image =
+        image::imageops::crop_imm(&full, crop.x, crop.y, crop.width, crop.height).to_image();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    image
+        .save(path)
+        .map_err(|error| OpError::Failed(error.to_string()))?;
+    Ok(())
+}
+
+fn window_bounds(hwnd: HWND) -> Result<(super::WindowRect, super::ClientCrop), OpError> {
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect};
+
     let mut rect = RECT::default();
     let mut client = RECT::default();
     let mut client_origin = POINT::default();
@@ -54,6 +69,17 @@ pub(super) fn capture(target: isize, path: &Path) -> Result<(), OpError> {
     if width <= 0 || height <= 0 {
         return Err(OpError::Failed("window has no size".into()));
     }
+    Ok((window, crop))
+}
+
+fn grab(hwnd: HWND, width: i32, height: i32) -> Result<Vec<u8>, OpError> {
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC,
+        DeleteObject, GetDIBits, GetWindowDC, HGDIOBJ, ReleaseDC, SelectObject,
+    };
+    use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+    use windows::Win32::UI::WindowsAndMessaging::PW_RENDERFULLCONTENT;
+
     let bi_size = u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>())
         .map_err(|_| OpError::Failed("bitmap header is too large".into()))?;
     // SAFETY: `hwnd` is a live window handle; the DC is released below.
@@ -126,18 +152,5 @@ pub(super) fn capture(target: isize, path: &Path) -> Result<(), OpError> {
     if lines == 0 {
         return Err(OpError::Failed("GetDIBits failed".into()));
     }
-    for chunk in pixels.chunks_mut(4) {
-        chunk.swap(0, 2);
-    }
-    let full = image::RgbaImage::from_raw(width.cast_unsigned(), height.cast_unsigned(), pixels)
-        .ok_or_else(|| OpError::Failed("screenshot buffer is invalid".into()))?;
-    let image =
-        image::imageops::crop_imm(&full, crop.x, crop.y, crop.width, crop.height).to_image();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    image
-        .save(path)
-        .map_err(|error| OpError::Failed(error.to_string()))?;
-    Ok(())
+    Ok(pixels)
 }

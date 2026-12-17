@@ -139,7 +139,10 @@ impl Platform {
     }
 
     pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
-        crate::capture::capture_task(&self.executor, |sender| self.raw.snapshot(sender))
+        crate::capture::capture_task(&self.executor, |sender| {
+            self.raw.snapshot(sender);
+            Ok(())
+        })
     }
 
     pub(crate) fn prepare(&self, document: Bounds<Pixels>, scale: f32, _window: &mut Window) {

@@ -26,20 +26,6 @@ impl ErrorCode {
     pub(super) const INTERNAL_ERROR: Self = Self(-32603);
 }
 
-impl fmt::Display for ErrorCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self.0 {
-            -32700 => "Parse error",
-            -32600 => "Invalid request",
-            -32601 => "Method not found",
-            -32602 => "Invalid params",
-            -32603 => "Internal error",
-            -32800 => "Request cancelled",
-            _ => "Unknown error",
-        })
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct RpcError {
     pub(super) code: ErrorCode,

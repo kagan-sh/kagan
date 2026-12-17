@@ -6,7 +6,6 @@ use kg_core::Workspace;
 use kg_domain::{BrowserOp, Op, OpError, OpResult, ThreadId};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 const IDLE_ENDED: &str = "the browser session ended after 30 idle minutes";
@@ -195,7 +194,7 @@ fn a_browser_screenshot_writes_a_png_from_the_fake_page_host(cx: &mut TestAppCon
         panic!("browser screenshot answers with the saved path");
     };
     assert!(
-        Path::new(&path).starts_with(
+        std::fs::canonicalize(&path).unwrap().starts_with(
             std::fs::canonicalize(data.path())
                 .unwrap()
                 .join("screenshots")

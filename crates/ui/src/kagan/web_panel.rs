@@ -99,7 +99,7 @@ fn sentence_with(id: &str, note: &str, fill: bool, danger: bool, cx: &App) -> An
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) use tests::inject;
 #[cfg(test)]
 pub(crate) use tests::{

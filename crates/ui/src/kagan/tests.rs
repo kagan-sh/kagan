@@ -11,7 +11,7 @@ pub(crate) use super::screen::tests as screen_read;
 pub(crate) use super::tabs::{
     CloseTerminal, NewTerminal, NextTerminal, OpenLocalLink, PreviousTerminal,
 };
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 pub(crate) use super::web_panel::inject;
 pub(crate) use super::web_panel::{
     TestPage, deliver as post, forget, page_failed, page_held, serve_page, testing_page,

@@ -3,7 +3,6 @@ use gpui::{
     AnyElement, AssetSource, IntoElement, RenderOnce, Result, SharedString, Styled, Window, svg,
 };
 use std::borrow::Cow;
-
 /// The bundled icon names. Only the icons kagan and the kept kit components draw are kept.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, IntoElement)]
 pub enum IconName {
