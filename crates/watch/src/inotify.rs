@@ -61,7 +61,7 @@ impl Platform {
         names: &BTreeSet<OsString>,
     ) -> io::Result<()> {
         if let Some(watch) = self.folders.get_mut(&id) {
-            watch.names = names.clone();
+            watch.names.clone_from(names);
             return Ok(());
         }
         let flags = WatchFlags::CLOSE_WRITE
@@ -101,7 +101,7 @@ impl Platform {
         ];
         let timeout = timeout.map(|duration| Timespec {
             tv_sec: Secs::try_from(duration.as_secs()).unwrap_or(Secs::MAX),
-            tv_nsec: Nsecs::try_from(duration.subsec_nanos()).unwrap_or_default(),
+            tv_nsec: Nsecs::from(duration.subsec_nanos()),
         });
         poll(&mut fds, timeout.as_ref())?;
         let mut out = Vec::new();
@@ -118,12 +118,7 @@ impl Platform {
     fn read_events(&mut self, out: &mut Vec<SourceEvent>) {
         let mut buffer = [MaybeUninit::<u8>::uninit(); 4096];
         let mut reader = inotify::Reader::new(&self.inotify, &mut buffer);
-        loop {
-            let entry = match reader.next() {
-                Ok(entry) => entry,
-                Err(Errno::AGAIN) => break,
-                Err(_) => break,
-            };
+        while let Ok(entry) = reader.next() {
             let events = entry.events();
             if events.contains(ReadFlags::QUEUE_OVERFLOW) {
                 out.extend(

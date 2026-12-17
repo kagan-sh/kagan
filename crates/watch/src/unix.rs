@@ -38,7 +38,7 @@ pub(crate) fn open_folder(root: &File, relative: &Path, absolute: &Path) -> io::
 pub(crate) fn fingerprint(folder: &Folder, name: &OsStr) -> Option<Fingerprint> {
     let stat = statat(&folder.dir, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
     Some(Fingerprint {
-        dev: u64::try_from(stat.st_dev).unwrap_or_default(),
+        dev: u64::try_from(i128::from(stat.st_dev)).unwrap_or_default(),
         ino: stat.st_ino,
         size: u64::try_from(stat.st_size).unwrap_or_default(),
         mtime_ns: i128::from(stat.st_mtime) * 1_000_000_000 + i128::from(stat.st_mtime_nsec),
