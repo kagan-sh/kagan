@@ -19,6 +19,8 @@ pub(crate) struct Platform {
     folders: BTreeMap<u64, FolderWatch>,
     folder_fds: HashMap<RawFd, u64>,
     file_fds: HashMap<RawFd, u64>,
+    #[cfg(test)]
+    after_stat: Option<Box<dyn FnOnce() + Send>>,
 }
 
 pub(crate) struct Wake {
@@ -57,6 +59,8 @@ pub(crate) fn new() -> io::Result<(Platform, Wake)> {
             folders: BTreeMap::new(),
             folder_fds: HashMap::new(),
             file_fds: HashMap::new(),
+            #[cfg(test)]
+            after_stat: None,
         },
         Wake { kq: wake },
     ))
@@ -192,63 +196,70 @@ impl Platform {
     }
 
     fn sync_file(&mut self, id: u64, dir: &std::fs::File, name: &OsStr) -> io::Result<()> {
-        let current = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)
-            .ok()
-            .map(|stat| file_id(&stat));
-        let held = self
-            .folders
-            .get(&id)
-            .and_then(|watch| watch.files.get(name))
-            .map(|file| file.file_id);
-        if current == held {
-            return Ok(());
-        }
-        let Some(current) = current else {
-            self.remove_file(id, name);
-            return Ok(());
-        };
-        let evonly = OFlags::from_bits_retain(u32::try_from(libc::O_EVTONLY).unwrap_or_default());
-        let flags = OFlags::NOFOLLOW | OFlags::CLOEXEC | evonly;
-        let Ok(fd) = openat(dir, name, flags, Mode::empty()) else {
-            self.remove_file(id, name);
-            return Ok(());
-        };
-        let Ok(stat) = fstat(&fd) else {
-            return Ok(());
-        };
-        let opened_id = file_id(&stat);
-        if opened_id != current {
-            return Ok(());
-        }
-        let raw = fd.as_raw_fd();
-        let vnode = VnodeEvents::WRITE
-            | VnodeEvents::EXTEND
-            | VnodeEvents::ATTRIBUTES
-            | VnodeEvents::DELETE
-            | VnodeEvents::RENAME;
-        self.change(
-            EventFilter::Vnode {
-                vnode: raw,
-                flags: vnode,
-            },
-            EventFlags::ADD | EventFlags::CLEAR,
-        )?;
-        let old = self.folders.get_mut(&id).and_then(|watch| {
-            watch.files.insert(
-                name.to_os_string(),
-                FileWatch {
-                    fd,
-                    file_id: opened_id,
+        loop {
+            let current = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)
+                .ok()
+                .map(|stat| file_id(&stat));
+            #[cfg(test)]
+            if let Some(after_stat) = self.after_stat.take() {
+                after_stat();
+            }
+            let held = self
+                .folders
+                .get(&id)
+                .and_then(|watch| watch.files.get(name))
+                .map(|file| file.file_id);
+            if current == held {
+                return Ok(());
+            }
+            let Some(current) = current else {
+                self.remove_file(id, name);
+                return Ok(());
+            };
+            let evonly =
+                OFlags::from_bits_retain(u32::try_from(libc::O_EVTONLY).unwrap_or_default());
+            let flags = OFlags::NOFOLLOW | OFlags::CLOEXEC | evonly;
+            let Ok(fd) = openat(dir, name, flags, Mode::empty()) else {
+                self.remove_file(id, name);
+                return Ok(());
+            };
+            let Ok(stat) = fstat(&fd) else {
+                continue;
+            };
+            let opened_id = file_id(&stat);
+            if opened_id != current {
+                continue;
+            }
+            let raw = fd.as_raw_fd();
+            let vnode = VnodeEvents::WRITE
+                | VnodeEvents::EXTEND
+                | VnodeEvents::ATTRIBUTES
+                | VnodeEvents::DELETE
+                | VnodeEvents::RENAME;
+            self.change(
+                EventFilter::Vnode {
+                    vnode: raw,
+                    flags: vnode,
                 },
-            )
-        });
-        self.file_fds.insert(raw, id);
-        if let Some(old) = old {
-            let old_raw = old.fd.as_raw_fd();
-            self.file_fds.remove(&old_raw);
-            let _ = self.delete_event(old_raw);
+                EventFlags::ADD | EventFlags::CLEAR,
+            )?;
+            let old = self.folders.get_mut(&id).and_then(|watch| {
+                watch.files.insert(
+                    name.to_os_string(),
+                    FileWatch {
+                        fd,
+                        file_id: opened_id,
+                    },
+                )
+            });
+            self.file_fds.insert(raw, id);
+            if let Some(old) = old {
+                let old_raw = old.fd.as_raw_fd();
+                self.file_fds.remove(&old_raw);
+                let _ = self.delete_event(old_raw);
+            }
+            return Ok(());
         }
-        Ok(())
     }
 
     fn remove_file(&mut self, id: u64, name: &OsStr) {
@@ -291,4 +302,62 @@ impl Platform {
 
 fn file_id(stat: &rustix::fs::Stat) -> (u64, u64) {
     (u64::try_from(stat.st_dev).unwrap_or_default(), stat.st_ino)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::ffi::OsString;
+    use std::fs::{self, File, OpenOptions};
+    use std::io::Write as _;
+    use std::time::Duration;
+
+    use crate::{Folder, SourceEvent};
+
+    use super::new;
+
+    #[test]
+    fn a_file_replaced_between_stat_and_open_is_still_watched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.txt");
+        fs::write(&path, "one").unwrap();
+        let folder = Folder {
+            path: dir.path().to_path_buf(),
+            dir: File::open(dir.path()).unwrap(),
+        };
+        let (mut platform, _wake) = new().unwrap();
+        let names = BTreeSet::from([OsString::from("note.txt")]);
+        platform.add_folder(0, &folder, &names).unwrap();
+
+        let replacement = dir.path().join("replacement.txt");
+        fs::write(&replacement, "two").unwrap();
+        let race_path = path.clone();
+        platform.after_stat = Some(Box::new(move || {
+            let temp = race_path.with_extension("race");
+            fs::write(&temp, "three").unwrap();
+            fs::rename(&temp, &race_path).unwrap();
+        }));
+        fs::rename(&replacement, &path).unwrap();
+        platform.add_folder(0, &folder, &names).unwrap();
+        platform.after_stat = None;
+
+        loop {
+            let events = platform.wait(Some(Duration::ZERO)).unwrap();
+            if events.is_empty() {
+                break;
+            }
+        }
+
+        let mut open = OpenOptions::new().append(true).open(&path).unwrap();
+        open.write_all(b"four").unwrap();
+        drop(open);
+
+        let events = platform.wait(Some(Duration::from_millis(500))).unwrap();
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, SourceEvent::Activity(0))),
+            "no file watch event"
+        );
+    }
 }
