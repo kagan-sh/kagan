@@ -88,3 +88,20 @@ Host calls come from `kagan/host` (`pluginId`, `log`, `settings`, `call`, `conte
 Files under the data folder and the plugin folder need no extra power. A read outside them needs `powers.read` or a `folder` setting.
 
 `process.run(program, args, options?)` finds `program` on the login-shell PATH (on Windows, the app's own PATH). It does not add the directory of the running binary. A manifest `powers.run` grant of `kg` is refused when the manifest is read. `KG_*` and `KAGAN_*`, `KG_DATA_DIR` and `KG_SOCKET` included, are never passed to a child program, even with `"env": "inherit"`.
+
+### `kagan/sidecar`
+
+Granted when `powers.sidecar` is not empty. `start(program, args, { port, env? })` runs one granted data-folder program on a declared loopback port (a busy port rejects with `error.kind === "port-busy"`) and resolves once it has spawned; `running` means spawned, not answering. `stop()` kills the tree; `status()` reads the current status or `null`. A crash restarts after 1 s, then 5 s; three crashes in 10 minutes leave it `failed` and the plugin row says why. `changed(afterSeq)` waits for the status past `afterSeq`, so no change is missed:
+
+```js
+import * as sidecar from "kagan/sidecar";
+
+for (let seq = 0; ;) {
+  const { seq: next, state, port, tail } = await sidecar.changed(seq);
+  seq = next;
+  if (state === "failed") throw new Error(tail);
+  if (state === "running") await ready(port);
+}
+```
+
+Unloading, disabling, reloading or quitting kills the sidecar with its plugin; call `start` again after a reload.

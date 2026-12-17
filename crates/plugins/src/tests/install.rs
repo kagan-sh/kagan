@@ -280,7 +280,7 @@ fn a_sidecar_manifest_installs_and_the_card_lists_its_program(cx: &mut TestAppCo
     let detail = approval.detail.expect("the card's parts");
     assert!(
         detail.powers.iter().any(|power| power
-            == "keeps codium/bin/codium running from its own data folder while kagan is open (ports 47321), with your files and this app's access (sets ELECTRON_OZONE_PLATFORM_HINT)"),
+            == "keeps codium/bin/codium running from its own data folder while kagan is open (ports 47321) (sets ELECTRON_OZONE_PLATFORM_HINT), with your files and this app's access"),
         "{:?}",
         detail.powers
     );
@@ -1209,6 +1209,7 @@ fn the_plugin_list_hides_a_token_in_a_git_source(cx: &mut TestAppContext) {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     };
     open(cx, &[record]);
@@ -1237,6 +1238,7 @@ fn a_plugin_that_did_not_start_says_why_when_listed(cx: &mut TestAppContext) {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     };
     open(cx, &[record]);

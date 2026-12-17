@@ -26,4 +26,6 @@ pub struct PluginStatus {
     pub error: Option<String>,
     /// What the person must know about it, when there is anything.
     pub note: Option<String>,
+    /// The sidecar it keeps running, when one runs.
+    pub kept: Option<String>,
 }

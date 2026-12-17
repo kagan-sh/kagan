@@ -23,6 +23,7 @@ mod schedule;
 mod script;
 mod secret;
 mod settings;
+mod sidecar;
 mod skills;
 mod status;
 #[cfg(target_os = "macos")]
@@ -154,6 +155,7 @@ fn installed(root: &Path) -> Plugin {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     }
 }
@@ -1169,6 +1171,7 @@ fn installed_example(root: &Path) -> Plugin {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     }
 }
@@ -1205,6 +1208,7 @@ fn installed_at(root: &Path) -> Plugin {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     }
 }

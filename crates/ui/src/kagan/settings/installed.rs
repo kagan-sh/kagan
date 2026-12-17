@@ -254,6 +254,9 @@ fn plugin_rows(
         if let Some(note) = status.note.as_deref() {
             parts.push(note.to_owned());
         }
+        if let Some(kept) = status.kept.as_deref() {
+            parts.push(kept.to_owned());
+        }
         let addition = addition_note(status, cx);
         if !addition.is_empty() {
             parts.push(addition);
@@ -460,6 +463,9 @@ fn details_row(status: &PluginStatus, focus: &gpui::FocusHandle, cx: &App) -> Ro
         note = format!("{note} · {error}");
     }
     if let Some(extra) = status.note.as_deref() {
+        note = format!("{note} · {extra}");
+    }
+    if let Some(extra) = status.kept.as_deref() {
         note = format!("{note} · {extra}");
     }
     let git = is_git_source(&status.source);

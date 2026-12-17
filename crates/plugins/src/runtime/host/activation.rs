@@ -12,7 +12,9 @@ use crate::host::{Bridge, ScriptRuntime};
 use crate::jobs::Jobs;
 use crate::manifest::{self, AgentChoice, Grant, Setting, Tool};
 use crate::module::HostModule;
-use crate::{Level, Result, area, commands, downloads, process, schedule, secret, watchdog};
+use crate::{
+    Level, Result, area, commands, downloads, process, schedule, secret, sidecar, watchdog,
+};
 
 use super::{Active, Discovered, Hold, Loaded, Loading, PluginHost, Schema, hold};
 
@@ -281,6 +283,7 @@ struct Prepared {
     fetch: Vec<manifest::Fetch>,
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
+    sidecar: sidecar::Sidecar,
     #[cfg(unix)]
     watches: crate::runtime::watch::Watches,
 }
@@ -313,7 +316,7 @@ impl Active {
         #[cfg(unix)] watcher: &kg_watch::Watcher,
         cx: &mut App,
     ) -> Result<Prepared> {
-        let (id, data, workspace_dir) = (load.id, load.data, load.workspace_dir);
+        let (id, data, workspace_dir) = (load.0, load.1, load.2);
         let failed = |error: &dyn std::fmt::Display| {
             OpError::Failed(format!("plugin {id} failed to load: {error}"))
         };
@@ -343,6 +346,13 @@ impl Active {
         let downloads = downloads::Downloads::default();
         #[cfg(unix)]
         let registry = crate::runtime::watch::Watches::new();
+        let sidecar = sidecar::Sidecar::new(
+            id.clone(),
+            data.to_owned(),
+            &self.grant,
+            secrets.clone(),
+            processes.clone(),
+        );
         let bound = area::Bound {
             grant: &self.grant,
             root: &self.root,
@@ -353,6 +363,7 @@ impl Active {
             watcher,
             #[cfg(unix)]
             watches: &registry,
+            sidecar: &sidecar,
         };
         let modules = area::modules(
             id,
@@ -370,6 +381,7 @@ impl Active {
             area::Gate::Always => true,
             area::Gate::Area(area) => powers.areas.contains(area),
             area::Gate::Downloads => !powers.downloads.is_empty(),
+            area::Gate::Sidecar => !powers.sidecar.is_empty(),
         })
         .map(|(_, module)| module)
         .collect();
@@ -378,6 +390,7 @@ impl Active {
             fetch: powers.fetch.clone(),
             processes,
             downloads,
+            sidecar,
             #[cfg(unix)]
             watches: registry,
         })
@@ -392,17 +405,14 @@ impl Active {
     }
 }
 
-struct Prepare<'a> {
-    id: &'a PluginId,
-    data: &'a Path,
-    workspace_dir: &'a Path,
-}
+struct Prepare<'a>(&'a PluginId, &'a Path, &'a Path);
 
 struct InFlight {
     modules: Vec<HostModule>,
     fetch: Vec<manifest::Fetch>,
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
+    sidecar: sidecar::Sidecar,
     #[cfg(unix)]
     watches: crate::runtime::watch::Watches,
     #[cfg(unix)]
@@ -421,6 +431,7 @@ struct ScriptLoaded {
     jobs: Rc<Jobs>,
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
+    sidecar: sidecar::Sidecar,
     #[cfg(unix)]
     watches: crate::runtime::watch::Watches,
 }
@@ -435,6 +446,7 @@ fn start_script(
         fetch,
         processes,
         downloads,
+        sidecar,
         #[cfg(unix)]
         watches,
         #[cfg(unix)]
@@ -482,6 +494,7 @@ fn start_script(
             jobs,
             processes,
             downloads,
+            sidecar,
             #[cfg(unix)]
             watches,
         }),
@@ -558,16 +571,13 @@ impl PluginHost {
             ))));
         };
         let jobs = Jobs::new();
-        let load = Prepare {
-            id,
-            data: &data,
-            workspace_dir: &self.data_dir,
-        };
+        let load = Prepare(id, &data, &self.data_dir);
         let Prepared {
             modules,
             fetch,
             processes,
             downloads,
+            sidecar,
             #[cfg(unix)]
             watches,
         } = match active.prepare(
@@ -594,6 +604,7 @@ impl PluginHost {
             fetch,
             processes,
             downloads,
+            sidecar,
             #[cfg(unix)]
             watches,
             #[cfg(unix)]
@@ -706,6 +717,7 @@ impl PluginHost {
             jobs,
             processes,
             downloads,
+            sidecar,
             #[cfg(unix)]
             watches,
         } = loaded;
@@ -716,6 +728,7 @@ impl PluginHost {
                 .as_ref()
                 .is_some_and(|loading| loading.generation == generation)
         }) else {
+            sidecar.close();
             processes.update(cx, |processes, _| {
                 processes.close();
             });
@@ -730,6 +743,7 @@ impl PluginHost {
             jobs: jobs.clone(),
             processes,
             downloads,
+            sidecar,
             #[cfg(unix)]
             watches,
         });

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -23,10 +23,10 @@ pub(crate) struct Processes {
     running: BTreeMap<String, Running>,
 }
 
-struct Running {
-    kill: Sender<()>,
-    finished: Receiver<()>,
-    task: Task<()>,
+pub(crate) struct Running {
+    pub(crate) kill: Sender<()>,
+    pub(crate) finished: Receiver<()>,
+    pub(crate) task: Task<()>,
 }
 
 impl Processes {
@@ -43,6 +43,14 @@ impl Processes {
                 running.finished
             })
             .collect()
+    }
+
+    pub(crate) fn track(&mut self, key: String, running: Running) {
+        self.running.insert(key, running);
+    }
+
+    pub(crate) fn untrack(&mut self, key: &str) {
+        self.running.remove(key);
     }
 }
 
@@ -106,7 +114,7 @@ fn leaks_token(key: &OsStr) -> bool {
     key == "SSH_AUTH_SOCK" || key.starts_with("GH_")
 }
 
-fn filtered_env(
+pub(crate) fn filtered_env(
     vars: impl Iterator<Item = (OsString, OsString)>,
     inherit: bool,
     from_data: bool,
@@ -117,7 +125,7 @@ fn filtered_env(
     .collect()
 }
 
-fn command(
+pub(crate) fn command(
     program: &Path,
     from_data: bool,
     args: &[String],
@@ -246,18 +254,17 @@ fn allowed_folder(
     }
 }
 
-fn resolve_data(entry: &Program, data_dir: &Path) -> Result<PathBuf, HostError> {
+pub(crate) fn resolve_data(name: &str, data_dir: &Path) -> Result<PathBuf, HostError> {
     let data_canon = dunce::canonicalize(data_dir)
         .map_err(|cause| error(format!("cannot read the plugin's data folder: {cause}")))?;
-    let candidate = data_dir.join(&entry.name);
+    let candidate = data_dir.join(name);
     #[cfg(windows)]
     let candidate = probe_pathext(candidate);
     let target = dunce::canonicalize(&candidate)
-        .map_err(|cause| error(format!("cannot read {}: {cause}", entry.name)))?;
+        .map_err(|cause| error(format!("cannot read {name}: {cause}")))?;
     if !(target.starts_with(&data_canon) && target != data_canon && target.is_file()) {
         return Err(HostError::new(format!(
-            "{} must be a file inside the plugin's data folder",
-            entry.name
+            "{name} must be a file inside the plugin's data folder"
         )));
     }
     #[cfg(unix)]
@@ -265,9 +272,9 @@ fn resolve_data(entry: &Program, data_dir: &Path) -> Result<PathBuf, HostError> 
         use std::os::unix::fs::PermissionsExt as _;
         let metadata = target
             .metadata()
-            .map_err(|cause| error(format!("cannot read {}: {cause}", entry.name)))?;
+            .map_err(|cause| error(format!("cannot read {name}: {cause}")))?;
         if metadata.permissions().mode() & 0o111 == 0 {
-            return Err(HostError::new(format!("{} is not executable", entry.name)));
+            return Err(HostError::new(format!("{name} is not executable")));
         }
     }
     Ok(target)
@@ -329,7 +336,7 @@ fn call(
     }
     let (program, from_data) = match entry.from {
         ProgramSource::Path => (PathBuf::from(program), false),
-        ProgramSource::Data => (resolve_data(entry, data_dir)?, true),
+        ProgramSource::Data => (resolve_data(&entry.name, data_dir)?, true),
     };
     let args: Vec<String> =
         serde_json::from_value(from_host(arguments.value(1)?)).map_err(error)?;
@@ -337,32 +344,7 @@ fn call(
     let wanted = options.cwd.unwrap_or_else(|| root.to_owned());
     let cwd = with_app(|cx| allowed_folder(cx, &wanted, root, data_dir))
         .and_then(|folder| folder.map_err(HostError::new))?;
-    let mut extra = Vec::new();
-    if let Some(env) = options.env {
-        for (key, value) in env {
-            if !entry.allow_env.contains(&key) {
-                return Err(HostError::new(format!(
-                    "environment variable {key} is not granted for run"
-                )));
-            }
-            if is_forbidden_child_env(&key) {
-                return Err(HostError::new(format!(
-                    "environment variable {key} cannot be set for run"
-                )));
-            }
-            if value.contains('\0') {
-                return Err(HostError::new(format!(
-                    "environment variable {key} cannot hold a NUL byte"
-                )));
-            }
-            if value.len() > MAX_ENV_VALUE {
-                return Err(HostError::new(format!(
-                    "environment variable {key} is longer than {MAX_ENV_VALUE} bytes"
-                )));
-            }
-            extra.push((OsString::from(key), OsString::from(value)));
-        }
-    }
+    let extra = env_options(&entry.allow_env, options.env.as_ref(), "run")?;
     let timeout = capped_timeout(options.timeout_ms)?;
     Ok(Call {
         program,
@@ -374,6 +356,44 @@ fn call(
         input: options.stdin,
         timeout,
     })
+}
+
+pub(crate) fn env_options(
+    allow_env: &BTreeSet<String>,
+    env: Option<&BTreeMap<String, String>>,
+    kind: &str,
+) -> Result<Vec<(OsString, OsString)>, HostError> {
+    let mut extra = Vec::new();
+    if let Some(env) = env {
+        for (key, value) in env {
+            if !allow_env.contains(key) {
+                return Err(HostError::new(format!(
+                    "environment variable {key} is not granted for {kind}"
+                ))
+                .with_kind("not-granted"));
+            }
+            if is_forbidden_child_env(key) {
+                return Err(HostError::new(format!(
+                    "environment variable {key} cannot be set for {kind}"
+                ))
+                .with_kind("invalid"));
+            }
+            if value.contains('\0') {
+                return Err(HostError::new(format!(
+                    "environment variable {key} cannot hold a NUL byte"
+                ))
+                .with_kind("invalid"));
+            }
+            if value.len() > MAX_ENV_VALUE {
+                return Err(HostError::new(format!(
+                    "environment variable {key} is longer than {MAX_ENV_VALUE} bytes"
+                ))
+                .with_kind("invalid"));
+            }
+            extra.push((OsString::from(key.as_str()), OsString::from(value.as_str())));
+        }
+    }
+    Ok(extra)
 }
 
 fn run(

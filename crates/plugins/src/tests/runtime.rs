@@ -92,6 +92,8 @@ fn scaffold_and_types_match_the_running_shell() {
     );
     assert!(host.contains("declare module \"kagan/downloads\""));
     assert!(host.contains("export function download(url: string, dest: string"));
+    assert!(host.contains("declare module \"kagan/sidecar\""));
+    assert!(host.contains("export function changed(afterSeq: number): Promise<SidecarStatus>"));
     assert!(crate::development::new("my-plugin", Some(root)).is_err());
     assert!(crate::development::new("../escape", None).is_err());
 }

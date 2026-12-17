@@ -29,6 +29,7 @@ pub(crate) mod preview;
 pub(crate) mod process;
 pub(crate) mod programs;
 pub(crate) mod secret;
+pub(crate) mod sidecar;
 pub(crate) mod strip;
 pub(crate) mod threads;
 pub(crate) mod ui_host;

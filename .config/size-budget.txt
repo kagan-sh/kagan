@@ -6,10 +6,10 @@ target 35000
 vendor_ceiling 200198
 allow_expect 26
 crates/plugins/src/runtime/ui_host.rs 670
-crates/plugins/src/runtime/process.rs 696
+crates/plugins/src/runtime/process.rs 716
 crates/plugins/src/runtime/threads.rs 697
-crates/plugins/src/runtime/host/activation.rs 746
-crates/plugins/src/runtime/host/mod.rs 615
+crates/plugins/src/runtime/host/activation.rs 760
+crates/plugins/src/runtime/host/mod.rs 622
 crates/ui/src/kagan/sidebar/list.rs 536
 crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 1569
@@ -43,7 +43,7 @@ crates/ui/src/terminal.rs 612
 crates/ui/src/kagan/chat/composer.rs 745
 crates/ui/src/kagan/chat/message.rs 741
 crates/ui/src/kagan/controls.rs 573
-crates/ui/src/kagan/settings/installed.rs 547
+crates/ui/src/kagan/settings/installed.rs 553
 crates/ui/src/kagan/automations/mod.rs 719
 crates/ui/src/kagan/automations/draft.rs 430
 crates/core/src/thread/acp/client.rs 817
@@ -62,3 +62,4 @@ crates/webview/src/macos/delegates.rs 887
 crates/webview/src/windows/mod.rs 629
 crates/webview/src/windows/webview.rs 906
 # Cost: product Rust went from epic/decouple-deps's 159918 to 160064 (+146), tests not counted: `powers.sidecar` manifest parsing and refusals, grant within/intersect/lines, one install card line per entry, and the docs and skill sentences. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 744 for the sidecar check and shown programs.
+# Cost: product Rust went from epic/decouple-deps's 160055 to 161125 (+1070), tests not counted: the sidecar supervisor and `kagan/sidecar` module and declarations, shared run env helper and helper visibility in `process.rs`, `PluginStatus.kept` and the `Plugin` list note, and the sidecar docs and skill sections. `process.rs` is listed at 712, `host/activation.rs` at 699, `host/mod.rs` at 610 and `ui/kagan/settings/installed.rs` at 553 for the runtime wiring and note.

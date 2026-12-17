@@ -510,6 +510,7 @@ pub(in crate::runtime::ops) async fn keep(
             approved,
             skills,
             error: None,
+            note: None,
             state: None,
         };
         workspace

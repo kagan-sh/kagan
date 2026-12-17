@@ -36,6 +36,7 @@ pub(in crate::tests) fn install_twin(data: &Path) {
             approved: json!({ "powers": {}, "downloads": {}, "folders": {} }),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();
@@ -356,6 +357,7 @@ pub(in crate::tests) fn install_tool(data: &Path, id: &str, key: Option<&str>, e
             approved: json!({ "powers": {}, "downloads": {}, "folders": {} }),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

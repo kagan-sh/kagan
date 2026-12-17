@@ -145,6 +145,7 @@ pub(in crate::tests) fn write_plugin(
             approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

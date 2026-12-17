@@ -441,6 +441,7 @@ fn install_outdated_git_plugin(data: &Path) {
             approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

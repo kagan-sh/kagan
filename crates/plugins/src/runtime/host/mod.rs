@@ -314,6 +314,13 @@ pub(crate) struct Loaded {
     pub(crate) downloads: downloads::Downloads,
     #[cfg(unix)]
     pub(crate) watches: crate::runtime::watch::Watches,
+    pub(crate) sidecar: crate::sidecar::Sidecar,
+}
+
+impl Drop for Loaded {
+    fn drop(&mut self) {
+        self.sidecar.close();
+    }
 }
 
 /// Why a named export did not mount.

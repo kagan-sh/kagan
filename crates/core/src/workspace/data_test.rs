@@ -17,6 +17,7 @@ fn a_seeded_folder_holds_its_approved_plugin_and_the_preview_preference() {
         approved: json!({ "grant": "panel" }),
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     };
 

@@ -24,6 +24,7 @@ pub(crate) struct Bound<'a> {
     pub watcher: &'a kg_watch::Watcher,
     #[cfg(unix)]
     pub watches: &'a crate::runtime::watch::Watches,
+    pub sidecar: &'a crate::sidecar::Sidecar,
 }
 
 /// What `host.settings()` reads.
@@ -38,6 +39,7 @@ pub(crate) enum Gate {
     Always,
     Area(Area),
     Downloads,
+    Sidecar,
 }
 
 thread_local! {
@@ -138,6 +140,10 @@ pub(crate) fn modules(
         }
         None => HostModule::new("kagan/downloads").declarations(crate::downloads::DECLARATIONS),
     };
+    let sidecar = match bound {
+        Some(bound) => crate::sidecar::module(bound.sidecar),
+        None => HostModule::new("kagan/sidecar").declarations(crate::sidecar::DECLARATIONS),
+    };
     let files = crate::files::module(
         bound.map(|bound| bound.read_roots),
         #[cfg(unix)]
@@ -161,6 +167,7 @@ pub(crate) fn modules(
         (Gate::Always, files),
         (Gate::Area(Area::Process), process),
         (Gate::Downloads, downloads),
+        (Gate::Sidecar, sidecar),
         (Gate::Area(Area::Threads), crate::threads::module(id)),
         (Gate::Area(Area::Chat), crate::chat::module()),
         (
