@@ -1,4 +1,4 @@
-use gpui_kit::{App, AppContext as _};
+use gpui::{App, AppContext as _};
 use kg_core::Workspace;
 use kg_domain::Op;
 

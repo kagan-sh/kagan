@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use gpui::{ClipboardItem, Context, IntoElement as _, ParentElement as _, Styled as _, div};
 use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::{ClipboardItem, Context, IntoElement as _, ParentElement as _, Styled as _, div};
 
 use super::Kagan;
 use super::row::{Group, group as row_group, row};
@@ -207,7 +207,7 @@ pub(super) fn group(kagan: &Kagan, cx: &mut Context<Kagan>) -> Group {
     )
 }
 
-fn plain(text: &str, cx: &mut Context<Kagan>) -> gpui_kit::AnyElement {
+fn plain(text: &str, cx: &mut Context<Kagan>) -> gpui::AnyElement {
     div()
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
@@ -215,11 +215,7 @@ fn plain(text: &str, cx: &mut Context<Kagan>) -> gpui_kit::AnyElement {
         .into_any_element()
 }
 
-fn command_row(
-    command: String,
-    platform: Platform,
-    cx: &mut Context<Kagan>,
-) -> gpui_kit::AnyElement {
+fn command_row(command: String, platform: Platform, cx: &mut Context<Kagan>) -> gpui::AnyElement {
     let copy = command.clone();
     let note = match platform {
         Platform::MacOs => "Paste this into Terminal. kagan does not ask for a password.",
@@ -248,7 +244,7 @@ fn command_row(
         .into_any_element()
 }
 
-fn v_stack(note: &str, cx: &mut Context<Kagan>) -> gpui_kit::Div {
+fn v_stack(note: &str, cx: &mut Context<Kagan>) -> gpui::Div {
     gpui_kit::component::v_flex().gap_sm(cx).child(
         div()
             .type_caption(cx)

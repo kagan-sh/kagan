@@ -23,7 +23,7 @@ export function onContextChanged(): Promise<ReturnType<typeof context>>;
 export interface WorkbenchColors { bg: string; surface: string; sidebar: string; raised: string; hover: string; ink: string; muted: string; line: string; accent: string; action: string; actionInk: string; focus: string; needs: string; working: string; failed: string; added: string; selection: string; input: string }
 /** The live Workbench theme. `cssVars` maps every CSS custom property served at `/__kagan/theme.css` to its exact value. */
 export interface WorkbenchTheme { id: string; mode: 'light' | 'dark'; colors: WorkbenchColors; cssVars: Record<string, string> }
-/** The live Workbench theme. On a theme change the host redraws mounted views and `onContextChanged()` resolves, so re-read it then. */
+/** The live Workbench theme. On a theme change the page's `/__kagan/theme.css` updates and `onContextChanged()` resolves, so re-read it then. */
 export function theme(): WorkbenchTheme;
 export function threadOnScreen(threadId: string): boolean;
 export function openThread(threadId: string): Promise<void>;
@@ -79,7 +79,7 @@ export interface Thread {
   id: string; projectId: string; environmentId: string | null; title: string;
   /** The command name of a known agent kagan bundles a mark for, such as "claude" or "grok", else null. Never the program line. */
   agent: string | null;
-  /** Path of the bundled mark; draw it with svg(thread.agentMark). Null when kagan has no mark. */
+  /** Path of the agent's bundled mark; a page draws its own terminal icon when it is null. */
   agentMark: string | null;
   status: Status; visibility: "visible" | "hidden";
   parentThreadId: string | null; lifecycleOwnerThreadId: string | null;
@@ -268,6 +268,7 @@ declare module "process" {
   const process: { env: Record<string, string | undefined>; platform: string; arch: string; dataDir: string };
   export default process;
 }
+declare const process: { env: Record<string, string | undefined>; platform: string; arch: string; dataDir: string };
 declare module "crypto" {
   export function randomBytes(size: number): Uint8Array;
   export function randomUUID(): string;

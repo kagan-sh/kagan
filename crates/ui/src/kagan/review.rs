@@ -18,8 +18,8 @@ use text::renamed_from;
 
 use std::collections::BTreeSet;
 
+use gpui::{AnyWindowHandle, Entity, FocusHandle, ScrollHandle, Subscription, Task, actions};
 use gpui_kit::component::input::InputState;
-use gpui_kit::{AnyWindowHandle, Entity, FocusHandle, ScrollHandle, Subscription, Task, actions};
 use kg_domain::{DiffScope, ThreadId};
 
 use super::Kagan;
@@ -61,6 +61,8 @@ pub(super) struct Review {
     pub(super) thread: ThreadId,
     pub(super) scope: DiffScope,
     pub(super) path: String,
+    pub(super) repo: Option<String>,
+    pub(super) worktree: Option<std::path::PathBuf>,
     window: AnyWindowHandle,
     search: Entity<InputState>,
     _search_watch: Subscription,
@@ -104,6 +106,7 @@ struct ReadExpect {
     thread: ThreadId,
     scope: DiffScope,
     path: String,
+    worktree: Option<std::path::PathBuf>,
 }
 
 impl Review {

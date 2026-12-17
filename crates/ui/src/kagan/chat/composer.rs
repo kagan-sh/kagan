@@ -1,15 +1,15 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Bounds, Context, ElementId, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Paste, Textarea};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, Bounds, Context, ElementId, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
-};
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
 use std::path::PathBuf;
@@ -25,39 +25,19 @@ use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-pub(super) struct PopoverTrigger<E>(pub(super) E);
-
-impl<E> gpui_kit::component::Selectable for PopoverTrigger<E> {
-    fn selected(self, _: bool) -> Self {
-        self
-    }
-
-    fn is_selected(&self) -> bool {
-        false
-    }
-}
-
-impl<E: IntoElement + 'static> IntoElement for PopoverTrigger<E> {
-    type Element = E::Element;
-
-    fn into_element(self) -> Self::Element {
-        self.0.into_element()
-    }
-}
-
 // Permanent 1pt transparent border keeps keyboard focus from shifting layout by 1pt.
 pub(super) fn interactive_chip(
     id: impl Into<ElementId>,
     focus: &FocusHandle,
     cx: &App,
-) -> Stateful<gpui_kit::Div> {
+) -> Stateful<gpui::Div> {
     let ring = cx.theme().ring;
     h_flex()
         .id(id)
         .cursor_pointer()
         .items_center()
         .border_1()
-        .border_color(gpui_kit::transparent_black())
+        .border_color(gpui::transparent_black())
         .focus_visible(move |chip| chip.border_color(ring))
         .track_focus(focus)
 }
@@ -367,17 +347,15 @@ fn boxed(
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
         .capture_action(cx.listener(|this, _: &Paste, window, cx| this.paste_files(window, cx)))
-        .capture_key_down(
-            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                if event.keystroke.key.eq_ignore_ascii_case("v")
-                    && event.keystroke.modifiers.secondary(cx)
-                {
-                    this.paste_files(window, cx);
-                }
-            }),
-        )
+        .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+            if event.keystroke.key.eq_ignore_ascii_case("v")
+                && event.keystroke.modifiers.secondary(cx)
+            {
+                this.paste_files(window, cx);
+            }
+        }))
         .on_drop(
-            cx.listener(|this, paths: &gpui_kit::ExternalPaths, window, cx| {
+            cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
                 this.take_drop(paths, window, cx);
             }),
         )

@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui_kit::WeakEntity;
+use gpui::WeakEntity;
 
 use super::super::ChatView;
 use super::super::part::RowKey;
@@ -9,16 +9,16 @@ use crate::design::{SpaceScale as _, SpaceStep, fixed, space};
 use crate::theme::{Tone, TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
     KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 
 use super::pick;
 use crate::kagan::chat::kind::cut;
@@ -35,7 +35,7 @@ pub(super) fn body_indent(rail: bool) -> f32 {
 }
 
 pub(super) struct Face {
-    pub(super) id: gpui_kit::ElementId,
+    pub(super) id: gpui::ElementId,
     pub(super) key: RowKey,
     pub(super) icon: IconName,
     // The kind's words: the row's accessible name and, when the title says them already, its
@@ -225,7 +225,7 @@ pub(super) fn face(
 
 fn line(
     mut face: Face,
-    focus: &gpui_kit::FocusHandle,
+    focus: &gpui::FocusHandle,
     toggle: Rc<dyn Fn(&mut App)>,
     weak: &WeakEntity<ChatView>,
     window: &mut Window,
@@ -264,7 +264,7 @@ fn line(
     content(row, face, cx)
         .group("chat-row")
         .ui_observe_as(Facts {
-            role: gpui_kit::Role::Button,
+            role: gpui::Role::Button,
             name: name.into(),
             value: Some(value.into()),
             disabled: false,
@@ -287,7 +287,7 @@ fn line(
 
 // The one slot a row leads with: its kind, the state it is in, or the chevron that opens it. The
 // chevron takes the slot while the pointer is on the row, so no row ever shows two icons.
-fn lead(face: &Face, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn lead(face: &Face, cx: &App) -> gpui::Stateful<gpui::Div> {
     let muted = cx.theme().muted_foreground;
     let glyph = match (face.tone, face.fold.open()) {
         (_, true) => chevron(true, cx),
@@ -329,7 +329,7 @@ fn lead(face: &Face, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
             .items_center()
             .justify_center()
             .invisible()
-            .group_hover("chat-row", gpui_kit::Styled::visible)
+            .group_hover("chat-row", gpui::Styled::visible)
             .bg(cx.theme().list_hover)
             .child(chevron(false, cx)),
     )
@@ -360,7 +360,7 @@ pub(crate) fn disclosure(
     focus: &FocusHandle,
     toggle: Rc<dyn Fn(&mut App)>,
     cx: &App,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+) -> gpui::Stateful<gpui::Div> {
     let on_key = toggle.clone();
     div()
         .id(id)
@@ -375,11 +375,7 @@ pub(crate) fn disclosure(
         })
 }
 
-fn content(
-    row: gpui_kit::Stateful<gpui_kit::Div>,
-    face: Face,
-    cx: &mut App,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn content(row: gpui::Stateful<gpui::Div>, face: Face, cx: &mut App) -> gpui::Stateful<gpui::Div> {
     let muted = cx.theme().muted_foreground;
     let label_color = match (face.tone, face.fold.open()) {
         (Tone::Failed, _) => Tone::Failed.color(cx),
@@ -483,7 +479,7 @@ fn status_slot(
     state: Option<&'static str>,
     tone: Tone,
     meta: Option<String>,
-    muted: gpui_kit::Hsla,
+    muted: gpui::Hsla,
     cx: &mut App,
 ) -> impl IntoElement {
     let word_id = node(key, "word");

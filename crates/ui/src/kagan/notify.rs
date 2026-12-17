@@ -1,4 +1,4 @@
-use gpui_kit::{App, SystemNotification};
+use gpui::{App, SystemNotification};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{NotifyLevel, NotifyReason, Op, OpResult, PreferenceOp, ThreadId, ThreadNotify};
 
@@ -66,7 +66,7 @@ async fn post(
     title: String,
     level: ThreadNotify,
     reason: NotifyReason,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) {
     let task = cx.update(|cx| {
         Workspace::dispatch(

@@ -1,6 +1,6 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{App, Context, DismissEvent, ElementId, Focusable as _, Role, Window};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{App, Context, DismissEvent, ElementId, Focusable as _, Role, Window};
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 
@@ -50,7 +50,7 @@ impl Kagan {
             || self.can_open_terminal(cx)
     }
 
-    pub(in crate::kagan) fn door_focus(&self, cx: &App) -> gpui_kit::FocusHandle {
+    pub(in crate::kagan) fn door_focus(&self, cx: &App) -> gpui::FocusHandle {
         if self.right_panel_door(cx) {
             self.right.overflow_focus.clone()
         } else {

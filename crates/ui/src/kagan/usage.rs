@@ -1,12 +1,12 @@
 use std::time::Duration;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Anchor, AnyElement, App, Context, Entity, IntoElement, ParentElement as _, ScrollHandle,
     SharedString, Styled as _, Task, Window, actions, div, px, relative,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::{
     Op, OpError, OpResult, ProjectId, Run, ThreadOp, UsageOp, UsageProvider, UsageStatus, UsageView,
@@ -257,7 +257,7 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
                 control(
                     "usage-panel",
                     Facts {
-                        role: gpui_kit::Role::Group,
+                        role: gpui::Role::Group,
                         ..Facts::button("Provider usage")
                     },
                     panel(&content, window, cx),

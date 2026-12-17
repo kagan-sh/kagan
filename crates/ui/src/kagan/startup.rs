@@ -5,9 +5,9 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+use gpui::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
-use gpui_kit::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
 use kg_core::{Updater, Workspace, WorkspaceEvent};
 use kg_domain::ProjectId;
 
@@ -37,7 +37,6 @@ impl Kagan {
             cx.intercept_keystrokes(move |_, _, cx| {
                 _ = pending_weak.update(cx, |_, cx| cx.notify());
             }),
-            Kagan::move_card_tab(cx),
             cx.on_release(release_window),
         ]);
         let mut this = Self {
@@ -120,6 +119,7 @@ impl Kagan {
         self.start.branch_focus = Some(cx.focus_handle().tab_stop(true));
         self.start.segments_focus = Some(cx.focus_handle().tab_stop(false));
         self.start.form_focus = Some(cx.focus_handle().tab_stop(false));
+        self.start.project_focus = Some(cx.focus_handle().tab_stop(true));
         self.toasts.watch(window, cx);
         self.load_settings(cx);
         self.activity

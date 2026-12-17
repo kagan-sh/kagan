@@ -3,7 +3,7 @@ export interface Thread {
   id: string; projectId: string; environmentId: string | null; title: string;
   /** The command name of a known agent kagan bundles a mark for, such as "claude" or "grok", else null. Never the program line. */
   agent: string | null;
-  /** Path of the bundled mark; draw it with svg(thread.agentMark). Null when kagan has no mark. */
+  /** Path of the agent's bundled mark; a page draws its own terminal icon when it is null. */
   agentMark: string | null;
   status: Status; visibility: "visible" | "hidden";
   parentThreadId: string | null; lifecycleOwnerThreadId: string | null;

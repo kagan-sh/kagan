@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::{AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::{AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::ThreadStatus;
 
@@ -11,7 +11,7 @@ use super::{
     wait_for_mark, wait_until,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_clean_exit_marks_the_row_ended_and_names_the_code(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let line = if cfg!(windows) {
@@ -43,7 +43,7 @@ fn a_clean_exit_marks_the_row_ended_and_names_the_code(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_omission_shows_on_the_ended_line_when_the_screen_settles(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let line = if cfg!(windows) {
@@ -64,7 +64,7 @@ fn an_omission_shows_on_the_ended_line_when_the_screen_settles(cx: &mut TestAppC
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_exit_keeps_the_failure_mark_and_names_the_code(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let line = if cfg!(windows) {
@@ -88,22 +88,22 @@ fn a_failed_exit_keeps_the_failure_mark_and_names_the_code(cx: &mut TestAppConte
     let line = bounds_of(cx, window, "ended-text");
     let text = cx
         .update_window(window, |_, window, cx| {
-            let run = gpui_kit::TextRun {
+            let run = gpui::TextRun {
                 len: "Exited with code 1.".len(),
-                font: gpui_kit::Font {
+                font: gpui::Font {
                     family: cx.theme().font_family.clone(),
                     ..Default::default()
                 },
-                color: gpui_kit::black(),
+                color: gpui::black(),
                 background_color: None,
                 underline: None,
                 strikethrough: None,
             };
-            let size = gpui_kit::px(crate::theme::type_body(cx));
+            let size = gpui::px(crate::theme::type_body(cx));
             window
                 .text_system()
                 .shape_line(
-                    gpui_kit::SharedString::from("Exited with code 1."),
+                    gpui::SharedString::from("Exited with code 1."),
                     size,
                     &[run],
                     None,
@@ -121,7 +121,7 @@ fn a_failed_exit_keeps_the_failure_mark_and_names_the_code(cx: &mut TestAppConte
     wait_until(cx, |cx| shows(cx, window, "save-diagnostics-ended"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn save_diagnostics_is_in_the_thread_menu(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data
@@ -161,7 +161,7 @@ fn save_diagnostics_is_in_the_thread_menu(cx: &mut TestAppContext) {
     assert!(!text.contains("MENU-MARKER"), "{text}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_diagnostics_notice_keeps_dismiss_on_screen(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.simulate_window_resize(window, size(px(800.), px(720.)));

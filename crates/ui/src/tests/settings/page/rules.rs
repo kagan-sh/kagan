@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui::{AnyWindowHandle, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{InstructionsOp, Op};
 
@@ -12,7 +12,7 @@ fn open_general(cx: &mut TestAppContext, window: AnyWindowHandle) {
     click(cx, window, "settings-section-general");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn save_waits_with_no_changes_and_says_so(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_general(cx, window);
@@ -29,7 +29,7 @@ fn save_waits_with_no_changes_and_says_so(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "agent-rules-reason"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn general_has_an_agent_rules_row_with_its_note(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_general(cx, window);
@@ -45,7 +45,7 @@ fn general_has_an_agent_rules_row_with_its_note(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn agent_rules_is_one_row_in_the_agents_group(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_general(cx, window);
@@ -54,7 +54,7 @@ fn agent_rules_is_one_row_in_the_agents_group(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "settings-group-agent-rules"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_hand_edited_file_over_the_cap_disables_save_and_says_why(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     std::fs::write(data.path().join("instructions.md"), "a".repeat(20 * 1024)).unwrap();
@@ -66,7 +66,7 @@ fn a_hand_edited_file_over_the_cap_disables_save_and_says_why(cx: &mut TestAppCo
     assert_eq!(disabled(cx, window, "agent-rules-save"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_draft_survives_leaving_and_reopening_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_general(cx, window);
@@ -98,7 +98,7 @@ fn set_rules_elsewhere(cx: &mut TestAppContext, text: &str) {
     cx.foreground_executor().block_test(set).unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_rules_box_follows_a_change_made_elsewhere_while_settings_is_open(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_general(cx, window);
@@ -108,7 +108,7 @@ fn the_rules_box_follows_a_change_made_elsewhere_while_settings_is_open(cx: &mut
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn save_refuses_rules_changed_elsewhere_and_keeps_the_draft(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     set_rules_elsewhere(cx, "first");

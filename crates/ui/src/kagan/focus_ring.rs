@@ -1,4 +1,4 @@
-use gpui_kit::{App, Bounds, FocusHandle, Pixels, ScrollHandle, Window, point, px};
+use gpui::{App, Bounds, FocusHandle, Pixels, ScrollHandle, Window, point, px};
 
 use crate::theme::{SpaceStep, space};
 use crate::ui_registry;

@@ -5,7 +5,7 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
+use gpui::{App, AsyncApp, Context, Task, WeakEntity};
 use kg_domain::PluginId;
 use kg_script::{CallId, Response, Script};
 
@@ -90,7 +90,7 @@ impl Bridge {
 }
 
 async fn on_worker<R: Send + 'static>(
-    background: &gpui_kit::BackgroundExecutor,
+    background: &gpui::BackgroundExecutor,
     future: impl Future<Output = R> + Send + 'static,
 ) -> R {
     #[cfg(test)]

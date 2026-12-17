@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_core::Workspace;
 #[cfg(target_os = "macos")]
 use kg_domain::PluginOp;
@@ -47,7 +47,7 @@ pub(in crate::tests) fn web_panel_id(plugin: &str, id: &str) -> String {
     format!("web-panel-panel-{plugin}-{id}")
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_web_panel_is_labeled_for_kg_ui(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
     wide(cx, window);
@@ -63,7 +63,7 @@ fn a_web_panel_is_labeled_for_kg_ui(cx: &mut TestAppContext) {
 }
 
 // The page is native, so it starts 8 points inside the drawer and its seam never sits under it.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_web_panel_in_the_drawer_starts_clear_of_its_seam(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
     wide(cx, window);
@@ -90,7 +90,7 @@ fn open_stage_page(
     cx: &mut TestAppContext,
 ) -> (
     crate::kagan::web_panel::FakePage,
-    gpui_kit::Entity<crate::kagan::Kagan>,
+    gpui::Entity<crate::kagan::Kagan>,
     AnyWindowHandle,
     tempfile::TempDir,
 ) {
@@ -109,7 +109,7 @@ fn open_stage_page(
     (page, kagan, window, data)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_host_chord_reaches_its_action_while_a_page_is_focused(cx: &mut TestAppContext) {
     let (page, kagan, window, _data) = open_stage_page(cx);
     let before = kagan.read_with(cx, |kagan, _| kagan.left_open());
@@ -132,7 +132,7 @@ fn a_host_chord_reaches_its_action_while_a_page_is_focused(cx: &mut TestAppConte
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_multi_key_host_chord_does_not_start_from_a_page(cx: &mut TestAppContext) {
     let (page, kagan, window, _data) = open_stage_page(cx);
     let set = cx.update(|cx| {
@@ -176,7 +176,7 @@ fn a_saved_multi_key_host_chord_does_not_start_from_a_page(cx: &mut TestAppConte
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_a_center_page_only_when_the_page_did_not_prevent_it(cx: &mut TestAppContext) {
     let (page, _kagan, window, _data) = open_stage_page(cx);
     let center = web_panel_id(WEB_PANEL, "stage");
@@ -197,7 +197,7 @@ fn escape_closes_a_center_page_only_when_the_page_did_not_prevent_it(cx: &mut Te
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_from_another_panel_does_not_close_the_center_page(cx: &mut TestAppContext) {
     let (_page, _kagan, window, _data) = open_stage_page(cx);
     let center = web_panel_id(WEB_PANEL, "stage");
@@ -256,7 +256,7 @@ fn open_board(
     (page, window, data)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_kg_ui_snapshot_lists_a_web_panels_controls_with_refs(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -322,7 +322,7 @@ fn a_kg_ui_snapshot_lists_a_web_panels_controls_with_refs(cx: &mut TestAppContex
     assert_eq!(surface.controls[1].name, "Send");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_kg_ui_click_on_a_page_ref_reaches_the_page(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -371,7 +371,7 @@ fn a_kg_ui_click_on_a_page_ref_reaches_the_page(cx: &mut TestAppContext) {
     assert_eq!(page.clicked(), vec![1, 1]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_kg_ui_fill_and_select_on_page_refs_reach_the_page(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -430,7 +430,7 @@ fn a_kg_ui_fill_and_select_on_page_refs_reach_the_page(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_loaded_from_a_web_address_is_snapshot_only(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -473,7 +473,7 @@ fn a_page_loaded_from_a_web_address_is_snapshot_only(cx: &mut TestAppContext) {
     assert!(page.clicked().is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_served_through_the_webview2_origin_is_drivable(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -534,7 +534,7 @@ fn a_page_served_through_the_webview2_origin_is_drivable(cx: &mut TestAppContext
     assert_eq!(page.clicked(), vec![1, 1]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_surface_cannot_reach_another_plugins_panel(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -562,7 +562,7 @@ fn a_surface_cannot_reach_another_plugins_panel(cx: &mut TestAppContext) {
     assert!(matches!(clicked, Err(OpError::NotFound(_))), "{clicked:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_person_answers_an_approval_while_a_page_action_is_pending(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -642,7 +642,7 @@ fn a_person_answers_an_approval_while_a_page_action_is_pending(cx: &mut TestAppC
     assert_eq!(page.clicked(), vec![1]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn synthetic_input_cannot_answer_an_approval_beside_a_web_panel(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -769,7 +769,7 @@ pub(in crate::tests) fn install_life(data: &Path) {
 pub(in crate::tests) fn open_life(
     cx: &mut TestAppContext,
 ) -> (
-    gpui_kit::Entity<crate::kagan::Kagan>,
+    gpui::Entity<crate::kagan::Kagan>,
     AnyWindowHandle,
     tempfile::TempDir,
     std::path::PathBuf,
@@ -800,7 +800,7 @@ pub(in crate::tests) fn life_slot() -> String {
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_closed_web_panel_gets_no_page_job(cx: &mut TestAppContext) {
     let (_kagan, _window, _data, seen) = open_life(cx);
     let plugin = PluginId(LIFE.into());
@@ -824,7 +824,7 @@ fn a_closed_web_panel_gets_no_page_job(cx: &mut TestAppContext) {
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_reloaded_web_panel_gets_no_queued_page_job(cx: &mut TestAppContext) {
     let (_kagan, _window, _data, seen) = open_life(cx);
     cx.update(|cx| {
@@ -853,7 +853,7 @@ fn a_reloaded_web_panel_gets_no_queued_page_job(cx: &mut TestAppContext) {
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_closed_window_gets_no_page_job(cx: &mut TestAppContext) {
     let (kagan, window, _data, seen) = open_life(cx);
     cx.update(|cx| {
@@ -874,7 +874,7 @@ fn a_closed_window_gets_no_page_job(cx: &mut TestAppContext) {
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_job_queued_before_close_does_not_reach_the_reopened_panel(cx: &mut TestAppContext) {
     let (_kagan, _window, _data, seen) = open_life(cx);
     let plugin = PluginId(LIFE.into());
@@ -908,7 +908,7 @@ fn a_page_job_queued_before_close_does_not_reach_the_reopened_panel(cx: &mut Tes
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_hidden_web_panel_refuses_post(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open_with_plugins_then(cx, |_| {});
     let plugin = PluginId(HIDE.into());

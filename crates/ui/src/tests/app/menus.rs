@@ -2,13 +2,13 @@ use crate::kagan::{Kagan, screen_read};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui_kit::Entity;
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
-use gpui_kit::{
+use gpui::Entity;
+use gpui::{
     AnyWindowHandle, AppContext as _, ClipboardItem, OsAction, OwnedMenu, OwnedMenuItem,
     TestAppContext,
 };
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Op, SelectMode, ThreadOp, WindowOp};
 
@@ -20,7 +20,7 @@ use crate::tests::kagan::{
     wait_for_output, wait_for_screen, wait_until,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_menu_bar_lists_the_standard_commands(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let menus = cx.update(|cx| cx.get_menus()).expect("menus");
@@ -131,14 +131,14 @@ fn assert_help_menu(menu: &OwnedMenu) {
     assert!(is_action::<Docs>(item(menu, "kagan Docs")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_help_menu_opens_the_docs(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.dispatch_action(window, Docs);
     assert_eq!(cx.opened_url().as_deref(), Some(crate::about::DOCS));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn command_keys_reach_the_window_while_the_terminal_is_focused(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let seen = record(cx);
@@ -181,7 +181,7 @@ fn command_keys_reach_the_window_while_the_terminal_is_focused(cx: &mut TestAppC
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 fn command_w_closes_the_window_and_leaves_the_workspace(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let seen = record(cx);
@@ -195,7 +195,7 @@ fn command_w_closes_the_window_and_leaves_the_workspace(cx: &mut TestAppContext)
     assert!(cx.update(|cx| cx.windows().is_empty()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn command_comma_and_quit_work_outside_the_terminal(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let seen = record(cx);
@@ -211,7 +211,7 @@ fn command_comma_and_quit_work_outside_the_terminal(cx: &mut TestAppContext) {
     assert!(seen.borrow().is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_last_window_quits_except_on_macos(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let before = crate::kagan::quit::quit_requests();
@@ -220,7 +220,7 @@ fn closing_the_last_window_quits_except_on_macos(cx: &mut TestAppContext) {
 }
 
 // The title-bar close button and Alt+F4 remove the window without the Close action.
-#[gpui_kit::test]
+#[gpui::test]
 fn removing_the_last_window_quits_except_on_macos(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let before = crate::kagan::quit::quit_requests();
@@ -243,7 +243,7 @@ fn assert_last_close_quits(cx: &mut TestAppContext, before: usize) {
 
 // Starting and loading a plugin opens no window, and closing kagan's last window still ends it
 // off macOS.
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_last_kagan_window_quits_with_a_plugin_loaded(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_timer_status);
     let before = crate::kagan::quit::quit_requests();
@@ -261,7 +261,7 @@ fn closing_the_last_kagan_window_quits_with_a_plugin_loaded(cx: &mut TestAppCont
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn quit_is_the_focused_default_of_the_question(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
@@ -272,7 +272,7 @@ fn quit_is_the_focused_default_of_the_question(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "quit-cancel"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn quit_asks_only_when_a_program_is_running(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let before = crate::kagan::quit::quit_requests();
@@ -293,7 +293,7 @@ fn quit_asks_only_when_a_program_is_running(cx: &mut TestAppContext) {
     assert!(!cx.update(|cx| cx.windows().is_empty()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn cancel_keeps_the_running_program(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -308,7 +308,7 @@ fn cancel_keeps_the_running_program(cx: &mut TestAppContext) {
     assert_eq!(crate::kagan::quit::quit_requests(), before);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn confirming_quit_ends_the_program(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -328,7 +328,7 @@ fn confirming_quit_ends_the_program(cx: &mut TestAppContext) {
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn quit_finishes_when_the_screen_save_never_completes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = run_shell(cx);
@@ -374,7 +374,7 @@ fn quit_finishes_when_the_screen_save_never_completes(cx: &mut TestAppContext) {
 
 #[cfg(target_os = "macos")]
 // Reopening in this process after the last window closes is macOS only: elsewhere that close quits kagan.
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_window_during_the_question_asks_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -400,7 +400,7 @@ fn closing_the_window_during_the_question_asks_again(cx: &mut TestAppContext) {
 }
 
 #[cfg(not(target_os = "macos"))]
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_window_during_the_question_quits(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
@@ -415,7 +415,7 @@ fn closing_the_window_during_the_question_quits(cx: &mut TestAppContext) {
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_socket_quit_does_not_ask(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -432,7 +432,7 @@ fn the_socket_quit_does_not_ask(cx: &mut TestAppContext) {
 
 #[cfg(target_os = "macos")]
 // Reopening in this process after the last window closes is macOS only: elsewhere that close quits kagan.
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_window_and_reopening_shows_it_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, "cmd-w");
@@ -462,7 +462,7 @@ fn last_row_with(
     })
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_edit_menu_copy_and_paste_reach_the_terminal(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -533,7 +533,7 @@ fn record(cx: &mut TestAppContext) -> Rc<RefCell<Vec<WindowOp>>> {
 fn terminal_focused(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) -> bool {
     cx.update_window(window, |_, window, cx| {
         screen_read::terminal_focused(kagan.read(cx), window, cx)
@@ -544,7 +544,7 @@ fn terminal_focused(
 fn platform_key(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    action: &dyn gpui_kit::Action,
+    action: &dyn gpui::Action,
     key: &str,
     alt: bool,
 ) -> bool {
@@ -562,11 +562,7 @@ fn platform_key(
     .unwrap()
 }
 
-fn unbound(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    action: &dyn gpui_kit::Action,
-) -> bool {
+fn unbound(cx: &mut TestAppContext, window: AnyWindowHandle, action: &dyn gpui::Action) -> bool {
     cx.update_window(window, |_, window, _| {
         window.bindings_for_action(action).is_empty()
     })
@@ -604,7 +600,7 @@ fn os(item: &OwnedMenuItem) -> Option<OsAction> {
     }
 }
 
-fn is_action<T: gpui_kit::Action>(item: &OwnedMenuItem) -> bool {
+fn is_action<T: gpui::Action>(item: &OwnedMenuItem) -> bool {
     match item {
         OwnedMenuItem::Action { action, .. } => action.as_any().is::<T>(),
         _ => false,

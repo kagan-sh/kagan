@@ -6,7 +6,7 @@ use super::{
 
 use super::{surface, web_panel};
 use async_channel::Sender;
-use gpui_kit::{App, Context, Window};
+use gpui::{App, Context, Window};
 use kg_core::Workspace;
 use kg_domain::{PluginId, SurfaceOp};
 use kg_plugins::{Follows, HostUi, HostUiEvent, PluginHost, RunCommand};

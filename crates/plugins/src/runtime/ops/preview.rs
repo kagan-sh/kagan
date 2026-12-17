@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::{AppContext as _, AsyncApp, Entity};
+use gpui::{AppContext as _, AsyncApp, Entity};
 use kg_core::{Requester, seed_preview, seed_preview_interactive};
 use kg_domain::{OpError, OpResult, Plugin, PluginPreview, PluginPreviewOp, PreviewId, ThreadId};
 use kg_process::Process;

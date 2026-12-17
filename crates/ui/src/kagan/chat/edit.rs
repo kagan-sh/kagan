@@ -1,11 +1,11 @@
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, WeakEntity, Window,
     div, px,
 };
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{Attachment, EventKind, Link, Op, OpResult, Role, ThreadOp};
 
@@ -94,7 +94,7 @@ fn card(text: &Entity<TextareaState>, card: Card, cx: &mut App) -> AnyElement {
             div()
                 .id(card.text_id)
                 .ui_observe_as(Facts {
-                    role: gpui_kit::Role::TextInput,
+                    role: gpui::Role::TextInput,
                     name: "Edit message".into(),
                     value: Some(value),
                     disabled: false,
@@ -252,7 +252,7 @@ impl ChatView {
                 },
                 cx,
             ))
-            .on_key_down(move |event: &gpui_kit::KeyDownEvent, window, cx| {
+            .on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key.as_str() == "escape" {
                     _ = escape_weak.update(cx, |this, cx| {
                         this.stop_and_focus(seq, window, cx);
@@ -743,7 +743,7 @@ struct ConfirmPrompt {
     waiting: usize,
 }
 
-impl gpui_kit::Render for ConfirmPrompt {
+impl gpui::Render for ConfirmPrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let waiting = (self.waiting > 0).then(|| {
             if self.waiting == 1 {

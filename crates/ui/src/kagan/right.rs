@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Action, AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyBinding,
     ParentElement as _, Styled as _, Window, actions, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::v_flex;
 use kg_domain::{PluginId, ThreadId};
 
 use super::Kagan;
@@ -25,25 +25,26 @@ pub(super) struct Sidebar {
     // Whether the column is drawn for the shown thread. A thread starts closed, and the toggle
     // opens it for that thread alone.
     pub(super) open: bool,
+    pub(super) worktrees: BTreeMap<String, std::path::PathBuf>,
     // The thread the live record belongs to, and the records of the threads left behind.
     thread: Option<ThreadId>,
     parked: BTreeMap<Option<ThreadId>, Panel>,
     pub(super) menu: Option<(
-        gpui_kit::Entity<gpui_kit::component::menu::PopupMenu>,
-        gpui_kit::Subscription,
+        gpui::Entity<gpui_kit::component::menu::PopupMenu>,
+        gpui::Subscription,
     )>,
-    pub(super) scroll: gpui_kit::ScrollHandle,
+    pub(super) scroll: gpui::ScrollHandle,
     pub(super) fill: Fill,
     pub(super) panels: Vec<super::surface::Declared>,
-    pub(super) toggle_focus: gpui_kit::FocusHandle,
+    pub(super) toggle_focus: gpui::FocusHandle,
     pub(super) overflow_menu: Option<(
-        gpui_kit::Entity<gpui_kit::component::menu::PopupMenu>,
-        gpui_kit::Subscription,
+        gpui::Entity<gpui_kit::component::menu::PopupMenu>,
+        gpui::Subscription,
     )>,
-    pub(super) overflow_focus: gpui_kit::FocusHandle,
+    pub(super) overflow_focus: gpui::FocusHandle,
     // The whole panel, for the section keys, and the tab headers the keyboard can land on.
-    pub(super) panel_focus: gpui_kit::FocusHandle,
-    pub(super) headers: std::collections::BTreeMap<String, gpui_kit::FocusHandle>,
+    pub(super) panel_focus: gpui::FocusHandle,
+    pub(super) headers: std::collections::BTreeMap<String, gpui::FocusHandle>,
 }
 
 // One thread's right panel. Only its descriptors are kept while another thread is shown: the
@@ -54,6 +55,7 @@ struct Panel {
     open: bool,
     tab: Option<Tab>,
     tabs: Vec<OpenPanel>,
+    worktrees: BTreeMap<String, std::path::PathBuf>,
 }
 
 struct OpenPanel {
@@ -67,15 +69,16 @@ pub(super) fn header_focus(id: &str) -> String {
 }
 
 impl Sidebar {
-    pub(super) fn new(cx: &mut gpui_kit::App) -> Self {
+    pub(super) fn new(cx: &mut gpui::App) -> Self {
         Self {
             slots: Vec::new(),
             tab: None,
             open: false,
+            worktrees: BTreeMap::new(),
             thread: None,
             parked: BTreeMap::new(),
             menu: None,
-            scroll: gpui_kit::ScrollHandle::default(),
+            scroll: gpui::ScrollHandle::default(),
             fill: Fill::Column,
             panels: Vec::new(),
             toggle_focus: cx.focus_handle().tab_stop(true),
@@ -86,7 +89,7 @@ impl Sidebar {
         }
     }
 
-    pub(super) fn tab_focus(&self, tab: &Tab) -> Option<&gpui_kit::FocusHandle> {
+    pub(super) fn tab_focus(&self, tab: &Tab) -> Option<&gpui::FocusHandle> {
         self.headers.get(tab.id().as_ref())
     }
 
@@ -191,7 +194,7 @@ pub(super) fn render(
     v_flex()
         .size_full()
         .ui_observe_as(crate::ui_registry::Facts {
-            role: gpui_kit::Role::Group,
+            role: gpui::Role::Group,
             focus: Some(kagan.right.panel_focus.clone()),
             ..crate::ui_registry::Facts::button("Panels")
         })
@@ -252,6 +255,7 @@ impl Kagan {
                     details: slot.details,
                 })
                 .collect(),
+            worktrees: std::mem::take(&mut self.right.worktrees),
         };
         self.right.parked.insert(leaving, panel);
         let next = self
@@ -261,6 +265,7 @@ impl Kagan {
             .unwrap_or_default();
         self.right.open = next.open;
         self.right.tab = next.tab;
+        self.right.worktrees = next.worktrees;
         self.right.slots = Vec::new();
         self.tell_host(window, cx);
         self.right.slots = next

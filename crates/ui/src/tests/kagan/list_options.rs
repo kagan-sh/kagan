@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
     InteractionOption, Op, OpResult, PreferenceOp, ProjectId, SettingsOp, ThreadId, ThreadOp,
@@ -20,7 +20,7 @@ fn later(cx: &mut TestAppContext) {
 
 fn above(
     cx: &mut TestAppContext,
-    window: gpui_kit::AnyWindowHandle,
+    window: gpui::AnyWindowHandle,
     higher: &ThreadId,
     lower: &ThreadId,
 ) -> bool {
@@ -63,7 +63,7 @@ fn ask(cx: &mut TestAppContext, id: &ThreadId) {
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_list_menu_hides_an_empty_project(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
@@ -80,7 +80,7 @@ fn the_list_menu_hides_an_empty_project(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "project-prj_kagan"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_chosen_project_stays_when_empty_projects_are_hidden(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     click(cx, window, "project-prj_kagan");
@@ -92,7 +92,7 @@ fn the_chosen_project_stays_when_empty_projects_are_hidden(cx: &mut TestAppConte
     assert!(shows(cx, window, "project-prj_kagan"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_page_on_screen_stays_when_empty_projects_are_hidden(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_op(
@@ -109,7 +109,7 @@ fn the_project_page_on_screen_stays_when_empty_projects_are_hidden(cx: &mut Test
     assert!(shows(cx, window, "project-personal"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_list_options_menu_opens_from_the_keyboard(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     focus_row(cx, window, "sidebar-list-options");
@@ -118,7 +118,7 @@ fn the_list_options_menu_opens_from_the_keyboard(cx: &mut TestAppContext) {
     assert_eq!(selected_of(cx, window, "sidebar-order-current"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_from_the_list_options_menu_returns_focus_to_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     focus_row(cx, window, "sidebar-list-options");
@@ -132,7 +132,7 @@ fn escape_from_the_list_options_menu_returns_focus_to_its_button(cx: &mut TestAp
     assert_eq!(focused_of(cx, window, "sidebar-list-options"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn arrow_keys_on_the_list_options_button_keep_focus_on_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     focus_row(cx, window, "sidebar-list-options");
@@ -144,7 +144,7 @@ fn arrow_keys_on_the_list_options_button_keep_focus_on_it(cx: &mut TestAppContex
     assert_eq!(focused_of(cx, window, "sidebar-list-options"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn attention_and_unread_reorder_threads_and_pinned_stays_first(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let older = run_shell(cx);

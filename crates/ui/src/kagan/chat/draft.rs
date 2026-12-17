@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use gpui_kit::{App, Global};
+use gpui::{App, Global};
 use kg_domain::{Attachment, ThreadId};
 
 use super::handoff::Handoff;

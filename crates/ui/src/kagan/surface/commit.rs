@@ -1,4 +1,4 @@
-use gpui_kit::{Context, Window};
+use gpui::{Context, Window};
 use kg_domain::{OpError, OpResult, SurfaceOp, SurfacePlacement};
 use serde_json::Value;
 

@@ -1,9 +1,9 @@
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, Styled as _, Window, div, px,
 };
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_domain::PluginOp;
 
 use super::ToggleDetails;

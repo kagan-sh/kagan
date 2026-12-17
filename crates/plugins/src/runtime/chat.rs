@@ -29,7 +29,7 @@ pub(crate) fn module() -> HostModule {
         .async_function("setDraft", crate::ui_host::set_draft)
 }
 
-pub(crate) fn chat(id: &ThreadId, cx: &gpui_kit::App) -> Result<(), HostError> {
+pub(crate) fn chat(id: &ThreadId, cx: &gpui::App) -> Result<(), HostError> {
     shown_thread(id, cx)?;
     let acp = Workspace::global(cx)
         .read(cx)
@@ -109,8 +109,8 @@ fn wait_in(
     id: ThreadId,
     after_seq: u64,
     timeout: Duration,
-    cx: &mut gpui_kit::App,
-) -> gpui_kit::Task<Result<Option<Event>, HostError>> {
+    cx: &mut gpui::App,
+) -> gpui::Task<Result<Option<Event>, HostError>> {
     let (sender, receiver) = async_channel::unbounded();
     let watched = id.clone();
     // Subscribe before reading the log, so nothing logged between the two is missed.

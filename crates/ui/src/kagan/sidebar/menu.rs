@@ -2,12 +2,12 @@ use crate::kagan::controls::{control, menu_popup};
 use crate::kagan::dispatch;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Context, DismissEvent, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, Styled as _, Window, div,
 };
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_domain::{Op, PreferenceOp};
 use serde_json::{Value, json};
 

@@ -1,12 +1,12 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
     WeakEntity, Window, div, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
 
@@ -150,7 +150,7 @@ pub(super) fn save_control(editing: bool) -> impl IntoElement {
         .on_click(dispatch(SaveSavedProgram))
 }
 
-pub(super) fn notice(text: SharedString, cx: &gpui_kit::App) -> impl IntoElement {
+pub(super) fn notice(text: SharedString, cx: &gpui::App) -> impl IntoElement {
     div()
         .id("saved-program-notice")
         .ui_container()
@@ -186,7 +186,7 @@ pub(super) fn card_actions(
         .right(px(-overhang))
         .size(px(PROGRAM_ACTION))
         .invisible()
-        .group_hover(card_group.to_owned(), gpui_kit::Styled::visible);
+        .group_hover(card_group.to_owned(), gpui::Styled::visible);
     let picker = picker.clone();
     let menu_key = key.clone();
     let mut button = crate::design::IconButton::new(

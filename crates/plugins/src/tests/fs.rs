@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ThreadOp};
 use serde_json::{Value, json};
@@ -98,7 +98,7 @@ fn plugin_data(cx: &mut TestAppContext) -> std::path::PathBuf {
     data.join("plugins").join(ID).join("data")
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_fs_call_settles_through_a_promise(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], FS_PROBE);
     open(cx, &[installed(plugin.path())]);
@@ -130,7 +130,7 @@ fn every_fs_call_settles_through_a_promise(cx: &mut TestAppContext) {
     assert_eq!(value["gone"], true);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_oversized_read_is_refused_by_name(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], FS_PROBE);
     open(cx, &[installed(plugin.path())]);
@@ -149,7 +149,7 @@ fn an_oversized_read_is_refused_by_name(cx: &mut TestAppContext) {
     assert!(error.contains("limit"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_oversized_write_is_refused_before_reaching_disk(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], FS_PROBE);
     open(cx, &[installed(plugin.path())]);
@@ -167,7 +167,7 @@ fn an_oversized_write_is_refused_before_reaching_disk(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn fs_module_cannot_follow_a_symlink_out_of_a_granted_root(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], FS_PROBE);
     open(cx, &[installed(plugin.path())]);
@@ -194,7 +194,7 @@ fn fs_module_cannot_follow_a_symlink_out_of_a_granted_root(cx: &mut TestAppConte
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn absolute_dotdot_and_plugin_root_writes_are_refused(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], FS_PROBE);
     let plugin_root = dunce::canonicalize(plugin.path()).unwrap();
@@ -250,7 +250,7 @@ fn absolute_dotdot_and_plugin_root_writes_are_refused(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_swapped_data_directory_cannot_redirect_a_write(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], FS_PROBE);
     open(cx, &[installed(plugin.path())]);

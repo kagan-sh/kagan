@@ -1,4 +1,4 @@
-use gpui_kit::Keystroke;
+use gpui::Keystroke;
 
 use crate::design::Keycap;
 

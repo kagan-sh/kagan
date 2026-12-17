@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gpui_kit::Context;
+use gpui::Context;
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 

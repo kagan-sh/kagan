@@ -1,8 +1,8 @@
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use gpui::{App, AppContext as _, Global};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
-use gpui_kit::{App, AppContext as _, Global};
 
 use super::controls::confirm_footer;
 use super::show;
@@ -15,7 +15,7 @@ impl Global for Quitting {}
 static CONFIRMED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
-    static APP: RefCell<Option<gpui_kit::AsyncApp>> = const { RefCell::new(None) };
+    static APP: RefCell<Option<gpui::AsyncApp>> = const { RefCell::new(None) };
     static REQUESTS: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -90,7 +90,7 @@ fn present(cx: &mut App) {
     .detach();
 }
 
-fn open_quit_prompt(handle: gpui_kit::AnyWindowHandle, running: usize, cx: &mut App) {
+fn open_quit_prompt(handle: gpui::AnyWindowHandle, running: usize, cx: &mut App) {
     let description = consequence(running);
     cx.set_global(QuitPrompt);
     let focus = cx.focus_handle();

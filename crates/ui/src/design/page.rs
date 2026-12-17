@@ -1,12 +1,12 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Action, AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -99,7 +99,7 @@ impl PageClose {
         let keys = handler;
         div()
             .id(id)
-            .when_some(context, gpui_kit::InteractiveElement::key_context)
+            .when_some(context, gpui::InteractiveElement::key_context)
             .occlude()
             .ui_report_as(Facts {
                 focus: Some(focus.clone()),

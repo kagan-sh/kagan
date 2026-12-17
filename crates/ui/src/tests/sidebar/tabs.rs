@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, TerminalOp, ThreadId, ThreadOp};
 use serde_json::json;
@@ -67,7 +67,7 @@ fn has_keys(
 }
 
 // A tab that does not fit is not drawn at all; it moves whole into the `+N` list.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_tab_that_does_not_fit_moves_whole_into_the_all_tabs_menu(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);
@@ -92,7 +92,7 @@ fn a_tab_that_does_not_fit_moves_whole_into_the_all_tabs_menu(cx: &mut TestAppCo
 
 // The row is sized by the width the column is drawn at, never by the saved width: a saved 470
 // drawn at 336 must still keep every drawn tab whole.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_right_width_past_the_drawn_column_keeps_every_tab_whole(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);
@@ -130,7 +130,7 @@ fn a_saved_right_width_past_the_drawn_column_keeps_every_tab_whole(cx: &mut Test
 fn in_view(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {
     cx.update_window(window, |_, window, _| {
         let bounds = |name: &str| {
-            crate::ui_registry::find(window, &gpui_kit::ElementId::Name(name.into()))
+            crate::ui_registry::find(window, &gpui::ElementId::Name(name.into()))
                 .map(|element| element.bounds)
         };
         let (Some(tab), Some(list)) = (bounds(id), bounds("right-tabs")) else {
@@ -141,7 +141,7 @@ fn in_view(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_plus_opens_a_right_terminal_that_takes_the_keys(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);
@@ -161,7 +161,7 @@ fn the_plus_opens_a_right_terminal_that_takes_the_keys(cx: &mut TestAppContext) 
     assert!(shows(cx, window, "center"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn keys_step_through_terminals_and_closing_one_keeps_the_keyboard_right(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);
@@ -188,7 +188,7 @@ fn keys_step_through_terminals_and_closing_one_keeps_the_keyboard_right(cx: &mut
     assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_shell_that_exits_takes_its_right_tab_away(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, id) = shown(cx, window);
@@ -200,7 +200,7 @@ fn a_shell_that_exits_takes_its_right_tab_away(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_terminal_opened_with_kg_shows_as_a_right_tab_without_taking_the_view(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, id) = shown(cx, window);
@@ -217,7 +217,7 @@ fn a_terminal_opened_with_kg_shows_as_a_right_tab_without_taking_the_view(cx: &m
     assert!(present(cx, window, "right-tab-all-terminal-1"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_new_terminal_opens_a_closed_right_sidebar(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);
@@ -229,7 +229,7 @@ fn a_new_terminal_opens_a_closed_right_sidebar(cx: &mut TestAppContext) {
     assert!(has_keys(cx, window, &kagan, 1));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_browser_opens_from_the_plus_and_closes(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     shown(cx, window);
@@ -248,7 +248,7 @@ fn the_browser_opens_from_the_plus_and_closes(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_browser_tab_asks_for_an_address(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     shown(cx, window);
@@ -261,7 +261,7 @@ fn the_browser_tab_asks_for_an_address(cx: &mut TestAppContext) {
     assert_eq!(disabled_of(cx, window, "browser-external"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_browser_toolbar_offers_to_clear_browser_data(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     shown(cx, window);
@@ -278,7 +278,7 @@ fn the_browser_toolbar_offers_to_clear_browser_data(cx: &mut TestAppContext) {
     assert_eq!(disabled_of(cx, window, "browser-clear"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_browser_bar_goes_back_forward_reloads_and_opens_outside(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     shown(cx, window);
@@ -297,7 +297,7 @@ fn the_browser_bar_goes_back_forward_reloads_and_opens_outside(cx: &mut TestAppC
     assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_page_shows_only_while_the_browser_tab_is_drawn(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);
@@ -321,7 +321,7 @@ fn the_page_shows_only_while_the_browser_tab_is_drawn(cx: &mut TestAppContext) {
     assert!(!drawn(cx));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_browser_or_leaving_the_thread_drops_its_page(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     with_sh(cx);
@@ -353,7 +353,7 @@ fn closing_the_browser_or_leaving_the_thread_drops_its_page(cx: &mut TestAppCont
 }
 
 // At 320 points the row cannot hold five tabs, so the `+N` menu names every one of them.
-#[gpui_kit::test]
+#[gpui::test]
 fn every_tab_is_reachable_through_the_all_tabs_menu(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);
@@ -402,7 +402,7 @@ fn every_tab_is_reachable_through_the_all_tabs_menu(cx: &mut TestAppContext) {
 }
 
 // The close sits inside the pill's background, not beside it.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_close_button_sits_inside_its_tab_pill(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);
@@ -424,7 +424,7 @@ fn the_close_button_sits_inside_its_tab_pill(cx: &mut TestAppContext) {
 
 // Closing a tab the person has not chosen leaves the chosen tab alone: without the
 // stop on the close click, the click would record the closing tab as selected.
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_an_unselected_tab_keeps_the_selected_tab(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     let (kagan, _) = shown(cx, window);

@@ -2,16 +2,16 @@ use crate::design::{
     self, FOCUS_WIDTH, SpaceScale as _, alpha, fixed, geometry::forms, search_field,
 };
 use crate::theme::{SpaceStep, TypeScale as _, space};
-use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Anchor, AnyElement, App, BoxShadow, Context, Edges, FocusHandle, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored, deferred, div, px,
 };
+use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_domain::{Program, ProgramSource};
 
 use super::list::version_of;
@@ -158,7 +158,7 @@ impl RenderOnce for ProgramSeal {
     }
 }
 
-fn seal_focus_ring(cx: &App) -> gpui_kit::Div {
+fn seal_focus_ring(cx: &App) -> gpui::Div {
     div()
         .absolute()
         .inset(px(-FOCUS_WIDTH))
@@ -167,12 +167,7 @@ fn seal_focus_ring(cx: &App) -> gpui_kit::Div {
         .rounded_full()
 }
 
-fn seal_name(
-    id: impl Into<gpui_kit::ElementId>,
-    label: &str,
-    selected: bool,
-    cx: &App,
-) -> AnyElement {
+fn seal_name(id: impl Into<gpui::ElementId>, label: &str, selected: bool, cx: &App) -> AnyElement {
     div()
         .id(id)
         .ui_container()
@@ -233,7 +228,7 @@ fn more_seal(
             "More",
             div()
                 .type_body(cx)
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(cx.theme().foreground)
                 .child(format!("+{hidden}"))
                 .into_any_element(),
@@ -513,7 +508,7 @@ impl Render for Picker {
                     .w_full()
                     .ui_container()
                     .type_caption(cx)
-                    .font(gpui_kit::font(cx.theme().mono_font_family.clone()))
+                    .font(gpui::font(cx.theme().mono_font_family.clone()))
                     .text_color(cx.theme().muted_foreground)
                     .aria_label("Agent")
                     .child("AGENT"),

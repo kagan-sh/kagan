@@ -1,4 +1,4 @@
-use gpui_kit::{App, Context, Focusable as _, Window, actions};
+use gpui::{App, Context, Focusable as _, Window, actions};
 use kg_domain::WindowOp;
 
 use super::screen::Center;
@@ -185,8 +185,8 @@ impl Kagan {
     }
 
     // A terminal owns Tab, so F6 is its keyboard door to the page header: the center step lands on
-    // Stop, the thread menu or Restore, and that focus brings the header's actions out. A chat
-    // keeps landing on its box, which already reaches the header with Tab.
+    // the thread menu or Restore. A chat keeps landing on its box, which already reaches the
+    // header with Tab.
     fn focus_header_first(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.shown_thread(cx) else {
             return false;

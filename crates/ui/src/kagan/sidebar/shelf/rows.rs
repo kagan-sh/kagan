@@ -1,9 +1,9 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{Icon, Sizable as _};
 use kg_domain::PluginId;
 
 use super::Mark;
@@ -38,7 +38,7 @@ pub(super) fn mark(mark: &Mark, id: &str, cx: &App) -> AnyElement {
             .bg(cx.theme().border)
             .text_color(cx.theme().foreground)
             .type_caption(cx)
-            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .font_weight(gpui::FontWeight::SEMIBOLD)
             .child(letter.clone())
             .into_any_element(),
     }

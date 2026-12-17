@@ -91,11 +91,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::terminal::TerminalView;
 
 use chat::ChatView;
-use gpui_kit::component::resizable::ResizableState;
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, App, ElementId, Entity, FocusHandle, SharedString, Subscription, Task, Window,
     actions,
 };
+use gpui_kit::component::resizable::ResizableState;
 
 use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
 
@@ -217,7 +217,7 @@ pub(crate) struct Kagan {
     plugins: Plugins,
     right: right::Sidebar,
     layout: Layout,
-    viewport: gpui_kit::Pixels,
+    viewport: gpui::Pixels,
     prefs: Entity<settings::Prefs>,
     panes: layout::Panes,
     left_overlay_focus: FocusHandle,

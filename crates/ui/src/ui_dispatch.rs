@@ -1,5 +1,5 @@
 use crate::ui_registry::{ElementSnapshot, snapshots};
-use gpui_kit::{
+use gpui::{
     App, ElementId, InputEvent, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, Window,
     point, px,

@@ -1,14 +1,14 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use gpui::{
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
-};
 use kg_domain::PlanStatus;
 
 use super::ChatView;
@@ -91,6 +91,10 @@ fn children_body(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView
         .children
         .iter()
         .map(|(id, title)| {
+            let busy = kg_core::Workspace::global(cx)
+                .read(cx)
+                .thread(id)
+                .is_some_and(|child| child.read(cx).busy());
             let row = ElementId::Name(format!("chat-card-child-{}", id.0).into());
             let focus = crate::kagan::tab_stop(window, cx, row.clone());
             let open_name = format!("Open {title}");
@@ -116,7 +120,11 @@ fn children_body(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView
                 .on_click(move |_, window, cx| {
                     _ = kagan.update(cx, |kagan, cx| kagan.select(child.clone(), window, cx));
                 })
-                .child(Tone::Busy.mark(cx))
+                .child(if busy {
+                    Tone::Busy.mark(cx)
+                } else {
+                    Tone::Idle.mark(cx)
+                })
                 .child(div().min_w_0().text_ellipsis().child(title.clone()))
                 .into_any_element()
         })
@@ -142,7 +150,7 @@ fn card(
     body: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<ChatView>,
-) -> gpui_kit::Div {
+) -> gpui::Div {
     let id = ElementId::Name(head.id.into());
     let focus = crate::kagan::tab_stop(window, cx, ElementId::Name(head.id.into()));
     let muted = cx.theme().muted_foreground;
@@ -178,7 +186,7 @@ fn card(
                 .px(px(space(SpaceStep::Sm, cx)))
                 .items_center()
                 .border_1()
-                .border_color(gpui_kit::transparent_black())
+                .border_color(gpui::transparent_black())
                 .text_color(if head.open {
                     cx.theme().foreground
                 } else {

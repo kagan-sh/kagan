@@ -1,4 +1,4 @@
-use gpui_kit::{AppContext as _, TestAppContext, px};
+use gpui::{AppContext as _, TestAppContext, px};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, UI_RESIZE_VISIBLE, UiOp};
 
@@ -18,7 +18,7 @@ fn resize() -> UiOp {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_resize_is_refused_on_a_window_a_person_sees(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     assert_eq!(
@@ -27,7 +27,7 @@ fn a_resize_is_refused_on_a_window_a_person_sees(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_resize_narrows_an_offscreen_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_then(cx, |cx| {
         set_presentation(cx, Presentation::Offscreen);

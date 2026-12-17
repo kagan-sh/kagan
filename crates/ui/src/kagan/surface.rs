@@ -1,4 +1,4 @@
-use gpui_kit::{
+use gpui::{
     App, AppContext as _, Entity, FocusHandle, KeyBinding, Subscription, Task, Window, actions,
 };
 use kg_domain::{OpError, OpResult, PluginId, SurfaceOp, SurfacePlacement};

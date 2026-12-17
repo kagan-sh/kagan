@@ -1,10 +1,10 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::h_flex;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::h_flex;
+use gpui_kit::component::tooltip::Tooltip;
 use kg_domain::PluginId;
 use kg_plugins::{PluginHost, RunCommand, StatusItem, StatusTone};
 

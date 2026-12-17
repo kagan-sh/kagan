@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use gpui_kit::{AsyncApp, Entity};
+use gpui::{AsyncApp, Entity};
 use kg_core::Workspace;
 use kg_domain::{AgentTool, Op, OpError, OpResult, PluginId, ProjectId, ThreadId, ThreadOp};
 use serde_json::Value;

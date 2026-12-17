@@ -13,7 +13,7 @@ struct TimeFlags {
 }
 
 impl Draft {
-    pub(super) fn op(&self, cx: &gpui_kit::App) -> Result<Op, Missing> {
+    pub(super) fn op(&self, cx: &gpui::App) -> Result<Op, Missing> {
         let name = self.name.read(cx).value().trim().to_owned();
         if name.is_empty() {
             return Err(Missing::Name);
@@ -67,17 +67,17 @@ impl Draft {
         })
     }
 
-    pub(super) fn missing(&self, cx: &gpui_kit::App) -> Option<Missing> {
+    pub(super) fn missing(&self, cx: &gpui::App) -> Option<Missing> {
         self.op(cx)
             .err()
             .filter(|missing| *missing != Missing::Options)
     }
 
-    pub(super) fn saveable(&self, cx: &gpui_kit::App) -> bool {
+    pub(super) fn saveable(&self, cx: &gpui::App) -> bool {
         self.op(cx).is_ok()
     }
 
-    fn time_flags(&self, cx: &gpui_kit::App) -> Result<TimeFlags, Missing> {
+    fn time_flags(&self, cx: &gpui::App) -> Result<TimeFlags, Missing> {
         let text = self.value.read(cx).value().trim().to_owned();
         if self
             .seeded

@@ -49,6 +49,7 @@ async fn a_staged_deletion_stays_in_the_changes(cx: &mut TestAppContext) {
                 scope: DiffScope::Uncommitted,
                 base: None,
                 rev: None,
+                worktrees: Vec::new(),
             },
         }),
         cx,
@@ -89,6 +90,7 @@ async fn diff_revision_changes_for_binary_large_and_truncated_files(cx: &mut Tes
                 scope: DiffScope::Uncommitted,
                 base: None,
                 rev: None,
+                worktrees: Vec::new(),
             },
             path: path.to_owned(),
         })
@@ -133,6 +135,7 @@ async fn a_text_file_view_counts_its_lines_and_carries_its_hunks_and_text(cx: &m
             scope: DiffScope::Uncommitted,
             base: None,
             rev: None,
+            worktrees: Vec::new(),
         },
         path: "notes.txt".to_owned(),
     });
@@ -176,6 +179,7 @@ async fn a_committed_file_that_is_binary_or_too_large_says_so(cx: &mut TestAppCo
                 scope: DiffScope::Commit,
                 base: None,
                 rev: Some("HEAD".to_owned()),
+                worktrees: Vec::new(),
             },
             path: path.to_owned(),
         })

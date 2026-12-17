@@ -1,4 +1,4 @@
-use gpui_kit::{AppContext as _, ElementId, TestAppContext};
+use gpui::{AppContext as _, ElementId, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{ConfigOp, Op, PluginId, PluginOp};
 use serde_json::json;
@@ -14,7 +14,7 @@ use crate::tests::kagan::{
 
 const PREFS: &str = "dev.test.prefs";
 
-#[gpui_kit::test]
+#[gpui::test]
 fn cancelling_a_folder_picker_and_a_file_path_do_not_change_the_setting(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -58,7 +58,7 @@ fn cancelling_a_folder_picker_and_a_file_path_do_not_change_the_setting(cx: &mut
     assert!(note.contains("existing folder"), "{note}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_older_text_save_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -91,7 +91,7 @@ fn an_older_text_save_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_older_select_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -125,7 +125,7 @@ fn an_older_select_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_older_folder_save_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -156,7 +156,7 @@ fn an_older_folder_save_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
     assert!(waiting(cx).is_none());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_external_save_clears_a_stale_setting_error(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();

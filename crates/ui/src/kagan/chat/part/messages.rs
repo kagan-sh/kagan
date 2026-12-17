@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui_kit::SharedString;
+use gpui::SharedString;
 use kg_domain::{Attachment, Role, Timestamp};
 
 use super::{Row, RowKind};

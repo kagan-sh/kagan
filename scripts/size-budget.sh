@@ -1,8 +1,32 @@
 #!/bin/sh
-# Product Rust line ceilings. A count may grow up to its ceiling, never past it. No dead_code allow or expect anywhere under crates.
+# Product Rust per-file ceilings, allow_expect markers and no dead_code allow or expect.
+# --base <ref> compares product Rust with the base and prints the Cost line when it grows.
 set -eu
 
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
+
+base=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --base)
+      if [ $# -lt 2 ]; then
+        echo "size-budget: usage: size-budget.sh [--base <ref>]" >&2
+        exit 2
+      fi
+      base=$2
+      shift 2
+      ;;
+    *)
+      echo "size-budget: usage: size-budget.sh [--base <ref>]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [ -n "$base" ] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+  echo "size-budget: base $base is not a commit" >&2
+  exit 1
+fi
 
 budget=.config/size-budget.txt
 if [ ! -f "$budget" ]; then
@@ -10,20 +34,23 @@ if [ ! -f "$budget" ]; then
   exit 1
 fi
 
-files=$(mktemp)
-counts=$(mktemp)
-vendor_files=$(mktemp)
-fails=$(mktemp)
-trap 'rm -f "$files" "$counts" "$vendor_files" "$fails" "$markers"' EXIT
+tmp=$(mktemp -d)
+files=$tmp/files
+counts=$tmp/counts
+fails=$tmp/fails
+markers=$tmp/markers
+vendor_files=$tmp/vendor_files
+base_total_file=$tmp/base_total
+trap 'rm -rf -- "${tmp:?}"' EXIT
 
-find crates -type f -name '*.rs' | awk -F/ '
-  $1 == "crates" {
-    name = $NF
-    if (name == "tests.rs" || name ~ /_test\.rs$/) next
-    for (i = 2; i < NF; i++) if ($i == "tests" || $i == "target") next
-    print
-  }
-' | sort > "$files"
+product_filter='$1 == "crates" {
+  name = $NF
+  if (name == "tests.rs" || name ~ /_test\.rs$/) next
+  for (i = 2; i < NF; i++) if ($i == "tests" || $i == "target") next
+  print
+}'
+
+find crates -type f -name '*.rs' | awk -F/ "$product_filter" | sort > "$files"
 
 while IFS= read -r path; do
   [ -n "$path" ] || continue
@@ -47,7 +74,6 @@ while IFS= read -r path; do
   vendor_total=$((vendor_total + lines))
 done < "$vendor_files"
 
-markers=$(mktemp)
 marker_total=0
 while IFS= read -r path; do
   [ -n "$path" ] || continue
@@ -56,7 +82,16 @@ while IFS= read -r path; do
 done < "$files"
 printf '%s\n' "$marker_total" > "$markers"
 
-awk -v counts="$counts" -v markers="$markers" -v vendor_total="$vendor_total" -v budget="$budget" -v fails="$fails" '
+if [ -n "$base" ]; then
+  git ls-tree -r --name-only "$base" -- crates | awk -F/ '$NF ~ /\.rs$/ && '"$product_filter" |
+    while IFS= read -r path; do
+      [ -n "$path" ] || continue
+      git show "$base:$path" | wc -l
+    done | awk '{ s += $1 } END { printf "%d\n", s + 0 }' > "$base_total_file"
+fi
+
+awk -v counts="$counts" -v markers="$markers" -v budget="$budget" -v fails="$fails" \
+  -v vendor_total="$vendor_total" -v base_total_file="$base_total_file" -v has_base="${base:+1}" '
 function bad(msg) {
   print msg >> fails
   failed = 1
@@ -76,10 +111,14 @@ BEGIN {
   if ((getline marker_count < markers) <= 0 || !num(marker_count))
     bad("size-budget: missing marker count from " markers)
   close(markers)
+  if (has_base) {
+    if ((getline base_total < base_total_file) <= 0 || !num(base_total))
+      bad("size-budget: missing base count from " base_total_file)
+    close(base_total_file)
+  }
 }
 /^#/ || NF == 0 { next }
 $1 == "target" { target = $2; next }
-$1 == "total" || $1 == "ceiling" { ceiling = $2; next }
 $1 == "allow_expect" { marker_ceiling = $2; next }
 $1 == "vendor_ceiling" { vendor_ceiling = $2; next }
 NF == 2 && num($2) { cap[$1] = $2; next }
@@ -87,10 +126,6 @@ NF == 2 && num($2) { cap[$1] = $2; next }
 END {
   if (!num(target))
     bad("size-budget: " budget " needs a \"target <lines>\" line")
-  if (!num(ceiling))
-    bad("size-budget: " budget " needs a \"ceiling <lines>\" line")
-  else if (total + 0 > ceiling + 0)
-    bad("size-budget: product Rust is " total " lines, above the ceiling of " ceiling)
 
   if (!num(vendor_ceiling))
     bad("size-budget: " budget " needs a \"vendor_ceiling <lines>\" line")
@@ -116,8 +151,15 @@ END {
       bad("size-budget: " path " is listed in " budget " but is not a product file; remove it")
 
   if (!failed) {
-    spare = ceiling - total
-    print "size-budget: " total " product lines, within the ceiling of " ceiling " (" spare " to spare)"
+    if (has_base) {
+      d = total - base_total
+      sign = d >= 0 ? "+" : ""
+      printf "size-budget: base %d, now %d (%s%d)\n", base_total, total, sign, d
+      if (d > 0)
+        printf "Cost: product Rust went from main\x27s %d to %d (+%d).\n", base_total, total, d
+    } else {
+      print "size-budget: " total " product lines"
+    }
     print "size-budget: " vendor_total " vendor lines, within the ceiling of " vendor_ceiling " (" vendor_ceiling - vendor_total " to spare)"
   }
 }

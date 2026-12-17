@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
@@ -97,7 +97,7 @@ fn call(cx: &mut TestAppContext, input: Value) -> String {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_status_line_appears_after_boot_without_a_panel(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
@@ -115,7 +115,7 @@ fn a_declared_status_line_appears_after_boot_without_a_panel(cx: &mut TestAppCon
     assert_eq!(item.tone, crate::StatusTone::Busy);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn set_status_null_clears_the_item(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
@@ -131,7 +131,7 @@ fn set_status_null_clears_the_item(cx: &mut TestAppContext) {
     assert!(items(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn unloading_disabling_and_removing_clear_the_item(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
@@ -168,7 +168,7 @@ fn unloading_disabling_and_removing_clear_the_item(cx: &mut TestAppContext) {
     assert!(items(cx).is_empty(), "remove left the line");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_reload_replaces_the_item(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
@@ -199,7 +199,7 @@ fn a_reload_replaces_the_item(cx: &mut TestAppContext) {
     assert_eq!(item.tone, crate::StatusTone::Needs);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_without_the_manifest_key_is_refused_by_name(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(plugin.path(), UNDECLARED, None, "");
@@ -213,7 +213,7 @@ fn a_plugin_without_the_manifest_key_is_refused_by_name(cx: &mut TestAppContext)
     assert!(items(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_refused_value_names_its_limit(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
@@ -264,7 +264,7 @@ fn a_refused_value_names_its_limit(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_same_value_does_not_notify(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
@@ -285,7 +285,7 @@ fn the_same_value_does_not_notify(cx: &mut TestAppContext) {
     assert_eq!(seen.get(), 0, "the same status notified");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_load_that_fails_after_set_status_leaves_no_stale_line(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
@@ -298,7 +298,7 @@ fn a_load_that_fails_after_set_status_leaves_no_stale_line(cx: &mut TestAppConte
     assert!(items(cx).is_empty(), "a failed load kept its line");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_crashed_load_clears_the_line(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
@@ -325,7 +325,7 @@ fn a_crashed_load_clears_the_line(cx: &mut TestAppContext) {
     assert!(items(cx).is_empty(), "a crashed load kept its line");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_secret_redaction_runs_before_the_line_is_shown(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
@@ -343,7 +343,7 @@ fn the_secret_redaction_runs_before_the_line_is_shown(cx: &mut TestAppContext) {
     assert_eq!(items(cx)[0].text, "[secret]");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn five_plugins_keep_their_id_order(cx: &mut TestAppContext) {
     let plugins: Vec<tempfile::TempDir> = (1..=5)
         .map(|number| {
@@ -376,7 +376,7 @@ fn five_plugins_keep_their_id_order(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_item_that_is_never_set_draws_nothing(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(plugin.path(), STATUS, Some("Usage"), "");
@@ -395,7 +395,7 @@ fn every_tone_name_parses() {
     assert_eq!(parse("loud"), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_tooltip_reaches_the_item_and_a_bad_one_is_refused(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(plugin.path(), STATUS, Some("Usage"), "");
@@ -415,7 +415,7 @@ fn a_tooltip_reaches_the_item_and_a_bad_one_is_refused(cx: &mut TestAppContext) 
     assert_eq!(items(cx)[0].tooltip.as_deref(), Some("Tokens used"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_status_command_reaches_the_item(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(plugin.path(), STATUS, None, "");

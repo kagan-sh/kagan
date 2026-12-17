@@ -2,12 +2,12 @@ use crate::theme;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use kg_domain::DiffLineKind;
 
 use super::Kagan;
@@ -15,11 +15,11 @@ use super::rows::ReviewRow;
 use crate::design::{FOCUS_WIDTH, SpaceStep, alpha, fixed, geometry::review, space};
 
 // One line of code, shared by the inline row and the side-by-side halves.
-pub(super) fn row_height() -> gpui_kit::Rems {
-    gpui_kit::rems(review::ROW_HEIGHT_REMS)
+pub(super) fn row_height() -> gpui::Rems {
+    gpui::rems(review::ROW_HEIGHT_REMS)
 }
 
-pub(super) fn gutter() -> gpui_kit::Pixels {
+pub(super) fn gutter() -> gpui::Pixels {
     px(review::GUTTER_WIDTH)
 }
 
@@ -175,7 +175,7 @@ impl Kagan {
             ))
             .when(commentable, |row| {
                 row.on_mouse_down(
-                    gpui_kit::MouseButton::Left,
+                    gpui::MouseButton::Left,
                     cx.listener(move |this, _, _, _| {
                         if let Some(review) = this.screen.review_mut() {
                             review.drag = Some((side, number));
@@ -183,7 +183,7 @@ impl Kagan {
                     }),
                 )
                 .on_mouse_up(
-                    gpui_kit::MouseButton::Left,
+                    gpui::MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
                         let start = this
                             .screen
@@ -205,10 +205,10 @@ impl Kagan {
                     }),
                 )
             })
-            .when(!wrap, gpui_kit::Styled::whitespace_nowrap)
+            .when(!wrap, gpui::Styled::whitespace_nowrap)
             .items_start()
             .flex_shrink_0()
-            .when_some(background, gpui_kit::Styled::bg);
+            .when_some(background, gpui::Styled::bg);
         row = row.child(Self::review_gutter(
             side,
             number,
@@ -223,7 +223,7 @@ impl Kagan {
         row.child(painted_line(&line.text, &spans, changed, color, wrap, cx))
             .into_any_element()
     }
-    fn review_edge(&self) -> gpui_kit::Pixels {
+    fn review_edge(&self) -> gpui::Pixels {
         self.screen.review().map_or(px(0.), |review| {
             review.scroll.bounds().size.width - review.scroll.offset().x
         })
@@ -231,7 +231,7 @@ impl Kagan {
     fn review_gutter(
         side: kg_domain::DiffSide,
         number: u32,
-        color: Option<gpui_kit::Hsla>,
+        color: Option<gpui::Hsla>,
         commentable: bool,
         marked: bool,
         cx: &mut Context<Kagan>,
@@ -275,7 +275,7 @@ impl Kagan {
                     .rounded(cx.theme().radius / 2.)
                     .bg(cx.theme().primary)
                     .invisible()
-                    .group_hover("review-line", gpui_kit::Styled::visible)
+                    .group_hover("review-line", gpui::Styled::visible)
                     .child(
                         Icon::new(gpui_kit::assets::IconName::Plus)
                             .xsmall()
@@ -341,7 +341,7 @@ fn painted_line(
     text: &str,
     spans: &[(std::ops::Range<usize>, String)],
     changed: Option<&std::ops::Range<usize>>,
-    tint: Option<gpui_kit::Hsla>,
+    tint: Option<gpui::Hsla>,
     wrap: bool,
     cx: &Context<Kagan>,
 ) -> AnyElement {
@@ -360,17 +360,17 @@ fn painted_line(
         .into_any_element()
 }
 
-pub(super) fn line_width(text: &str, cx: &Context<Kagan>) -> gpui_kit::Pixels {
+pub(super) fn line_width(text: &str, cx: &Context<Kagan>) -> gpui::Pixels {
     // The gutter takes about eight columns on the left of the code.
-    gpui_kit::px(crate::theme::mono_width(
+    gpui::px(crate::theme::mono_width(
         crate::theme::mono_columns(text).saturating_add(8),
         cx,
     ))
 }
 
 pub(super) fn line_fade(
-    width: gpui_kit::Pixels,
-    edge: gpui_kit::Pixels,
+    width: gpui::Pixels,
+    edge: gpui::Pixels,
     cx: &Context<Kagan>,
 ) -> Option<AnyElement> {
     let fade = px(review::LINE_FADE_WIDTH);
@@ -381,10 +381,10 @@ pub(super) fn line_fade(
             .left(edge - fade)
             .w(fade)
             .h(row_height())
-            .bg(gpui_kit::linear_gradient(
+            .bg(gpui::linear_gradient(
                 90.,
-                gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 0.),
-                gpui_kit::linear_color_stop(cx.theme().background, 1.),
+                gpui::linear_color_stop(cx.theme().background.opacity(0.), 0.),
+                gpui::linear_color_stop(cx.theme().background, 1.),
             ))
             .into_any_element()
     })

@@ -1,13 +1,13 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     App, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::v_flex;
 use kg_domain::{Op, PreferenceOp, Thread, prefs};
 
 use super::controls::confirm_footer;
@@ -18,7 +18,7 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 pub(super) fn confirm_archive(
-    kagan: gpui_kit::WeakEntity<Kagan>,
+    kagan: gpui::WeakEntity<Kagan>,
     thread: &Thread,
     children: usize,
     from_row: bool,
@@ -94,7 +94,7 @@ struct ArchivePrompt {
     focus: FocusHandle,
 }
 
-impl gpui_kit::Render for ArchivePrompt {
+impl gpui::Render for ArchivePrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let line = archive_line(self.children);
         let said = if self.screen {

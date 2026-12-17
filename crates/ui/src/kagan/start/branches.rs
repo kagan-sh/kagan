@@ -1,5 +1,5 @@
 use super::{FolderUse, follow_prompt};
-use gpui_kit::{App, AppContext as _, Context, Window};
+use gpui::{App, AppContext as _, Context, Window};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentOp, EnvironmentSpec, EnvironmentStatus, Op, OpResult, ProjectBranch, ProjectId,

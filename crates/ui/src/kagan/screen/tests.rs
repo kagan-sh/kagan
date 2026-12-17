@@ -1,4 +1,4 @@
-use gpui_kit::{App, Entity, Window};
+use gpui::{App, Entity, Window};
 use kg_domain::ProjectId;
 
 #[cfg(unix)]
@@ -11,6 +11,17 @@ pub(crate) fn start_project(kagan: &Kagan) -> Option<ProjectId> {
         Shown::Start(project) => Some(project.clone()),
         Shown::Nothing | Shown::Thread(_) | Shown::Chat(_) => None,
     }
+}
+
+pub(crate) fn project_picker_selected(kagan: &Kagan) -> Option<ProjectId> {
+    match kagan.start.project_picker.as_ref() {
+        Some(picker) => picker.selected(),
+        None => None,
+    }
+}
+
+pub(crate) fn move_card_selected(kagan: &Kagan) -> Option<ProjectId> {
+    kagan.move_card_selected()
 }
 
 pub(crate) fn in_settings(kagan: &Kagan) -> bool {

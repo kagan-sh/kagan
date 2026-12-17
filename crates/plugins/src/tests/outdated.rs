@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, PluginOp, UpdateTarget};
 use serde_json::json;
@@ -78,7 +78,7 @@ fn each_outdated_reason_is_named_and_refused_by_check() {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn each_outdated_reason_marks_its_plugin_outdated(cx: &mut TestAppContext) {
     for (name, _) in OUTDATED_CASES {
         let dir = plugin_dir();
@@ -120,7 +120,7 @@ fn each_outdated_reason_marks_its_plugin_outdated(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_outdated_plugin_stays_installed_without_contributions(cx: &mut TestAppContext) {
     let dir = plugin_dir();
     write_plugin(dir.path(), &old_ui_manifest());
@@ -208,7 +208,7 @@ fn an_outdated_plugin_stays_installed_without_contributions(cx: &mut TestAppCont
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn installing_an_old_ui_plugin_is_refused_with_the_sentence(cx: &mut TestAppContext) {
     let dir = plugin_dir();
     write_plugin(dir.path(), &old_ui_manifest());
@@ -229,7 +229,7 @@ trait WaitErr {
     fn wait_err(self, cx: &mut TestAppContext) -> String;
 }
 
-impl WaitErr for gpui_kit::Task<Result<OpResult, OpError>> {
+impl WaitErr for gpui::Task<Result<OpResult, OpError>> {
     fn wait_err(self, cx: &mut TestAppContext) -> String {
         cx.run_until_parked();
         cx.foreground_executor()
@@ -294,7 +294,7 @@ fn current_git_repo() -> (tempfile::TempDir, String, String, serde_json::Value) 
     (repo, tagged, head, manifest)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn updating_a_current_tag_pinned_plugin_returns_done_untouched(cx: &mut TestAppContext) {
     let (repo, tagged, _head, manifest) = current_git_repo();
     let data = tempfile::tempdir().unwrap();
@@ -325,7 +325,7 @@ fn updating_a_current_tag_pinned_plugin_returns_done_untouched(cx: &mut TestAppC
     assert_eq!(record.commit.as_deref(), Some(tagged.as_str()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn updating_a_current_commit_pinned_plugin_returns_done_untouched(cx: &mut TestAppContext) {
     let (repo, _tagged, head, _manifest) = current_git_repo();
     let data = tempfile::tempdir().unwrap();
@@ -368,7 +368,7 @@ fn sample_manifest_version(version: &str) -> serde_json::Value {
     manifest
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn updating_an_outdated_git_plugin_finds_the_newest_matching_tag(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -430,7 +430,7 @@ fn old_tag_file(repo: &Path, manifest: &serde_json::Value) {
     write_plugin(&repo.join("echo"), manifest);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn updating_an_outdated_subfolder_plugin_finds_its_prefixed_tag(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -476,7 +476,7 @@ fn updating_an_outdated_subfolder_plugin_finds_its_prefixed_tag(cx: &mut TestApp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_outdated_plugin_with_no_matching_tag_says_there_is_no_version_yet(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -509,7 +509,7 @@ fn an_outdated_plugin_with_no_matching_tag_says_there_is_no_version_yet(cx: &mut
     assert_eq!(list[0].error.as_deref(), Some(OLD_UI_SENTENCE));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn updating_an_outdated_plugin_from_a_folder_with_old_ui_is_refused(cx: &mut TestAppContext) {
     let dir = plugin_dir();
     write_plugin(dir.path(), &old_ui_manifest());

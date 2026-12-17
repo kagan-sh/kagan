@@ -9,7 +9,7 @@ use crate::module::{HostArguments, HostError, HostModule};
 use async_channel::{Receiver, Sender};
 use futures::FutureExt as _;
 use futures::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
-use gpui_kit::{Entity, Task};
+use gpui::{Entity, Task};
 use kg_process::{Process, find_program, pathext};
 use serde::Deserialize;
 use serde_json::json;
@@ -211,7 +211,7 @@ async fn pipes(
 
 // A granted program runs in the plugin's folder or a project folder, never in one the plugin made up.
 fn allowed_folder(
-    cx: &gpui_kit::App,
+    cx: &gpui::App,
     cwd: &Path,
     root: &Path,
     data_dir: &Path,

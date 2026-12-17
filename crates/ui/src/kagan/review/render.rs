@@ -2,13 +2,13 @@ use crate::design::{IconButton, SpaceStep, fixed, space};
 use crate::kagan::dispatch;
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::input::{Copy, Input, SelectAll};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_kit::component::input::{Copy, Input, SelectAll};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use kg_domain::Op;
 
 use super::{
@@ -193,7 +193,7 @@ impl Kagan {
                         .border_color(cx.theme().border)
                         .child(
                             Input::new(&review.search)
-                                .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                                .text_size(gpui::px(crate::theme::type_body(cx)))
                                 .small(),
                         ),
                 )
@@ -288,11 +288,11 @@ impl Kagan {
                     .size_full()
                     .when(
                         self.layout.review.wrap || side_by_side,
-                        gpui_kit::StatefulInteractiveElement::overflow_y_scroll,
+                        gpui::StatefulInteractiveElement::overflow_y_scroll,
                     )
                     .when(
                         !self.layout.review.wrap && !side_by_side,
-                        gpui_kit::StatefulInteractiveElement::overflow_scroll,
+                        gpui::StatefulInteractiveElement::overflow_scroll,
                     )
                     .track_scroll(&review.scroll)
                     .children(rows),

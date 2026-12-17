@@ -1,7 +1,7 @@
 use super::toast::Toast;
 use super::{ActualSize, Bigger, Kagan, Shown, Smaller, layout, web_panel};
 
-use gpui_kit::{Context, Subscription, Window};
+use gpui::{Context, Subscription, Window};
 
 impl Kagan {
     pub(super) fn bigger(&mut self, _: &Bigger, _: &mut Window, cx: &mut Context<Self>) {

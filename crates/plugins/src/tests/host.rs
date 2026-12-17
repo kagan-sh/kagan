@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
     ConfigOp, EnvironmentSpec, KeymapOp, Op, OpError, OpResult, PluginId, PluginOp, ProjectId, Run,
@@ -20,7 +20,7 @@ use super::{
 #[cfg(unix)]
 use super::{alive, start_tree};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_stale_command_finish_does_not_clear_a_new_activation_run(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], COMMAND_PROBE);
     open(cx, &[installed(plugin.path())]);
@@ -50,7 +50,7 @@ fn a_stale_command_finish_does_not_clear_a_new_activation_run(cx: &mut TestAppCo
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_paused_activation_is_restored_unless_it_is_committed(cx: &mut TestAppContext) {
     open(cx, &[]);
     let id = PluginId(ID.into());
@@ -69,7 +69,7 @@ fn a_paused_activation_is_restored_unless_it_is_committed(cx: &mut TestAppContex
     assert_eq!(host.read_with(cx, |host, _| host.activation(&id)), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn settings_are_typed_by_the_manifest(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -168,7 +168,7 @@ fn settings_are_typed_by_the_manifest(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_removed_project_keeps_its_stored_id(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -215,7 +215,7 @@ fn a_removed_project_keeps_its_stored_id(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_stored_project_id_loads_only_as_text_or_null(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -254,7 +254,7 @@ fn a_stored_project_id_loads_only_as_text_or_null(cx: &mut TestAppContext) {
     assert_eq!(run(cx, get).unwrap(), OpResult::Setting(json!("prj_gone")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_stored_number_coerces_or_falls_back_on_load(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -290,7 +290,7 @@ fn a_stored_number_coerces_or_falls_back_on_load(cx: &mut TestAppContext) {
     assert_eq!(run(cx, get).unwrap(), OpResult::Setting(json!(3)));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn native_modules_exist_only_when_their_areas_are_granted(cx: &mut TestAppContext) {
     for area in ["process", "threads", "browser"] {
         let plugin = plugin_dir();
@@ -340,7 +340,7 @@ const modules = { browser };
 
 "#;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_reaches_the_browser_only_through_its_area(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&["browser"], BROWSER_FORWARD);
     open(cx, &[installed(plugin.path())]);
@@ -364,7 +364,7 @@ fn a_plugin_reaches_the_browser_only_through_its_area(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_rename_keeps_a_locked_title(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&["threads"], RENAME_PROBE);
     open(cx, &[installed(plugin.path())]);
@@ -393,7 +393,7 @@ fn a_plugin_rename_keeps_a_locked_title(cx: &mut TestAppContext) {
     assert_eq!(kept.title, "Named");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn approved_areas_dispatch_core_and_keep_database_transactions(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&["threads", "database"], AREAS_PROBE);
     open(cx, &[installed(plugin.path())]);
@@ -451,7 +451,7 @@ fn approved_areas_dispatch_core_and_keep_database_transactions(cx: &mut TestAppC
     assert_eq!(commands[0].key.as_deref(), Some("ctrl-alt-o"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_calls_every_thread_operation(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&["threads"], THREAD_OPS);
     let path = plugin.path().join(crate::manifest::FILE);
@@ -524,7 +524,7 @@ fn a_plugin_calls_every_thread_operation(cx: &mut TestAppContext) {
     ok("remove");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn keymap_sets_removes_and_reads_plugin_keys_and_they_survive_reload(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], COMMAND_PROBE);
     let path = plugin.path().join(crate::manifest::FILE);
@@ -707,7 +707,7 @@ fn database_refuses_external_files_and_transaction_control_in_statements() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_can_mkdir_under_process_data_dir(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -756,7 +756,7 @@ fn a_plugin_can_mkdir_under_process_data_dir(cx: &mut TestAppContext) {
     assert!(expected.join("proof").is_dir(), "{text}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_with_no_powers_sees_none_of_the_environment(cx: &mut TestAppContext) {
     let named = ["HTTPS_PROXY", "PATH", "HOME", "USER", "HOSTNAME", "SHELL"];
     // SAFETY: nextest runs each test in its own process, and nothing else here reads the
@@ -797,7 +797,7 @@ fn a_plugin_with_no_powers_sees_none_of_the_environment(cx: &mut TestAppContext)
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -812,7 +812,7 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
         )
     });
     cx.run_until_parked();
-    let window = cx.add_window(|_, _| gpui_kit::EmptyView);
+    let window = cx.add_window(|_, _| gpui::EmptyView);
     cx.update(|cx| {
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, cx| {
@@ -854,7 +854,7 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
     assert!(cx.foreground_executor().block_test(watch).is_err());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_workbench_theme_reaches_scripts_and_only_wakes_on_change(cx: &mut TestAppContext) {
     use gpui_kit::component::ActiveTheme as _;
 
@@ -913,17 +913,17 @@ fn the_workbench_theme_reaches_scripts_and_only_wakes_on_change(cx: &mut TestApp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn open_panel_props_stay_on_the_plugin_that_sent_them(cx: &mut TestAppContext) {
     open(cx, &[]);
     let mine = PluginId(ID.into());
     let other = PluginId("dev.test.other".into());
     let (sender, receiver) = async_channel::bounded(1);
-    let window = cx.add_window(|_, _| gpui_kit::EmptyView);
+    let window = cx.add_window(|_, _| gpui::EmptyView);
     cx.update(|cx| {
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, cx| {
-            let window: gpui_kit::AnyWindowHandle = window.into();
+            let window: gpui::AnyWindowHandle = window.into();
             ui.set_context(window, Some(thread()), None, true, &[], cx);
             ui.push_waiter(other.clone(), sender);
             ui.deliver(window.window_id(), &mine, json!({"panel": "side"}));
@@ -949,7 +949,7 @@ fn open_panel_props_stay_on_the_plugin_that_sent_them(cx: &mut TestAppContext) {
     assert_eq!(waited["threadId"], THREAD);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn process_run_answers_inside_a_script_call(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (name, args) = shell();
@@ -962,7 +962,7 @@ fn process_run_answers_inside_a_script_call(cx: &mut TestAppContext) {
     assert!(refused.contains("not granted"), "{refused}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let plugin = probe_plugin(&["threads"], THREADS_FORWARD);
@@ -1094,7 +1094,7 @@ fn spawn_refusal_matches_cli(
     assert!(refused.contains(&expected), "{refused} vs {expected}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn spawn_and_start_again_match_the_command_line(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let plugin = probe_plugin(&["threads"], THREADS_FORWARD);
@@ -1167,7 +1167,7 @@ fn spawn_and_start_again_match_the_command_line(cx: &mut TestAppContext) {
     forward(cx, "threads", "stop", &json!([id])).unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_granted_program_runs_in_a_project_folder_and_not_outside(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (name, args) = shell();
@@ -1197,7 +1197,7 @@ fn a_granted_program_runs_in_a_project_folder_and_not_outside(cx: &mut TestAppCo
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn process_run_times_out(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (name, _) = shell();
@@ -1267,7 +1267,7 @@ fn host_forwarding(cx: &mut TestAppContext, areas: &[&str], script: &str) -> tem
     plugin
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn paste_into_thread_needs_the_threads_area(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let _plugin = host_forwarding(cx, &[], HOST_FORWARD);
@@ -1275,7 +1275,7 @@ fn paste_into_thread_needs_the_threads_area(cx: &mut TestAppContext) {
     assert!(refused.contains("threads area"), "{refused}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn paste_into_thread_takes_one_line_on_a_shown_thread(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let _plugin = host_forwarding(cx, &["threads"], HOST_THREADS_FORWARD);
@@ -1327,7 +1327,7 @@ fn paste_into_thread_takes_one_line_on_a_shown_thread(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn unloading_a_plugin_ends_its_running_command_and_kills_the_process_tree(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (name, _) = shell();
@@ -1352,7 +1352,7 @@ fn unloading_a_plugin_ends_its_running_command_and_kills_the_process_tree(cx: &m
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn quitting_the_app_ends_a_running_command_and_kills_the_process_tree(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (name, _) = shell();
@@ -1368,7 +1368,7 @@ fn quitting_the_app_ends_a_running_command_and_kills_the_process_tree(cx: &mut T
     panic!("the process tree outlived the app: {pids:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn unloading_a_plugin_ends_a_running_command_with_an_unloaded_error(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (name, _) = shell();
@@ -1386,7 +1386,7 @@ fn unloading_a_plugin_ends_a_running_command_with_an_unloaded_error(cx: &mut Tes
     assert!(error.to_string().contains("unloaded"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn bundled_examples_run_through_the_host(cx: &mut TestAppContext) {
     let plugins: Vec<_> = example_roots()
         .iter()
@@ -1415,7 +1415,7 @@ fn bundled_examples_run_through_the_host(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_disabled_plugin_keeps_its_name_and_version_from_its_manifest(cx: &mut TestAppContext) {
     // A plugin that is off is never activated. Its manifest still names it, as at a restart.
     let plugin = plugin_dir();
@@ -1435,7 +1435,7 @@ fn a_disabled_plugin_keeps_its_name_and_version_from_its_manifest(cx: &mut TestA
     assert_eq!(status.version.as_deref(), Some("1.0.0"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_project_setting_takes_a_live_project_id(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -1504,7 +1504,7 @@ fn a_project_setting_takes_a_live_project_id(cx: &mut TestAppContext) {
 
 // Two loads started before either awaits share the one in-flight load: one script, one
 // `Rc<Jobs>`.
-#[gpui_kit::test]
+#[gpui::test]
 fn concurrent_loads_share_one_load_and_jobs(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -1524,7 +1524,7 @@ fn concurrent_loads_share_one_load_and_jobs(cx: &mut TestAppContext) {
 
 // An unload between the load's start and its script build rejects every waiter with unloaded
 // instead of leaking the job queue or hanging the waiters.
-#[gpui_kit::test]
+#[gpui::test]
 fn unload_during_load_rejects_every_waiter(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -1550,7 +1550,7 @@ fn unload_during_load_rejects_every_waiter(cx: &mut TestAppContext) {
 
 // The generation a mount refreshes past the load's synchronous bump stays current while that
 // load is in flight; the pre-bump value does not, and would tear the slot down mid-load.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_refreshed_generation_is_not_stale_while_loading(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -1567,7 +1567,7 @@ fn the_refreshed_generation_is_not_stale_while_loading(cx: &mut TestAppContext) 
 }
 
 // A failed load keeps its slot in place: the mount's own task records the error, not a remount.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_load_is_not_stale_for_its_slot(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     std::fs::write(

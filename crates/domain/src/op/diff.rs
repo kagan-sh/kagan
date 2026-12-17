@@ -23,6 +23,22 @@ pub struct DiffQuery {
     pub base: Option<String>,
     #[arg(long)]
     pub rev: Option<String>,
+    #[arg(long = "worktree", value_name = "PATH")]
+    #[serde(default)]
+    pub worktrees: Vec<std::path::PathBuf>,
+}
+
+impl DiffQuery {
+    #[must_use]
+    pub fn new(thread_id: ThreadId, scope: DiffScope) -> Self {
+        Self {
+            thread_id,
+            scope,
+            base: None,
+            rev: (scope == DiffScope::Commit).then(|| "HEAD".to_owned()),
+            worktrees: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Subcommand)]

@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 
 use super::sidebar::{parent_suffixes, project_name};
 use crate::design;
@@ -53,6 +53,10 @@ impl ProjectPicker {
         card.search.set_all(projects.clone(), |project, needle| {
             project_match(project, &matches, needle)
         });
+        if let Some(index) = card.search.matches.iter().position(|p| p.id == current) {
+            card.search.cursor = index;
+            card.scroll.scroll_to_item(index);
+        }
         Self {
             current,
             projects,
@@ -140,9 +144,14 @@ pub(crate) fn project_row(
             )
             .into_any_element()
     });
+    let title = h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .child(title.flex_1())
+        .child(design::choice::slot(mark));
     let row = design::Row::new(format!("{prefix}-{}-row", project.id.0), title)
         .selected(selected)
-        .trailing(design::choice::slot(mark))
         .build(cx)
         .on_click(on_click);
     control(

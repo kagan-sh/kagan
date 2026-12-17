@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 
 use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
@@ -16,7 +16,7 @@ fn head(repo: &std::path::Path) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn details_shows_the_folder_program_and_branch_of_the_thread(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_, repo) = repo_thread(cx, window, data.path());
@@ -56,7 +56,7 @@ fn details_shows_the_folder_program_and_branch_of_the_thread(cx: &mut TestAppCon
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn details_wraps_a_long_folder_path_instead_of_cutting_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     // The folder's own name is long enough to need a second line whatever a runner's temp folder
@@ -75,7 +75,7 @@ fn details_wraps_a_long_folder_path_instead_of_cutting_it(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn details_says_when_the_folder_is_not_git(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);

@@ -1,23 +1,24 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Anchor, AnyElement, App, AppContext as _, ClipboardEntry, Context, ElementId, ExternalPaths,
     FocusHandle, Focusable as _, Image, ImageFormat, ImageSource, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, WeakEntity, Window, div, img,
     px, relative,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::popover::Popover;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
 
-use super::composer::{PopoverTrigger, Shown, interactive_chip};
+use super::composer::{Shown, interactive_chip};
 use super::{ChatView, ComposerMenu, PickComposerRow};
+use crate::design::popover::PopoverTrigger;
 use crate::design::{
     self, SpaceStep, control_height, fixed, geometry::composer as geo, note::ComposerNote, radius,
     space,
@@ -343,7 +344,7 @@ fn file_height(cx: &App) -> f32 {
     control_height(cx) + space(SpaceStep::Lg, cx)
 }
 
-type Card = crate::ui_registry::Observed<gpui_kit::Stateful<gpui_kit::Div>>;
+type Card = crate::ui_registry::Observed<gpui::Stateful<gpui::Div>>;
 
 fn card_body(
     staged: &Staged,
@@ -391,7 +392,7 @@ fn image_card(
         .child(
             img(ImageSource::Image(image.clone()))
                 .size_full()
-                .object_fit(gpui_kit::ObjectFit::Cover),
+                .object_fit(gpui::ObjectFit::Cover),
         )
 }
 

@@ -1,17 +1,17 @@
 use crate::design::{self, SpaceScale as _, fixed};
 use crate::theme::{SpaceStep, TypeScale as _, space};
-use gpui_kit::Role;
+use gpui::Role;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Focusable as _, Half as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px, relative,
+};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Focusable as _, Half as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px, relative,
-};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
 use std::path::PathBuf;
@@ -35,11 +35,11 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let name = self
-            .sidebar
-            .read(cx)
-            .project(project)
-            .map_or_else(String::new, |project| project.name.clone());
+        let name = {
+            let sidebar = self.sidebar.read(cx);
+            let suffixes = crate::kagan::sidebar::parent_suffixes(&sidebar.listing.projects);
+            crate::kagan::sidebar::project_name(&sidebar.listing.projects, &suffixes, project)
+        };
         let kind = project_kind(project, cx);
         let heading = self.start_heading(&name);
         let section = space(SpaceStep::Xl, cx);
@@ -126,7 +126,7 @@ impl Kagan {
 
     // The welcome's moment at the top of the page: the ringed kg mark, then the one serif line
     // that names the screen, with the project in muted after it.
-    fn start_head(&self, name: &str, heading: &str, cx: &App) -> AnyElement {
+    fn start_head(&self, name: &str, heading: &str, cx: &mut Context<Self>) -> AnyElement {
         v_flex()
             .id("start-head")
             .ui_container()
@@ -224,8 +224,7 @@ impl Kagan {
 
     // "New thread" in the serif, then the project in muted: the project is the context, not the
     // action. A long project keeps the line inside the column and cuts itself.
-    fn start_title(&self, name: &str, heading: &str, cx: &App) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+    fn start_title(&self, name: &str, heading: &str, cx: &mut Context<Self>) -> AnyElement {
         let heading: SharedString = heading.to_owned().into();
         let title = self.start.ask_title.as_deref().unwrap_or("New thread");
         let named = self.start.reuse.is_none();
@@ -249,19 +248,13 @@ impl Kagan {
             .flex()
             .w_full()
             .min_w_0()
-            .items_baseline()
+            .items_center()
             .justify_center()
             .gap(px(space(SpaceStep::Xs, cx)))
             .child(head);
         if named {
-            line.child(
-                crate::design::display_serif(cx)
-                    .min_w_0()
-                    .text_ellipsis()
-                    .text_color(muted)
-                    .child(format!("in {name}")),
-            )
-            .into_any_element()
+            line.child(self.project_control(name, cx))
+                .into_any_element()
         } else {
             line.into_any_element()
         }

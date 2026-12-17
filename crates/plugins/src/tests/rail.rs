@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, PreferenceOp, RailAction, prefs};
 use serde_json::{Value, json};
@@ -50,7 +50,7 @@ fn rail(cx: &mut TestAppContext, id: &str, action: RailAction) -> Result<OpResul
     cx.foreground_executor().block_test(task)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn hiding_is_a_saved_list_of_plugin_ids_and_showing_removes_it(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     plugin(dir.path());
@@ -74,7 +74,7 @@ fn hiding_is_a_saved_list_of_plugin_ids_and_showing_removes_it(cx: &mut TestAppC
     assert_eq!(hidden(cx), json!([]));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_that_is_not_installed_cannot_be_hidden(cx: &mut TestAppContext) {
     open(cx, &[]);
     let refused = rail(cx, "dev.test.missing", RailAction::Hide);
@@ -82,7 +82,7 @@ fn a_plugin_that_is_not_installed_cannot_be_hidden(cx: &mut TestAppContext) {
     assert_eq!(hidden(cx), Value::Null);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn removing_a_plugin_drops_its_rail_entry(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     plugin(dir.path());
@@ -103,7 +103,7 @@ fn removing_a_plugin_drops_its_rail_entry(cx: &mut TestAppContext) {
     assert_eq!(hidden(cx), json!([]), "remove left the rail entry");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn showing_an_id_whose_plugin_is_gone_clears_it(cx: &mut TestAppContext) {
     open(cx, &[]);
     let set = cx.update(|cx| {
@@ -123,7 +123,7 @@ fn showing_an_id_whose_plugin_is_gone_clears_it(cx: &mut TestAppContext) {
     assert_eq!(hidden(cx), json!([]));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn removing_a_plugin_survives_a_rail_setting_it_cannot_read(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     plugin(dir.path());

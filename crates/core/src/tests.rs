@@ -379,6 +379,7 @@ async fn diff_paths(id: &ThreadId, scope: DiffScope, cx: &mut TestAppContext) ->
                 scope,
                 base: None,
                 rev: None,
+                worktrees: Vec::new(),
             },
         }),
         cx,

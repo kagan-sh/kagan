@@ -2,7 +2,7 @@ use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentSpec, EventKind, Op, OpError, OpResult, PluginId, PluginOp, ProjectId, Run,
@@ -199,7 +199,7 @@ fn a_git_step_past_its_limit_says_so() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_idle_event_reaches_only_a_subscribed_plugin(cx: &mut TestAppContext) {
     let idle = event_plugin(IDLE_PLUGIN, &["thread.idle"]);
     let quiet = event_plugin(QUIET_PLUGIN, &["thread.archived"]);
@@ -264,7 +264,7 @@ fn a_thread_idle_event_reaches_only_a_subscribed_plugin(cx: &mut TestAppContext)
     assert!(!quiet_seen.exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn turn_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
     let plugin = event_plugin(
         "dev.test.turns",
@@ -334,7 +334,7 @@ import {{ writeFile }} from "fs/promises";
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn created_and_deleted_events_carry_the_project(cx: &mut TestAppContext) {
     let plugin = event_plugin("dev.test.life", &["thread.created", "thread.deleted"]);
     open(cx, &[installed_at(plugin.path())]);
@@ -402,7 +402,7 @@ fn created_and_deleted_events_carry_the_project(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn removing_a_project_delivers_deleted_events_to_plugins(cx: &mut TestAppContext) {
     let plugin = event_plugin("dev.test.removal", &["thread.deleted"]);
     open(cx, &[installed_at(plugin.path())]);
@@ -433,7 +433,7 @@ fn removing_a_project_delivers_deleted_events_to_plugins(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_without_powers_says_what_it_cannot_do(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     let mut value = sample_manifest();
@@ -460,7 +460,7 @@ fn a_plugin_without_powers_says_what_it_cannot_do(cx: &mut TestAppContext) {
     assert!(cx.foreground_executor().block_test(install_task).is_err());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn process_run_refuses_an_env_name_outside_the_grant(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = forwarding(
@@ -479,7 +479,7 @@ fn process_run_refuses_an_env_name_outside_the_grant(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn process_run_passes_only_allowlisted_env_into_the_child(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = forwarding(
@@ -502,7 +502,7 @@ fn process_run_passes_only_allowlisted_env_into_the_child(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn process_run_starts_a_data_program_in_the_data_folder(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -553,7 +553,7 @@ fn process_run_starts_a_data_program_in_the_data_folder(cx: &mut TestAppContext)
 
 // Without the power the host never registers the module, so the script's import fails the
 // load instead of reaching the network.
-#[gpui_kit::test]
+#[gpui::test]
 fn downloads_stays_unregistered_without_the_power(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = downloads_forwarding(cx, json!({}));
@@ -569,7 +569,7 @@ fn downloads_stays_unregistered_without_the_power(cx: &mut TestAppContext) {
     assert!(error.to_string().contains("downloads"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn downloads_rejects_a_bad_digest_before_the_network(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = downloads_forwarding(
@@ -586,7 +586,7 @@ fn downloads_rejects_a_bad_digest_before_the_network(cx: &mut TestAppContext) {
     assert!(refused.contains("64 hex"), "{refused}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn downloads_rejects_a_dest_outside_the_data_folder(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = downloads_forwarding(
@@ -606,7 +606,7 @@ fn downloads_rejects_a_dest_outside_the_data_folder(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn unloading_a_plugin_cancels_its_downloads(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = downloads_forwarding(
@@ -645,7 +645,7 @@ fn unloading_a_plugin_cancels_its_downloads(cx: &mut TestAppContext) {
 
 // The manifest never grants a denied variable, but a tampered in-memory grant must still lose
 // to the runtime denylist.
-#[gpui_kit::test]
+#[gpui::test]
 fn process_run_refuses_a_denied_env_even_when_the_grant_names_it(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = forwarding(

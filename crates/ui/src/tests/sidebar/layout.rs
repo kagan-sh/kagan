@@ -1,5 +1,5 @@
 use crate::kagan::screen_read;
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext, point, px, size,
 };
 use kg_core::Workspace;
@@ -33,7 +33,7 @@ fn left_shown(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
 }
 
 // The list's resize handle has no line at rest, so the list and the sky drawer mirror.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_list_handle_draws_no_line_at_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let (x, width) = span(cx, window, "sidebar-pane").expect("the list");
@@ -54,7 +54,7 @@ fn the_list_handle_draws_no_line_at_rest(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn empty_panels_do_not_open_from_the_button_or_shortcut(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     for width in [800., 1492.] {
@@ -85,10 +85,9 @@ fn empty_panels_do_not_open_from_the_button_or_shortcut(cx: &mut TestAppContext)
     }
 }
 
-// While the drawer is open the door is one control, and it is the drawer column's own top-right
-// control: 12 inside the column and 8 from the window's top, the insets the list's toggle keeps,
-// and the page header's last place is empty.
-#[gpui_kit::test]
+// While the drawer is open the door is one control, at the window's top-right above the panel;
+// the page header keeps its end clear and no second door lives in the sidebar.
+#[gpui::test]
 fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -99,16 +98,16 @@ fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
         "the drawer did not open"
     );
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
-        "the door is not in the page header"
+        shows(cx, window, "right-sidebar-toggle"),
+        "the door is not at the window's top-right"
     );
     assert!(
         !shows_within(cx, window, "right-sidebar-toggle", "right-sidebar"),
         "a second door is in the right sidebar"
     );
     assert!(
-        shows_within(cx, window, "left-sidebar-toggle", "page-header"),
-        "the left toggle is not in the page header"
+        shows(cx, window, "left-sidebar-toggle"),
+        "the left toggle is not at the window's top-left"
     );
     assert!(
         !shows_within(cx, window, "left-sidebar-toggle", "sidebar-pane"),
@@ -134,14 +133,14 @@ fn one_panels_door_closes_an_open_drawer(cx: &mut TestAppContext) {
         "the door did not close"
     );
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
-        "the closed drawer left no door in the page header"
+        shows(cx, window, "right-sidebar-toggle"),
+        "the closed drawer left no door"
     );
 }
 
-// The door is a Tab stop in both of its places: the page header's last control while the drawer is
-// closed, and the drawer row's last control while it is open, where Escape still closes it.
-#[gpui_kit::test]
+// The door is a Tab stop at the window's top-right whether the drawer is closed or open, where
+// Escape still closes it.
+#[gpui::test]
 fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -156,8 +155,8 @@ fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert!(shows(cx, window, "right-sidebar"), "Enter opened no drawer");
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
-        "the door left the header"
+        shows(cx, window, "right-sidebar-toggle"),
+        "the door left the window"
     );
     cx.simulate_keystrokes(window, "shift-tab");
     cx.run_until_parked();
@@ -172,12 +171,101 @@ fn the_keyboard_reaches_the_door_in_both_of_its_places(cx: &mut TestAppContext) 
         "Enter kept the drawer open"
     );
     assert!(
-        shows_within(cx, window, "right-sidebar-toggle", "page-header"),
-        "the closed drawer left no door in the page header"
+        shows(cx, window, "right-sidebar-toggle"),
+        "the closed drawer left no door"
     );
 }
 
-#[gpui_kit::test]
+// The Panels door stays at the window's right edge whether the drawer is closed, open beside the
+// page, over a narrow page, or filling the window.
+#[gpui::test]
+fn the_panels_door_stays_at_the_windows_right_edge(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_window_resize(window, size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    let inset = cx.update(|cx| {
+        crate::design::fixed::PAGE_INSET + crate::theme::space(crate::theme::SpaceStep::Md, cx)
+    });
+    let viewport = |cx: &mut TestAppContext, window: AnyWindowHandle| {
+        cx.update_window(window, |_, window, _| {
+            f32::from(window.viewport_size().width)
+        })
+        .unwrap()
+    };
+    let right_edge = |cx: &mut TestAppContext, window: AnyWindowHandle| {
+        let bounds = bounds_of(cx, window, "right-sidebar-toggle");
+        f32::from(bounds.origin.x + bounds.size.width)
+    };
+    let closed = right_edge(cx, window);
+    assert!(
+        (closed - (viewport(cx, window) - inset)).abs() < 1.,
+        "closed door ends {closed}, window ends {}",
+        viewport(cx, window)
+    );
+    show_panels(cx, window);
+    let open = right_edge(cx, window);
+    assert!(
+        (open - closed).abs() < 1.,
+        "open door ends {open}, closed ends {closed}"
+    );
+    let toggle = bounds_of(cx, window, "right-sidebar-toggle");
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-full")));
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-tab-more")));
+
+    cx.simulate_window_resize(window, size(px(1000.), px(800.)));
+    cx.run_until_parked();
+    if !shows(cx, window, "right-overlay-panel") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    assert!(shows(cx, window, "right-overlay-panel"));
+    let narrow = right_edge(cx, window);
+    assert!(
+        (narrow - (viewport(cx, window) - inset)).abs() < 1.,
+        "narrow door ends {narrow}, window ends {}",
+        viewport(cx, window)
+    );
+    let toggle = bounds_of(cx, window, "right-sidebar-toggle");
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-overlay-panel")));
+
+    cx.simulate_window_resize(window, size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    click(cx, window, "right-full");
+    wait_until(cx, |cx| !shows(cx, window, "center"));
+    let full = right_edge(cx, window);
+    assert!(
+        (full - (viewport(cx, window) - inset)).abs() < 1.,
+        "full-screen door ends {full}, window ends {}",
+        viewport(cx, window)
+    );
+    let toggle = bounds_of(cx, window, "right-sidebar-toggle");
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-full")));
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-tab-more")));
+}
+
+// The list's door stays at the window's left edge when the list opens and when it hides, clear of
+// the window's buttons on macOS.
+#[gpui::test]
+fn the_list_door_stays_at_the_windows_left_edge(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_window_resize(window, size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    let shown = f32::from(bounds_of(cx, window, "left-sidebar-toggle").origin.x);
+    if cfg!(target_os = "macos") {
+        assert!(shown >= crate::design::fixed::TRAFFIC_LIGHT_INSET);
+    }
+    click(cx, window, "left-sidebar-toggle");
+    let hidden = f32::from(bounds_of(cx, window, "left-sidebar-toggle").origin.x);
+    assert!(
+        (hidden - shown).abs() < 1.,
+        "hidden list door starts {hidden}, shown list door starts {shown}"
+    );
+}
+
+#[gpui::test]
 fn tab_reaches_the_more_panels_gate_and_opens_its_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -217,7 +305,7 @@ pub(in crate::tests) fn tab_to(
 
 // Settings hides the panels itself, so its disabled door says that and not that they belong to a
 // thread.
-#[gpui_kit::test]
+#[gpui::test]
 fn settings_says_it_hides_the_panels(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -242,7 +330,7 @@ fn settings_says_it_hides_the_panels(cx: &mut TestAppContext) {
 
 // The Panels door is on every page, in the header row's last place, and says why a page with no
 // thread cannot open it.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_panels_door_is_drawn_on_every_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let door = "right-sidebar-toggle";
@@ -300,7 +388,7 @@ fn the_panels_door_is_drawn_on_every_page(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn questions_appear_before_changes_and_empty_windows_have_no_column(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert!(!shows(cx, window, "right-sidebar"));
@@ -320,7 +408,7 @@ fn questions_appear_before_changes_and_empty_windows_have_no_column(cx: &mut Tes
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_waiting_toggle_opens_questions(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
@@ -337,7 +425,7 @@ fn the_waiting_toggle_opens_questions(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_banner_waits_until_the_waiting_row_is_out_of_view_or_two_wait(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let shown = run_shell(cx);
@@ -357,7 +445,7 @@ fn the_banner_waits_until_the_waiting_row_is_out_of_view_or_two_wait(cx: &mut Te
 }
 
 // One waiting row the list does not draw (its project is folded) brings the banner back.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_banner_returns_when_the_one_waiting_row_is_out_of_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let waited = run_shell(cx);
@@ -376,7 +464,7 @@ fn ask(
     cx: &mut TestAppContext,
     thread: &kg_domain::ThreadId,
     title: &str,
-) -> gpui_kit::Task<Result<OpResult, OpError>> {
+) -> gpui::Task<Result<OpResult, OpError>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {
@@ -405,7 +493,7 @@ fn ask(
     })
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -434,7 +522,68 @@ fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "right-sidebar-changes"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+fn the_panels_door_count_clears_the_page_header(cx: &mut TestAppContext) {
+    let overlaps = |cx: &mut TestAppContext, window, label_id: &str| -> Vec<String> {
+        cx.update_window(window, |_, window, _| {
+            let label = crate::ui_registry::find(window, &ElementId::Name(label_id.into()))
+                .expect("the door count");
+            crate::ui_registry::snapshots(window)
+                .into_iter()
+                .filter(|element| element.visible && element.role.is_some())
+                .filter_map(|element| {
+                    let id = element.path.last()?.clone();
+                    if id == ElementId::Name(label_id.into())
+                        || id == ElementId::Name("right-sidebar-toggle".into())
+                    {
+                        return None;
+                    }
+                    element
+                        .bounds
+                        .intersects(&label.bounds)
+                        .then(|| format!("{id:?}"))
+                })
+                .collect()
+        })
+        .unwrap()
+    };
+    let (_kagan, window, data) = open(cx);
+    let (id, repo) = repo_thread(cx, window, data.path());
+    for index in 2..=4 {
+        std::fs::write(repo.join(format!("notes-{index}.txt")), "one\n").unwrap();
+    }
+    cx.simulate_window_resize(window, size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    if shows(cx, window, "right-sidebar") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 4 changed")
+    });
+    let changed = overlaps(cx, window, "right-sidebar-changes");
+    assert!(
+        changed.is_empty(),
+        "the changed count overlaps header elements: {changed:?}"
+    );
+    let _asked = ask(cx, &id, "Still there?");
+    cx.run_until_parked();
+    if shows(cx, window, "right-overlay-panel") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    if shows(cx, window, "right-sidebar") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    wait_until(cx, |cx| shows(cx, window, "right-sidebar-waiting"));
+    let waiting = overlaps(cx, window, "right-sidebar-waiting");
+    assert!(
+        waiting.is_empty(),
+        "the waiting count overlaps header elements: {waiting:?}"
+    );
+}
+
+#[gpui::test]
 fn the_left_sidebar_hides_and_shows_from_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert!(left_shown(cx, window));
@@ -445,7 +594,7 @@ fn the_left_sidebar_hides_and_shows_from_its_button(cx: &mut TestAppContext) {
     assert!(left_shown(cx, window));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_left_sidebar_hides_and_shows_from_its_shortcut(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
@@ -456,7 +605,7 @@ fn the_left_sidebar_hides_and_shows_from_its_shortcut(cx: &mut TestAppContext) {
     assert!(left_shown(cx, window));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_right_sidebar_hides_and_shows_from_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =
@@ -472,7 +621,7 @@ fn the_right_sidebar_hides_and_shows_from_its_button(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "needs-you"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_preference_set_by_kg_moves_the_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_preference(cx, "main.left-sidebar", json!(false));
@@ -481,7 +630,7 @@ fn a_preference_set_by_kg_moves_the_sidebar(cx: &mut TestAppContext) {
     assert!(left_shown(cx, window));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_dragged_sidebar_width_is_saved(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -502,7 +651,7 @@ fn width_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> f32 {
 }
 
 // The drawer has one width and takes no width from the list.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_drawer_draws_at_its_one_width(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -519,7 +668,7 @@ fn the_drawer_draws_at_its_one_width(cx: &mut TestAppContext) {
 }
 
 // The drawer is a column on the sky: 8 points from the page, 8 from the window, tops level.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_drawer_sits_on_the_sky_eight_points_from_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -548,7 +697,7 @@ fn the_drawer_sits_on_the_sky_eight_points_from_the_page(cx: &mut TestAppContext
 }
 
 // Closed, the page takes the drawer's room back to 8 points from the window's edge.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_closed_drawer_gives_the_page_the_width_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -574,7 +723,7 @@ fn a_closed_drawer_gives_the_page_the_width_back(cx: &mut TestAppContext) {
 }
 
 // The `N changed` chip is the closed drawer's door, never a second count beside the open one.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_changed_chip_shows_only_while_the_drawer_is_closed(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (id, _repo) = repo_thread(cx, window, data.path());
@@ -591,19 +740,14 @@ fn the_changed_chip_shows_only_while_the_drawer_is_closed(cx: &mut TestAppContex
 
 // The row ends with the `+N` gate and then the panels door; the drawer's own close is gone with
 // the header's door while the drawer is open, so one control closes the drawer.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_tab_row_ends_with_the_more_gate_and_the_panels_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     assert!(shows(cx, window, "right-tab-more"));
-    assert!(shows_within(
-        cx,
-        window,
-        "right-sidebar-toggle",
-        "page-header"
-    ));
+    assert!(shows(cx, window, "right-sidebar-toggle"));
     assert!(!present(cx, window, "right-tab-close"));
     assert!(
         col_x(cx, window, "right-tab-more") < col_x(cx, window, "right-full"),
@@ -616,7 +760,7 @@ fn the_tab_row_ends_with_the_more_gate_and_the_panels_door(cx: &mut TestAppConte
 }
 
 // The chosen tab is raised ink, and the waiting count alone keeps the needs colour.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_chosen_tab_is_raised_and_the_waiting_count_keeps_the_needs_colour(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let shown = run_shell(cx);
@@ -641,7 +785,7 @@ fn a_chosen_tab_is_raised_and_the_waiting_count_keeps_the_needs_colour(cx: &mut 
 }
 
 // A page too narrow for the drawer draws it over the page, and the page never squeezes.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_page_draws_the_drawer_over_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -663,7 +807,7 @@ fn a_narrow_page_draws_the_drawer_over_it(cx: &mut TestAppContext) {
 
 // The drawer's left edge is a seam the person drags, as the left list's edge is: a drag left
 // widens the drawer by what the pointer moved, and a drag right narrows it again.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_dragged_drawer_seam_widens_and_narrows_the_drawer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -687,7 +831,7 @@ fn a_dragged_drawer_seam_widens_and_narrows_the_drawer(cx: &mut TestAppContext) 
 }
 
 // A drag wider than the page allows stops where the page keeps its 480-point minimum.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_dragged_drawer_stops_where_the_page_reaches_its_minimum(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -707,7 +851,7 @@ fn a_dragged_drawer_stops_where_the_page_reaches_its_minimum(cx: &mut TestAppCon
 
 // A window too narrow for the dragged width draws the drawer narrower, and the width the person
 // chose comes back when the window grows again.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_drawer_the_window_narrows_keeps_its_dragged_width(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -731,7 +875,7 @@ fn a_drawer_the_window_narrows_keeps_its_dragged_width(cx: &mut TestAppContext) 
 
 // A press on the seam that does not move keeps the width the person chose, though the room draws
 // the drawer narrower.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_press_on_the_seam_keeps_the_saved_width(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -752,7 +896,7 @@ fn a_press_on_the_seam_keeps_the_saved_width(cx: &mut TestAppContext) {
 }
 
 // Full screen is a view state: turning it on and off keeps the drawer's saved width.
-#[gpui_kit::test]
+#[gpui::test]
 fn full_screen_keeps_the_saved_drawer_width(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -772,7 +916,7 @@ fn full_screen_keeps_the_saved_drawer_width(cx: &mut TestAppContext) {
 }
 
 // The drawer's width is the person's: a saved width is shown when the drawer is first drawn.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_drawer_width_is_shown_at_once(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_preference(cx, "main.right-width", json!(392.));
@@ -790,20 +934,20 @@ fn right_seam(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
     x
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_left_width_is_shown_at_once(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_preference(cx, "main.left-width", json!(330.));
     let width = cx
         .update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &gpui_kit::ElementId::Name("sidebar-pane".into()))
+            crate::ui_registry::find(window, &gpui::ElementId::Name("sidebar-pane".into()))
                 .map_or(0., |element| f32::from(element.bounds.size.width))
         })
         .unwrap();
     assert!((width - 330.).abs() < 1., "shown {width}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_left_width_is_shown_after_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -812,7 +956,7 @@ fn a_saved_left_width_is_shown_after_settings(cx: &mut TestAppContext) {
     set_preference(cx, "main.left-width", json!(330.));
     let width = cx
         .update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &gpui_kit::ElementId::Name("sidebar-pane".into()))
+            crate::ui_registry::find(window, &gpui::ElementId::Name("sidebar-pane".into()))
                 .map_or(0., |element| f32::from(element.bounds.size.width))
         })
         .unwrap();
@@ -834,7 +978,7 @@ pub(crate) fn span(
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn widening_the_window_gives_the_center_the_extra_room(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1100.), px(720.)));
@@ -855,7 +999,7 @@ fn widening_the_window_gives_the_center_the_extra_room(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_center_keeps_its_room_at_every_window_size(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -895,7 +1039,7 @@ fn the_center_keeps_its_room_at_every_window_size(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_width_beyond_its_range_is_refused_when_saved(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let save = cx.update(|cx| {
@@ -916,7 +1060,7 @@ fn redraw(cx: &mut TestAppContext, window: AnyWindowHandle) {
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_center_keeps_its_room_while_a_sidebar_is_dragged(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -978,7 +1122,7 @@ fn left_seam(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
 
 // The left sidebar's divider moves both ways too: narrowing it is not undone by the width it
 // had saved.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_left_sidebar_narrows_after_it_widens(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -997,7 +1141,7 @@ fn the_left_sidebar_narrows_after_it_widens(cx: &mut TestAppContext) {
     assert!(narrow < wide - 90., "narrow {narrow} after wide {wide}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_hidden_sidebar_keeps_its_saved_width(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -1050,7 +1194,7 @@ fn col_x(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f32 {
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_closed_right_sidebar_reopens_its_column_when_the_window_is_wide(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =
@@ -1074,7 +1218,7 @@ fn a_closed_right_sidebar_reopens_its_column_when_the_window_is_wide(cx: &mut Te
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_question_takes_the_column_when_the_window_widens(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =
@@ -1102,7 +1246,7 @@ fn a_narrow_question_takes_the_column_when_the_window_widens(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let _asked =
@@ -1153,7 +1297,7 @@ fn a_narrow_window_draws_the_panels_without_changing_the_saved_sidebar(cx: &mut 
 // Only macOS draws the window's buttons at the left. Elsewhere the door starts at the page inset,
 // which the strip test below pins.
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 fn hiding_the_list_starts_the_header_clear_of_the_traffic_lights(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -1171,7 +1315,7 @@ fn hiding_the_list_starts_the_header_clear_of_the_traffic_lights(cx: &mut TestAp
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn listing_a_thread_again_keeps_the_header_at_its_inset(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -1189,7 +1333,7 @@ fn listing_a_thread_again_keeps_the_header_at_its_inset(cx: &mut TestAppContext)
 }
 
 // A window with no title bar drags from its top band, which is as tall as the header it covers.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_window_drags_from_a_band_as_tall_as_the_header(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let drag = bounds_of(cx, window, "window-drag");
@@ -1210,7 +1354,7 @@ fn gap_beside_the_title(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32
 
 // The title is as wide as its own name, so a longer name moves the project right with it: the header
 // leaves no empty column between a short title and its project.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_longer_thread_title_moves_its_project_right(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -1242,7 +1386,7 @@ fn a_longer_thread_title_moves_its_project_right(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_project_name_leaves_the_thread_title_its_room(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = run_shell(cx);
@@ -1296,7 +1440,7 @@ fn a_long_project_name_leaves_the_thread_title_its_room(cx: &mut TestAppContext)
 }
 
 // A title longer than its row is cut at the row's own edge, never painted over the controls beside it.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_thread_title_is_cut_at_the_row_it_shares_with_the_controls(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = named_thread(
@@ -1330,7 +1474,7 @@ fn a_long_thread_title_is_cut_at_the_row_it_shares_with_the_controls(cx: &mut Te
 
 // A long title is cut at its row while a long project keeps its 240-point cap, so neither erases
 // the other.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_thread_title_and_a_long_project_name_keep_their_rooms(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = named_thread(
@@ -1374,7 +1518,7 @@ fn a_long_thread_title_and_a_long_project_name_keep_their_rooms(cx: &mut TestApp
 }
 
 // The rename field takes the row it sits in; only the static title sizes to its own name.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_rename_field_takes_the_header_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -1394,7 +1538,7 @@ fn a_rename_field_takes_the_header_row(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_move_card_cuts_a_long_project_name_in_its_column(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("a".repeat(120));
@@ -1413,7 +1557,7 @@ fn the_move_card_cuts_a_long_project_name_in_its_column(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_move_card_heading_stays_in_its_column_with_a_long_thread_title(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = named_thread(
@@ -1432,7 +1576,7 @@ fn the_move_card_heading_stays_in_its_column_with_a_long_thread_title(cx: &mut T
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_waiting_question_counts_on_the_panels_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =
@@ -1456,7 +1600,7 @@ fn a_waiting_question_counts_on_the_panels_door(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "right-sidebar-waiting"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn showing_the_list_after_a_fold_keeps_a_named_control(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
@@ -1466,7 +1610,7 @@ fn showing_the_list_after_a_fold_keeps_a_named_control(cx: &mut TestAppContext) 
     assert!(shows(cx, window, "sidebar-pane"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_right_overlay_gives_the_keyboard_to_its_panel_door_when_the_shown_tab_has_no_header(
     cx: &mut TestAppContext,
 ) {
@@ -1485,7 +1629,7 @@ fn the_right_overlay_gives_the_keyboard_to_its_panel_door_when_the_shown_tab_has
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn widening_the_right_overlay_keeps_the_focused_header(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =
@@ -1506,7 +1650,7 @@ fn widening_the_right_overlay_keeps_the_focused_header(cx: &mut TestAppContext) 
     assert_eq!(focused_of(cx, window, "needs-you-header"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_drawer_overlay_opens_and_closes_without_the_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(640.), px(720.)));
@@ -1523,7 +1667,7 @@ fn the_drawer_overlay_opens_and_closes_without_the_list(cx: &mut TestAppContext)
     assert!(shows(cx, window, "page"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_panels_returns_to_the_focused_sidebar_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
@@ -1542,7 +1686,7 @@ fn closing_the_panels_returns_to_the_focused_sidebar_row(cx: &mut TestAppContext
     assert_eq!(focused_of(cx, window, "project-prj_kagan"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let _asked =
@@ -1580,7 +1724,7 @@ fn the_drawn_panels_close_without_the_saved_sidebar_and_return_when_wide(cx: &mu
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
@@ -1643,7 +1787,7 @@ fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &m
     drop((first, second));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn settings_hides_the_drawn_panels_and_does_not_bring_them_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
@@ -1663,7 +1807,7 @@ fn settings_hides_the_drawn_panels_and_does_not_bring_them_back(cx: &mut TestApp
     assert!(!shows(cx, window, "needs-you"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn colliding_project_names_show_the_shortest_parent(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let root = data.path();
@@ -1739,7 +1883,7 @@ fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
     result
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn dragging_a_project_header_onto_another_reorders_the_sidebar(cx: &mut TestAppContext) {
     let (_kagan, _window, data) = open(cx);
     let root = data.path();
@@ -1792,7 +1936,7 @@ fn dragging_a_project_header_onto_another_reorders_the_sidebar(cx: &mut TestAppC
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_cancels_a_project_header_drag_without_reordering(cx: &mut TestAppContext) {
     let (_kagan, _window, data) = open(cx);
     let root = data.path();
@@ -1839,7 +1983,7 @@ fn escape_cancels_a_project_header_drag_without_reordering(cx: &mut TestAppConte
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_sidebar_refresh_keeps_a_held_project_drag_so_drop_still_reorders(cx: &mut TestAppContext) {
     let (_kagan, _window, data) = open(cx);
     let root = data.path();
@@ -1895,7 +2039,7 @@ fn a_sidebar_refresh_keeps_a_held_project_drag_so_drop_still_reorders(cx: &mut T
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_shared_parent_folder_keeps_the_folder_above_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let root = data.path();
@@ -1917,7 +2061,7 @@ fn a_shared_parent_folder_keeps_the_folder_above_it(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn duplicate_names_keep_the_suffix_at_the_minimum_width(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let root = data.path();
@@ -1961,7 +2105,7 @@ fn duplicate_names_keep_the_suffix_at_the_minimum_width(cx: &mut TestAppContext)
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_opening_grows_back_to_the_preferred_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(760.), px(720.)));
@@ -1979,7 +2123,7 @@ fn a_narrow_opening_grows_back_to_the_preferred_sidebar(cx: &mut TestAppContext)
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_left_width_survives_resizes_and_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_preference(cx, "main.left-width", json!(300.));
@@ -1998,7 +2142,7 @@ fn the_left_width_survives_resizes_and_settings(cx: &mut TestAppContext) {
     assert!((left - 300.).abs() < 2., "sidebar after settings {left}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_chosen_minimum_width_stays_when_the_window_is_wide(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1312.), px(720.)));
@@ -2014,7 +2158,7 @@ fn a_chosen_minimum_width_stays_when_the_window_is_wide(cx: &mut TestAppContext)
     assert!((saved_width - 200.).abs() < 1., "saved {saved_width}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_left_toggle_names_the_sidebar_that_is_drawn(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_preference(cx, "main.left-sidebar", json!(true));
@@ -2037,7 +2181,7 @@ fn the_left_toggle_names_the_sidebar_that_is_drawn(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn archived_footer_appears_only_after_archive(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert!(!shows(cx, window, "archived"));
@@ -2050,7 +2194,7 @@ fn archived_footer_appears_only_after_archive(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "archived-search"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_row_draws_one_action_only_while_it_is_in_use(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -2071,7 +2215,7 @@ fn a_thread_row_draws_one_action_only_while_it_is_in_use(cx: &mut TestAppContext
 }
 
 // C65: the action keeps its room in the row, so a long title's ellipsis never lands under it.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_rows_title_stops_clear_of_its_action(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = named_thread(
@@ -2095,7 +2239,7 @@ fn a_thread_rows_title_stops_clear_of_its_action(cx: &mut TestAppContext) {
     clear(cx);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn thread_actions_on_a_focused_row_opens_that_rows_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let shown = run_shell(cx);
@@ -2112,7 +2256,7 @@ fn thread_actions_on_a_focused_row_opens_that_rows_menu(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_from_a_row_menu_returns_to_the_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -2128,7 +2272,7 @@ fn escape_from_a_row_menu_returns_to_the_row(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_row_menu_draws_archive_with_its_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -2142,7 +2286,7 @@ fn the_row_menu_draws_archive_with_its_key(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_row_menu_draws_its_keys_in_one_column(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -2188,7 +2332,7 @@ pub(crate) fn named_thread(cx: &mut TestAppContext, title: &str) -> kg_domain::T
     id
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn archive_on_a_focused_row_archives_that_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let shown = named_thread(cx, "Shown thread");
@@ -2203,7 +2347,7 @@ fn archive_on_a_focused_row_archives_that_row(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn pin_on_a_focused_row_pins_that_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let shown = named_thread(cx, "Shown thread");
@@ -2215,7 +2359,7 @@ fn pin_on_a_focused_row_pins_that_row(cx: &mut TestAppContext) {
     assert!(!thread_record(cx, &shown).pinned);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn copy_thread_id_on_a_focused_row_copies_that_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let shown = named_thread(cx, "Shown thread");
@@ -2232,7 +2376,7 @@ fn copy_thread_id_on_a_focused_row_copies_that_row(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn rename_on_a_focused_row_renames_that_row(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let shown = named_thread(cx, "Shown thread");
@@ -2251,7 +2395,7 @@ fn rename_on_a_focused_row_renames_that_row(cx: &mut TestAppContext) {
     assert_ne!(thread_record(cx, &shown).title, "Notes");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn move_on_a_focused_row_files_that_row_without_showing_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let shown_thread = named_thread(cx, "Shown thread");
@@ -2268,7 +2412,7 @@ fn move_on_a_focused_row_files_that_row_without_showing_it(cx: &mut TestAppConte
     assert_eq!(shown(cx, &kagan), Some(shown_thread));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_row_menus_move_item_files_its_row_without_opening_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let shown_thread = named_thread(cx, "Shown thread");
@@ -2301,7 +2445,7 @@ pub(crate) fn focus_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: 
     panic!("{name} never took focus");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn left_and_right_fold_and_unfold_the_focused_project(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     focus_row(cx, window, "project-prj_kagan");
@@ -2321,7 +2465,7 @@ fn left_and_right_fold_and_unfold_the_focused_project(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn new_thread_on_a_focused_project_starts_it_there(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let path = data.path().join("other");
@@ -2338,7 +2482,7 @@ fn new_thread_on_a_focused_project_starts_it_there(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_controls_are_hidden_at_rest_and_drawn_on_hover(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert_eq!(
@@ -2383,7 +2527,7 @@ pub(crate) fn hover_row(cx: &mut TestAppContext, window: AnyWindowHandle, name: 
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_nested_row_keeps_its_actions_inside_the_narrow_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_preference(cx, "main.left-width", json!(200));
@@ -2408,7 +2552,7 @@ fn a_nested_row_keeps_its_actions_inside_the_narrow_sidebar(cx: &mut TestAppCont
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_row_menu_acts_on_its_own_row_while_another_thread_is_shown(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let shown_thread = run_shell(cx);
@@ -2425,7 +2569,7 @@ fn a_row_menu_acts_on_its_own_row_while_another_thread_is_shown(cx: &mut TestApp
     assert_eq!(shown(cx, &kagan), Some(shown_thread));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_child_chevron_folds_without_selecting_its_parent(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let parent = run_shell(cx);
@@ -2440,7 +2584,7 @@ fn the_child_chevron_folds_without_selecting_its_parent(cx: &mut TestAppContext)
     assert_eq!(shown(cx, &kagan), Some(other));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn left_and_right_fold_a_thread_with_children(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let parent = run_shell(cx);
@@ -2458,7 +2602,7 @@ fn center_of(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     name: &str,
-) -> gpui_kit::Point<gpui_kit::Pixels> {
+) -> gpui::Point<gpui::Pixels> {
     cx.update_window(window, |_, window, _| {
         let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
             .unwrap_or_else(|| panic!("{name}"))
@@ -2479,7 +2623,7 @@ fn hint_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Opti
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_personal_header_says_what_it_holds_on_hover(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     wait_until(cx, |cx| shows(cx, window, "project-personal"));
@@ -2492,7 +2636,7 @@ fn the_personal_header_says_what_it_holds_on_hover(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_theme_row_height_and_body_size_reach_the_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let thread = run_shell(cx);
@@ -2531,7 +2675,7 @@ fn a_theme_row_height_and_body_size_reach_the_sidebar(cx: &mut TestAppContext) {
     assert!((body - 12.).abs() < 0.5);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn focus_sidebar_leaves_settings_before_it_takes_focus(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -2545,7 +2689,7 @@ fn focus_sidebar_leaves_settings_before_it_takes_focus(cx: &mut TestAppContext) 
 }
 
 // A name keeps the width the row has, not half of it, and its whole self stays in the tooltip.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_name_takes_the_rows_width_and_keeps_its_whole_self_in_a_tooltip(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     // Two projects of one name: the row keeps a suffix, and the name is still long enough to cut.
@@ -2588,7 +2732,7 @@ fn a_long_name_takes_the_rows_width_and_keeps_its_whole_self_in_a_tooltip(cx: &m
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn each_project_header_after_the_first_sits_eight_points_below_the_one_before(
     cx: &mut TestAppContext,
 ) {
@@ -2611,7 +2755,7 @@ fn each_project_header_after_the_first_sits_eight_points_below_the_one_before(
 
 // The chosen project is one fill across its row, its hover controls drawn on it,
 // so it never reads as two pills glued together.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
     use gpui_kit::component::ActiveTheme as _;
     let (_kagan, window, data) = open(cx);
@@ -2667,7 +2811,7 @@ fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
 
 // C76: a project's hover controls take no room until the row shows them, so its name and suffix
 // keep the width they used to reserve, and hovering the row does not re-cut either.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_project_name_keeps_the_room_its_controls_would_take(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let alpha = data
@@ -2695,7 +2839,7 @@ fn a_long_project_name_keeps_the_room_its_controls_would_take(cx: &mut TestAppCo
 
 // B: the chosen row keeps its one action in view at rest, and it takes its room from the title,
 // so the pointer arriving does not move anything.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_chosen_thread_row_keeps_its_action_in_view_without_moving(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let shown = run_shell(cx);
@@ -2726,7 +2870,7 @@ fn the_chosen_thread_row_keeps_its_action_in_view_without_moving(cx: &mut TestAp
 
 // B, on a project: the chosen header keeps its `+` and `...` in view, and they take their room
 // from the name rather than drawing over it.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_chosen_project_row_keeps_its_controls_in_view_without_moving(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let path = data.path().join("chosen-project");
@@ -2748,7 +2892,7 @@ fn the_chosen_project_row_keeps_its_controls_in_view_without_moving(cx: &mut Tes
     assert_eq!(hovered, rest, "hovering the row moved its controls");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_list_rows_end_before_the_scroll_gutter(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let ids: Vec<_> = (0..40).map(|_| run_program(cx, "true")).collect();
@@ -2766,7 +2910,7 @@ fn the_list_rows_end_before_the_scroll_gutter(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_row_at_rest_keeps_the_sky(cx: &mut TestAppContext) {
     use gpui_kit::component::ActiveTheme as _;
     let (_kagan, window, _data) = open(cx);
@@ -2779,7 +2923,7 @@ fn a_thread_row_at_rest_keeps_the_sky(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn list_options_sits_with_new_thread_and_search(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert!(shows_within(
@@ -2797,7 +2941,7 @@ fn list_options_sits_with_new_thread_and_search(cx: &mut TestAppContext) {
 }
 
 // The question's drawer over a page takes the drawer's column, so the page keeps its controls.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_over_the_new_thread_form_gives_the_page_its_width_back(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -2826,7 +2970,7 @@ fn a_question_over_the_new_thread_form_gives_the_page_its_width_back(cx: &mut Te
 }
 
 // Escape in the drawer takes back the drawing the question raised; the form and the ask stay.
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_takes_the_question_the_page_column_opened_and_leaves_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -2865,7 +3009,7 @@ fn escape_takes_the_question_the_page_column_opened_and_leaves_the_page(cx: &mut
 }
 
 // A window too narrow for the column still draws the question over the page's edge.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_window_still_covers_the_page_with_a_question(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -2875,13 +3019,9 @@ fn a_narrow_window_still_covers_the_page_with_a_question(cx: &mut TestAppContext
         cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     assert!(!shows(cx, window, "page-drawer"), "the page was squeezed");
-    // The door stays in the header even when the narrow window draws the drawer as an overlay.
-    assert!(shows_within(
-        cx,
-        window,
-        "right-sidebar-toggle",
-        "page-header"
-    ));
+    // The door stays at the window's top-right even when the narrow window draws the drawer as an
+    // overlay.
+    assert!(shows(cx, window, "right-sidebar-toggle"));
     assert!(!shows_within(
         cx,
         window,
@@ -2892,7 +3032,7 @@ fn a_narrow_window_still_covers_the_page_with_a_question(cx: &mut TestAppContext
 
 // A click on a tab switches the body and leaves the keyboard in the terminal, so typing and the
 // window's own keys still reach it.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_click_on_a_tab_keeps_the_keyboard_in_the_terminal(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -2912,7 +3052,7 @@ fn a_click_on_a_tab_keeps_the_keyboard_in_the_terminal(cx: &mut TestAppContext) 
 }
 
 // A thread with nothing to look at opens on its Details, not on a Changes tab that has no changes.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_with_nothing_to_show_opens_on_details(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -2928,7 +3068,7 @@ fn a_thread_with_nothing_to_show_opens_on_details(cx: &mut TestAppContext) {
 }
 
 // A thread with files to review still opens on Changes.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_with_changes_still_opens_on_changes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     repo_thread(cx, window, data.path());
@@ -2938,7 +3078,7 @@ fn a_thread_with_changes_still_opens_on_changes(cx: &mut TestAppContext) {
 }
 
 // The drawer belongs to the thread: a page hides it, and the thread brings it back as it was.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_drawer_leaves_a_page_that_is_not_a_thread_and_comes_back(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -2960,7 +3100,7 @@ fn the_drawer_leaves_a_page_that_is_not_a_thread_and_comes_back(cx: &mut TestApp
 }
 
 // The gate's count names the tabs the row had to hide; the `Open a panel…` door is not a tab.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_gate_counts_the_tabs_the_row_hides_and_never_the_panel_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -3005,10 +3145,10 @@ fn the_gate_counts_the_tabs_the_row_hides_and_never_the_panel_door(cx: &mut Test
 
 // K16: the list's top row and the page header sit on one 36-point line, so the Hide list door and
 // the Panels door mirror each other to the half point.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_list_toggle_and_the_panels_door_share_one_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    let middle = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| {
+    let middle = |bounds: gpui::Bounds<gpui::Pixels>| {
         f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.
     };
     let hide = middle(bounds_of(cx, window, "left-sidebar-toggle"));
@@ -3021,7 +3161,7 @@ fn the_list_toggle_and_the_panels_door_share_one_line(cx: &mut TestAppContext) {
 
 // The needs banner is one row at thread-row height, and its key hint is drawn at rest rather than
 // appearing on hover.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_needs_banner_is_one_row_with_its_key_at_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let shown = run_shell(cx);
@@ -3082,7 +3222,7 @@ fn assert_page_below_the_strip(cx: &mut TestAppContext, window: AnyWindowHandle)
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_page_kind_keeps_its_corner_clear_of_the_window_buttons(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -3150,7 +3290,7 @@ fn a_page_plugin(data: &std::path::Path) {
         .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_page_keeps_its_corner_clear_of_the_window_buttons(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, a_page_plugin);
     let opened = cx.update(|cx| {
@@ -3171,7 +3311,7 @@ fn a_plugin_page_keeps_its_corner_clear_of_the_window_buttons(cx: &mut TestAppCo
 
 // Off macOS nothing draws over the window's left edge, so the strip starts at the page's own inset.
 #[cfg(not(target_os = "macos"))]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_strip_starts_at_the_windows_edge_off_macos(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -3187,7 +3327,7 @@ fn the_strip_starts_at_the_windows_edge_off_macos(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn sidebar_doors_and_project_actions_keep_their_accessible_names(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, a_page_plugin);
     let project_dir = data.path().join("alpha");

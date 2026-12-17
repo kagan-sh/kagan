@@ -1,3 +1,9 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
@@ -5,17 +11,12 @@ use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
-};
 use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 
-use super::composer::{PopoverTrigger, Shown, interactive_chip};
+use super::composer::{Shown, interactive_chip};
 use super::{ChatView, ComposerMenu, PickComposerRow};
 use crate::design::choice::ChoiceExt as _;
+use crate::design::popover::PopoverTrigger;
 use crate::design::{self, SpaceStep, control_height, geometry::composer as geo, radius, space};
 use crate::kagan::controls::reported;
 use crate::theme::TypeScale as _;
@@ -613,7 +614,7 @@ pub(super) fn value_line(
     risky: bool,
     mark: &str,
     cx: &App,
-) -> gpui_kit::Div {
+) -> gpui::Div {
     let muted = cx.theme().muted_foreground;
     let color = if risky {
         cx.theme().warning

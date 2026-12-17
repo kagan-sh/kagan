@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use super::{
     plugin_op, point_at, refused_read, run, sample_manifest, slice, thread, unique, write_plugin,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_that_becomes_text_loses_its_read_root(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let folders = ["approved", "typed", "default"].map(|name| {
@@ -88,7 +88,7 @@ fn a_folder_that_becomes_text_loses_its_read_root(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_folder_is_readable_in_ranges_and_a_sibling_is_not(cx: &mut TestAppContext) {
     let name = unique("read");
     let root = home().join(&name);
@@ -140,7 +140,7 @@ fn a_declared_folder_is_readable_in_ranges_and_a_sibling_is_not(cx: &mut TestApp
     assert!(text.contains("not a granted folder"), "{text}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn declaring_the_data_dir_a_folder_inside_it_or_ssh_is_refused(cx: &mut TestAppContext) {
     let data = tempfile::Builder::new()
         .prefix(".ms89-")
@@ -185,7 +185,7 @@ fn declaring_the_data_dir_a_folder_inside_it_or_ssh_is_refused(cx: &mut TestAppC
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_folder_that_contains_a_data_dir_outside_home_is_refused(cx: &mut TestAppContext) {
     let parent = tempfile::tempdir().unwrap();
     let data = parent.path().join("data");
@@ -207,7 +207,7 @@ fn a_declared_folder_that_contains_a_data_dir_outside_home_is_refused(cx: &mut T
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn check_refuses_a_read_of_the_data_dir(cx: &mut TestAppContext) {
     let data = tempfile::Builder::new()
         .prefix(".ms89-")

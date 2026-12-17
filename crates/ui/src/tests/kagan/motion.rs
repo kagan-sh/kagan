@@ -1,4 +1,4 @@
-use gpui_kit::Hsla;
+use gpui::Hsla;
 
 fn ink(lightness: f32) -> Hsla {
     Hsla {

@@ -1,9 +1,9 @@
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use kg_domain::{IndexOp, OpResult, PluginOp};
 use kg_plugins::PluginHost;
 
@@ -155,7 +155,7 @@ fn field(
     state: &Entity<InputState>,
     run: AnyElement,
     cx: &mut Context<Kagan>,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+) -> gpui::Stateful<gpui::Div> {
     let input = div()
         .id(id)
         .ui_observe_as(Facts::input(name, state, cx))
@@ -163,7 +163,7 @@ fn field(
         .min_w_0()
         .child(
             Input::new(state)
-                .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                .text_size(gpui::px(crate::theme::type_body(cx)))
                 .small(),
         );
     div()

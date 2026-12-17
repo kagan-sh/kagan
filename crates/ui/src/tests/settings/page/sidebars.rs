@@ -1,4 +1,4 @@
-use gpui_kit::{AppContext as _, TestAppContext, px, size};
+use gpui::{AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Op, SettingsOp, UiOp};
 use serde_json::{Value, json};
@@ -9,7 +9,7 @@ use crate::tests::kagan::{
     value_of,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_note_above_a_settings_row_does_not_block_its_click(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         let parent = "a-long-plugin-source-name".repeat(6);
@@ -53,7 +53,7 @@ fn a_long_note_above_a_settings_row_does_not_block_its_click(cx: &mut TestAppCon
     assert!(shows(cx, window, "plugin-source"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn kg_settings_open_shows_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let open = cx.update(|cx| Workspace::dispatch(Op::Settings(SettingsOp::Open), cx));
@@ -62,7 +62,7 @@ fn kg_settings_open_shows_the_page(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "settings-page"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn entering_settings_hides_both_sidebars(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =
@@ -85,7 +85,7 @@ fn entering_settings_hides_both_sidebars(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "needs-you"), "the right sidebar hides");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_right_sidebar_comes_back_as_it_was(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =
@@ -105,7 +105,7 @@ fn the_right_sidebar_comes_back_as_it_was(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "project-prj_kagan"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn sidebar_toggles_do_nothing_in_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _asked =
@@ -129,7 +129,7 @@ fn sidebar_toggles_do_nothing_in_settings(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "needs-you"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_width_dragged_in_settings_is_not_kept(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let before = pane_width(cx, window);
@@ -152,7 +152,7 @@ fn a_width_dragged_in_settings_is_not_kept(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn selecting_a_thread_leaves_settings(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let _asked =
@@ -178,7 +178,7 @@ fn selecting_a_thread_leaves_settings(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_shown_thread_is_not_on_screen_under_settings(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -195,7 +195,7 @@ fn the_shown_thread_is_not_on_screen_under_settings(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_preference_set_by_kg_reaches_the_page(cx: &mut TestAppContext) {
     let (kagan, _window, _data) = open(cx);
     assert!(cx.update(|cx| kagan.read(cx).agent_integration(cx)));

@@ -1,10 +1,10 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 
@@ -54,12 +54,12 @@ pub(super) fn tab_body(
             .id(ElementId::Name(body_id(&slot.id).into()))
             .ui_container()
             .size_full()
-            .when(!page, gpui_kit::Styled::p_3)
-            .when(page, gpui_kit::Styled::overflow_hidden)
+            .when(!page, gpui::Styled::p_3)
+            .when(page, gpui::Styled::overflow_hidden)
             // A web page is native and takes the mouse the window never sees, so it starts 8 points
             // inside the drawer, clear of the seam's divider band.
             .when(slot.web.is_some(), |body| {
-                body.pl(gpui_kit::px(crate::design::fixed::PAGE_INSET))
+                body.pl(gpui::px(crate::design::fixed::PAGE_INSET))
             })
             .track_focus(&slot.focus)
             .child(plugin_body(slot, true, window, cx))
@@ -125,7 +125,7 @@ pub(super) fn tab_bar(
         .h(px(fixed::BAR_HEIGHT))
         .gap(px(space(SpaceStep::Xs, cx)))
         .pl(px(space(SpaceStep::Sm, cx) + leading_inset(kagan)))
-        .pr(px(space(SpaceStep::Sm, cx)))
+        .pr(px(right_pad(kagan, cx)))
         .border_b_1()
         .border_color(cx.theme().border)
         .child(
@@ -226,8 +226,17 @@ fn room(kagan: &Kagan, window: &mut Window, cx: &App, door: bool) -> f32 {
         pane,
         buttons,
         space(SpaceStep::Xs, cx),
-        space(SpaceStep::Sm, cx) * 2. + leading_inset(kagan),
+        space(SpaceStep::Sm, cx) + right_pad(kagan, cx) + leading_inset(kagan),
     )
+}
+
+fn right_pad(kagan: &Kagan, cx: &App) -> f32 {
+    let sm = space(SpaceStep::Sm, cx);
+    if kagan.panes.right && kagan.right.fill == Fill::Window {
+        crate::design::fixed::PAGE_INSET + space(SpaceStep::Md, cx) + fixed::ICON_SLOT + sm
+    } else {
+        sm
+    }
 }
 
 // In Full screen the drawer takes the window's top-left, where macOS draws its window buttons.
@@ -433,10 +442,8 @@ mod tests {
     }
 
     // Two tabs of 60 fit in 128 points: 60 + 4 + 60.
-    #[gpui_kit::test]
-    fn a_waiting_questions_tab_and_the_chosen_one_are_always_drawn(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
+    #[gpui::test]
+    fn a_waiting_questions_tab_and_the_chosen_one_are_always_drawn(cx: &mut gpui::TestAppContext) {
         let widths = vec![60., 60., 60., 60.];
         cx.update(|cx| {
             let drawn = run(&widths, 128., Some(3), Some(0), cx);
@@ -446,8 +453,8 @@ mod tests {
         });
     }
 
-    #[gpui_kit::test]
-    fn everything_drawn_means_no_overflow_gate(cx: &mut gpui_kit::TestAppContext) {
+    #[gpui::test]
+    fn everything_drawn_means_no_overflow_gate(cx: &mut gpui::TestAppContext) {
         let widths = vec![60., 60.];
         cx.update(|cx| {
             assert_eq!(run(&widths, 124., Some(1), Some(0), cx), vec![0, 1]);
@@ -457,8 +464,8 @@ mod tests {
 
     // The drawer's 280 points leave 168 beside the Full screen control, the gate and the door; a
     // tab in the 168..196 band is gated, not drawn and cut.
-    #[gpui_kit::test]
-    fn a_tab_past_the_280_point_drawers_room_is_gated(cx: &mut gpui_kit::TestAppContext) {
+    #[gpui::test]
+    fn a_tab_past_the_280_point_drawers_room_is_gated(cx: &mut gpui::TestAppContext) {
         let room = cx.update(|cx| {
             tab_room(
                 RIGHT_DEFAULT_WIDTH,

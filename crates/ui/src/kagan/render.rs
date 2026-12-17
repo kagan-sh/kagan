@@ -10,6 +10,12 @@ use crate::design::fixed::PAGE_INSET;
 use crate::kagan::toast::Anchor;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    MouseUpEvent, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, px,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{ResizeHandleContext, ResizeHandleState};
 use gpui_kit::base::{TextSelection, TextSelectionLayer};
@@ -19,12 +25,6 @@ use gpui_kit::component::resizable::{
     ResizablePanel, h_resizable, resizable_panel, resize_handle_appearance,
 };
 use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseUpEvent, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
-};
 use kg_domain::{AutomationOp, Op, ThemeOp};
 
 impl Kagan {
@@ -53,7 +53,7 @@ impl Kagan {
         let Some(key) = self.focus_card_on_paint.take() else {
             return;
         };
-        let focus = super::tab_stop(window, cx, gpui_kit::ElementId::Name(key.into()));
+        let focus = super::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
         window.focus(&focus, cx);
     }
 
@@ -121,7 +121,7 @@ impl Kagan {
         let Some(text) = copied_words(text) else {
             return;
         };
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
         // The copy takes the highlight with the words. The gated path has no window, only its id.
         TextSelection::clear_for_window(self.window.window_id(), cx);
         // A chat's box lets its own highlight go where the copy ended; the word is the window's.
@@ -297,13 +297,16 @@ fn window_body(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> impl IntoElement {
+    let right = kagan.right_layer(window, cx);
+    let toggles = kagan.window_toggles(cx);
     let body = h_flex()
         .flex_1()
         .min_h_0()
         .relative()
         .overflow_hidden()
         .child(div().flex_1().min_w_0().h_full().child(columns))
-        .children(kagan.right_layer(window, cx));
+        .children(right)
+        .child(toggles);
     kagan.focus_panel_on_paint(window, cx);
     body
 }
@@ -343,7 +346,7 @@ impl Kagan {
                 if handle.state() == ResizeHandleState::Idle {
                     // The kit falls back to its own line when a renderer declines, so an empty
                     // element is how the seam stays unpainted at rest.
-                    Some(gpui_kit::div().into_any_element())
+                    Some(gpui::div().into_any_element())
                 } else {
                     appearance(handle, window, cx)
                 }

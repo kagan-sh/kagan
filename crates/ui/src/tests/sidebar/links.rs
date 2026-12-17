@@ -1,4 +1,4 @@
-use gpui_kit::{Modifiers, TestAppContext};
+use gpui::{Modifiers, TestAppContext};
 
 use crate::kagan::changes::POLL;
 use crate::kagan::{NewTerminal, OpenLocalLink};
@@ -7,7 +7,7 @@ use crate::tests::kagan::{
     wait_for_output, wait_for_screen, wait_until,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_secondary_click_on_a_printed_link_opens_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -29,7 +29,7 @@ fn a_secondary_click_on_a_printed_link_opens_it(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url().as_deref(), Some("http://localhost:4321/x"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_row_over_the_terminal_offers_the_newest_local_link(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -59,7 +59,7 @@ fn the_row_over_the_terminal_offers_the_newest_local_link(cx: &mut TestAppContex
     assert_eq!(cx.opened_url().as_deref(), Some("http://127.0.0.1:5173"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_link_opens_in_the_browser_tab_when_the_switch_is_on(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -104,7 +104,7 @@ fn a_link_opens_in_the_browser_tab_when_the_switch_is_on(cx: &mut TestAppContext
     assert_eq!(cx.opened_url().as_deref(), Some("http://localhost:4321/x"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_link_with_the_switch_off_opens_the_system_browser(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let before = crate::kagan::browser::TAB_OPENS.load(std::sync::atomic::Ordering::SeqCst);

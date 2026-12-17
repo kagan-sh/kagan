@@ -1,10 +1,10 @@
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{Sizable as _, h_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription, Window,
     px,
 };
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::{Sizable as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::{EnvironmentSpec, Op, OpResult, ProgramOp, ProjectId, Run, ThreadOp};
 
@@ -113,7 +113,7 @@ impl Kagan {
         let value = ask.text.read(cx).value().to_string();
         let mut field = crate::design::Field::new("plugin-ask")
             .facts(Facts {
-                role: gpui_kit::Role::TextInput,
+                role: gpui::Role::TextInput,
                 value: Some(value.into()),
                 focus: Some(ask.focus.clone()),
                 hint: Some(ASK.into()),
@@ -258,7 +258,7 @@ impl Kagan {
             .child(
                 design::Button::secondary("copy-prompt", "Copy").on_click(cx.listener(
                     move |this, _, _, cx| {
-                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()));
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()));
                         this.prompt_notice = None;
                         cx.notify();
                     },

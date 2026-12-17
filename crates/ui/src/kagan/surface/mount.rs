@@ -1,10 +1,10 @@
 use crate::theme::{SpaceStep, TypeScale as _, space};
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_domain::{PluginId, SurfacePlacement};
 use kg_plugins::{MountError, PluginHost};
 use serde_json::Value;
@@ -230,7 +230,7 @@ pub(in crate::kagan) fn page(
                         .flex_1()
                         .min_w_0()
                         .type_title(cx)
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_ellipsis()
                         .child(title.clone()),
                 )

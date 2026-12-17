@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui::{AnyWindowHandle, TestAppContext};
 
 use super::plugins::add_project;
 use super::remove::right_click;
@@ -30,7 +30,7 @@ fn saved_as(path: &Path, text: &str) -> bool {
     std::fs::read_to_string(path).ok().as_deref() == Some(text)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_rules_dialog_saves_with_its_save_button(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let file = project_rules_dialog(cx, window, data.path());
@@ -38,7 +38,7 @@ fn the_project_rules_dialog_saves_with_its_save_button(cx: &mut TestAppContext) 
     wait_until(cx, |_| saved_as(&file, "Use cargo t."));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn command_enter_in_the_project_rules_dialog_saves(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let file = project_rules_dialog(cx, window, data.path());

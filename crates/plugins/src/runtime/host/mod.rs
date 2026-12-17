@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
 use kg_core::{PluginRequest, Workspace};
 use kg_domain::{Event, OpError, OpResult, PluginId, PluginLog, ThemeFile};
 use serde_json::{Map, Value};

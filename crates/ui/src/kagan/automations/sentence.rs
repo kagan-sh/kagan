@@ -1,10 +1,10 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, ElementId, Focusable as _, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{h_flex, v_flex};
 use kg_domain::{Automation, AutomationTime, Clock, Link, Project, ProjectKind, program_label};
 
 use super::Page;
@@ -353,7 +353,7 @@ fn action_item(id: &'static str, label: &'static str) -> PopupMenuItem {
         div()
             .id(id)
             .ui_observe_as(Facts {
-                role: gpui_kit::Role::MenuItem,
+                role: gpui::Role::MenuItem,
                 ..Facts::button(label)
             })
             .child(label)

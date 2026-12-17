@@ -1,49 +1,71 @@
-use gpui_kit::component::Placement;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
-    div, px,
+use gpui::{
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_kit::component::Placement;
+use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::tooltip::Tooltip;
 use kg_domain::PluginId;
 use kg_plugins::{CommandContribution, CommandWhen, PluginHost, RunCommand};
 
 use super::controls::dispatch;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 
 const MOST_PROMPT: usize = 4;
-
-pub(super) fn buttons(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
-    placed(cx, |command| command.header)
-        .into_iter()
-        .map(|command| {
-            let id = id_for(&command.plugin, &command.id);
-            row(&command, id, None, window, cx)
-        })
-        .collect()
-}
 
 pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     placed(cx, |command| command.prompt)
         .into_iter()
         .take(MOST_PROMPT)
-        .map(|command| {
-            let id = prompt_id_for(&command.plugin, &command.id);
-            // Beside the button, never over the draft above it, and never past the chat into the
-            // sidebar: a centred popup under a button this near the pane's left edge cannot stay in.
-            row(&command, id, Some(Placement::Right), window, cx)
-        })
+        .map(|command| prompt_button(&command, window, cx))
         .collect()
 }
 
+pub(super) fn top(cx: &App) -> Vec<CommandContribution> {
+    placed(cx, |command| command.header)
+}
+
 pub(super) fn menu(cx: &App) -> Vec<CommandContribution> {
-    placed(cx, |command| command.menu)
+    placed(cx, |command| command.menu && !command.header)
+}
+
+pub(super) fn menu_rows(cx: &App) -> Vec<PopupMenuItem> {
+    menu(cx)
+        .into_iter()
+        .map(|command| menu_item(command, cx))
+        .collect()
+}
+
+pub(super) fn menu_item(command: CommandContribution, cx: &App) -> PopupMenuItem {
+    let run = RunCommand::new(command.plugin.clone(), command.id.clone());
+    let tip = super::controls::tip(
+        command.description.as_deref().unwrap_or(&command.title),
+        &run,
+        cx,
+    );
+    let hint: SharedString = tip.clone().into();
+    let id = menu_id_for(&command.plugin, &command.id);
+    let title: SharedString = command.title.into();
+    let accessibility = title.clone();
+    PopupMenuItem::element(move |_, _| {
+        let tip = tip.clone();
+        div()
+            .id(id.clone())
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .ui_observe_as(Facts {
+                role: Role::MenuItem,
+                hint: Some(hint.clone()),
+                ..Facts::button(title.clone())
+            })
+            .child(title.clone())
+    })
+    .accessibility_label(accessibility)
+    .action(Box::new(run))
 }
 
 fn command_name(prefix: &str, plugin: &PluginId, id: &str) -> SharedString {
     format!("{prefix}/{}", encoded(plugin, id)).into()
-}
-
-pub(crate) fn id_for(plugin: &PluginId, id: &str) -> ElementId {
-    ElementId::Name(command_name("header", plugin, id))
 }
 
 pub(crate) fn menu_id_for(plugin: &PluginId, id: &str) -> ElementId {
@@ -54,13 +76,8 @@ pub(crate) fn prompt_id_for(plugin: &PluginId, id: &str) -> ElementId {
     ElementId::Name(command_name("prompt", plugin, id))
 }
 
-fn row(
-    command: &CommandContribution,
-    id: ElementId,
-    placement: Option<Placement>,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
+fn prompt_button(command: &CommandContribution, window: &mut Window, cx: &mut App) -> AnyElement {
+    let id = prompt_id_for(&command.plugin, &command.id);
     let run = RunCommand::new(command.plugin.clone(), command.id.clone());
     let tip = command.description.as_deref().unwrap_or(&command.title);
     let tooltip = super::controls::tip(tip, &run, cx);
@@ -71,11 +88,9 @@ fn row(
     };
     let button = crate::design::Button::quiet(name, command.title.clone())
         .tooltip(tooltip)
-        .when_some(placement, crate::design::Button::tooltip_placement)
+        .tooltip_placement(Placement::Right)
         .focus(&focus)
         .on_click(dispatch(run));
-    // A squeezed bar caps the button's width and ellipsizes it, so the cap of buttons and the
-    // action always fit.
     div()
         .min_w_0()
         .max_w(px(crate::design::geometry::shell::HEADER_COMMAND_MAX_W))

@@ -2,7 +2,7 @@ use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{
     InteractionOption, Op, OpError, OpResult, Plugin, PluginId, PluginOp, PreferenceOp, Slot,
@@ -251,7 +251,7 @@ fn ask(cx: &mut TestAppContext, thread: &ThreadId) -> kg_domain::PendingInteract
     pending(cx, thread).remove(0)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_web_sidebar_takes_the_use_built_in_chord_from_its_page(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -281,7 +281,7 @@ fn a_web_sidebar_takes_the_use_built_in_chord_from_its_page(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_web_review_page_keeps_review_scoped_chords(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -325,7 +325,7 @@ fn a_web_review_page_keeps_review_scoped_chords(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_web_sidebar_fills_the_slot_and_keeps_the_hosts_chrome(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -376,7 +376,7 @@ fn a_web_sidebar_fills_the_slot_and_keeps_the_hosts_chrome(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_web_review_fills_the_slot_keeps_the_host_footer_and_receives_props(cx: &mut TestAppContext) {
     let proof = std::rc::Rc::new(std::cell::RefCell::new(PathBuf::new()));
     let written = proof.clone();
@@ -439,7 +439,7 @@ fn a_web_review_fills_the_slot_keeps_the_host_footer_and_receives_props(cx: &mut
     assert_eq!(saved(cx, Slot::Review), json!("kagan"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_web_chat_fills_only_while_a_chat_is_on_screen_and_keeps_the_prompt(cx: &mut TestAppContext) {
     use super::chat::{CHAT, SHELL, seed};
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| {
@@ -499,7 +499,7 @@ fn a_web_chat_fills_only_while_a_chat_is_on_screen_and_keeps_the_prompt(cx: &mut
     assert_eq!(saved(cx, Slot::Chat), json!("kagan"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_web_replacement_whose_page_fails_to_load_gives_the_built_in_back(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -511,7 +511,7 @@ fn a_web_replacement_whose_page_fails_to_load_gives_the_built_in_back(cx: &mut T
     assert!(!shows(cx, window, &web_frame(WEB, "list")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_web_replacement_whose_page_cannot_be_served_gives_the_built_in_back(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -543,7 +543,7 @@ fn a_web_replacement_whose_page_cannot_be_served_gives_the_built_in_back(cx: &mu
     assert!(!shows(cx, window, &web_frame(WEB, "list")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_web_page_that_stops_gives_the_built_in_back(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -583,7 +583,7 @@ fn a_web_page_that_stops_gives_the_built_in_back(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, &frame));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_cold_web_sidebar_opens_after_its_plugin_loads(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -615,7 +615,7 @@ fn a_cold_web_sidebar_opens_after_its_plugin_loads(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "project-prj_kagan"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn using_the_built_in_forgets_the_replaced_web_page(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -647,7 +647,7 @@ fn using_the_built_in_forgets_the_replaced_web_page(cx: &mut TestAppContext) {
     assert!(!filled(cx, &kagan, Slot::Threads));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn turning_a_web_replacement_off_gives_the_built_in_back(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));

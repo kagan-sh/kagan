@@ -1,12 +1,12 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Styled as _, Window, div, px,
+};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::component::{FocusableExt as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Styled as _, Window, div, px,
-};
 
 use super::Page;
 use super::doors::{bracket, word};
@@ -87,8 +87,8 @@ fn cron_input(edit: &Draft, window: &Window, cx: &mut Context<Page>) -> AnyEleme
         .h(px(control_height(cx)))
         .flex_shrink_0()
         .overflow_hidden()
-        .when(focused, gpui_kit::Styled::border_b_2)
-        .when(!focused, gpui_kit::Styled::border_b_1)
+        .when(focused, gpui::Styled::border_b_2)
+        .when(!focused, gpui::Styled::border_b_1)
         .border_color(if focused {
             ring
         } else {

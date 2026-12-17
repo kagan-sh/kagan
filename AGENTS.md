@@ -13,7 +13,7 @@ Make the choice that improves the experience of the person, a developer and an a
 - On macOS and Linux, `cargo t` runs every test through `scripts/test-seal.sh` (`.config/nextest.toml`), here and in CI: no git config, no installed agent, no login PATH, no kagan thread's `KG_*`, `TMPDIR=/tmp`, UTC. A test that passes on a Mac and fails on a runner is then not about the machine. A test that needs a program, a branch name or a path makes its own.
 - Before a pull request, run: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo t --workspace --locked`.
 - `too_many_lines` (over 100 lines, `clippy.toml`) fails CI. A line count is an alarm, not a goal: split only along a real seam a reader would look for; never extract a helper just to get under the count, and never add a bool or kind-flag parameter to merge things that differ. When the function is one coherent unit, keep it whole with `#[expect(clippy::too_many_lines, reason = "...")]`; the marker counts against `allow_expect` in the size budget.
-- jscpd (copy detection) runs in CI, not in the hooks: `npx --yes jscpd@5.4.0 --config .config/jscpd.json`.
+- jscpd (copy detection) runs in CI, not in the hooks: `npx --yes jscpd@$(cat scripts/jscpd-version) --config .config/jscpd.json`; `scripts/ready.sh` runs it, and pre-push passes `--no-jscpd`.
 
 ## Windows
 
@@ -28,7 +28,7 @@ Make the choice that improves the experience of the person, a developer and an a
 - Write the smallest code that does the ticket: no speculative options, no trait with one implementor, no wrapper that only forwards.
 - Before you write a helper, a check, or a start path, search for the one that exists and call it.
 - Delete what you replace: no shims, no dead code. `scripts/size-budget.sh` fails a `dead_code` allow.
-- No comments except where the code would surprise a reader. No doc comments on private items. `scripts/comment-check.sh` (ast-grep rules in `.config/ast-grep/`) refuses a doc comment on a private item and the narrative phrases, and the per-file count in `.config/comment-baseline.txt` only goes down.
+- No comments except where the code would surprise a reader. No doc comments on private items. `scripts/comment-check.sh` (ast-grep rules in `.config/ast-grep/`) refuses a doc comment on a private item and the narrative phrases, and the per-file count in `.config/comment-baseline.txt` only goes down (`--base <ref>` refuses a rise over the base).
 - Names come from `docs/CONTEXT.md`, one word per concept; `scripts/glossary-check.sh` fails a banned synonym.
 - Before adding to the host or UI core, ask: does kagan itself act on it, can only the host see it, can a plugin not do it correctly? Three noes mean it belongs in a plugin.
 
@@ -51,7 +51,7 @@ Make the choice that improves the experience of the person, a developer and an a
 
 - A `feat` or `fix` that changes kg-core or kg-domain code says the new behaviour in `docs/behaviour.md`; `scripts/behaviour-check.sh` fails it otherwise, unless the body says `Behaviour: unchanged, <why>`. Other PR types are review.
 - A non-obvious architectural invariant belongs in `docs/architecture.md` under `## Design invariants`, grouped by area.
-- `scripts/size-budget.sh` enforces the line ceilings in `.config/size-budget.txt`. A PR over the ceiling raises it to its count and adds `Cost: product Rust went from main's N to M (+K).` to its PR body; a PR under it leaves the file alone.
+- `scripts/size-budget.sh` compares product Rust with the PR's base. When it grows, paste the `Cost:` line the script prints into the PR body; `pr-body-check.sh` checks it.
 
 ## Attribution
 
@@ -59,13 +59,14 @@ Commit messages and pull requests carry the change, not the tooling. Never add a
 
 A fresh clone turns it on with `git config core.hooksPath .githooks`.
 `.githooks/pre-commit` runs `cargo fmt --check` and the comment check (`scripts/comment-check.sh --staged`, which needs the ast-grep version in `scripts/ast-grep-version`; install it with `cargo install ast-grep --version <that version> --locked`), so a commit takes about a second. `.githooks/pre-push-test` fails if it gains any other cargo command.
-`.githooks/pre-push` runs the checks that do not compile, among them that `assets/THIRD-PARTY-NOTICES.txt` was made from this `Cargo.lock` (`scripts/notices-check.sh`). It refuses a dirty tree or a HEAD other than the one pushed. Fetch `origin/main` first. Install the pinned `typos` (`scripts/typos-version`).
+`.githooks/pre-push` runs the checks that do not compile through `scripts/ready.sh --no-jscpd` with the base size-budget and comment-baseline ratchets, among them that `assets/THIRD-PARTY-NOTICES.txt` was made from this `Cargo.lock` (`scripts/notices-check.sh`), and refuses a dirty tree or a HEAD other than the one pushed; fetch `origin/main` first. Before READY run `sh scripts/ready.sh [body-file]`: plain adds jscpd, and `pr-body-check.sh` when given a body file; a PR into a branch other than main passes `--base origin/<that branch>` so its Cost line matches CI. The tools are pinned in `scripts/{typos,ast-grep,jscpd}-version`; a wrong version prints its install command.
 
 ## Pull requests
 
 - The body follows `.github/PULL_REQUEST_TEMPLATE.md`. A `Closes #n` line, if there is one, comes first. Never add, rename or reorder a heading. Check: `scripts/pr-body-check.sh`, run by `pr-title.yml`.
 - The body reads in under a minute: about 6 sentences, 900 characters as the target and 1200 as the limit the check enforces. `What` says what is different for the person, `Why` says the problem, `How` says a decision the diff cannot explain, `Notes` says what was left alone, `Test plan` lists checks a reviewer can repeat.
 - The title is a Conventional Commit under 70 characters, because the squash commit takes it. Check: `pr-title.yml`. Open the PR as a draft; the person marks it ready.
+- Before merging an epic into main, run the macOS jobs by hand on the epic branch: `gh workflow run ci.yml --ref <branch>`.
 - Write the body as its author: first person or plain declarative, what changed and why. Never describe the person, the brief, an agent or a session.
 - The `Attribution` rules hold for the body too.
 

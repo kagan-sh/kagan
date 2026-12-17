@@ -1,10 +1,10 @@
 use std::path::Path;
 
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{
+use gpui::{
     AppContext as _, Context, Entity, KeyBinding, PathPromptOptions, Subscription, Task, Window,
     actions,
 };
+use gpui_kit::component::input::{InputEvent, InputState};
 use kg_core::Workspace;
 use kg_domain::{
     Listing, Op, OpError, OpResult, OutdatedPlugin, PluginId, PluginOp, RailAction, is_git_source,
@@ -50,7 +50,7 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
 
 // Hiding and showing move a plugin's rail icons only. The plugin keeps running, and its surfaces
 // still open from menus, kg and the command palette.
-pub(crate) fn set_rail(plugin: PluginId, action: RailAction, cx: &mut gpui_kit::App) {
+pub(crate) fn set_rail(plugin: PluginId, action: RailAction, cx: &mut gpui::App) {
     crate::kagan::dispatch::logged(Op::Plugin(PluginOp::Rail { id: plugin, action }), cx);
 }
 

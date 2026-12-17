@@ -1,11 +1,11 @@
-use gpui_kit::component::input::Textarea;
-use gpui_kit::component::text::TextView;
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
+use gpui_kit::component::input::Textarea;
+use gpui_kit::component::text::TextView;
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_domain::SkillSource;
 
 use super::list::source_label;
@@ -38,8 +38,8 @@ pub(super) fn render(page: &mut Page, window: &mut Window, cx: &mut Context<Page
         .id("skills-detail")
         .size_full()
         .min_h_0()
-        .p(gpui_kit::px(space(SpaceStep::Lg, cx)))
-        .gap(gpui_kit::px(space(SpaceStep::Md, cx)))
+        .p(gpui::px(space(SpaceStep::Lg, cx)))
+        .gap(gpui::px(space(SpaceStep::Md, cx)))
         .child(breadcrumb(&shown.skill.name, &back, cx))
         .child(title(page, shown, editable, window, cx))
         .when_some(page.notice.clone(), |this, notice| {
@@ -60,16 +60,16 @@ fn breadcrumb(name: &str, back: &FocusHandle, cx: &Context<Page>) -> impl IntoEl
     h_flex()
         .min_w_0()
         .items_center()
-        .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+        .gap(gpui::px(space(SpaceStep::Xs, cx)))
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(
             div()
                 .id("skills-back")
                 .cursor_pointer()
-                .ml(gpui_kit::px(-space(SpaceStep::Xs, cx)))
-                .h(gpui_kit::px(crate::theme::control_height(cx)))
-                .px(gpui_kit::px(space(SpaceStep::Xs, cx)))
+                .ml(gpui::px(-space(SpaceStep::Xs, cx)))
+                .h(gpui::px(crate::theme::control_height(cx)))
+                .px(gpui::px(space(SpaceStep::Xs, cx)))
                 .flex()
                 .items_center()
                 .track_focus(back)
@@ -110,12 +110,12 @@ fn title(
     h_flex()
         .justify_between()
         .items_start()
-        .gap(gpui_kit::px(space(SpaceStep::Md, cx)))
+        .gap(gpui::px(space(SpaceStep::Md, cx)))
         .child(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+                .gap(gpui::px(space(SpaceStep::Xs, cx)))
                 .child(
                     div()
                         .id("skills-detail-title")
@@ -147,7 +147,7 @@ fn confirm_row(window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
     let delete = crate::kagan::tab_stop(window, cx, "skills-confirm-delete-focus");
     h_flex()
         .flex_wrap()
-        .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
+        .gap(gpui::px(space(SpaceStep::Sm, cx)))
         .items_center()
         .child(note(
             "skills-confirm-text",
@@ -186,7 +186,7 @@ fn actions(
     }
     let mut row = h_flex()
         .flex_wrap()
-        .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
+        .gap(gpui::px(space(SpaceStep::Sm, cx)))
         .items_center();
     if editable {
         let edit = crate::kagan::tab_stop(window, cx, "skills-edit-focus");
@@ -241,22 +241,22 @@ fn actions(
 }
 
 fn editor_view(
-    editor: &gpui_kit::Entity<gpui_kit::component::input::TextareaState>,
+    editor: &gpui::Entity<gpui_kit::component::input::TextareaState>,
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> impl IntoElement {
     let save = crate::kagan::tab_stop(window, cx, "skills-save-focus");
     let cancel = crate::kagan::tab_stop(window, cx, "skills-cancel-edit-focus");
     v_flex()
-        .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
+        .gap(gpui::px(space(SpaceStep::Sm, cx)))
         .child(
             Textarea::new(editor)
-                .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                .text_size(gpui::px(crate::theme::type_body(cx)))
                 .small(),
         )
         .child(
             h_flex()
-                .gap(gpui_kit::px(space(SpaceStep::Sm, cx)))
+                .gap(gpui::px(space(SpaceStep::Sm, cx)))
                 .child(
                     crate::design::Button::primary("skills-save", "Save skill")
                         .focus(&save)
@@ -285,7 +285,7 @@ fn frontmatter(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
         rows.push(("argument-hint", hint));
     }
     v_flex()
-        .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+        .gap(gpui::px(space(SpaceStep::Xs, cx)))
         .child(div().type_caption(cx).child("SKILL.md"))
         .child(
             v_flex()
@@ -294,21 +294,19 @@ fn frontmatter(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
                 .rounded(cx.theme().radius)
                 .children(rows.into_iter().map(|(key, value)| {
                     h_flex()
-                        .gap(gpui_kit::px(space(SpaceStep::Md, cx)))
-                        .px(gpui_kit::px(space(SpaceStep::Md, cx)))
-                        .py(gpui_kit::px(space(SpaceStep::Xs, cx)))
+                        .gap(gpui::px(space(SpaceStep::Md, cx)))
+                        .px(gpui::px(space(SpaceStep::Md, cx)))
+                        .py(gpui::px(space(SpaceStep::Xs, cx)))
                         .child(
                             div()
-                                .w(gpui_kit::px(space(SpaceStep::Xl, cx) * 6.))
+                                .w(gpui::px(space(SpaceStep::Xl, cx) * 6.))
                                 .type_caption(cx)
                                 .text_color(cx.theme().muted_foreground)
                                 .child(key),
                         )
                         .child(
                             div()
-                                .id(gpui_kit::ElementId::Name(
-                                    format!("skills-field-{key}").into(),
-                                ))
+                                .id(gpui::ElementId::Name(format!("skills-field-{key}").into()))
                                 .flex_1()
                                 .min_w_0()
                                 .type_caption(cx)
@@ -325,7 +323,7 @@ fn frontmatter(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
 fn body(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
     div()
         .w_full()
-        .p(gpui_kit::px(space(SpaceStep::Md, cx)))
+        .p(gpui::px(space(SpaceStep::Md, cx)))
         .border_1()
         .border_color(cx.theme().border)
         .rounded(cx.theme().radius)
@@ -333,7 +331,7 @@ fn body(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
             div()
                 .overflow_y_scrollbar()
                 .id("skills-body")
-                .max_h(gpui_kit::px(SKILL_BODY_MAX_HEIGHT))
+                .max_h(gpui::px(SKILL_BODY_MAX_HEIGHT))
                 .child(TextView::markdown("skills-body-text", shown.body.clone())),
         )
 }
@@ -353,14 +351,14 @@ fn files(shown: &Shown, cx: &Context<Page>) -> impl IntoElement {
         })
         .collect();
     v_flex()
-        .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+        .gap(gpui::px(space(SpaceStep::Xs, cx)))
         .child(div().type_caption(cx).child("Files"))
         .children(names.into_iter().enumerate().map(|(index, name)| {
             div()
                 .id(("skills-file", index))
                 .flex()
                 .items_center()
-                .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+                .gap(gpui::px(space(SpaceStep::Xs, cx)))
                 .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(Icon::new(IconName::FileText).small())

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{
     InteractionOption, Op, OpError, OpResult, PluginId, PluginOp, SurfaceOp, UI_PERSON_ONLY, UiOp,
@@ -102,7 +102,7 @@ fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f3
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_panel_sits_below_the_threads_and_its_button_works(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_frame);
     cx.run_until_parked();
@@ -148,7 +148,7 @@ fn a_plugin_panel_sits_below_the_threads_and_its_button_works(cx: &mut TestAppCo
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_panel_that_fails_to_draw_says_so_and_its_failure_reaches_status_and_the_log(
     cx: &mut TestAppContext,
 ) {
@@ -189,7 +189,7 @@ fn a_panel_that_fails_to_draw_says_so_and_its_failure_reaches_status_and_the_log
     assert!(shows(cx, window, &format!("{BROKEN}-details")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn manage_plugins_opens_the_installed_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_frame);
     cx.run_until_parked();
@@ -224,7 +224,7 @@ fn inside(inner: [f32; 4], outer: [f32; 4]) -> bool {
         && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_button_sits_inside_its_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_page);
     cx.run_until_parked();
@@ -253,7 +253,7 @@ fn a_page_button_sits_inside_its_page(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, PAGE_FRAME));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_recovery_control_stays_inside_the_narrowest_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -276,7 +276,7 @@ fn every_recovery_control_stays_inside_the_narrowest_sidebar(cx: &mut TestAppCon
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_error_cards_logs_button_shows_that_plugins_log(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -304,7 +304,7 @@ fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
     cx.foreground_executor().block_test(task)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn space_answers_an_approval_as_a_person_and_synthetic_space_is_refused(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let options = vec![InteractionOption {
@@ -366,7 +366,7 @@ fn focused_of_name(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str)
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_install_form_is_disabled_while_an_install_runs_and_follows_the_host(
     cx: &mut TestAppContext,
 ) {
@@ -423,7 +423,7 @@ fn the_install_form_is_disabled_while_an_install_runs_and_follows_the_host(
     assert_eq!(disabled_of(cx, window, "plugin-source"), Some(false));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_focused_plugin_row_answers_its_keys_through_its_actions(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -475,7 +475,7 @@ fn set_preference(cx: &mut TestAppContext, key: &str, value: serde_json::Value) 
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_panel_saved_as_collapsed_by_an_older_kagan_still_shows_its_body(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
@@ -492,7 +492,7 @@ fn a_panel_saved_as_collapsed_by_an_older_kagan_still_shows_its_body(cx: &mut Te
 }
 
 const NAVIGATOR_PANEL: &str = "panel-dev.kagan.navigator-notes";
-#[gpui_kit::test]
+#[gpui::test]
 fn a_panel_a_plugin_opens_stays_open_when_a_preference_changes(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
@@ -540,7 +540,7 @@ fn focus_past_the_card(cx: &mut TestAppContext, window: AnyWindowHandle, steps: 
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn space_on_the_card_is_the_row_key_that_disables_the_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -552,7 +552,7 @@ fn space_on_the_card_is_the_row_key_that_disables_the_plugin(cx: &mut TestAppCon
     wait_until(cx, |cx| !plugin_enabled(cx, "dev.test.broken"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_and_space_on_a_tab_select_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = crate::tests::kagan::run_shell(cx);
@@ -591,7 +591,7 @@ fn enter_and_space_on_a_tab_select_it(cx: &mut TestAppContext) {
     }
     assert!(!shows(cx, window, "changes-body"));
 }
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_reload_reloads_the_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -609,7 +609,7 @@ fn enter_on_reload_reloads_the_plugin(cx: &mut TestAppContext) {
     assert!(plugin_enabled(cx, "dev.test.broken"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_logs_shows_the_plugins_log(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -632,7 +632,7 @@ fn enter_on_logs_shows_the_plugins_log(cx: &mut TestAppContext) {
     assert!(plugin_enabled(cx, "dev.test.broken"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_and_space_on_details_show_and_hide_the_error(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -651,7 +651,7 @@ fn enter_and_space_on_details_show_and_hide_the_error(cx: &mut TestAppContext) {
     assert!(plugin_enabled(cx, "dev.test.broken"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_disable_turns_the_plugin_off(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -663,7 +663,7 @@ fn enter_on_disable_turns_the_plugin_off(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !plugin_enabled(cx, "dev.test.broken"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn x_on_a_plugin_row_asks_before_removing_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -690,7 +690,7 @@ fn x_on_a_plugin_row_asks_before_removing_it(cx: &mut TestAppContext) {
 }
 
 // The host's log is one JSON object per line. A person reads a time, a level and the message.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_plugin_log_reads_as_time_level_and_message(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
 
@@ -148,7 +148,7 @@ fn plugin_log(cx: &mut TestAppContext) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_zero_delay_throwing_interval_does_not_freeze_the_host(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], ENGINE_SCRIPT);
     open(cx, &[installed(plugin.path())]);
@@ -160,7 +160,7 @@ fn a_zero_delay_throwing_interval_does_not_freeze_the_host(cx: &mut TestAppConte
     unload(cx);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_zero_delay_busy_interval_does_not_freeze_the_host(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], ENGINE_SCRIPT);
     open(cx, &[installed(plugin.path())]);
@@ -172,7 +172,7 @@ fn a_zero_delay_busy_interval_does_not_freeze_the_host(cx: &mut TestAppContext) 
     unload(cx);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn many_pending_deliveries_leave_the_foreground_responsive(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], ENGINE_SCRIPT);
     open(cx, &[installed(plugin.path())]);
@@ -211,7 +211,7 @@ fn many_pending_deliveries_leave_the_foreground_responsive(cx: &mut TestAppConte
     unload(cx);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn unloading_a_plugin_cancels_its_timers(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], TICK_SCRIPT);
     open(cx, &[installed(plugin.path())]);
@@ -285,7 +285,7 @@ fn wait_for_thrown_error(cx: &mut TestAppContext) -> String {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_crashed_plugin_drops_its_timers(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], THROWING_TICK_SCRIPT);
     open(cx, &[installed(plugin.path())]);
@@ -314,7 +314,7 @@ fn a_crashed_plugin_drops_its_timers(cx: &mut TestAppContext) {
     unload(cx);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_job_budget_failure_reaches_the_plugin_row_and_clears_on_reload(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], ENGINE_SCRIPT);
     open(cx, &[installed(plugin.path())]);
@@ -350,7 +350,7 @@ fn a_job_budget_failure_reaches_the_plugin_row_and_clears_on_reload(cx: &mut Tes
     assert_eq!(status_error(cx), None, "reload kept the old failure");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_timer_budget_failure_reaches_the_plugin_row(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], ENGINE_SCRIPT);
     open(cx, &[installed(plugin.path())]);

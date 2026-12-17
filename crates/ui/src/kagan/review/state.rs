@@ -1,6 +1,6 @@
 use super::text::renamed_from;
 
-use gpui_kit::{Context, Window};
+use gpui::{Context, Window};
 
 use crate::kagan::Kagan;
 
@@ -40,27 +40,32 @@ impl Kagan {
             return;
         };
         let path = review.path.clone();
-        let next = self
-            .changes
-            .files
+        let repo = review.repo.clone();
+        let worktree = self.changes.worktree_for(repo.as_deref());
+        let moved = review.worktree != worktree;
+        let files = self.changes.files(repo.as_deref()).to_vec();
+        let next = files
             .iter()
             .find(|file| file.path == path)
-            .or_else(|| self.changes.files.first());
+            .or_else(|| files.first())
+            .cloned();
         if let Some(file) = next {
             if let Some(review) = self.screen.review_mut() {
-                if review.path != file.path || review.scope != self.changes.scope {
+                if review.path != file.path || review.scope != self.changes.scope || moved {
                     let draft =
                         self.review_drafts
                             .active(&review.thread, self.changes.scope, &file.path);
                     review.retarget(
                         self.changes.scope,
                         file.path.clone(),
-                        renamed_from(file),
+                        renamed_from(&file),
                         draft,
                     );
                 }
-                review.renamed_from = renamed_from(file);
-                self.changes.selected = Some(file.path.clone());
+                review.worktree = worktree;
+                review.renamed_from = renamed_from(&file);
+                self.changes.selected =
+                    Some(super::super::changes::file_key(repo.as_deref(), &file.path));
             }
         } else {
             self.screen.close();

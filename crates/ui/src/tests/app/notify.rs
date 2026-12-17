@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AppContext as _, SystemNotification, SystemNotificationResponse, TestAppContext};
+use gpui::{AppContext as _, SystemNotification, SystemNotificationResponse, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentSpec, NotifyOp, Op, OpResult, ProjectId, Run, ThreadId, ThreadNotify, ThreadOp,
@@ -14,7 +14,7 @@ use crate::tests::kagan::{
 const SPINNER: &str = "printf '\\033]2;\\342\\227\\220 work\\007'";
 const PLAIN: &str = "printf '\\033]2;\\342\\234\\263 work\\007'";
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_quiet_thread_notifies_when_no_window_shows_it(cx: &mut TestAppContext) {
     let data = host(cx);
     let program = script(
@@ -30,7 +30,7 @@ fn a_quiet_thread_notifies_when_no_window_shows_it(cx: &mut TestAppContext) {
     assert_eq!(notes[0].tag.as_ref(), format!("kagan:thread:{id}"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn clicking_the_notice_opens_that_thread(cx: &mut TestAppContext) {
     let (kagan, _window, data) = open_with_plugins(cx, false);
     let program = script(
@@ -49,7 +49,7 @@ fn clicking_the_notice_opens_that_thread(cx: &mut TestAppContext) {
     assert_eq!(shown(cx, &kagan), Some(id));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_notice_click_opens_its_thread_before_the_plugin_host_starts(cx: &mut TestAppContext) {
     let data = app_then(cx, |_| {});
     let task = cx.update(crate::kagan::open);
@@ -71,7 +71,7 @@ fn a_notice_click_opens_its_thread_before_the_plugin_host_starts(cx: &mut TestAp
     assert_eq!(shown(cx, &kagan), Some(id));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_on_screen_is_marked_read_and_not_notified(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins(cx, false);
     let program = script(
@@ -95,7 +95,7 @@ fn a_thread_on_screen_is_marked_read_and_not_notified(cx: &mut TestAppContext) {
     assert!(!thread_record(cx, &id).unread());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_second_spinner_frame_does_not_notify(cx: &mut TestAppContext) {
     let data = host(cx);
     let program = script(
@@ -109,7 +109,7 @@ fn a_second_spinner_frame_does_not_notify(cx: &mut TestAppContext) {
     assert!(cx.delivered_system_notifications().is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn notify_off_suppresses_the_next_one(cx: &mut TestAppContext) {
     let data = host(cx);
     set_preference(cx, "notify", serde_json::json!("off"));
@@ -124,7 +124,7 @@ fn notify_off_suppresses_the_next_one(cx: &mut TestAppContext) {
     assert!(cx.delivered_system_notifications().is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn stop_a_failed_start_and_a_plain_title_do_not_notify(cx: &mut TestAppContext) {
     let data = host(cx);
     let sleeping = script(data.path(), "sleeping", "sleep 30");
@@ -162,7 +162,7 @@ fn stop_a_failed_start_and_a_plain_title_do_not_notify(cx: &mut TestAppContext) 
     assert!(cx.delivered_system_notifications().is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn asks_only_skips_a_default_thread_and_posts_one_set_to_all(cx: &mut TestAppContext) {
     let data = host(cx);
     set_preference(cx, "notify", serde_json::json!("asks"));
@@ -183,7 +183,7 @@ fn asks_only_skips_a_default_thread_and_posts_one_set_to_all(cx: &mut TestAppCon
     assert_eq!(notes[0].tag.as_ref(), format!("kagan:thread:{at_all}"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_muted_thread_posts_nothing_and_its_neighbour_still_posts(cx: &mut TestAppContext) {
     let data = host(cx);
     let program = script(
@@ -203,7 +203,7 @@ fn a_muted_thread_posts_nothing_and_its_neighbour_still_posts(cx: &mut TestAppCo
     assert_eq!(notes[0].tag.as_ref(), format!("kagan:thread:{neighbour}"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_level_all_posts_while_the_global_level_is_off(cx: &mut TestAppContext) {
     let data = host(cx);
     set_preference(cx, "notify", serde_json::json!("off"));
@@ -219,7 +219,7 @@ fn a_thread_level_all_posts_while_the_global_level_is_off(cx: &mut TestAppContex
     assert_eq!(notes.len(), 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn opening_a_thread_clears_its_notice(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins(cx, false);
     let program = script(
@@ -242,7 +242,7 @@ fn opening_a_thread_clears_its_notice(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_test_notification_posts_even_when_notify_is_off(cx: &mut TestAppContext) {
     let _data = host(cx);
     set_preference(cx, "notify", serde_json::json!("off"));
@@ -268,7 +268,7 @@ fn set_thread_notify(cx: &mut TestAppContext, id: &ThreadId, level: ThreadNotify
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_posts_at_asks(cx: &mut TestAppContext) {
     let data = host(cx);
     set_preference(cx, "notify", serde_json::json!("asks"));
@@ -305,7 +305,7 @@ fn a_question_posts_at_asks(cx: &mut TestAppContext) {
     assert_eq!(notes[0].tag.as_ref(), format!("kagan:thread:{id}"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_program_posts_at_all_and_not_at_asks(cx: &mut TestAppContext) {
     let data = host(cx);
     set_preference(cx, "notify", serde_json::json!("asks"));

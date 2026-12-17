@@ -1,9 +1,9 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
     Role, SharedString, Styled as _, Window, div,
 };
+use gpui_kit::component::ActiveTheme as _;
 
 use super::surface::Slot;
 pub(crate) mod agent;
@@ -69,7 +69,7 @@ pub(super) fn loading(id: &str, cx: &App) -> AnyElement {
 fn sentence_with(id: &str, note: &str, fill: bool, danger: bool, cx: &App) -> AnyElement {
     div()
         .w_full()
-        .when(fill, gpui_kit::Styled::h_full)
+        .when(fill, gpui::Styled::h_full)
         .flex()
         .items_center()
         .justify_center()

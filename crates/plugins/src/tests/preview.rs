@@ -6,7 +6,7 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::time::Instant;
 
-use gpui_kit::{Entity, Task, TestAppContext};
+use gpui::{Entity, Task, TestAppContext};
 use kg_core::{previews_dir, seed_preview};
 #[cfg(unix)]
 use kg_domain::{Op, ThreadOp};
@@ -113,7 +113,7 @@ fn fake_kg(dir: &Path, body: &str) -> PathBuf {
     path
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn declining_a_preview_writes_nothing_and_starts_nothing(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let data = tempfile::tempdir().unwrap();
@@ -130,7 +130,7 @@ fn declining_a_preview_writes_nothing_and_starts_nothing(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn approving_a_preview_seeds_its_folder_with_the_approved_grant(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let root = dunce::canonicalize(plugin.path()).unwrap();
@@ -156,7 +156,7 @@ fn approving_a_preview_seeds_its_folder_with_the_approved_grant(cx: &mut TestApp
     drop(release);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_start_removes_its_folder_and_says_so(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let data = tempfile::tempdir().unwrap();
@@ -173,7 +173,7 @@ fn a_failed_start_removes_its_folder_and_says_so(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_second_start_does_not_sweep_a_folder_still_being_made(cx: &mut TestAppContext) {
     let first = plugin_dir();
     let mut other = sample_manifest();
@@ -207,7 +207,7 @@ fn a_second_start_does_not_sweep_a_folder_still_being_made(cx: &mut TestAppConte
     drop((held, held_again));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_sweep_removes_leftovers_and_keeps_running_ids_and_other_names(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
@@ -229,7 +229,7 @@ fn a_sweep_removes_leftovers_and_keeps_running_ids_and_other_names(cx: &mut Test
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_sweep_keeps_a_folder_whose_app_still_answers_after_a_quit(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
@@ -247,7 +247,7 @@ fn a_sweep_keeps_a_folder_whose_app_still_answers_after_a_quit(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn stop_ends_the_preview_and_its_app(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
@@ -283,7 +283,7 @@ fn stop_ends_the_preview_and_its_app(cx: &mut TestAppContext) {
     assert!(gone(&pid.to_string()), "the preview's app is still running");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn stop_of_an_unknown_id_says_what_is_running(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
@@ -304,7 +304,7 @@ fn stop_of_an_unknown_id_says_what_is_running(cx: &mut TestAppContext) {
     assert_eq!(message, "no preview p-ffffff; none is running");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn replacing_a_thread_preview_returns_the_one_it_replaces(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
@@ -327,7 +327,7 @@ fn replacing_a_thread_preview_returns_the_one_it_replaces(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn quitting_the_person_app_ends_each_watch_at_once_and_asks_each_preview_to_quit(
     cx: &mut TestAppContext,
 ) {
@@ -390,7 +390,7 @@ fn quitting_the_person_app_ends_each_watch_at_once_and_asks_each_preview_to_quit
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn archiving_a_thread_ends_its_previews(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
@@ -422,7 +422,7 @@ fn archiving_a_thread_ends_its_previews(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn list_shows_only_previews_that_still_run(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
@@ -455,7 +455,7 @@ fn list_shows_only_previews_that_still_run(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_preview_quit_is_asked_over_its_socket_without_the_prompt(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
@@ -531,7 +531,7 @@ fn a_socket_path_longer_than_the_platform_limit_is_refused() {
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_preview_refuses_a_question_at_once(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let root = dunce::canonicalize(plugin.path()).unwrap();
@@ -555,7 +555,7 @@ fn a_preview_refuses_a_question_at_once(cx: &mut TestAppContext) {
     assert!(message.contains("no one can answer here"), "{message}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn preview_start_and_stop_refuse_inside_a_preview(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let root = dunce::canonicalize(plugin.path()).unwrap();
@@ -596,7 +596,7 @@ fn installed_record(root: &Path) -> Plugin {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_preview_refuses_a_reload_whose_powers_grew_and_keeps_the_loaded_code(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let root = dunce::canonicalize(plugin.path()).unwrap();

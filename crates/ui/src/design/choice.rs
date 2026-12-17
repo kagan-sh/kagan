@@ -1,13 +1,13 @@
 //! The quiet selection: a `raised` fill, one hairline, and a 16-point ink check. The ember is
 //! the next step alone, so nothing chosen is drawn in it.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Styled,
     div, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{Icon, Sizable as _};
 
 use crate::ui_observe::UiObserveExt as _;
 

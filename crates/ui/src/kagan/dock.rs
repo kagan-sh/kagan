@@ -1,5 +1,5 @@
 use super::attention;
-use gpui_kit::{App, Global, Subscription};
+use gpui::{App, Global, Subscription};
 use kg_core::Workspace;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;

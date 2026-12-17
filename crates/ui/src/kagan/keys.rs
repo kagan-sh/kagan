@@ -1,4 +1,4 @@
-use gpui_kit::{
+use gpui::{
     Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, NoAction, Subscription,
     Unbind, Window, is_unbind,
 };
@@ -370,6 +370,7 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(sidebar::bindings());
     cx.bind_keys(super::skills::bindings());
     cx.bind_keys(super::archived::bindings());
+    cx.bind_keys(super::shown::bindings());
     cx.bind_keys(super::automations::bindings());
     cx.bind_keys(super::design::bindings());
     cx.bind_keys(settings::bindings());

@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering::Relaxed},
 };
 
-use gpui_kit::{
+use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Window, div,
 };
@@ -69,9 +69,9 @@ fn sweep_page_dirs(data: &std::path::Path) {
 }
 
 #[derive(Default)]
-struct Views(Vec<gpui_kit::WeakEntity<kg_webview::WebView>>);
+struct Views(Vec<gpui::WeakEntity<kg_webview::WebView>>);
 
-impl gpui_kit::Global for Views {}
+impl gpui::Global for Views {}
 
 fn new_view(view: kg_webview::WebView, cx: &mut App) -> Entity<kg_webview::WebView> {
     let entity = cx.new(|_| view);
@@ -83,7 +83,7 @@ fn new_view(view: kg_webview::WebView, cx: &mut App) -> Entity<kg_webview::WebVi
 
 pub(crate) fn visible_views(
     cx: &App,
-    window: gpui_kit::AnyWindowHandle,
+    window: gpui::AnyWindowHandle,
 ) -> Vec<Entity<kg_webview::WebView>> {
     let Some(views) = cx.try_global::<Views>() else {
         return Vec::new();
@@ -91,7 +91,7 @@ pub(crate) fn visible_views(
     views
         .0
         .iter()
-        .filter_map(gpui_kit::WeakEntity::upgrade)
+        .filter_map(gpui::WeakEntity::upgrade)
         .filter(|view| {
             let view = view.read(cx);
             view.visible() && view.window_handle() == window && !view.clip().is_empty()
@@ -372,7 +372,7 @@ fn build_view(
     let handle = window.window_handle();
     let async_cx = std::cell::RefCell::new(cx.to_async());
     let builder = builder.with_host_key_handler(move |keystroke| {
-        unborrowed_host_key(gpui_kit::app_is_borrowed(), || {
+        unborrowed_host_key(gpui::app_is_borrowed(), || {
             let mut async_cx = async_cx.borrow_mut();
             handle
                 .update(&mut *async_cx, |_, window, cx| {
@@ -452,7 +452,7 @@ impl<K, M> Default for WebViewPool<K, M> {
     }
 }
 
-impl<K: 'static, M: 'static> gpui_kit::Global for WebViewPool<K, M> {}
+impl<K: 'static, M: 'static> gpui::Global for WebViewPool<K, M> {}
 
 impl<K: Eq, M> WebViewPool<K, M> {
     pub(crate) fn find(&self, key: &K) -> Option<usize> {

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{Op, OpResult, ProgramOp};
 use serde_json::json;
 
@@ -83,7 +83,7 @@ fn forward_remove(cx: &mut TestAppContext, name: &str) -> Result<serde_json::Val
     panic!("no answer")
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_without_the_programs_area_cannot_import_it(cx: &mut TestAppContext) {
     let plugin = programs_plugin(&["threads"], FORWARD);
     open(cx, &[installed(plugin.path())]);
@@ -105,7 +105,7 @@ fn a_plugin_without_the_programs_area_cannot_import_it(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_with_the_programs_area_lists_saves_and_removes(cx: &mut TestAppContext) {
     let plugin = programs_plugin(&["programs"], FORWARD);
     open(cx, &[installed(plugin.path())]);
@@ -194,7 +194,7 @@ fn the_programs_module_is_named_and_declared() {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_icon_inside_the_data_dir_lists_without_its_path(cx: &mut TestAppContext) {
     let plugin = programs_plugin(&["programs"], FORWARD);
     open(cx, &[installed(plugin.path())]);

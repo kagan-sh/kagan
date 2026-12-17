@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
+use gpui::{AsyncApp, Context, Task, WeakEntity};
 use kg_domain::PluginId;
 
 use crate::PluginHost;

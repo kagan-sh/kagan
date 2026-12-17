@@ -10,6 +10,7 @@ anyhow.workspace = true
 async-channel.workspace = true
 futures.workspace = true
 clap.workspace = true
+gpui-fast.workspace = true
 gpui-kit.workspace = true
 kg-domain.workspace = true
 kg-core.workspace = true

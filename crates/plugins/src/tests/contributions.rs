@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::PluginOp;
 use serde_json::{Value, json};
 
@@ -7,7 +7,7 @@ use super::{
     spare_data, write_plugin,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_active_plugin_is_listed_for_the_window(cx: &mut TestAppContext) {
     let dir = plugin_dir();
     write_plugin(dir.path(), &sample_manifest());
@@ -339,7 +339,7 @@ fn status_bar_points_to_the_status_item() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn check_names_the_invalid_javascript_file_and_line(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     std::fs::write(

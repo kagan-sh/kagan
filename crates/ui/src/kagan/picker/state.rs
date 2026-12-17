@@ -1,5 +1,5 @@
+use gpui::{App, AppContext as _, Context, Focusable as _, Window};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{App, AppContext as _, Context, Focusable as _, Window};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramList, ProgramOp};
 
@@ -49,7 +49,7 @@ impl Picker {
             cards: Cards::new(),
             open: false,
             grid: cx.focus_handle().tab_stop(true),
-            scroll: gpui_kit::ScrollHandle::new(),
+            scroll: gpui::ScrollHandle::new(),
             search,
             custom: cx.focus_handle().tab_stop(true),
             mode: Mode::Catalog,
@@ -69,8 +69,8 @@ impl Picker {
         self.project.clone()
     }
 
-    // Opening the picker: a search from an earlier visit is cleared, and the grid shows a loading
-    // line until the programs arrive.
+    // Opening the picker or switching projects: the search and the old program list are dropped,
+    // and the grid shows a loading line until the programs arrive.
     pub(crate) fn load(
         &mut self,
         project: Option<kg_domain::ProjectId>,
@@ -80,7 +80,8 @@ impl Picker {
         self.search
             .update(cx, |state, cx| state.set_value("", window, cx));
         self.set_mode(Mode::Catalog, cx);
-        self.cards.clear_query();
+        self.cards.search = crate::kagan::search::Search::default();
+        self.cards.chosen = None;
         self.open = false;
         self.state = Programs::Loading;
         self.cards.loading = true;
@@ -351,6 +352,11 @@ impl Picker {
             let program = self.program.read(cx).value().trim().to_owned();
             let arguments = self.arguments.read(cx).value().trim().to_owned();
             return custom_command(&program, &arguments).map_err(|(_, message)| message);
+        }
+        match &self.state {
+            Programs::Loaded => {}
+            Programs::Loading => return Err("Looking for programs…".into()),
+            Programs::Failed(_) => return Err("Retry looking for programs to start.".into()),
         }
         match self.cards.selected() {
             Some(program) if program.installed() => Ok(program.command.clone()),

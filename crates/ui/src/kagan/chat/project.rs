@@ -1,18 +1,19 @@
+use gpui::{
+    Anchor, AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::{
-    Anchor, AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
-};
 use kg_core::Workspace;
 use kg_domain::ProjectId;
 
 use super::ChatView;
-use super::composer::{PopoverTrigger, interactive_chip};
+use super::composer::interactive_chip;
 use super::option_menu;
+use crate::design::popover::PopoverTrigger;
 use crate::design::{self, SpaceStep, geometry::composer as geo, space};
 use crate::kagan::AddProject;
 use crate::kagan::controls::reported;
@@ -127,14 +128,12 @@ fn open_chip(
         .hover(|chip| chip.bg(cx.theme().list_hover))
         .cursor_pointer()
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .on_key_down(
-            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                    this.toggle_project(window, cx);
-                    cx.stop_propagation();
-                }
-            }),
-        )
+        .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                this.toggle_project(window, cx);
+                cx.stop_propagation();
+            }
+        }))
         .child(
             Icon::new(icon)
                 .xsmall()
@@ -168,7 +167,7 @@ fn open_chip(
             ..Facts::button(label)
         },
         div()
-            .capture_key_down(move |event: &gpui_kit::KeyDownEvent, window, cx| {
+            .capture_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
                 if open && event.keystroke.key == "escape" {
                     _ = escaped.update(cx, |this, cx| this.close_project_to_chip(window, cx));
                     cx.stop_propagation();
@@ -207,7 +206,7 @@ fn open_chip(
 
 fn card(
     picker: &project_picker::ProjectPicker,
-    weak: &gpui_kit::WeakEntity<ChatView>,
+    weak: &gpui::WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -229,13 +228,8 @@ fn card(
     .ui_container()
     .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
     .capture_key_down(
-        cx.listener(move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+        cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
             use crate::kagan::search::CardAction;
-            if event.keystroke.key.as_str() == "tab" {
-                this.project_step(1, cx);
-                cx.stop_propagation();
-                return;
-            }
             match CardAction::from_key(event.keystroke.key.as_str()) {
                 Some(CardAction::Step(delta)) => this.project_step(delta, cx),
                 Some(CardAction::Pick) => this.project_pick(window, cx),
@@ -254,7 +248,7 @@ fn card(
 
 fn rows(
     picker: &project_picker::ProjectPicker,
-    weak: &gpui_kit::WeakEntity<ChatView>,
+    weak: &gpui::WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let cursor = picker.card.search.cursor;

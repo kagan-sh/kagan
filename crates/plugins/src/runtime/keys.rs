@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{App, KeyBinding, KeyBindingContextPredicate, is_unbind};
+use gpui::{App, KeyBinding, KeyBindingContextPredicate, is_unbind};
 use kg_domain::KeyPlatform;
 
 use crate::commands::RunCommand;

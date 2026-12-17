@@ -3,6 +3,7 @@
 set -eu
 
 exec python3 -c '
+import os
 import re
 import sys
 
@@ -28,6 +29,18 @@ if closes and closes[0] != 0:
 size = len(body.strip())
 if size > 1200:
     errors.append(f"the body is {size} characters outside comments; the limit is 1200")
+
+want = os.environ.get("SIZE_COST", "").strip()
+if want and want not in body:
+    errors.append(f"the body needs the line: {want}")
+if os.environ.get("UI_CHANGED") == "1":
+    screens = next((line for line in lines if re.match(r"^Screens:", line)), "")
+    if not re.match(r"^Screens: \w", screens):
+        errors.append("a crates/ui change needs a \"Screens: <scene>\" line from sh scripts/smoke.sh --scene")
+    elif re.search(r"\b(browser|chat)\b", screens) and "skipped" not in screens.lower():
+        errors.append(
+            "browser and chat page pixels are skipped offscreen; say \"skipped\" on the Screens line so a skipped proof is not counted as proven"
+        )
 
 if errors:
     for error in errors:

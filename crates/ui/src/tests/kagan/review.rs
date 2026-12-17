@@ -3,8 +3,8 @@ use crate::kagan::review_read;
 use crate::kagan::screen_read;
 use std::path::Path;
 
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use gpui_kit::component::{ActiveTheme as _, ThemeMode};
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{EnvironmentSpec, Op, OpResult, Run, ThreadOp};
 
@@ -16,7 +16,7 @@ use super::{
 };
 use crate::theme::follow_system;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_rust_change_colors_a_keyword(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -31,7 +31,7 @@ fn a_rust_change_colors_a_keyword(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_changed_file_opens_as_a_review_page_with_its_change_and_position(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -73,7 +73,7 @@ pub(in crate::tests) fn two_changes(cx: &mut TestAppContext, window: AnyWindowHa
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn next_and_previous_change_move_between_the_hunks(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -104,7 +104,7 @@ fn next_and_previous_change_move_between_the_hunks(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_the_review_and_focuses_the_terminal(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -125,7 +125,7 @@ fn escape_closes_the_review_and_focuses_the_terminal(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_with_the_search_open_closes_the_search_before_the_review(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -146,7 +146,7 @@ fn escape_with_the_search_open_closes_the_search_before_the_review(cx: &mut Test
     assert!(!shows(cx, window, "review"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_binary_file_says_so_and_shows_no_text(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -160,7 +160,7 @@ fn a_binary_file_says_so_and_shows_no_text(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_that_is_not_git_says_so(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let thread = run_shell(cx);
@@ -171,7 +171,7 @@ fn a_folder_that_is_not_git_says_so(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "changes-error"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn find_in_the_review_moves_to_a_match(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -190,7 +190,7 @@ fn find_in_the_review_moves_to_a_match(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "review-search"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_selection_in_the_review_copies(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -254,7 +254,7 @@ pub(in crate::tests) fn scope_filled(
     })
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_selected_scope_stays_filled_and_a_zero_count_is_blank(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_id, repo) = repo_thread(cx, window, data.path());
@@ -285,7 +285,7 @@ fn the_selected_scope_stays_filled_and_a_zero_count_is_blank(cx: &mut TestAppCon
     assert!(!scope_filled(cx, window, "changes-scope-uncommitted"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -353,6 +353,7 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
                     scope: kg_domain::DiffScope::Uncommitted,
                     base: None,
                     rev: None,
+                    worktrees: Vec::new(),
                 },
             }),
             cx,
@@ -374,7 +375,7 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
     assert!(!shows(cx, window, "change-other.txt"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn open_review_after_a_scope_switch_opens_a_listed_file(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -438,7 +439,7 @@ fn open_review_after_a_scope_switch_opens_a_listed_file(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_live_disk_update_resets_the_change_position(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -471,7 +472,7 @@ fn a_live_disk_update_resets_the_change_position(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn search_finds_multibyte_text_in_review_rows(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -492,7 +493,7 @@ fn search_finds_multibyte_text_in_review_rows(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn changing_theme_repaints_review_rows(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -516,7 +517,7 @@ fn changing_theme_repaints_review_rows(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_stale_file_read_does_not_replace_the_open_review(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -540,14 +541,14 @@ fn a_stale_file_read_does_not_replace_the_open_review(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn copying_a_selected_review_says_the_word(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
     wait_until(cx, |cx| shows(cx, window, "review"));
-    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
     cx.dispatch_action(window, gpui_kit::component::input::SelectAll);
     cx.dispatch_action(window, gpui_kit::component::input::Copy);
@@ -573,7 +574,7 @@ fn copying_a_selected_review_says_the_word(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_diff_line_scrolls_horizontally(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -598,7 +599,7 @@ fn a_long_diff_line_scrolls_horizontally(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_branch_scope_says_what_to_do_with_no_changes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());

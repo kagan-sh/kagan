@@ -4,7 +4,7 @@ use std::path::Path;
 #[cfg(unix)]
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadOp};
 
 #[cfg(unix)]
@@ -15,7 +15,7 @@ use super::{
 };
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt;
     let (_kagan, window, _data) = open(cx);
@@ -88,7 +88,7 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn one_and_two_pick_an_answer_in_the_ask_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -137,7 +137,7 @@ fn one_and_two_pick_an_answer_in_the_ask_card(cx: &mut TestAppContext) {
     let picked = |cx: &mut TestAppContext, option: &str| {
         let row = format!("ask-option-{}-{option}", question.id.0);
         cx.update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &gpui_kit::ElementId::Name(row.into()))
+            crate::ui_registry::find(window, &gpui::ElementId::Name(row.into()))
                 .and_then(|element| element.selected)
         })
         .unwrap()
@@ -153,7 +153,7 @@ fn one_and_two_pick_an_answer_in_the_ask_card(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, &card));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_pending_question_stays_needs_you_after_the_thread_is_opened(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -207,7 +207,7 @@ fn a_pending_question_stays_needs_you_after_the_thread_is_opened(cx: &mut TestAp
     wait_for_mark(cx, window, &mark, "idle");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_dismissed_question_stops_needing_you(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -251,7 +251,7 @@ fn a_dismissed_question_stops_needing_you(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_synthetic_dismiss_leaves_the_question_open(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -299,7 +299,7 @@ fn a_synthetic_dismiss_leaves_the_question_open(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt;
     let (_kagan, window, _data) = open(cx);
@@ -325,7 +325,7 @@ fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {
 // A rebuilt row keeps turning: the working seal draws the angle the window's clock is at, so a row
 // built again in the middle of a turn joins that turn instead of starting again at the top.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_rebuilt_working_seal_keeps_its_phase(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt;
     let (_kagan, window, _data) = open(cx);

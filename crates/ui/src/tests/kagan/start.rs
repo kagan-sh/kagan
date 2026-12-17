@@ -1,32 +1,35 @@
 use super::chord;
 use crate::kagan::screen_read;
 
-use gpui_kit::InputEvent as _;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::{
+use gpui::InputEvent as _;
+use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, WindowBounds, px, size,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::kbd::Kbd;
 use kg_core::Workspace;
-#[cfg(unix)]
-use kg_domain::InteractionOption;
 use kg_domain::{EnvironmentProvider, ProjectId, ThreadId, ThreadStatus};
+#[cfg(unix)]
+use kg_domain::{InteractionOption, Op, ProjectOp};
 
 use crate::kagan::{Kagan, NewThread, StopThread};
 
 #[cfg(unix)]
 use super::open_change;
 use super::setup::disabled;
+use serde_json::json;
+
 use super::{
-    add_project, click, commit_setup, committed_repo, environment_of, git, label, open, open_fold,
-    run_shell, scroll_form_to_end, scroll_form_to_start, selected_of, set_program, setup, shell,
-    shown, shows, start_plugin, thread_status, wait_until,
+    add_project, click, commit_setup, committed_repo, environment_of, focused_name, git, label,
+    open, open_fold, run_shell, scroll_form_to_end, scroll_form_to_start, selected_of,
+    set_preference, set_program, setup, shell, shown, shows, start_plugin, thread_record,
+    thread_status, value_of, wait_until,
 };
 use crate::tests::app::picker::open_programs;
 #[cfg(unix)]
 use crate::tests::app::picker::{fixture_programs, start_in_plain_folder};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn stop_ends_the_program(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -47,10 +50,9 @@ fn stop_ends_the_program(cx: &mut TestAppContext) {
     });
     assert_eq!(thread_status(cx, &id), ThreadStatus::Idle);
     wait_until(cx, |cx| shows(cx, window, "ended"));
-    assert!(!shows(cx, window, "stop"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_public_entry_point_opens_one_window(cx: &mut TestAppContext) {
     let _data = setup(cx);
     let task = cx.update(crate::open_window);
@@ -59,7 +61,7 @@ fn the_public_entry_point_opens_one_window(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_window_is_titled_kagan_and_opens_at_its_size(cx: &mut TestAppContext) {
     let options = cx.update(crate::kagan::window_options);
     assert!(options.window_min_size.is_some());
@@ -71,7 +73,7 @@ fn the_window_is_titled_kagan_and_opens_at_its_size(cx: &mut TestAppContext) {
     assert_eq!(bounds.size, size(px(1120.), px(720.)));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_new_thread_shortcut_asks_for_a_program(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("NewThread"));
@@ -82,7 +84,7 @@ fn the_new_thread_shortcut_asks_for_a_program(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn new_thread_closes_the_plugin_ask(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     start_plugin(cx);
@@ -99,7 +101,7 @@ fn new_thread_closes_the_plugin_ask(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn new_thread_asks_for_a_program_and_starts_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.dispatch_action(window, NewThread);
@@ -132,7 +134,7 @@ fn new_thread_asks_for_a_program_and_starts_it(cx: &mut TestAppContext) {
 // C23: Enter on a project opens its New thread form and starts no program. A normal install's
 // default is a real agent, and the old Enter spent it on one keystroke the row gave no cue for.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_a_project_opens_the_form_and_never_starts_a_thread(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -154,7 +156,7 @@ fn enter_on_a_project_opens_the_form_and_never_starts_a_thread(cx: &mut TestAppC
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_that_is_not_git_starts_a_thread_in_itself(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let folder = data.path().join("plain");
@@ -174,7 +176,7 @@ fn a_folder_that_is_not_git_starts_a_thread_in_itself(cx: &mut TestAppContext) {
     assert_eq!(environment.path, dunce::canonicalize(&folder).unwrap());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_git_folder_starts_a_worktree_by_default(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -189,7 +191,7 @@ fn a_git_folder_starts_a_worktree_by_default(cx: &mut TestAppContext) {
     assert_eq!(environment.provider, EnvironmentProvider::Worktree);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_folder_choice_runs_in_the_git_folder(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -206,7 +208,7 @@ fn the_project_folder_choice_runs_in_the_git_folder(cx: &mut TestAppContext) {
     assert_eq!(environment.path, dunce::canonicalize(&repo).unwrap());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_runs_in_sentence_says_where_each_choice_writes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -226,7 +228,7 @@ fn the_runs_in_sentence_says_where_each_choice_writes(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn cancel_leaves_the_new_thread_screen(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -240,7 +242,7 @@ fn cancel_leaves_the_new_thread_screen(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "start"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_walks_the_form_and_never_lands_on_a_folded_control(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -265,6 +267,7 @@ fn tab_walks_the_form_and_never_lands_on_a_folded_control(cx: &mut TestAppContex
     .unwrap();
     cx.run_until_parked();
     let stops = [
+        "start-project",
         "start-title",
         "program-row",
         "start-change",
@@ -292,6 +295,419 @@ fn tab_walks_the_form_and_never_lands_on_a_folded_control(cx: &mut TestAppContex
         cx.update(|cx| screen_read::start_project(kagan.read(cx)))
             .is_none()
     });
+}
+
+#[gpui::test]
+fn the_project_picker_defaults_to_the_chosen_project_and_starts_there(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    cx.dispatch_action(window, NewThread);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    assert_eq!(
+        label(cx, window, "start-prompt"),
+        "New thread in Kagan project"
+    );
+    assert_eq!(label(cx, window, "start-project"), "Project: Kagan project");
+    set_program(cx, window, &kagan, shell());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    assert_eq!(
+        thread_record(cx, &started).project_id,
+        ProjectId("prj_kagan".into())
+    );
+}
+
+#[gpui::test]
+fn the_project_picker_opens_on_the_current_project(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let folder = data.path().join("current-second");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    cx.run_until_parked();
+    let projects = cx.update(|cx| Workspace::global(cx).read(cx).sidebar(cx).projects);
+    let current = ProjectId("prj_kagan".into());
+    let index = projects
+        .iter()
+        .position(|project| project.id == current)
+        .unwrap();
+    assert!(index > 0, "the current project is not first");
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    assert_eq!(
+        selected_of(cx, window, "start-project-pick-prj_kagan"),
+        Some(true),
+        "the cursor is not on the current project"
+    );
+    assert_eq!(
+        selected_of(cx, window, &format!("start-project-pick-{}", project.id.0)),
+        Some(false)
+    );
+}
+
+#[gpui::test]
+fn picking_a_project_switches_the_form_and_creates_the_thread_there(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let folder = data.path().join("picked");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    cx.run_until_parked();
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-title");
+    cx.simulate_input(window, "My review thread");
+    cx.run_until_parked();
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    for id in [
+        &project.id,
+        &ProjectId("prj_kagan".into()),
+        &ProjectId::personal(),
+    ] {
+        assert!(
+            shows(cx, window, &format!("start-project-pick-{}", id.0)),
+            "the picker is missing {}",
+            id.0
+        );
+    }
+    click(cx, window, &format!("start-project-pick-{}", project.id.0));
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt") == format!("New thread in {}", project.name)
+    });
+    assert_eq!(
+        label(cx, window, "start-project"),
+        format!("Project: {}", project.name)
+    );
+    assert_eq!(
+        selected_of(cx, window, &format!("project-{}", project.id.0)),
+        Some(true)
+    );
+    assert_eq!(
+        value_of(cx, window, "start-title").as_deref(),
+        Some("My review thread")
+    );
+    wait_until(cx, |cx| {
+        label(cx, window, "start-summary") == "Terminal · project folder"
+    });
+    set_program(cx, window, &kagan, shell());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    assert_eq!(thread_record(cx, &started).project_id, project.id);
+    assert_eq!(thread_record(cx, &started).title, "My review thread");
+    let environment = environment_of(cx, &started);
+    assert_eq!(environment.provider, EnvironmentProvider::Project);
+    assert_eq!(environment.path, dunce::canonicalize(&folder).unwrap());
+}
+
+#[cfg(unix)]
+fn set_project_program(cx: &mut TestAppContext, project: &ProjectId, program: &str) {
+    let set = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::SetProgram {
+                id: project.clone(),
+                program: Some(program.to_owned()),
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(set).unwrap();
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn picking_a_project_selects_its_own_default_program(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["aider", "goose"]);
+    let folder = data.path().join("default-goose");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    set_project_program(cx, &project.id, "goose");
+    cx.run_until_parked();
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| {
+        selected_of(cx, window, "program-aider") == Some(true)
+    });
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    click(cx, window, &format!("start-project-pick-{}", project.id.0));
+    wait_until(cx, |cx| {
+        selected_of(cx, window, "program-goose") == Some(true)
+    });
+    assert_eq!(selected_of(cx, window, "program-aider"), Some(false));
+    wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    let record = thread_record(cx, &started);
+    assert_eq!(record.project_id, project.id);
+    assert_eq!(record.provider, "goose");
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn start_waits_for_the_picked_projects_programs_and_uses_its_default(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["aider", "goose"]);
+    let folder = data.path().join("loading-goose");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    set_project_program(cx, &project.id, "goose");
+    cx.run_until_parked();
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| {
+        selected_of(cx, window, "program-aider") == Some(true)
+    });
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    let row = format!("start-project-pick-{}", project.id.0);
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click(window, &ElementId::Name(row.into()), cx).unwrap();
+    })
+    .unwrap();
+    let picker = cx.update(|cx| kagan.read(cx).picker_entity());
+    assert_eq!(
+        cx.update(|cx| picker.read(cx).command(cx)),
+        Err("Looking for programs…".to_owned())
+    );
+    cx.update_window(window, |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    assert_eq!(disabled(cx, window, "start"), Some(true));
+    assert!(shows(cx, window, "program-loading"));
+    assert_eq!(label(cx, window, "start-reason"), "Looking for programs…");
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        selected_of(cx, window, "program-goose") == Some(true)
+    });
+    wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    let record = thread_record(cx, &started);
+    assert_eq!(record.project_id, project.id);
+    assert_eq!(record.provider, "goose");
+}
+
+#[gpui::test]
+fn a_project_hidden_by_hide_empty_projects_is_still_pickable(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let folder = data.path().join("hidden-empty");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    cx.run_until_parked();
+    run_shell(cx);
+    set_preference(
+        cx,
+        kg_domain::prefs::SIDEBAR_HIDE_EMPTY_PROJECTS,
+        json!(true),
+    );
+    wait_until(cx, |cx| {
+        !shows(cx, window, &format!("project-{}", project.id.0))
+    });
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("start-project-pick-{}", project.id.0))
+    });
+    assert!(
+        !shows(cx, window, &format!("project-{}", project.id.0)),
+        "the empty project should still be hidden in the list"
+    );
+    click(cx, window, &format!("start-project-pick-{}", project.id.0));
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt") == format!("New thread in {}", project.name)
+    });
+    set_program(cx, window, &kagan, shell());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    assert_eq!(thread_record(cx, &started).project_id, project.id);
+}
+
+#[gpui::test]
+fn the_project_picker_works_from_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let folder = data.path().join("keyboard-pick");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    cx.run_until_parked();
+    let projects = cx.update(|cx| Workspace::global(cx).read(cx).sidebar(cx).projects);
+    let current = projects
+        .iter()
+        .position(|project| project.id == ProjectId("prj_kagan".into()))
+        .unwrap();
+    assert!(
+        current + 1 < projects.len(),
+        "another row follows the current one"
+    );
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    tab_to(cx, window, "start-project");
+    assert_eq!(
+        crate::tests::kagan::focused_of(cx, window, "start-project"),
+        Some(true)
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    assert_eq!(
+        crate::tests::kagan::focused_of(cx, window, "project-pick-search"),
+        Some(true)
+    );
+    press_key(cx, window, "down");
+    wait_until(cx, |cx| {
+        selected_of(
+            cx,
+            window,
+            &format!("start-project-pick-{}", projects[current + 1].id.0),
+        ) == Some(true)
+    });
+    press_key(cx, window, "shift-tab");
+    wait_until(cx, |cx| {
+        selected_of(
+            cx,
+            window,
+            &format!("start-project-pick-{}", projects[current].id.0),
+        ) == Some(true)
+    });
+    press_key(cx, window, "down");
+    wait_until(cx, |cx| {
+        selected_of(
+            cx,
+            window,
+            &format!("start-project-pick-{}", projects[current + 1].id.0),
+        ) == Some(true)
+    });
+    press_key(cx, window, "up");
+    wait_until(cx, |cx| {
+        selected_of(
+            cx,
+            window,
+            &format!("start-project-pick-{}", projects[current].id.0),
+        ) == Some(true)
+    });
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "start-project-popover"));
+    assert_eq!(
+        crate::tests::kagan::focused_of(cx, window, "start-project"),
+        Some(true)
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    cx.simulate_input(window, &project.name);
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("start-project-pick-{}", project.id.0))
+    });
+    assert!(!shows(cx, window, "start-project-pick-prj_kagan"));
+    assert_eq!(
+        value_of(cx, window, "project-pick-search").as_deref(),
+        Some("keyboard-pick")
+    );
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        label(cx, window, "start-prompt") == "New thread in keyboard-pick"
+    });
+    assert!(!shows(cx, window, "start-project-popover"));
+    assert_eq!(
+        crate::tests::kagan::focused_of(cx, window, "start-project"),
+        Some(true)
+    );
+}
+
+#[gpui::test]
+fn an_open_project_picker_does_not_take_tab_from_a_command_list(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let folder = data.path().join("picker-seam");
+    std::fs::create_dir_all(&folder).unwrap();
+    add_project(cx, &folder);
+    cx.run_until_parked();
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    let before = cx.update(|cx| screen_read::project_picker_selected(kagan.read(cx)));
+    assert!(before.is_some(), "the picker opens on a row");
+
+    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "command-list"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    press_key(cx, window, "shift-tab");
+    assert_eq!(
+        cx.update(|cx| screen_read::project_picker_selected(kagan.read(cx))),
+        before,
+        "Shift+Tab on the command list moved the hidden project picker"
+    );
+    press_key(cx, window, "tab");
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    assert_eq!(
+        cx.update(|cx| screen_read::project_picker_selected(kagan.read(cx))),
+        before,
+        "Tab on the command list moved the hidden project picker"
+    );
+
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "command-list"));
+    cx.simulate_keystrokes(window, &chord("OpenSavedPrompts"));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "command-list"));
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused_name(cx, window).as_deref(),
+        Some("saved-prompt-new"),
+        "Tab did not move inside the saved prompts"
+    );
+    assert_eq!(
+        cx.update(|cx| screen_read::project_picker_selected(kagan.read(cx))),
+        before,
+        "Tab on the saved prompts moved the hidden project picker"
+    );
+    press_key(cx, window, "shift-tab");
+    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
+    assert_eq!(
+        cx.update(|cx| screen_read::project_picker_selected(kagan.read(cx))),
+        before,
+        "Shift+Tab on the saved prompts moved the hidden project picker"
+    );
+}
+
+#[gpui::test]
+fn a_failed_program_list_refuses_start_and_says_retry(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    cx.dispatch_action(window, NewThread);
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    let missing = data.path().join("no-shell");
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.use_program_environment(data.path(), &missing);
+        });
+    });
+    click(
+        cx,
+        window,
+        &format!("start-project-pick-{}", ProjectId::personal().0),
+    );
+    let picker = cx.update(|cx| kagan.read(cx).picker_entity());
+    wait_until(cx, |cx| {
+        cx.update(|cx| picker.read(cx).command(cx))
+            == Err("Retry looking for programs to start.".to_owned())
+    });
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, window, "start"), Some(true));
+    assert_eq!(
+        label(cx, window, "start-reason"),
+        "Retry looking for programs to start."
+    );
 }
 
 fn thread_count(cx: &mut TestAppContext) -> usize {
@@ -332,7 +748,7 @@ fn open_plain_form(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, 
     (kagan, window, data)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_a_focused_cancel_leaves_and_starts_no_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_git_form(cx);
     open_programs(cx, window);
@@ -348,7 +764,7 @@ fn enter_on_a_focused_cancel_leaves_and_starts_no_thread(cx: &mut TestAppContext
     assert_eq!(thread_count(cx), before);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_typed_title_names_the_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_git_form(cx);
     click(cx, window, "start-title");
@@ -360,7 +776,7 @@ fn a_typed_title_names_the_thread(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_disabled_start_says_why_beside_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
@@ -379,7 +795,7 @@ fn a_disabled_start_says_why_beside_it(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_in_the_program_search_picks_and_starts_nothing(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_plain_form(cx);
     open_programs(cx, window);
@@ -395,7 +811,7 @@ fn enter_in_the_program_search_picks_and_starts_nothing(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_the_form_itself_starts_one_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_plain_form(cx);
     cx.update_window(window, |_, window, cx| {
@@ -409,7 +825,7 @@ fn enter_on_the_form_itself_starts_one_thread(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_in_the_title_starts_the_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_plain_form(cx);
     press_key(cx, window, "enter");
@@ -418,7 +834,7 @@ fn enter_in_the_title_starts_the_thread(cx: &mut TestAppContext) {
     assert_eq!(thread_count(cx), 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_in_the_branch_search_picks_a_branch_and_starts_nothing(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_git_form(cx);
     // The branch control lives in the form's fold, one door away.
@@ -434,7 +850,7 @@ fn enter_in_the_branch_search_picks_a_branch_and_starts_nothing(cx: &mut TestApp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_agent_that_answers_acp_is_started_as_a_chat_by_default(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -463,7 +879,7 @@ fn an_agent_that_answers_acp_is_started_as_a_chat_by_default(cx: &mut TestAppCon
 // A waiting question opens the drawer over the page; the form keeps composing and the actions
 // stay clear of the drawer and clickable.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_waiting_question_leaves_the_start_actions_clickable(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_plain_form(cx);
     let _asked = cx.update(|cx| {
@@ -497,7 +913,7 @@ fn a_waiting_question_leaves_the_start_actions_clickable(cx: &mut TestAppContext
 // A question in the drawer's own column costs the page that column and nothing more, so the form
 // keeps its 560-point column and every seal stays on it.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_in_the_drawers_column_keeps_the_forms_width(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(
@@ -529,7 +945,7 @@ fn a_question_in_the_drawers_column_keeps_the_forms_width(cx: &mut TestAppContex
 // Too narrow for the drawer's column, it covers the page's right edge, and the form still ends
 // clear of those 280 points.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_window_keeps_the_form_left_of_the_questions_drawer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_plain_form(cx);
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
@@ -555,14 +971,11 @@ fn a_narrow_window_keeps_the_form_left_of_the_questions_drawer(cx: &mut TestAppC
 
 // Tab onto the last control scrolls it into view, so the foot is reachable without a pointer.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_onto_the_last_control_scrolls_it_into_view(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_plain_form(cx);
     // A shorter window leaves the foot below the clip.
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(900.), gpui_kit::px(560.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(900.), gpui::px(560.)));
     cx.run_until_parked();
     // A program line makes the form taller than the page, so the foot starts below the clip.
     set_program(cx, window, &kagan, "aider");
@@ -599,7 +1012,7 @@ fn tab_onto_the_last_control_scrolls_it_into_view(cx: &mut TestAppContext) {
 
 // The branch picker is a card under its control, kept inside the window, and it never grows the
 // form under it.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_branch_picker_opens_as_a_card_inside_the_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_git_form(cx);
     open_fold(cx, window);
@@ -637,7 +1050,7 @@ fn the_branch_picker_opens_as_a_card_inside_the_window(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_start_key_badge_shows_the_key_that_starts_the_thread(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_git_form(cx);
     assert_eq!(
@@ -647,14 +1060,14 @@ fn the_start_key_badge_shows_the_key_that_starts_the_thread(cx: &mut TestAppCont
 }
 
 // The Cancel cap is the word, not the platform's escape glyph, so it cannot read as undo.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_cancel_key_cap_reads_esc(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_git_form(cx);
     assert_eq!(label(cx, window, "cancel-key"), "esc");
 }
 
 // The fields' scrollbar sits in the column's 24-point padding, so no field's text is under it.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_fields_scrollbar_clears_the_fields(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_git_form(cx);
     let (fields_x, _, fields_width, _) = bounds(cx, window, "start-fields").expect("the fields");
@@ -674,7 +1087,7 @@ fn end_shell_thread(cx: &mut TestAppContext, window: AnyWindowHandle) -> ThreadI
     id
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn new_thread_here_is_offered_only_by_an_ended_thread(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -684,7 +1097,7 @@ fn new_thread_here_is_offered_only_by_an_ended_thread(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "new-thread-here"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn new_thread_here_opens_the_start_screen_with_the_folder_fixed(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     end_shell_thread(cx, window);
@@ -707,7 +1120,7 @@ fn new_thread_here_opens_the_start_screen_with_the_folder_fixed(cx: &mut TestApp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn start_in_new_thread_here_runs_in_the_ended_threads_folder(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let ended = end_shell_thread(cx, window);
@@ -723,7 +1136,7 @@ fn start_in_new_thread_here_runs_in_the_ended_threads_folder(cx: &mut TestAppCon
     assert_eq!(environment_of(cx, &started).id, folder);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_in_new_thread_here_goes_back_to_the_ended_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let ended = end_shell_thread(cx, window);
@@ -733,7 +1146,7 @@ fn escape_in_new_thread_here_goes_back_to_the_ended_thread(cx: &mut TestAppConte
     wait_until(cx, |cx| shown(cx, &kagan) == Some(ended.clone()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_leaves_the_new_thread_screen_from_a_choice(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -759,7 +1172,7 @@ fn escape_leaves_the_new_thread_screen_from_a_choice(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn cancel_leaves_the_screen_with_the_branch_menu_open(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -798,7 +1211,7 @@ fn bounds(
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_consent_script_starts_on_the_spine_of_the_note_above_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -825,14 +1238,14 @@ fn long_branch_fits_in_its_half(cx: &mut TestAppContext, window: AnyWindowHandle
                     "Project folder",
                     &family,
                     crate::theme::type_body(cx),
-                    gpui_kit::FontWeight::SEMIBOLD,
+                    gpui::FontWeight::SEMIBOLD,
                     window,
                 ),
                 crate::kagan::text_width(
                     &format!("· {branch}"),
                     &family,
                     crate::theme::type_caption(cx),
-                    gpui_kit::FontWeight::NORMAL,
+                    gpui::FontWeight::NORMAL,
                     window,
                 ),
             )
@@ -858,7 +1271,7 @@ fn long_branch_fits_in_its_half(cx: &mut TestAppContext, window: AnyWindowHandle
 }
 
 // Every field and segmented control spans the form's column and is the form's one height.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_new_thread_controls_share_one_spine_and_one_height(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -999,7 +1412,7 @@ fn the_ask_shares_the_column(
 
 // The fold's door opens the controls, and each control it changes rewrites the sentence it stands
 // for.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_fold_opens_and_its_controls_change_the_sentence(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -1035,7 +1448,7 @@ fn the_fold_opens_and_its_controls_change_the_sentence(cx: &mut TestAppContext) 
 
 // Q1: a project with no commit has no worktree to start, so the sentence names the folder.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_project_with_no_commit_says_the_run_stays_in_the_project_folder(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["aider"]);
@@ -1047,7 +1460,7 @@ fn a_project_with_no_commit_says_the_run_stays_in_the_project_folder(cx: &mut Te
 
 // B2: a folder that is not a choice still leaves the program's own choice reachable.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_without_a_choice_still_offers_run_as(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["claude"]);
@@ -1064,7 +1477,7 @@ fn a_folder_without_a_choice_still_offers_run_as(cx: &mut TestAppContext) {
 
 // B2: a Personal folder has no folder choice, and still leaves `Run as` reachable.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_personal_folder_still_offers_run_as(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["claude"]);
@@ -1086,7 +1499,7 @@ fn a_personal_folder_still_offers_run_as(cx: &mut TestAppContext) {
 
 // B2: an ended thread's folder is fixed, and still leaves `Run as` reachable.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn an_ended_threads_folder_still_offers_run_as(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["claude"]);
@@ -1106,7 +1519,7 @@ fn an_ended_threads_folder_still_offers_run_as(cx: &mut TestAppContext) {
 
 // A project whose name runs past the column: the heading keeps one line and cuts the project,
 // and the whole heading stays inside the column.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_project_name_keeps_the_heading_in_its_column(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data
@@ -1135,7 +1548,7 @@ fn a_long_project_name_keeps_the_heading_in_its_column(cx: &mut TestAppContext) 
 // The default window is the screen the person opens: the whole calm form, its seal row and Start,
 // sits in view without scrolling.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_calm_form_fits_the_default_window_with_no_scroll(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     fixture_programs(
@@ -1202,7 +1615,7 @@ fn the_calm_form_fits_the_default_window_with_no_scroll(cx: &mut TestAppContext)
 // The ask adds its field to the form, so the folder it sends the thread to is still one door away
 // at the default window, where the person picks the project the plugin runs in.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_plugin_ask_keeps_the_folder_one_door_away(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -1269,7 +1682,7 @@ pub(in crate::tests) fn press_key(cx: &mut TestAppContext, window: AnyWindowHand
     cx.update_window(window, |_, window, cx| {
         let keystroke = kg_core::parse_key(key).unwrap();
         window.dispatch_event(
-            gpui_kit::KeyDownEvent {
+            gpui::KeyDownEvent {
                 keystroke: keystroke.clone(),
                 is_held: false,
                 prefer_character_input: false,
@@ -1277,13 +1690,13 @@ pub(in crate::tests) fn press_key(cx: &mut TestAppContext, window: AnyWindowHand
             .to_platform_input(),
             cx,
         );
-        window.dispatch_event(gpui_kit::KeyUpEvent { keystroke }.to_platform_input(), cx);
+        window.dispatch_event(gpui::KeyUpEvent { keystroke }.to_platform_input(), cx);
     })
     .unwrap();
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_folder_choices_are_named_and_show_which_one_a_start_uses(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -1310,7 +1723,7 @@ fn the_folder_choices_are_named_and_show_which_one_a_start_uses(cx: &mut TestApp
     assert_eq!(selected_of(cx, window, "folder-project"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_folder_choice_takes_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());

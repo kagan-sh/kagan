@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui_kit::AsyncApp;
+use gpui::AsyncApp;
 use kg_core::{Requester, Workspace};
 use kg_domain::{ApprovalDetail, InteractionOption, OpError, ThreadId};
 use serde_json::Value;

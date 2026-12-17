@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, VecDeque};
 
-use gpui_kit::component::v_flex;
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, ScrollHandle, SharedString, Styled as _, Subscription, Window,
 };
+use gpui_kit::component::v_flex;
 use kg_core::{Updater, Workspace};
 use kg_domain::{Event, EventKind, PluginId, ThreadId, Timestamp, TurnOutcome, UpdateState};
 use kg_plugins::{PluginStrip, StatusItem};
@@ -431,7 +431,7 @@ impl Kagan {
             .collect();
         let pending = window
             .pending_input_keystrokes()
-            .map_or_default(<[gpui_kit::Keystroke]>::to_vec);
+            .map_or_default(<[gpui::Keystroke]>::to_vec);
         let foot = self.strip_foot(summary.as_ref(), plugins, &hidden, open, &pending, cx)?;
         Some(
             v_flex()

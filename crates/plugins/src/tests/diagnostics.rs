@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{DiagnosticsOp, Op, OpResult, PluginId};
 
 use crate::log::{Level, log};
@@ -18,7 +18,7 @@ fn export(cx: &mut TestAppContext) -> String {
     std::fs::read_to_string(path).unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn diagnostics_counts_the_plugin_log_and_omits_its_messages(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let data = tempfile::tempdir().unwrap();
@@ -35,7 +35,7 @@ fn diagnostics_counts_the_plugin_log_and_omits_its_messages(cx: &mut TestAppCont
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn diagnostics_says_a_plugin_without_a_log_has_no_log(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let data = tempfile::tempdir().unwrap();

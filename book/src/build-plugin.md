@@ -13,16 +13,16 @@ kg plugin install ./hello
 kg plugin dev ./hello
 ```
 
-1. `new` makes the `hello` folder, with a manifest, a job loop and a starter web page.
-2. `check` reads the manifest and the scripts. It refuses an outdated manifest, a missing web page, a script with a syntax error or a `gpui-*` import, and a `kagan/*` import the host does not export. It does not run the plugin.
+1. `new` makes the `hello` folder, with a manifest, a job-loop entry module, a starter web page and type files.
+2. `check` reads the manifest and the scripts. It refuses an outdated manifest, a missing web page, a script with a syntax error or a `gpui-*` import, and a `kagan/*` import the host does not export. It warns on an `<iframe>` or `<form>` in a page. It does not run the plugin.
 3. `install` links the folder. Click **Install** on the card.
-4. `dev` loads the plugin again after each save. Use a second terminal for other commands. A **Hello** tool shows below the threads.
+4. `dev` loads the plugin again after each save. Use a second terminal for other commands. A **Hello** panel door appears in the **Plugins** shelf; open it to show its page below the threads.
 
 `kg plugin logs dev.kagan.hello --follow` shows errors and log lines. `kg plugin types ./hello` writes type files for your editor.
 
 ## The manifest
 
-`kagan.json` describes the plugin and its powers. The starter has these keys:
+`kagan.json` describes the plugin and its powers. A manifest's keys include:
 
 - `id`: the plugin id, such as `dev.kagan.hello`.
 - `name`: the name.
@@ -33,14 +33,14 @@ kg plugin dev ./hello
 - `instruct`: when `true`, the plugin gets a job each time a program starts, and may append text for that start only.
 - `schedules`: runs a job every so many minutes while kagan is open, for example `[{ "id": "sync", "every": 15 }]`. kagan loads the plugin for each run. A missed run is not made up.
 - `powers`: what it can do. The starter asks for none.
-- `commands`: commands you can bind to a key. `"header": true` with `"when": "thread"` also draws the command on the page header. `"menu": true` with `"when": "thread"` also lists it in the thread actions menu.
-- `ui.panels`: `"placement": "left"` is a tool below the threads in the list. `"placement": "center"` is a page that replaces the work. `"placement": "right"` is a tab in the panels. A panel names `"web"`, an HTML file in the plugin such as `ui/index.html`. A web panel draws that file. The page calls `kagan.post` and the script answers with `kagan/panel`. See `examples/plugins/web-panel`.
+- `commands`: commands you can bind to a key. `"header": true` with `"when": "thread"` puts the command at the top of the thread actions menu, above the thread's own rows. `"menu": true` with `"when": "thread"` lists it below the notifications.
+- `ui.panels`: `"placement": "left"` is a left tool below the threads in the list. `"placement": "center"` is a page that replaces the work. `"placement": "right"` is a tab in the right sidebar. A panel names `"web"`, an HTML file in the plugin such as `ui/index.html`. A web panel draws that file. The page calls `window.kagan.post`/`request`; the script handles `page` jobs and replies or pushes with `kagan/panel`. See `examples/plugins/web-panel`.
 - `tools` and `skills`: agent tools and skills. The starter has none.
 - `ui.status`: one plain line in the [foot of the list](window.md#the-lists-foot). See [Status line](#status-line).
 
 kagan refuses a manifest with an unknown key. `kg plugin check ./hello` reports those errors. [docs/plugin-api.md](https://github.com/kagan-sh/kagan/blob/main/docs/plugin-api.md) lists every key, power, and the JavaScript API.
 
-[`examples/plugins`](https://github.com/kagan-sh/kagan/tree/main/examples/plugins) has a panel, a web panel, a sidebar, a review, a chat, a header button, a `kg` command, a theme, and a schedule that runs every minute.
+[`examples/plugins`](https://github.com/kagan-sh/kagan/tree/main/examples/plugins) has a panel, a web panel, a sidebar, a review, a chat, a header command in the thread menu, a `kg` command, a theme, and a schedule that runs every minute.
 
 ## Status line
 

@@ -1,12 +1,12 @@
 use crate::design;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{h_flex, v_flex};
 use kg_domain::ProjectKind;
 
 use super::{BranchPick, Branches, Fold, StartFolder, base_label};
@@ -62,7 +62,7 @@ impl Kagan {
                                         .text_ellipsis()
                                         .ml(px(space(SpaceStep::Xs, cx)))
                                         .text_color(cx.theme().foreground)
-                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .font_weight(gpui::FontWeight::MEDIUM)
                                         .child(strong)
                                 })),
                         ),

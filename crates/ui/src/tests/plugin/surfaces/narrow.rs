@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, TestAppContext, px, size};
 
 /// The minimum window: the list and the page fit side by side, and the drawer has no room.
 pub(in crate::tests) fn narrow(cx: &mut TestAppContext, window: AnyWindowHandle) {

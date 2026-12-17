@@ -1,5 +1,5 @@
 use crate::theme::Tone;
-use gpui_kit::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
+use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Op, OpError, OpResult, PendingInteraction, Thread, ThreadOp};
 
