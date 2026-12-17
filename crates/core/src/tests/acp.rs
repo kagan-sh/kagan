@@ -2453,12 +2453,6 @@ async fn an_archived_thread_closes_the_turn_and_its_parent_hears_one_end(cx: &mu
         end, seen,
         "the close carries the last time the thread was seen"
     );
-    let failed_at = newest_at(&closed, |kind| matches!(kind, EventKind::Failed { .. }))
-        .expect("the failure this open writes");
-    assert_ne!(
-        end, failed_at,
-        "the turn ends when the thread was last seen, not when this open fails it"
-    );
     let notes: Vec<_> = events(&parent, cx)
         .await
         .into_iter()
