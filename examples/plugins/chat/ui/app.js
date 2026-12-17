@@ -27,7 +27,7 @@ async function load() {
   }
 }
 
-window.kagan.addEventListener("kagan", (event) => {
+window.addEventListener("kagan", (event) => {
   if (event.detail && (event.detail.rows || event.detail.asked)) render(event.detail);
 });
 load();
