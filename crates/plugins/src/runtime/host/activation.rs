@@ -278,13 +278,15 @@ async fn plugin_setting(
         })
         .await
 }
-type Prepared = (
-    Vec<HostModule>,
-    Vec<manifest::Fetch>,
-    Entity<process::Processes>,
-    downloads::Downloads,
-    sidecar::Sidecar,
-);
+struct Prepared {
+    modules: Vec<HostModule>,
+    fetch: Vec<manifest::Fetch>,
+    processes: Entity<process::Processes>,
+    downloads: downloads::Downloads,
+    sidecar: sidecar::Sidecar,
+    #[cfg(unix)]
+    watches: crate::runtime::watch::Watches,
+}
 
 impl Active {
     pub(super) fn value(&self, key: &str) -> Option<Value> {
@@ -308,13 +310,13 @@ impl Active {
 
     fn prepare(
         &self,
-        id: &PluginId,
-        data: &Path,
-        workspace_dir: &Path,
+        load: &Prepare<'_>,
         jobs: &Rc<Jobs>,
         secrets: &secret::Store,
+        #[cfg(unix)] watcher: &kg_watch::Watcher,
         cx: &mut App,
     ) -> Result<Prepared> {
+        let (id, data, workspace_dir) = (load.0, load.1, load.2);
         let failed = |error: &dyn std::fmt::Display| {
             OpError::Failed(format!("plugin {id} failed to load: {error}"))
         };
@@ -342,6 +344,8 @@ impl Active {
         }
         let processes = cx.new(|_| process::Processes::default());
         let downloads = downloads::Downloads::default();
+        #[cfg(unix)]
+        let registry = crate::runtime::watch::Watches::new();
         let sidecar = sidecar::Sidecar::new(
             id.clone(),
             data.to_owned(),
@@ -355,6 +359,10 @@ impl Active {
             read_roots: &read,
             processes: &processes,
             downloads: downloads.shared(),
+            #[cfg(unix)]
+            watcher,
+            #[cfg(unix)]
+            watches: &registry,
             sidecar: &sidecar,
         };
         let modules = area::modules(
@@ -377,7 +385,15 @@ impl Active {
         })
         .map(|(_, module)| module)
         .collect();
-        Ok((modules, powers.fetch.clone(), processes, downloads, sidecar))
+        Ok(Prepared {
+            modules,
+            fetch: powers.fetch.clone(),
+            processes,
+            downloads,
+            sidecar,
+            #[cfg(unix)]
+            watches: registry,
+        })
     }
 
     pub(super) fn tool(&self, name: &str) -> Option<(&Tool, &Schema)> {
@@ -389,12 +405,18 @@ impl Active {
     }
 }
 
+struct Prepare<'a>(&'a PluginId, &'a Path, &'a Path);
+
 struct InFlight {
     modules: Vec<HostModule>,
     fetch: Vec<manifest::Fetch>,
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
     sidecar: sidecar::Sidecar,
+    #[cfg(unix)]
+    watches: crate::runtime::watch::Watches,
+    #[cfg(unix)]
+    watcher: kg_watch::Watcher,
     jobs: Rc<Jobs>,
     root: PathBuf,
     entry: String,
@@ -410,6 +432,8 @@ struct ScriptLoaded {
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
     sidecar: sidecar::Sidecar,
+    #[cfg(unix)]
+    watches: crate::runtime::watch::Watches,
 }
 
 fn start_script(
@@ -423,6 +447,10 @@ fn start_script(
         processes,
         downloads,
         sidecar,
+        #[cfg(unix)]
+        watches,
+        #[cfg(unix)]
+        watcher,
         jobs,
         root,
         entry,
@@ -467,12 +495,16 @@ fn start_script(
             processes,
             downloads,
             sidecar,
+            #[cfg(unix)]
+            watches,
         }),
         Err(error) => {
             processes.update(cx, |processes, _| {
                 processes.close();
             });
             downloads.close();
+            #[cfg(unix)]
+            watches.close(&watcher);
             Err(error.to_string())
         }
     }
@@ -525,29 +557,43 @@ impl PluginHost {
         if let Some(waiting) = self.join_loading(id, cx) {
             return waiting;
         }
-        let failed = |error: &dyn std::fmt::Display| {
-            OpError::Failed(format!("plugin {id} failed to load: {error}"))
-        };
         let data = self.plugin_data(id);
-        if let Err(error) = std::fs::create_dir_all(&data).map_err(|e| failed(&e)) {
+        if let Err(error) = std::fs::create_dir_all(&data)
+            .map_err(|error| OpError::Failed(format!("plugin {id} failed to load: {error}")))
+        {
             return Task::ready(Err(error));
         }
+        #[cfg(unix)]
+        let watcher = self.watcher.clone();
         let Some(active) = self.active.get_mut(id) else {
             return Task::ready(Err(OpError::NotFound(format!(
                 "plugin {id} is not enabled"
             ))));
         };
         let jobs = Jobs::new();
-        let (modules, fetch, processes, downloads, sidecar) =
-            match active.prepare(id, &data, &self.data_dir, &jobs, &self.secrets, cx) {
-                Ok(prepared) => prepared,
-                Err(error) => return Task::ready(Err(error)),
-            };
+        let load = Prepare(id, &data, &self.data_dir);
+        let Prepared {
+            modules,
+            fetch,
+            processes,
+            downloads,
+            sidecar,
+            #[cfg(unix)]
+            watches,
+        } = match active.prepare(
+            &load,
+            &jobs,
+            &self.secrets,
+            #[cfg(unix)]
+            &watcher,
+            cx,
+        ) {
+            Ok(prepared) => prepared,
+            Err(error) => return Task::ready(Err(error)),
+        };
         self.next_generation += 1;
         let generation = self.next_generation;
         active.generation = generation;
-        let root = active.root.clone();
-        let entry = active.manifest.entry.clone();
         let (starter, receiver) = async_channel::bounded(1);
         active.loading = Some(Loading {
             generation,
@@ -559,9 +605,13 @@ impl PluginHost {
             processes,
             downloads,
             sidecar,
+            #[cfg(unix)]
+            watches,
+            #[cfg(unix)]
+            watcher,
             jobs,
-            root,
-            entry,
+            root: active.root.clone(),
+            entry: active.manifest.entry.clone(),
             data,
             secrets: self.secrets.clone(),
         };
@@ -639,12 +689,16 @@ impl PluginHost {
         cx: &mut Context<Self>,
     ) -> Result<Rc<Jobs>> {
         let unloaded = || OpError::Failed(format!("plugin {id} was unloaded while loading"));
+        #[cfg(unix)]
+        let watcher = self.watcher.clone();
         let stale = self
             .active
             .get(id)
             .and_then(|active| active.loading.as_ref())
             .is_none_or(|loading| loading.generation != generation);
         if stale {
+            #[cfg(unix)]
+            loaded.watches.close(&watcher);
             let ScriptLoaded {
                 processes,
                 downloads,
@@ -664,6 +718,8 @@ impl PluginHost {
             processes,
             downloads,
             sidecar,
+            #[cfg(unix)]
+            watches,
         } = loaded;
         let runtime = ScriptRuntime::start(cx, id.clone(), script, bridge, wakeup);
         let Some(active) = self.active.get_mut(id).filter(|active| {
@@ -677,6 +733,8 @@ impl PluginHost {
                 processes.close();
             });
             downloads.close();
+            #[cfg(unix)]
+            watches.close(&watcher);
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
@@ -686,6 +744,8 @@ impl PluginHost {
             processes,
             downloads,
             sidecar,
+            #[cfg(unix)]
+            watches,
         });
         let waiters = active
             .loading

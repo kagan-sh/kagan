@@ -2,13 +2,14 @@
 # Product Rust growth against the PR base is checked by scripts/size-budget.sh --base.
 target 35000
 # Cost: vendor Rust went from epic/decouple-deps's 0 to 200198 (+200198), tests included: the vendored gpui-kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress. The vendor ceiling only shrinks.
+# Cost: plugin file watches added 66 lines to host/activation.rs and 10 to host/mod.rs (ceilings 746 and 615 after H1): per-plugin Watches held in Loaded and closed on unload.
 vendor_ceiling 200198
 allow_expect 26
 crates/plugins/src/runtime/ui_host.rs 670
 crates/plugins/src/runtime/process.rs 716
 crates/plugins/src/runtime/threads.rs 697
-crates/plugins/src/runtime/host/activation.rs 700
-crates/plugins/src/runtime/host/mod.rs 612
+crates/plugins/src/runtime/host/activation.rs 760
+crates/plugins/src/runtime/host/mod.rs 622
 crates/ui/src/kagan/sidebar/list.rs 536
 crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 1569

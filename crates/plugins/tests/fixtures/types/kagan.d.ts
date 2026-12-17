@@ -66,6 +66,9 @@ export function exists(path: string): Promise<boolean>;
 declare module "kagan/files" {
 export function read(path: string, options: { offset: number; maxBytes: number }): Promise<{ text: string; next: number; size: number }>;
 export function list(dir: string): Promise<{ path: string; size: number; modifiedMs: number }[]>;
+export function watch(path: string): Promise<void>;
+export function unwatch(path: string): void;
+export function changed(): Promise<string[]>;
 }
 declare module "kagan/process" {
 export function run(program: string, args: string[], options?: { cwd?: string; stdin?: string; timeoutMs?: number; env?: Record<string, string> }): Promise<{ exitCode: number | null; stdout: string; stderr: string }>;

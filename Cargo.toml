@@ -18,6 +18,7 @@ kg-store = { path = "crates/store" }
 kg-terminal = { path = "crates/terminal" }
 kg-ui = { path = "crates/ui" }
 kg-webview = { path = "crates/webview" }
+kg-watch = { path = "crates/watch" }
 
 anyhow = "=1.0.105"
 proptest = "=1.12.0"
