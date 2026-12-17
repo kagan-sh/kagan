@@ -3,6 +3,8 @@
 # Cost: +14 product lines, all in crates/ui/src/kagan/quit.rs: the window-closed hook and its policy check.
 # Cost: product Rust went from main's 127186 to 127232 (+46): the Run scripts header and its one policy flag, the question card's first-line rows, and the kg ui resize op with its window. The ceiling is set to the branch count, and the prototype and ask card files to theirs. The decision text in the lane report records it.
 target 35000
+# Cost: vendor Rust went from epic/decouple-deps's 0 to 208038 (+208038), tests included: the vendored gpui-kit base, component and icon subset in vendor/kit. The vendor ceiling only shrinks.
+vendor_ceiling 208038
 
 # Cost: the wave-1 merges take their polish: product Rust went from the merged 125536 to 125592 (+56): the card's clear that keeps the chosen program, the centred folder note, the saved seal's 24-point target with its derived overhang, and the shelf grouped by plugin with a tooltip naming it. Decision 435 records it.
 # The browser QA fixes add 88 lines on top of main (81383, after #135): the held-thread tab, the hide calls, the page inset, the toolbar and the test-only shown record. The ceiling is set to the merged count.

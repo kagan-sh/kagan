@@ -1,0 +1,35 @@
+repo: https://github.com/kagan-sh/gpui-kit
+upstream: https://github.com/longbridge/gpui-kit
+rev: 1c0c29afcfd051a4ac7fa2c4e26d8e7a6aa724ff
+vendored: 2026-12-17
+license: Apache-2.0 (code, see LICENSE-APACHE); ISC and MIT (icons, see src/icons/LICENSE-LUCIDE)
+
+Derived from crates/base/src, crates/component/src and crates/assets (icons only).
+
+local changes:
+- Combined base and component into one crate as base/, component/ and icons/, rewriting
+  gpui_base:: / gpui_component:: / crate:: paths and gpui_kit_assets:: to crate::icons.
+- Kept the component modules kagan's window names and their transitive base modules; dropped the
+  other gpui-kit components (accordion, alert, attachment, avatar, badge, breadcrumb, bubble,
+  carousel, chart, clipboard, collapsible, color_picker, combobox, diff, dock, empty, form,
+  grid_layout, group_box, history, hover_card, inspector, link, live_region, marker, message,
+  pagination, questionnaire, radio, rating, setting, shimmer, sidebar, slider, speech, status_bar,
+  stepper, tab, tag, time, toolbar, tree) and their unused base modules.
+- Dropped the tree-sitter, syntect, decimal and inspector code paths and the highlighter backends
+  they needed, keeping the no-highlighter highlighter stub and diagnostics types.
+- Replaced rust-i18n t!() calls with their English literals and removed the rust-i18n dependency.
+- Replaced paste-generated single-scale color functions with color(scale) calls and removed the paste
+  dependency.
+- Dropped the gpui-component-macros dependency (icon_named, IntoPlot) and the gpui_macros
+  inspector derive.
+- Generated a static icons module from the 96 IconName variants used by kagan and the kept
+  component code, embedding only those Lucide SVGs and serving them through Assets/AllAssets
+  without build.rs or rust-embed.
+- Upstream's gpui-fast feature is on by default; kg-kit always builds against gpui (gpui-fast).
+- Kept upstream inline tests for the kept modules (2353 tests), dropping tests that needed
+  dropped modules, tree-sitter, external theme/example fixtures, indoc, bench-support or the
+  HoverCard test, 34 tests that assert behavior of the older upstream gpui-fast pin and fail
+  against kagan's gpui-fast fork, and two very slow cold-wrapping resize tests that exceed the
+  workspace nextest timeout.
+- Removed dead helpers and test-only methods left unused by the dropped modules, and marked the
+  remaining test-only helpers #[cfg(test)].

@@ -12,8 +12,9 @@ fi
 
 files=$(mktemp)
 counts=$(mktemp)
+vendor_files=$(mktemp)
 fails=$(mktemp)
-trap 'rm -f "$files" "$counts" "$fails" "$markers"' EXIT
+trap 'rm -f "$files" "$counts" "$vendor_files" "$fails" "$markers"' EXIT
 
 find crates -type f -name '*.rs' | awk -F/ '
   $1 == "crates" {
@@ -30,6 +31,22 @@ while IFS= read -r path; do
   printf '%s %s\n' "$path" "$lines"
 done < "$files" > "$counts"
 
+find vendor -type f -name '*.rs' 2>/dev/null | awk -F/ '
+  $1 == "vendor" {
+    name = $NF
+    if (name == "tests.rs" || name ~ /_test\.rs$/) next
+    for (i = 2; i < NF; i++) if ($i == "tests" || $i == "target") next
+    print
+  }
+' | sort > "$vendor_files"
+
+vendor_total=0
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  lines=$(wc -l < "$path" | tr -d '[:space:]')
+  vendor_total=$((vendor_total + lines))
+done < "$vendor_files"
+
 markers=$(mktemp)
 marker_total=0
 while IFS= read -r path; do
@@ -39,7 +56,7 @@ while IFS= read -r path; do
 done < "$files"
 printf '%s\n' "$marker_total" > "$markers"
 
-awk -v counts="$counts" -v markers="$markers" -v budget="$budget" -v fails="$fails" '
+awk -v counts="$counts" -v markers="$markers" -v vendor_total="$vendor_total" -v budget="$budget" -v fails="$fails" '
 function bad(msg) {
   print msg >> fails
   failed = 1
@@ -64,6 +81,7 @@ BEGIN {
 $1 == "target" { target = $2; next }
 $1 == "total" || $1 == "ceiling" { ceiling = $2; next }
 $1 == "allow_expect" { marker_ceiling = $2; next }
+$1 == "vendor_ceiling" { vendor_ceiling = $2; next }
 NF == 2 && num($2) { cap[$1] = $2; next }
 { bad("size-budget: bad line in " budget ": " $0) }
 END {
@@ -73,6 +91,11 @@ END {
     bad("size-budget: " budget " needs a \"ceiling <lines>\" line")
   else if (total + 0 > ceiling + 0)
     bad("size-budget: product Rust is " total " lines, above the ceiling of " ceiling)
+
+  if (!num(vendor_ceiling))
+    bad("size-budget: " budget " needs a \"vendor_ceiling <lines>\" line")
+  else if (vendor_total + 0 > vendor_ceiling + 0)
+    bad("size-budget: vendor Rust is " vendor_total " lines, above the ceiling of " vendor_ceiling)
 
   if (!num(marker_ceiling))
     bad("size-budget: " budget " needs an \"allow_expect <count>\" ceiling")
@@ -95,6 +118,7 @@ END {
   if (!failed) {
     spare = ceiling - total
     print "size-budget: " total " product lines, within the ceiling of " ceiling " (" spare " to spare)"
+    print "size-budget: " vendor_total " vendor lines, within the ceiling of " vendor_ceiling " (" vendor_ceiling - vendor_total " to spare)"
   }
 }
 ' "$budget"
