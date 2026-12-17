@@ -4877,6 +4877,7 @@ dependencies = [
  "once_cell",
  "raw-window-handle",
  "regex",
+ "resvg",
  "ropey",
  "schemars",
  "serde",
