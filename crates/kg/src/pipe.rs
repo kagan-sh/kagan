@@ -68,28 +68,46 @@ pub(crate) fn current_user_only() -> io::Result<SecurityDescriptor> {
     Ok(SecurityDescriptor(sd))
 }
 
-fn current_user_sid() -> io::Result<String> {
+pub(crate) fn current_user_sid() -> io::Result<String> {
     let mut token: HANDLE = ptr::null_mut();
     // SAFETY: the pseudo handle from GetCurrentProcess needs no closing; `token` is written on success.
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
         return Err(io::Error::last_os_error());
     }
+    token_sid(token)
+}
+
+pub(crate) fn process_user_sid(process: HANDLE) -> io::Result<String> {
+    let mut token: HANDLE = ptr::null_mut();
+    // SAFETY: `process` is an open handle; `token` is written on success.
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    token_sid(token)
+}
+
+fn token_sid(token: HANDLE) -> io::Result<String> {
+    let sid = token_user_sid(token);
+    // SAFETY: `token` is an open handle owned here.
+    unsafe { CloseHandle(token) };
+    sid
+}
+
+fn token_user_sid(token: HANDLE) -> io::Result<String> {
     let mut len = 0u32;
-    // SAFETY: a null buffer of length 0 only asks for the needed length.
-    unsafe { GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &raw mut len) };
-    let mut buffer = vec![0u64; (len as usize).div_ceil(8)];
-    // SAFETY: `buffer` holds at least `len` bytes.
-    let filled = unsafe {
-        GetTokenInformation(
+    // SAFETY: a null buffer only asks the needed length; then `buffer` holds at least `len` bytes.
+    let (filled, buffer) = unsafe {
+        GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &raw mut len);
+        let mut buffer = vec![0u64; (len as usize).div_ceil(8)];
+        let filled = GetTokenInformation(
             token,
             TokenUser,
             buffer.as_mut_ptr().cast(),
             len,
             &raw mut len,
-        )
+        );
+        (filled, buffer)
     };
-    // SAFETY: `token` is an open handle owned here.
-    unsafe { CloseHandle(token) };
     if filled == 0 {
         return Err(io::Error::last_os_error());
     }

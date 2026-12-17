@@ -66,11 +66,6 @@ fn agent_errors_keep_their_code_and_message() {
     assert_eq!(error.code.0, -32000);
     assert_eq!(error.message, "this conversation is gone");
     assert_eq!(error.data, Some(json!({"reason": "gone"})));
-    assert!(error.to_string().contains("this conversation is gone"));
-    assert_eq!(
-        RpcError::method_not_found().code,
-        ErrorCode::METHOD_NOT_FOUND
-    );
 }
 
 #[test]

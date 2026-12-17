@@ -16,7 +16,7 @@ use kg_domain::{Op, OpError, OpResult};
 use serde::Deserialize;
 
 pub(crate) use crate::local_socket::bind;
-use crate::local_socket::{Listener, Name, Stream};
+use crate::local_socket::{Listener, Stream};
 
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -123,7 +123,7 @@ pub(crate) fn location_in(dir: &std::path::Path) -> io::Result<std::ffi::OsStrin
 }
 
 #[cfg(unix)]
-pub(crate) fn name(location: &std::ffi::OsStr) -> io::Result<Name<'static>> {
+pub(crate) fn name(location: &std::ffi::OsStr) -> io::Result<&std::ffi::OsStr> {
     if location.len() > SOCKET_PATH_MAX {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -133,7 +133,7 @@ pub(crate) fn name(location: &std::ffi::OsStr) -> io::Result<Name<'static>> {
             ),
         ));
     }
-    Ok(Name::from_os(location))
+    Ok(location)
 }
 
 #[cfg(windows)]
@@ -150,14 +150,14 @@ pub(crate) fn location() -> io::Result<std::ffi::OsString> {
 }
 
 #[cfg(windows)]
-pub(crate) fn name(location: &std::ffi::OsStr) -> io::Result<Name<'static>> {
+pub(crate) fn name(location: &std::ffi::OsStr) -> io::Result<&std::ffi::OsStr> {
     if location.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "the socket name is empty",
         ));
     }
-    Ok(Name::from_os(location))
+    Ok(location)
 }
 
 /// Checks a `/tmp/kagan-<id>` folder before a client connects to it.
@@ -192,7 +192,7 @@ fn open_unix(location: &std::ffi::OsStr) -> io::Result<Option<Listener>> {
         socket_folder(parent)?;
     }
     let bound = name(location)?;
-    if Stream::connect(bound.borrow()).is_ok() {
+    if Stream::connect(bound).is_ok() {
         return Ok(None);
     }
     reclaim_stale(path)?;
@@ -497,7 +497,7 @@ fn answer(
 pub(crate) struct Client(BufReader<Stream>);
 
 impl Client {
-    pub(crate) fn connect(name: Name<'_>) -> io::Result<Self> {
+    pub(crate) fn connect(name: &std::ffi::OsStr) -> io::Result<Self> {
         Stream::connect(name).map(|stream| Self(BufReader::new(stream)))
     }
 

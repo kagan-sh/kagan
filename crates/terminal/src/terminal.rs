@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use crate::pty::{Child, CommandBuilder, MasterPty};
 use crate::screen::{Edit, Screen};
+use kg_process::UNSET_ENV;
 use shared::Shared;
 
 mod ending;
@@ -127,7 +128,7 @@ impl Terminal {
         if let Some(cwd) = launch.cwd {
             command.cwd(cwd);
         }
-        for key in ["KG_ENVIRONMENT_ID", "KG_DATA_DIR", "KG_NO_START"] {
+        for key in UNSET_ENV {
             command.env_remove(key);
         }
         for (key, value) in launch.env {
@@ -136,7 +137,7 @@ impl Terminal {
         // Without TERM a shell cannot move the cursor back, so its redraws print after the text.
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
-        let child = pair.slave.spawn_command(command)?;
+        let child = pair.spawn_command(command)?;
         #[cfg(unix)]
         drop(pair.slave);
         let process_id = child.process_id();

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::BackgroundExecutor;
 use kg_domain::TEXT_MAX;
-use kg_process::Process;
+use kg_process::{Process, UNSET_ENV};
 
 use super::client::{AcpError, Launch};
 use super::proto::{self, Message};
@@ -30,7 +30,7 @@ pub(super) struct Transport {
 
 pub(super) fn spawn(launch: &Launch) -> Result<Process, AcpError> {
     let mut command = std::process::Command::new(&launch.program);
-    for key in ["KG_ENVIRONMENT_ID", "KG_DATA_DIR", "KG_NO_START"] {
+    for key in UNSET_ENV {
         command.env_remove(key);
     }
     command.args(&launch.args).current_dir(&launch.cwd).envs(
