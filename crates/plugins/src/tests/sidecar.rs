@@ -1,0 +1,864 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use gpui::TestAppContext;
+use kg_domain::{Op, OpError, OpResult, ThreadOp};
+#[cfg(unix)]
+use kg_domain::{PluginId, PluginOp};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+#[cfg(unix)]
+use crate::PluginHostGlobal;
+use crate::manifest::Sidecar as SidecarGrant;
+#[cfg(unix)]
+use crate::module::HostArguments;
+use crate::sidecar::{Restart, StartOptions, bind_port, plan_start, restart_policy};
+
+#[cfg(unix)]
+use super::run;
+use super::{dispatched, installed_at, open, sample_manifest, settled, thread, write_plugin};
+
+const ID: &str = "dev.test.echo";
+
+const PROBE: &str = r#"
+import { next, reply } from "kagan/jobs";
+import * as sidecar from "kagan/sidecar";
+
+(async () => {
+  for (;;) {
+    const job = await next();
+    if (job.kind !== "tool" || job.name !== "probe") { reply(job.id, null); continue; }
+    try {
+      const value = await sidecar[job.input.call](...job.input.args);
+      reply(job.id, { text: JSON.stringify(value === undefined ? null : value) });
+    } catch (error) {
+      reply(job.id, { text: JSON.stringify({ message: String(error), kind: error.kind ?? null }), isError: true });
+    }
+  }
+})();
+"#;
+
+fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("free port");
+    let port = listener.local_addr().expect("address").port();
+    drop(listener);
+    port
+}
+
+fn sidecar_grant(program: &str, port: u16, allow_env: &[&str]) -> Vec<SidecarGrant> {
+    vec![SidecarGrant {
+        program: program.to_owned(),
+        ports: BTreeSet::from([port]),
+        allow_env: allow_env.iter().map(|name| (*name).to_owned()).collect(),
+    }]
+}
+
+fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+fn sidecar_plugin(entries: &[(&str, u16, &[&str])]) -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mut value = sample_manifest();
+    let fetch: Vec<Value> = entries
+        .iter()
+        .map(|(_, port, _)| {
+            json!({ "host": format!("http://127.0.0.1:{port}"), "methods": ["GET"] })
+        })
+        .collect();
+    let sidecar: Vec<Value> = entries
+        .iter()
+        .map(|(program, port, allow_env)| {
+            json!({ "program": program, "ports": [port], "allowEnv": allow_env })
+        })
+        .collect();
+    value["powers"] = json!({ "fetch": fetch, "sidecar": sidecar });
+    value["tools"].as_array_mut().unwrap().push(json!({
+        "name": "probe",
+        "description": "Probe the sidecar",
+        "input": "schemas/any.json",
+        "scope": "all"
+    }));
+    write_plugin(dir.path(), &value);
+    std::fs::write(dir.path().join("main.js"), PROBE).unwrap();
+    dir
+}
+
+fn probe_op(call: &str, args: impl Into<Value>) -> Op {
+    let args = args.into();
+    Op::Thread(ThreadOp::CallTool {
+        id: thread(),
+        name: "probe".into(),
+        input: json!({ "call": call, "args": args }),
+    })
+}
+
+fn decode(reply: Result<OpResult, OpError>) -> Result<Value, Value> {
+    let OpResult::ToolReply { text, is_error } = reply.expect("tool reply") else {
+        panic!("not a tool reply");
+    };
+    let value: Value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+    if is_error { Err(value) } else { Ok(value) }
+}
+
+fn sidecar_call(cx: &mut TestAppContext, call: &str, args: Value) -> Result<Value, Value> {
+    sidecar_call_tick(cx, call, args, Duration::ZERO)
+}
+
+fn sidecar_call_tick(
+    cx: &mut TestAppContext,
+    call: &str,
+    args: Value,
+    tick: Duration,
+) -> Result<Value, Value> {
+    let receive = dispatched(cx, probe_op(call, args));
+    decode(settled(cx, &receive, tick))
+}
+
+fn data_dir(cx: &mut TestAppContext) -> PathBuf {
+    let data = cx.read(|cx| {
+        kg_core::Workspace::global(cx)
+            .read(cx)
+            .data_dir()
+            .to_owned()
+    });
+    data.join("plugins").join(ID).join("data")
+}
+
+fn install_script(cx: &mut TestAppContext, name: &str, body: &str) -> PathBuf {
+    let path = data_dir(cx).join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, body).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    path
+}
+
+#[cfg(unix)]
+fn wait_file(path: &PathBuf) -> String {
+    for _ in 0..2000 {
+        if let Ok(text) = std::fs::read_to_string(path)
+            && !text.trim().is_empty()
+        {
+            return text;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("{} was never written", path.display());
+}
+
+#[cfg(unix)]
+fn close_processes(cx: &mut TestAppContext) -> Vec<async_channel::Receiver<()>> {
+    let host = cx.read(|cx| cx.global::<PluginHostGlobal>().0.clone());
+    cx.update(|cx| {
+        host.update(cx, |host, cx| {
+            let loaded = host
+                .active
+                .get(&PluginId(ID.into()))
+                .and_then(|active| active.loaded.as_ref())
+                .expect("the sidecar plugin is loaded");
+            loaded
+                .processes
+                .update(cx, |processes, _| processes.close())
+        })
+    })
+}
+
+#[cfg(unix)]
+fn loaded_sidecar(cx: &mut TestAppContext) -> crate::sidecar::Sidecar {
+    cx.read(|cx| {
+        cx.global::<PluginHostGlobal>()
+            .0
+            .read(cx)
+            .active
+            .get(&PluginId(ID.into()))
+            .and_then(|active| active.loaded.as_ref())
+            .map(|loaded| loaded.sidecar.clone())
+            .expect("the sidecar plugin is loaded")
+    })
+}
+
+#[cfg(unix)]
+fn listed(cx: &mut TestAppContext) -> kg_domain::Plugin {
+    let OpResult::Plugins(plugins) = run(cx, Op::Plugin(PluginOp::List)).expect("plugin list")
+    else {
+        panic!("not a plugin list");
+    };
+    plugins
+        .into_iter()
+        .find(|plugin| plugin.id == PluginId(ID.into()))
+        .expect("the plugin")
+}
+
+#[test]
+fn restart_policy_waits_one_second_then_five_then_gives_up() {
+    let base = Instant::now();
+    let at = |ms: u64| base + Duration::from_millis(ms);
+    assert_eq!(
+        restart_policy(&[at(0)], at(0)),
+        Restart::After(Duration::from_secs(1))
+    );
+    assert_eq!(
+        restart_policy(&[at(0), at(2_000)], at(2_000)),
+        Restart::After(Duration::from_secs(5))
+    );
+    assert_eq!(
+        restart_policy(&[at(0), at(2_000), at(8_000)], at(8_000)),
+        Restart::GiveUp
+    );
+}
+
+#[test]
+fn restart_policy_never_gives_up_for_crashes_eleven_minutes_apart() {
+    let base = Instant::now();
+    let gap = Duration::from_mins(11);
+    let times: Vec<Instant> = (0..4).map(|index| base + gap * index).collect();
+    for end in 1..=times.len() {
+        assert_eq!(
+            restart_policy(&times[..end], times[end - 1]),
+            Restart::After(Duration::from_secs(1)),
+            "crash {end}"
+        );
+    }
+}
+
+#[test]
+fn start_checks_refuse_bad_program_port_env_and_busy_port() {
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(data.path().join("tool"), "#!/bin/sh\nexit 0\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(
+            data.path().join("tool"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
+    let port = free_port();
+    let grant = sidecar_grant("tool", port, &["NAME"]);
+    let check = |program: &str, port: u16, pairs: &[(&str, &str)]| {
+        plan_start(
+            program,
+            Vec::new(),
+            StartOptions::new(port, env(pairs)),
+            &grant,
+            data.path(),
+        )
+        .map(|_| ())
+    };
+    assert!(check("tool", port, &[]).is_ok());
+    assert_eq!(
+        check("other", port, &[]).unwrap_err().kind(),
+        Some("not-granted")
+    );
+    assert_eq!(
+        check("tool", free_port(), &[]).unwrap_err().kind(),
+        Some("port-not-declared")
+    );
+    assert_eq!(
+        check("tool", port, &[("OTHER", "1")]).unwrap_err().kind(),
+        Some("not-granted")
+    );
+    assert_eq!(
+        check("tool", port, &[("NAME", "a\0b")]).unwrap_err().kind(),
+        Some("invalid")
+    );
+    assert!(check("missing", port, &[]).is_err());
+    let busy = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    assert_eq!(bind_port(port).unwrap_err().kind(), Some("port-busy"));
+    drop(busy);
+    assert!(bind_port(port).is_ok());
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn sidecar_start_reports_running_and_stop_kills_the_tree(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("server.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "server.sh", "#!/bin/sh\necho run >> runs\nsleep 30\n");
+    let started = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
+    assert_eq!(started["state"], "running");
+    assert_eq!(started["program"], "server.sh");
+    assert_eq!(started["port"], port);
+    let pid = started["pid"].as_u64().expect("pid");
+    assert!(super::alive(&pid.to_string()));
+    assert_eq!(
+        listed(cx).note,
+        Some(format!("Keeps server.sh running on port {port}."))
+    );
+    assert_eq!(
+        serde_json::to_value(listed(cx)).unwrap()["note"],
+        format!("Keeps server.sh running on port {port}.")
+    );
+    let kept = cx.read(|cx| {
+        cx.global::<PluginHostGlobal>()
+            .0
+            .read(cx)
+            .status()
+            .into_iter()
+            .find(|status| status.id == PluginId(ID.into()))
+            .and_then(|status| status.kept)
+    });
+    assert_eq!(
+        kept.as_deref(),
+        Some(format!("Keeps server.sh running on port {port}.").as_str())
+    );
+    let again = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
+    assert_eq!(again["pid"], started["pid"]);
+    wait_file(&data_dir(cx).join("runs"));
+    let stopped = sidecar_call(cx, "stop", json!([])).unwrap();
+    assert_eq!(stopped, Value::Null);
+    assert!(super::gone(&pid.to_string()));
+    let status = sidecar_call(cx, "status", json!([])).unwrap();
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["pid"], Value::Null);
+    assert_eq!(listed(cx).note, None);
+    let runs = std::fs::read_to_string(data_dir(cx).join("runs")).unwrap();
+    assert_eq!(
+        runs.lines().count(),
+        1,
+        "a repeated start did not spawn again"
+    );
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_listening_sidecar_returns_its_status_on_a_repeated_start(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("server.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "server.sh", "#!/bin/sh\necho run >> runs\nsleep 30\n");
+    let started = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
+    assert_eq!(started["state"], "running");
+    let pid = started["pid"].as_u64().expect("pid");
+    assert!(super::alive(&pid.to_string()));
+    let _listening = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let again = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
+    assert_eq!(again["pid"], started["pid"]);
+    assert_eq!(again["seq"], started["seq"]);
+    assert_eq!(again["state"], "running");
+    let other = sidecar_call(
+        cx,
+        "start",
+        json!(["server.sh", ["--other"], { "port": port }]),
+    )
+    .unwrap_err();
+    assert_eq!(other["kind"], "program-running", "{other}");
+    wait_file(&data_dir(cx).join("runs"));
+    sidecar_call(cx, "stop", json!([])).unwrap();
+    assert!(super::gone(&pid.to_string()));
+    let runs = std::fs::read_to_string(data_dir(cx).join("runs")).unwrap();
+    assert_eq!(runs.lines().count(), 1);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn closing_processes_before_the_first_poll_spawns_nothing(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("late.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "late.sh", "#!/bin/sh\ntouch spawned\nsleep 30\n");
+    let receive = dispatched(
+        cx,
+        probe_op("start", json!(["late.sh", [], { "port": port }])),
+    );
+    let mut launched = false;
+    for _ in 0..2000 {
+        if let Some(sidecar) = cx.read(|cx| {
+            cx.global::<PluginHostGlobal>()
+                .0
+                .read(cx)
+                .active
+                .get(&PluginId(ID.into()))
+                .and_then(|active| active.loaded.as_ref())
+                .map(|loaded| loaded.sidecar.clone())
+        }) && sidecar.kept().is_some()
+        {
+            launched = true;
+            break;
+        }
+        if !cx.executor().tick() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    assert!(launched, "the start reached launch");
+    let finished = close_processes(cx);
+    let refused = decode(settled(cx, &receive, Duration::ZERO))
+        .expect_err("start is refused after processes close");
+    assert_eq!(refused["kind"], "unloaded", "{refused}");
+    assert!(!data_dir(cx).join("spawned").exists());
+    for _ in 0..2000 {
+        if finished.iter().all(async_channel::Receiver::is_closed) {
+            break;
+        }
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(finished.iter().all(async_channel::Receiver::is_closed));
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("crash.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(
+        cx,
+        "crash.sh",
+        "#!/bin/sh\nn=0\n[ -f runs ] && n=$(cat runs)\necho $((n + 1)) > runs\necho \"run $n\" >&2\nif [ \"$n\" = \"0\" ]; then exit 3; fi\nsleep 30\n",
+    );
+    let started = sidecar_call(cx, "start", json!(["crash.sh", [], { "port": port }])).unwrap();
+    assert_eq!(started["state"], "running");
+    assert_eq!(
+        cx.read(|cx| {
+            cx.global::<PluginHostGlobal>()
+                .0
+                .read(cx)
+                .active
+                .get(&PluginId(ID.into()))
+                .and_then(|active| active.loaded.as_ref())
+                .and_then(|loaded| loaded.sidecar.backoff_deadline())
+        }),
+        None,
+        "a running sidecar holds no backoff timer"
+    );
+    let first_pid = started["pid"].as_u64().expect("first pid");
+    let first_seq = started["seq"].as_u64().expect("first seq");
+    let receive = dispatched(cx, probe_op("changed", json!([first_seq])));
+    let restarting = decode(settled(cx, &receive, Duration::ZERO)).expect("restarting");
+    assert_eq!(restarting["state"], "restarting");
+    assert_eq!(restarting["exitCode"], 3);
+    assert!(
+        restarting["tail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("run 0"),
+        "{restarting}"
+    );
+    assert_eq!(restarting["pid"], Value::Null);
+    assert!(
+        cx.read(|cx| {
+            cx.global::<PluginHostGlobal>()
+                .0
+                .read(cx)
+                .active
+                .get(&PluginId(ID.into()))
+                .and_then(|active| active.loaded.as_ref())
+                .and_then(|loaded| loaded.sidecar.backoff_deadline())
+        })
+        .is_some(),
+        "restarting holds the backoff timer"
+    );
+    let restart_seq = restarting["seq"].as_u64().expect("restart seq");
+    let running =
+        sidecar_call_tick(cx, "changed", json!([restart_seq]), Duration::from_secs(1)).unwrap();
+    assert_eq!(running["state"], "running");
+    let second_pid = running["pid"].as_u64().expect("second pid");
+    assert_ne!(second_pid, first_pid);
+    assert!(super::alive(&second_pid.to_string()));
+    assert_eq!(
+        cx.read(|cx| {
+            cx.global::<PluginHostGlobal>()
+                .0
+                .read(cx)
+                .active
+                .get(&PluginId(ID.into()))
+                .and_then(|active| active.loaded.as_ref())
+                .and_then(|loaded| loaded.sidecar.backoff_deadline())
+        }),
+        None,
+        "the backoff timer clears once running"
+    );
+    sidecar_call(cx, "stop", json!([])).unwrap();
+    assert!(super::gone(&second_pid.to_string()));
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn stopping_around_the_third_fast_crash_resolves_stopped(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("third.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(
+        cx,
+        "third.sh",
+        r#"#!/bin/sh
+n=0
+[ -f runs ] && n=$(cat runs)
+echo $((n + 1)) > runs
+if [ "$n" = "2" ]; then
+  python3 -c '
+import os, time
+os.setsid()
+open("held", "w").write(str(os.getpid()))
+while not os.path.exists("release"):
+    time.sleep(0.01)
+' &
+  while [ ! -f held ]; do sleep 0.01; done
+fi
+exit 2
+"#,
+    );
+    let started = sidecar_call(cx, "start", json!(["third.sh", [], { "port": port }])).unwrap();
+    let seq = started["seq"].as_u64().expect("seq");
+    let restarting = sidecar_call(cx, "changed", json!([seq])).unwrap();
+    assert_eq!(restarting["state"], "restarting");
+    let seq = restarting["seq"].as_u64().expect("seq");
+    let running = sidecar_call_tick(cx, "changed", json!([seq]), Duration::from_secs(1)).unwrap();
+    let seq = running["seq"].as_u64().expect("seq");
+    let restarting = sidecar_call(cx, "changed", json!([seq])).unwrap();
+    assert_eq!(restarting["state"], "restarting");
+    let seq = restarting["seq"].as_u64().expect("seq");
+    let third = sidecar_call_tick(cx, "changed", json!([seq]), Duration::from_secs(1)).unwrap();
+    assert_eq!(third["state"], "running");
+    let held = wait_file(&data_dir(cx).join("held"));
+    assert!(!held.trim().is_empty());
+    let third_pid = third["pid"].as_u64().expect("third pid").to_string();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while super::alive(&third_pid) && Instant::now() < deadline {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!super::alive(&third_pid), "the third run must exit");
+    for _ in 0..20 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let module = crate::sidecar::module(&loaded_sidecar(cx));
+    let stop = module
+        .begin("stop", &HostArguments::new(std::iter::empty()))
+        .unwrap();
+    let (sender, receiver) = async_channel::bounded(1);
+    cx.foreground_executor()
+        .spawn(async move {
+            let _ = sender.send(stop.await).await;
+        })
+        .detach();
+    cx.run_until_parked();
+    std::thread::sleep(Duration::from_millis(10));
+    std::fs::write(data_dir(cx).join("release"), "go").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let outcome = loop {
+        cx.run_until_parked();
+        if let Ok(result) = receiver.try_recv() {
+            break result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "stop() did not resolve after the third crash"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    outcome.expect("stop succeeds");
+    let status = sidecar_call(cx, "status", json!([])).unwrap();
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["pid"], Value::Null);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn three_fast_crashes_fail_and_stop_spawning(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("fail.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(
+        cx,
+        "fail.sh",
+        "#!/bin/sh\necho run >> runs\necho boom >&2\nexit 2\n",
+    );
+    let mut current = sidecar_call(cx, "start", json!(["fail.sh", [], { "port": port }])).unwrap();
+    for _ in 0..2 {
+        let seq = current["seq"].as_u64().expect("seq");
+        current = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
+        assert_eq!(current["state"], "restarting");
+        assert_eq!(current["exitCode"], 2);
+        let seq = current["seq"].as_u64().expect("seq");
+        current = sidecar_call_tick(cx, "changed", json!([seq]), Duration::from_secs(1)).unwrap();
+        assert_eq!(current["state"], "running");
+    }
+    let seq = current["seq"].as_u64().expect("seq");
+    let failed = sidecar_call(cx, "changed", json!([seq])).expect("failed");
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["exitCode"], 2);
+    assert!(failed["tail"].as_str().unwrap_or_default().contains("boom"));
+    let runs = data_dir(cx).join("runs");
+    assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 3);
+    cx.executor().advance_clock(Duration::from_secs(10));
+    cx.run_until_parked();
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 3);
+    let status = sidecar_call(cx, "status", json!([])).unwrap();
+    assert_eq!(status["state"], "failed");
+    let row = listed(cx);
+    assert_eq!(
+        row.error.as_deref(),
+        Some(
+            "fail.sh stopped 3 times in 10 minutes. Turn the plugin off and on, or reload it, to try again."
+        )
+    );
+    assert_eq!(row.note, None);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("tree.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(
+        cx,
+        "tree.sh",
+        "#!/bin/sh\nsleep 1000 &\necho $! > grandchild.pid\nsleep 1000\n",
+    );
+    let started = sidecar_call(cx, "start", json!(["tree.sh", [], { "port": port }])).unwrap();
+    let parent = started["pid"].as_u64().expect("pid").to_string();
+    let grandchild = wait_file(&data_dir(cx).join("grandchild.pid"));
+    let grandchild = grandchild.trim().to_owned();
+    assert!(super::alive(&parent));
+    assert!(super::alive(&grandchild));
+    let finished = close_processes(cx);
+    assert!(!finished.is_empty());
+    for _ in 0..2000 {
+        if finished.iter().all(async_channel::Receiver::is_closed) {
+            break;
+        }
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(finished.iter().all(async_channel::Receiver::is_closed));
+    assert!(super::gone(&parent));
+    assert!(super::gone(&grandchild));
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn stop_programs_kills_a_running_sidecar(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("quit.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "quit.sh", "#!/bin/sh\nsleep 30\n");
+    let started = sidecar_call(cx, "start", json!(["quit.sh", [], { "port": port }])).unwrap();
+    let pid = started["pid"].as_u64().expect("pid").to_string();
+    assert!(super::alive(&pid));
+    let wait = cx.update(|cx| {
+        let host = cx.global::<PluginHostGlobal>().0.clone();
+        host.update(cx, crate::PluginHost::stop_programs)
+    });
+    cx.foreground_executor().block_test(wait);
+    assert!(super::gone(&pid));
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn closing_processes_while_restarting_spawns_nothing_after(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("restart.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "restart.sh", "#!/bin/sh\necho run >> runs\nexit 5\n");
+    let started = sidecar_call(cx, "start", json!(["restart.sh", [], { "port": port }])).unwrap();
+    let seq = started["seq"].as_u64().expect("seq");
+    let restarting = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
+    assert_eq!(restarting["state"], "restarting");
+    let finished = close_processes(cx);
+    let closed_at = Instant::now();
+    for _ in 0..2000 {
+        if finished.iter().all(async_channel::Receiver::is_closed) {
+            break;
+        }
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(finished.iter().all(async_channel::Receiver::is_closed));
+    assert!(closed_at.elapsed() < Duration::from_secs(2));
+    cx.executor().advance_clock(Duration::from_secs(10));
+    cx.run_until_parked();
+    std::thread::sleep(Duration::from_millis(50));
+    let runs = data_dir(cx).join("runs");
+    assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 1);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_busy_port_refuses_start_and_spawns_nothing(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("busy.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "busy.sh", "#!/bin/sh\necho spawned > spawned\nexit 0\n");
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let refused = sidecar_call(cx, "start", json!(["busy.sh", [], { "port": port }])).unwrap_err();
+    assert_eq!(refused["kind"], "port-busy", "{refused}");
+    assert_eq!(sidecar_call(cx, "status", json!([])).unwrap(), Value::Null);
+    assert!(!data_dir(cx).join("spawned").exists());
+    drop(listener);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn start_refuses_undeclared_port_ungranted_program_and_second_program_by_kind(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let (p1, p2) = (free_port(), free_port());
+    let plugin = sidecar_plugin(&[("one.sh", p1, &[]), ("two.sh", p2, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "one.sh", "#!/bin/sh\ntouch ran-one\nsleep 30\n");
+    install_script(cx, "two.sh", "#!/bin/sh\ntouch ran-two\nsleep 30\n");
+    sidecar_call(cx, "start", json!(["one.sh", [], { "port": p1 }])).unwrap();
+    let undeclared = sidecar_call(cx, "start", json!(["one.sh", [], { "port": p2 }])).unwrap_err();
+    assert_eq!(undeclared["kind"], "port-not-declared", "{undeclared}");
+    let ungranted = sidecar_call(cx, "start", json!(["ghost.sh", [], { "port": p1 }])).unwrap_err();
+    assert_eq!(ungranted["kind"], "not-granted", "{ungranted}");
+    let second = sidecar_call(cx, "start", json!(["two.sh", [], { "port": p2 }])).unwrap_err();
+    assert_eq!(second["kind"], "program-running", "{second}");
+    assert!(!data_dir(cx).join("ran-two").exists());
+    let ungranted_env = sidecar_call(
+        cx,
+        "start",
+        json!(["one.sh", [], { "port": p1, "env": { "NOPE": "1" } }]),
+    )
+    .unwrap_err();
+    assert_eq!(ungranted_env["kind"], "not-granted", "{ungranted_env}");
+    sidecar_call(cx, "stop", json!([])).unwrap();
+    let two = sidecar_call(cx, "start", json!(["two.sh", [], { "port": p2 }])).unwrap();
+    assert_eq!(two["state"], "running");
+    sidecar_call(cx, "stop", json!([])).unwrap();
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn sidecar_env_drops_host_names_and_tokens(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("env.sh", port, &["ALLOWED"])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "env.sh", "#!/bin/sh\nenv\nexit 0\n");
+    let started = sidecar_call(
+        cx,
+        "start",
+        json!(["env.sh", [], { "port": port, "env": { "ALLOWED": "yes" } }]),
+    )
+    .unwrap();
+    let seq = started["seq"].as_u64().expect("seq");
+    let restarting = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
+    let tail = restarting["tail"].as_str().unwrap_or_default();
+    assert!(tail.contains("ALLOWED=yes"), "{tail}");
+    for name in ["GH_TOKEN=", "SSH_AUTH_SOCK=", "KG_", "KAGAN_"] {
+        assert!(!tail.contains(name), "{name} leaked: {tail}");
+    }
+    sidecar_call(cx, "stop", json!([])).unwrap();
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn changed_returns_the_newest_state_after_skipped_changes(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("skip.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(
+        cx,
+        "skip.sh",
+        "#!/bin/sh\nn=0\n[ -f runs ] && n=$(cat runs)\necho $((n + 1)) > runs\nif [ \"$n\" = \"0\" ]; then exit 1; fi\nsleep 30\n",
+    );
+    let started = sidecar_call(cx, "start", json!(["skip.sh", [], { "port": port }])).unwrap();
+    let old_seq = started["seq"].as_u64().expect("seq");
+    let runs = data_dir(cx).join("runs");
+    let mut latest = started.clone();
+    for _ in 0..2000 {
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+        if std::fs::read_to_string(&runs).is_ok_and(|text| text.trim() == "2") {
+            let status = sidecar_call(cx, "status", json!([])).unwrap();
+            if status["state"] == "running" {
+                latest = status;
+                break;
+            }
+        }
+    }
+    assert_eq!(latest["state"], "running");
+    assert!(latest["seq"].as_u64().unwrap() >= old_seq + 2, "{latest}");
+    let changed = sidecar_call(cx, "changed", json!([old_seq])).unwrap();
+    assert_eq!(changed["seq"], latest["seq"]);
+    assert_eq!(changed["state"], "running");
+    sidecar_call(cx, "stop", json!([])).unwrap();
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn changed_rejects_when_the_plugin_unloads(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("wait.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "wait.sh", "#!/bin/sh\nsleep 30\n");
+    let started = sidecar_call(cx, "start", json!(["wait.sh", [], { "port": port }])).unwrap();
+    let seq = started["seq"].as_u64().expect("seq");
+    let sidecar = cx.read(|cx| {
+        cx.global::<PluginHostGlobal>()
+            .0
+            .read(cx)
+            .active
+            .get(&PluginId(ID.into()))
+            .and_then(|active| active.loaded.as_ref())
+            .map(|loaded| loaded.sidecar.clone())
+            .expect("the sidecar plugin is loaded")
+    });
+    let task = cx
+        .foreground_executor()
+        .spawn(async move { sidecar.changed_after(seq).await });
+    cx.run_until_parked();
+    run(
+        cx,
+        Op::Plugin(PluginOp::Disable {
+            id: PluginId(ID.into()),
+        }),
+    )
+    .unwrap();
+    let error = cx.foreground_executor().block_test(task).unwrap_err();
+    assert_eq!(error.kind(), Some("unloaded"));
+    assert!(error.to_string().contains("the plugin was unloaded"));
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn windows_sidecar_starts_a_cmd_and_kills_it(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("server.cmd", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "server.cmd", "@echo off\r\nping -t 127.0.0.1 > nul\r\n");
+    let started = sidecar_call(cx, "start", json!(["server.cmd", [], { "port": port }])).unwrap();
+    assert_eq!(started["state"], "running");
+    let pid = started["pid"].as_u64().expect("pid");
+    sidecar_call(cx, "stop", json!([])).unwrap();
+    let stopped = sidecar_call(cx, "status", json!([])).unwrap();
+    assert_eq!(stopped["state"], "stopped");
+    let output = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .output();
+    assert!(
+        output.is_ok_and(|output| !String::from_utf8_lossy(&output.stdout).contains(&pid.to_string()))
+    );
+}

@@ -75,6 +75,7 @@ import * as browser from "kagan/browser";
             }),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

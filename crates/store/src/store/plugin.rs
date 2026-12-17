@@ -100,6 +100,7 @@ impl super::Store {
                     approved: row.get::<_, Json<_>>("approved")?.0,
                     skills: row.get::<_, Json<_>>("skills")?.0,
                     error: None,
+                    note: None,
                     state: None,
                 })
             })?

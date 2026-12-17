@@ -12,7 +12,9 @@ use crate::host::{Bridge, ScriptRuntime};
 use crate::jobs::Jobs;
 use crate::manifest::{self, AgentChoice, Grant, Setting, Tool};
 use crate::module::HostModule;
-use crate::{Level, Result, area, commands, downloads, process, schedule, secret, watchdog};
+use crate::{
+    Level, Result, area, commands, downloads, process, schedule, secret, sidecar, watchdog,
+};
 
 use super::{Active, Discovered, Hold, Loaded, Loading, PluginHost, Schema, hold};
 
@@ -281,6 +283,7 @@ type Prepared = (
     Vec<manifest::Fetch>,
     Entity<process::Processes>,
     downloads::Downloads,
+    sidecar::Sidecar,
 );
 
 impl Active {
@@ -339,12 +342,20 @@ impl Active {
         }
         let processes = cx.new(|_| process::Processes::default());
         let downloads = downloads::Downloads::default();
+        let sidecar = sidecar::Sidecar::new(
+            id.clone(),
+            data.to_owned(),
+            &self.grant,
+            secrets.clone(),
+            processes.clone(),
+        );
         let bound = area::Bound {
             grant: &self.grant,
             root: &self.root,
             read_roots: &read,
             processes: &processes,
             downloads: downloads.shared(),
+            sidecar: &sidecar,
         };
         let modules = area::modules(
             id,
@@ -362,10 +373,11 @@ impl Active {
             area::Gate::Always => true,
             area::Gate::Area(area) => powers.areas.contains(area),
             area::Gate::Downloads => !powers.downloads.is_empty(),
+            area::Gate::Sidecar => !powers.sidecar.is_empty(),
         })
         .map(|(_, module)| module)
         .collect();
-        Ok((modules, powers.fetch.clone(), processes, downloads))
+        Ok((modules, powers.fetch.clone(), processes, downloads, sidecar))
     }
 
     pub(super) fn tool(&self, name: &str) -> Option<(&Tool, &Schema)> {
@@ -382,6 +394,7 @@ struct InFlight {
     fetch: Vec<manifest::Fetch>,
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
+    sidecar: sidecar::Sidecar,
     jobs: Rc<Jobs>,
     root: PathBuf,
     entry: String,
@@ -396,6 +409,7 @@ struct ScriptLoaded {
     jobs: Rc<Jobs>,
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
+    sidecar: sidecar::Sidecar,
 }
 
 fn start_script(
@@ -408,6 +422,7 @@ fn start_script(
         fetch,
         processes,
         downloads,
+        sidecar,
         jobs,
         root,
         entry,
@@ -451,6 +466,7 @@ fn start_script(
             jobs,
             processes,
             downloads,
+            sidecar,
         }),
         Err(error) => {
             processes.update(cx, |processes, _| {
@@ -522,7 +538,7 @@ impl PluginHost {
             ))));
         };
         let jobs = Jobs::new();
-        let (modules, fetch, processes, downloads) =
+        let (modules, fetch, processes, downloads, sidecar) =
             match active.prepare(id, &data, &self.data_dir, &jobs, &self.secrets, cx) {
                 Ok(prepared) => prepared,
                 Err(error) => return Task::ready(Err(error)),
@@ -542,6 +558,7 @@ impl PluginHost {
             fetch,
             processes,
             downloads,
+            sidecar,
             jobs,
             root,
             entry,
@@ -646,6 +663,7 @@ impl PluginHost {
             jobs,
             processes,
             downloads,
+            sidecar,
         } = loaded;
         let runtime = ScriptRuntime::start(cx, id.clone(), script, bridge, wakeup);
         let Some(active) = self.active.get_mut(id).filter(|active| {
@@ -654,6 +672,7 @@ impl PluginHost {
                 .as_ref()
                 .is_some_and(|loading| loading.generation == generation)
         }) else {
+            sidecar.close();
             processes.update(cx, |processes, _| {
                 processes.close();
             });
@@ -666,6 +685,7 @@ impl PluginHost {
             jobs: jobs.clone(),
             processes,
             downloads,
+            sidecar,
         });
         let waiters = active
             .loading

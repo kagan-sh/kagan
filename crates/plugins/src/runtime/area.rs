@@ -20,6 +20,7 @@ pub(crate) struct Bound<'a> {
     pub read_roots: &'a [PathBuf],
     pub processes: &'a Entity<crate::process::Processes>,
     pub downloads: Arc<AtomicBool>,
+    pub sidecar: &'a crate::sidecar::Sidecar,
 }
 
 /// What `host.settings()` reads.
@@ -34,6 +35,7 @@ pub(crate) enum Gate {
     Always,
     Area(Area),
     Downloads,
+    Sidecar,
 }
 
 thread_local! {
@@ -134,6 +136,10 @@ pub(crate) fn modules(
         }
         None => HostModule::new("kagan/downloads").declarations(crate::downloads::DECLARATIONS),
     };
+    let sidecar = match bound {
+        Some(bound) => crate::sidecar::module(bound.sidecar),
+        None => HostModule::new("kagan/sidecar").declarations(crate::sidecar::DECLARATIONS),
+    };
     let files = crate::files::module(bound.map(|bound| bound.read_roots), id, &values.secrets);
     let status = values.status.clone();
     let secrets = values.secrets.clone();
@@ -149,6 +155,7 @@ pub(crate) fn modules(
         (Gate::Always, files),
         (Gate::Area(Area::Process), process),
         (Gate::Downloads, downloads),
+        (Gate::Sidecar, sidecar),
         (Gate::Area(Area::Threads), crate::threads::module(id)),
         (Gate::Area(Area::Chat), crate::chat::module()),
         (

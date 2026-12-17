@@ -144,6 +144,7 @@ import {{ setStatus }} from "kagan/host";
             }),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();
@@ -186,6 +187,7 @@ pub(super) fn install_timer_status(data: &std::path::Path) {
             approved: serde_json::json!({"powers": {}, "folders": {}, "status": "Push"}),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

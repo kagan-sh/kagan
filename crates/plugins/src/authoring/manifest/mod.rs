@@ -16,7 +16,7 @@ pub(crate) use settings::schema_failure;
 pub(crate) use fetch::Method;
 pub(crate) use fetch::{
     Area, Download, Env, Fetch, FetchKind, LOCAL_FETCH_CAP, MAX_SIDECAR, MAX_SIDECAR_PORTS, Powers,
-    Program, ProgramSource, is_forbidden_child_env, is_ip_literal, parse_fetch_host,
+    Program, ProgramSource, Sidecar, is_forbidden_child_env, is_ip_literal, parse_fetch_host,
 };
 pub use fetch::{ViewGrant, ViewScheme};
 pub(crate) use grant::Grant;

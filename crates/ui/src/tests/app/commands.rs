@@ -123,6 +123,7 @@ import { log } from "kagan/host";
             approved: serde_json::json!({ "powers": {}, "downloads": {}, "folders": {} }),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

@@ -83,6 +83,7 @@ async fn start(
         approved: serde_json::to_value(&grant)?,
         skills: manifest.skills.clone(),
         error: None,
+        note: None,
         state: None,
     };
     let info = PluginPreview {
