@@ -19,27 +19,32 @@ use kqueue as platform;
 mod inotify;
 #[cfg(target_os = "linux")]
 use inotify as platform;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as platform;
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 mod unsupported;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 use unsupported as platform;
 
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
 use unix as host_fs;
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 use unsupported as host_fs;
+#[cfg(windows)]
+use windows as host_fs;
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
 
-#[cfg(unix)]
 const SETTLE: Duration = Duration::from_millis(100);
 
 pub struct Folder {
     pub(crate) path: PathBuf,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(crate) dir: File,
 }
 
@@ -73,14 +78,10 @@ pub struct Change {
 
 pub type Notify = Arc<dyn Fn(Change) + Send + Sync>;
 
-#[cfg(unix)]
 pub(crate) enum SourceEvent {
     Activity(u64),
     Gone(u64),
 }
-
-#[cfg(not(unix))]
-pub(crate) enum SourceEvent {}
 
 #[derive(Clone)]
 pub struct Watcher {
@@ -145,12 +146,12 @@ impl Watcher {
         self.inner.folders.load(Ordering::SeqCst)
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn reset_wake_count(&self) {
         self.inner.wake_count.store(0, Ordering::SeqCst);
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn wake_count(&self) -> u64 {
         self.inner.wake_count.load(Ordering::SeqCst)
     }
@@ -505,7 +506,6 @@ impl ThreadState {
             .map(|deadline| deadline.saturating_duration_since(now))
     }
 
-    #[cfg(unix)]
     fn apply_events(&mut self, events: Vec<SourceEvent>) {
         for event in events {
             match event {
@@ -524,10 +524,5 @@ impl ThreadState {
                 }
             }
         }
-    }
-
-    #[cfg(not(unix))]
-    fn apply_events(&mut self, _events: Vec<SourceEvent>) {
-        let _ = self;
     }
 }

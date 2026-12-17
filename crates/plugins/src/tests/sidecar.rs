@@ -289,6 +289,7 @@ fn sidecar_start_reports_running_and_stop_kills_the_tree(cx: &mut TestAppContext
     install_script(cx, "server.sh", "#!/bin/sh\necho run >> runs\nsleep 30\n");
     let started = sidecar_call(cx, "start", json!(["server.sh", [], { "port": port }])).unwrap();
     assert_eq!(started["state"], "running");
+    assert_eq!(started["reason"], Value::Null);
     assert_eq!(started["program"], "server.sh");
     assert_eq!(started["port"], port);
     let pid = started["pid"].as_u64().expect("pid");
@@ -322,6 +323,7 @@ fn sidecar_start_reports_running_and_stop_kills_the_tree(cx: &mut TestAppContext
     assert!(super::gone(&pid.to_string()));
     let status = sidecar_call(cx, "status", json!([])).unwrap();
     assert_eq!(status["state"], "stopped");
+    assert_eq!(status["reason"], Value::Null);
     assert_eq!(status["pid"], Value::Null);
     assert_eq!(listed(cx).note, None);
     let runs = std::fs::read_to_string(data_dir(cx).join("runs")).unwrap();
@@ -443,6 +445,7 @@ fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppCont
     let receive = dispatched(cx, probe_op("changed", json!([first_seq])));
     let restarting = decode(settled(cx, &receive, Duration::ZERO)).expect("restarting");
     assert_eq!(restarting["state"], "restarting");
+    assert_eq!(restarting["reason"], "crashed");
     assert_eq!(restarting["exitCode"], 3);
     assert!(
         restarting["tail"]
@@ -589,6 +592,7 @@ fn three_fast_crashes_fail_and_stop_spawning(cx: &mut TestAppContext) {
         let seq = current["seq"].as_u64().expect("seq");
         current = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
         assert_eq!(current["state"], "restarting");
+        assert_eq!(current["reason"], "crashed");
         assert_eq!(current["exitCode"], 2);
         let seq = current["seq"].as_u64().expect("seq");
         current = sidecar_call_tick(cx, "changed", json!([seq]), Duration::from_secs(1)).unwrap();
@@ -597,6 +601,7 @@ fn three_fast_crashes_fail_and_stop_spawning(cx: &mut TestAppContext) {
     let seq = current["seq"].as_u64().expect("seq");
     let failed = sidecar_call(cx, "changed", json!([seq])).expect("failed");
     assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["reason"], "crashed");
     assert_eq!(failed["exitCode"], 2);
     assert!(failed["tail"].as_str().unwrap_or_default().contains("boom"));
     let runs = data_dir(cx).join("runs");
@@ -712,6 +717,37 @@ fn a_busy_port_refuses_start_and_spawns_nothing(cx: &mut TestAppContext) {
     assert_eq!(sidecar_call(cx, "status", json!([])).unwrap(), Value::Null);
     assert!(!data_dir(cx).join("spawned").exists());
     drop(listener);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_bind_failure_during_restart_reports_port_busy_reason(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("busy-restart.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "busy-restart.sh", "#!/bin/sh\necho first >&2\nexit 3\n");
+    let started = sidecar_call(
+        cx,
+        "start",
+        json!(["busy-restart.sh", [], { "port": port }]),
+    )
+    .unwrap();
+    let seq = started["seq"].as_u64().expect("seq");
+    let crashed = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
+    assert_eq!(crashed["state"], "restarting");
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let seq = crashed["seq"].as_u64().expect("seq");
+    let busy = sidecar_call_tick(cx, "changed", json!([seq]), Duration::from_secs(1)).unwrap();
+    assert_eq!(busy["state"], "restarting");
+    assert_eq!(busy["reason"], "port-busy");
+    assert_eq!(busy["exitCode"], Value::Null);
+    assert_eq!(busy["tail"], "");
+    drop(listener);
+    sidecar_call(cx, "stop", json!([])).unwrap();
+    let status = sidecar_call(cx, "status", json!([])).unwrap();
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["reason"], Value::Null);
 }
 
 #[cfg(unix)]

@@ -15,8 +15,8 @@ use crate::Level;
 use crate::module::HostError;
 
 use super::{
-    OUTPUT_TAIL, Restart, RunConfig, Shared, SidecarState, SidecarStatus, program_label,
-    restart_policy,
+    OUTPUT_TAIL, Restart, RunConfig, Shared, SidecarReason, SidecarState, SidecarStatus,
+    program_label, restart_policy,
 };
 
 pub(super) struct Run {
@@ -61,6 +61,7 @@ impl Run {
                     SidecarState::Stopped,
                     self.restarts,
                     None,
+                    Some(SidecarReason::Invalid),
                     String::new(),
                 );
                 if let Some(reply) = self.spawned.take() {
@@ -83,14 +84,22 @@ impl Run {
                 }
             };
             let tail = current.finish().await;
-            let last_exit = exit.as_ref().ok().and_then(std::process::ExitStatus::code);
-            let mut last_tail = match &exit {
-                Ok(_) => tail,
-                Err(error) => format!("{error}: {tail}"),
+            let last_exit = match &exit {
+                Ok(status) => status.code(),
+                Err(error) => {
+                    self.shared.log(
+                        Level::Warn,
+                        &format!(
+                            "sidecar {} wait failed: {error}",
+                            program_label(&self.config.program)
+                        ),
+                    );
+                    None
+                }
             };
-            log_exit(&self.shared, &self.config, last_exit, &last_tail);
+            log_exit(&self.shared, &self.config, last_exit, &tail);
             self.crashes.push(Instant::now());
-            match self.restart(last_exit, &mut last_tail).await {
+            match self.restart(last_exit, tail, SidecarReason::Crashed).await {
                 Some(child) => current = child,
                 None => return,
             }
@@ -100,7 +109,8 @@ impl Run {
     async fn restart(
         &mut self,
         mut last_exit: Option<i32>,
-        last_tail: &mut String,
+        mut last_tail: String,
+        mut last_reason: SidecarReason,
     ) -> Option<ChildRun> {
         loop {
             match restart_policy(&self.crashes, Instant::now()) {
@@ -111,12 +121,13 @@ impl Run {
                         SidecarState::Failed,
                         self.restarts,
                         last_exit,
+                        Some(last_reason),
                         last_tail.clone(),
                     );
                     self.shared.log(
                         Level::Error,
                         &format!(
-                            "{} stopped 3 times in 10 minutes; not restarting: exit {:?}: {last_tail}",
+                            "{} stopped 3 times in 10 minutes; not restarting ({last_reason:?}): exit {:?}: {last_tail}",
                             program_label(&self.config.program),
                             last_exit
                         ),
@@ -130,6 +141,7 @@ impl Run {
                         &self.config,
                         self.restarts,
                         last_exit,
+                        last_reason,
                         last_tail.clone(),
                         delay,
                     );
@@ -162,7 +174,8 @@ impl Run {
                             ),
                         );
                         last_exit = None;
-                        *last_tail = error.to_string();
+                        last_tail = String::new();
+                        last_reason = SidecarReason::PortBusy;
                         self.crashes.push(Instant::now());
                         continue;
                     }
@@ -186,7 +199,8 @@ impl Run {
                                 ),
                             );
                             last_exit = None;
-                            *last_tail = error.to_string();
+                            last_tail = String::new();
+                            last_reason = SidecarReason::Invalid;
                             self.crashes.push(Instant::now());
                         }
                     }
@@ -204,6 +218,7 @@ fn end_control(shared: &Shared, config: &RunConfig, control: Control, restarts: 
                 config,
                 SidecarState::Stopped,
                 restarts,
+                None,
                 None,
                 String::new(),
             );
@@ -224,6 +239,7 @@ pub(super) fn make_status(
     pid: Option<u32>,
     restarts: u32,
     exit_code: Option<i32>,
+    reason: Option<SidecarReason>,
     tail: String,
 ) -> SidecarStatus {
     SidecarStatus {
@@ -234,6 +250,7 @@ pub(super) fn make_status(
         pid,
         restarts,
         exit_code,
+        reason,
         tail,
     }
 }
@@ -246,6 +263,7 @@ fn publish_running(shared: &Shared, config: &RunConfig, pid: u32, restarts: u32)
         Some(pid),
         restarts,
         None,
+        None,
         String::new(),
     ))
 }
@@ -255,6 +273,7 @@ fn publish_restarting(
     config: &RunConfig,
     restarts: u32,
     exit_code: Option<i32>,
+    reason: SidecarReason,
     tail: String,
     delay: Duration,
 ) -> SidecarStatus {
@@ -266,6 +285,7 @@ fn publish_restarting(
         None,
         restarts,
         exit_code,
+        Some(reason),
         tail,
     ))
 }
@@ -276,6 +296,7 @@ fn finish_state(
     state: SidecarState,
     restarts: u32,
     exit_code: Option<i32>,
+    reason: Option<SidecarReason>,
     tail: String,
 ) -> SidecarStatus {
     let mut inner = shared.lock();
@@ -285,12 +306,14 @@ fn finish_state(
         .is_some_and(|active| active.stop_requested);
     inner.active = None;
     inner.backoff = None;
-    let (state, exit_code, tail) = if stop_requested && state == SidecarState::Failed {
-        (SidecarState::Stopped, None, String::new())
+    let (state, exit_code, reason, tail) = if stop_requested && state == SidecarState::Failed {
+        (SidecarState::Stopped, None, None, String::new())
     } else {
-        (state, exit_code, tail)
+        (state, exit_code, reason, tail)
     };
-    inner.publish(make_status(config, state, None, restarts, exit_code, tail))
+    inner.publish(make_status(
+        config, state, None, restarts, exit_code, reason, tail,
+    ))
 }
 
 fn log_exit(shared: &Shared, config: &RunConfig, exit_code: Option<i32>, tail: &str) {

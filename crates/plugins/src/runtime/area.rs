@@ -20,9 +20,7 @@ pub(crate) struct Bound<'a> {
     pub read_roots: &'a [PathBuf],
     pub processes: &'a Entity<crate::process::Processes>,
     pub downloads: Arc<AtomicBool>,
-    #[cfg(unix)]
     pub watcher: &'a kg_watch::Watcher,
-    #[cfg(unix)]
     pub watches: &'a crate::runtime::watch::Watches,
     pub sidecar: &'a crate::sidecar::Sidecar,
 }
@@ -146,11 +144,9 @@ pub(crate) fn modules(
     };
     let files = crate::files::module(
         bound.map(|bound| bound.read_roots),
-        #[cfg(unix)]
         bound.map(|bound| (bound.watcher, bound.watches)),
         id,
         &values.secrets,
-        #[cfg(unix)]
         data,
     );
     let status = values.status.clone();

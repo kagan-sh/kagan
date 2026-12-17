@@ -284,7 +284,6 @@ struct Prepared {
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
     sidecar: sidecar::Sidecar,
-    #[cfg(unix)]
     watches: crate::runtime::watch::Watches,
 }
 
@@ -313,7 +312,7 @@ impl Active {
         load: &Prepare<'_>,
         jobs: &Rc<Jobs>,
         secrets: &secret::Store,
-        #[cfg(unix)] watcher: &kg_watch::Watcher,
+        watcher: &kg_watch::Watcher,
         cx: &mut App,
     ) -> Result<Prepared> {
         let (id, data, workspace_dir) = (load.0, load.1, load.2);
@@ -344,7 +343,6 @@ impl Active {
         }
         let processes = cx.new(|_| process::Processes::default());
         let downloads = downloads::Downloads::default();
-        #[cfg(unix)]
         let registry = crate::runtime::watch::Watches::new();
         let sidecar = sidecar::Sidecar::new(
             id.clone(),
@@ -359,9 +357,7 @@ impl Active {
             read_roots: &read,
             processes: &processes,
             downloads: downloads.shared(),
-            #[cfg(unix)]
             watcher,
-            #[cfg(unix)]
             watches: &registry,
             sidecar: &sidecar,
         };
@@ -391,7 +387,6 @@ impl Active {
             processes,
             downloads,
             sidecar,
-            #[cfg(unix)]
             watches: registry,
         })
     }
@@ -413,9 +408,7 @@ struct InFlight {
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
     sidecar: sidecar::Sidecar,
-    #[cfg(unix)]
     watches: crate::runtime::watch::Watches,
-    #[cfg(unix)]
     watcher: kg_watch::Watcher,
     jobs: Rc<Jobs>,
     root: PathBuf,
@@ -432,7 +425,6 @@ struct ScriptLoaded {
     processes: Entity<process::Processes>,
     downloads: downloads::Downloads,
     sidecar: sidecar::Sidecar,
-    #[cfg(unix)]
     watches: crate::runtime::watch::Watches,
 }
 
@@ -447,9 +439,7 @@ fn start_script(
         processes,
         downloads,
         sidecar,
-        #[cfg(unix)]
         watches,
-        #[cfg(unix)]
         watcher,
         jobs,
         root,
@@ -495,7 +485,6 @@ fn start_script(
             processes,
             downloads,
             sidecar,
-            #[cfg(unix)]
             watches,
         }),
         Err(error) => {
@@ -503,7 +492,6 @@ fn start_script(
                 processes.close();
             });
             downloads.close();
-            #[cfg(unix)]
             watches.close(&watcher);
             Err(error.to_string())
         }
@@ -563,7 +551,6 @@ impl PluginHost {
         {
             return Task::ready(Err(error));
         }
-        #[cfg(unix)]
         let watcher = self.watcher.clone();
         let Some(active) = self.active.get_mut(id) else {
             return Task::ready(Err(OpError::NotFound(format!(
@@ -578,16 +565,8 @@ impl PluginHost {
             processes,
             downloads,
             sidecar,
-            #[cfg(unix)]
             watches,
-        } = match active.prepare(
-            &load,
-            &jobs,
-            &self.secrets,
-            #[cfg(unix)]
-            &watcher,
-            cx,
-        ) {
+        } = match active.prepare(&load, &jobs, &self.secrets, &watcher, cx) {
             Ok(prepared) => prepared,
             Err(error) => return Task::ready(Err(error)),
         };
@@ -605,9 +584,7 @@ impl PluginHost {
             processes,
             downloads,
             sidecar,
-            #[cfg(unix)]
             watches,
-            #[cfg(unix)]
             watcher,
             jobs,
             root: active.root.clone(),
@@ -689,7 +666,6 @@ impl PluginHost {
         cx: &mut Context<Self>,
     ) -> Result<Rc<Jobs>> {
         let unloaded = || OpError::Failed(format!("plugin {id} was unloaded while loading"));
-        #[cfg(unix)]
         let watcher = self.watcher.clone();
         let stale = self
             .active
@@ -697,7 +673,6 @@ impl PluginHost {
             .and_then(|active| active.loading.as_ref())
             .is_none_or(|loading| loading.generation != generation);
         if stale {
-            #[cfg(unix)]
             loaded.watches.close(&watcher);
             let ScriptLoaded {
                 processes,
@@ -718,7 +693,6 @@ impl PluginHost {
             processes,
             downloads,
             sidecar,
-            #[cfg(unix)]
             watches,
         } = loaded;
         let runtime = ScriptRuntime::start(cx, id.clone(), script, bridge, wakeup);
@@ -733,7 +707,6 @@ impl PluginHost {
                 processes.close();
             });
             downloads.close();
-            #[cfg(unix)]
             watches.close(&watcher);
             return Err(unloaded());
         };
@@ -744,7 +717,6 @@ impl PluginHost {
             processes,
             downloads,
             sidecar,
-            #[cfg(unix)]
             watches,
         });
         let waiters = active
