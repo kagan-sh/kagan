@@ -4,9 +4,10 @@
 use std::path::Path;
 
 use gpui::{TestAppContext, px, size};
-use kg_domain::{Plugin, PluginId};
+use kg_domain::PluginId;
 
 use super::{click, open_surface, open_with_plugins_then, run_shell, shows, wait_until};
+use crate::tests::plugin::{insert_plugin, plugin};
 
 const SIDE: &str = "dev.test.panelstate";
 const BODY: &str = "panel-dev.test.panelstate-side-body";
@@ -33,21 +34,14 @@ fn install_side(data: &Path) {
     std::fs::create_dir_all(root.join("ui")).unwrap();
     std::fs::write(root.join("ui/side.html"), "<p>side</p>").unwrap();
     std::fs::write(root.join("ui/once.html"), "<p>once</p>").unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(SIDE.into()),
-            source: root.display().to_string(),
+    insert_plugin(
+        data,
+        &plugin(
+            SIDE,
             root,
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+            serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
+        ),
+    );
 }
 
 fn thread(id: &kg_domain::ThreadId) -> String {

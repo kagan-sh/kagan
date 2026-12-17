@@ -5,8 +5,8 @@ use std::path::Path;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, Op, OpResult, Plugin, PluginId, PluginOp, Project, ProjectId, Run, ThreadId,
-    ThreadOp, UiOp, Visibility,
+    EnvironmentSpec, Op, OpResult, PluginId, PluginOp, Project, ProjectId, Run, ThreadId, ThreadOp,
+    UiOp, Visibility,
 };
 
 use crate::kagan::Kagan;
@@ -15,6 +15,7 @@ use super::{
     approvals_waiting, click, focused_of, git, host_then, label, observed_label, open,
     open_surface, plugin_log, run_op, run_shell, shell, show_panels, shows, value_of, wait_until,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 fn create_starter(cx: &mut TestAppContext, folder: &Path) -> PluginId {
     let created = run_op(
@@ -550,21 +551,14 @@ pub(in crate::tests) fn install_page(data: &Path) {
     std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
     std::fs::create_dir(root.join("ui")).unwrap();
     std::fs::write(root.join("ui/index.html"), "<p>Page</p>").unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(PAGE.into()),
-            source: root.display().to_string(),
+    insert_plugin(
+        data,
+        &plugin(
+            PAGE,
             root,
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+            serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
+        ),
+    );
 }
 
 /// Opens the window with the plugin host running. `page` also installs a plugin with a center page.

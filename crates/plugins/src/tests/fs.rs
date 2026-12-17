@@ -1,6 +1,6 @@
 use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{Op, OpResult, ThreadOp};
+use kg_domain::{Op, OpResult, PluginId, ThreadOp};
 use serde_json::{Value, json};
 
 use super::{ID, answered, installed, open, probe_plugin, thread};
@@ -95,7 +95,7 @@ fn probe(cx: &mut TestAppContext, input: Value) -> Result<Value, String> {
 
 fn plugin_data(cx: &mut TestAppContext) -> std::path::PathBuf {
     let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
-    data.join("plugins").join(ID).join("data")
+    kg_core::plugin_data_dir(&data, &PluginId(ID.into()))
 }
 
 #[gpui::test]

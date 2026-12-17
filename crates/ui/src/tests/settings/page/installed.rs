@@ -2,7 +2,7 @@ use std::path::Path;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{Appearance, Op, Plugin, PluginId, PluginOp, ThemeOp};
+use kg_domain::{Appearance, Op, PluginId, PluginOp, ThemeOp};
 use serde_json::{Value, json};
 
 use super::{aria_label, install_plugins, run_op};
@@ -10,6 +10,7 @@ use crate::tests::kagan::{
     click, disabled, focused_of, label, open, open_settings, open_with_plugins_then, present,
     press_key, shows, wait_until,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 const PREFS: &str = "dev.test.prefs";
 
@@ -454,21 +455,14 @@ pub(in crate::tests) fn install_ordered(data: &Path) {
     )
     .unwrap();
     std::fs::write(root.join("main.js"), "export default class Plugin {}\n").unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId("dev.example.order".into()),
-            source: root.display().to_string(),
+    insert_plugin(
+        data,
+        &plugin(
+            "dev.example.order",
             root,
-            commit: None,
-            enabled: true,
-            approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+            json!({"powers": {}, "downloads": {}, "folders": {}}),
+        ),
+    );
 }
 
 pub(in crate::tests) const TIDE: &str = r##"{
@@ -497,7 +491,7 @@ fn with_no_index_the_shipped_plugins_are_suggested(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_installed_suggested_plugin_is_not_suggested_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
-        super::values::write_plugin(
+        super::write_plugin(
             data,
             "canvas",
             &json!({

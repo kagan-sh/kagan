@@ -2,7 +2,7 @@ use std::path::Path;
 
 use gpui::{AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{KeymapOp, Op, OpError, OpResult, Plugin, PluginId, PluginOp};
+use kg_domain::{KeymapOp, Op, OpError, OpResult, PluginId, PluginOp};
 use serde_json::{Value, json};
 
 use super::{
@@ -12,6 +12,7 @@ use crate::tests::kagan::{
     NAVIGATOR, chord, click, focused_of, open, open_settings, open_with_plugins_then, plugin_log,
     present, press_key, pressed, shows, wait_until,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 pub(in crate::tests) const TWIN: &str = "dev.kagan.twin";
 
@@ -25,21 +26,14 @@ pub(in crate::tests) fn install_twin(data: &Path) {
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
-    kg_store::Store::open(data.join("kagan.sqlite3"))
-        .unwrap()
-        .insert_plugin(&Plugin {
-            id: PluginId(TWIN.into()),
-            source: root.display().to_string(),
-            root: dunce::canonicalize(root).unwrap(),
-            commit: None,
-            enabled: true,
-            approved: json!({ "powers": {}, "downloads": {}, "folders": {} }),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+    insert_plugin(
+        data,
+        &plugin(
+            TWIN,
+            dunce::canonicalize(root).unwrap(),
+            json!({ "powers": {}, "downloads": {}, "folders": {} }),
+        ),
+    );
 }
 
 #[gpui::test]
@@ -346,21 +340,13 @@ pub(in crate::tests) fn install_tool(data: &Path, id: &str, key: Option<&str>, e
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
-    kg_store::Store::open(data.join("kagan.sqlite3"))
-        .unwrap()
-        .insert_plugin(&Plugin {
-            id: PluginId(id.into()),
-            source: root.display().to_string(),
-            root: dunce::canonicalize(root).unwrap(),
-            commit: None,
-            enabled,
-            approved: json!({ "powers": {}, "downloads": {}, "folders": {} }),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+    let mut installed = plugin(
+        id,
+        dunce::canonicalize(root).unwrap(),
+        json!({ "powers": {}, "downloads": {}, "folders": {} }),
+    );
+    installed.enabled = enabled;
+    insert_plugin(data, &installed);
 }
 
 #[gpui::test]

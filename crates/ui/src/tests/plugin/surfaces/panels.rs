@@ -7,7 +7,7 @@ use kg_domain::{Op, PluginId, PluginOp};
 
 use super::{
     ALPHA, BLANK, body, focus_page_input, install_blank, install_pair, item, open_surface, run,
-    show_thread, surfaces, terminal_focused, wide,
+    set_plugin, show_thread, surfaces, terminal_focused, wide,
 };
 use crate::tests::kagan::{click, focused_of, open_with_plugins_then, shows, value_of, wait_until};
 
@@ -35,20 +35,6 @@ fn a_right_panel_and_a_tool_open_together(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
     assert!(item(&surfaces(cx), ALPHA, "side").visible);
     assert!(item(&surfaces(cx), ALPHA, "tool").visible);
-}
-
-fn set_plugin(cx: &mut TestAppContext, enabled: bool) {
-    let op = if enabled {
-        PluginOp::Enable {
-            id: PluginId(ALPHA.into()),
-        }
-    } else {
-        PluginOp::Disable {
-            id: PluginId(ALPHA.into()),
-        }
-    };
-    run(cx, Op::Plugin(op)).unwrap();
-    cx.run_until_parked();
 }
 
 #[gpui::test]

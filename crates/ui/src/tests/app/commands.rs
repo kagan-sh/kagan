@@ -16,7 +16,7 @@ use kg_core::Workspace;
 use kg_domain::UiOp;
 use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, WindowOp};
 #[cfg(unix)]
-use kg_domain::{Link, Plugin, PluginId, Thread, ThreadId, ThreadOp, ThreadStatus, Timestamp};
+use kg_domain::{Link, PluginId, Thread, ThreadId, ThreadOp, ThreadStatus, Timestamp};
 
 use crate::tests::kagan::{
     chord, click, focused_name, install_navigator, label, open, open_with_plugins_then, press_key,
@@ -27,6 +27,8 @@ use crate::tests::kagan::{
     grid_text, plugin_log, press, release, role_of, run_shell, shown, thread_record,
 };
 use crate::tests::plugin::panels::disabled_of;
+#[cfg(unix)]
+use crate::tests::plugin::{insert_plugin, plugin};
 
 #[cfg(unix)]
 fn install_header(data: &std::path::Path) {
@@ -112,21 +114,14 @@ import { log } from "kagan/host";
 "#,
     )
     .unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(id.into()),
-            source: root.display().to_string(),
-            root: dunce::canonicalize(&root).unwrap(),
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({ "powers": {}, "downloads": {}, "folders": {} }),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+    insert_plugin(
+        data,
+        &plugin(
+            id,
+            dunce::canonicalize(&root).unwrap(),
+            serde_json::json!({ "powers": {}, "downloads": {}, "folders": {} }),
+        ),
+    );
 }
 
 #[cfg(unix)]

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use kg_domain::ToolDiff;
 
 // A block shows this many lines, then says the diff holds more.
@@ -113,16 +115,104 @@ fn line_changes<'a>(old: &'a str, new: &'a str) -> Vec<(Tag, &'a str)> {
     for line in &old_lines[..prefix] {
         changes.push((Tag::Equal, *line));
     }
-    if let Some(middle) = myers(old_mid, new_mid) {
-        changes.extend(middle);
-    } else {
-        changes.extend(old_mid.iter().map(|line| (Tag::Delete, *line)));
-        changes.extend(new_mid.iter().map(|line| (Tag::Insert, *line)));
-    }
+    changes.extend(middle(old_mid, new_mid));
     for line in &old_lines[old_lines.len() - suffix..] {
         changes.push((Tag::Equal, *line));
     }
     changes
+}
+
+fn middle<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(Tag, &'a str)> {
+    enum Task<'a> {
+        Diff(usize, usize, usize, usize),
+        Equal(&'a str),
+    }
+    let mut changes = Vec::with_capacity(old.len().max(new.len()));
+    let mut tasks = vec![Task::Diff(0, old.len(), 0, new.len())];
+    while let Some(task) = tasks.pop() {
+        match task {
+            Task::Equal(line) => changes.push((Tag::Equal, line)),
+            Task::Diff(old_start, old_end, new_start, new_end) => {
+                let old_part = &old[old_start..old_end];
+                let new_part = &new[new_start..new_end];
+                if let Some(found) = myers(old_part, new_part) {
+                    changes.extend(found);
+                    continue;
+                }
+                let anchors = anchors(old_part, new_part);
+                if anchors.is_empty() {
+                    changes.extend(old_part.iter().map(|line| (Tag::Delete, *line)));
+                    changes.extend(new_part.iter().map(|line| (Tag::Insert, *line)));
+                    continue;
+                }
+                let mut next_old = old_start;
+                let mut next_new = new_start;
+                let mut forward = Vec::with_capacity(anchors.len() * 2 + 1);
+                for (at_old, at_new) in anchors {
+                    forward.push(Task::Diff(
+                        next_old,
+                        old_start + at_old,
+                        next_new,
+                        new_start + at_new,
+                    ));
+                    forward.push(Task::Equal(old_part[at_old]));
+                    next_old = old_start + at_old + 1;
+                    next_new = new_start + at_new + 1;
+                }
+                forward.push(Task::Diff(next_old, old_end, next_new, new_end));
+                tasks.extend(forward.into_iter().rev());
+            }
+        }
+    }
+    changes
+}
+
+fn anchors<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(usize, usize)> {
+    #[derive(Default)]
+    struct Seen {
+        old: usize,
+        new: usize,
+        old_at: usize,
+        new_at: usize,
+    }
+    let mut seen: HashMap<&'a str, Seen> = HashMap::new();
+    for (at, line) in old.iter().enumerate() {
+        let entry = seen.entry(*line).or_default();
+        entry.old += 1;
+        entry.old_at = at;
+    }
+    for (at, line) in new.iter().enumerate() {
+        let entry = seen.entry(*line).or_default();
+        entry.new += 1;
+        entry.new_at = at;
+    }
+    let mut common: Vec<(usize, usize)> = seen
+        .values()
+        .filter(|seen| seen.old == 1 && seen.new == 1)
+        .map(|seen| (seen.old_at, seen.new_at))
+        .collect();
+    common.sort_unstable_by_key(|&(old_at, _)| old_at);
+    let mut tails: Vec<usize> = Vec::new();
+    let mut before: Vec<Option<usize>> = vec![None; common.len()];
+    for (at, &(_, new_at)) in common.iter().enumerate() {
+        let slot = tails.partition_point(|&tail| common[tail].1 < new_at);
+        if slot > 0 {
+            before[at] = Some(tails[slot - 1]);
+        }
+        if slot == tails.len() {
+            tails.push(at);
+        } else {
+            tails[slot] = at;
+        }
+    }
+    let mut ordered = Vec::new();
+    let mut at = tails.last().copied();
+    while let Some(index) = at {
+        ordered.push(common[index]);
+        at = before[index];
+    }
+    ordered.reverse();
+    ordered
 }
 
 fn myers<'a>(old: &[&'a str], new: &[&'a str]) -> Option<Vec<(Tag, &'a str)>> {

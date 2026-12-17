@@ -82,7 +82,7 @@ pub(crate) fn review_token(
         .spans(side, line)
         .iter()
         .find(|(range, _)| range.contains(&byte))
-        .map(|(_, name)| name.clone())
+        .map(|(_, name)| (*name).to_owned())
 }
 
 pub(crate) fn open_diff_lines(kagan: &Kagan) -> Vec<String> {

@@ -5,12 +5,13 @@ use kg_core::Workspace;
 use std::path::Path;
 
 use gpui::{TestAppContext, px, size};
-use kg_domain::{KeymapOp, Op, OpError, OpResult, Plugin, PluginId, PluginOp, ProjectId};
+use kg_domain::{KeymapOp, Op, OpError, OpResult, PluginId, PluginOp, ProjectId};
 
 use super::{
     add_project, click, grid_text, install_navigator, open_surface, open_with_plugins_then,
     plugin_log, pressed, run_op, run_shell, shows, wait_for_screen, wait_until,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 #[gpui::test]
 fn a_plugin_key_command_opens_a_thread_and_a_panel_and_runs(cx: &mut TestAppContext) {
@@ -95,23 +96,16 @@ pub(in crate::tests) fn install_paster(data: &Path) {
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(root.join("main.js"), PASTER_SOURCE).unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId("dev.kagan.paster".into()),
-            source: root.display().to_string(),
-            root: dunce::canonicalize(root).unwrap(),
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({
+    insert_plugin(
+        data,
+        &plugin(
+            "dev.kagan.paster",
+            dunce::canonicalize(root).unwrap(),
+            serde_json::json!({
                 "powers": { "areas": ["threads"] }, "folders": {}
             }),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+        ),
+    );
 }
 
 #[gpui::test]
@@ -193,21 +187,14 @@ fn on_windows_a_plugin_key_that_bigger_takes_is_not_bound(cx: &mut TestAppContex
         });
         std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
         std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
-        kg_store::Store::open(data.join("kagan.sqlite3"))
-            .unwrap()
-            .insert_plugin(&Plugin {
-                id: PluginId(plugin.into()),
-                source: root.display().to_string(),
+        insert_plugin(
+            data,
+            &plugin(
+                plugin,
                 root,
-                commit: None,
-                enabled: true,
-                approved: serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
-                skills: Vec::new(),
-                error: None,
-                note: None,
-                state: None,
-            })
-            .unwrap();
+                serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
+            ),
+        );
     });
     cx.run_until_parked();
     let log = plugin_log(cx, plugin);

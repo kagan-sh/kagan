@@ -1,11 +1,12 @@
 use std::path::Path;
 
 use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
-use kg_domain::{Plugin, PluginId, Slot};
+use kg_domain::{PluginId, Slot};
 use serde_json::json;
 
 use crate::kagan::replace_read;
 use crate::tests::kagan::{open_surface, open_with_plugins_then};
+use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
 const CAP: &str = "dev.test.cap";
 
@@ -37,43 +38,26 @@ fn install(data: &Path) {
         })
         .collect();
     let root = data.join("cap");
-    std::fs::create_dir(&root).unwrap();
-    std::fs::write(
-        root.join("kagan.json"),
-        json!({
-            "id": CAP,
-            "name": "Cap",
-            "version": "1.0.0",
-            "kagan": ">=0.27.0",
-            "entry": "main.js",
-            "instructions": "Web pages for the live-page cap.",
-            "powers": {},
-            "ui": { "panels": declared },
-        })
-        .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
+    let manifest = json!({
+        "id": CAP,
+        "name": "Cap",
+        "version": "1.0.0",
+        "kagan": ">=0.27.0",
+        "entry": "main.js",
+        "instructions": "Web pages for the live-page cap.",
+        "powers": {},
+        "ui": { "panels": declared },
+    });
+    write_plugin_files(&root, &manifest, "// @ts-check\n");
     let ui = root.join("ui");
     std::fs::create_dir(&ui).unwrap();
     for (id, ..) in panels {
         std::fs::write(ui.join(format!("{id}.html")), format!("<p>{id}</p>")).unwrap();
     }
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(CAP.into()),
-            source: root.display().to_string(),
-            root,
-            commit: None,
-            enabled: true,
-            approved: json!({"powers": {}, "page_store": true}),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+    insert_plugin(
+        data,
+        &plugin(CAP, root, json!({"powers": {}, "page_store": true})),
+    );
 }
 
 fn slot(panel: &str) -> String {

@@ -44,7 +44,7 @@ fn assert_token(
         .iter()
         .find(|(range, _)| range.contains(&at));
     assert!(
-        found.is_some_and(|(_, found)| found == name || found.starts_with(&format!("{name}."))),
+        found.is_some_and(|(_, found)| *found == name || found.starts_with(&format!("{name}."))),
         "at {at} in {source:?}: {:?}",
         syntax.spans(side, line_number)
     );
