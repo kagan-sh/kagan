@@ -15,8 +15,8 @@ pub(crate) use settings::schema_failure;
 #[cfg(test)]
 pub(crate) use fetch::Method;
 pub(crate) use fetch::{
-    Area, Download, Env, Fetch, FetchKind, LOCAL_FETCH_CAP, Powers, Program, ProgramSource,
-    is_forbidden_child_env, is_ip_literal, parse_fetch_host,
+    Area, Download, Env, Fetch, FetchKind, LOCAL_FETCH_CAP, MAX_SIDECAR, MAX_SIDECAR_PORTS, Powers,
+    Program, ProgramSource, is_forbidden_child_env, is_ip_literal, parse_fetch_host,
 };
 pub use fetch::{ViewGrant, ViewScheme};
 pub(crate) use grant::Grant;
@@ -237,8 +237,10 @@ impl Manifest {
         self.check_schedules()?;
         self.check_tools(root)?;
         self.check_options()?;
-        self.check_native(&kg_core::plugin_data_dir(data_dir, &self.id))?;
+        let plugin_data = kg_core::plugin_data_dir(data_dir, &self.id);
+        self.check_native(&plugin_data)?;
         self.check_fetch()?;
+        self.check_sidecar(&plugin_data)?;
         self.check_downloads()?;
         self.check_exports()?;
         self.check_calls()?;
@@ -509,6 +511,47 @@ impl Manifest {
         Ok(())
     }
 
+    fn check_sidecar(&self, data_dir: &Path) -> Result<(), Error> {
+        let entries = &self.powers.sidecar;
+        if entries.len() > MAX_SIDECAR {
+            return Err(Error::Invalid(format!(
+                "at most {MAX_SIDECAR} sidecar entries"
+            )));
+        }
+        let local_ports: BTreeSet<u16> = self
+            .powers
+            .fetch
+            .iter()
+            .filter_map(|fetch| match fetch.kind() {
+                Ok(FetchKind::Loopback { port, .. }) => Some(port),
+                _ => None,
+            })
+            .collect();
+        let mut programs = BTreeSet::new();
+        for entry in entries {
+            if !programs.insert(entry.program.as_str()) {
+                return Err(Error::Invalid(format!(
+                    "sidecar {} is listed twice",
+                    entry.program
+                )));
+            }
+            if !(1..=MAX_SIDECAR_PORTS).contains(&entry.ports.len()) {
+                return Err(Error::Invalid(format!(
+                    "sidecar {} needs 1 to {MAX_SIDECAR_PORTS} ports",
+                    entry.program
+                )));
+            }
+            if let Some(port) = entry.ports.iter().find(|port| !local_ports.contains(port)) {
+                return Err(Error::Invalid(format!(
+                    "sidecar {} port {port} needs a matching loopback fetch entry",
+                    entry.program
+                )));
+            }
+            fetch::check_sidecar_program(entry, data_dir)?;
+        }
+        Ok(())
+    }
+
     fn check_downloads(&self) -> Result<(), Error> {
         let mut seen = BTreeSet::new();
         for download in &self.powers.downloads {
@@ -657,6 +700,7 @@ impl Manifest {
         [self.name.as_str(), self.version.as_str()]
             .into_iter()
             .chain(powers.run.iter().map(|program| program.name.as_str()))
+            .chain(powers.sidecar.iter().map(|entry| entry.program.as_str()))
             .chain(powers.fetch.iter().map(|fetch| fetch.host.as_str()))
             .chain(
                 powers

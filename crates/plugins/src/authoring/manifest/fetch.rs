@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use super::Error;
 
 pub(crate) const LOCAL_FETCH_CAP: usize = 8;
+pub(crate) const MAX_SIDECAR: usize = 4;
+pub(crate) const MAX_SIDECAR_PORTS: usize = 8;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -20,6 +22,28 @@ pub(crate) struct Powers {
     #[serde(default, rename = "openUrl")]
     pub(crate) open_url: bool,
     pub(crate) calls: BTreeSet<PluginId>,
+    pub(crate) sidecar: Vec<Sidecar>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Sidecar {
+    pub(crate) program: String,
+    pub(crate) ports: BTreeSet<u16>,
+    #[serde(
+        default,
+        rename = "allowEnv",
+        skip_serializing_if = "BTreeSet::is_empty"
+    )]
+    pub(crate) allow_env: BTreeSet<String>,
+}
+
+impl Sidecar {
+    pub(crate) fn within(&self, approved: &Self) -> bool {
+        self.program == approved.program
+            && self.ports.is_subset(&approved.ports)
+            && self.allow_env.is_subset(&approved.allow_env)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -396,21 +420,79 @@ pub(crate) fn is_ip_literal(host: &str) -> bool {
         )
 }
 
-pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Error> {
-    if program.allow_env.len() > MAX_ALLOW_ENV {
+fn check_allow_env(kind: &str, program: &str, allow_env: &BTreeSet<String>) -> Result<(), Error> {
+    if allow_env.len() > MAX_ALLOW_ENV {
         return Err(Error::Invalid(format!(
-            "run {} allows at most {MAX_ALLOW_ENV} environment variables",
-            program.name
+            "{kind} {program} allows at most {MAX_ALLOW_ENV} environment variables"
         )));
     }
-    for name in &program.allow_env {
+    for name in allow_env {
         if !env_name_ok(name) || is_forbidden_child_env(name) {
             return Err(Error::Invalid(format!(
-                "run {} cannot set environment variable {name:?}",
-                program.name
+                "{kind} {program} cannot set environment variable {name:?}"
             )));
         }
     }
+    Ok(())
+}
+
+fn check_not_kg(path: &Path) -> Result<(), Error> {
+    if path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe"))
+    {
+        return Err(Error::Invalid(
+            "kg cannot be granted: a plugin reaches kagan through the host, not its command line"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn check_data_path(name: &str, label: &str) -> Result<(), Error> {
+    if Path::new(name)
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return Err(Error::Invalid(format!(
+            "{label} must be a relative path inside the plugin's data folder"
+        )));
+    }
+    Ok(())
+}
+
+fn check_inside_data(data_dir: &Path, name: &str, kind: &str) -> Result<(), Error> {
+    let Ok(data_canon) = dunce::canonicalize(data_dir) else {
+        return Ok(());
+    };
+    let refused = |why: String| Error::Invalid(format!("{kind} {name}: {why}"));
+    let mut prefix = data_dir.join(name);
+    while !prefix.exists() && !prefix.is_symlink() {
+        if !prefix.pop() {
+            return Err(refused("cannot read the plugin's data folder".into()));
+        }
+    }
+    let target = dunce::canonicalize(&prefix)
+        .map_err(|error| refused(format!("cannot read it: {error}")))?;
+    if !target.starts_with(&data_canon) {
+        return Err(refused("must stay inside the plugin's data folder".into()));
+    }
+    #[cfg(unix)]
+    if data_dir.join(name).is_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let executable = target
+            .metadata()
+            .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0);
+        if !executable {
+            return Err(refused("is not executable".into()));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Error> {
+    check_allow_env("run", &program.name, &program.allow_env)?;
     if program.name.is_empty() || program.name.contains('\0') || program.name.contains('\\') {
         return Err(Error::Invalid(
             "run program must be a name on PATH, or with from data a relative path in the plugin's data folder".into(),
@@ -424,52 +506,27 @@ pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Er
             }
         }
         ProgramSource::Data => {
-            if path
-                .components()
-                .any(|component| !matches!(component, Component::Normal(_)))
-            {
-                return Err(Error::Invalid(
-                    "run program with from data must be a relative path inside the plugin's data folder".into(),
-                ));
-            }
+            check_data_path(&program.name, "run program with from data")?;
         }
     }
-    if path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe"))
-    {
-        return Err(Error::Invalid(
-            "kg cannot be granted: a plugin reaches kagan through the host, not its command line"
-                .into(),
-        ));
-    }
+    check_not_kg(path)?;
     if matches!(program.from, ProgramSource::Data) {
-        let Ok(data_canon) = dunce::canonicalize(data_dir) else {
-            return Ok(());
-        };
-        let refused = |why: String| Error::Invalid(format!("run {}: {why}", program.name));
-        let mut prefix = data_dir.join(&program.name);
-        while !prefix.exists() && !prefix.is_symlink() {
-            if !prefix.pop() {
-                return Err(refused("cannot read the plugin's data folder".into()));
-            }
-        }
-        let target = dunce::canonicalize(&prefix)
-            .map_err(|error| refused(format!("cannot read it: {error}")))?;
-        if !target.starts_with(&data_canon) {
-            return Err(refused("must stay inside the plugin's data folder".into()));
-        }
-        #[cfg(unix)]
-        if data_dir.join(&program.name).is_file() {
-            use std::os::unix::fs::PermissionsExt as _;
-            let executable = target
-                .metadata()
-                .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0);
-            if !executable {
-                return Err(refused("is not executable".into()));
-            }
-        }
+        check_inside_data(data_dir, &program.name, "run")?;
     }
     Ok(())
+}
+
+pub(crate) fn check_sidecar_program(sidecar: &Sidecar, data_dir: &Path) -> Result<(), Error> {
+    check_allow_env("sidecar", &sidecar.program, &sidecar.allow_env)?;
+    if sidecar.program.is_empty()
+        || sidecar.program.contains('\0')
+        || sidecar.program.contains('\\')
+    {
+        return Err(Error::Invalid(
+            "sidecar program must be a relative path inside the plugin's data folder".into(),
+        ));
+    }
+    check_data_path(&sidecar.program, "sidecar program")?;
+    check_not_kg(Path::new(&sidecar.program))?;
+    check_inside_data(data_dir, &sidecar.program, "sidecar")
 }
