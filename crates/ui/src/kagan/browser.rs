@@ -479,11 +479,12 @@ impl Kagan {
     }
 
     // A terminal link opened in the Browser tab. A link that is not a web address, or a page that
-    // cannot open, goes to the system browser.
+    // cannot open, goes to the system browser. Other schemes are ignored.
     pub(crate) fn open_link(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let LinkTarget::Tab(url) = link_target(link, true) else {
-            cx.open_url(link);
-            return;
+        let url = match link_target(link, true) {
+            LinkTarget::Tab(url) => url,
+            LinkTarget::System => return cx.open_url(link),
+            LinkTarget::Blocked => return,
         };
         if self.held_elsewhere(cx).is_some() {
             cx.open_url(link);
@@ -533,18 +534,20 @@ pub(crate) static TAB_OPENS: std::sync::atomic::AtomicUsize =
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum LinkTarget {
+    Blocked,
     System,
     Tab(url::Url),
 }
 
 pub(crate) fn link_target(link: &str, in_tab: bool) -> LinkTarget {
-    if !in_tab {
-        return LinkTarget::System;
+    let Ok(url) = url::Url::parse(link) else {
+        return LinkTarget::Blocked;
+    };
+    match (kg_core::link_scheme(link), in_tab) {
+        (kg_core::LinkScheme::Web, true) => LinkTarget::Tab(url),
+        (kg_core::LinkScheme::Blocked, _) => LinkTarget::Blocked,
+        _ => LinkTarget::System,
     }
-    url::Url::parse(link)
-        .ok()
-        .filter(|url| matches!(url.scheme(), "http" | "https"))
-        .map_or(LinkTarget::System, LinkTarget::Tab)
 }
 
 #[cfg(test)]
@@ -564,15 +567,22 @@ mod link_tests {
     }
 
     #[test]
-    fn other_schemes_never_reach_the_tab() {
+    fn a_mail_link_goes_to_the_system_browser() {
+        let mail = "mailto:someone@example.com";
+        assert_eq!(link_target(mail, true), LinkTarget::System);
+        assert_eq!(link_target(mail, false), LinkTarget::System);
+    }
+
+    #[test]
+    fn other_schemes_are_ignored() {
         for link in [
             "file:///etc/passwd",
-            "mailto:someone@example.com",
             "javascript:alert(1)",
             "ssh://host/repo",
+            "smb://host/share",
             "not a link",
         ] {
-            assert_eq!(link_target(link, true), LinkTarget::System, "{link}");
+            assert_eq!(link_target(link, true), LinkTarget::Blocked, "{link}");
         }
     }
 

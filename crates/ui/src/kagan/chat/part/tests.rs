@@ -1829,6 +1829,34 @@ fn a_diff_counts_added_and_deleted_lines_with_myers() {
 }
 
 #[test]
+fn sparse_edits_above_the_myers_cap_keep_their_counts_and_hunks() {
+    use std::fmt::Write as _;
+    let mut old = String::new();
+    let mut new = String::new();
+    for line in 1..=5000 {
+        writeln!(old, "line {line}").unwrap();
+        if line % 8 == 0 {
+            writeln!(new, "changed {line}").unwrap();
+        } else {
+            writeln!(new, "line {line}").unwrap();
+        }
+    }
+    let ((added, deleted), body) = diff::of(&[ToolDiff {
+        path: "sparse.ts".into(),
+        old: Some(old),
+        new,
+    }]);
+    assert_eq!((added, deleted), (625, 625));
+    let lines = &body.expect("body").files[0].lines;
+    assert!(lines.iter().any(|line| line == "-line 8"), "{lines:?}");
+    assert!(lines.iter().any(|line| line == "+changed 8"), "{lines:?}");
+    assert!(
+        !lines.iter().any(|line| line == "-line 1"),
+        "unchanged lines must not be deleted: {lines:?}"
+    );
+}
+
+#[test]
 fn a_huge_diff_falls_back_without_allocating_a_quadratic_trace() {
     let old = "a\n".repeat(120_000);
     let new = "b\n".repeat(120_000);

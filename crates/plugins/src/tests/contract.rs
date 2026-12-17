@@ -53,7 +53,7 @@ struct Opened {
 
 impl Opened {
     fn plugin_data(&self) -> PathBuf {
-        self.data_dir.join("plugins").join(CONTRACT).join("data")
+        kg_core::plugin_data_dir(&self.data_dir, &PluginId(CONTRACT.into()))
     }
 
     fn marker(&self, name: &str) -> PathBuf {

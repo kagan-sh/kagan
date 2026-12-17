@@ -6,13 +6,14 @@ use std::path::Path;
 use gpui::AppContext as _;
 use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, ThreadOp};
+use kg_domain::{Op, OpError, OpResult, ThreadOp};
 use serde_json::json;
 
 use crate::tests::kagan::{
     click, open_panel_menu, open_with_plugins_then, present, run_shell, show_panels, shows,
     wait_until_reporting,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 const DRIVE: &str = "dev.test.drive";
 
@@ -60,25 +61,18 @@ import * as browser from "kagan/browser";
     .unwrap();
     std::fs::create_dir(root.join("schemas")).unwrap();
     std::fs::write(root.join("schemas/any.json"), r#"{"type":"object"}"#).unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(DRIVE.into()),
-            source: root.display().to_string(),
+    insert_plugin(
+        data,
+        &plugin(
+            DRIVE,
             root,
-            commit: None,
-            enabled: true,
-            approved: json!({
+            json!({
                 "powers": { "areas": ["browser"] },
                 "downloads": {},
                 "folders": {}
             }),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+        ),
+    );
 }
 
 fn browser_labels(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) -> Vec<String> {

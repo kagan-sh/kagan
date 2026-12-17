@@ -66,18 +66,22 @@ fn a_click_finds_the_link_under_it_across_a_wrapped_row() {
 }
 
 #[test]
-fn a_hyperlink_the_program_set_wins_and_only_web_links_open() {
+fn a_hyperlink_the_program_set_wins_and_only_safe_schemes_open() {
     let grid = Grid {
-        lines: vec![row("docs file")],
+        lines: vec![row("docs file mail code")],
         wrapped: vec![false],
         hyperlinks: vec![
             (0, 0..4, "https://docs.test/".into()),
             (0, 5..9, "file:///etc/passwd".into()),
+            (0, 10..14, "mailto:a@b.test".into()),
+            (0, 15..19, "smb://host/share".into()),
         ],
         ..Grid::default()
     };
     assert_eq!(grid.link_at(0, 2).as_deref(), Some("https://docs.test/"));
     assert_eq!(grid.link_at(0, 6), None);
+    assert_eq!(grid.link_at(0, 12).as_deref(), Some("mailto:a@b.test"));
+    assert_eq!(grid.link_at(0, 16), None);
 }
 
 #[test]

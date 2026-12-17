@@ -339,7 +339,7 @@ pub(super) fn line_row(rows: &[ReviewRow], key: (kg_domain::DiffSide, u32)) -> O
 
 fn painted_line(
     text: &str,
-    spans: &[(std::ops::Range<usize>, String)],
+    spans: &[(std::ops::Range<usize>, &'static str)],
     changed: Option<&std::ops::Range<usize>>,
     tint: Option<gpui::Hsla>,
     wrap: bool,

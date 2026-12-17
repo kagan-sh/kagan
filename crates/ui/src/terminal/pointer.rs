@@ -6,6 +6,8 @@ use kg_core::{Motion, Workspace};
 use kg_domain::{Op, OpResult, PreferenceOp, SelectMode, ThreadOp, prefs};
 use serde_json::Value;
 
+use crate::kagan::browser::LinkTarget;
+
 use super::mouse::{Button, Phase, Spot};
 use super::{TerminalView, dispatch, steps};
 
@@ -185,6 +187,12 @@ impl TerminalView {
 
     // A link opens in the Browser tab when the person turned that on; otherwise the system browser.
     fn open_link(link: String, cx: &mut Context<Self>) {
+        if matches!(
+            crate::kagan::browser::link_target(&link, false),
+            LinkTarget::Blocked
+        ) {
+            return;
+        }
         let setting = Workspace::dispatch(
             Op::Preference(PreferenceOp::Get {
                 key: prefs::TERMINAL_LINKS_BROWSER.into(),

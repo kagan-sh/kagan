@@ -10,7 +10,7 @@ mod tokenizer;
 
 const MAX_LINE: usize = 1000;
 
-type Captures = Vec<(Range<usize>, String)>;
+type Captures = Vec<(Range<usize>, &'static str)>;
 type Tokens = Vec<(Range<usize>, &'static str)>;
 
 #[derive(Default)]
@@ -23,7 +23,7 @@ impl Syntax {
         self.lines.clear();
     }
 
-    pub(super) fn spans(&self, side: DiffSide, line: u32) -> &[(Range<usize>, String)] {
+    pub(super) fn spans(&self, side: DiffSide, line: u32) -> &[(Range<usize>, &'static str)] {
         self.lines.get(&key(side, line)).map_or(&[], Vec::as_slice)
     }
 }
@@ -55,7 +55,7 @@ pub(super) fn captures(view: &DiffFileView, path: &str, old_path: Option<&str>) 
 
 pub(super) fn line(
     text: &str,
-    spans: &[(Range<usize>, String)],
+    spans: &[(Range<usize>, &'static str)],
     changed: Option<&Range<usize>>,
     tint: Option<Hsla>,
     theme: &HighlightTheme,
@@ -65,7 +65,7 @@ pub(super) fn line(
 
 fn runs(
     text: &str,
-    spans: &[(Range<usize>, String)],
+    spans: &[(Range<usize>, &'static str)],
     changed: Option<&Range<usize>>,
     tint: Option<Hsla>,
     theme: &HighlightTheme,
@@ -201,7 +201,7 @@ fn place(syntax: &mut Syntax, side: DiffSide, lines: &[(u32, Range<usize>)], tok
                     .lines
                     .entry(key(side, *number))
                     .or_default()
-                    .push((start - line.start..end - line.start, (*name).to_owned()));
+                    .push((start - line.start..end - line.start, *name));
             }
             index += 1;
         }
@@ -309,7 +309,7 @@ fn highlight(language: &str, source: &str) -> Tokens {
 
 fn resolve(
     text: &str,
-    spans: &[(Range<usize>, String)],
+    spans: &[(Range<usize>, &'static str)],
     theme: &HighlightTheme,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
     spans

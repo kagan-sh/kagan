@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{
-    InteractionOption, Op, OpError, OpResult, Plugin, PluginId, PluginOp, PreferenceOp, Slot,
-    ThreadId, ThreadOp,
+    InteractionOption, Op, OpError, OpResult, PluginId, PluginOp, PreferenceOp, Slot, ThreadId,
+    ThreadOp,
 };
 use serde_json::json;
 
@@ -17,6 +17,7 @@ use crate::tests::kagan::{
     bounds_of, chord, click, label, open_with_plugins_then, pending, plugin_log, run_shell, shows,
     wait_until,
 };
+use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
 const WEB: &str = "dev.test.web-swap";
 
@@ -71,31 +72,23 @@ import {{ writeFile }} from "fs/promises";
 
 fn install_web(data: &Path, id: &str, proof: Option<&Path>) {
     let root = data.join("web-swap");
-    std::fs::create_dir(&root).unwrap();
-    std::fs::write(root.join("kagan.json"), web_manifest(id).to_string()).unwrap();
-    std::fs::write(root.join("main.js"), web_source(proof)).unwrap();
+    let plugin_id = PluginId(id.into());
+    write_plugin_files(&root, &web_manifest(id), &web_source(proof));
     let ui = root.join("ui");
     std::fs::create_dir(&ui).unwrap();
     for file in ["list.html", "diff.html", "chat.html"] {
         std::fs::write(ui.join(file), "<p>page</p>").unwrap();
     }
-    let dir = data.join("plugins").join(id).join("data");
+    let dir = kg_core::plugin_data_dir(data, &plugin_id);
     std::fs::create_dir_all(dir).unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(id.into()),
-            source: root.display().to_string(),
+    insert_plugin(
+        data,
+        &plugin(
+            id,
             root,
-            commit: None,
-            enabled: true,
-            approved: json!({"powers": {"areas": ["threads", "chat"]}, "downloads": {}, "folders": {}}),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+            json!({"powers": {"areas": ["threads", "chat"]}, "downloads": {}, "folders": {}}),
+        ),
+    );
 }
 
 fn web_frame(plugin: &str, panel: &str) -> String {

@@ -43,7 +43,7 @@ impl Kagan {
             );
             this.sync_slots(window, cx);
             this.sync_replaced(window, cx);
-            crate::kagan::settings::sync_plugin_drafts(&mut this.settings.drafts, window, cx);
+            super::settings::plugins::sync(&mut this.settings.drafts, window, cx);
             cx.notify();
         }));
         self.activity.installing(

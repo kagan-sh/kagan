@@ -41,7 +41,7 @@ fn install_hello(data: &Path, folder: &str, id: &str, entry: &str) {
         json!([{"id": "hello", "title": "Hello", "web": "ui/index.html", "placement": "left"}]),
         false,
     );
-    write_plugin(data, folder, id, &manifest, entry);
+    write_plugin(data, folder, &manifest, entry);
 }
 
 fn install_frame(data: &Path) {

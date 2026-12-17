@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, AppContext as _, TestAppContext};
-use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadOp};
+use kg_domain::{InteractionOption, Op, OpResult, PluginId, PluginOp, ThreadOp};
 
 #[cfg(unix)]
 use super::run_program;
@@ -13,6 +13,7 @@ use super::{
     click, click_within, focused_of, label, open, pending, press_key, run_op, run_shell,
     show_panels, shows, value_of, wait_until, wait_until_reporting,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 #[cfg(unix)]
 #[gpui::test]
@@ -477,23 +478,16 @@ pub(in crate::tests) fn install_navigator(data: &Path) {
     std::fs::write(root.join("main.js"), NAVIGATOR_SOURCE).unwrap();
     std::fs::create_dir_all(root.join("ui")).unwrap();
     std::fs::write(root.join("ui/notes.html"), "<p>Notes</p>").unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId("dev.kagan.navigator".into()),
-            source: root.display().to_string(),
-            root: dunce::canonicalize(root).unwrap(),
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({
+    insert_plugin(
+        data,
+        &plugin(
+            "dev.kagan.navigator",
+            dunce::canonicalize(root).unwrap(),
+            serde_json::json!({
                 "powers": { "areas": ["threads"] }, "downloads": {}, "folders": {}
             }),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+        ),
+    );
 }
 
 /// The plugin's log, as its own output reports it.
