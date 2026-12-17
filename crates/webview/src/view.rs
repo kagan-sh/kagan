@@ -125,6 +125,12 @@ impl WebView {
         self.platform.focus()
     }
 
+    pub fn release_keyboard(&self) {
+        if let Err(error) = self.platform.release_keyboard() {
+            eprintln!("kg: a web panel could not give keyboard focus back: {error}");
+        }
+    }
+
     /// Moves back in the page history.
     ///
     /// # Errors

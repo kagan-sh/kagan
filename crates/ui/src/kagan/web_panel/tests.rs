@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ui_observe::UiObserveExt as _;
@@ -12,7 +12,8 @@ use kg_plugins::PluginHost;
 use serde_json::json;
 
 use super::native::{
-    PageIpc, PageSignal, PageStop, Pages, SlotHeld, SlotMeta, find, ipc_channel, next_seen, save,
+    BusyReplies, PageIpc, PageSignal, PageStop, Pages, SlotHeld, SlotMeta, find, ipc_channel,
+    next_seen, save,
 };
 use super::page_watch;
 
@@ -79,6 +80,7 @@ type FakeRef = Rc<RefCell<FakeState>>;
 
 thread_local! {
     static FAKES: RefCell<HashMap<FakeKey, FakeRef>> = RefCell::new(HashMap::new());
+    static SIMULATED: RefCell<HashSet<FakeKey>> = RefCell::new(HashSet::new());
 }
 
 pub(crate) struct FakePage {
@@ -145,6 +147,39 @@ impl FakePage {
             cx,
         )
     }
+
+    pub(crate) fn tab(&self, forward: bool, cx: &App) -> bool {
+        let body = if forward {
+            r#"["tab","next"]"#
+        } else {
+            r#"["tab","prev"]"#
+        };
+        send_to_page(
+            &PluginId(self.plugin.clone()),
+            &self.panel,
+            PageIpc::Body(body.into()),
+            cx,
+        )
+    }
+
+    pub(crate) fn accept(&self, body: &str, cx: &App) -> bool {
+        let Some((sender, replies)) = cx.try_global::<Pages>().and_then(|pages| {
+            pages
+                .pages
+                .iter()
+                .find(|page| page.meta.plugin.0 == self.plugin && page.meta.panel == self.panel)
+                .map(|page| (page.meta.ipc.clone(), page.meta.replies.clone()))
+        }) else {
+            return false;
+        };
+        let Ok(uri) = crate::web::page_url(&self.plugin, "ui/index.html") else {
+            return false;
+        };
+        super::native::accept_ipc(&self.plugin, &sender, &uri, body, |script| {
+            replies.borrow_mut().push(script);
+        });
+        true
+    }
 }
 
 fn fake_state(plugin: &str, panel: &str) -> Option<Rc<RefCell<FakeState>>> {
@@ -153,6 +188,14 @@ fn fake_state(plugin: &str, panel: &str) -> Option<Rc<RefCell<FakeState>>> {
             .borrow()
             .get(&(plugin.to_owned(), panel.to_owned()))
             .cloned()
+    })
+}
+
+pub(super) fn simulated(plugin: &PluginId, panel: &str) -> bool {
+    SIMULATED.with(|simulated| {
+        simulated
+            .borrow()
+            .contains(&(plugin.0.clone(), panel.to_owned()))
     })
 }
 
@@ -190,6 +233,12 @@ pub(super) fn record_script(plugin: &PluginId, panel: &str, script: &str) {
 pub(super) fn record_focus(plugin: &PluginId, panel: &str) {
     if let Some(state) = fake_state(&plugin.0, panel) {
         state.borrow_mut().focused = true;
+    }
+}
+
+pub(super) fn record_blur(plugin: &PluginId, panel: &str) {
+    if let Some(state) = fake_state(&plugin.0, panel) {
+        state.borrow_mut().focused = false;
     }
 }
 
@@ -398,6 +447,11 @@ pub(crate) fn testing_page_retried(
     cx: &mut App,
 ) {
     super::forget(slot, cx);
+    SIMULATED.with(|simulated| {
+        simulated
+            .borrow_mut()
+            .insert((plugin.0.clone(), panel.to_owned()));
+    });
     let generation = PluginHost::try_global(cx)
         .and_then(|host| host.read(cx).generation(plugin))
         .unwrap_or(1);
@@ -431,6 +485,7 @@ pub(crate) fn testing_page_retried(
                 _drain: drain,
                 focus: None,
                 ipc,
+                replies: BusyReplies::default(),
                 signals,
                 life,
                 shown: Some(shown),
@@ -626,10 +681,10 @@ fn an_empty_panel_pool_does_not_create_a_global_for_make_room(cx: &mut gpui::Tes
 }
 
 #[test]
-fn the_page_ipc_queue_holds_the_in_flight_cap_and_post_room() {
+fn the_page_ipc_queue_holds_the_in_flight_cap_and_headroom() {
     assert_eq!(
         crate::web::PAGE_IPC_QUEUE,
-        crate::web::MAX_PAGE_REQUESTS + crate::web::PAGE_POST_ROOM
+        crate::web::MAX_PAGE_REQUESTS + crate::web::PAGE_IPC_HEADROOM
     );
     let (sender, receiver) = ipc_channel();
     let own = "kagan-plugin://dev.example.page/index.html";
@@ -720,6 +775,7 @@ fn host_messages_are_dropped_on_a_foreign_page_origin(cx: &mut gpui::TestAppCont
 fn page_stop_notes_are_plain_and_logs_keep_the_detail() {
     let stopped = PageStop::Stopped.note();
     assert!(stopped.contains("Close and reopen"), "{stopped}");
+    assert!(stopped.contains("Plugins list"), "{stopped}");
     assert!(!stopped.contains("the page stopped"), "{stopped}");
     let served = PageStop::Serve(404).note();
     assert!(served.contains("Reload the plugin in Settings"), "{served}");

@@ -30,6 +30,7 @@ pub(super) fn watch(
                 if !live(&plugin, &panel, generation, cx) {
                     return;
                 }
+                drain_busy(&plugin, &panel, generation, cx);
                 match message {
                     PageIpc::Body(raw) => {
                         receive(&plugin, &panel, &alive, &raw, &requests, cx);
@@ -83,6 +84,8 @@ fn receive(
             request(plugin, panel, &id, &message, alive, requests, cx);
         }
         Some(PageMessage::Escape) => escape(plugin, panel, cx),
+        Some(PageMessage::TabNext) => leave_page(plugin, panel, gpui::Window::focus_next, cx),
+        Some(PageMessage::TabPrev) => leave_page(plugin, panel, gpui::Window::focus_prev, cx),
         None => eprintln!("kg: the page message was not delivered: a page message must be JSON"),
     }
 }
@@ -97,6 +100,39 @@ fn escape(plugin: &PluginId, panel: &str, cx: &mut App) {
             kagan.close_page(&crate::kagan::surface::ClosePage, window, cx);
         }
     });
+}
+
+fn leave_page(
+    plugin: &PluginId,
+    panel: &str,
+    advance: fn(&mut gpui::Window, &mut App),
+    cx: &mut App,
+) {
+    crate::kagan::with_front(cx, |_, window, cx| {
+        super::native::release_page(plugin, panel, cx);
+        advance(window, cx);
+    });
+}
+
+fn drain_busy(plugin: &PluginId, panel: &str, generation: u64, cx: &mut App) {
+    let scripts = {
+        let Some(pages) = cx.try_global::<Pages>() else {
+            return;
+        };
+        let Some(page) = pages.pages.iter().find(|page| {
+            page.meta.plugin == *plugin
+                && page.meta.panel == panel
+                && page.meta.generation == generation
+        }) else {
+            return;
+        };
+        std::mem::take(&mut *page.meta.replies.borrow_mut())
+    };
+    for script in scripts {
+        if let Err(error) = native::evaluate(plugin, panel, &script, cx) {
+            eprintln!("kg: a busy reply to a web panel was not delivered: {error}");
+        }
+    }
 }
 
 fn request(
@@ -171,6 +207,9 @@ fn failed(plugin: &PluginId, panel: &str, generation: u64, stop: PageStop, cx: &
     }) else {
         return;
     };
+    if cx.default_global::<Pages>().pages[index].meta.stopped {
+        return;
+    }
     if let Some(host) = PluginHost::try_global(cx) {
         host.read(cx).report(
             plugin,
@@ -226,9 +265,16 @@ fn live(plugin: &PluginId, panel: &str, generation: u64, cx: &App) -> bool {
     }
     cx.try_global::<Pages>().is_some_and(|pages| {
         pages.pages.iter().any(|page| {
-            page.meta.plugin == *plugin
-                && page.meta.panel == panel
-                && page.meta.generation == generation
+            if page.meta.plugin != *plugin
+                || page.meta.panel != panel
+                || page.meta.generation != generation
+            {
+                return false;
+            }
+            let has_view = page.view.is_some();
+            #[cfg(test)]
+            let has_view = has_view || super::tests::simulated(plugin, panel);
+            page.meta.live && has_view
         })
     })
 }

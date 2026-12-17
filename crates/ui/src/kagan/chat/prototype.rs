@@ -558,6 +558,10 @@ impl Prototypes {
     }
 }
 
+fn failure(error: &str) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
+    (None, Some(crate::web_page::failure(error)))
+}
+
 // Tests record the frame's state and build no native page, as the Browser tab does.
 #[cfg(test)]
 fn build(
@@ -585,7 +589,7 @@ fn build(
             .with_drag_drop(false)
     }) {
         Ok(view) => (Some(view), None),
-        Err(error) => (None, Some(error)),
+        Err(error) => failure(&error),
     }
 }
 

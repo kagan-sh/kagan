@@ -60,6 +60,7 @@ impl Pending {
         Queued::Wait
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn dispatch(&self, eval: Eval, run: impl FnOnce(Eval)) -> Result<(), crate::Error> {
         match self.queue(eval) {
             Queued::Wait => Ok(()),

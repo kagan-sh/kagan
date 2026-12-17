@@ -21,32 +21,32 @@ const GTK_POLL_INTERVAL: Duration = Duration::from_millis(16);
 #[derive(Clone)]
 pub(crate) struct GtkPump {
     live: Rc<Cell<usize>>,
-    active: Rc<Cell<bool>>,
+    generation: Rc<Cell<u64>>,
 }
 
 impl GtkPump {
     pub(crate) fn new() -> Self {
         Self {
             live: Rc::new(Cell::new(0)),
-            active: Rc::new(Cell::new(false)),
+            generation: Rc::new(Cell::new(0)),
         }
     }
 
     pub(crate) fn attach(&self) -> bool {
         self.live.set(self.live.get() + 1);
-        !self.active.replace(true)
+        if self.live.get() != 1 {
+            return false;
+        }
+        self.generation.set(self.generation.get().wrapping_add(1));
+        true
     }
 
     pub(crate) fn detach(&self) {
-        self.pump.detach();
+        self.live.set(self.live.get().saturating_sub(1));
     }
 
     pub(crate) fn running(&self) -> bool {
         self.live.get() > 0
-    }
-
-    fn stop(&self) {
-        self.active.set(false);
     }
 }
 
@@ -315,17 +315,14 @@ fn attach_gtk(cx: &mut App) -> GtkPump {
     };
     if pump.attach() {
         let loop_pump = pump.clone();
+        let generation = pump.generation.get();
         cx.spawn(async move |cx| {
-            loop {
-                if !loop_pump.running() {
-                    break;
-                }
+            while loop_pump.running() && loop_pump.generation.get() == generation {
                 while gtk::events_pending() {
                     gtk::main_iteration_do(false);
                 }
                 cx.background_executor().timer(GTK_POLL_INTERVAL).await;
             }
-            loop_pump.stop();
         })
         .detach();
     }

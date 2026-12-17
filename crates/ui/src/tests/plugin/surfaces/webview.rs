@@ -13,8 +13,8 @@ use serde_json::json;
 use super::close_surface;
 use super::{manifest, open_surface, run, tab_to, wide, write_plugin};
 use crate::tests::kagan::{
-    approvals_waiting, bounds_of, chord, click, focused_of, label, open_with_plugins_then, pressed,
-    shows, wait_until,
+    approvals_waiting, bounds_of, chord, click, focused_of, label, open_with_plugins_then,
+    plugin_log, pressed, shows, wait_until,
 };
 
 pub(in crate::tests) const WEB_PANEL: &str = "dev.test.web-panel";
@@ -153,6 +153,86 @@ fn keyboard_reaches_a_plugin_page_and_focuses_it(cx: &mut TestAppContext) {
     tab_to(cx, window, &body_id);
     assert_eq!(focused_of(cx, window, &body_id), Some(true));
     assert!(page.focused(), "focusing the slot did not focus the page");
+    cx.update_window(window, |_, window, cx| window.focus_next(cx))
+        .unwrap();
+    draw_page(cx, window);
+    assert_ne!(focused_of(cx, window, &body_id), Some(true));
+    assert!(
+        !page.focused(),
+        "focus leaving the slot did not take the keyboard back from the page"
+    );
+}
+
+#[gpui::test]
+fn tab_at_the_page_edge_leaves_the_page(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let body_id = format!("panel-{WEB_PANEL}-stage-body");
+    tab_to(cx, window, &body_id);
+    assert!(cx.update(|cx| page.tab(false, cx)));
+    draw_page(cx, window);
+    assert_ne!(
+        focused_of(cx, window, &body_id),
+        Some(true),
+        "Shift+Tab at the page edge did not leave the page"
+    );
+    assert!(!page.focused(), "the page kept the keyboard after leaving");
+    tab_to(cx, window, &body_id);
+    assert!(cx.update(|cx| page.tab(true, cx)));
+    draw_page(cx, window);
+    assert_ne!(
+        focused_of(cx, window, &body_id),
+        Some(true),
+        "Tab at the page edge did not leave the page"
+    );
+    assert!(!page.focused(), "the page kept the keyboard after leaving");
+}
+
+#[gpui::test]
+fn a_busy_reply_reaches_a_page_after_a_full_queue(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let expected = crate::web::page_reply("7", &Err("busy".into())).unwrap();
+    let accepted = cx.update(|cx| {
+        for _ in 0..crate::web::PAGE_IPC_QUEUE {
+            assert!(page.accept(r#"["unknown"]"#, cx));
+        }
+        page.accept(r#"["request","7",{"ask":true}]"#, cx)
+    });
+    assert!(accepted);
+    assert!(
+        page.scripts().is_empty(),
+        "the busy reply was delivered before the page could run"
+    );
+    draw_page(cx, window);
+    assert!(
+        page.scripts().iter().any(|script| script == &expected),
+        "the busy reply was lost: {:?}",
+        page.scripts()
+    );
+}
+
+#[gpui::test]
+fn a_stopped_page_logs_once_and_ignores_queued_messages(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let plugin = PluginId(WEB_PANEL.into());
+    let slot = format!("panel-{WEB_PANEL}-stage");
+    let sent = cx.update(|cx| {
+        let stop = crate::kagan::page_failed(&plugin, "stage", cx);
+        let again = crate::kagan::page_failed(&plugin, "stage", cx);
+        let escape = page.escape(false, cx);
+        (stop, again, escape)
+    });
+    assert_eq!(sent, (true, true, true));
+    draw_page(cx, window);
+    let log = plugin_log(cx, WEB_PANEL);
+    assert_eq!(
+        log.matches("the page stopped").count(),
+        1,
+        "a stopped page was reported twice: {log}"
+    );
+    assert!(
+        cx.update(|cx| crate::kagan::page_held(&slot, cx)),
+        "a message queued behind Stop was delivered"
+    );
 }
 
 #[gpui::test]
@@ -817,7 +897,7 @@ fn a_snapshot_keeps_the_native_tree_and_notes_a_failed_page(cx: &mut TestAppCont
     assert!(
         note.label
             .as_deref()
-            .is_some_and(|label| label.contains("Reload the panel")),
+            .is_some_and(|label| label.contains("Close and reopen the panel")),
         "{:?}",
         note.label
     );

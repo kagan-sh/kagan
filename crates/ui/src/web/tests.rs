@@ -564,12 +564,90 @@ fn the_escape_listener_waits_for_the_key_dispatch_and_respects_prevented() {
 }
 
 #[test]
+fn the_tab_listener_hands_off_at_the_page_edge() {
+    let ok = run_bridge(
+        r#"
+        function item(disabled) {
+          return {
+            disabled: !!disabled,
+            type: "text",
+            getAttribute: function() { return null; }
+          };
+        }
+        var items = [];
+        document.querySelectorAll = function() { return items; };
+        window.getComputedStyle = function() {
+          return { visibility: "visible", display: "block" };
+        };
+        var tab = __listeners.keydown && __listeners.keydown[__listeners.keydown.length - 1];
+        if (!tab) throw new Error("no keydown listener");
+        function press(shift, prevented) {
+          var event = {
+            key: "Tab",
+            shiftKey: shift,
+            altKey: false,
+            ctrlKey: false,
+            metaKey: false,
+            defaultPrevented: !!prevented,
+            prevented: false,
+            preventDefault: function() { this.prevented = true; }
+          };
+          tab(event);
+          return event;
+        }
+        var event = press(false, false);
+        if (!event.prevented || __sent.pop() !== '["tab","next"]')
+          throw new Error("Tab did not leave a page with no controls");
+        event = press(true, false);
+        if (!event.prevented || __sent.pop() !== '["tab","prev"]')
+          throw new Error("Shift+Tab did not leave a page with no controls");
+        var one = item(false), two = item(false);
+        items = [one, two];
+        document.activeElement = one;
+        event = press(false, false);
+        if (event.prevented || __sent.length !== 0)
+          throw new Error("Tab left the page before the last control");
+        event = press(true, false);
+        if (!event.prevented || __sent.pop() !== '["tab","prev"]')
+          throw new Error("Shift+Tab did not leave the page at the first control");
+        document.activeElement = two;
+        event = press(false, false);
+        if (!event.prevented || __sent.pop() !== '["tab","next"]')
+          throw new Error("Tab did not leave the page at the last control");
+        event = press(true, false);
+        if (event.prevented || __sent.length !== 0)
+          throw new Error("Shift+Tab left the page before the first control");
+        document.activeElement = one;
+        event = press(true, true);
+        if (event.prevented || __sent.length !== 0)
+          throw new Error("a prevented Tab was handed off");
+        return "ok";
+        "#,
+    );
+    assert_eq!(ok, "ok");
+}
+
+#[test]
 fn a_page_message_decodes_escape() {
     assert!(matches!(
         decode_page_message(r#"["escape"]"#),
         Some(PageMessage::Escape)
     ));
     assert!(decode_page_message(r#"["escape",1]"#).is_none());
+}
+
+#[test]
+fn a_page_message_decodes_tab_edges() {
+    assert!(matches!(
+        decode_page_message(r#"["tab","next"]"#),
+        Some(PageMessage::TabNext)
+    ));
+    assert!(matches!(
+        decode_page_message(r#"["tab","prev"]"#),
+        Some(PageMessage::TabPrev)
+    ));
+    assert!(decode_page_message(r#"["tab","sideways"]"#).is_none());
+    assert!(decode_page_message(r#"["tab",1]"#).is_none());
 }
 
 #[test]

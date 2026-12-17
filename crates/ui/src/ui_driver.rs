@@ -229,7 +229,9 @@ fn merge_pages(
                 id,
                 path,
                 role: Some("Label".into()),
-                label: Some("The page could not be read. Reload the panel to try again.".into()),
+                label: Some(
+                    "The page could not be read. Close and reopen the panel to try again.".into(),
+                ),
                 value: None,
                 bounds,
                 focused: Some(false),

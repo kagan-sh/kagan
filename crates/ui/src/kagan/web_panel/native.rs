@@ -43,7 +43,9 @@ impl PageStop {
 
     pub(super) fn note(self) -> &'static str {
         match self {
-            Self::Stopped => "The page stopped. Close and reopen the panel to try again.",
+            Self::Stopped => {
+                "The page stopped. Close and reopen the panel, or toggle it in the Plugins list, to try again."
+            }
             Self::Serve(_) => {
                 "The page could not be served. Reload the plugin in Settings → Plugins."
             }
@@ -113,6 +115,8 @@ pub(super) fn accept_ipc(
     }
 }
 
+pub(super) type BusyReplies = Rc<RefCell<Vec<String>>>;
+
 pub(super) struct SlotMeta {
     pub(super) plugin: PluginId,
     pub(super) panel: String,
@@ -123,6 +127,7 @@ pub(super) struct SlotMeta {
     pub(super) _drain: gpui::Task<()>,
     pub(super) focus: Option<gpui::Subscription>,
     pub(super) ipc: async_channel::Sender<PageIpc>,
+    pub(super) replies: BusyReplies,
     pub(super) signals: PageSignal,
     pub(super) life: std::sync::Arc<()>,
     pub(super) shown: Option<bool>,
@@ -148,6 +153,7 @@ struct Built {
     theme: web::ThemeCss,
     drain: gpui::Task<()>,
     ipc: async_channel::Sender<PageIpc>,
+    replies: BusyReplies,
     signals: PageSignal,
     life: std::sync::Arc<()>,
     note: Option<String>,
@@ -210,7 +216,17 @@ fn bind_keyboard(slot: &Slot, window: &mut Window, cx: &mut App) {
             .meta
             .keyboard_focused
             .set(false);
+        release_page(&plugin, &panel, cx);
     }
+}
+
+fn panel_view(plugin: &PluginId, panel: &str, cx: &App) -> Option<Entity<kg_webview::WebView>> {
+    cx.try_global::<Pages>()?
+        .pages
+        .iter()
+        .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)?
+        .view
+        .clone()
 }
 
 fn focus_page(plugin: &PluginId, panel: &str, cx: &mut App) {
@@ -219,17 +235,22 @@ fn focus_page(plugin: &PluginId, panel: &str, cx: &mut App) {
         super::tests::record_focus(plugin, panel);
         return;
     }
-    let Some(view) = cx.try_global::<Pages>().and_then(|pages| {
-        pages
-            .pages
-            .iter()
-            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
-            .and_then(|page| page.view.clone())
-    }) else {
+    let Some(view) = panel_view(plugin, panel, cx) else {
         return;
     };
     if let Err(error) = view.read(cx).focus() {
         eprintln!("kg: a web panel could not take keyboard focus: {error}");
+    }
+}
+
+pub(super) fn release_page(plugin: &PluginId, panel: &str, cx: &App) {
+    #[cfg(test)]
+    if super::tests::fake_known(plugin, panel) {
+        super::tests::record_blur(plugin, panel);
+        return;
+    }
+    if let Some(view) = panel_view(plugin, panel, cx) {
+        view.read(cx).release_keyboard();
     }
 }
 
@@ -266,7 +287,12 @@ pub(crate) fn reply(
     evaluate(plugin, panel, &script, cx)
 }
 
-fn evaluate(plugin: &PluginId, panel: &str, script: &str, cx: &mut App) -> Result<(), String> {
+pub(super) fn evaluate(
+    plugin: &PluginId,
+    panel: &str,
+    script: &str,
+    cx: &mut App,
+) -> Result<(), String> {
     let Some(held) = cx.try_global::<Pages>().and_then(|pages| {
         pages
             .pages
@@ -544,6 +570,7 @@ fn open_page(
                         _drain: built.drain,
                         focus: None,
                         ipc: built.ipc,
+                        replies: built.replies,
                         signals: built.signals,
                         life: built.life,
                         shown: None,
@@ -561,8 +588,7 @@ fn open_page(
             }
         }
         Err(message) => {
-            let (ipc, disconnected) = async_channel::bounded(1);
-            drop(disconnected);
+            let (ipc, _closed) = async_channel::bounded(1);
             cx.default_global::<Pages>().save(
                 None,
                 SlotHeld {
@@ -579,6 +605,7 @@ fn open_page(
                         _drain: gpui::Task::ready(()),
                         focus: None,
                         ipc,
+                        replies: BusyReplies::default(),
                         signals: PageSignal::default(),
                         life: std::sync::Arc::new(()),
                         shown: None,
@@ -628,31 +655,6 @@ pub(crate) fn make_room(cx: &mut App) {
     *cx.default_global::<Pages>() = pages;
 }
 
-type BusyView = Rc<RefCell<Option<gpui::WeakEntity<kg_webview::WebView>>>>;
-
-fn send_busy(
-    script: &str,
-    handle: gpui::AnyWindowHandle,
-    cx: &Rc<RefCell<gpui::AsyncApp>>,
-    view: &BusyView,
-) {
-    if gpui::app_is_borrowed() {
-        eprintln!("kg: a busy page reply was not delivered while the app was busy");
-        return;
-    }
-    let Some(view) = view.borrow().as_ref().and_then(gpui::WeakEntity::upgrade) else {
-        return;
-    };
-    let mut async_cx = cx.borrow_mut();
-    let _ = handle.update(&mut *async_cx, |_, _, cx| {
-        view.update(cx, |view, _| {
-            if let Err(error) = view.evaluate_script(script) {
-                eprintln!("kg: a web panel could not take a busy reply: {error}");
-            }
-        });
-    });
-}
-
 fn build(
     slot: &Slot,
     file: &str,
@@ -682,11 +684,8 @@ fn build(
     let navigation = plugin_id.clone();
     let navigation_grants = grants.clone();
     let ipc_plugin = plugin_id.clone();
-    let window_handle = window.window_handle();
-    let busy_cx = Rc::new(RefCell::new(cx.to_async()));
-    let busy_view: BusyView = Rc::new(RefCell::new(None));
-    let ipc_busy_cx = busy_cx.clone();
-    let ipc_busy_view = busy_view.clone();
+    let replies = BusyReplies::default();
+    let ipc_replies = replies.clone();
     let protocol = PageProtocol {
         root,
         plugin: plugin_id,
@@ -714,7 +713,7 @@ fn build(
                 let uri = request.uri().to_owned();
                 let body = request.into_body();
                 accept_ipc(&ipc_plugin, &sender, &uri, &body, |script| {
-                    send_busy(&script, window_handle, &ipc_busy_cx, &ipc_busy_view);
+                    ipc_replies.borrow_mut().push(script);
                 });
             })
             .with_custom_protocol(SCHEME.to_owned(), move |request| {
@@ -727,7 +726,6 @@ fn build(
         });
         builder
     })?;
-    *busy_view.borrow_mut() = Some(view.downgrade());
     let drain = page_watch::watch(
         receiver,
         signals.clone(),
@@ -742,6 +740,7 @@ fn build(
         theme,
         drain,
         ipc,
+        replies,
         signals,
         life,
         note: store_note,
