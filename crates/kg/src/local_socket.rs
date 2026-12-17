@@ -1,5 +1,4 @@
 use std::{
-    borrow::Cow,
     ffi::OsStr,
     io::{self, Read, Write},
 };
@@ -7,7 +6,7 @@ use std::{
 #[cfg(unix)]
 use std::{
     os::unix::net::{UnixListener, UnixStream},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 #[cfg(windows)]
@@ -17,7 +16,6 @@ use std::{
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     ptr,
-    sync::Arc,
 };
 
 #[cfg(windows)]
@@ -49,47 +47,21 @@ use windows_sys::Win32::{
 };
 
 #[cfg(unix)]
-#[derive(Debug)]
-pub(crate) struct Name<'a>(Cow<'a, Path>);
-
-#[cfg(windows)]
-#[derive(Debug)]
-pub(crate) struct Name<'a>(Cow<'a, OsStr>);
-
-impl Name<'static> {
-    #[cfg(unix)]
-    pub(crate) fn from_os(location: &OsStr) -> Self {
-        Self(Cow::Owned(PathBuf::from(location)))
-    }
-
-    #[cfg(windows)]
-    pub(crate) fn from_os(location: &OsStr) -> Self {
-        Self(Cow::Owned(location.to_os_string()))
-    }
-}
-
-impl Name<'_> {
-    pub(crate) fn borrow(&self) -> Name<'_> {
-        Name(Cow::Borrowed(self.0.as_ref()))
-    }
-}
-
-#[cfg(unix)]
-pub(crate) fn bind(name: Name<'_>) -> io::Result<Option<Listener>> {
-    if Stream::connect(name.borrow()).is_ok() {
+pub(crate) fn bind(name: &OsStr) -> io::Result<Option<Listener>> {
+    if Stream::connect(name).is_ok() {
         return Ok(None);
     }
-    let Name(path) = name;
-    UnixListener::bind(path.as_ref()).map(|listener| Some(Listener(listener)))
+    UnixListener::bind(Path::new(name)).map(|listener| Some(Listener(listener)))
 }
 
 #[cfg(windows)]
-pub(crate) fn bind(name: Name<'_>) -> io::Result<Option<Listener>> {
-    if Stream::connect(name.borrow()).is_ok() {
-        return Ok(None);
+pub(crate) fn bind(name: &OsStr) -> io::Result<Option<Listener>> {
+    match Stream::connect(name) {
+        Ok(_) => return Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
+        Err(_) => {}
     }
-    let Name(name) = name;
-    let path = pipe_path(&name)?;
+    let path = pipe_path(&name.encode_wide().collect::<Vec<_>>())?;
     let security = crate::pipe::current_user_only()?;
     let pending = create_instance(
         &path,
@@ -133,7 +105,7 @@ impl Listener {
         connect_named_pipe(&self.pending)?;
         let next = create_instance(&self.path, &self.security, OVERLAPPED_DUPLEX)?;
         let connected = std::mem::replace(&mut self.pending, next);
-        Ok(Stream(Arc::new(connected)))
+        Ok(Stream(connected))
     }
 }
 
@@ -142,9 +114,8 @@ pub(crate) struct Stream(UnixStream);
 
 #[cfg(unix)]
 impl Stream {
-    pub(crate) fn connect(name: Name<'_>) -> io::Result<Self> {
-        let Name(path) = name;
-        UnixStream::connect(path.as_ref()).map(Self)
+    pub(crate) fn connect(name: &OsStr) -> io::Result<Self> {
+        UnixStream::connect(Path::new(name)).map(Self)
     }
 
     pub(crate) fn peer_creds(&self) -> io::Result<PeerCreds> {
@@ -155,17 +126,16 @@ impl Stream {
 }
 
 #[cfg(windows)]
-pub(crate) struct Stream(Arc<OwnedHandle>);
+pub(crate) struct Stream(OwnedHandle);
 
 #[cfg(windows)]
 impl Stream {
-    pub(crate) fn connect(name: Name<'_>) -> io::Result<Self> {
-        let Name(name) = name;
-        let path = pipe_path(&name)?;
+    pub(crate) fn connect(name: &OsStr) -> io::Result<Self> {
+        let path = pipe_path(&name.encode_wide().collect::<Vec<_>>())?;
         loop {
-            // SAFETY: `path` is NUL-terminated and null attributes are allowed for a client.
+            // SAFETY: `path` is NUL-terminated; a successful CreateFileW handle is owned by the new stream.
             let handle = unsafe {
-                CreateFileW(
+                let raw = CreateFileW(
                     path.as_ptr(),
                     GENERIC_READ | GENERIC_WRITE,
                     FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -173,15 +143,22 @@ impl Stream {
                     OPEN_EXISTING,
                     SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION | FILE_FLAG_OVERLAPPED,
                     ptr::null_mut(),
-                )
+                );
+                if raw != INVALID_HANDLE_VALUE && !raw.is_null() {
+                    Some(OwnedHandle::from_raw_handle(raw))
+                } else {
+                    None
+                }
             };
-            if handle != INVALID_HANDLE_VALUE && !handle.is_null() {
-                // SAFETY: CreateFileW returned a new handle owned by this stream.
-                let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
-                return Ok(Self(Arc::new(handle)));
+            if let Some(handle) = handle {
+                check_pipe_owner(&handle)?;
+                return Ok(Self(handle));
             }
             let error = io::Error::last_os_error();
             if !is_error(&error, ERROR_PIPE_BUSY) {
+                if error.kind() == io::ErrorKind::PermissionDenied {
+                    return Err(other_user());
+                }
                 return Err(error);
             }
             // SAFETY: `path` is NUL-terminated.
@@ -193,81 +170,77 @@ impl Stream {
 }
 
 #[cfg(unix)]
-macro_rules! forward_stream {
-    () => {
-        impl Read for Stream {
-            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-                self.0.read(buf)
-            }
-        }
-
-        impl Read for &Stream {
-            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-                let mut inner = &self.0;
-                inner.read(buf)
-            }
-        }
-
-        impl Write for Stream {
-            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-                self.0.write(buf)
-            }
-
-            fn flush(&mut self) -> io::Result<()> {
-                self.0.flush()
-            }
-        }
-
-        impl Write for &Stream {
-            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-                let mut inner = &self.0;
-                inner.write(buf)
-            }
-
-            fn flush(&mut self) -> io::Result<()> {
-                let mut inner = &self.0;
-                inner.flush()
-            }
-        }
-    };
+impl Read for Stream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
 }
 
 #[cfg(unix)]
-forward_stream!();
+impl Read for &Stream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut inner = &self.0;
+        inner.read(buf)
+    }
+}
+
+#[cfg(unix)]
+impl Write for Stream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+#[cfg(unix)]
+impl Write for &Stream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let mut inner = &self.0;
+        inner.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        let mut inner = &self.0;
+        inner.flush()
+    }
+}
 
 #[cfg(windows)]
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        read_pipe(self.0.as_ref(), buf)
+        read_pipe(&self.0, buf)
     }
 }
 
 #[cfg(windows)]
 impl Read for &Stream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        read_pipe(self.0.as_ref(), buf)
+        read_pipe(&self.0, buf)
     }
 }
 
 #[cfg(windows)]
 impl Write for Stream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        write_pipe(self.0.as_ref(), buf)
+        write_pipe(&self.0, buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        flush_pipe(self.0.as_ref())
+        flush_pipe(&self.0)
     }
 }
 
 #[cfg(windows)]
 impl Write for &Stream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        write_pipe(self.0.as_ref(), buf)
+        write_pipe(&self.0, buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        flush_pipe(self.0.as_ref())
+        flush_pipe(&self.0)
     }
 }
 
@@ -322,18 +295,68 @@ fn peer_uid(fd: std::os::fd::RawFd) -> io::Result<libc::uid_t> {
 #[cfg(windows)]
 const OVERLAPPED_DUPLEX: FILE_FLAGS_AND_ATTRIBUTES = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
 
-#[cfg(windows)]
-fn pipe_path(name: &OsStr) -> io::Result<Vec<u16>> {
-    if name.encode_wide().any(|unit| unit == 0) {
+#[cfg(any(windows, test))]
+fn pipe_path(name: &[u16]) -> io::Result<Vec<u16>> {
+    if name.contains(&0) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "the socket name contains NUL",
         ));
     }
-    let mut path: Vec<u16> = OsStr::new(r"\\.\pipe\").encode_wide().collect();
-    path.extend(name.encode_wide());
+    let mut path: Vec<u16> = r"\\.\pipe\".encode_utf16().collect();
+    path.extend_from_slice(name);
     path.push(0);
     Ok(path)
+}
+
+#[cfg(any(windows, test))]
+fn check_owner(server: &str, current: &str) -> io::Result<()> {
+    if server == current {
+        Ok(())
+    } else {
+        Err(other_user())
+    }
+}
+
+#[cfg(any(windows, test))]
+fn other_user() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "the kagan pipe belongs to another user",
+    )
+}
+
+#[cfg(windows)]
+fn check_pipe_owner(handle: &OwnedHandle) -> io::Result<()> {
+    let current = crate::pipe::current_user_sid()?;
+    let server = server_user_sid(handle).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("could not verify the kagan pipe's owner: {error}"),
+        )
+    })?;
+    check_owner(&server, &current)
+}
+
+#[cfg(windows)]
+fn server_user_sid(handle: &OwnedHandle) -> io::Result<String> {
+    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    // SAFETY: `handle` is a connected pipe; the pid and opened process handle are valid, and the handle is closed here.
+    unsafe {
+        let mut pid = 0_u32;
+        if GetNamedPipeServerProcessId(handle.as_raw_handle(), &raw mut pid) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if process.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let sid = crate::pipe::process_user_sid(process);
+        CloseHandle(process);
+        sid
+    }
 }
 
 #[cfg(windows)]
@@ -537,4 +560,31 @@ fn connect_named_pipe(handle: &OwnedHandle) -> io::Result<()> {
 #[cfg(windows)]
 fn is_error(error: &io::Error, code: u32) -> bool {
     error.raw_os_error().and_then(|raw| u32::try_from(raw).ok()) == Some(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{check_owner, io, pipe_path};
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    #[test]
+    fn pipe_path_prefixes_the_pipe_namespace_and_refuses_nul() {
+        assert_eq!(
+            pipe_path(&wide("kagan-test")).unwrap(),
+            wide("\\\\.\\pipe\\kagan-test\0")
+        );
+        let error = pipe_path(&[u16::from(b'a'), 0]).expect_err("a pipe name cannot contain NUL");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn a_pipe_owned_by_another_user_is_refused() {
+        assert!(check_owner("S-1-5-21-1", "S-1-5-21-1").is_ok());
+        let error = check_owner("S-1-5-21-1", "S-1-5-21-2")
+            .expect_err("another local user's pipe is refused");
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    }
 }
