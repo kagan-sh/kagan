@@ -35,6 +35,7 @@ macro_rules! forward_raw_methods {
 }
 
 mod capture;
+mod pending;
 mod view;
 
 mod composition;

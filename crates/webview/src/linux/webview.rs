@@ -1,4 +1,4 @@
-use std::{cell::RefCell, ffi::c_ulong, rc::Rc};
+use std::ffi::c_ulong;
 
 use gtk::{
     gdk,
@@ -23,6 +23,7 @@ use webkit2gtk::{
 };
 use x11::xlib;
 
+use crate::pending::{Eval, Pending};
 use crate::{
     Allowed, CustomProtocol, Error, IpcRequest, PageLoadEvent, Request, Response, Theme,
     WebViewBuilder,
@@ -50,7 +51,7 @@ pub(super) struct RawWebView {
     pub(super) webview: WebView,
     _context: WebContext,
     x11: X11Data,
-    pending_scripts: Rc<RefCell<Option<Vec<String>>>>,
+    pending_scripts: Pending,
 }
 
 impl RawWebView {
@@ -107,7 +108,7 @@ impl RawWebView {
         if let Some(input_context) = webview.input_method_context() {
             input_context.set_enable_preedit(false);
         }
-        let pending_scripts = Rc::new(RefCell::new(Some(Vec::new())));
+        let pending_scripts = Pending::new();
         wire(
             &webview,
             &manager,
@@ -115,7 +116,7 @@ impl RawWebView {
             new_window_handler,
             page_load_handler,
             &initialization_scripts,
-            Rc::clone(&pending_scripts),
+            pending_scripts.clone(),
         );
         if drag_drop == Allowed::No {
             connect_drag_block(&webview);
@@ -154,26 +155,8 @@ impl RawWebView {
         callback: Option<Box<dyn FnOnce(String) + Send>>,
     ) -> Result<(), Error> {
         self.require_window()?;
-        if let Some(pending) = self.pending_scripts.borrow_mut().as_mut() {
-            pending.push(script.to_owned());
-            return Ok(());
-        }
-        match callback {
-            Some(callback) => {
-                self.webview
-                    .run_javascript(script, None::<&Cancellable>, move |result| {
-                        let value = result
-                            .ok()
-                            .and_then(|result| result.js_value())
-                            .and_then(|value| value.to_json(0))
-                            .map_or_default(|value| value.to_string());
-                        callback(value);
-                    });
-            }
-            None => {
-                self.webview
-                    .run_javascript(script, None::<&Cancellable>, |_| {});
-            }
+        if let Err(eval) = self.pending_scripts.queue(Eval::new(script, callback)) {
+            run_eval(&self.webview, eval);
         }
         Ok(())
     }
@@ -441,7 +424,7 @@ fn wire(
     new_window_handler: Option<Box<dyn Fn(String) -> crate::NewWindowResponse>>,
     page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
     initialization_scripts: &[String],
-    pending_scripts: Rc<RefCell<Option<Vec<String>>>>,
+    pending_scripts: Pending,
 ) {
     let close_view = webview.clone();
     webview.connect_close(move |_| {
@@ -508,10 +491,29 @@ fn navigation_uri(policy: &webkit2gtk::NavigationPolicyDecision) -> Option<Strin
     request.uri().map(|uri| uri.to_string())
 }
 
+fn run_eval(webview: &WebView, eval: Eval) {
+    let Eval { script, callback } = eval;
+    match callback {
+        Some(callback) => {
+            webview.run_javascript(&script, None::<&Cancellable>, move |result| {
+                let value = result
+                    .ok()
+                    .and_then(|result| result.js_value())
+                    .and_then(|value| value.to_json(0))
+                    .map_or_default(|value| value.to_string());
+                callback(value);
+            });
+        }
+        None => {
+            webview.run_javascript(&script, None::<&Cancellable>, |_| {});
+        }
+    }
+}
+
 fn connect_loads(
     webview: &WebView,
     page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
-    pending_scripts: Rc<RefCell<Option<Vec<String>>>>,
+    pending_scripts: Pending,
 ) {
     webview.connect_load_changed(move |webview, event| {
         let url = webview.uri().map_or_default(|uri| uri.to_string());
@@ -520,9 +522,9 @@ fn connect_loads(
                 if let Some(handler) = &page_load_handler {
                     handler(PageLoadEvent::Started, url);
                 }
-                if let Some(scripts) = pending_scripts.borrow_mut().take() {
-                    for script in scripts {
-                        webview.run_javascript(&script, None::<&Cancellable>, |_| {});
+                if let Some(scripts) = pending_scripts.take() {
+                    for eval in scripts {
+                        run_eval(webview, eval);
                     }
                 }
             }
