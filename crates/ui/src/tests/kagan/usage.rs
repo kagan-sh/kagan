@@ -19,6 +19,7 @@ use gpui::px;
 
 // The rendered label for `resets_at` must match one of the countdowns any instant in the
 // rendering window could have shown, so a minute rollover during the test changes nothing.
+#[cfg(unix)]
 #[track_caller]
 fn assert_left(got: &str, prefix: &str, resets_at: i64, before: i64, after: i64) {
     let mut expected = Vec::new();
