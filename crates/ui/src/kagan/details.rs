@@ -36,7 +36,7 @@ impl Default for Details {
 }
 
 impl Kagan {
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn details_branch_for_test(&self) -> Option<String> {
         let details = self.details.read.as_ref()?.as_ref().ok()?;
         Some(

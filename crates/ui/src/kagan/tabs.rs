@@ -60,7 +60,7 @@ pub(super) struct Tabs {
     looking: Option<Task<()>>,
     last_link: Option<Instant>,
     link_timer: Option<Task<()>>,
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) link_loads: usize,
 }
 
@@ -432,7 +432,7 @@ impl Kagan {
     }
 
     pub(super) fn load_local_link(&mut self, cx: &mut Context<Self>) {
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         {
             self.tabs.link_loads += 1;
         }
