@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::{Fingerprint, Folder, SourceEvent};
 
-pub(crate) struct Backend;
+pub(crate) struct Platform;
 pub(crate) struct Wake;
 
 fn unsupported() -> io::Error {
@@ -17,11 +17,11 @@ fn unsupported() -> io::Error {
     )
 }
 
-pub(crate) fn new() -> io::Result<(Backend, Wake)> {
+pub(crate) fn new() -> io::Result<(Platform, Wake)> {
     Err(unsupported())
 }
 
-impl Backend {
+impl Platform {
     pub(crate) fn add_folder(
         &mut self,
         _id: u64,

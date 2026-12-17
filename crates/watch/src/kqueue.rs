@@ -14,7 +14,7 @@ use crate::{Folder, SourceEvent};
 
 const WAKE_IDENT: usize = 1;
 
-pub(crate) struct Backend {
+pub(crate) struct Platform {
     kq: OwnedFd,
     folders: BTreeMap<u64, FolderWatch>,
     folder_fds: HashMap<RawFd, u64>,
@@ -35,7 +35,7 @@ struct FileWatch {
     file_id: (u64, u64),
 }
 
-pub(crate) fn new() -> io::Result<(Backend, Wake)> {
+pub(crate) fn new() -> io::Result<(Platform, Wake)> {
     let kq = kqueue()?;
     let wake = rustix::io::dup(&kq)?;
     let register = Event::new(
@@ -52,7 +52,7 @@ pub(crate) fn new() -> io::Result<(Backend, Wake)> {
     // SAFETY: the kqueue descriptor is open and the change list names a valid user event.
     unsafe { kevent(&kq, &changes, &mut events, Some(Duration::ZERO)) }?;
     Ok((
-        Backend {
+        Platform {
             kq,
             folders: BTreeMap::new(),
             folder_fds: HashMap::new(),
@@ -81,7 +81,7 @@ impl Wake {
     }
 }
 
-impl Backend {
+impl Platform {
     pub(crate) fn add_folder(
         &mut self,
         id: u64,

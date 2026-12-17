@@ -14,15 +14,15 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 mod kqueue;
 #[cfg(target_os = "macos")]
-use kqueue as backend;
+use kqueue as platform;
 #[cfg(target_os = "linux")]
 mod inotify;
 #[cfg(target_os = "linux")]
-use inotify as backend;
+use inotify as platform;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod unsupported;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-use unsupported as backend;
+use unsupported as platform;
 
 #[cfg(unix)]
 mod unix;
@@ -95,7 +95,7 @@ struct Shared {
 
 struct Control {
     commands: std::sync::mpsc::Sender<Command>,
-    wake: backend::Wake,
+    wake: platform::Wake,
 }
 
 enum Command {
@@ -153,7 +153,7 @@ impl Watcher {
     ///
     /// # Errors
     ///
-    /// When the platform backend cannot watch the folder or its file.
+    /// When the platform platform cannot watch the folder or its file.
     pub fn watch(
         &self,
         folder: Folder,
@@ -224,7 +224,7 @@ impl Watcher {
             return Ok(());
         }
         let (commands, receiver) = std::sync::mpsc::channel();
-        let (backend, wake) = backend::new()?;
+        let (platform, wake) = platform::new()?;
         let folders = Arc::clone(&self.inner.folders);
         #[cfg(test)]
         let wake_count = Arc::clone(&self.inner.wake_count);
@@ -232,9 +232,9 @@ impl Watcher {
             .name("kg-watch".into())
             .spawn(move || {
                 #[cfg(test)]
-                run(backend, &receiver, &folders, &wake_count);
+                run(platform, &receiver, &folders, &wake_count);
                 #[cfg(not(test))]
-                run(backend, &receiver, &folders);
+                run(platform, &receiver, &folders);
             })?;
         state.control = Some(Control { commands, wake });
         state.join = Some(join);
@@ -259,7 +259,7 @@ impl Drop for Inner {
 }
 
 struct ThreadState {
-    backend: backend::Backend,
+    platform: platform::Platform,
     folders: BTreeMap<PathBuf, FolderState>,
     next_folder: u64,
     next_watch: u64,
@@ -281,13 +281,13 @@ struct Registration {
 }
 
 fn run(
-    backend: backend::Backend,
+    platform: platform::Platform,
     commands: &Receiver<Command>,
     folders: &Arc<AtomicUsize>,
     #[cfg(test)] wake_count: &Arc<std::sync::atomic::AtomicU64>,
 ) {
     let mut state = ThreadState {
-        backend,
+        platform,
         folders: BTreeMap::new(),
         next_folder: 0,
         next_watch: 0,
@@ -299,7 +299,7 @@ fn run(
         }
         state.process_due();
         let timeout = state.next_timeout();
-        let events = match state.backend.wait(timeout) {
+        let events = match state.platform.wait(timeout) {
             Ok(events) => events,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Vec::new(),
             Err(_) => break,
@@ -338,7 +338,7 @@ impl ThreadState {
         if let Some(existing) = self.folders.get(&path) {
             let mut names: BTreeSet<OsString> = existing.names.keys().cloned().collect();
             names.insert(name.clone());
-            self.backend
+            self.platform
                 .add_folder(existing.id, &existing.folder, &names)?;
             let current = host_fs::fingerprint(&existing.folder, &name);
             let id = self.new_watch_id();
@@ -355,7 +355,7 @@ impl ThreadState {
         self.next_folder = self.next_folder.saturating_add(1);
         let mut names = BTreeSet::new();
         names.insert(name.clone());
-        self.backend.add_folder(folder_id, &folder, &names)?;
+        self.platform.add_folder(folder_id, &folder, &names)?;
         let current = host_fs::fingerprint(&folder, &name);
         let watch_id = self.new_watch_id();
         let mut names_map = BTreeMap::new();
@@ -413,11 +413,11 @@ impl ThreadState {
                 folder.names.remove(&name);
             }
             if folder.names.is_empty() {
-                self.backend.remove_folder(folder.id);
+                self.platform.remove_folder(folder.id);
                 true
             } else {
                 let names: BTreeSet<OsString> = folder.names.keys().cloned().collect();
-                let _ = self.backend.add_folder(folder.id, &folder.folder, &names);
+                let _ = self.platform.add_folder(folder.id, &folder.folder, &names);
                 false
             }
         };
@@ -458,11 +458,11 @@ impl ThreadState {
                         ));
                     }
                 }
-                self.backend.remove_folder(folder.id);
+                self.platform.remove_folder(folder.id);
                 remove = true;
             } else {
                 let names: BTreeSet<OsString> = folder.names.keys().cloned().collect();
-                let _ = self.backend.add_folder(folder.id, &folder.folder, &names);
+                let _ = self.platform.add_folder(folder.id, &folder.folder, &names);
                 for (name, regs) in &mut folder.names {
                     let current = host_fs::fingerprint(&folder.folder, name);
                     let full = folder.folder.path.join(name);

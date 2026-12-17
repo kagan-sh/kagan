@@ -305,20 +305,15 @@ impl Active {
         Ok(())
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "prepare wires a plugin load's handles and grants in one place"
-    )]
     fn prepare(
         &self,
-        id: &PluginId,
-        data: &Path,
-        workspace_dir: &Path,
+        load: &Prepare<'_>,
         jobs: &Rc<Jobs>,
         secrets: &secret::Store,
         #[cfg(unix)] watcher: &kg_watch::Watcher,
         cx: &mut App,
     ) -> Result<Prepared> {
+        let (id, data, workspace_dir) = (load.id, load.data, load.workspace_dir);
         let failed = |error: &dyn std::fmt::Display| {
             OpError::Failed(format!("plugin {id} failed to load: {error}"))
         };
@@ -395,6 +390,12 @@ impl Active {
             .zip(&self.schemas)
             .find(|(tool, _)| tool.name == name)
     }
+}
+
+struct Prepare<'a> {
+    id: &'a PluginId,
+    data: &'a Path,
+    workspace_dir: &'a Path,
 }
 
 struct InFlight {
@@ -558,6 +559,11 @@ impl PluginHost {
             ))));
         };
         let jobs = Jobs::new();
+        let load = Prepare {
+            id,
+            data: &data,
+            workspace_dir: &self.data_dir,
+        };
         let Prepared {
             modules,
             fetch,
@@ -566,9 +572,7 @@ impl PluginHost {
             #[cfg(unix)]
             watches,
         } = match active.prepare(
-            id,
-            &data,
-            &self.data_dir,
+            &load,
             &jobs,
             &self.secrets,
             #[cfg(unix)]

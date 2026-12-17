@@ -12,7 +12,7 @@ use std::mem::MaybeUninit;
 
 use crate::{Folder, SourceEvent};
 
-pub(crate) struct Backend {
+pub(crate) struct Platform {
     inotify: OwnedFd,
     wake: OwnedFd,
     folders: BTreeMap<u64, FolderWatch>,
@@ -28,12 +28,12 @@ struct FolderWatch {
     names: BTreeSet<OsString>,
 }
 
-pub(crate) fn new() -> io::Result<(Backend, Wake)> {
+pub(crate) fn new() -> io::Result<(Platform, Wake)> {
     let inotify = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
     let wake = eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC)?;
     let wake_copy = rustix::io::dup(&wake)?;
     Ok((
-        Backend {
+        Platform {
             inotify,
             wake,
             folders: BTreeMap::new(),
@@ -53,7 +53,7 @@ impl Wake {
     }
 }
 
-impl Backend {
+impl Platform {
     pub(crate) fn add_folder(
         &mut self,
         id: u64,

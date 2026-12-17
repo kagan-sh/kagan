@@ -184,9 +184,9 @@ fn watch_refusals_are_typed() {
     use crate::runtime::watch::Watches;
     use kg_watch::Watcher;
 
-    let sandbox = tempfile::tempdir().unwrap();
-    let allowed = sandbox.path().join("allowed");
-    let sibling = sandbox.path().join("sibling");
+    let base = tempfile::tempdir().unwrap();
+    let allowed = base.path().join("allowed");
+    let sibling = base.path().join("sibling");
     std::fs::create_dir_all(&allowed).unwrap();
     std::fs::create_dir_all(&sibling).unwrap();
     std::fs::write(sibling.join("secret.txt"), "secret").unwrap();
@@ -200,7 +200,7 @@ fn watch_refusals_are_typed() {
     let roots = open_roots(std::slice::from_ref(&allowed), |_| {});
     let watcher = Watcher::new();
     let registry = Watches::new();
-    let data = sandbox.path();
+    let data = base.path();
     let shown = |value: &Path| value.display().to_string();
 
     let error = registry
