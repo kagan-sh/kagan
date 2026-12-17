@@ -29,6 +29,8 @@ const MARKS: &[(&str, &[u8])] = &[
 ];
 pub(crate) const PAGE_BODY_CAP: usize = kg_plugins::MESSAGE_CAP + 256;
 pub(crate) const MAX_PAGE_REQUESTS: usize = 64;
+pub(crate) const PAGE_POST_ROOM: usize = 64;
+pub(crate) const PAGE_IPC_QUEUE: usize = MAX_PAGE_REQUESTS + PAGE_POST_ROOM;
 
 pub(crate) const REFUSED_SCHEME: &str = "WebView only opens an http or https page.";
 pub(crate) const REFUSED_HOST: &str =
@@ -491,6 +493,13 @@ fn hex_digit(byte: u8) -> Option<u8> {
     }
 }
 
+pub(crate) fn busy_reply(body: &str) -> Option<String> {
+    match decode_page_message(body)? {
+        PageMessage::Request { id, .. } => page_reply(&id, &Err("busy".into())),
+        _ => None,
+    }
+}
+
 // The message goes in as a string literal, so its quotes cannot break the script.
 pub(crate) fn page_event(message: &str) -> Option<String> {
     let literal = serde_json::to_string(message).ok()?;
@@ -546,7 +555,7 @@ pub(crate) fn page_reply(
     ))
 }
 
-pub(crate) const BRIDGE: &str = r#"(function(){var cap=1048576,encoder=new TextEncoder(),next=1,inFlight=0,pending=Object.create(null);function bytes(text){return encoder.encode(text).length;}function send(message){var text;try{text=JSON.stringify(message);}catch(e){return null;}return typeof text==="string"?text:null;}function post(message){var text=send(message);if(text===null||bytes(text)>cap)return;window.ipc.postMessage('["post",'+text+']');}function request(message){return new Promise(function(resolve,reject){var text=send(message);if(text===null){reject(new Error("a page message must be JSON"));return;}if(bytes(text)>cap){reject(new Error("a page message is over the "+cap+"-byte limit"));return;}if(inFlight>=64){reject(new Error("the page has 64 requests in flight"));return;}var id=String(next++);pending[id]={resolve:resolve,reject:reject};inFlight++;window.ipc.postMessage('["request","'+id+'",'+text+']');});}window.__kagan_reply=function(id,ok,value){var p=pending[id];if(!p)return;delete pending[id];inFlight--;if(ok)p.resolve(value);else p.reject(new Error(String(value)));};window.kagan=Object.freeze({post:post,request:request});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;setTimeout(function(){if(!event.defaultPrevented)window.ipc.postMessage('["escape"]');},0);},true);var link=document.getElementById("kagan-theme");if(!link){link=document.createElement("link");link.id="kagan-theme";link.rel="stylesheet";link.href=new URL("/__kagan/theme.css",window.location.href).href;var head=document.head||document.documentElement;head.insertBefore(link,head.firstChild);}})();"#;
+pub(crate) const BRIDGE: &str = r#"(function(){var cap=1048576,encoder=new TextEncoder(),next=1,inFlight=0,pending=Object.create(null);function bytes(text){return encoder.encode(text).length;}function send(message){var text;try{text=JSON.stringify(message);}catch(e){return null;}return typeof text==="string"?text:null;}function post(message){var text=send(message);if(text===null)throw new TypeError("a page message must be JSON");if(bytes(text)>cap)throw new TypeError("a page message is over the "+cap+"-byte limit");window.ipc.postMessage('["post",'+text+']');}function request(message){return new Promise(function(resolve,reject){var text=send(message);if(text===null){reject(new TypeError("a page message must be JSON"));return;}if(bytes(text)>cap){reject(new TypeError("a page message is over the "+cap+"-byte limit"));return;}if(inFlight>=64){reject(new Error("the page has 64 requests in flight"));return;}var id=String(next++);pending[id]={resolve:resolve,reject:reject};inFlight++;window.ipc.postMessage('["request","'+id+'",'+text+']');});}window.__kagan_reply=function(id,ok,value){var p=pending[id];if(!p)return;delete pending[id];inFlight--;if(ok)p.resolve(value);else p.reject(new Error(String(value)));};window.kagan=Object.freeze({post:post,request:request});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;setTimeout(function(){if(!event.defaultPrevented)window.ipc.postMessage('["escape"]');},0);},true);var link=document.getElementById("kagan-theme");if(!link){link=document.createElement("link");link.id="kagan-theme";link.rel="stylesheet";link.href=new URL("/__kagan/theme.css",window.location.href).href;var head=document.head||document.documentElement;head.insertBefore(link,head.firstChild);}})();"#;
 
 // Sets the theme tokens, then changes the stylesheet's `?v=` so the view fetches it again.
 pub(crate) fn theme_refresh(cx: &gpui::App) -> String {

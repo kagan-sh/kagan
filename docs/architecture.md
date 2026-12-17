@@ -139,6 +139,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 - A plugin web panel opens only an allowed grant: scheme, case-insensitive host and effective port must match exactly, remote grants stay on HTTPS and loopback grants on HTTP to their own port, and the panel policy never downgrades to plaintext.
 - Prototypes and previews are inert: no scripts, no network, no storage, policy before markup, navigation and windows refused.
 - Review, preview and diff never edit the worktree and read off the UI thread; the view never marks files as the agent's. Status items are host-drawn text with an optional command; plugin UI is web pages only, with no native views, components or overlays.
+- Host-to-page messages reach a panel's page only while its address stays the plugin's own origin; a page showing a granted remote address is snapshot-only and gets none. Linux IPC messages carry a per-view top-frame token the shim injects, so a subframe's direct message is refused.
 
 ### Testing and hygiene
 

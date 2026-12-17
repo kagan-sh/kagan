@@ -1,3 +1,8 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use gpui::{AnyElement, App, Entity, Window};
 use kg_domain::{PluginId, Slot as HostSlot};
 use kg_plugins::{PluginHost, SCHEME};
@@ -6,10 +11,107 @@ use super::{page_watch, sentence};
 use crate::kagan::surface::Slot;
 use crate::kagan::{Kagan, Shown as CenterShown, right, screen};
 use crate::web::{self, BRIDGE};
-use crate::web_page::{SyncAction, WebViewPool, conceal_view, reveal_view, sync_global_visibility};
+use crate::web_page::{SyncAction, WebViewPool, reveal_view, sync_global_visibility};
 
 pub(super) type Pages = WebViewPool<String, SlotMeta>;
 pub(super) type SlotHeld = crate::web_page::Held<String, SlotMeta>;
+
+const NOT_LOADED_NOTE: &str =
+    "This plugin is not loaded. Enable or reload it in Settings → Plugins.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PageStop {
+    Stopped,
+    Serve(u16),
+}
+
+impl PageStop {
+    fn code(self) -> u32 {
+        match self {
+            Self::Stopped => 1,
+            Self::Serve(status) => u32::from(status) + 2,
+        }
+    }
+
+    fn from_code(code: u32) -> Option<Self> {
+        match code {
+            0 => None,
+            1 => Some(Self::Stopped),
+            code => Some(Self::Serve(u16::try_from(code - 2).unwrap_or(u16::MAX))),
+        }
+    }
+
+    pub(super) fn note(self) -> &'static str {
+        match self {
+            Self::Stopped => "The page stopped. Close and reopen the panel to try again.",
+            Self::Serve(_) => {
+                "The page could not be served. Reload the plugin in Settings → Plugins."
+            }
+        }
+    }
+
+    pub(super) fn log(self) -> String {
+        match self {
+            Self::Stopped => "the page stopped".to_owned(),
+            Self::Serve(status) => format!("the page could not be served ({status})"),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct PageSignal(Arc<AtomicU32>);
+
+impl PageSignal {
+    fn set(&self, stop: PageStop) {
+        let _ = self
+            .0
+            .compare_exchange(0, stop.code(), Ordering::SeqCst, Ordering::SeqCst);
+    }
+
+    pub(super) fn take(&self) -> Option<PageStop> {
+        PageStop::from_code(self.0.swap(0, Ordering::SeqCst))
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum PageIpc {
+    Body(String),
+    Stop(PageStop),
+}
+
+pub(super) fn ipc_channel() -> (
+    async_channel::Sender<PageIpc>,
+    async_channel::Receiver<PageIpc>,
+) {
+    async_channel::bounded(web::PAGE_IPC_QUEUE)
+}
+
+pub(super) fn accept_ipc(
+    plugin: &str,
+    sender: &async_channel::Sender<PageIpc>,
+    uri: &str,
+    body: &str,
+    mut busy: impl FnMut(String),
+) {
+    if !web::allows_navigation(plugin, uri) {
+        return;
+    }
+    if body.len() > web::PAGE_BODY_CAP {
+        eprintln!(
+            "kg: the page sent {} bytes; the cap is {}",
+            body.len(),
+            kg_plugins::MESSAGE_CAP
+        );
+        return;
+    }
+    match sender.try_send(PageIpc::Body(body.to_owned())) {
+        Ok(()) | Err(async_channel::TrySendError::Closed(_)) => {}
+        Err(async_channel::TrySendError::Full(_)) => match web::busy_reply(body) {
+            Some(script) => busy(script),
+            None => eprintln!("kg: the page message was dropped: the queue is full"),
+        },
+    }
+}
 
 pub(super) struct SlotMeta {
     pub(super) plugin: PluginId,
@@ -19,10 +121,15 @@ pub(super) struct SlotMeta {
     pub(super) seen: u64,
     pub(super) theme: web::ThemeCss,
     pub(super) _drain: gpui::Task<()>,
-    pub(super) ipc: async_channel::Sender<Result<String, String>>,
+    pub(super) focus: Option<gpui::Subscription>,
+    pub(super) ipc: async_channel::Sender<PageIpc>,
+    pub(super) signals: PageSignal,
     pub(super) life: std::sync::Arc<()>,
     pub(super) shown: Option<bool>,
     pub(super) live: bool,
+    pub(super) stopped: bool,
+    pub(super) retried: bool,
+    pub(super) keyboard_focused: std::cell::Cell<bool>,
 }
 
 pub(super) fn next_seen() -> u64 {
@@ -40,7 +147,8 @@ struct Built {
     view: Entity<kg_webview::WebView>,
     theme: web::ThemeCss,
     drain: gpui::Task<()>,
-    ipc: async_channel::Sender<Result<String, String>>,
+    ipc: async_channel::Sender<PageIpc>,
+    signals: PageSignal,
     life: std::sync::Arc<()>,
     note: Option<String>,
 }
@@ -50,12 +158,79 @@ pub(super) fn body(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -
     if shown.loading {
         return super::loading(&slot.id, cx);
     }
+    let has_page = shown.page.is_some();
+    #[cfg(test)]
+    let has_page = has_page || super::tests::fake_known(&slot.plugin, &slot.contribution);
+    if has_page {
+        bind_keyboard(slot, window, cx);
+    }
     panel_body(
         &slot.id,
         shown.note.as_deref(),
         shown.page.map(gpui::IntoElement::into_any_element),
         cx,
     )
+}
+
+fn bind_keyboard(slot: &Slot, window: &mut Window, cx: &mut App) {
+    let _ = slot.focus.clone().tab_stop(true);
+    let Some(index) = find(cx, &slot.id) else {
+        return;
+    };
+    let plugin = cx.default_global::<Pages>().pages[index]
+        .meta
+        .plugin
+        .clone();
+    let panel = cx.default_global::<Pages>().pages[index].meta.panel.clone();
+    if cx.default_global::<Pages>().pages[index]
+        .meta
+        .focus
+        .is_none()
+    {
+        let focus_plugin = plugin.clone();
+        let focus_panel = panel.clone();
+        let subscription = window.on_focus_in(&slot.focus, cx, move |_window, cx| {
+            focus_page(&focus_plugin, &focus_panel, cx);
+        });
+        cx.default_global::<Pages>().pages[index].meta.focus = Some(subscription);
+    }
+    let focused = slot.focus.contains_focused(window, cx);
+    let was = cx.default_global::<Pages>().pages[index]
+        .meta
+        .keyboard_focused
+        .get();
+    if focused && !was {
+        cx.default_global::<Pages>().pages[index]
+            .meta
+            .keyboard_focused
+            .set(true);
+        focus_page(&plugin, &panel, cx);
+    } else if !focused && was {
+        cx.default_global::<Pages>().pages[index]
+            .meta
+            .keyboard_focused
+            .set(false);
+    }
+}
+
+fn focus_page(plugin: &PluginId, panel: &str, cx: &mut App) {
+    #[cfg(test)]
+    if super::tests::fake_known(plugin, panel) {
+        super::tests::record_focus(plugin, panel);
+        return;
+    }
+    let Some(view) = cx.try_global::<Pages>().and_then(|pages| {
+        pages
+            .pages
+            .iter()
+            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
+            .and_then(|page| page.view.clone())
+    }) else {
+        return;
+    };
+    if let Err(error) = view.read(cx).focus() {
+        eprintln!("kg: a web panel could not take keyboard focus: {error}");
+    }
 }
 
 // A warning alone fills the panel. Over a page it takes its own height; the page gets the rest.
@@ -102,12 +277,24 @@ fn evaluate(plugin: &PluginId, panel: &str, script: &str, cx: &mut App) -> Resul
     };
     #[cfg(test)]
     if super::tests::fake_known(plugin, panel) {
+        let url = super::tests::fake_url(plugin, panel);
+        if !super::drive::own_origin(plugin, &url) {
+            eprintln!("kg: a web panel message was dropped: the page is not the plugin's own");
+            return Ok(());
+        }
         super::tests::record_script(plugin, panel, script);
         return Ok(());
     }
     let Some(view) = held.view.clone() else {
         return Err("the page could not take the message: it is not open".into());
     };
+    let url = view.read(cx).url();
+    if !super::drive::own_origin(plugin, &url) {
+        eprintln!(
+            "kg: a web panel message for {plugin} {panel} was dropped: the page is not the plugin's own"
+        );
+        return Ok(());
+    }
     view.update(cx, |view, _| {
         view.evaluate_script(script)
             .map_err(|error| format!("the page could not take the message: {error}"))
@@ -210,12 +397,14 @@ pub(crate) fn forget(slot: &str, cx: &mut App) {
 }
 
 pub(crate) fn sync(kagan: &Kagan, cx: &mut App) {
-    if !cx.has_global::<Pages>() {
+    if cx
+        .try_global::<Pages>()
+        .is_none_or(|pages| pages.pages.is_empty())
+    {
         return;
     }
     page_watch::drop_stale(cx);
     let open = listed(kagan, cx);
-    let css = web::theme_css(cx);
     sync_global_visibility::<String, SlotMeta>(cx, |page| {
         match open.iter().find(|(id, _)| id == &page.key) {
             Some((_, drawn)) => {
@@ -228,46 +417,39 @@ pub(crate) fn sync(kagan: &Kagan, cx: &mut App) {
             None => SyncAction::Evict,
         }
     });
-    let updates: Vec<_> = cx
-        .default_global::<Pages>()
-        .pages
-        .iter()
-        .enumerate()
-        .filter(|(_, page)| open.iter().any(|(id, drawn)| *drawn && id == &page.key))
-        .map(|(index, _)| index)
-        .collect();
-    for index in updates {
-        refresh_theme_with(cx, index, &css);
-    }
 }
 
 // Pushes the live Workbench theme to every open page, even when the window is not drawing.
 pub(crate) fn repaint(cx: &mut App) {
-    if cx.has_global::<Pages>() {
-        let css = web::theme_css(cx);
-        let views: Vec<_> = cx
-            .default_global::<Pages>()
-            .pages
-            .iter()
-            .enumerate()
-            .filter_map(|(index, page)| page.view.clone().map(|view| (index, view)))
-            .collect();
-        for (index, view) in views {
-            if cx.default_global::<Pages>().pages[index].meta.theme.get() == css {
-                continue;
-            }
-            cx.default_global::<Pages>().pages[index]
-                .meta
-                .theme
-                .set(css.clone());
-            paint_theme(&view, cx);
+    if cx
+        .try_global::<Pages>()
+        .is_none_or(|pages| pages.pages.is_empty())
+    {
+        return;
+    }
+    let css = web::theme_css(cx);
+    let views: Vec<_> = cx
+        .default_global::<Pages>()
+        .pages
+        .iter()
+        .enumerate()
+        .filter_map(|(index, page)| page.view.clone().map(|view| (index, view)))
+        .collect();
+    for (index, view) in views {
+        if cx.default_global::<Pages>().pages[index].meta.theme.get() == css {
+            continue;
         }
+        cx.default_global::<Pages>().pages[index]
+            .meta
+            .theme
+            .set(css.clone());
+        paint_theme(&view, cx);
     }
 }
 
 fn place(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -> Shown {
     let Some(host) = PluginHost::try_global(cx) else {
-        return noted("the plugin is not loaded");
+        return noted(NOT_LOADED_NOTE);
     };
     let (root, grants, generation) = {
         let host = host.read(cx);
@@ -275,11 +457,11 @@ fn place(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -> Shown {
             return if host.is_loading(&slot.plugin) {
                 loading()
             } else {
-                noted("the plugin is not loaded")
+                noted(NOT_LOADED_NOTE)
             };
         };
         let Some(root) = host.plugin_root(&slot.plugin) else {
-            return noted("the plugin is not loaded");
+            return noted(NOT_LOADED_NOTE);
         };
         (root, host.fetch_hosts(&slot.plugin), generation)
     };
@@ -311,13 +493,21 @@ fn open_page(
     window: &mut Window,
     cx: &mut App,
 ) -> Shown {
+    let mut retried = false;
     if let Some(index) = find(cx, &slot.id) {
-        let same = {
+        let (same, stopped, already_retried) = {
             let held = &cx.default_global::<Pages>().pages[index];
-            held.meta.generation == generation && held.meta.file == file
+            (
+                held.meta.generation == generation && held.meta.file == file,
+                held.meta.stopped,
+                held.meta.retried,
+            )
         };
-        if same {
-            refresh_theme(cx, index);
+        if same && stopped && !already_retried {
+            retried = true;
+            let old = cx.default_global::<Pages>().pages.remove(index);
+            close_page(old);
+        } else if same {
             let view = cx.default_global::<Pages>().pages[index].view.clone();
             if let Some(view) = &view {
                 reveal_view(view, cx);
@@ -328,9 +518,11 @@ fn open_page(
                 page: view,
                 loading: false,
             };
+        } else {
+            crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
+            let old = cx.default_global::<Pages>().pages.remove(index);
+            close_page(old);
         }
-        crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
-        cx.default_global::<Pages>().pages.remove(index);
     }
     match build(slot, file, root, grants, generation, window, cx) {
         Ok(built) => {
@@ -350,10 +542,15 @@ fn open_page(
                         seen: next_seen(),
                         theme: built.theme,
                         _drain: built.drain,
+                        focus: None,
                         ipc: built.ipc,
+                        signals: built.signals,
                         life: built.life,
                         shown: None,
                         live: true,
+                        stopped: false,
+                        retried,
+                        keyboard_focused: std::cell::Cell::new(false),
                     },
                 },
             );
@@ -380,10 +577,15 @@ fn open_page(
                         seen: next_seen(),
                         theme: web::ThemeCss::new(String::new()),
                         _drain: gpui::Task::ready(()),
+                        focus: None,
                         ipc,
+                        signals: PageSignal::default(),
                         life: std::sync::Arc::new(()),
                         shown: None,
                         live: false,
+                        stopped: false,
+                        retried: true,
+                        keyboard_focused: std::cell::Cell::new(false),
                     },
                 },
             );
@@ -405,26 +607,50 @@ fn close_page(page: SlotHeld) {
 }
 
 pub(crate) fn make_room(cx: &mut App) {
-    let mut pages = std::mem::take(cx.default_global::<Pages>());
     let limit = crate::web_page::MAX_LIVE_PAGES;
-    while pages.pages.iter().filter(|page| page_live(page)).count() > limit {
-        let Some(index) = pages
-            .pages
-            .iter()
-            .enumerate()
-            .filter(|(_, page)| page_live(page) && page.meta.shown == Some(false))
-            .min_by_key(|(_, page)| page.meta.seen)
-            .map(|(index, _)| index)
-        else {
-            break;
-        };
-        let page = pages.pages.remove(index);
-        if let Some(view) = page.view.as_ref() {
-            conceal_view(view, cx);
-        }
+    let over = cx
+        .try_global::<Pages>()
+        .is_some_and(|pages| pages.pages.iter().filter(|page| page_live(page)).count() > limit);
+    if !over {
+        return;
+    }
+    let mut pages = std::mem::take(cx.default_global::<Pages>());
+    let removed = pages.evict_oldest(
+        limit,
+        |page| page.meta.seen,
+        page_live,
+        |page| page_live(page) && page.meta.shown == Some(false),
+        cx,
+    );
+    for page in removed {
         close_page(page);
     }
     *cx.default_global::<Pages>() = pages;
+}
+
+type BusyView = Rc<RefCell<Option<gpui::WeakEntity<kg_webview::WebView>>>>;
+
+fn send_busy(
+    script: &str,
+    handle: gpui::AnyWindowHandle,
+    cx: &Rc<RefCell<gpui::AsyncApp>>,
+    view: &BusyView,
+) {
+    if gpui::app_is_borrowed() {
+        eprintln!("kg: a busy page reply was not delivered while the app was busy");
+        return;
+    }
+    let Some(view) = view.borrow().as_ref().and_then(gpui::WeakEntity::upgrade) else {
+        return;
+    };
+    let mut async_cx = cx.borrow_mut();
+    let _ = handle.update(&mut *async_cx, |_, _, cx| {
+        view.update(cx, |view, _| {
+            if let Err(error) = view.evaluate_script(script) {
+                eprintln!("kg: a web panel could not take a busy reply: {error}");
+            }
+        });
+    });
 }
 
 fn build(
@@ -443,16 +669,24 @@ fn build(
     let url = web::page_url(&plugin_id, file)?;
     let life = std::sync::Arc::new(());
     let alive = std::sync::Arc::downgrade(&life);
-    let (sender, receiver) = async_channel::bounded::<Result<String, String>>(32);
+    let signals = PageSignal::default();
+    let (sender, receiver) = ipc_channel();
     let ipc = sender.clone();
     let protocol_sender = sender.clone();
     #[cfg(target_os = "macos")]
-    let stopped = sender.clone();
+    let stopped_sender = sender.clone();
+    #[cfg(target_os = "macos")]
+    let stopped_signals = signals.clone();
     let plugin = slot.plugin.clone();
     let panel = slot.contribution.clone();
     let navigation = plugin_id.clone();
     let navigation_grants = grants.clone();
     let ipc_plugin = plugin_id.clone();
+    let window_handle = window.window_handle();
+    let busy_cx = Rc::new(RefCell::new(cx.to_async()));
+    let busy_view: BusyView = Rc::new(RefCell::new(None));
+    let ipc_busy_cx = busy_cx.clone();
+    let ipc_busy_view = busy_view.clone();
     let protocol = PageProtocol {
         root,
         plugin: plugin_id,
@@ -460,6 +694,7 @@ fn build(
         theme: theme.clone(),
         url: url.clone(),
         sender: protocol_sender,
+        signals: signals.clone(),
     };
     #[cfg(target_os = "macos")]
     let (store, store_note) = store_for(slot, cx)?;
@@ -476,37 +711,38 @@ fn build(
             .with_drag_drop(false)
             .with_initialization_script(BRIDGE)
             .with_ipc_handler(move |request: kg_webview::IpcRequest| {
-                if !web::allows_navigation(&ipc_plugin, request.uri()) {
-                    return;
-                }
+                let uri = request.uri().to_owned();
                 let body = request.into_body();
-                if body.len() <= web::PAGE_BODY_CAP {
-                    if let Err(error) = sender.try_send(Ok(body)) {
-                        eprintln!("kg: the page message was not delivered: {error}");
-                    }
-                } else {
-                    eprintln!(
-                        "kg: the page sent {} bytes; the cap is {}",
-                        body.len(),
-                        kg_plugins::MESSAGE_CAP
-                    );
-                }
+                accept_ipc(&ipc_plugin, &sender, &uri, &body, |script| {
+                    send_busy(&script, window_handle, &ipc_busy_cx, &ipc_busy_view);
+                });
             })
             .with_custom_protocol(SCHEME.to_owned(), move |request| {
                 protocol.respond(request.method(), request.uri())
             });
         #[cfg(target_os = "macos")]
         let builder = builder.with_termination_handler(move || {
-            let _ = stopped.try_send(Err("the page stopped".into()));
+            stopped_signals.set(PageStop::Stopped);
+            let _ = stopped_sender.try_send(PageIpc::Stop(PageStop::Stopped));
         });
         builder
     })?;
-    let drain = page_watch::watch(receiver, plugin, panel, generation, alive, cx);
+    *busy_view.borrow_mut() = Some(view.downgrade());
+    let drain = page_watch::watch(
+        receiver,
+        signals.clone(),
+        plugin,
+        panel,
+        generation,
+        alive,
+        cx,
+    );
     Ok(Built {
         view,
         theme,
         drain,
         ipc,
+        signals,
         life,
         note: store_note,
     })
@@ -536,7 +772,8 @@ pub(super) struct PageProtocol {
     pub(super) grants: Vec<kg_plugins::ViewGrant>,
     pub(super) theme: web::ThemeCss,
     pub(super) url: String,
-    pub(super) sender: async_channel::Sender<Result<String, String>>,
+    pub(super) sender: async_channel::Sender<PageIpc>,
+    pub(super) signals: PageSignal,
 }
 
 impl PageProtocol {
@@ -544,10 +781,9 @@ impl PageProtocol {
         let css = self.theme.get();
         let served = web::serve(&self.root, &self.plugin, method, uri, &self.grants, &css);
         if method == "GET" && uri == self.url && served.status != 200 {
-            let _ = self.sender.try_send(Err(format!(
-                "the page could not be served ({})",
-                served.status
-            )));
+            let stop = PageStop::Serve(served.status);
+            self.signals.set(stop);
+            let _ = self.sender.try_send(PageIpc::Stop(stop));
         }
         http_response(served)
     }
@@ -621,24 +857,6 @@ pub(super) fn failure(slot: &str, cx: &App) -> Option<String> {
         return None;
     }
     held.note.clone()
-}
-
-fn refresh_theme(cx: &mut App, index: usize) {
-    let css = web::theme_css(cx);
-    refresh_theme_with(cx, index, &css);
-}
-
-fn refresh_theme_with(cx: &mut App, index: usize, css: &str) {
-    if cx.default_global::<Pages>().pages[index].meta.theme.get() == css {
-        return;
-    }
-    cx.default_global::<Pages>().pages[index]
-        .meta
-        .theme
-        .set(css.to_owned());
-    if let Some(view) = cx.default_global::<Pages>().pages[index].view.clone() {
-        paint_theme(&view, cx);
-    }
 }
 
 fn paint_theme(view: &Entity<kg_webview::WebView>, cx: &mut App) {

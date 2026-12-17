@@ -6,11 +6,12 @@ use gpui::App;
 use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
-use super::native::{self, Pages, SlotMeta};
+use super::native::{self, PageIpc, PageSignal, PageStop, Pages, SlotMeta};
 use crate::web::{self, PageMessage};
 
 pub(super) fn watch(
-    receiver: async_channel::Receiver<Result<String, String>>,
+    receiver: async_channel::Receiver<PageIpc>,
+    signal: PageSignal,
     plugin: PluginId,
     panel: String,
     generation: u64,
@@ -24,15 +25,22 @@ pub(super) fn watch(
             let panel = panel.clone();
             let alive = alive.clone();
             let requests = requests.clone();
+            let signal = signal.clone();
             cx.update(|cx| {
                 if !live(&plugin, &panel, generation, cx) {
                     return;
                 }
                 match message {
-                    Ok(raw) => {
+                    PageIpc::Body(raw) => {
                         receive(&plugin, &panel, &alive, &raw, &requests, cx);
                     }
-                    Err(reason) => failed(&plugin, &panel, generation, reason, cx),
+                    PageIpc::Stop(stop) => {
+                        failed(&plugin, &panel, generation, stop, cx);
+                        return;
+                    }
+                }
+                if let Some(stop) = signal.take() {
+                    failed(&plugin, &panel, generation, stop, cx);
                 }
             });
         }
@@ -153,7 +161,7 @@ fn reply(
     }
 }
 
-fn failed(plugin: &PluginId, panel: &str, generation: u64, reason: String, cx: &mut App) {
+fn failed(plugin: &PluginId, panel: &str, generation: u64, stop: PageStop, cx: &mut App) {
     let Some(index) = cx.try_global::<Pages>().and_then(|pages| {
         pages.pages.iter().position(|page| {
             page.meta.plugin == *plugin
@@ -163,11 +171,20 @@ fn failed(plugin: &PluginId, panel: &str, generation: u64, reason: String, cx: &
     }) else {
         return;
     };
+    if let Some(host) = PluginHost::try_global(cx) {
+        host.read(cx).report(
+            plugin,
+            &format!("web panel {panel} for plugin {plugin}: {}", stop.log()),
+            cx,
+        );
+    }
     crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
     let held = &mut cx.default_global::<Pages>().pages[index];
     held.view = None;
-    held.note = Some(reason);
+    held.note = Some(stop.note().to_owned());
     held.meta.live = false;
+    held.meta.stopped = true;
+    let _ = held.meta.signals.take();
     cx.refresh_windows();
 }
 

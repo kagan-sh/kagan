@@ -11,10 +11,10 @@ use serde_json::json;
 
 #[cfg(target_os = "macos")]
 use super::close_surface;
-use super::{manifest, open_surface, run, wide, write_plugin};
+use super::{manifest, open_surface, run, tab_to, wide, write_plugin};
 use crate::tests::kagan::{
-    approvals_waiting, bounds_of, chord, click, label, open_with_plugins_then, pressed, shows,
-    wait_until,
+    approvals_waiting, bounds_of, chord, click, focused_of, label, open_with_plugins_then, pressed,
+    shows, wait_until,
 };
 
 pub(in crate::tests) const WEB_PANEL: &str = "dev.test.web-panel";
@@ -144,6 +144,16 @@ fn open_stage_page(
     });
     draw_page(cx, window);
     (page, kagan, window, data)
+}
+
+#[gpui::test]
+fn keyboard_reaches_a_plugin_page_and_focuses_it(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let body_id = format!("panel-{WEB_PANEL}-stage-body");
+    assert_eq!(focused_of(cx, window, "surface-close"), Some(true));
+    tab_to(cx, window, &body_id);
+    assert_eq!(focused_of(cx, window, &body_id), Some(true));
+    assert!(page.focused(), "focusing the slot did not focus the page");
 }
 
 #[gpui::test]
@@ -740,6 +750,85 @@ fn synthetic_input_cannot_answer_an_approval_beside_a_web_panel(cx: &mut TestApp
     assert_eq!(approvals_waiting(cx), 1);
     click(cx, window, &name);
     assert_eq!(cx.foreground_executor().block_test(asked).unwrap(), "yes");
+}
+
+#[gpui::test]
+fn a_snapshot_keeps_the_native_tree_and_notes_a_failed_page(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
+    wide(cx, window);
+    open_surface(cx, WEB_PANEL, "board").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(WEB_PANEL, "board"))
+    });
+    open_surface(cx, WEB_PANEL, "stage").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(WEB_PANEL, "stage"))
+    });
+    let board = crate::kagan::web_panel::fake_page(WEB_PANEL, "board");
+    let stage = crate::kagan::web_panel::fake_page(WEB_PANEL, "stage");
+    stage.controls(vec![FakeControl::new("button", "Send")]);
+    let plugin = PluginId(WEB_PANEL.into());
+    cx.update(|cx| {
+        crate::kagan::testing_page(
+            &plugin,
+            "board",
+            "ui/index.html",
+            &format!("panel-{WEB_PANEL}-board"),
+            true,
+            cx,
+        );
+        crate::kagan::testing_page(
+            &plugin,
+            "stage",
+            "ui/index.html",
+            &format!("panel-{WEB_PANEL}-stage"),
+            true,
+            cx,
+        );
+    });
+    draw_page(cx, window);
+    board.fail_snapshot();
+    let Ok(OpResult::Ui(snapshot)) = ui(cx, UiOp::Snapshot { window: 0 }) else {
+        panic!("a snapshot");
+    };
+    let board_node = panel_node_id(WEB_PANEL, "board");
+    let stage_node = panel_node_id(WEB_PANEL, "stage");
+    assert!(
+        snapshot
+            .elements
+            .iter()
+            .any(|element| element.id.contains("surface-close")),
+        "the native tree was lost: {:?}",
+        snapshot.elements.iter().map(|e| &e.id).collect::<Vec<_>>()
+    );
+    assert!(
+        snapshot
+            .elements
+            .iter()
+            .any(|element| element.id == board_node)
+    );
+    let note = snapshot
+        .elements
+        .iter()
+        .find(|element| element.id == format!("{board_node}/note"))
+        .expect("the failed page is noted");
+    assert_eq!(note.role.as_deref(), Some("Label"));
+    assert!(
+        note.label
+            .as_deref()
+            .is_some_and(|label| label.contains("Reload the panel")),
+        "{:?}",
+        note.label
+    );
+    assert!(
+        snapshot
+            .elements
+            .iter()
+            .any(|element| element.id == format!("{stage_node}/1")),
+        "the healthy page's controls were lost"
+    );
 }
 
 #[cfg(target_os = "macos")]

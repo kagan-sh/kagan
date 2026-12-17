@@ -18,7 +18,41 @@ use crate::{CaptureError, Error, Image, Theme, WebViewBuilder};
 
 const GTK_POLL_INTERVAL: Duration = Duration::from_millis(16);
 
-struct GtkMainLoop;
+#[derive(Clone)]
+pub(crate) struct GtkPump {
+    live: Rc<Cell<usize>>,
+    active: Rc<Cell<bool>>,
+}
+
+impl GtkPump {
+    pub(crate) fn new() -> Self {
+        Self {
+            live: Rc::new(Cell::new(0)),
+            active: Rc::new(Cell::new(false)),
+        }
+    }
+
+    pub(crate) fn attach(&self) -> bool {
+        self.live.set(self.live.get() + 1);
+        !self.active.replace(true)
+    }
+
+    pub(crate) fn detach(&self) {
+        self.pump.detach();
+    }
+
+    pub(crate) fn running(&self) -> bool {
+        self.live.get() > 0
+    }
+
+    fn stop(&self) {
+        self.active.set(false);
+    }
+}
+
+struct GtkMainLoop {
+    pump: GtkPump,
+}
 
 impl Global for GtkMainLoop {}
 
@@ -30,6 +64,7 @@ pub(crate) struct Platform {
     zoom: Cell<f64>,
     host: Option<c_ulong>,
     executor: BackgroundExecutor,
+    pump: GtkPump,
     _release_keyboard: Option<Subscription>,
 }
 
@@ -45,7 +80,6 @@ impl Platform {
         let host_keys = builder.take_host_key_handler();
         let parent = X11Parent::new(window)?;
         ensure_display(window)?;
-        ensure_gtk(cx);
         let surface = match NativeWebViewSurface::new(window, cx) {
             Ok(surface) => match surface.parent() {
                 Ok(surface_parent) => Some((surface, surface_parent)),
@@ -67,6 +101,7 @@ impl Platform {
             None => (Rc::new(RawWebView::build(builder, &parent)?), None),
         };
         let origin = Rc::new(Cell::new(Point::default()));
+        let pump = attach_gtk(cx);
         let release_focus = focus_handle.clone();
         forward_mouse_down(&raw, Rc::clone(&origin), focus_handle, window, cx);
         raw.match_scale_factor(window.scale_factor(), 1.0);
@@ -83,6 +118,7 @@ impl Platform {
             zoom: Cell::new(1.0),
             host,
             executor: cx.background_executor().clone(),
+            pump,
             _release_keyboard: host.map(|host| {
                 window.on_focus_out(&release_focus, cx, move |_, _, _| {
                     if let Some(page) = page.upgrade() {
@@ -202,6 +238,7 @@ impl Drop for Platform {
         if let Some(surface) = self.composition.take() {
             surface.release(Rc::clone(&self.raw));
         }
+        self.pump.detach();
     }
 }
 
@@ -267,20 +304,32 @@ fn ensure_display(window: &Window) -> Result<(), Error> {
     Ok(())
 }
 
-fn ensure_gtk(cx: &mut App) {
-    if cx.has_global::<GtkMainLoop>() {
-        return;
-    }
-    cx.set_global(GtkMainLoop);
-    cx.spawn(async move |cx| {
-        loop {
-            while gtk::events_pending() {
-                gtk::main_iteration_do(false);
-            }
-            cx.background_executor().timer(GTK_POLL_INTERVAL).await;
+fn attach_gtk(cx: &mut App) -> GtkPump {
+    let pump = match cx.try_global::<GtkMainLoop>() {
+        Some(global) => global.pump.clone(),
+        None => {
+            let pump = GtkPump::new();
+            cx.set_global(GtkMainLoop { pump: pump.clone() });
+            pump
         }
-    })
-    .detach();
+    };
+    if pump.attach() {
+        let loop_pump = pump.clone();
+        cx.spawn(async move |cx| {
+            loop {
+                if !loop_pump.running() {
+                    break;
+                }
+                while gtk::events_pending() {
+                    gtk::main_iteration_do(false);
+                }
+                cx.background_executor().timer(GTK_POLL_INTERVAL).await;
+            }
+            loop_pump.stop();
+        })
+        .detach();
+    }
+    pump
 }
 
 fn forward_mouse_down(

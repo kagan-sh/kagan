@@ -31,7 +31,32 @@ use crate::{
 
 use super::X11Parent;
 
-const IPC_SHIM: &str = "Object.defineProperty(window, 'ipc', { value: Object.freeze({ postMessage: function(x) { window.webkit.messageHandlers['ipc'].postMessage(x) } }) })";
+fn ipc_token() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    format!(
+        "{:x}-{:x}-{:x}",
+        std::process::id(),
+        nanos,
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+fn ipc_shim(token: &str) -> String {
+    format!(
+        "Object.defineProperty(window, 'ipc', {{ value: Object.freeze({{ postMessage: function(x) {{ if (window.top !== window) return; window.webkit.messageHandlers['ipc'].postMessage('{token}\\n' + x) }} }}) }})"
+    )
+}
+
+pub(crate) fn ipc_body(value: &str, token: &str) -> Option<String> {
+    value
+        .strip_prefix(token)?
+        .strip_prefix('\n')
+        .map(str::to_owned)
+}
 
 struct X11Data {
     x11_display: *mut xlib::Display,
@@ -122,8 +147,10 @@ impl RawWebView {
             connect_drag_block(&webview);
         }
         if let Some(ipc_handler) = ipc_handler {
-            attach_ipc(&webview, &manager, ipc_handler);
-            add_script(&manager, IPC_SHIM);
+            let token = ipc_token();
+            let shim = ipc_shim(&token);
+            attach_ipc(&webview, &manager, ipc_handler, token);
+            add_script(&manager, &shim);
         }
         vbox.pack_start(&webview, true, true, 0);
         let view = Self {
@@ -155,10 +182,10 @@ impl RawWebView {
         callback: Option<Box<dyn FnOnce(String) + Send>>,
     ) -> Result<(), Error> {
         self.require_window()?;
-        if let Err(eval) = self.pending_scripts.queue(Eval::new(script, callback)) {
-            run_eval(&self.webview, eval);
-        }
-        Ok(())
+        self.pending_scripts
+            .dispatch(Eval::new(script, callback), |eval| {
+                run_eval(&self.webview, eval);
+            })
     }
 
     pub(super) fn url(&self) -> String {
@@ -538,7 +565,12 @@ fn connect_loads(
     });
 }
 
-fn attach_ipc(webview: &WebView, manager: &UserContentManager, handler: Box<dyn Fn(IpcRequest)>) {
+fn attach_ipc(
+    webview: &WebView,
+    manager: &UserContentManager,
+    handler: Box<dyn Fn(IpcRequest)>,
+    token: String,
+) {
     let weak = webview.downgrade();
     manager.connect_script_message_received(None, move |_manager, message| {
         let Some(webview) = weak.upgrade() else {
@@ -547,8 +579,11 @@ fn attach_ipc(webview: &WebView, manager: &UserContentManager, handler: Box<dyn 
         let Some(value) = message.js_value() else {
             return;
         };
+        let Some(body) = ipc_body(&value.to_string(), &token) else {
+            return;
+        };
         let uri = webview.uri().map_or_default(|uri| uri.to_string());
-        handler(IpcRequest::new(uri, value.to_string()));
+        handler(IpcRequest::new(uri, body));
     });
     manager.register_script_message_handler("ipc");
 }

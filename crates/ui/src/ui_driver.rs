@@ -174,6 +174,7 @@ async fn snapshot_with_pages(index: u32, cx: &mut gpui::AsyncApp) -> Result<OpRe
         .map_err(|_| closed())?;
     let panels = cx.update(|cx| crate::kagan::web_panel::panels(cx));
     let mut pages = Vec::new();
+    let mut notes = Vec::new();
     for element in &base.elements {
         if !element.visible {
             continue;
@@ -188,29 +189,57 @@ async fn snapshot_with_pages(index: u32, cx: &mut gpui::AsyncApp) -> Result<OpRe
         if !cx.update(|cx| crate::kagan::web_panel::has_page(&plugin, &panel, cx)) {
             continue;
         }
-        let text = crate::kagan::web_panel::evaluate_snapshot(
+        let answer = crate::kagan::web_panel::evaluate_snapshot(
             &plugin,
             &panel,
             snapshot::SNAPSHOT,
             handle,
             cx,
         )
-        .await?;
-        pages.push((element.id.clone(), snapshot::parse_snapshot(&text)?));
+        .await;
+        match answer.and_then(|text| snapshot::parse_snapshot(&text)) {
+            Ok(page) => pages.push((element.id.clone(), page)),
+            Err(error) => notes.push((element.id.clone(), error.to_string())),
+        }
     }
-    Ok(OpResult::Ui(merge_pages(base, pages)))
+    Ok(OpResult::Ui(merge_pages(base, pages, notes)))
 }
 
-fn merge_pages(snapshot: UiSnapshot, pages: Vec<(String, BrowserSnapshot)>) -> UiSnapshot {
+fn merge_pages(
+    snapshot: UiSnapshot,
+    pages: Vec<(String, BrowserSnapshot)>,
+    notes: Vec<(String, String)>,
+) -> UiSnapshot {
     let mut pages: std::collections::BTreeMap<_, _> = pages.into_iter().collect();
+    let mut notes: std::collections::BTreeMap<_, _> = notes.into_iter().collect();
     let mut elements = Vec::with_capacity(snapshot.elements.len());
     for element in snapshot.elements {
         let page = pages.remove(&element.id);
+        let note = notes.remove(&element.id);
         let parent_id = element.id.clone();
         let parent_path = element.path.clone();
         let bounds = element.bounds.clone();
         let visible = element.visible;
         elements.push(element);
+        if let Some(error) = note {
+            let id = format!("{parent_id}/note");
+            let mut path = parent_path;
+            path.push(id.clone());
+            elements.push(UiElement {
+                id,
+                path,
+                role: Some("Label".into()),
+                label: Some("The page could not be read. Reload the panel to try again.".into()),
+                value: None,
+                bounds,
+                focused: Some(false),
+                disabled: Some(false),
+                selected: None,
+                visible,
+                hint: Some(error),
+            });
+            continue;
+        }
         let Some(page) = page else {
             continue;
         };

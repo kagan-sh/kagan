@@ -179,10 +179,10 @@ impl RawWebView {
         callback: Option<Box<dyn FnOnce(String) + Send>>,
     ) -> Result<(), Error> {
         self.require_window()?;
-        if let Err(eval) = self.pending_scripts.queue(Eval::new(script, callback)) {
-            run_eval(&self.webview, eval);
-        }
-        Ok(())
+        self.pending_scripts
+            .dispatch(Eval::new(script, callback), |eval| {
+                run_eval(&self.webview, eval);
+            })
     }
 
     pub(super) fn url(&self) -> String {

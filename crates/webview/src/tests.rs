@@ -5,7 +5,7 @@ use std::sync::{
 
 use gpui::{Bounds, point, px, size};
 
-use crate::pending::{Eval, Pending};
+use crate::pending::{Eval, Pending, Queued};
 use crate::view::visible_bounds;
 
 #[test]
@@ -33,7 +33,10 @@ fn a_script_queued_before_navigation_keeps_its_callback() {
             flag.store(true, Ordering::SeqCst);
         })),
     );
-    assert!(pending.queue(eval).is_ok(), "the evaluation was not held");
+    assert!(
+        matches!(pending.queue(eval), Queued::Wait),
+        "the evaluation was not held"
+    );
     let queued = pending.take().expect("the first commit drains the queue");
     assert_eq!(queued.len(), 1);
     let first = queued.into_iter().next().expect("one evaluation");
@@ -45,10 +48,10 @@ fn a_script_queued_before_navigation_keeps_its_callback() {
         "the queued callback did not run"
     );
     let later = Eval::new("2 + 2", None);
-    assert!(
-        pending.queue(later).is_err(),
-        "a script after the first commit must run at once"
-    );
+    match pending.queue(later) {
+        Queued::Run(eval) => assert_eq!(eval.script, "2 + 2"),
+        _ => panic!("a script after the first commit must run at once"),
+    }
 }
 
 #[test]
@@ -62,7 +65,10 @@ fn closing_a_page_before_commit_answers_queued_callbacks() {
             let _ = sender.try_send(value);
         })),
     );
-    assert!(pending.queue(eval).is_ok(), "the evaluation was not held");
+    assert!(
+        matches!(pending.queue(eval), Queued::Wait),
+        "the evaluation was not held"
+    );
     drop(pending);
     assert!(
         receiver.try_recv().is_err(),
@@ -183,6 +189,33 @@ mod macos {
         assert!(headers.contains(&("content-type".to_owned(), "text/css".to_owned())));
         assert!(headers.contains(&("content-length".to_owned(), "7".to_owned())));
     }
+
+    #[test]
+    fn a_scheme_task_without_a_url_fails() {
+        use std::cell::Cell;
+
+        use objc2_foundation::NSURLRequest;
+
+        use crate::{Request, Response};
+
+        let request = NSURLRequest::new();
+        assert!(request.URL().is_none());
+        let handler = |_request: Request| Response::new(200, Vec::new(), Vec::new());
+        let failed = Cell::new(false);
+        crate::macos::delegates::start_scheme_task(
+            &handler,
+            &request,
+            |_, _| panic!("a task with no URL got a response"),
+            |error| {
+                assert_eq!(error.domain().to_string(), "kagan");
+                failed.set(true);
+            },
+        );
+        assert!(
+            failed.get(),
+            "a scheme task with no URL was left unfinished"
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -200,6 +233,33 @@ mod linux {
         assert_eq!(logical_pixels(DevicePixels(5), 2), 3);
         assert_eq!(logical_pixels(DevicePixels(4), 1), 4);
         assert_eq!(logical_pixels(DevicePixels(-3), 2), -1);
+    }
+
+    #[test]
+    fn the_gtk_pump_tracks_live_webviews() {
+        use crate::linux::GtkPump;
+        let pump = GtkPump::new();
+        assert!(!pump.running());
+        assert!(pump.attach(), "the first view starts the pump");
+        assert!(!pump.attach(), "a second view shares one pump");
+        assert!(pump.running());
+        pump.detach();
+        assert!(pump.running());
+        pump.detach();
+        assert!(!pump.running(), "the last drop stops the pump");
+        assert!(pump.attach(), "a later view starts it again");
+    }
+
+    #[test]
+    fn linux_ipc_accepts_only_shim_messages() {
+        use crate::linux::webview::ipc_body;
+        let token = "abc-1";
+        assert_eq!(
+            ipc_body("abc-1\n[\"post\",1]", token).as_deref(),
+            Some("[\"post\",1]")
+        );
+        assert!(ipc_body("[\"post\",1]", token).is_none());
+        assert!(ipc_body("other\n[\"post\",1]", token).is_none());
     }
 }
 
@@ -343,6 +403,34 @@ mod virtual_keys {
         assert_eq!(key_name(0x0d).as_deref(), Some("enter"));
         assert_eq!(key_name(0x01), None);
     }
+}
+
+#[test]
+fn the_pending_queue_stops_at_its_script_and_byte_caps() {
+    let pending = Pending::new();
+    for index in 0..64 {
+        assert!(
+            matches!(pending.queue(Eval::new("1", None)), Queued::Wait),
+            "script {index} was refused before the cap"
+        );
+    }
+    assert!(
+        matches!(pending.queue(Eval::new("1", None)), Queued::Full),
+        "the 65th waiting script was accepted"
+    );
+
+    let pending = Pending::new();
+    let big = "x".repeat(2 * 1024 * 1024);
+    for index in 0..4 {
+        assert!(
+            matches!(pending.queue(Eval::new(&big, None)), Queued::Wait),
+            "2 MiB script {index} was refused before the byte cap"
+        );
+    }
+    assert!(
+        matches!(pending.queue(Eval::new("1", None)), Queued::Full),
+        "a script past the 8 MiB cap was accepted"
+    );
 }
 
 #[test]

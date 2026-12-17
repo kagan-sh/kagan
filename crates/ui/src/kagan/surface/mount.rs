@@ -32,7 +32,23 @@ pub(in crate::kagan) fn mount(
         return slot;
     }
     if slot.web.is_none() {
-        slot.error = Some(format!("plugin {plugin} has no web panel {panel}"));
+        let host = PluginHost::global(cx);
+        if host
+            .read(cx)
+            .status()
+            .iter()
+            .any(|status| status.id == plugin)
+        {
+            host.read(cx).report(
+                &plugin,
+                &format!("plugin {plugin} has no web panel {panel}"),
+                cx,
+            );
+        }
+        slot.error = Some(
+            "This panel is missing from the plugin. Update the plugin in Settings → Plugins."
+                .to_owned(),
+        );
         cx.notify();
         return slot;
     }

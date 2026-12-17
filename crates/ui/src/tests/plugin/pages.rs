@@ -344,3 +344,35 @@ fn failed_pages_do_not_take_live_slots(cx: &mut TestAppContext) {
     let still_failed = page(cx, "r3").expect("the failed page stays");
     assert!(!still_failed.live && still_failed.note.is_some());
 }
+
+#[gpui::test]
+fn a_stopped_page_is_rebuilt_only_once(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = opened(cx);
+    open(cx, "r1");
+    let plugin = PluginId(CAP.into());
+    let slot_id = slot("r1");
+    cx.update(|cx| {
+        crate::kagan::testing_page_retried(&plugin, "r1", "ui/r1.html", &slot_id, true, false, cx);
+    });
+    draw(cx, window);
+    let first = page(cx, "r1").expect("page held");
+    assert!(!first.retried);
+    assert!(cx.update(|cx| crate::kagan::page_failed(&plugin, "r1", cx)));
+    cx.run_until_parked();
+    draw(cx, window);
+    let rebuilt = page(cx, "r1").expect("page still held");
+    assert!(
+        rebuilt.retried,
+        "the first stop did not rebuild the page once"
+    );
+    cx.update(|cx| {
+        crate::kagan::testing_page_retried(&plugin, "r1", "ui/r1.html", &slot_id, true, true, cx);
+    });
+    draw(cx, window);
+    assert!(cx.update(|cx| crate::kagan::page_failed(&plugin, "r1", cx)));
+    cx.run_until_parked();
+    draw(cx, window);
+    let stopped = page(cx, "r1").expect("page still held");
+    assert!(stopped.retried);
+    assert!(stopped.note.is_some(), "a second stop had no note to show");
+}

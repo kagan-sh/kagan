@@ -14,8 +14,8 @@ use objc2_app_kit::{
     NSPageUpFunctionKey, NSRightArrowFunctionKey, NSUpArrowFunctionKey, NSView,
 };
 use objc2_foundation::{
-    NSArray, NSData, NSHTTPURLResponse, NSMutableDictionary, NSObjectProtocol, NSString, NSURL,
-    NSURLResponse,
+    NSArray, NSData, NSError, NSHTTPURLResponse, NSMutableDictionary, NSObjectProtocol, NSString,
+    NSURL, NSURLRequest, NSURLResponse,
 };
 use objc2_web_kit::{
     WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
@@ -244,11 +244,8 @@ fn mouse_button_script(view: &KaganWebView, event: &NSEvent, down: bool, back: b
     let button = if back { 3 } else { 4 };
     let flags = event.modifierFlags();
     let window_point = event.locationInWindow();
-    // SAFETY: the view is a live NSView on the main thread.
     let view_point = view.convertPoint_fromView(window_point, None);
-    // SAFETY: the view is a live NSView on the main thread.
     let frame = view.frame();
-    // SAFETY: the view is a live NSView on the main thread.
     let flipped = view.isFlipped();
     let top_down = if flipped {
         view_point.y
@@ -617,25 +614,54 @@ define_class!(
         fn start_task(&self, _webview: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
             // SAFETY: the task method runs on the main thread with a live task.
             let request = unsafe { task.request() };
-            let url = request.URL();
-            let uri = url
-                .as_ref()
-                .and_then(|url| url.absoluteString())
-                .map_or_else(String::new, |url| url.to_string());
-            let method = request
-                .HTTPMethod()
-                .map_or_else(|| "GET".to_owned(), |method| method.to_string());
-            let response = (self.ivars().handler)(Request::new(method, uri));
-            let Some(url) = url else {
-                return;
-            };
-            respond(task, &url, response);
+            start_scheme_task(
+                &*self.ivars().handler,
+                &request,
+                |url, response| respond(task, &url, response),
+                |error| {
+                    // SAFETY: the task is live on the main thread.
+                    unsafe { task.didFailWithError(&error) };
+                },
+            );
         }
 
         #[unsafe(method(webView:stopURLSchemeTask:))]
         fn stop_task(&self, _webview: &WKWebView, _task: &ProtocolObject<dyn WKURLSchemeTask>) {}
     }
 );
+
+pub(crate) fn start_scheme_task(
+    handler: &(dyn Fn(Request) -> Response + Send + Sync),
+    request: &NSURLRequest,
+    on_response: impl FnOnce(Retained<NSURL>, Response),
+    on_failure: impl FnOnce(Retained<NSError>),
+) {
+    match scheme_response(handler, request) {
+        Ok((url, response)) => on_response(url, response),
+        Err(error) => on_failure(error),
+    }
+}
+
+fn missing_url_error() -> Retained<NSError> {
+    // SAFETY: constructs an NSError value on the main thread.
+    unsafe { NSError::errorWithDomain_code_userInfo(&NSString::from_str("kagan"), 1, None) }
+}
+
+pub(crate) fn scheme_response(
+    handler: &(dyn Fn(Request) -> Response + Send + Sync),
+    request: &NSURLRequest,
+) -> Result<(Retained<NSURL>, Response), Retained<NSError>> {
+    let Some(url) = request.URL() else {
+        return Err(missing_url_error());
+    };
+    let uri = url
+        .absoluteString()
+        .map_or_else(String::new, |url| url.to_string());
+    let method = request
+        .HTTPMethod()
+        .map_or_else(|| "GET".to_owned(), |method| method.to_string());
+    Ok((url, handler(Request::new(method, uri))))
+}
 
 impl KaganSchemeHandler {
     pub(super) fn new(

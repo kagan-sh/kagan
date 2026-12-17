@@ -735,7 +735,7 @@ One file, read-only, in the Preview tab of the right sidebar [docs:look]. The wi
 
 ## Surface
 
-A plugin surface is a left tool, a center page, or a right tab its manifest declares [CONTEXT] [docs:plugin-api]. A command names the plugin and the panel id, and `Open` succeeds only once the target is in the drawn frame. A web panel's page is read and driven in any open window through the Browser tab's fixed scripts; a page loaded from a web address is snapshot-only, so its snapshot is read and actions are refused [docs:ui-driver]. A preview's window is never on screen, so a page that pauses on `visibilitychange` or waits for focus does not answer; the watch also reloads the plugin once just after start, so refs from before that reload die and the next snapshot names new ones.
+A plugin surface is a left tool, a center page, or a right tab its manifest declares [CONTEXT] [docs:plugin-api]. A command names the plugin and the panel id, and `Open` succeeds only once the target is in the drawn frame. A web panel's page is read and driven in any open window through the Browser tab's fixed scripts; a page loaded from a web address is snapshot-only, so its snapshot is read and actions are refused, and host messages to the page are dropped [docs:ui-driver]. A panel slot's focus is a tab stop, and focusing it gives the page the keyboard. A page whose web process stops is rebuilt once; if it stops again the panel says `The page stopped. Close and reopen the panel to try again.`, and a replacement slot falls back to the built-in. A preview's window is never on screen, so a page that pauses on `visibilitychange` or waits for focus does not answer; the watch also reloads the plugin once just after start, so refs from before that reload die and the next snapshot names new ones.
 
 ### `List`, `Threads`
 
@@ -769,7 +769,7 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 ### `Snapshot`
 
 - **Allowed when**: a window is open [docs:ui-driver].
-- **Shows**: the observed elements: stable ids, role, label, value, bounds, focused, disabled, visible, and hint [docs:ui-driver] [book:cli]. A web panel is a document named by its panel title; its children are the page's controls with refs `<panel-node-id>/<n>`, role, name, value, disabled, selected from checked, and focus.
+- **Shows**: the observed elements: stable ids, role, label, value, bounds, focused, disabled, visible, and hint [docs:ui-driver] [book:cli]. A web panel is a document named by its panel title; its children are the page's controls with refs `<panel-node-id>/<n>`, role, name, value, disabled, selected from checked, and focus. If one page's snapshot fails, the rest of the tree stays and that document gets a `<panel-node-id>/note` label saying the page could not be read, with the reason in its hint.
 - **Refused when**: no driver — "the ui driver needs a kagan window" [docs:ui-driver] — `failed` [op/].
 
 ### `Click`

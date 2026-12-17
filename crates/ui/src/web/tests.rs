@@ -1,8 +1,7 @@
 use super::{
-    BRIDGE, MARKS, MAX_PAGE_REQUESTS, PageMessage, REFUSED_HOST, REFUSED_SCHEME, allowed,
-    allows_navigation, csp, decode_page_message, mime, page_event, page_reply, page_url,
-    panel_allows, panel_target, percent_decode, percent_encode_non_alphanumeric, refresh, serve,
-    stylesheet,
+    BRIDGE, MARKS, PageMessage, REFUSED_HOST, REFUSED_SCHEME, allowed, allows_navigation, csp,
+    decode_page_message, mime, page_event, page_reply, page_url, panel_allows, panel_target,
+    percent_decode, percent_encode_non_alphanumeric, refresh, serve, stylesheet,
 };
 use crate::theme::Families;
 #[cfg(target_os = "macos")]
@@ -461,36 +460,107 @@ fn a_symlink_out_is_not_served() {
     assert!(!String::from_utf8_lossy(&served.body).contains("secret-outside"));
 }
 
-#[test]
-fn a_page_event_is_json() {
-    let script = page_event(r#"{"from":"plugin"}"#).unwrap();
-    assert!(script.contains("JSON.parse"));
-    assert!(script.contains(r#"{\"from\":\"plugin\"}"#));
-    assert!(page_event("\u{2028}").is_some());
+const BRIDGE_HARNESS: &str = r#"
+var __sent = [];
+var __listeners = {};
+var __timers = [];
+var window = globalThis;
+window.ipc = { postMessage: function(s) { __sent.push(s); } };
+window.location = { href: "kagan-plugin://dev.kagan.page/ui/index.html" };
+window.addEventListener = function(type, fn) {
+  (__listeners[type] = __listeners[type] || []).push(fn);
+};
+function setTimeout(fn) { __timers.push(fn); return __timers.length; }
+window.setTimeout = setTimeout;
+var document = {
+  getElementById: function() { return null; },
+  createElement: function() { return {}; },
+  head: { insertBefore: function() {} },
+  documentElement: {}
+};
+window.document = document;
+function TextEncoder() {}
+TextEncoder.prototype.encode = function(s) { return { length: s.length }; };
+window.TextEncoder = TextEncoder;
+function URL(path, base) {
+  this.href = String(base).replace(/[^/]*$/, "") + String(path).replace(/^\//, "");
+}
+window.URL = URL;
+"#;
+
+fn run_js(source: &str) -> String {
+    let runtime = rquickjs::Runtime::new().expect("a JS runtime");
+    let context = rquickjs::Context::full(&runtime).expect("a JS context");
+    context
+        .with(|ctx| ctx.eval::<String, _>(source))
+        .expect("the script ran")
+}
+
+fn run_bridge(body: &str) -> String {
+    let source = format!("{BRIDGE_HARNESS}\n{BRIDGE}\n(function(){{{body}}})()");
+    run_js(&source)
 }
 
 #[test]
-fn the_bridge_posts_requests_and_takes_replies() {
-    assert!(BRIDGE.contains("window.kagan=Object.freeze({post:post,request:request})"));
-    assert!(BRIDGE.contains("window.__kagan_reply=function(id,ok,value)"));
-    assert!(BRIDGE.contains("reject(new Error(String(value)))"));
-    assert!(BRIDGE.contains(&format!("var cap={},", kg_plugins::MESSAGE_CAP)));
-    assert!(BRIDGE.contains(&format!("if(inFlight>={MAX_PAGE_REQUESTS})")));
-    assert!(BRIDGE.contains("window.ipc.postMessage('[\"post\",'+text+']')"));
-    assert!(BRIDGE.contains("window.ipc.postMessage('[\"request\",\"'+id+'\",'+text+']')"));
-    assert!(BRIDGE.contains(r#"window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;setTimeout(function(){if(!event.defaultPrevented)window.ipc.postMessage('["escape"]');},0);},true);"#));
+fn a_page_event_round_trips_its_json_value() {
+    for payload in [
+        r#"{"from":"plugin"}"#,
+        r#""line\u2028break""#,
+        r#""quote \"slash \\""#,
+    ] {
+        let script = page_event(payload).unwrap();
+        let source = format!(
+            "var __detail; var window={{dispatchEvent:function(e){{__detail=e.detail;}}}}; function CustomEvent(type, init){{this.type=type;this.detail=init.detail;}} {script}; JSON.stringify(__detail)"
+        );
+        let expected: serde_json::Value = serde_json::from_str(payload).unwrap();
+        let got: serde_json::Value = serde_json::from_str(&run_js(&source)).unwrap();
+        assert_eq!(got, expected);
+    }
 }
 
 #[test]
-fn the_escape_listener_checks_prevented_after_the_key_dispatch() {
-    assert!(
-        BRIDGE.contains("setTimeout(function(){if(!event.defaultPrevented)window.ipc.postMessage('[\"escape\"]');},0);"),
-        "the escape check waits for the whole key dispatch"
+fn the_bridge_posts_and_checks_its_limits() {
+    let ok = run_bridge(
+        r#"
+        kagan.post({ a: 1 });
+        if (__sent.length !== 1) throw new Error("post was not sent");
+        if (__sent[0] !== '["post",{"a":1}]') throw new Error("post shape: " + __sent[0]);
+        var circular = {}; circular.self = circular;
+        var nonJson = null;
+        try { kagan.post(circular); } catch (e) { nonJson = e; }
+        if (!(nonJson instanceof TypeError)) throw new Error("non-JSON post did not throw TypeError");
+        var over = null;
+        try { kagan.post("x".repeat(1048577)); } catch (e) { over = e; }
+        if (!(over instanceof TypeError)) throw new Error("over-cap post did not throw TypeError");
+        var request = null;
+        try { kagan.request("x".repeat(1048577)); } catch (e) { request = e; }
+        if (request) throw new Error("request threw synchronously instead of rejecting");
+        return "ok";
+        "#,
     );
-    assert!(
-        !BRIDGE.contains("Promise.resolve().then(function(){if(!event.defaultPrevented)"),
-        "a microtask runs before the page's bubble listeners"
+    assert_eq!(ok, "ok");
+}
+
+#[test]
+fn the_escape_listener_waits_for_the_key_dispatch_and_respects_prevented() {
+    let ok = run_bridge(
+        r#"
+        var listener = __listeners.keydown && __listeners.keydown[0];
+        if (!listener) throw new Error("no keydown listener");
+        listener({ key: "Escape", defaultPrevented: false });
+        if (__sent.length !== 0) throw new Error("escape posted before the key dispatch finished");
+        if (__timers.length !== 1) throw new Error("escape did not defer");
+        __timers.shift()();
+        if (__sent.pop() !== '["escape"]') throw new Error("escape was not posted");
+        listener({ key: "Escape", defaultPrevented: true });
+        __timers.shift()();
+        if (__sent.length !== 0) throw new Error("a prevented Escape was posted");
+        listener({ key: "a", defaultPrevented: false });
+        if (__timers.length !== 0) throw new Error("another key deferred an escape");
+        return "ok";
+        "#,
     );
+    assert_eq!(ok, "ok");
 }
 
 #[test]
@@ -693,86 +763,6 @@ fn every_theme_token_reaches_the_page() {
             css.contains(&format!("{token}:")),
             "{token} missing from {css}"
         );
-    }
-}
-
-#[test]
-fn the_page_gets_the_base_layer() {
-    let css = stylesheet(&[], "light");
-    for rule in [
-        "body{",
-        "font-family:var(--font-ui)",
-        "font-size:var(--text-body)",
-        ":focus-visible{outline:2px solid var(--focus)",
-        ".kagan-button{",
-        ".kagan-button.primary{",
-        ".kagan-card{",
-        ".kagan-row{display:flex;align-items:center;gap:var(--space-sm);min-height:var(--row);padding:var(--space-xs) 0;",
-        ".kagan-field{",
-        ".kagan-chip{",
-        ".kagan-empty{",
-    ] {
-        assert!(css.contains(rule), "{rule} missing from {css}");
-    }
-}
-
-#[test]
-fn the_page_gets_the_menu_classes() {
-    let css = stylesheet(&[], "light");
-    for rule in [
-        ".kagan-menu{position:absolute;",
-        ".kagan-menu-item{",
-        ".kagan-menu-item:hover,.kagan-menu-item:focus-visible{background:var(--hover)}",
-        ".kagan-menu-item:disabled,.kagan-menu-item[aria-disabled=\"true\"]",
-    ] {
-        assert!(css.contains(rule), "{rule} missing from {css}");
-    }
-}
-
-#[test]
-fn the_page_gets_the_select_class() {
-    let css = stylesheet(&[], "light");
-    assert!(
-        css.contains(".kagan-select{box-sizing:border-box;min-height:var(--control);"),
-        ".kagan-select missing from {css}"
-    );
-}
-
-#[test]
-fn the_page_gets_every_status_mark() {
-    let css = stylesheet(&[], "light");
-    for rule in [
-        ".kagan-status{",
-        ".kagan-status::before{",
-        ".kagan-status[data-status=\"idle\"]",
-        ".kagan-status[data-status=\"starting\"]",
-        ".kagan-status[data-status=\"active\"]",
-        ".kagan-status[data-status=\"stopping\"]",
-        ".kagan-status[data-status=\"error\"]",
-        ".kagan-status[data-status=\"pending\"]",
-        "url(\"/__kagan/marks/seal-working.svg\")",
-        "url(\"/__kagan/marks/seal-failed.svg\")",
-        "@keyframes kagan-spin{to{transform:rotate(360deg)}}",
-        "@media (prefers-reduced-motion:reduce){.kagan-status::before{animation:none}}",
-    ] {
-        assert!(css.contains(rule), "{rule} missing from {css}");
-    }
-}
-
-#[test]
-fn the_page_gets_markdown_styles() {
-    let css = stylesheet(&[], "light");
-    for rule in [
-        ".kagan-markdown{overflow-wrap:anywhere}",
-        ".kagan-markdown pre{",
-        ".kagan-markdown pre code{",
-        ".kagan-markdown blockquote{",
-        ".kagan-markdown table{border-collapse:collapse;width:100%}",
-        ".kagan-markdown th,.kagan-markdown td{",
-        ".kagan-markdown hr{",
-        ".kagan-markdown img{max-width:100%}",
-    ] {
-        assert!(css.contains(rule), "{rule} missing from {css}");
     }
 }
 

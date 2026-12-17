@@ -21,10 +21,13 @@ pub const SCHEME: &str = "kagan-plugin";
 
 const RESERVED: &str = "__kagan";
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PageFileError {
+    #[error("the page file is not in the plugin folder")]
     Missing,
+    #[error("the page path leaves the plugin folder")]
     Refused,
+    #[error("the page file is over the 8 MiB limit")]
     TooBig,
 }
 
@@ -36,18 +39,6 @@ pub(crate) enum Error {
         source: PageFileError,
     },
 }
-
-impl std::fmt::Display for PageFileError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Missing => f.write_str("the page file is not in the plugin folder"),
-            Self::Refused => f.write_str("the page path leaves the plugin folder"),
-            Self::TooBig => f.write_str("the page file is over the 8 MiB limit"),
-        }
-    }
-}
-
-impl std::error::Error for PageFileError {}
 
 /// Reads one file inside `root`. A `..` part, an absolute path, or a symlink is refused.
 ///

@@ -478,7 +478,6 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
             reveal: cx.focus_handle(),
         };
         let mut pool = std::mem::take(&mut cx.default_global::<Prototypes>().pool);
-        pool.evict_oldest_by(fixed::PROTOTYPE_WARM, |page| page.meta.seen, cx);
         pool.save(
             None,
             Held {
@@ -495,6 +494,13 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
                     seen: stamp,
                 },
             },
+        );
+        pool.evict_oldest(
+            fixed::PROTOTYPE_WARM,
+            |page| page.meta.seen,
+            |_| true,
+            |_| true,
+            cx,
         );
         cx.default_global::<Prototypes>().pool = pool;
         return placed;
@@ -579,7 +585,7 @@ fn build(
             .with_drag_drop(false)
     }) {
         Ok(view) => (Some(view), None),
-        Err(error) => (None, Some(crate::web_page::failure(&error))),
+        Err(error) => (None, Some(error)),
     }
 }
 

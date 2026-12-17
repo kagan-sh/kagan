@@ -61,26 +61,17 @@ pub use view::{WebView, WebViewElement};
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
+    #[error("{0}")]
     Io(String),
+    #[error("unsupported window handle")]
     UnsupportedWindowHandle,
+    #[error("the page must be created on the main thread")]
     NotMainThread,
+    #[error("the data store is in use")]
     DataStoreInUse,
 }
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Io(message) => f.write_str(message),
-            Self::UnsupportedWindowHandle => f.write_str("unsupported window handle"),
-            Self::NotMainThread => f.write_str("the page must be created on the main thread"),
-            Self::DataStoreInUse => f.write_str("the data store is in use"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
 
 impl Error {
     pub(crate) fn io(message: impl fmt::Display) -> Self {
