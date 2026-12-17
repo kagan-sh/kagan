@@ -15,10 +15,12 @@ use crate::area::{error, from_host, to_host, with_app};
 use crate::manifest::{Grant, Sidecar as SidecarGrant};
 use crate::module::{HostArguments, HostError, HostFuture, HostModule, HostValue};
 use crate::process::{Processes, Running};
+use crate::runtime::error_kind::{HostErrorKind, unloaded};
 use crate::secret::Store;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 const CRASH_WINDOW: Duration = Duration::from_secs(600);
+const GIVE_UP_CRASHES: usize = 3;
 const OUTPUT_TAIL: usize = 16 * 1024;
 const RESTART_DELAYS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(5)];
 
@@ -72,11 +74,20 @@ pub(crate) fn restart_policy(crashes: &[Instant], now: Instant) -> Restart {
         .iter()
         .filter(|at| now.saturating_duration_since(**at) <= CRASH_WINDOW)
         .count();
-    match recent {
-        0 | 1 => Restart::After(RESTART_DELAYS[0]),
-        2 => Restart::After(RESTART_DELAYS[1]),
-        _ => Restart::GiveUp,
+    if recent <= 1 {
+        Restart::After(RESTART_DELAYS[0])
+    } else if recent < GIVE_UP_CRASHES {
+        Restart::After(RESTART_DELAYS[1])
+    } else {
+        Restart::GiveUp
     }
+}
+
+pub(super) fn crash_limit_summary(program: &str) -> String {
+    format!(
+        "{program} stopped {GIVE_UP_CRASHES} times in {} minutes",
+        CRASH_WINDOW.as_secs() / 60
+    )
 }
 
 #[derive(Clone)]
@@ -212,8 +223,8 @@ impl Sidecar {
         let status = inner.status.as_ref()?;
         (status.state == SidecarState::Failed).then(|| {
             format!(
-                "{} stopped 3 times in 10 minutes. Turn the plugin off and on, or reload it, to try again.",
-                program_label(&status.program)
+                "{}. Turn the plugin off and on, or reload it, to try again.",
+                crash_limit_summary(program_label(&status.program))
             )
         })
     }
@@ -246,28 +257,23 @@ impl Sidecar {
             return error_future(error);
         }
         Box::pin(async move {
-            let outcome = result_rx
-                .recv()
-                .await
-                .map_err(|_| HostError::new("the plugin was unloaded").with_kind("unloaded"))?;
+            let outcome = result_rx.recv().await.map_err(|_| unloaded())?;
             let status = outcome?;
             Ok(to_host(serde_json::to_value(status).map_err(error)?))
         })
     }
 
     fn plan(&self, arguments: &HostArguments) -> Result<StartPlan, HostError> {
-        let program = arguments
-            .string(0)
-            .map_err(|error| error.with_kind("invalid"))?
-            .to_owned();
+        let invalid = |error: HostError| error.with_kind(HostErrorKind::Invalid.as_str());
+        let program = arguments.string(0).map_err(invalid)?.to_owned();
         let args: Vec<String> = arguments
             .value(1)
             .and_then(|value| serde_json::from_value(from_host(value)).map_err(error))
-            .map_err(|error| error.with_kind("invalid"))?;
+            .map_err(invalid)?;
         let options: StartOptions = arguments
             .value(2)
             .and_then(|value| serde_json::from_value(from_host(value)).map_err(error))
-            .map_err(|error| error.with_kind("invalid"))?;
+            .map_err(invalid)?;
         plan_start(
             &program,
             args,
@@ -292,7 +298,7 @@ impl Sidecar {
         let setup = with_app(|cx| {
             let mut inner = shared.lock();
             if inner.closed {
-                return Err(HostError::new("the plugin was unloaded").with_kind("unloaded"));
+                return Err(unloaded());
             }
             if let Some(active) = &inner.active {
                 if active.config == config
@@ -301,10 +307,8 @@ impl Sidecar {
                     let _ = result_tx.try_send(Ok(status.clone()));
                     return Ok(());
                 }
-                return Err(
-                    HostError::new("another kept program is running; stop it first")
-                        .with_kind("program-running"),
-                );
+                return Err(HostErrorKind::ProgramRunning
+                    .error("another kept program is running; stop it first"));
             }
             bind_port(config.port)?;
             let (kill, killed) = async_channel::bounded(1);
@@ -368,18 +372,14 @@ impl Sidecar {
         let wait = {
             let mut inner = shared.lock();
             if inner.closed {
-                return error_future(
-                    HostError::new("the plugin was unloaded").with_kind("unloaded"),
-                );
+                return error_future(unloaded());
             }
             if let Some(active) = &mut inner.active {
                 active.stop_requested = true;
                 match active.kill.try_send(()) {
                     Ok(()) | Err(TrySendError::Full(())) => true,
                     Err(TrySendError::Closed(())) => {
-                        return error_future(
-                            HostError::new("the plugin was unloaded").with_kind("unloaded"),
-                        );
+                        return error_future(unloaded());
                     }
                 }
             } else {
@@ -413,17 +413,17 @@ impl Sidecar {
     }
 
     fn changed(&self, arguments: &HostArguments) -> HostFuture {
+        let invalid = |error: HostError| error.with_kind(HostErrorKind::Invalid.as_str());
         let after = match arguments.integer(0) {
             Ok(after) => match u64::try_from(after) {
                 Ok(after) => after,
                 Err(_) => {
-                    return error_future(
-                        HostError::new("afterSeq must be a non-negative whole number")
-                            .with_kind("invalid"),
-                    );
+                    return error_future(invalid(HostError::new(
+                        "afterSeq must be a non-negative whole number",
+                    )));
                 }
             },
-            Err(error) => return error_future(error.with_kind("invalid")),
+            Err(error) => return error_future(invalid(error)),
         };
         let shared = self.shared.clone();
         Box::pin(async move {
@@ -452,21 +452,18 @@ pub(crate) fn plan_start(
 ) -> Result<StartPlan, HostError> {
     let env = options.env.unwrap_or_default();
     let Some(entry) = grant.iter().find(|entry| entry.program == program).cloned() else {
-        return Err(
-            HostError::new(format!("program {program} is not granted for sidecar"))
-                .with_kind("not-granted"),
-        );
+        return Err(HostErrorKind::NotGranted
+            .error(format!("program {program} is not granted for sidecar")));
     };
     if !entry.ports.contains(&options.port) {
-        return Err(HostError::new(format!(
+        return Err(HostErrorKind::PortNotDeclared.error(format!(
             "port {} is not declared for sidecar {program}",
             options.port
-        ))
-        .with_kind("port-not-declared"));
+        )));
     }
     let extra = crate::process::env_options(&entry.allow_env, Some(&env), "sidecar")?;
     let resolved = crate::process::resolve_data(program, data_dir)
-        .map_err(|error| error.with_kind("invalid"))?;
+        .map_err(|error| error.with_kind(HostErrorKind::Invalid.as_str()))?;
     Ok(StartPlan {
         config: RunConfig {
             program: program.to_owned(),
@@ -517,7 +514,7 @@ async fn wait_for(
         let (receiver, id) = {
             let mut inner = shared.lock();
             if inner.closed {
-                return Err(HostError::new("the plugin was unloaded").with_kind("unloaded"));
+                return Err(unloaded());
             }
             if let Some(status) = &inner.status
                 && ready(status)
@@ -537,7 +534,7 @@ async fn wait_for(
         let woken = receiver.recv().await;
         drop(guard);
         if woken.is_err() {
-            return Err(HostError::new("the plugin was unloaded").with_kind("unloaded"));
+            return Err(unloaded());
         }
     }
 }

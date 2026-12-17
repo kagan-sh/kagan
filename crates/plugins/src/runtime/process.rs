@@ -6,6 +6,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use crate::module::{HostArguments, HostError, HostModule};
+use crate::runtime::error_kind::{HostErrorKind, UNLOADED};
 use async_channel::{Receiver, Sender};
 use futures::FutureExt as _;
 use futures::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
@@ -367,28 +368,23 @@ pub(crate) fn env_options(
     if let Some(env) = env {
         for (key, value) in env {
             if !allow_env.contains(key) {
-                return Err(HostError::new(format!(
+                return Err(HostErrorKind::NotGranted.error(format!(
                     "environment variable {key} is not granted for {kind}"
-                ))
-                .with_kind("not-granted"));
+                )));
             }
             if is_forbidden_child_env(key) {
-                return Err(HostError::new(format!(
+                return Err(HostErrorKind::Invalid.error(format!(
                     "environment variable {key} cannot be set for {kind}"
-                ))
-                .with_kind("invalid"));
+                )));
             }
             if value.contains('\0') {
-                return Err(HostError::new(format!(
-                    "environment variable {key} cannot hold a NUL byte"
-                ))
-                .with_kind("invalid"));
+                return Err(HostErrorKind::Invalid
+                    .error(format!("environment variable {key} cannot hold a NUL byte")));
             }
             if value.len() > MAX_ENV_VALUE {
-                return Err(HostError::new(format!(
+                return Err(HostErrorKind::Invalid.error(format!(
                     "environment variable {key} is longer than {MAX_ENV_VALUE} bytes"
-                ))
-                .with_kind("invalid"));
+                )));
             }
             extra.push((OsString::from(key.as_str()), OsString::from(value.as_str())));
         }
@@ -426,7 +422,7 @@ fn run(
             let task = executor.spawn(async move {
                 let _finish = finish;
                 if killed.is_closed() {
-                    return Err(HostError::new("the plugin was unloaded"));
+                    return Err(HostError::new(UNLOADED));
                 }
                 let mut process = Process::spawn(
                     command(&program, from_data, &args, &cwd, inherit, extra)?,
@@ -461,7 +457,7 @@ fn run(
                 futures::pin_mut!(output, timer, cancelled);
                 futures::select_biased! {
                     result = output => result,
-                    _ = cancelled => Err(HostError::new("the plugin was unloaded")),
+                    _ = cancelled => Err(HostError::new(UNLOADED)),
                     () = timer => Err(HostError::new("process timed out")),
                 }
             });

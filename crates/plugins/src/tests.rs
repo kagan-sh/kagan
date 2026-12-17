@@ -32,7 +32,7 @@ mod watch;
 
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
 use kg_core::Workspace;
@@ -621,7 +621,7 @@ fn real_call(cx: &mut TestAppContext, name: &str) -> Result<OpResult, OpError> {
 
 fn answered(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     let receive = dispatched(cx, op);
-    settled(cx, &receive, Duration::ZERO)
+    settled(cx, &receive, Duration::from_millis(5))
 }
 
 fn dispatched(
@@ -830,6 +830,58 @@ fn hides_agent(value: &Value) {
         );
     }
     assert!(!value.to_string().contains("claude-code"), "{value}");
+}
+
+struct Port {
+    listener: Option<std::net::TcpListener>,
+    number: u16,
+}
+
+impl Port {
+    fn free() -> Self {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("free port");
+        let number = listener.local_addr().expect("address").port();
+        Self {
+            listener: Some(listener),
+            number,
+        }
+    }
+
+    fn number(&self) -> u16 {
+        self.number
+    }
+
+    fn release(&mut self) {
+        drop(self.listener.take());
+    }
+}
+
+fn free_port() -> Port {
+    Port::free()
+}
+
+fn listen(port: u16) -> std::net::TcpListener {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match std::net::TcpListener::bind(("127.0.0.1", port)) {
+            Ok(listener) => return listener,
+            Err(_) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("cannot bind port {port}: {error}"),
+        }
+    }
+}
+
+#[test]
+fn a_free_port_is_bound_until_released() {
+    let mut port = free_port();
+    assert!(
+        std::net::TcpListener::bind(("127.0.0.1", port.number())).is_err(),
+        "the free port was not held"
+    );
+    port.release();
+    let _listening = listen(port.number());
 }
 
 fn sleep_command() -> Command {

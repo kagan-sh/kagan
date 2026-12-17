@@ -6,11 +6,47 @@
 use rquickjs::{
     Ctx, Object, Result as JsResult, Value as JsValue,
     function::{Func, Opt, Rest},
+    module::{Declarations, Exports, ModuleDef},
 };
 
 const WINDOWS: bool = cfg!(windows);
+const EXPORTS: &[&str] = &[
+    "join",
+    "resolve",
+    "normalize",
+    "isAbsolute",
+    "dirname",
+    "basename",
+    "extname",
+    "relative",
+    "parse",
+    "format",
+    "sep",
+    "delimiter",
+];
 
-pub(super) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
+pub(crate) struct PathModule;
+
+impl ModuleDef for PathModule {
+    fn declare(declarations: &Declarations<'_>) -> JsResult<()> {
+        for name in EXPORTS {
+            declarations.declare(*name)?;
+        }
+        declarations.declare("default")?;
+        Ok(())
+    }
+
+    fn evaluate<'js>(ctx: &Ctx<'js>, exports: &Exports<'js>) -> JsResult<()> {
+        let path = object(ctx)?;
+        for name in EXPORTS {
+            exports.export(*name, path.get::<_, JsValue<'js>>(*name)?)?;
+        }
+        exports.export("default", path)?;
+        Ok(())
+    }
+}
+
+pub(super) fn object<'js>(ctx: &Ctx<'js>) -> JsResult<Object<'js>> {
     let path = Object::new(ctx.clone())?;
     path.set("join", Func::from(join))?;
     path.set("resolve", Func::from(resolve))?;
@@ -24,8 +60,7 @@ pub(super) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
     path.set("format", Func::from(format_path))?;
     path.set("sep", sep_str())?;
     path.set("delimiter", if WINDOWS { ";" } else { ":" })?;
-    ctx.globals().set("__kg_path", path)?;
-    Ok(())
+    Ok(path)
 }
 
 fn sep_str() -> &'static str {

@@ -1,7 +1,6 @@
 #![expect(
     clippy::needless_pass_by_value,
-    clippy::fn_params_excessive_bools,
-    reason = "rquickjs callbacks receive owned arguments and TextDecoder.decode takes its flags positionally"
+    reason = "rquickjs callbacks receive their arguments by value"
 )]
 
 use rquickjs::{
@@ -36,6 +35,7 @@ pub(super) fn utf8_encode_into<'js>(
     ctx: Ctx<'js>,
     input: JsValue<'js>,
     destination: JsValue<'js>,
+    getters: Object<'js>,
 ) -> JsResult<Object<'js>> {
     let text = usv_string(&ctx, input)?;
     let destination = TypedArray::<u8>::from_value(destination).map_err(|_| {
@@ -44,7 +44,6 @@ pub(super) fn utf8_encode_into<'js>(
             "TextEncoder.encodeInto(source, destination) expects a Uint8Array destination",
         )
     })?;
-    let getters: Object = ctx.globals().get("__kg_view_getters")?;
     let get_length: Function = getters.get("typedArrayByteLength")?;
     let length: f64 = get_length.call::<_, f64>((This(destination.clone()),))?;
     let capacity = view_index(length, usize::MAX).ok_or_else(|| {
@@ -75,16 +74,20 @@ pub(super) fn utf8_encode_into<'js>(
 
 pub(super) fn utf8_decode<'js>(
     ctx: Ctx<'js>,
-    fatal: bool,
-    ignore_bom: bool,
+    flags: u8,
     pending_value: JsValue<'js>,
-    started: bool,
     input: Opt<JsValue<'js>>,
-    stream: bool,
+    getters: Object<'js>,
 ) -> JsResult<Object<'js>> {
-    let mut bytes = bytes_from_value(&ctx, pending_value)?;
+    let fatal = flags & 1 != 0;
+    let ignore_bom = flags & 2 != 0;
+    let started = flags & 4 != 0;
+    let stream = flags & 8 != 0;
+    let mut bytes = bytes_from_value(&ctx, pending_value, &getters)?;
     let input = match input.0 {
-        Some(value) if !value.is_undefined() && !value.is_null() => bytes_from_value(&ctx, value)?,
+        Some(value) if !value.is_undefined() && !value.is_null() => {
+            bytes_from_value(&ctx, value, &getters)?
+        }
         _ => Vec::new(),
     };
     bytes.extend_from_slice(&input);
@@ -167,7 +170,11 @@ fn incomplete_tail(bytes: &[u8]) -> usize {
 }
 
 // The bytes of an ArrayBuffer or any view onto one, copied out.
-pub(super) fn bytes_from_value<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> JsResult<Vec<u8>> {
+pub(super) fn bytes_from_value<'js>(
+    ctx: &Ctx<'js>,
+    value: JsValue<'js>,
+    getters: &Object<'js>,
+) -> JsResult<Vec<u8>> {
     let not_buffer =
         || Exception::throw_type(ctx, "expected an ArrayBuffer, a typed array or a DataView");
     if let Some(buffer) = ArrayBuffer::from_value(value.clone()) {
@@ -182,7 +189,6 @@ pub(super) fn bytes_from_value<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> JsRe
     if !is_data_view && !is_typed_array {
         return Err(not_buffer());
     }
-    let getters: Object = ctx.globals().get("__kg_view_getters")?;
     let (buffer_key, offset_key, length_key) = if is_data_view {
         ("dataViewBuffer", "dataViewByteOffset", "dataViewByteLength")
     } else {

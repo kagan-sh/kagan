@@ -1,5 +1,15 @@
 use thiserror::Error;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScriptErrorKind {
+    Budget,
+    Memory,
+    Stack,
+    Module,
+    Config,
+    Thrown,
+}
+
 /// Why a script entry or host call failed.
 #[derive(Debug, Error)]
 pub enum ScriptError {
@@ -18,6 +28,20 @@ pub enum ScriptError {
         message: String,
         stack: Option<String>,
     },
+}
+
+impl ScriptError {
+    #[must_use]
+    pub fn kind(&self) -> ScriptErrorKind {
+        match self {
+            ScriptError::Budget => ScriptErrorKind::Budget,
+            ScriptError::Memory => ScriptErrorKind::Memory,
+            ScriptError::Stack => ScriptErrorKind::Stack,
+            ScriptError::Module { .. } => ScriptErrorKind::Module,
+            ScriptError::Config { .. } => ScriptErrorKind::Config,
+            ScriptError::Thrown { .. } => ScriptErrorKind::Thrown,
+        }
+    }
 }
 
 pub(crate) fn module_message(specifier: &str) -> String {

@@ -378,27 +378,13 @@ pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: &JsValue<'js>, depth: usize) -
         return Ok(Value::Bytes(bytes));
     }
     if let Some(array) = value.as_array() {
-        let length: JsValue = array.as_object().get("length")?;
-        let Some(length) = length.as_number() else {
-            return Err(Exception::throw_type(ctx, "array length is not a number"));
-        };
-        if !length.is_finite() || length < 0.0 || length.fract() != 0.0 {
-            return Err(Exception::throw_type(
-                ctx,
-                "array length must be a finite non-negative integer",
-            ));
-        }
-        if length > 10_000.0 {
+        let length = array.len();
+        if length > MAX_ARRAY_ITEMS {
             return Err(Exception::throw_range(
                 ctx,
-                &format!(
-                    "array has {length:.0} items, over the {MAX_ARRAY_ITEMS}-item bridge limit"
-                ),
+                &format!("array has {length} items, over the {MAX_ARRAY_ITEMS}-item bridge limit"),
             ));
         }
-        let length = format!("{length:.0}")
-            .parse::<usize>()
-            .map_err(|_| Exception::throw_type(ctx, "array length is not an integer"))?;
         let mut values = Vec::new();
         values
             .try_reserve_exact(length)

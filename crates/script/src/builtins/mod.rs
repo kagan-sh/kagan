@@ -13,13 +13,19 @@ use std::rc::Rc;
 use rquickjs::{
     Array, Ctx, Exception, Function, Object, Persistent, Result as JsResult, Value as JsValue,
     function::{Func, Rest},
+    module::{Declarations, Exports, ModuleDef},
 };
 
 use crate::{
-    host::{GlobalBinding, HostModules, HostState, HostTarget, LogLevel},
+    host::{GlobalBinding, HostModules, HostState, HostTarget, LogLevel, ScriptData},
     timers::{self, SharedTimers},
     value::{Argument, Bridged, Printable},
 };
+
+pub(crate) struct Installed {
+    pub(crate) timers: SharedTimers,
+    pub(crate) run_timer: Persistent<Function<'static>>,
+}
 
 const PRELUDE: &str = include_str!("../prelude.js");
 
@@ -30,27 +36,7 @@ export const env = p.env;\n\
 export const platform = p.platform;\n\
 export const arch = p.arch;\n\
 export const dataDir = p.dataDir;";
-const OS_SOURCE: &str = "const os = globalThis.__kg_os;\n\
-export default os;\n\
-export const platform = os.platform;\n\
-export const arch = os.arch;\n\
-export const EOL = os.EOL;\n\
-export const homedir = os.homedir;\n\
-export const tmpdir = os.tmpdir;";
-const PATH_SOURCE: &str = "const path = globalThis.__kg_path;\n\
-export default path;\n\
-export const join = path.join;\n\
-export const resolve = path.resolve;\n\
-export const normalize = path.normalize;\n\
-export const isAbsolute = path.isAbsolute;\n\
-export const dirname = path.dirname;\n\
-export const basename = path.basename;\n\
-export const extname = path.extname;\n\
-export const relative = path.relative;\n\
-export const parse = path.parse;\n\
-export const format = path.format;\n\
-export const sep = path.sep;\n\
-export const delimiter = path.delimiter;";
+const OS_EXPORTS: &[&str] = &["platform", "arch", "EOL", "homedir", "tmpdir"];
 const CRYPTO_SOURCE: &str = "const crypto = globalThis.crypto;\n\
 export default crypto;\n\
 export const randomBytes = crypto.randomBytes;\n\
@@ -62,27 +48,52 @@ pub(crate) fn module_source(name: &str) -> Option<&'static str> {
     match name {
         "console" => Some(CONSOLE_SOURCE),
         "crypto" => Some(CRYPTO_SOURCE),
-        "os" => Some(OS_SOURCE),
-        "path" => Some(PATH_SOURCE),
         "process" => Some(PROCESS_SOURCE),
         _ => None,
     }
 }
 
-pub(crate) fn install(ctx: &Ctx<'_>, state: Rc<HostState>) -> JsResult<SharedTimers> {
+pub(super) struct OsModule;
+
+impl ModuleDef for OsModule {
+    fn declare(declarations: &Declarations<'_>) -> JsResult<()> {
+        for name in OS_EXPORTS {
+            declarations.declare(*name)?;
+        }
+        declarations.declare("default")?;
+        Ok(())
+    }
+
+    fn evaluate<'js>(ctx: &Ctx<'js>, exports: &Exports<'js>) -> JsResult<()> {
+        let os = os_object(ctx)?;
+        for name in OS_EXPORTS {
+            exports.export(*name, os.get::<_, JsValue<'js>>(*name)?)?;
+        }
+        exports.export("default", os)?;
+        Ok(())
+    }
+}
+
+pub(crate) use path::PathModule;
+
+pub(crate) fn install(ctx: &Ctx<'_>, state: Rc<HostState>) -> JsResult<Installed> {
+    ctx.store_userdata(ScriptData {
+        state: state.clone(),
+    })
+    .map_err(|_| Exception::throw_internal(ctx, "the script runtime is already in use"))?;
     install_values(ctx, &state)?;
-    install_os(ctx)?;
     encoding::install(ctx)?;
-    path::install(ctx)?;
     url::install(ctx)?;
     crypto::install(ctx)?;
     let timers = timers::shared();
     timers::install(ctx, timers.clone())?;
     ctx.globals()
         .set("queueMicrotask", Func::from(queue_microtask))?;
-    ctx.eval::<(), _>(PRELUDE)?;
-    install_globals(ctx, state.hosts())?;
-    Ok(timers)
+    let setup: Object = ctx.eval(PRELUDE)?;
+    install_globals(ctx, state.hosts(), &setup)?;
+    let run_timer: Function = setup.get("runTimer")?;
+    let run_timer = Persistent::save(ctx, run_timer);
+    Ok(Installed { timers, run_timer })
 }
 
 fn install_values(ctx: &Ctx<'_>, state: &Rc<HostState>) -> JsResult<()> {
@@ -159,29 +170,40 @@ fn install_values(ctx: &Ctx<'_>, state: &Rc<HostState>) -> JsResult<()> {
     Ok(())
 }
 
-fn install_globals(ctx: &Ctx<'_>, hosts: &HostModules) -> JsResult<()> {
-    let define_function: Function = ctx.globals().get("__kg_define_global_function")?;
-    let define_object: Function = ctx.globals().get("__kg_define_global_object")?;
-    for (name, binding) in hosts.globals() {
+fn install_globals<'js>(ctx: &Ctx<'js>, hosts: &HostModules, setup: &Object<'js>) -> JsResult<()> {
+    let define: Function = setup.get("defineGlobals")?;
+    let entries = Array::new(ctx.clone())?;
+    for (index, (name, binding)) in hosts.globals().enumerate() {
+        let entry = Array::new(ctx.clone())?;
+        entry.set(0, name)?;
         match binding {
-            GlobalBinding::Function(_) => define_function.call::<_, ()>((name, false))?,
-            GlobalBinding::AsyncFunction(_) => define_function.call::<_, ()>((name, true))?,
+            GlobalBinding::Function(_) => {
+                entry.set(1, 1_u8)?;
+                entry.set(2, JsValue::new_null(ctx.clone()))?;
+            }
+            GlobalBinding::AsyncFunction(_) => {
+                entry.set(1, 2_u8)?;
+                entry.set(2, JsValue::new_null(ctx.clone()))?;
+            }
             GlobalBinding::Object(global) => {
+                entry.set(1, 3_u8)?;
                 let methods = Array::new(ctx.clone())?;
-                for (index, (method, is_async)) in global.methods().into_iter().enumerate() {
+                for (method_index, (method, is_async)) in global.methods().into_iter().enumerate() {
                     let pair = Array::new(ctx.clone())?;
                     pair.set(0, method)?;
                     pair.set(1, is_async)?;
-                    methods.set(index, pair)?;
+                    methods.set(method_index, pair)?;
                 }
-                define_object.call::<_, ()>((name, methods))?;
+                entry.set(2, methods)?;
             }
         }
+        entries.set(index, entry)?;
     }
+    define.call::<_, ()>((entries,))?;
     Ok(())
 }
 
-fn install_os(ctx: &Ctx<'_>) -> JsResult<()> {
+fn os_object<'js>(ctx: &Ctx<'js>) -> JsResult<Object<'js>> {
     let os = Object::new(ctx.clone())?;
     os.set("platform", Func::from(|| std::env::consts::OS))?;
     os.set("arch", Func::from(|| std::env::consts::ARCH))?;
@@ -191,8 +213,7 @@ fn install_os(ctx: &Ctx<'_>) -> JsResult<()> {
         "tmpdir",
         Func::from(|| std::env::temp_dir().to_string_lossy().into_owned()),
     )?;
-    ctx.globals().set("__kg_os", os)?;
-    Ok(())
+    Ok(os)
 }
 
 fn home_dir(ctx: Ctx<'_>) -> JsResult<String> {

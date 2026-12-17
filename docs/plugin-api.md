@@ -92,7 +92,7 @@ Rules:
 3. **Serve**: the top-level job loop awaits `next()` and answers jobs; kagan draws no native view from the entry, and the plugin's HTML pages talk to the loop through page jobs. An outdated plugin is never loaded; it contributes nothing.
 4. **Unload** on disable, uninstall or reload: kagan closes the plugin's job queue (its pending `next()` rejects, so it cannot take anyone else's job), drops the script and its VM, fails its open jobs, drops every watch it holds (a pending `changed()` rejects with `the plugin was unloaded`), and kills every process tree it started for the plugin, including a sidecar.
 
-A crash is an exception, not a process death: kagan logs it, shows it on the plugin row, and reloads on the next use; the load keeps its processes and sidecar until then. A sidecar's program runs no longer than its plugin's load; the next `start` after a reload starts it again.
+A crash is an exception, not a process death: kagan logs it, shows it on the plugin row, and unloads that load at once (jobs, processes, sidecar, watches and downloads close), so a failed script's continuations never run. It does not load again on the next use or on restart until the person reloads, re-enables or updates it. A sidecar's program runs no longer than its plugin's load; the next `start` after a reload starts it again.
 
 ## The job loop
 
@@ -123,7 +123,7 @@ A job is plain data with a `kind`:
 
 Timeouts: tool and CLI 120 s, schedule 120 s, call 30 s, instruct 2 s (empty on timeout), others 10 s; the caller gets a plain error naming the plugin, except instruct, which skips a late or failed reply. A `cli` job's `projectId` is the thread's project, else the project whose folder contains `cwd`.
 
-**The UI thread is shared.** Each plugin has its own QuickJS VM in `kg-script`; its JavaScript runs on the app's UI thread while host I/O runs on background executors. `kg-script` cuts off a call that runs past its budget: 5 s for the synchronous part of load and 500 ms for each synchronous slice of a job, event, timer or page call, with a 64 MiB memory limit and 1 MiB stack limit per plugin. A JS loop therefore stalls the whole app for up to that long per call, and the call fails. So heavy work goes to the `process` area (`process.run`).
+**The UI thread is shared.** Each plugin has its own QuickJS VM in `kg-script`; its JavaScript runs on the app's UI thread while host I/O runs on background executors. `kg-script` cuts off a call that runs past its budget: 5 s for the synchronous part of load and 50 ms for each synchronous slice of a job, event, timer or page call, with a 64 MiB memory limit and 1 MiB stack limit per plugin. A plugin whose script spends more than 30% of any sliding 5 s of UI-thread time is stopped as well: its timers are cleared, its load is unloaded, and the plugin row says why until the person reloads, re-enables or updates it. A JS loop therefore stalls the whole app for up to that long per call, and the call fails. So heavy work goes to the `process` area (`process.run`).
 
 ## Records and events
 
@@ -136,17 +136,17 @@ Returned by the `threads` area, from the `domain` types.
 
 ## HostModule areas
 
-Every function is async unless marked sync. Arguments and results are plain data (strings, numbers, booleans, null, arrays, objects and `Uint8Array`). Ids are strings.
+Every function is async unless marked sync. Arguments and results are plain data (strings, numbers, booleans, null, arrays, objects and `Uint8Array`). Ids are strings. A value crossing that host boundary may nest at most 16 levels deep and hold at most 10,000 items in one array; a script may have at most 1,024 host calls pending at once.
 
 ### Standard runtime
 
-The entry is an ES module; a default export is ignored. It may use top-level `await`, and load ends when the module body first suspends or completes. The standard globals are `setTimeout`/`clearTimeout`, `setInterval`/`clearInterval`, `queueMicrotask`, `console`, `TextEncoder`/`TextDecoder` (UTF-8 only), `URL`/`URLSearchParams`, `crypto`, `process`, `fetch` and `localStorage`. The built-in modules are:
+The entry is an ES module; a default export is ignored. It may use top-level `await`, and load ends when the module body first suspends or completes. The standard globals are `setTimeout`/`clearTimeout`, `setInterval`/`clearInterval`, `queueMicrotask`, `console`, `TextEncoder`/`TextDecoder` (UTF-8 only), `URL`/`URLSearchParams`, `crypto`, `process`, `fetch` and `localStorage`. Timers are clamped in the host: a timeout waits at least 4 ms and an interval at least 10 ms, a plugin may have at most 10,000 timers pending, and a timer added past that throws a `RangeError`. The built-in modules are:
 
 - `path`: `join`, `resolve`, `normalize`, `isAbsolute`, `dirname`, `basename`, `extname`, `relative`, `parse`, `format`, `sep`, `delimiter` (and a default export).
 - `os`: `platform()`, `arch()`, `homedir()`, `tmpdir()`, `EOL` (and a default export).
 - `process`: `env` (an empty object; kagan provides no host variables), `platform`, `arch`, `dataDir` (the plugin's data folder) (and a default export).
 - `crypto`: `randomBytes(size)` (a `Uint8Array`, up to 16 MiB; `.toString("hex")` gives hex), `randomUUID()`, `getRandomValues(typedArray)` (up to 64 KiB), `createHash("sha256").update(data, "utf8"?).digest("hex" | "base64")`; the global `crypto` has the same methods.
-- `console`: the global `console`; `debug`, `log`, `info`, `warn` and `error` go to the plugin log.
+- `console`: the global `console`; `debug`, `log`, `info`, `warn` and `error` go to the plugin log. Lines are buffered up to 64 lines or 1 MiB per load; a line over 1 MiB or past that buffer is dropped.
 
 `node:*`, `buffer`, `zlib`, `net`, the `url` module, `websocket` and every `gpui-*` specifier are refused; `Buffer` is not provided, and a `gpui-*` import gets the outdated-plugin sentence. A relative import stays in the plugin folder (no `..`, no absolute path, no symlinks; 8 MiB per module).
 
@@ -219,7 +219,7 @@ Granted when `powers.sidecar` is not empty. One long-lived program from the plug
 - `status()` sync → `SidecarStatus | null`, or `null` before the first start. `SidecarStatus` is `{ seq, program, state, port, pid, restarts, exitCode, reason, tail }`; `state` is `starting`, `running`, `restarting`, `stopped` or `failed`; `restarts` counts the host's restart attempts since `start`. `reason` is `crashed`, `port-busy` or `invalid` on `restarting` or `failed` (`invalid` also on a `stopped` status after a failed first spawn), and `null` otherwise: `crashed` is a program exit (including exit 0), `port-busy` is a failed bind test before a restart, and `invalid` is a failure to spawn (the same kind strings as the matching `start` errors). `tail` is the last 16 KiB of combined stdout and stderr, never host error text. `restarting` carries the reason, exit code and tail of the crash; `failed` carries the last reason, exit code and tail; a `port-busy` or `invalid` restart has `exitCode: null` and an empty `tail`.
 - `changed(afterSeq)` → `Promise<SidecarStatus>`. Resolves at once when the status `seq` is past `afterSeq`, else on the next status change, so changes between waits are never lost. On unload it rejects with `the plugin was unloaded` (`error.kind === "unloaded"`).
 - Any exit the plugin did not ask for is a crash, including exit 0. Each exit writes the exit code and the tail to the plugin log with secret redaction. The host restarts the same program, args, port and env 1 s after the first crash and 5 s after the second, bind-testing the port before each spawn; a busy port counts as a crash with `reason: "port-busy"`. The third crash inside 10 minutes marks it `failed` and the plugin row's `error` reads `<program> stopped 3 times in 10 minutes. Turn the plugin off and on, or reload it, to try again.`; the reason goes to the log and nothing spawns again. While a sidecar runs or restarts, the plugin row's `note` (and `kg plugin list --json`) says `Keeps <program> running on port <port>.`
-- The program lives no longer than its plugin's load: unload, disable, reload, the load retiring on the next use after a script crash, and kagan quitting kill its process tree through the same `Processes` owner as `run`. A script crash sets the plugin row's `error` and keeps the sidecar and its tree until the load retires. The next `start` after a reload starts it again.
+- The program lives no longer than its plugin's load: unload, disable, reload, a failed load (a script crash unloads that load at once), and kagan quitting kill its process tree through the same `Processes` owner as `run`. A sidecar's program runs no longer than its plugin's load; the next `start` after a reload starts it again.
 
 ### `downloads`
 

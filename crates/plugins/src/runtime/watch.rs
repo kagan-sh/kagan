@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use kg_watch::{Change, Folder, WatchId, Watcher};
 
 use crate::files::{self, Error, Root};
+use crate::runtime::error_kind::UNLOADED;
 
 const MAX_WATCHES: usize = 16;
 
@@ -57,9 +58,7 @@ impl Watches {
         {
             let state = self.lock();
             if state.closed {
-                return Err(Error::IoMessage(io::Error::other(
-                    "the plugin was unloaded",
-                )));
+                return Err(Error::IoMessage(io::Error::other(UNLOADED)));
             }
             if state.registrations.contains_key(text) {
                 return Ok(());
@@ -101,9 +100,7 @@ impl Watches {
         {
             let state = self.lock();
             if state.closed {
-                return Err(Error::IoMessage(io::Error::other(
-                    "the plugin was unloaded",
-                )));
+                return Err(Error::IoMessage(io::Error::other(UNLOADED)));
             }
             if state.registrations.contains_key(text) || state.targets.contains_key(&target) {
                 return Ok(());
@@ -127,14 +124,17 @@ impl Watches {
         if state.closed {
             drop(state);
             let _ = watcher.unwatch(id);
-            return Err(Error::IoMessage(io::Error::other(
-                "the plugin was unloaded",
-            )));
+            return Err(Error::IoMessage(io::Error::other(UNLOADED)));
         }
         if state.targets.contains_key(&target) {
             drop(state);
             let _ = watcher.unwatch(id);
             return Ok(());
+        }
+        if state.registrations.len() >= MAX_WATCHES {
+            drop(state);
+            let _ = watcher.unwatch(id);
+            return Err(Error::TooManyWatches);
         }
         state.registrations.insert(
             text.to_owned(),
@@ -166,7 +166,7 @@ impl Watches {
         let (sender, receiver) = async_channel::bounded(1);
         let mut state = self.lock();
         if state.closed {
-            let _ = sender.try_send(Err("the plugin was unloaded".to_owned()));
+            let _ = sender.try_send(Err(UNLOADED.to_owned()));
             return Ok(receiver);
         }
         if state.waiter.is_some() {
@@ -200,7 +200,7 @@ impl Watches {
             let _ = watcher.unwatch(id);
         }
         if let Some(waiter) = waiter {
-            let _ = waiter.try_send(Err("the plugin was unloaded".to_owned()));
+            let _ = waiter.try_send(Err(UNLOADED.to_owned()));
         }
     }
 

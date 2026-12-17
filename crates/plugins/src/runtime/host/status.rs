@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gpui::Context;
+use gpui::{AsyncApp, Context, Entity};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
@@ -47,21 +47,12 @@ impl PluginHost {
         self.active
             .get(id)
             .and_then(|active| {
-                active
-                    .fault
-                    .clone()
-                    .or_else(|| {
-                        active
-                            .loaded
-                            .as_ref()
-                            .and_then(|loaded| loaded.watchdog.error.clone())
-                    })
-                    .or_else(|| {
-                        active
-                            .loaded
-                            .as_ref()
-                            .and_then(|loaded| loaded.sidecar.failure())
-                    })
+                active.fault.clone().or_else(|| {
+                    active
+                        .loaded
+                        .as_ref()
+                        .and_then(|loaded| loaded.sidecar.failure())
+                })
             })
             .or_else(|| self.warnings.get(id).cloned())
             .map(|failure| self.secrets.redact(id, &failure))
@@ -252,26 +243,62 @@ impl PluginHost {
     }
 }
 impl PluginHost {
-    pub(crate) fn runtime_failed(&mut self, id: &PluginId, message: &str, cx: &mut Context<Self>) {
-        let changed = self
-            .active
-            .get_mut(id)
-            .and_then(|active| active.loaded.as_mut())
-            .is_some_and(|loaded| {
-                if loaded.watchdog.error.as_deref() == Some(message) {
-                    return false;
-                }
-                loaded.watchdog.error = Some(message.to_owned());
-                loaded.downloads.close();
-                true
-            });
+    fn runtime_failure_file(&self, id: &PluginId) -> PathBuf {
+        kg_core::plugin_dir(&self.data_dir, id).join("runtime-failed")
+    }
+
+    pub(crate) fn runtime_failure(&self, id: &PluginId) -> Option<String> {
+        std::fs::read_to_string(self.runtime_failure_file(id))
+            .ok()
+            .map(|reason| reason.trim().to_owned())
+            .filter(|reason| !reason.is_empty())
+    }
+
+    fn record_runtime_failure(&self, id: &PluginId, message: &str) {
+        let path = self.runtime_failure_file(id);
+        if let Some(parent) = path.parent()
+            && let Err(error) = std::fs::create_dir_all(parent)
+        {
+            eprintln!("kg: plugin failure marker: {error}");
+            return;
+        }
+        if let Err(error) = std::fs::write(&path, message) {
+            eprintln!("kg: plugin failure marker: {error}");
+        }
+    }
+
+    pub(crate) fn clear_runtime_failure(&self, id: &PluginId) {
+        let path = self.runtime_failure_file(id);
+        if let Err(error) = std::fs::remove_file(path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("kg: plugin failure marker: {error}");
+        }
+    }
+
+    pub(crate) fn runtime_failed(
+        &mut self,
+        id: &PluginId,
+        message: &str,
+        kind: Option<kg_script::ScriptErrorKind>,
+        cx: &mut Context<Self>,
+    ) {
+        let message = self.secrets.redact(id, message);
+        let changed = self.active.get_mut(id).is_some_and(|active| {
+            if active.fault.as_deref() == Some(message.as_str()) && active.fault_kind == kind {
+                return false;
+            }
+            active.fault = Some(message.clone());
+            active.fault_kind = kind;
+            true
+        });
         if !changed {
             return;
         }
-        self.secrets.note_later(id, crate::Level::Warn, message, cx);
-        if let Some(strip) = crate::PluginStrip::global(cx) {
-            strip.update(cx, |strip, cx| strip.clear(id, cx));
-        }
+        self.record_runtime_failure(id, &message);
+        self.unload(id, cx);
+        self.secrets
+            .note_later(id, crate::Level::Warn, &message, cx);
         cx.notify();
     }
 }
@@ -299,5 +326,30 @@ impl PluginHost {
                 .filter_map(|fetch| fetch.view_grant().ok())
                 .collect()
         })
+    }
+}
+
+pub(crate) async fn load_status(host: &Entity<PluginHost>, id: &PluginId, cx: &mut AsyncApp) {
+    if host
+        .read_with(cx, |host, _| host.runtime_failure(id))
+        .is_some()
+    {
+        return;
+    }
+    let declared = host.read_with(cx, |host, _| {
+        host.active
+            .get(id)
+            .is_some_and(|active| active.manifest.ui.status.is_some())
+    });
+    if !declared {
+        return;
+    }
+    let load = host.update(cx, |host, cx| host.load(id, cx));
+    if let Err(error) = load.await {
+        let message = error.to_string();
+        host.update(cx, |host, cx| {
+            host.secrets
+                .note_later(id, crate::Level::Warn, &message, cx);
+        });
     }
 }

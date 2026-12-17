@@ -1,6 +1,7 @@
 use std::io::Write as _;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kg_domain::{LogCounts, OpError, PluginId};
@@ -8,6 +9,8 @@ use kg_domain::{LogCounts, OpError, PluginId};
 use crate::Result;
 
 pub(crate) const LIMIT: u64 = 10 * 1024 * 1024;
+const LOG_QUEUE: usize = 64;
+const LOG_QUEUE_BYTES: usize = 1024 * 1024;
 const TAIL: u64 = 64 * 1024;
 static WRITER: Mutex<()> = Mutex::new(());
 
@@ -104,4 +107,44 @@ pub(crate) fn counts(data_dir: &Path, id: &PluginId) -> LogCounts {
         }
     }
     LogCounts::Counted { warn, error }
+}
+
+pub(crate) fn sink(
+    cx: &mut gpui::App,
+    id: PluginId,
+    secrets: crate::secret::Store,
+) -> impl Fn(kg_script::LogLevel, &str) + 'static {
+    let (sender, queue) = async_channel::bounded::<(Level, String)>(LOG_QUEUE);
+    let queued = Arc::new(AtomicUsize::new(0));
+    let drained = queued.clone();
+    cx.background_executor()
+        .spawn(async move {
+            while let Ok((level, message)) = queue.recv().await {
+                drained.fetch_sub(message.len(), Ordering::Relaxed);
+                secrets.note(&id, level, &message);
+            }
+        })
+        .detach();
+    move |level, message| {
+        let level = match level {
+            kg_script::LogLevel::Debug => Level::Debug,
+            kg_script::LogLevel::Info => Level::Info,
+            kg_script::LogLevel::Warn => Level::Warn,
+            kg_script::LogLevel::Error => Level::Error,
+        };
+        let len = message.len();
+        if len > LOG_QUEUE_BYTES
+            || queued
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                    used.checked_add(len)
+                        .filter(|total| *total <= LOG_QUEUE_BYTES)
+                })
+                .is_err()
+        {
+            return;
+        }
+        if sender.try_send((level, message.to_owned())).is_err() {
+            queued.fetch_sub(len, Ordering::Relaxed);
+        }
+    }
 }

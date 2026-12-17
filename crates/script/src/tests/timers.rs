@@ -84,10 +84,51 @@ setInterval(() => {
     assert_eq!(&*records.borrow(), &["boom"]);
     let next = script.next_timer().expect("the interval stays scheduled");
     assert!(
-        next > at,
-        "the failing interval was rescheduled at the same instant: {next:?} <= {at:?}"
+        next >= at + Duration::from_millis(10),
+        "the failing interval was rescheduled before the interval floor: {next:?}"
     );
-    assert!(next <= at + Duration::from_millis(1));
+    assert!(next <= at + Duration::from_millis(11));
+}
+
+const TIMER_REFERENCE_MS: u64 = 1000;
+
+fn assert_zero_delay_floor(source: &str, floor_ms: u64, label: &str) {
+    let (probe, _records) = Probe::new();
+    let (_root, script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    let mut delays = script.timer_delays();
+    delays.sort_unstable();
+    assert_eq!(
+        delays,
+        [
+            Duration::from_millis(floor_ms),
+            Duration::from_millis(TIMER_REFERENCE_MS)
+        ],
+        "the zero-delay {label} and reference delays"
+    );
+}
+
+#[test]
+fn a_zero_delay_timer_respects_the_floor() {
+    assert_zero_delay_floor(
+        r"
+setTimeout(() => {}, 0);
+setTimeout(() => {}, 1000);
+",
+        4,
+        "timeout",
+    );
+}
+
+#[test]
+fn a_zero_delay_interval_respects_the_floor() {
+    assert_zero_delay_floor(
+        r"
+const handle = setInterval(() => clearInterval(handle), 0);
+setInterval(() => {}, 1000);
+",
+        10,
+        "interval",
+    );
 }
 
 #[test]

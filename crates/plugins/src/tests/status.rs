@@ -305,24 +305,34 @@ fn a_crashed_load_clears_the_line(cx: &mut TestAppContext) {
         plugin.path(),
         STATUS,
         Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
+        r#"setStatus("42%", { tone: "busy" }); setTimeout(() => { throw new Error("boom"); }, 100);"#,
     );
     open(cx, &[installed_at(plugin.path())]);
     assert_eq!(items(cx).len(), 1);
 
-    let id = PluginId(STATUS.into());
-    cx.update(|cx| {
-        crate::PluginHost::global(cx).update(cx, |host, cx| {
-            host.active
-                .get_mut(&id)
-                .and_then(|active| active.loaded.as_mut())
-                .expect("the status plugin loaded")
-                .watchdog
-                .error = Some("crashed".into());
-            host.sample(cx);
-        });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while !items(cx).is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a crashed load kept its line"
+        );
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(25));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let error = cx.read(|cx| {
+        crate::PluginHost::global(cx)
+            .read(cx)
+            .status()
+            .into_iter()
+            .find(|status| status.id == PluginId(STATUS.into()))
+            .and_then(|status| status.error)
     });
-    assert!(items(cx).is_empty(), "a crashed load kept its line");
+    assert!(
+        error.as_deref().is_some_and(|text| text.contains("boom")),
+        "{error:?}"
+    );
 }
 
 #[gpui::test]

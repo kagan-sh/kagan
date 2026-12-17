@@ -1,6 +1,5 @@
 use std::{
     cell::RefCell,
-    fmt::Write as _,
     fs,
     io::Read as _,
     path::{Path, PathBuf},
@@ -17,6 +16,7 @@ use crate::{
     ScriptError, builtins,
     error::module_message,
     host::{GlobalBinding, HostModules, is_identifier},
+    host_module::HostModuleDef,
 };
 
 pub(crate) const MAX_MODULE_BYTES: u64 = 8 * 1024 * 1024;
@@ -516,29 +516,21 @@ impl Loader for ScriptLoader {
         _attributes: Option<ImportAttributes<'js>>,
     ) -> JsResult<Module<'js, Declared>> {
         if let Some(builtin) = name.strip_prefix("builtin:") {
+            if builtin == "os" {
+                return Module::declare_def::<builtins::OsModule, _>(ctx.clone(), name);
+            }
+            if builtin == "path" {
+                return Module::declare_def::<builtins::PathModule, _>(ctx.clone(), name);
+            }
             let source = builtins::module_source(builtin)
                 .ok_or_else(|| self.fail(builtin, module_message(builtin)))?;
             return Module::declare(ctx.clone(), name, source);
         }
         if let Some(host) = name.strip_prefix("host:") {
-            let module = self
-                .hosts
-                .find_module(host)
-                .ok_or_else(|| self.fail(host, module_message(host)))?;
-            let mut source = String::new();
-            for function in module.sync_declarations() {
-                let _ = writeln!(
-                    source,
-                    "export const {function} = (...args) => __kg_sync_call(0, {host:?}, {function:?}, ...args);"
-                );
+            if !self.hosts.has_module(host) {
+                return Err(self.fail(host, module_message(host)));
             }
-            for function in module.async_declarations() {
-                let _ = writeln!(
-                    source,
-                    "export const {function} = (...args) => __kg_async_call(0, {host:?}, {function:?}, args);"
-                );
-            }
-            return Module::declare(ctx.clone(), name, source);
+            return Module::declare_def::<HostModuleDef, _>(ctx.clone(), name);
         }
         if let Some(relative) = name.strip_prefix("file:") {
             let source = read_module(&self.root, relative)

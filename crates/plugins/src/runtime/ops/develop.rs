@@ -159,6 +159,7 @@ pub(in crate::runtime::ops) async fn remove(
     let data = host.read_with(cx, |host, _| host.plugin_data(&id));
     let store_ids = crate::web_store::read_store_ids(&data);
     host.update(cx, |host, cx| {
+        host.clear_runtime_failure(&id);
         host.unload(&id, cx);
         // Drop native pages first. They stay in a UI global until the next frame, and until then
         // `WebKit` refuses `remove_data_store` with `DataStoreInUse`.

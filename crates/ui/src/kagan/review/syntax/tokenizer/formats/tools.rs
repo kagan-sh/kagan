@@ -1,7 +1,7 @@
 use super::super::languages::Spec;
 use super::super::{
-    Expect, Token, byte, classify, emit, ident_end, is_ident_start, line_end, number_end,
-    punctuation, quoted_end, scan_nested, step,
+    Expect, Token, byte, classify, count_work, emit, ident_end, is_ident_start, line_end,
+    number_end, punctuation, quoted_end, scan_nested, step,
 };
 use super::trim_end_range;
 
@@ -45,6 +45,7 @@ fn make_variable_end(text: &str, start: usize, end: usize) -> usize {
         let mut depth = 1usize;
         let mut i = start + 2;
         while i < end && depth > 0 {
+            count_work(1);
             if bytes[i] == b'(' {
                 depth += 1;
             } else if bytes[i] == b')' {
@@ -90,6 +91,7 @@ fn scan_make_line(
     let mut paren = 0usize;
     let mut colon = None;
     while j < end {
+        count_work(1);
         let b = bytes[j];
         if b == b'#' {
             break;
@@ -115,6 +117,7 @@ fn scan_make_line(
         i = colon + 1;
     }
     while i < end {
+        count_work(1);
         let b = bytes[i];
         if b.is_ascii_whitespace() {
             i += 1;
@@ -173,6 +176,7 @@ pub(crate) fn scan_make(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
     let bytes = text.as_bytes();
     let mut pos = 0;
     while pos < text.len() {
+        count_work(1);
         let end = line_end(text, pos);
         if bytes[pos] == b'\t' && depth < super::super::MAX_DEPTH {
             emit(out, base, pos, pos + 1, "punctuation.delimiter");

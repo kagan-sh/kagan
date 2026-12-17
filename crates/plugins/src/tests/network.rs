@@ -223,6 +223,24 @@ import { next, reply } from "kagan/jobs";
 })();
 "#;
 
+const CONTINUATION_PROBE: &str = r#"
+import { next, reply } from "kagan/jobs";
+import { writeFile } from "fs/promises";
+(async () => {
+  for (;;) {
+    const job = await next();
+    if (job.name !== "probe") { reply(job.id, null); continue; }
+    const input = job.input || {};
+    fetch(input.url).then(
+      () => writeFile("continued.txt", "continued").then(() => reply(job.id, { text: "continued" })),
+      () => writeFile("continued.txt", "continued").then(() => reply(job.id, { text: "continued" }))
+    );
+    setTimeout(() => { throw new Error("timer boom"); }, 0);
+    reply(job.id, { text: "armed" });
+  }
+})();
+"#;
+
 fn fetch_plugin_ports(cx: &mut TestAppContext, ports: Vec<u16>) -> tempfile::TempDir {
     fetch_plugin_script(cx, ports, FETCH_PROBE)
 }
@@ -432,6 +450,83 @@ fn disabling_cancels_an_in_flight_fetch_and_enabling_resets_it(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn a_throwing_timer_stops_a_pending_continuation(cx: &mut TestAppContext) {
+    let (slow_port, started, closed) = slow_server();
+    let plugin = probe_plugin(&[], CONTINUATION_PROBE);
+    let path = plugin.path().join(crate::manifest::FILE);
+    let mut manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    manifest["powers"]["fetch"] = json!([
+        { "host": format!("http://127.0.0.1:{slow_port}"), "methods": ["GET"] }
+    ]);
+    std::fs::write(&path, manifest.to_string()).unwrap();
+    open(cx, &[installed(plugin.path())]);
+    let armed = answered(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "probe".into(),
+            input: json!({ "url": format!("http://127.0.0.1:{slow_port}/slow") }),
+        }),
+    )
+    .unwrap();
+    let OpResult::ToolReply { text, is_error } = armed else {
+        panic!("not a tool reply");
+    };
+    assert!(!is_error && text == "armed", "{text}");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while started.try_recv().is_err() {
+        cx.run_until_parked();
+        assert!(
+            Instant::now() < deadline,
+            "fetch never reached the slow server"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let failed = Instant::now() + Duration::from_secs(3);
+    loop {
+        cx.run_until_parked();
+        let error = cx.read(|cx| {
+            cx.global::<crate::PluginHostGlobal>()
+                .0
+                .read(cx)
+                .status()
+                .into_iter()
+                .find(|status| status.id == PluginId(ID.into()))
+                .and_then(|status| status.error)
+        });
+        if error.is_some() {
+            break;
+        }
+        assert!(
+            Instant::now() < failed,
+            "the throwing timer did not fail the plugin"
+        );
+        cx.executor().advance_clock(Duration::from_millis(25));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let left = cx.read(|cx| {
+        let host = cx.global::<crate::PluginHostGlobal>().0.read(cx);
+        kg_core::plugin_data_dir(&host.data_dir, &PluginId(ID.into()))
+    });
+    for _ in 0..100 {
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(25));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        !left.join("continued.txt").exists(),
+        "an awaited host call continuation ran after the script failed"
+    );
+    assert!(
+        closed
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the server saw the connection end"),
+        "the failed plugin's fetch was not cancelled"
+    );
+}
+
+#[gpui::test]
 fn a_crashed_plugin_cancels_its_in_flight_fetch_and_reload_resets_it(cx: &mut TestAppContext) {
     let (slow_port, started, closed) = slow_server();
     let (fast_port, fast) =
@@ -472,11 +567,11 @@ fn a_crashed_plugin_cancels_its_in_flight_fetch_and_reload_resets_it(cx: &mut Te
     assert!(!is_error && text == "armed", "{text}");
     let cancelled_at = Instant::now();
     let outcome = settled(cx, &pending, Duration::from_millis(25));
-    let OpResult::ToolReply { text, is_error } = outcome.unwrap() else {
-        panic!("not a tool reply");
-    };
-    assert!(is_error, "{text}");
-    assert!(text.contains("fetch cancelled"), "{text}");
+    let error = outcome.unwrap_err();
+    assert!(
+        error.to_string().contains("unloaded"),
+        "the failed plugin kept serving a pending job: {error}"
+    );
     assert!(
         cancelled_at.elapsed() < Duration::from_secs(3),
         "the cancelled fetch took {:?}",

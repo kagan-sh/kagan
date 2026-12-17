@@ -1,4 +1,6 @@
 use std::ops::Range;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::languages::{self, Family, IdentStyle, KeywordMatch, Spec};
 
@@ -11,6 +13,23 @@ pub(super) type Token = (Range<usize>, &'static str);
 
 const MAX_DEPTH: u8 = 3;
 pub(super) const MAX_SOURCE: usize = 1 << 20;
+
+#[cfg(test)]
+static WORK: AtomicUsize = AtomicUsize::new(0);
+
+pub(super) fn count_work(steps: usize) {
+    #[cfg(test)]
+    WORK.fetch_add(steps, Ordering::Relaxed);
+    #[cfg(not(test))]
+    let _ = steps;
+}
+
+#[cfg(test)]
+pub(super) fn highlight_work(language: &str, source: &str) -> (Vec<Token>, usize) {
+    WORK.store(0, Ordering::Relaxed);
+    let tokens = highlight(language, source);
+    (tokens, WORK.load(Ordering::Relaxed))
+}
 
 pub(super) fn highlight(language: &str, source: &str) -> Vec<Token> {
     let mut tokens = Vec::new();
@@ -78,6 +97,7 @@ pub(super) fn emit(
 }
 
 pub(super) fn step(text: &str, i: usize) -> usize {
+    count_work(1);
     let bytes = text.as_bytes();
     let Some(&b) = bytes.get(i) else {
         return i;
@@ -92,6 +112,7 @@ pub(super) fn step(text: &str, i: usize) -> usize {
 }
 
 pub(super) fn starts(text: &str, i: usize, needle: &str) -> bool {
+    count_work(1);
     text.as_bytes()
         .get(i..)
         .is_some_and(|rest| rest.starts_with(needle.as_bytes()))
@@ -102,15 +123,20 @@ pub(super) fn byte(text: &str, i: usize) -> Option<u8> {
 }
 
 pub(super) fn line_end(text: &str, start: usize) -> usize {
-    text.get(start..)
-        .and_then(|rest| rest.find('\n'))
-        .map_or(text.len(), |offset| start + offset)
+    if let Some(offset) = text.get(start..).and_then(|rest| rest.find('\n')) {
+        count_work(offset + 1);
+        start + offset
+    } else {
+        count_work(text.len().saturating_sub(start));
+        text.len()
+    }
 }
 
 pub(super) fn next_nonspace_byte(text: &str, start: usize) -> Option<u8> {
     let bytes = text.as_bytes();
     let mut i = start;
     while let Some(&b) = bytes.get(i) {
+        count_work(1);
         if b.is_ascii_whitespace() {
             i += 1;
         } else {

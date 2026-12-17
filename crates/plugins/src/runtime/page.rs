@@ -117,7 +117,12 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
             let message = from_host(arguments.get(1).unwrap_or(&HostValue::Null));
             let text = serde_json::to_string(&message)
                 .map_err(|_| HostError::new("a page message must be JSON"))?;
-            parse_message(&text).map_err(|error| HostError::new(error.to_string()))?;
+            if text.len() > MESSAGE_CAP {
+                return Err(HostError::new(format!(
+                    "a page message is {} bytes, over the {MESSAGE_CAP}-byte limit",
+                    text.len()
+                )));
+            }
             let (reply, replied) = async_channel::bounded(1);
             let plugin = owner.clone();
             ui_host::app(|ui, cx| {

@@ -4,6 +4,7 @@ mod budget;
 mod builtins;
 mod error;
 mod host;
+mod host_module;
 mod resolver;
 mod response;
 mod script;
@@ -12,7 +13,7 @@ mod tests;
 mod timers;
 mod value;
 
-pub use error::ScriptError;
+pub use error::{ScriptError, ScriptErrorKind};
 pub use host::{CallId, HostError, HostGlobal, HostModule, HostModules, LogLevel};
 pub use response::Response;
 pub use script::{Limits, Script};

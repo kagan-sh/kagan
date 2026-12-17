@@ -12,11 +12,9 @@ use crate::host::{Bridge, ScriptRuntime};
 use crate::jobs::Jobs;
 use crate::manifest::{self, AgentChoice, Grant, Setting, Tool};
 use crate::module::HostModule;
-use crate::{
-    Level, Result, area, commands, downloads, process, schedule, secret, sidecar, watchdog,
-};
+use crate::{Level, Result, area, commands, downloads, process, schedule, secret, sidecar};
 
-use super::{Active, Discovered, Hold, Loaded, Loading, PluginHost, Schema, hold};
+use super::{Active, Discovered, Hold, Loaded, Loading, PluginHost, Schema, failed_earlier, hold};
 
 pub(crate) fn discover(root: &Path, data_dir: &Path) -> Result<Discovered> {
     let manifest = manifest::read(root, data_dir)?;
@@ -155,6 +153,7 @@ pub(crate) async fn activate(
                 agents: Rc::new(RefCell::new(agents)),
                 bindings,
                 fault: None,
+                fault_kind: None,
                 loaded: None,
                 loading: None,
                 generation,
@@ -448,26 +447,8 @@ fn start_script(
         secrets,
     } = in_flight;
     let (bridge, wakeup) = Bridge::new();
-    let log_secrets = secrets.clone();
-    let log_id = id.clone();
-    let log_background = cx.background_executor().clone();
-    let mut script_modules =
-        kg_script::HostModules::new()
-            .data_dir(&data)
-            .log(move |level, message| {
-                let level = match level {
-                    kg_script::LogLevel::Debug => Level::Debug,
-                    kg_script::LogLevel::Info => Level::Info,
-                    kg_script::LogLevel::Warn => Level::Warn,
-                    kg_script::LogLevel::Error => Level::Error,
-                };
-                let secrets = log_secrets.clone();
-                let id = log_id.clone();
-                let message = message.to_owned();
-                log_background
-                    .spawn(async move { secrets.note(&id, level, &message) })
-                    .detach();
-            });
+    let log = crate::log::sink(cx, id.clone(), secrets.clone());
+    let mut script_modules = kg_script::HostModules::new().data_dir(&data).log(log);
     for module in modules {
         script_modules = script_modules.module(module.bind(&bridge));
     }
@@ -525,14 +506,8 @@ impl PluginHost {
     }
 
     pub(crate) fn load(&mut self, id: &PluginId, cx: &mut Context<Self>) -> Task<Result<Rc<Jobs>>> {
-        // A load whose script failed is dead: retire it before handing out its queue again.
-        let crashed = self
-            .active
-            .get(id)
-            .and_then(|active| active.loaded.as_ref())
-            .is_some_and(|loaded| loaded.watchdog.error.is_some());
-        if crashed {
-            self.unload(id, cx);
+        if let Some(reason) = self.runtime_failure(id) {
+            return Task::ready(Err(OpError::Failed(failed_earlier(id, &reason))));
         }
         if let Some(jobs) = self
             .active
@@ -711,7 +686,6 @@ impl PluginHost {
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
-            watchdog: watchdog::Watchdog::default(),
             _runtime: runtime,
             jobs: jobs.clone(),
             processes,

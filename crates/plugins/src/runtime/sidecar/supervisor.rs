@@ -16,8 +16,9 @@ use crate::module::HostError;
 
 use super::{
     OUTPUT_TAIL, Restart, RunConfig, Shared, SidecarReason, SidecarState, SidecarStatus,
-    program_label, restart_policy,
+    crash_limit_summary, program_label, restart_policy,
 };
+use crate::runtime::error_kind::{HostErrorKind, unloaded};
 
 pub(super) struct Run {
     pub(super) shared: Arc<Shared>,
@@ -38,11 +39,7 @@ impl Run {
         if self.killed.is_closed() || self.shared.lock().closed {
             end_control(&self.shared, &self.config, Control::Unload, self.restarts);
             if let Some(reply) = self.spawned.take() {
-                let _ = reply
-                    .send(Err(
-                        HostError::new("the plugin was unloaded").with_kind("unloaded")
-                    ))
-                    .await;
+                let _ = reply.send(Err(unloaded())).await;
             }
             return;
         }
@@ -127,8 +124,8 @@ impl Run {
                     self.shared.log(
                         Level::Error,
                         &format!(
-                            "{} stopped 3 times in 10 minutes; not restarting ({last_reason:?}): exit {:?}: {last_tail}",
-                            program_label(&self.config.program),
+                            "{}; not restarting ({last_reason:?}): exit {:?}: {last_tail}",
+                            crash_limit_summary(program_label(&self.config.program)),
                             last_exit
                         ),
                     );
@@ -329,7 +326,7 @@ fn log_exit(shared: &Shared, config: &RunConfig, exit_code: Option<i32>, tail: &
 
 pub(crate) fn bind_port(port: u16) -> Result<(), HostError> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", port))
-        .map_err(|_| HostError::new(format!("port {port} is busy")).with_kind("port-busy"))?;
+        .map_err(|_| HostErrorKind::PortBusy.error(format!("port {port} is busy")))?;
     drop(listener);
     Ok(())
 }
@@ -371,8 +368,7 @@ fn spawn_child(
     )?;
     let mut process = Process::spawn(command, Stdio::null(), Stdio::piped(), Stdio::piped())
         .map_err(|error| {
-            HostError::new(format!("cannot start {}: {error}", resolved.display()))
-                .with_kind("invalid")
+            HostErrorKind::Invalid.error(format!("cannot start {}: {error}", resolved.display()))
         })?;
     let child = process.child();
     let stdout = child

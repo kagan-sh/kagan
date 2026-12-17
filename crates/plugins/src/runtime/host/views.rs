@@ -179,7 +179,11 @@ impl PluginHost {
         id: &PluginId,
         cx: &mut Context<Self>,
     ) -> Option<Task<std::result::Result<(), String>>> {
-        if self.is_loaded_usable(id) {
+        if self
+            .active
+            .get(id)
+            .is_some_and(|active| active.loaded.is_some())
+        {
             return None;
         }
         let load = self.load(id, cx);
@@ -206,13 +210,6 @@ impl PluginHost {
             && active.loaded.is_none()
             && active.loading.is_none()
             && !self.warnings.contains_key(id)
-    }
-
-    fn is_loaded_usable(&self, id: &PluginId) -> bool {
-        self.active
-            .get(id)
-            .and_then(|active| active.loaded.as_ref())
-            .is_some_and(|loaded| loaded.watchdog.error.is_none())
     }
 
     pub fn disable_loaded(&mut self, id: &PluginId, cx: &mut Context<Self>) {

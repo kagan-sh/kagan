@@ -23,6 +23,8 @@ import { watch, unwatch, changed } from "kagan/files";
         const failed = (error) => reply(job.id, { text: String(error), isError: true });
         if (input.op === "watch") {
           watch(input.path).then(() => done(null), failed);
+        } else if (input.op === "watch-all") {
+          Promise.all(input.paths.map((path) => watch(path).then(() => true, () => false))).then(done, failed);
         } else if (input.op === "unwatch") {
           try { unwatch(input.path); done(null); } catch (error) { failed(error); }
         } else if (input.op === "changed") {
@@ -299,6 +301,90 @@ fn script_watch_refusals_reject(cx: &mut TestAppContext) {
     assert!(failed, "{text}");
     let (text, failed) = call(cx, json!({ "op": "changed-second" }));
     assert!(failed, "{text}");
+}
+
+#[test]
+fn concurrent_watch_calls_never_arm_more_than_the_cap() {
+    use std::sync::{Arc, Barrier};
+
+    use crate::files::open_roots;
+    use crate::runtime::watch::Watches;
+    use kg_watch::Watcher;
+
+    let base = tempfile::tempdir().unwrap();
+    let allowed = base.path().join("allowed");
+    std::fs::create_dir_all(&allowed).unwrap();
+    let mut paths = Vec::new();
+    for index in 0..32 {
+        let path = allowed.join(format!("file-{index}.txt"));
+        std::fs::write(&path, format!("{index}")).unwrap();
+        paths.push(path.display().to_string());
+    }
+    let roots = Arc::new(open_roots(std::slice::from_ref(&allowed), |_| {}));
+    let watcher = Watcher::new();
+    let registry = Watches::new();
+    let barrier = Arc::new(Barrier::new(paths.len()));
+    let data = base.path().to_path_buf();
+    let mut threads = Vec::new();
+    for path in paths {
+        let roots = roots.clone();
+        let watcher = watcher.clone();
+        let registry = registry.clone();
+        let barrier = barrier.clone();
+        let data = data.clone();
+        threads.push(std::thread::spawn(move || {
+            barrier.wait();
+            registry.watch(&watcher, &roots, &data, &path)
+        }));
+    }
+    let outcomes: Vec<_> = threads
+        .into_iter()
+        .map(|thread| thread.join().unwrap())
+        .collect();
+    let armed = outcomes.iter().filter(|outcome| outcome.is_ok()).count();
+    let refused = outcomes
+        .iter()
+        .filter(|outcome| matches!(outcome, Err(crate::files::Error::TooManyWatches)))
+        .count();
+    assert_eq!(armed, 16, "armed {armed} of 32 concurrent watches");
+    assert_eq!(refused, 16, "refused {refused} of 32 concurrent watches");
+    registry.close(&watcher);
+    assert_eq!(watcher.folder_count(), 0);
+}
+
+#[gpui::test]
+fn concurrent_watches_from_promise_all_stop_at_the_cap(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let name = unique("watch-cap");
+    let root = home().join(&name);
+    let allowed = root.join("allowed");
+    std::fs::create_dir_all(&allowed).unwrap();
+    let _sweep = Sweep(root);
+    let mut paths = Vec::new();
+    for index in 0..32 {
+        let folder = allowed.join(format!("dir-{index}"));
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join(format!("file-{index}.txt"));
+        std::fs::write(&path, format!("{index}")).unwrap();
+        paths.push(path.display().to_string());
+    }
+    let plugin = plugin_dir();
+    watch_plugin(plugin.path(), Some(&format!("~/{name}/allowed")));
+    open(cx, &[installed(plugin.path())]);
+    let (text, failed) = call(cx, json!({ "op": "watch-all", "paths": paths }));
+    assert!(!failed, "{text}");
+    let results: Vec<bool> = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        results.iter().filter(|result| **result).count(),
+        16,
+        "{results:?}"
+    );
+    assert_eq!(
+        results.iter().filter(|result| !**result).count(),
+        16,
+        "{results:?}"
+    );
+    assert_eq!(watcher_folders(cx), 16, "more than 16 watches were armed");
 }
 
 #[gpui::test]

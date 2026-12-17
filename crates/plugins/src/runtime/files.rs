@@ -6,10 +6,10 @@ use std::time::UNIX_EPOCH;
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use gpui::AppContext as _;
 use serde_json::json;
 
-use crate::area::{to_host, with_app};
+use crate::area::{spawn, to_host};
+use crate::runtime::error_kind::UNLOADED;
 
 const MAX_BYTES: u64 = 1024 * 1024;
 const MAX_LIST_ENTRIES: usize = 10_000;
@@ -81,12 +81,22 @@ pub(crate) fn module(
             let path = arguments.string(0)?.to_owned();
             let (offset, max_bytes) = range(arguments)?;
             let roots = Arc::clone(&read_roots);
-            spawn(move || read_at(&roots, Path::new(&path), offset, max_bytes))
+            let task = spawn(move || read_at(&roots, Path::new(&path), offset, max_bytes))?;
+            Ok(async move {
+                task.await
+                    .map(to_host)
+                    .map_err(|error| HostError::new(error.to_string()))
+            })
         })
         .async_function("list", move |arguments| {
             let path = arguments.string(0)?.to_owned();
             let roots = Arc::clone(&list_roots);
-            spawn(move || list_dir(&roots, Path::new(&path)))
+            let task = spawn(move || list_dir(&roots, Path::new(&path)))?;
+            Ok(async move {
+                task.await
+                    .map(to_host)
+                    .map_err(|error| HostError::new(error.to_string()))
+            })
         });
     match watch {
         Some((source, registry)) => {
@@ -100,9 +110,14 @@ pub(crate) fn module(
                 let source = watch_source.clone();
                 let registry = watch_registry.clone();
                 let data = watch_data.clone();
-                spawn(move || {
+                let task = spawn(move || -> Result<_, Error> {
                     registry.watch(&source, &roots, &data, &path)?;
                     Ok(serde_json::Value::Null)
+                })?;
+                Ok(async move {
+                    task.await
+                        .map(to_host)
+                        .map_err(|error| HostError::new(error.to_string()))
                 })
             });
             let unwatch_source = source.clone();
@@ -121,7 +136,7 @@ pub(crate) fn module(
                     let paths = receiver
                         .recv()
                         .await
-                        .map_err(|_| HostError::new("the plugin was unloaded"))?
+                        .map_err(|_| HostError::new(UNLOADED))?
                         .map_err(HostError::new)?;
                     Ok(to_host(serde_json::json!(paths)))
                 })
@@ -129,17 +144,6 @@ pub(crate) fn module(
         }
         None => module,
     }
-}
-
-fn spawn(
-    work: impl FnOnce() -> Result<serde_json::Value, Error> + Send + 'static,
-) -> Result<impl std::future::Future<Output = Result<HostValue, HostError>> + Send, HostError> {
-    let read = with_app(|cx| cx.background_spawn(async move { work() }))?;
-    Ok(async move {
-        read.await
-            .map(to_host)
-            .map_err(|error| HostError::new(error.to_string()))
-    })
 }
 
 fn range(arguments: &HostArguments) -> Result<(u64, u64), HostError> {

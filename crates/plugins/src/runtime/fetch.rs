@@ -6,7 +6,7 @@ use kg_core::http::{self, Redirects, Request as HttpRequest};
 use kg_script::HostModules;
 use url::Url;
 
-use crate::area::byte;
+use crate::area::bytes_from_items;
 use crate::downloads::{Network, http_error};
 use crate::host::Bridge;
 use crate::manifest::Fetch;
@@ -162,14 +162,10 @@ fn parse_body(value: &HostValue) -> Result<Vec<u8>, HostError> {
         HostValue::Null => return Ok(Vec::new()),
         HostValue::Str(text) => text.as_bytes().to_vec(),
         HostValue::Bytes(bytes) => bytes.clone(),
-        HostValue::Array(items) => items
-            .iter()
-            .map(|item| {
-                item.as_number().and_then(byte).ok_or_else(|| {
-                    HostError::new("fetch body bytes must be whole numbers from 0 to 255")
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?,
+        HostValue::Array(items) => bytes_from_items(
+            items,
+            "fetch body bytes must be whole numbers from 0 to 255",
+        )?,
         _ => {
             return Err(HostError::new(
                 "fetch(url, options).body expects a string or Uint8Array",

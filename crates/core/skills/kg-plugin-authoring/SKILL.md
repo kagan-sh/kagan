@@ -16,7 +16,7 @@ You are in the **kagan desktop IDE**. Run `kg plugin types <path>` after upgrade
 
 ## Runtime rules (kg-script)
 
-- **Entry:** an ES module; a default export is ignored. Top-level code runs on load (5 s sync budget); use top-level `await` and a `next()`/`reply()`/`fail()` loop from `kagan/jobs`. Each JS slice has 500 ms; 64 MiB memory, 1 MiB stack. Short commands: `process.run`; long-lived: `powers.sidecar`.
+- **Entry:** an ES module; default export ignored. Top-level code runs on load (5 s sync budget); use top-level `await` with a `next()`/`reply()`/`fail()` loop from `kagan/jobs`. Each JS slice has 50 ms (timers clamp to 4/10 ms); 64 MiB memory, 1 MiB stack. Short: `process.run`; long: `powers.sidecar`.
 - **Standard modules:** `path`, `os`, `process` (`env` empty, `platform`, `arch`, `dataDir`), `crypto` (`randomBytes`, `randomUUID`, `getRandomValues`, `createHash("sha256")`), `console`; globals timers, `queueMicrotask`, `TextEncoder`/`TextDecoder`, `URL`/`URLSearchParams`, `crypto`, `fetch`, `localStorage`. Refused: `node:*`, `buffer`, `zlib`, `net`, `url`, `websocket`; no `Buffer`.
 - **fetch:** `powers.fetch` entries only (HTTPS 443 or loopback `http://127.0.0.1:<port>`/`localhost:<port>`); other IP literals refused; no proxy; redirects re-authorized; 8 MiB cap; 30 s.
 - **fs/promises:** `readFile`, `writeFile`, `mkdir`, `readdir`, `stat`, `unlink`, `rename`, `exists`; relative paths resolve in the data folder; reads stay in read roots (64 MiB), writes only in the data folder (8 MiB), symlink escapes refused. **localStorage** is sync JSON there, 1 MiB cap.
@@ -25,4 +25,4 @@ You are in the **kagan desktop IDE**. Run `kg plugin types <path>` after upgrade
 - **`kg ui` on pages:** a panel is a document named by title; refs `<panel-node-id>/<n>`; `kg ui click|fill|press|select|scroll` drives it; `kg surface` runs the same scripts; a `panel.load` address is snapshot-only. Approvals stay native; `kg ui` cannot answer one.
 - **Outdated & floor:** declare `"kagan": ">=0.27.0"`. A floor before 0.27.0, `"view"`, `ui.overlay` or string `ui.settings` is outdated: never loaded or registered; `kg plugin list --json` says `outdated`; `kg plugin check` refuses it. A `gpui-*` import fails load with `Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.`
 
-Rely only on `kagan.d.ts`; keep secrets in the script; render untrusted text with `textContent`.
+Use `kagan.d.ts`; keep secrets in the script; render untrusted text with `textContent`.

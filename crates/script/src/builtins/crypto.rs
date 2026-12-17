@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 
 use rquickjs::{
-    Ctx, Exception, FromJs, Result as JsResult, TypedArray, Value as JsValue,
+    Ctx, Exception, Object, Result as JsResult, TypedArray, Value as JsValue,
     function::{Func, Rest},
 };
 use sha2::{Digest, Sha256};
@@ -38,21 +38,19 @@ fn random_bytes(ctx: Ctx<'_>, size: u32) -> JsResult<TypedArray<'_, u8>> {
     TypedArray::new(ctx, bytes)
 }
 
-struct Chunk(Vec<u8>);
-
-impl<'js> FromJs<'js> for Chunk {
-    fn from_js(ctx: &Ctx<'js>, value: JsValue<'js>) -> JsResult<Self> {
-        if value.is_string() {
-            return Ok(Self(usv_string(ctx, value)?.into_bytes()));
-        }
-        bytes_from_value(ctx, value).map(Self)
-    }
-}
-
-fn sha256(ctx: Ctx<'_>, encoding: String, chunks: Rest<Chunk>) -> JsResult<String> {
+fn sha256<'js>(
+    ctx: Ctx<'js>,
+    encoding: String,
+    getters: Object<'js>,
+    chunks: Rest<JsValue<'js>>,
+) -> JsResult<String> {
     let mut hash = Sha256::new();
     for chunk in chunks.0 {
-        hash.update(chunk.0);
+        if chunk.is_string() {
+            hash.update(usv_string(&ctx, chunk)?.as_bytes());
+        } else {
+            hash.update(bytes_from_value(&ctx, chunk, &getters)?);
+        }
     }
     let digest = hash.finalize();
     match encoding.to_ascii_lowercase().as_str() {

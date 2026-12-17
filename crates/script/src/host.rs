@@ -172,11 +172,7 @@ impl HostModule {
         self
     }
 
-    /// Registers an asynchronous host function.
-    ///
-    /// The script gets a promise. The closure receives the [`CallId`] the embedder later settles
-    /// through [`Script::resolve`](crate::Script::resolve) or
-    /// [`Script::resolve_response`](crate::Script::resolve_response).
+    /// Registers an asynchronous host function; the script gets a promise settled with [`Script::resolve`] or [`Script::resolve_response`].
     #[must_use]
     pub fn async_function(
         mut self,
@@ -399,6 +395,15 @@ pub(crate) struct HostState {
     hosts: Rc<HostModules>,
     next_call: Cell<u64>,
     pending: RefCell<BTreeMap<CallId, PendingCall>>,
+}
+
+pub(crate) struct ScriptData {
+    pub(crate) state: Rc<HostState>,
+}
+
+// SAFETY: `ScriptData` has no JavaScript values or borrowed lifetime, so its type is unchanged for every lifetime.
+unsafe impl rquickjs::JsLifetime<'_> for ScriptData {
+    type Changed<'to> = ScriptData;
 }
 
 impl HostState {
