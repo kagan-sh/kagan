@@ -47,59 +47,6 @@ fn max_bytes_zero_is_refused_plainly() {
 }
 
 #[cfg(unix)]
-fn fake_curl(dir: &tempfile::TempDir, behavior: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let program = dir.path().join("fake-curl");
-    let args = dir.path().join("args.txt");
-    let config = dir.path().join("config.txt");
-    let urls = dir.path().join("urls.txt");
-    let upload = dir.path().join("upload.bin");
-    let script = format!(
-        "#!/bin/sh
-printf '%s\\n' \"$@\" > '{args}'
-head_file=''
-out_file=''
-data_arg=''
-while [ $# -gt 0 ]; do
-  case \"$1\" in
-    --dump-header) head_file=\"$2\"; shift 2 ;;
-    --output) out_file=\"$2\"; shift 2 ;;
-    --data-binary) data_arg=\"$2\"; shift 2 ;;
-    *) shift ;;
-  esac
-done
-cat > '{config}'
-url=\"$(sed -n 's/^url = \"\\(.*\\)\"$/\\1/p' '{config}')\"
-printf '%s\\n' \"$url\" >> '{urls}'
-if [ -n \"$data_arg\" ]; then cp \"${{data_arg#@}}\" '{upload}'; fi
-status='200 OK'
-location=''
-reply_body=''
-exit_code=0
-omit_length=0
-{behavior}
-if [ \"$exit_code\" != 0 ]; then exit \"$exit_code\"; fi
-{{
-  printf 'HTTP/1.1 %s\\r\\n' \"$status\"
-  if [ -n \"$location\" ]; then printf 'Location: %s\\r\\n' \"$location\"; fi
-  if [ \"$omit_length\" != 1 ]; then printf 'Content-Length: %s\\r\\n' \"$(printf '%s' \"$reply_body\" | wc -c | tr -d ' ')\"; fi
-  printf '\\r\\n'
-}} > \"$head_file\"
-printf '%s' \"$reply_body\" > \"$out_file\"
-",
-        args = args.display(),
-        config = config.display(),
-        urls = urls.display(),
-        upload = upload.display(),
-        behavior = behavior,
-    );
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    program
-}
-
-#[cfg(unix)]
 struct Case<'a> {
     data: &'a Path,
     program: &'a Path,
@@ -158,7 +105,7 @@ fn names(data: &Path) -> Vec<String> {
 #[test]
 fn a_verified_download_lands_atomically_without_leaving_a_temp() {
     let fixture = tempfile::tempdir().unwrap();
-    let program = fake_curl(&fixture, "reply_body='payload'");
+    let program = kg_core::http::fake_curl(fixture.path(), "reply_body='payload'").unwrap();
     let data = tempfile::tempdir().unwrap();
     let grants = vec![Download {
         host: "cdn.example.test".into(),
@@ -191,35 +138,33 @@ fn a_verified_download_lands_atomically_without_leaving_a_temp() {
         b"payload"
     );
     assert_eq!(names(data.path()), ["nested/tool.tgz"]);
-    let args = std::fs::read_to_string(fixture.path().join("args.txt")).unwrap();
-    let args: Vec<&str> = args.lines().collect();
-    assert!(args.contains(&"--fail"), "{args:?}");
-    assert_eq!(flag_value(&args, "--speed-limit"), Some("1"), "{args:?}");
-    assert_eq!(flag_value(&args, "--speed-time"), Some("60"), "{args:?}");
-    let max_time: f64 = flag_value(&args, "--max-time")
-        .expect("max-time")
-        .parse()
-        .unwrap();
-    assert!((590.0..=600.0).contains(&max_time), "{args:?}");
-    assert_eq!(
-        flag_value(&args, "--max-filesize"),
-        Some("1025"),
-        "{args:?}"
-    );
 }
 
 #[cfg(unix)]
-fn flag_value<'a>(args: &'a [&'a str], flag: &str) -> Option<&'a str> {
-    args.windows(2)
-        .find(|pair| pair[0] == flag)
-        .map(|pair| pair[1])
+#[test]
+fn download_passes_its_options_to_the_http_client() {
+    let grants = vec![Download {
+        host: "cdn.example.test".into(),
+        max_bytes: 1024,
+    }];
+    let cancel = AtomicBool::new(false);
+    let request = request(&grants, 1024, &cancel);
+    assert_eq!(request.method, "GET");
+    assert!(request.headers.is_empty());
+    assert!(request.body.is_empty());
+    assert_eq!(request.timeout, Duration::from_secs(600));
+    assert_eq!(request.connect_timeout, Duration::from_secs(30));
+    assert_eq!(request.stall_timeout, Some(Duration::from_secs(60)));
+    assert_eq!(request.limit, 1024);
+    assert!(request.cancel.is_some());
+    assert_eq!(request.proxy, kg_core::http::Proxy::Refuse);
 }
 
 #[cfg(unix)]
 #[test]
 fn a_sha_mismatch_removes_the_temp_and_leaves_no_destination() {
     let fixture = tempfile::tempdir().unwrap();
-    let program = fake_curl(&fixture, "reply_body='payload'");
+    let program = kg_core::http::fake_curl(fixture.path(), "reply_body='payload'").unwrap();
     let data = tempfile::tempdir().unwrap();
     let grants = vec![Download {
         host: "cdn.example.test".into(),
@@ -247,7 +192,11 @@ fn a_sha_mismatch_removes_the_temp_and_leaves_no_destination() {
 #[test]
 fn an_over_limit_body_aborts_and_cleans_up() {
     let fixture = tempfile::tempdir().unwrap();
-    let program = fake_curl(&fixture, "omit_length=1\nreply_body='0123456789abcdef'");
+    let program = kg_core::http::fake_curl(
+        fixture.path(),
+        "omit_length=1\nreply_body='0123456789abcdef'",
+    )
+    .unwrap();
     let data = tempfile::tempdir().unwrap();
     let grants = vec![Download {
         host: "cdn.example.test".into(),
@@ -268,6 +217,7 @@ fn an_over_limit_body_aborts_and_cleans_up() {
     )
     .unwrap_err();
     assert!(error.to_string().contains("8 byte limit"), "{error}");
+    assert_eq!(error.kind(), Some("too-big"));
     assert_eq!(names(data.path()), Vec::<String>::new());
 }
 
@@ -275,13 +225,14 @@ fn an_over_limit_body_aborts_and_cleans_up() {
 #[test]
 fn a_redirect_reauthorizes_and_lowers_the_byte_cap_to_the_next_grant() {
     let fixture = tempfile::tempdir().unwrap();
-    let program = fake_curl(
-        &fixture,
+    let program = kg_core::http::fake_curl(
+        fixture.path(),
         r#"case "$url" in
   https://a.example.test/start) status='302 Found'; location='https://b.example.test/file'; reply_body='' ;;
   https://b.example.test/file) reply_body='0123456789abcdef' ;;
 esac"#,
-    );
+    )
+    .unwrap();
     let data = tempfile::tempdir().unwrap();
     let grants = vec![
         Download {
@@ -323,10 +274,11 @@ esac"#,
 #[test]
 fn a_redirect_to_an_ungranted_host_is_refused_without_contacting_it() {
     let fixture = tempfile::tempdir().unwrap();
-    let program = fake_curl(
-        &fixture,
+    let program = kg_core::http::fake_curl(
+        fixture.path(),
         r#"if [ "$url" = 'https://a.example.test/start' ]; then status='302 Found'; location='https://other.example.test/file'; reply_body=''; fi"#,
-    );
+    )
+    .unwrap();
     let data = tempfile::tempdir().unwrap();
     let grants = vec![Download {
         host: "a.example.test".into(),
@@ -346,10 +298,7 @@ fn a_redirect_to_an_ungranted_host_is_refused_without_contacting_it() {
         &cancel,
     )
     .unwrap_err();
-    assert!(
-        error.to_string().contains("redirect target is not allowed"),
-        "{error}"
-    );
+    assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
     assert_eq!(
         std::fs::read_to_string(fixture.path().join("urls.txt"))
             .unwrap()
@@ -364,7 +313,11 @@ fn a_redirect_to_an_ungranted_host_is_refused_without_contacting_it() {
 #[test]
 fn a_non_success_status_leaves_no_destination_or_temp() {
     let fixture = tempfile::tempdir().unwrap();
-    let program = fake_curl(&fixture, "status='404 Not Found'; reply_body='missing'");
+    let program = kg_core::http::fake_curl(
+        fixture.path(),
+        "status='404 Not Found'; reply_body='missing'",
+    )
+    .unwrap();
     let data = tempfile::tempdir().unwrap();
     let grants = vec![Download {
         host: "cdn.example.test".into(),
@@ -384,7 +337,7 @@ fn a_non_success_status_leaves_no_destination_or_temp() {
         &cancel,
     )
     .unwrap_err();
-    assert!(error.to_string().contains("HTTP 404"), "{error}");
+    assert_eq!(error.kind(), Some("status"), "{error}");
     assert_eq!(names(data.path()), Vec::<String>::new());
 }
 
@@ -392,7 +345,7 @@ fn a_non_success_status_leaves_no_destination_or_temp() {
 #[test]
 fn cancelling_an_in_flight_download_kills_curl_and_cleans_up() {
     let fixture = tempfile::tempdir().unwrap();
-    let program = fake_curl(&fixture, "exec sleep 30");
+    let program = kg_core::http::fake_curl(fixture.path(), "exec sleep 30").unwrap();
     let data = tempfile::tempdir().unwrap();
     let data_path = data.path().to_path_buf();
     let grants = vec![Download {
@@ -422,7 +375,7 @@ fn cancelling_an_in_flight_download_kills_curl_and_cleans_up() {
     cancel.store(true, Ordering::SeqCst);
     let resumed = Instant::now();
     let error = worker.join().unwrap().unwrap_err();
-    assert!(error.to_string().contains("cancelled"), "{error}");
+    assert_eq!(error.kind(), Some("cancelled"), "{error}");
     assert!(resumed.elapsed() < Duration::from_secs(2));
     assert_eq!(names(data.path()), Vec::<String>::new());
 }

@@ -26,6 +26,28 @@ fn loopback_addr(url: &Url) -> Result<SocketAddr, HttpError> {
     Ok(SocketAddr::new(ip, port))
 }
 
+fn connect(
+    url: &Url,
+    deadline: Instant,
+    connect_timeout: Duration,
+) -> Result<TcpStream, HttpError> {
+    let addr = loopback_addr(url)?;
+    let wait = remaining(deadline)?.min(connect_timeout);
+    TcpStream::connect_timeout(&addr, wait).map_err(|error| {
+        if error.kind() == io::ErrorKind::ConnectionRefused {
+            let host = url.host_str().unwrap_or("localhost");
+            HttpError::NotListening(format!("{host}:{}", addr.port()))
+        } else if matches!(
+            error.kind(),
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+        ) {
+            HttpError::Timeout
+        } else {
+            io_error(error)
+        }
+    })
+}
+
 fn host_header(url: &Url) -> String {
     let host = url.host_str().unwrap_or_default();
     url.port()
@@ -210,6 +232,9 @@ fn read_body(
     headers: &[(String, String)],
     content_length: Option<u64>,
 ) -> Result<Vec<u8>, HttpError> {
+    if content_length.is_some_and(|length| length > limit) {
+        return Err(HttpError::TooBig(limit));
+    }
     let max = limit.saturating_add(1);
     let mut body = Vec::new();
     if chunked(headers)? {
@@ -218,6 +243,9 @@ fn read_body(
         read_exact_to(reader, length.min(max), &mut body)?;
     } else {
         read_to_eof(reader, max, &mut body)?;
+    }
+    if body.len() as u64 > limit {
+        return Err(HttpError::TooBig(limit));
     }
     Ok(body)
 }
@@ -350,9 +378,7 @@ pub(super) fn request(
     if super::cancelled(request.cancel) {
         return Err(HttpError::Cancelled);
     }
-    let addr = loopback_addr(url)?;
-    let connect_timeout = remaining(deadline)?.min(request.connect_timeout);
-    let mut stream = TcpStream::connect_timeout(&addr, connect_timeout).map_err(io_error)?;
+    let mut stream = connect(url, deadline, request.connect_timeout)?;
     let mut head = format!(
         "{method} {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n",
         request_target(url)?,

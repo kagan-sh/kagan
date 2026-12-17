@@ -6,7 +6,6 @@
 mod curl;
 mod loopback;
 
-use std::fmt::Write as _;
 use std::io::{self, Read as _, Seek as _};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -21,12 +20,47 @@ const MAX_CHUNK_LINE: usize = 1024;
 pub type RedirectCheck = dyn Fn(&Url, &str) -> bool;
 pub type RedirectLimit = dyn Fn(&Url) -> Result<u64, String>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Proxy {
+    System,
+    Refuse,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RedirectRefused {
+    #[error("redirect from {from} to {to} refused because it is an HTTPS downgrade")]
+    Downgrade { from: String, to: String },
+    #[error(
+        "cross-origin redirect from {from} to {to} refused because it would replay a {method} request"
+    )]
+    CrossOriginWrite {
+        from: String,
+        to: String,
+        method: String,
+    },
+    #[error(
+        "cross-origin redirect from {from} to {to} refused because the request carries Authorization"
+    )]
+    Authorization { from: String, to: String },
+    #[error(
+        "cross-origin redirect from {from} to {to} refused because caller-supplied request headers would be replayed"
+    )]
+    Headers { from: String, to: String },
+    #[error("too many redirects")]
+    TooMany,
+    #[error("invalid redirect target")]
+    Invalid,
+    #[error("redirect target is not allowed")]
+    NotAllowed,
+    #[error("redirect has no Location header")]
+    MissingLocation,
+}
+
 pub enum Redirects {
     None,
     Follow {
         max: usize,
         allowed: Box<RedirectCheck>,
-        limit: Option<Box<RedirectLimit>>,
     },
 }
 
@@ -40,6 +74,7 @@ pub struct Request<'a> {
     pub limit: u64,
     pub redirects: Redirects,
     pub cancel: Option<&'a AtomicBool>,
+    pub proxy: Proxy,
 }
 
 pub struct Response {
@@ -59,7 +94,7 @@ pub enum HttpError {
     #[error("unsupported URL")]
     UnsupportedUrl,
     #[error("{0}")]
-    Redirect(String),
+    Redirect(RedirectRefused),
     #[error("the request timed out")]
     Timeout,
     #[error("{0}")]
@@ -68,8 +103,10 @@ pub enum HttpError {
     Body(String),
     #[error("reply is too large")]
     TooBig(u64),
-    #[error("curl: {0}")]
+    #[error("{0}")]
     Curl(String),
+    #[error("kagan needs curl to reach HTTPS; install curl")]
+    MissingCurl,
     #[error("download cancelled")]
     Cancelled,
     #[error("download failed with HTTP {0}")]
@@ -78,6 +115,8 @@ pub enum HttpError {
     Sink(String),
     #[error("{0}")]
     Io(#[from] io::Error),
+    #[error("nothing is listening on {0}")]
+    NotListening(String),
 }
 
 impl Response {
@@ -97,18 +136,7 @@ pub fn get(initial: &Url, request: &Request<'_>) -> Result<Response, HttpError> 
     }
     let mut method = request.method.to_owned();
     let mut body = request.body.to_vec();
-    let default_agent = !request
-        .headers
-        .iter()
-        .any(|(name, _)| name.eq_ignore_ascii_case("user-agent"));
-    let mut headers = Vec::with_capacity(request.headers.len() + usize::from(default_agent));
-    if default_agent {
-        headers.push(("User-Agent".to_owned(), USER_AGENT.to_owned()));
-    }
-    for &(name, value) in request.headers {
-        validate_header(name, value)?;
-        headers.push((name.to_owned(), value.to_owned()));
-    }
+    let (mut headers, default_agent) = request_headers(request)?;
     let mut url = initial.clone();
     let mut hops = 0usize;
     loop {
@@ -135,9 +163,7 @@ pub fn get(initial: &Url, request: &Request<'_>) -> Result<Response, HttpError> 
         if let Redirects::Follow { allowed, .. } = &request.redirects
             && !allowed(&next, &method)
         {
-            return Err(HttpError::Redirect(
-                "redirect target is not allowed".to_owned(),
-            ));
+            return Err(HttpError::Redirect(RedirectRefused::NotAllowed));
         }
         check_redirect(
             &url,
@@ -161,6 +187,22 @@ fn has_caller_headers(headers: &[(String, String)], default_agent: bool) -> bool
     headers.len() > usize::from(default_agent)
 }
 
+fn request_headers(request: &Request<'_>) -> Result<(Vec<(String, String)>, bool), HttpError> {
+    let default_agent = !request
+        .headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("user-agent"));
+    let mut headers = Vec::with_capacity(request.headers.len() + usize::from(default_agent));
+    if default_agent {
+        headers.push(("User-Agent".to_owned(), USER_AGENT.to_owned()));
+    }
+    for &(name, value) in request.headers {
+        validate_header(name, value)?;
+        headers.push((name.to_owned(), value.to_owned()));
+    }
+    Ok((headers, default_agent))
+}
+
 fn check_redirect(
     current: &Url,
     next: &Url,
@@ -168,35 +210,33 @@ fn check_redirect(
     has_authorization: bool,
     has_caller_headers: bool,
 ) -> Result<(), HttpError> {
+    let from = current.to_string();
+    let to = next.to_string();
     if current.scheme() == "https" && next.scheme() != "https" {
-        return Err(HttpError::Redirect(format!(
-            "redirect from {current} to {next} refused because it is an HTTPS downgrade"
-        )));
+        return Err(HttpError::Redirect(RedirectRefused::Downgrade { from, to }));
     }
     let cross_origin = !same_origin(current, next);
     if method != "GET" && cross_origin {
-        return Err(HttpError::Redirect(format!(
-            "cross-origin redirect from {current} to {next} refused because it would replay a {method} request"
-        )));
+        return Err(HttpError::Redirect(RedirectRefused::CrossOriginWrite {
+            from,
+            to,
+            method: method.to_owned(),
+        }));
     }
     if cross_origin && has_authorization {
-        return Err(HttpError::Redirect(format!(
-            "cross-origin redirect from {current} to {next} refused because the request carries Authorization"
-        )));
+        return Err(HttpError::Redirect(RedirectRefused::Authorization {
+            from,
+            to,
+        }));
     }
     if cross_origin && has_caller_headers {
-        return Err(HttpError::Redirect(format!(
-            "cross-origin redirect from {current} to {next} refused because caller-supplied request headers would be replayed"
-        )));
+        return Err(HttpError::Redirect(RedirectRefused::Headers { from, to }));
     }
     Ok(())
 }
 
 fn valid_method(method: &str) -> bool {
-    !method.is_empty()
-        && method
-            .bytes()
-            .all(|byte| is_token_byte(byte) && !byte.is_ascii_lowercase())
+    matches!(method, "GET" | "POST")
 }
 
 fn perform(
@@ -230,11 +270,11 @@ fn redirect_target(
         return Ok(None);
     };
     if hops >= *max {
-        return Err(HttpError::Redirect("too many redirects".to_owned()));
+        return Err(HttpError::Redirect(RedirectRefused::TooMany));
     }
     let next = current
         .join(location)
-        .map_err(|_| HttpError::Redirect("invalid redirect target".to_owned()))?;
+        .map_err(|_| HttpError::Redirect(RedirectRefused::Invalid))?;
     Ok(Some(next))
 }
 
@@ -372,21 +412,13 @@ fn download_hop(
     headers: &[(String, String)],
     request: &Request<'_>,
     deadline: Instant,
-    cancel: &AtomicBool,
     limit: u64,
 ) -> Result<DownloadHop, HttpError> {
     match url.scheme() {
         "https" => {
             let body_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
-            let (status, headers, content_length) = curl::https_download_to(
-                url,
-                headers,
-                request,
-                deadline,
-                body_file.path(),
-                cancel,
-                limit,
-            )?;
+            let (status, headers, content_length) =
+                curl::https_download_to(url, headers, request, deadline, body_file.path(), limit)?;
             Ok(DownloadHop {
                 status,
                 headers,
@@ -410,13 +442,13 @@ fn download_hop(
 fn stream_download(
     body: DownloadBody,
     limit: u64,
-    cancel: &AtomicBool,
+    cancel: Option<&AtomicBool>,
     sink: &mut impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(u64, String), HttpError> {
     let mut hasher = sha2::Sha256::new();
     let mut bytes = 0u64;
     let mut write = |chunk: &[u8]| -> Result<(), HttpError> {
-        if cancel.load(Ordering::Acquire) {
+        if cancelled(cancel) {
             return Err(HttpError::Cancelled);
         }
         bytes += chunk.len() as u64;
@@ -447,13 +479,13 @@ fn stream_download(
         }
     }
     let digest: [u8; 32] = hasher.finalize().into();
-    Ok((bytes, hex(&digest)))
+    Ok((bytes, kg_domain::hex::encode(&digest)))
 }
 
 pub fn download(
     initial: &Url,
     request: &Request<'_>,
-    cancel: &AtomicBool,
+    redirect_limit: Option<&RedirectLimit>,
     mut sink: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<DownloadOutcome, HttpError> {
     let now = Instant::now();
@@ -461,26 +493,15 @@ pub fn download(
     if request.method != "GET" {
         return Err(HttpError::InvalidMethod);
     }
-    let mut headers = Vec::with_capacity(request.headers.len() + 1);
-    if !request
-        .headers
-        .iter()
-        .any(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
-    {
-        headers.push(("User-Agent".to_owned(), USER_AGENT.to_owned()));
-    }
-    for &(name, value) in request.headers {
-        validate_header(name, value)?;
-        headers.push((name.to_owned(), value.to_owned()));
-    }
+    let (headers, _) = request_headers(request)?;
     let mut url = initial.clone();
     let mut limit = request.limit;
     let mut hops = 0usize;
     loop {
-        if cancel.load(Ordering::Acquire) {
+        if cancelled(request.cancel) {
             return Err(HttpError::Cancelled);
         }
-        let hop = download_hop(&url, &headers, request, deadline, cancel, limit)?;
+        let hop = download_hop(&url, &headers, request, deadline, limit)?;
         if matches!(hop.status, 301 | 302 | 303 | 307 | 308) {
             let response = Response {
                 status: hop.status,
@@ -490,25 +511,17 @@ pub fn download(
                 url: url.to_string(),
             };
             let Some(next) = redirect_target(&url, &response, &request.redirects, hops)? else {
-                return Err(HttpError::Redirect(
-                    "redirect has no Location header".to_owned(),
-                ));
+                return Err(HttpError::Redirect(RedirectRefused::MissingLocation));
             };
-            if let Redirects::Follow {
-                allowed,
-                limit: cap,
-                ..
-            } = &request.redirects
+            if let Redirects::Follow { allowed, .. } = &request.redirects
+                && !allowed(&next, "GET")
             {
-                if !allowed(&next, "GET") {
-                    return Err(HttpError::Redirect(
-                        "redirect target is not allowed".to_owned(),
-                    ));
-                }
-                if let Some(cap) = cap {
-                    let grant = cap(&next).map_err(HttpError::Redirect)?;
-                    limit = limit.min(grant);
-                }
+                return Err(HttpError::Redirect(RedirectRefused::NotAllowed));
+            }
+            if let Some(cap) = redirect_limit {
+                let grant =
+                    cap(&next).map_err(|_| HttpError::Redirect(RedirectRefused::NotAllowed))?;
+                limit = limit.min(grant);
             }
             check_redirect(&url, &next, "GET", false, false)?;
             url = next;
@@ -521,7 +534,7 @@ pub fn download(
         if hop.content_length.is_some_and(|length| length > limit) {
             return Err(HttpError::TooBig(limit));
         }
-        let (bytes, sha256) = stream_download(hop.body, limit, cancel, &mut sink)?;
+        let (bytes, sha256) = stream_download(hop.body, limit, request.cancel, &mut sink)?;
         return Ok(DownloadOutcome {
             status: hop.status,
             url: url.to_string(),
@@ -539,13 +552,8 @@ pub struct DownloadOutcome {
     pub sha256: String,
 }
 
-fn hex(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
-}
+#[cfg(all(unix, any(test, feature = "test")))]
+pub use curl::fake_curl;
 
 #[cfg(any(test, feature = "test"))]
 pub fn with_test_curl<R>(program: &std::path::Path, body: impl FnOnce() -> R) -> R {

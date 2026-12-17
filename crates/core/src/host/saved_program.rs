@@ -284,15 +284,15 @@ fn check_attribute(attribute: &xml::Attribute<'_>) -> Result<()> {
 }
 
 fn check_urls(value: &str) -> Result<()> {
-    let mut rest = value.to_ascii_lowercase();
-    while let Some(start) = rest.find("url(") {
-        let target = rest[start + 4..]
-            .trim_start()
-            .trim_start_matches(['\'', '"']);
+    let lower = value.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(offset) = lower[from..].find("url(") {
+        let start = from + offset + 4;
+        let target = lower[start..].trim_start().trim_start_matches(['\'', '"']);
         if !target.starts_with('#') {
             return Err(OpError::Invalid("icon is not safe SVG".into()));
         }
-        rest = rest[start + 4..].to_owned();
+        from = start;
     }
     Ok(())
 }
