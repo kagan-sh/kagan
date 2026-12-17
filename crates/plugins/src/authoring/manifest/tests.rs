@@ -165,6 +165,21 @@ fn tool_names_are_short_identifiers() {
 }
 
 #[test]
+fn sidecar_programs_appear_in_the_shown_powers() {
+    let manifest = parsed(&json!({
+        "powers": {
+            "fetch": [{ "host": "http://127.0.0.1:47321", "methods": ["GET"] }],
+            "sidecar": [{ "program": "codium/bin/codium", "ports": [47321] }]
+        }
+    }));
+    assert!(
+        manifest.shown().any(|text| text == "codium/bin/codium"),
+        "{:?}",
+        manifest.shown().collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn plain_lines_reject_control_characters() {
     assert!(plain_line("Runs git").is_ok());
     assert!(plain_line("line\nbreak").is_err());

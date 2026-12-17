@@ -3,7 +3,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::fetch::{Clipboard, Download, Env, Fetch, FetchKind, Method, Powers, ProgramSource};
+use super::fetch::{
+    Clipboard, Download, Env, Fetch, FetchKind, Method, Powers, ProgramSource, Sidecar,
+};
 use super::{Manifest, Setting};
 
 /// The command a click on the strip line runs, as the install screen names it.
@@ -154,6 +156,7 @@ impl Grant {
                     .cloned()
                     .collect(),
                 open_url: mine.open_url && theirs.open_url,
+                sidecar: intersect_sidecar(&mine.sidecar, &theirs.sidecar),
             },
             paths: self
                 .paths
@@ -185,6 +188,10 @@ impl Grant {
         new.run
             .iter()
             .all(|program| old.run.iter().any(|approved| program.within(approved)))
+            && new
+                .sidecar
+                .iter()
+                .all(|asked| old.sidecar.iter().any(|approved| asked.within(approved)))
             && new.fetch.iter().all(|fetch| {
                 old.fetch
                     .iter()
@@ -240,24 +247,27 @@ impl Grant {
             if matches!(program.from, ProgramSource::Data) {
                 line.push_str(" from its own data folder");
             }
-            if !program.allow_env.is_empty() {
-                line.push_str(" (sets ");
-                line.push_str(
-                    &program
-                        .allow_env
-                        .iter()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                );
-                line.push(')');
-            }
+            push_sets(&mut line, &program.allow_env);
             match program.env {
                 Some(Env::Inherit) => {
                     line.push_str(" with your environment, your files and this app's access");
                 }
                 None => line.push_str(" with your files and this app's access"),
             }
+            lines.push(line);
+        }
+        for entry in &powers.sidecar {
+            let ports = entry
+                .ports
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut line = format!(
+                "keeps {} running from its own data folder while kagan is open (ports {ports}), with your files and this app's access",
+                entry.program
+            );
+            push_sets(&mut line, &entry.allow_env);
             lines.push(line);
         }
         for download in &powers.downloads {
@@ -330,6 +340,41 @@ impl Grant {
         }
         lines
     }
+}
+
+fn intersect_sidecar(mine: &[Sidecar], theirs: &[Sidecar]) -> Vec<Sidecar> {
+    theirs
+        .iter()
+        .filter_map(|asked| {
+            let approved = mine
+                .iter()
+                .find(|approved| approved.program == asked.program)?;
+            let ports = asked
+                .ports
+                .intersection(&approved.ports)
+                .copied()
+                .collect::<BTreeSet<_>>();
+            let allow_env = asked
+                .allow_env
+                .intersection(&approved.allow_env)
+                .cloned()
+                .collect();
+            (!ports.is_empty()).then(|| Sidecar {
+                program: asked.program.clone(),
+                ports,
+                allow_env,
+            })
+        })
+        .collect()
+}
+
+fn push_sets(line: &mut String, names: &BTreeSet<String>) {
+    if names.is_empty() {
+        return;
+    }
+    line.push_str(" (sets ");
+    line.push_str(&names.iter().cloned().collect::<Vec<_>>().join(", "));
+    line.push(')');
 }
 
 fn megabytes(max_bytes: u64) -> String {
