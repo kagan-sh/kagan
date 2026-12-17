@@ -310,11 +310,15 @@ pub(crate) async fn run(
         })
         .map_err(closed)?;
     let now = kg_domain::unix_now();
+    let executor = cx.background_executor().clone();
     let reads: Vec<_> = asks
         .into_iter()
         .map(|provider| {
             let sources = sources.clone();
-            let task = cx.background_spawn(async move { read(provider, &sources, now) });
+            let executor = executor.clone();
+            let task = cx.background_spawn(async move {
+                crate::blocking::off_thread(&executor, move || read(provider, &sources, now)).await
+            });
             (provider, task)
         })
         .collect();
