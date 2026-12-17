@@ -748,7 +748,7 @@ fn a_failed_command_row_reads_failed(cx: &mut TestAppContext) {
 fn a_running_command_previews_its_output(cx: &mut TestAppContext) {
     let lines: Vec<String> = (1..=60).map(|n| format!("line {n}")).collect();
     let output = lines.join("\n");
-    let (_kagan, window, _data) = show_chat_with(
+    let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![tool(
             "t1",
@@ -6698,7 +6698,7 @@ fn chat_window(
     events: Vec<EventKind>,
 ) -> (AnyWindowHandle, tempfile::TempDir) {
     let (kagan, _window, data) = open(cx);
-    let id = seed_thread(data.path(), events);
+    let id = seed_running_thread(data.path(), events);
     refresh(cx, &id);
     let handle = cx.add_window(|window, cx| {
         crate::kagan::chat::ChatView::new(
@@ -7060,12 +7060,13 @@ fn the_narrowest_row_keeps_its_state_word_and_its_number_whole(cx: &mut TestAppC
         gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
     );
     // A call that has been running for 28 s: the row's number is a span, with its unit.
+    let end = now(cx).0;
     emit(
         cx,
         Event {
             thread_id: ThreadId("thr_chat".into()),
             seq: 1,
-            at: Timestamp(1),
+            at: Timestamp(end - 28_000),
             kind: call_again("t1", "cargo t", ToolStatus::InProgress),
         },
     );
@@ -7074,7 +7075,7 @@ fn the_narrowest_row_keeps_its_state_word_and_its_number_whole(cx: &mut TestAppC
         Event {
             thread_id: ThreadId("thr_chat".into()),
             seq: 2,
-            at: Timestamp(29_000),
+            at: Timestamp(end),
             kind: call_again("t1", "cargo t", ToolStatus::InProgress),
         },
     );
@@ -7361,27 +7362,34 @@ fn mono_width(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) -> f
 fn the_painted_title_keeps_the_cut_titles_whole_width(cx: &mut TestAppContext) {
     // The widest right-hand slot: `busy`, the span and the exit word at once.
     let command = "cargo test --workspace --locked --all-targets";
-    let (window, _data) = chat_window(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::InProgress,
-            "Ran command",
-            Some(serde_json::json!({ "command": command })),
-            None,
-        )],
-    );
+    let (window, _data) = chat_window(cx, Vec::new());
     cx.simulate_window_resize(
         window,
         gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
+    );
+    let end = now(cx).0;
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(end - 28_000),
+            kind: tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                "Ran command",
+                Some(serde_json::json!({ "command": command })),
+                None,
+            ),
+        },
     );
     emit(
         cx,
         Event {
             thread_id: ThreadId("thr_chat".into()),
             seq: 2,
-            at: Timestamp(29_000),
+            at: Timestamp(end),
             kind: tool(
                 "t1",
                 ToolKind::Execute,
@@ -7426,17 +7434,7 @@ fn assert_row_truncates_title_tightly(
     let command =
         "/Users/someone/projects/kagan/target/debug/deps/chat_rows_9f8e7d6c5b4a_extra_long_target";
     let row_gap = f32::from(look.space.sm);
-    let (window, _data) = chat_window(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::InProgress,
-            "Ran command",
-            Some(serde_json::json!({ "command": command })),
-            None,
-        )],
-    );
+    let (window, _data) = chat_window(cx, Vec::new());
     cx.update(|cx| {
         crate::theme::set_look_for_test(look, cx);
     });
@@ -7444,12 +7442,29 @@ fn assert_row_truncates_title_tightly(
         window,
         gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
     );
+    let end = now(cx).0;
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at: Timestamp(end - 28_000),
+            kind: tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                "Ran command",
+                Some(serde_json::json!({ "command": command })),
+                None,
+            ),
+        },
+    );
     emit(
         cx,
         Event {
             thread_id: ThreadId("thr_chat".into()),
             seq: 2,
-            at: Timestamp(29_000),
+            at: Timestamp(end),
             kind: tool(
                 "t1",
                 ToolKind::Execute,
@@ -7542,16 +7557,29 @@ fn a_row_truncates_its_title_to_fit_its_layout_at_roomy_density(cx: &mut TestApp
 #[gpui_kit::test]
 fn a_step_keeps_the_whole_title_its_group_leaves_room_for(cx: &mut TestAppContext) {
     let command = "/Users/someone/projects/kagan/target/debug/deps/chat_rows-9f8e7d6c5b4a --exact";
-    let (window, _data) = chat_window(
-        cx,
-        vec![
-            EventKind::TurnStarted,
-            call_again("t1", command, ToolStatus::InProgress),
-        ],
-    );
+    let (window, _data) = chat_window(cx, Vec::new());
     cx.simulate_window_resize(
         window,
         gpui_kit::size(gpui_kit::px(480.), gpui_kit::px(600.)),
+    );
+    let at = now(cx);
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at,
+            kind: EventKind::TurnStarted,
+        },
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at,
+            kind: call_again("t1", command, ToolStatus::InProgress),
+        },
     );
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
@@ -11959,4 +11987,158 @@ fn a_running_chat_stops_from_the_thread_menu(cx: &mut TestAppContext) {
         !shows(cx, window, "thread-stop"),
         "a stopped agent still offers Stop agent"
     );
+}
+
+fn frames_requested_by_a_draw(cx: &mut TestAppContext, window: AnyWindowHandle) -> usize {
+    cx.update_window(window, |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        window.simulate_next_frame(cx)
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn an_idle_chat_with_an_unfinished_step_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::User,
+                text: "run it".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::TurnStarted,
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                "cargo t",
+                None,
+                None,
+            ),
+            EventKind::TurnEnded {
+                outcome: kg_domain::TurnOutcome::Interrupted,
+                error: None,
+            },
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-3"));
+    click(cx, window, "chat-turn-3");
+    wait_until(cx, |cx| shows(cx, window, "chat-work-3"));
+    for _ in 0..3 {
+        frames_requested_by_a_draw(cx, window);
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        frames_requested_by_a_draw(cx, window),
+        0,
+        "an idle chat asked for another frame"
+    );
+}
+
+#[gpui_kit::test]
+fn an_idle_chat_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
+    for _ in 0..3 {
+        frames_requested_by_a_draw(cx, window);
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        frames_requested_by_a_draw(cx, window),
+        0,
+        "an idle chat asked for another frame"
+    );
+}
+
+fn assert_idle(cx: &mut TestAppContext, window: AnyWindowHandle, what: &str) {
+    for _ in 0..4 {
+        frames_requested_by_a_draw(cx, window);
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        frames_requested_by_a_draw(cx, window),
+        0,
+        "{what} asked for another frame"
+    );
+}
+
+#[gpui_kit::test]
+fn a_failed_turn_with_an_unfinished_step_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::User,
+                text: "run it".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::TurnStarted,
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                "cargo t",
+                None,
+                None,
+            ),
+            EventKind::TurnEnded {
+                outcome: kg_domain::TurnOutcome::Failed,
+                error: None,
+            },
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-work-3"));
+    assert_idle(cx, window, "a failed turn with an unfinished step");
+}
+
+#[gpui_kit::test]
+fn an_open_turn_of_a_stopped_thread_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::User,
+                text: "run it".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::TurnStarted,
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                "cargo t",
+                None,
+                None,
+            ),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-3"));
+    click(cx, window, "chat-turn-3");
+    wait_until(cx, |cx| shows(cx, window, "chat-work-3"));
+    assert_idle(cx, window, "an open turn of a stopped thread");
+}
+
+#[gpui_kit::test]
+fn an_idle_child_card_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    let child = seed_child(
+        data.path(),
+        &parent,
+        "thr_child_active",
+        "An idle child",
+        ThreadStatus::Active,
+    );
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-card-children"));
+    click(cx, window, "chat-card-children");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("chat-card-child-{}", child.0))
+    });
+    assert_idle(cx, window, "an idle child card");
 }
