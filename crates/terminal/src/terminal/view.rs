@@ -9,8 +9,7 @@ use super::stream::Outgoing;
 use crate::Grid;
 use crate::screen::{Edit, SelectMode};
 
-/// The kept text as lines, oldest first, with the grid's row count and how many of the last rows
-/// are on the screen.
+/// The kept text as lines, oldest first, with the grid's row count and how many of the last rows are on screen.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Kept {
     pub lines: Vec<KeptLine>,
@@ -93,6 +92,11 @@ impl View {
             self.edit(Edit::ClearSelection);
         }
         text
+    }
+
+    /// Calls `wake` on the thread that changes the screen, title or exit, so `wake` must not block.
+    pub fn on_wake(&self, wake: impl Fn() + Send + Sync + 'static) {
+        self.shared.on_wake(wake);
     }
 
     /// Whether the screen changed since the last call. For a running program, a hold on the screen

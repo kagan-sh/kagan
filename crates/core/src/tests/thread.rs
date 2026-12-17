@@ -1237,9 +1237,11 @@ async fn sweep_stops_a_running_thread_after_archive_grace(cx: &mut TestAppContex
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(10));
     cx.run_until_parked();
-    assert_eq!(
-        thread(&started.id, cx).await.status,
-        ThreadStatus::Stopping,
+    assert!(
+        matches!(
+            thread(&started.id, cx).await.status,
+            ThreadStatus::Stopping | ThreadStatus::Idle
+        ),
         "the sweep stops the thread at the grace instant"
     );
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;

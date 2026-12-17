@@ -277,6 +277,11 @@ fn listen(
                     this.activity
                         .automation_paused(name, reason, super::activity::now());
                 }
+                WorkspaceEvent::Screen(id, _) => {
+                    if this.shown_thread(cx).as_ref() == Some(id) {
+                        this.load_local_link(cx);
+                    }
+                }
                 WorkspaceEvent::Open
                 | WorkspaceEvent::Settings
                 | WorkspaceEvent::SettingsPlugins
@@ -288,8 +293,7 @@ fn listen(
                 | WorkspaceEvent::Window(_)
                 | WorkspaceEvent::Notice(..)
                 | WorkspaceEvent::NotifyTest
-                | WorkspaceEvent::Queue(..)
-                | WorkspaceEvent::Screen(..) => {}
+                | WorkspaceEvent::Queue(..) => {}
             },
         ),
         cx.subscribe_in(picker, window, |this, _, _: &picker::Start, window, cx| {

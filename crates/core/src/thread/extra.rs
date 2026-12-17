@@ -100,6 +100,7 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
         vec!["-l".into()]
     };
     let (cols, rows) = size.unwrap_or((super::terminal::COLS, super::terminal::ROWS));
+    let wake = super::terminal::wake_sender(this, cx);
     let terminal = Terminal::spawn(
         Launch {
             program: shell,
@@ -111,6 +112,11 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
         rows,
     )
     .map_err(|error| OpError::Failed(error.to_string()))?;
+    if let Some(wake) = wake {
+        terminal.view().on_wake(move || {
+            let _ = wake.try_send(());
+        });
+    }
     this.update(cx, |workspace, cx| {
         let extras = &mut workspace.run_mut(&id).extras;
         extras.last += 1;
@@ -202,12 +208,18 @@ pub(super) async fn links(
     Ok(OpResult::Links(found))
 }
 
-pub(super) fn poll(workspace: &mut Workspace, cx: &mut Context<Workspace>) -> bool {
+pub(super) fn poll(
+    workspace: &mut Workspace,
+    cx: &mut Context<Workspace>,
+    announce: bool,
+) -> (bool, bool) {
     let mut closed = false;
+    let mut changed = false;
     for (id, run) in &mut workspace.runs {
         run.extras.open.retain(|(number, terminal)| {
-            if terminal.view().take_changed() {
+            if announce && terminal.view().take_changed() {
                 cx.emit(WorkspaceEvent::Screen(id.clone(), Some(*number)));
+                changed = true;
             }
             let open = terminal.exit().is_none();
             closed |= !open;
@@ -217,8 +229,9 @@ pub(super) fn poll(workspace: &mut Workspace, cx: &mut Context<Workspace>) -> bo
     if closed {
         cx.emit(WorkspaceEvent::Changed);
     }
-    workspace
+    let following = workspace
         .runs
         .values()
-        .any(|run| !run.extras.open.is_empty())
+        .any(|run| !run.extras.open.is_empty());
+    (following, changed)
 }

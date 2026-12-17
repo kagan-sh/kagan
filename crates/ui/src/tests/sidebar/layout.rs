@@ -554,11 +554,11 @@ fn the_panels_door_count_clears_the_page_header(cx: &mut TestAppContext) {
     }
     cx.simulate_window_resize(window, size(px(1200.), px(800.)));
     cx.run_until_parked();
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
     if shows(cx, window, "right-sidebar") {
         click(cx, window, "right-sidebar-toggle");
     }
-    cx.executor().advance_clock(POLL);
-    cx.run_until_parked();
     wait_until(cx, |cx| {
         value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 4 changed")
     });

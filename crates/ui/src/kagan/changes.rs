@@ -18,6 +18,7 @@ use kg_domain::{
 };
 
 use super::Kagan;
+use super::right::{self, Tab};
 use crate::design::{SpaceStep, space};
 use crate::theme;
 use crate::ui_observe::UiObserveExt as _;
@@ -281,10 +282,20 @@ pub(super) fn poll_open_changes(cx: &mut Context<Kagan>) -> Task<()> {
         loop {
             cx.background_executor().timer(POLL).await;
             let open = this.update(cx, |this, cx| {
-                if this.right_mounted() || this.thread_visible(cx) {
+                if !this.thread_visible(cx) {
+                    return;
+                }
+                if this.screen.review().is_some() {
                     this.load_changes(cx);
-                    this.load_details(cx);
-                    this.load_local_link(cx);
+                    return;
+                }
+                if !this.right_mounted() {
+                    return;
+                }
+                match right::selected_tab(this, cx) {
+                    Some(Tab::Changes) => this.load_changes(cx),
+                    Some(Tab::Details) => this.load_details(cx),
+                    _ => {}
                 }
             });
             if open.is_err() {

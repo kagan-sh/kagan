@@ -144,6 +144,16 @@ impl Terminal {
             return Err(io::Error::other("program has no process id"));
         }
         let shared = Shared::running(Screen::new(cols, rows));
+        let exit_watch = shared.clone();
+        if let Err(error) = std::thread::Builder::new()
+            .name("kg-terminal-exit".into())
+            .spawn(move || {
+                exit::wait_exit(process_id);
+                exit_watch.wake();
+            })
+        {
+            eprintln!("kg: could not watch a program for exit: {error}");
+        }
         let ended = Arc::new(AtomicBool::new(false));
         let write_stop = Arc::new(AtomicBool::new(false));
         #[cfg(test)]

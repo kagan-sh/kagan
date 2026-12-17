@@ -214,6 +214,7 @@ impl ChatView {
         let Some((trigger, range, query)) = token(&text, caret) else {
             if self.picker().is_some() {
                 self.popover = None;
+                cx.notify();
             }
             self.dismissed = None;
             return;
@@ -221,12 +222,16 @@ impl ChatView {
         if self.dismissed.as_deref() == Some(&text[range]) {
             if self.picker().is_some() {
                 self.popover = None;
+                cx.notify();
             }
             return;
         }
         self.dismissed = None;
         match self.picker_mut() {
-            Some(picker) if picker.trigger == trigger => picker.query(query),
+            Some(picker) if picker.trigger == trigger => {
+                picker.query(query);
+                cx.notify();
+            }
             _ => self.open_picker(trigger, query, cx),
         }
     }

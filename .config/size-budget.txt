@@ -1,5 +1,6 @@
 # Product Rust per-file ceilings, allow_expect ceiling and no dead_code allow or expect.
 # Product Rust growth against the PR base is checked by scripts/size-budget.sh --base.
+# Cost: terminal and changes-panel idle wakeups: workspace/mod.rs carries the watch wake channel and test tick counter (ceiling 646 after H2).
 target 35000
 # Cost: vendor Rust went from epic/decouple-deps's 0 to 200198 (+200198), tests included: the vendored gpui-kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress. The vendor ceiling only shrinks.
 # Cost: plugin file watches added 66 lines to host/activation.rs and 10 to host/mod.rs (ceilings 746 and 615 after H1): per-plugin Watches held in Loaded and closed on unload.
@@ -53,7 +54,7 @@ crates/core/src/thread/interaction.rs 704
 crates/core/src/thread/acp/mod.rs 1534
 crates/core/src/thread/archive.rs 729
 crates/core/src/thread/run.rs 637
-crates/core/src/workspace/mod.rs 645
+crates/core/src/workspace/mod.rs 646
 crates/ui/src/web_page.rs 571
 crates/terminal/src/pty.rs 657
 crates/ui/src/kagan/web_panel/native.rs 680

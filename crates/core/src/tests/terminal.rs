@@ -1108,6 +1108,32 @@ async fn stop_ends_the_background_jobs_a_shell_started(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+async fn an_idle_terminal_does_not_wake_the_watcher(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let line = if cfg!(windows) {
+        "cmd.exe /c ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "/bin/sh -c \"sleep 30\""
+    };
+    let (id, _reap) = started(&fixture, line, cx).await;
+    cx.run_until_parked();
+    let ticks =
+        |cx: &mut TestAppContext| cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks);
+    let before = ticks(cx);
+    for _ in 0..100 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        ticks(cx),
+        before,
+        "an idle terminal kept waking the watcher"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui::test]
 async fn the_watch_runs_only_while_a_program_does(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let watching =

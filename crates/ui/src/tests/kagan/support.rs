@@ -36,6 +36,8 @@ pub(in crate::tests) fn app_then(
     let data = tempfile::tempdir().unwrap();
     seed(data.path());
     install(data.path());
+    // A terminal's reader and exit threads wake the workspace from outside the test thread.
+    cx.executor().allow_parking();
     let opened = cx.update(|cx| {
         Workspace::open(
             data.path().into(),
@@ -132,6 +134,8 @@ pub(in crate::tests) fn setup_then(
     if seeded {
         seed(data.path());
     }
+    // A terminal's reader and exit threads wake the workspace from outside the test thread.
+    cx.executor().allow_parking();
     let opened = cx.update(|cx| {
         Workspace::open(
             data.path().into(),

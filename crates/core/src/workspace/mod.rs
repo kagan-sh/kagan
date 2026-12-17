@@ -163,6 +163,7 @@ pub struct Workspace {
     pub(crate) runs: BTreeMap<ThreadId, crate::thread::Run>,
     /// Whether the task that watches `terminals` is running.
     pub(crate) watching: bool,
+    pub(crate) watch: crate::thread::Watch,
     /// Environments whose folder removal is running outside the operation loop.
     pub(crate) removing: BTreeSet<EnvironmentId>,
     /// Whether the archived delete is removing threads and shrinking the file.
@@ -282,9 +283,8 @@ impl Workspace {
                 }
                 Some(_) => PreviewMode::Headless,
             };
-            let updates = database.clone();
             let workspace = cx.update(|cx| {
-                crate::update::Updater::install(updates, cx);
+                crate::update::Updater::install(database.clone(), cx);
                 let (requests, incoming) = async_channel::unbounded::<Envelope>();
                 let workspace = cx.new(|cx: &mut Context<Self>| {
                     let requests_task = cx.spawn(async move |this, cx| {
@@ -328,6 +328,7 @@ impl Workspace {
                         tasks: BTreeMap::new(),
                         runs: BTreeMap::new(),
                         watching: false,
+                        watch: crate::thread::Watch::new(),
                         removing: BTreeSet::new(),
                         freeing_space: false,
                         archived_delete_questions: BTreeSet::new(),

@@ -102,6 +102,7 @@ pub(super) fn thread_read(
             let _ = gate.recv();
         }
         ended.store(true, Ordering::Release);
+        shared.wake();
     })
 }
 
