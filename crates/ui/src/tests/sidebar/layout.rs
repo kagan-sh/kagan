@@ -2,7 +2,7 @@ use crate::kagan::screen_read;
 use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext, point, px, size,
 };
-use kg_core::Workspace;
+use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
     DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadOp, UiOp,
 };
@@ -523,6 +523,31 @@ fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn hidden_panels_refresh_the_changed_count_from_a_screen_event(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (id, repo) = repo_thread(cx, window, data.path());
+    if shows(cx, window, "right-sidebar") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    wait_until(cx, |cx| {
+        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 1 changed")
+    });
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    std::fs::write(repo.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(repo.join("added.txt"), "new\n").unwrap();
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(WorkspaceEvent::Screen(id.clone(), None));
+        });
+    });
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 2 changed")
+    });
+}
+
+#[gpui::test]
 fn the_panels_door_count_clears_the_page_header(cx: &mut TestAppContext) {
     let overlaps = |cx: &mut TestAppContext, window, label_id: &str| -> Vec<String> {
         cx.update_window(window, |_, window, _| {
@@ -554,11 +579,11 @@ fn the_panels_door_count_clears_the_page_header(cx: &mut TestAppContext) {
     }
     cx.simulate_window_resize(window, size(px(1200.), px(800.)));
     cx.run_until_parked();
-    cx.executor().advance_clock(POLL);
-    cx.run_until_parked();
     if shows(cx, window, "right-sidebar") {
         click(cx, window, "right-sidebar-toggle");
     }
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
     wait_until(cx, |cx| {
         value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 4 changed")
     });

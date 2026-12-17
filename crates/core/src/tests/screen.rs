@@ -769,3 +769,54 @@ async fn a_screen_of_a_long_archived_thread_is_dropped_at_start(cx: &mut TestApp
     assert_eq!(left, ["thr_just_now"]);
     drop(fixture);
 }
+
+#[gpui::test]
+async fn a_failed_screen_save_backs_off_instead_of_spinning(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let path = fixture.dir.path().join("kagan.sqlite3");
+    {
+        let gate = rusqlite::Connection::open(&path).unwrap();
+        gate.execute_batch(
+            "CREATE TABLE persist_gate (fail INTEGER NOT NULL);
+             INSERT INTO persist_gate VALUES (1);
+             CREATE TRIGGER fail_screen_save BEFORE INSERT ON terminal_screens
+             WHEN (SELECT fail FROM persist_gate) = 1
+             BEGIN SELECT RAISE(ABORT, 'injected screen failure'); END;",
+        )
+        .unwrap();
+    }
+    let restore_path = path.clone();
+    let restore = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        let gate = rusqlite::Connection::open(restore_path).unwrap();
+        gate.busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        let mut left = 50;
+        while gate
+            .execute("UPDATE persist_gate SET fail = 0", [])
+            .is_err()
+            && left > 0
+        {
+            left -= 1;
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    });
+    let line = if cfg!(windows) {
+        "cmd.exe /c echo INJECTED-SCREEN"
+    } else {
+        "/bin/sh -c \"printf 'INJECTED-SCREEN\\n'\""
+    };
+    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
+        panic!("thread")
+    };
+    let ticks =
+        |cx: &mut TestAppContext| cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks);
+    let before = ticks(cx);
+    wait_saved(fixture.dir.path(), &started.id, cx);
+    restore.join().unwrap();
+    let spent = ticks(cx) - before;
+    assert!(
+        spent < 50,
+        "a failed screen save retried in a hot loop: {spent} watch passes"
+    );
+}

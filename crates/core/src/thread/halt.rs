@@ -129,6 +129,7 @@ async fn close_open_turn(
     }
     let quit = this
         .update(cx, |workspace, _| {
+            workspace.watch.wake();
             workspace.runs.get(id).and_then(|run| run.stopping) == Some(super::StopReason::Quit)
         })
         .map_err(closed)?;

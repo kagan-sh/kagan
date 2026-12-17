@@ -37,6 +37,7 @@ pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 #[cfg(test)]
 pub(super) use turn::{Spin, busy, follow};
 
+pub(crate) const EXIT_RECHECK: Duration = Duration::from_millis(50);
 pub(super) const COLS: u16 = 80;
 pub(super) const ROWS: u16 = 24;
 

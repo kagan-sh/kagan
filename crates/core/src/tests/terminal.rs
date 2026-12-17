@@ -1,4 +1,4 @@
-use gpui::TestAppContext;
+use gpui::{AppContext as _, TestAppContext};
 use kg_domain::*;
 
 use crate::Workspace;
@@ -1158,6 +1158,60 @@ async fn the_watch_runs_only_while_a_program_does(cx: &mut TestAppContext) {
     let (second, _b) = started(&fixture, program(), cx).await;
     assert!(watching(cx));
     op(Op::Thread(ThreadOp::Stop { id: second }), cx)
+        .await
+        .unwrap();
+}
+
+#[gpui::test]
+async fn a_deadline_outside_a_running_terminal_does_not_wake_the_watcher(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let line = if cfg!(windows) {
+        "cmd.exe /c ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "/bin/sh -c \"sleep 30\""
+    };
+    let (running, _reap) = started(&fixture, line, cx).await;
+    cx.run_until_parked();
+    let id = ThreadId("thr_unfollowed".into());
+    let project = fixture.project.clone();
+    let now = cx.executor().now();
+    let thread = cx.update(|cx| {
+        cx.new(|_| {
+            let mut record = super::idle_thread(&id.0, project);
+            record.id = id.clone();
+            let mut thread = crate::Thread::new(record);
+            thread.turn = crate::thread::turn_state::TurnState::new(
+                crate::thread::turn_state::Source::Undecided,
+            );
+            thread
+                .turn
+                .apply(crate::thread::turn_state::Signal::Submit { screen: 0 }, now);
+            thread
+        })
+    });
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.threads.insert(id.clone(), thread.clone());
+        });
+    });
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| workspace.watch.wake());
+    });
+    cx.run_until_parked();
+    let ticks =
+        |cx: &mut TestAppContext| cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks);
+    let before = ticks(cx);
+    for _ in 0..100 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        ticks(cx),
+        before,
+        "a deadline on a thread with no running program kept waking the watcher"
+    );
+    op(Op::Thread(ThreadOp::Stop { id: running }), cx)
         .await
         .unwrap();
 }

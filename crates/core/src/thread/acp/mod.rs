@@ -1331,6 +1331,7 @@ async fn send_turn(
         cx.notify();
     });
     this.update(cx, |workspace, _| {
+        workspace.watch.wake();
         if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
             acp.prompted = None;
         }

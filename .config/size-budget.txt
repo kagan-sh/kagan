@@ -1,6 +1,7 @@
 # Product Rust per-file ceilings, allow_expect ceiling and no dead_code allow or expect.
 # Product Rust growth against the PR base is checked by scripts/size-budget.sh --base.
 # Cost: terminal and changes-panel idle wakeups: workspace/mod.rs carries the watch wake channel and test tick counter (ceiling 646 after H2).
+# Cost: H2 review fixes wake the watcher on turn changes (acp/mod.rs ceiling 1535) and throttle Screen link reads with a trailing timer (tabs.rs ceiling 628).
 target 35000
 # Cost: vendor Rust went from epic/decouple-deps's 0 to 200198 (+200198), tests included: the vendored gpui-kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress. The vendor ceiling only shrinks.
 # Cost: plugin file watches added 66 lines to host/activation.rs and 10 to host/mod.rs (ceilings 746 and 615 after H1): per-plugin Watches held in Loaded and closed on unload.
@@ -39,7 +40,7 @@ crates/ui/src/kagan/chat/option_menu.rs 1305
 crates/ui/src/kagan/commands/saved.rs 933
 crates/ui/src/kagan/design.rs 1567
 crates/ui/src/kagan/settings.rs 537
-crates/ui/src/kagan/tabs.rs 592
+crates/ui/src/kagan/tabs.rs 628
 crates/ui/src/kagan/sidebar.rs 616
 crates/ui/src/terminal.rs 612
 crates/ui/src/kagan/chat/composer.rs 745
@@ -51,7 +52,7 @@ crates/ui/src/kagan/automations/draft.rs 430
 crates/core/src/thread/acp/client.rs 817
 crates/core/src/thread/agent.rs 431
 crates/core/src/thread/interaction.rs 704
-crates/core/src/thread/acp/mod.rs 1534
+crates/core/src/thread/acp/mod.rs 1535
 crates/core/src/thread/archive.rs 729
 crates/core/src/thread/run.rs 637
 crates/core/src/workspace/mod.rs 646

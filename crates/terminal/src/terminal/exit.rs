@@ -133,8 +133,9 @@ pub(super) fn wait_exit(raw: u32) {
 #[cfg(windows)]
 pub(super) fn wait_exit(raw: u32) {
     use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
     use windows_sys::Win32::System::Threading::{
-        INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE, WaitForSingleObject,
+        INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
     };
     // SAFETY: the handle is opened here and closed on every path; waiting on it does not read process memory.
     unsafe {

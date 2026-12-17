@@ -7,11 +7,11 @@ use kg_terminal::Finished;
 use crate::workspace::Request;
 use crate::{Workspace, WorkspaceEvent};
 
+use super::EXIT_RECHECK;
 use super::Run;
 use super::Shown;
 use super::turn::{Spin, ended_turn, follow, screen_hash, waiting};
 
-const EXIT_RECHECK: Duration = Duration::from_millis(50);
 const STREAM_TICK: Duration = Duration::from_millis(33);
 const DEADLINE_SLACK: Duration = Duration::from_millis(1);
 
@@ -32,13 +32,18 @@ impl Watch {
             ticks: 0,
         }
     }
+
+    pub(crate) fn wake(&self) {
+        let _ = self.tx.try_send(());
+    }
 }
 
 pub(super) async fn persist(
     this: &WeakEntity<Workspace>,
     keep: Vec<(ThreadId, u64, Finished)>,
     cx: &mut AsyncApp,
-) {
+) -> bool {
+    let mut failed = false;
     for (id, seq, finished) in keep {
         crate::workspace::hold(this, crate::workspace::Hold::Screen, cx).await;
         let snapshot = cx
@@ -46,6 +51,7 @@ pub(super) async fn persist(
             .spawn(async move { finished.snapshot() })
             .await;
         let Ok(database) = this.update(cx, |workspace, _| workspace.database.clone()) else {
+            failed = true;
             break;
         };
         let loss = crate::end::Loss::from_kept(snapshot.screen_kept, snapshot.history_dropped);
@@ -69,9 +75,13 @@ pub(super) async fn persist(
             Ok(false) => {
                 let _ = this.update(cx, |workspace, _| mark_saved(workspace, &id, seq));
             }
-            Err(error) => eprintln!("kg: could not keep the screen: {error}"),
+            Err(error) => {
+                failed = true;
+                eprintln!("kg: could not keep the screen: {error}");
+            }
         }
     }
+    failed
 }
 
 fn mark_saved(workspace: &mut Workspace, id: &ThreadId, seq: u64) {
@@ -183,6 +193,9 @@ impl Pass {
                 }
                 None => {}
             }
+            if let Some(at) = thread.read(cx).turn.deadline() {
+                self.wake_at(at);
+            }
         }
         if !run.exiting {
             if let Some(exit) = terminal.exit() {
@@ -212,14 +225,12 @@ fn watch_pass(
     for (id, _) in &pass.ended {
         workspace.run_mut(id).exiting = true;
     }
-    for thread in workspace.threads.values() {
-        if let Some(at) = thread.read(cx).turn.deadline() {
-            pass.wake_at(at);
-        }
-    }
-    let (extra, extra_changed) = crate::thread::extra::poll(workspace, cx, announce);
+    let (extra, extra_changed, recheck) = crate::thread::extra::poll(workspace, cx, announce, now);
     pass.following |= extra;
     pass.emitted |= extra_changed;
+    if let Some(at) = recheck {
+        pass.wake_at(at);
+    }
     let hold = if pass.emitted {
         *last_screen = Some(now);
         Some(now + STREAM_TICK)
@@ -232,7 +243,7 @@ fn watch_pass(
     (pass, hold)
 }
 
-async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) {
+async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) -> bool {
     let Pass {
         started,
         waited,
@@ -250,7 +261,7 @@ async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) {
             eprintln!("kg: could not record that a thread is waiting: {error}");
         }
     }
-    persist(this, keep, cx).await;
+    let failed = persist(this, keep, cx).await;
     for (thread_id, exit) in ended {
         let submitted = this.update(cx, |workspace, _| {
             workspace.submit(Request::Exited { thread_id, exit })
@@ -261,6 +272,7 @@ async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) {
             eprintln!("kg: could not record how a program ended: {error}");
         }
     }
+    failed
 }
 
 fn watch(wake: async_channel::Receiver<()>, cx: &mut Context<Workspace>) {
@@ -279,17 +291,15 @@ fn watch(wake: async_channel::Receiver<()>, cx: &mut Context<Workspace>) {
                 || !pass.keep.is_empty()
                 || !pass.ended.is_empty();
             let deadline = pass.next;
-            settle(&this, pass, cx).await;
+            let retry = settle(&this, pass, cx).await;
             if idle {
                 break;
             }
-            if worked {
+            if worked && !retry {
                 continue;
             }
-            let wait_at = match (deadline, hold_until) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
+            let retry_at = retry.then(|| cx.background_executor().now() + STREAM_TICK);
+            let wait_at = [deadline, hold_until, retry_at].into_iter().flatten().min();
             if let Some(at) = wait_at {
                 let now = cx.background_executor().now();
                 let delay = at.saturating_duration_since(now) + DEADLINE_SLACK;

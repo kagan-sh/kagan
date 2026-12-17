@@ -279,7 +279,8 @@ fn listen(
                 }
                 WorkspaceEvent::Screen(id, _) => {
                     if this.shown_thread(cx).as_ref() == Some(id) {
-                        this.load_local_link(cx);
+                        this.refresh_local_link(cx);
+                        this.refresh_closed_changes(cx);
                     }
                 }
                 WorkspaceEvent::Open

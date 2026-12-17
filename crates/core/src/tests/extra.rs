@@ -310,3 +310,52 @@ async fn extra_terminals_are_capped_at_max_extra_terminals(cx: &mut TestAppConte
         "{refused:?}"
     );
 }
+
+#[cfg(unix)]
+struct Detached(std::path::PathBuf);
+
+#[cfg(unix)]
+impl Drop for Detached {
+    fn drop(&mut self) {
+        if let Ok(text) = std::fs::read_to_string(&self.0)
+            && let Ok(pid) = text.trim().parse::<u32>()
+        {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn an_extra_program_that_exits_while_the_pty_stays_open_closes_its_tab(
+    cx: &mut TestAppContext,
+) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = shell_fixture(cx).await;
+    let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
+    let number = open(&id, cx).await;
+    let marker = fixture.dir.path().join("detached");
+    let script = fixture.dir.path().join("hold.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nperl -MPOSIX=setsid -e 'my $pid = fork(); exit 0 if $pid; POSIX::setsid(); open my $file, q(>), $ARGV[0]; print $file $$; close $file; sleep 30' '{}' &\nwhile [ ! -f '{}' ]; do sleep 0.02; done\nexit 0\n",
+            marker.display(),
+            marker.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _detached = Detached(marker);
+    type_into(
+        &id,
+        Some(number),
+        &format!("exec {}\n", script.display()),
+        cx,
+    )
+    .await;
+    until(cx, async |cx| numbers(&id, cx).await.is_empty()).await;
+}

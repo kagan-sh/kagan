@@ -36,6 +36,19 @@ impl Default for Details {
 }
 
 impl Kagan {
+    #[cfg(test)]
+    pub(crate) fn details_branch_for_test(&self) -> Option<String> {
+        let details = self.details.read.as_ref()?.as_ref().ok()?;
+        Some(
+            details
+                .git
+                .as_ref()?
+                .branch
+                .clone()
+                .unwrap_or_else(|| "Detached".to_owned()),
+        )
+    }
+
     pub(super) fn load_details(&mut self, cx: &mut Context<Self>) {
         let Some(thread) = self.shown_thread(cx) else {
             self.details = Details::default();

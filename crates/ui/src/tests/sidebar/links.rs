@@ -1,4 +1,7 @@
+use std::time::Duration;
+
 use gpui::{Modifiers, TestAppContext};
+use kg_core::{Workspace, WorkspaceEvent};
 
 use crate::kagan::changes::POLL;
 use crate::kagan::{NewTerminal, OpenLocalLink};
@@ -124,4 +127,43 @@ fn a_link_with_the_switch_off_opens_the_system_browser(cx: &mut TestAppContext) 
         crate::kagan::browser::TAB_OPENS.load(std::sync::atomic::Ordering::SeqCst) - before;
     assert_eq!(opened, 0, "the switch off sent a link to the Browser tab");
     assert_eq!(cx.opened_url().as_deref(), Some("http://localhost:4321/x"));
+}
+
+#[gpui::test]
+fn screen_events_throttle_the_local_link_read(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.run_until_parked();
+    let loads = |cx: &mut TestAppContext| cx.update(|cx| kagan.read(cx).link_loads_for_test());
+    let before = loads(cx);
+    for _ in 0..5 {
+        cx.update(|cx| {
+            Workspace::global(cx).update(cx, |_, cx| {
+                cx.emit(WorkspaceEvent::Screen(id.clone(), None));
+            });
+        });
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        loads(cx) - before,
+        1,
+        "a screen event burst read the links more than once"
+    );
+    cx.executor().advance_clock(Duration::from_millis(250));
+    cx.run_until_parked();
+    assert_eq!(
+        loads(cx) - before,
+        2,
+        "the throttled burst never caught up after the interval"
+    );
+    cx.executor().advance_clock(Duration::from_millis(250));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(WorkspaceEvent::Screen(id.clone(), None));
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(loads(cx) - before, 3);
 }

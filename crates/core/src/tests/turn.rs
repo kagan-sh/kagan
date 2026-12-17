@@ -804,6 +804,36 @@ async fn a_claude_hook_opens_and_closes_the_turn_while_the_title_stays_quiet(
 }
 
 #[cfg(unix)]
+#[gpui::test]
+async fn a_hook_turn_with_no_output_ends_after_the_silence_deadline(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let run = fixture.dir.path().join("hook-silence");
+    let line = format!(
+        "{} --person-arg",
+        super::fake_agent(&run, "claude").display()
+    );
+    let (id, _reap) = started(&fixture, &line, cx).await;
+    super::ran(&run);
+    cx.run_until_parked();
+    op(
+        Op::Thread(ThreadOp::Turn(TurnOp::Start { id: id.clone() })),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(busy_of(&fixture, &id, cx));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(121));
+    cx.run_until_parked();
+    assert!(
+        !busy_of(&fixture, &id, cx),
+        "a hook turn with no Stop never closed after its silence deadline"
+    );
+    wait_for_waiting(&id, 1, cx).await;
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[cfg(unix)]
 async fn run_clock(
     cx: &mut TestAppContext,
     id: &ThreadId,

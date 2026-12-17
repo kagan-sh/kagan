@@ -1,7 +1,7 @@
 use crate::theme::TypeScale as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -109,6 +109,7 @@ pub(super) struct Changes {
     pub(super) menu: Option<(String, Entity<PopupMenu>, Subscription)>,
     loading: LoadState,
     load: Task<()>,
+    badge_at: Option<Instant>,
 }
 
 impl Changes {
@@ -129,6 +130,7 @@ impl Changes {
             menu: None,
             loading: LoadState::Idle,
             load: Task::ready(()),
+            badge_at: None,
         }
     }
 
@@ -287,6 +289,9 @@ pub(super) fn poll_open_changes(cx: &mut Context<Kagan>) -> Task<()> {
                 }
                 if this.screen.review().is_some() {
                     this.load_changes(cx);
+                    if this.right_mounted() && right::selected_tab(this, cx) == Some(Tab::Details) {
+                        this.load_details(cx);
+                    }
                     return;
                 }
                 if !this.right_mounted() {
@@ -306,6 +311,22 @@ pub(super) fn poll_open_changes(cx: &mut Context<Kagan>) -> Task<()> {
 }
 
 impl Kagan {
+    pub(super) fn refresh_closed_changes(&mut self, cx: &mut Context<Self>) {
+        if !self.thread_visible(cx) || self.screen.review().is_some() || self.right_mounted() {
+            return;
+        }
+        let now = cx.background_executor().now();
+        if self
+            .changes
+            .badge_at
+            .is_some_and(|at| now.saturating_duration_since(at) < POLL)
+        {
+            return;
+        }
+        self.changes.badge_at = Some(now);
+        self.load_changes(cx);
+    }
+
     pub(super) fn load_changes(&mut self, cx: &mut Context<Self>) {
         let Some(thread) = self.shown_thread(cx) else {
             self.changes = Changes::new();

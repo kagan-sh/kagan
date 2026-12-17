@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -46,6 +48,8 @@ pub(super) fn perform(op: WindowOp, cx: &mut App) {
     });
 }
 
+const LINK_REFRESH: Duration = Duration::from_millis(100);
+
 #[derive(Default)]
 pub(super) struct Tabs {
     thread: Option<ThreadId>,
@@ -54,6 +58,10 @@ pub(super) struct Tabs {
     pub(super) preview: Option<super::preview::Preview>,
     local: Option<String>,
     looking: Option<Task<()>>,
+    last_link: Option<Instant>,
+    link_timer: Option<Task<()>>,
+    #[cfg(test)]
+    pub(super) link_loads: usize,
 }
 
 impl Tabs {
@@ -399,7 +407,35 @@ impl Kagan {
 }
 
 impl Kagan {
+    pub(super) fn refresh_local_link(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        if let Some(elapsed) = self
+            .tabs
+            .last_link
+            .map(|at| now.saturating_duration_since(at))
+            .filter(|elapsed| *elapsed < LINK_REFRESH)
+        {
+            if self.tabs.link_timer.is_none() {
+                let wait = LINK_REFRESH - elapsed;
+                self.tabs.link_timer = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(wait).await;
+                    _ = this.update(cx, |this, cx| {
+                        this.tabs.link_timer = None;
+                        this.refresh_local_link(cx);
+                    });
+                }));
+            }
+            return;
+        }
+        self.tabs.last_link = Some(now);
+        self.load_local_link(cx);
+    }
+
     pub(super) fn load_local_link(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        {
+            self.tabs.link_loads += 1;
+        }
         let Some(id) = self.tabs.thread.clone() else {
             return;
         };
