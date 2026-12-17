@@ -165,6 +165,12 @@ pub(super) fn fake_known(plugin: &PluginId, panel: &str) -> bool {
     fake_state(&plugin.0, panel).is_some()
 }
 
+pub(super) fn record_script(plugin: &PluginId, panel: &str, script: &str) {
+    if let Some(state) = fake_state(&plugin.0, panel) {
+        state.borrow_mut().scripts.push(script.to_owned());
+    }
+}
+
 pub(super) fn fake_url(plugin: &PluginId, panel: &str) -> String {
     fake_state(&plugin.0, panel).map_or_default(|state| state.borrow().url.clone())
 }

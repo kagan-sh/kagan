@@ -707,7 +707,6 @@ fn synthetic_input_cannot_answer_an_approval_beside_a_web_panel(cx: &mut TestApp
 
 #[cfg(target_os = "macos")]
 pub(in crate::tests) const LIFE: &str = "dev.test.web-life";
-#[cfg(target_os = "macos")]
 pub(in crate::tests) const HIDE: &str = "dev.test.web-hide";
 
 #[cfg(target_os = "macos")]
@@ -907,19 +906,24 @@ fn a_page_job_queued_before_close_does_not_reach_the_reopened_panel(cx: &mut Tes
     assert!(text.contains("fresh"), "{text}");
 }
 
-#[cfg(target_os = "macos")]
 #[gpui::test]
-fn a_hidden_web_panel_refuses_post(cx: &mut TestAppContext) {
+fn a_hidden_web_panel_takes_post_and_a_closed_one_refuses(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open_with_plugins_then(cx, |_| {});
     let plugin = PluginId(HIDE.into());
+    let page = crate::kagan::web_panel::fake_page(HIDE, "board");
     cx.update(|cx| {
         crate::kagan::testing_page(&plugin, "board", "ui/index.html", "board", false, cx);
-        crate::kagan::testing_page(&plugin, "notes", "ui/index.html", "notes", true, cx);
     });
     let hidden = cx.update(|cx| crate::kagan::post(&plugin, "board", r#"{"hi":1}"#, cx));
-    let error = hidden.unwrap_err();
-    assert!(error.contains("not on screen"), "{error}");
-    let shown = cx.update(|cx| crate::kagan::post(&plugin, "notes", r#"{"hi":1}"#, cx));
-    let error = shown.unwrap_err();
-    assert!(!error.contains("not on screen"), "{error}");
+    assert_eq!(hidden, Ok(()), "a hidden page missed the post");
+    let want = crate::web::page_event(r#"{"hi":1}"#).unwrap();
+    assert_eq!(page.scripts(), vec![want]);
+
+    cx.update(|cx| crate::kagan::forget("board", cx));
+    let closed = cx.update(|cx| crate::kagan::post(&plugin, "board", r#"{"hi":2}"#, cx));
+    assert_eq!(
+        closed,
+        Err("the web panel is not on screen".into()),
+        "a closed panel took a post"
+    );
 }

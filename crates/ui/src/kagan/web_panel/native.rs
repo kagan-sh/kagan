@@ -77,7 +77,7 @@ pub(crate) fn deliver(
     cx: &mut App,
 ) -> Result<(), String> {
     let script = web::page_event(message).ok_or("a page message must be JSON")?;
-    evaluate(plugin, panel, &script, true, cx)
+    evaluate(plugin, panel, &script, cx)
 }
 
 pub(crate) fn reply(
@@ -88,16 +88,10 @@ pub(crate) fn reply(
     cx: &mut App,
 ) -> Result<(), String> {
     let script = web::page_reply(id, reply).ok_or("a page reply must be JSON")?;
-    evaluate(plugin, panel, &script, false, cx)
+    evaluate(plugin, panel, &script, cx)
 }
 
-fn evaluate(
-    plugin: &PluginId,
-    panel: &str,
-    script: &str,
-    shown_only: bool,
-    cx: &mut App,
-) -> Result<(), String> {
+fn evaluate(plugin: &PluginId, panel: &str, script: &str, cx: &mut App) -> Result<(), String> {
     let Some(held) = cx.try_global::<Pages>().and_then(|pages| {
         pages
             .pages
@@ -106,13 +100,10 @@ fn evaluate(
     }) else {
         return Err("the web panel is not on screen".into());
     };
-    let shown = held.meta.shown.unwrap_or_else(|| {
-        held.view
-            .as_ref()
-            .is_some_and(|view| view.read(cx).visible())
-    });
-    if shown_only && !shown {
-        return Err("the web panel is not on screen".into());
+    #[cfg(test)]
+    if super::tests::fake_known(plugin, panel) {
+        super::tests::record_script(plugin, panel, script);
+        return Ok(());
     }
     let Some(view) = held.view.clone() else {
         return Err("the page could not take the message: it is not open".into());
