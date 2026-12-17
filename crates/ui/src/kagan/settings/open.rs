@@ -1,7 +1,7 @@
-use gpui_kit::{Context, Window};
+use gpui::{Context, Window};
 
 use super::nav::Category;
-use gpui_kit::Focusable as _;
+use gpui::Focusable as _;
 
 use super::{CloseSettings, plugins};
 use crate::kagan::{Kagan, OpenSettings as OpenSettingsAction};

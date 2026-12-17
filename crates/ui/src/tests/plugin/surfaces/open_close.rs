@@ -1,5 +1,5 @@
 use crate::kagan::SurfaceCommit;
-use gpui_kit::{AnyWindowHandle, AppContext as _, InputEvent as _, TestAppContext, Window};
+use gpui::{AnyWindowHandle, AppContext as _, InputEvent as _, TestAppContext, Window};
 use kg_core::Workspace;
 use kg_domain::{OpResult, PluginId, SurfaceItem, SurfaceOp, SurfacePlacement};
 use serde_json::json;
@@ -16,9 +16,9 @@ use crate::tests::kagan::{
 const ALPHA: &str = "dev.test.alpha";
 
 pub(in crate::tests) fn read_list(
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
     window: &mut Window,
-    cx: &mut gpui_kit::App,
+    cx: &mut gpui::App,
 ) -> Vec<SurfaceItem> {
     let step = kagan
         .update(cx, |kagan, cx| {
@@ -35,7 +35,7 @@ pub(in crate::tests) fn read_list(
 }
 
 pub(in crate::tests) fn emit_open(
-    cx: &mut gpui_kit::App,
+    cx: &mut gpui::App,
     plugin: &str,
     panel: &str,
     mark: &str,
@@ -61,12 +61,12 @@ pub(in crate::tests) fn assert_replaced(reply: &async_channel::Receiver<Result<(
 pub(in crate::tests) fn tap_then_settings(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) {
     cx.update_window(window, |_, window, cx| {
         let keystroke = kg_core::parse_key("escape").unwrap();
         window.dispatch_event(
-            gpui_kit::KeyDownEvent {
+            gpui::KeyDownEvent {
                 keystroke: keystroke.clone(),
                 is_held: false,
                 prefer_character_input: false,
@@ -74,13 +74,13 @@ pub(in crate::tests) fn tap_then_settings(
             .to_platform_input(),
             cx,
         );
-        window.dispatch_event(gpui_kit::KeyUpEvent { keystroke }.to_platform_input(), cx);
+        window.dispatch_event(gpui::KeyUpEvent { keystroke }.to_platform_input(), cx);
         kagan.update(cx, |kagan, cx| kagan.open_settings(window, cx));
     })
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     let thread = run_shell(cx);
@@ -105,7 +105,7 @@ fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
             window.defer(cx, |window, cx| {
                 let _ = crate::ui_dispatch::click(
                     window,
-                    &gpui_kit::ElementId::Name("sidebar-new-thread".into()),
+                    &gpui::ElementId::Name("sidebar-new-thread".into()),
                     cx,
                 );
             });
@@ -128,7 +128,7 @@ fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
     assert_eq!(kagan.read_with(cx, |kagan, _| kagan.right_open()), right);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_pending_open_yields_to_a_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -162,7 +162,7 @@ fn a_pending_open_yields_to_a_thread(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_pending_open_yields_to_settings(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -184,7 +184,7 @@ fn a_pending_open_yields_to_settings(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "surface-page"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_pending_close_yields_to_settings(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -198,7 +198,7 @@ fn a_pending_close_yields_to_settings(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "surface-page"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_pending_open_yields_to_a_plugin_change(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -219,7 +219,7 @@ fn a_pending_open_yields_to_a_plugin_change(cx: &mut TestAppContext) {
     assert!(surfaces(cx).iter().all(|item| item.plugin.0 != ALPHA));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn list_hides_a_waiting_surface_and_a_zero_height_body(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_blank);
     wide(cx, window);
@@ -230,10 +230,7 @@ fn list_hides_a_waiting_surface_and_a_zero_height_body(cx: &mut TestAppContext) 
     );
     assert!(!item(&surfaces(cx), BLANK, "side").open);
 
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(40.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(800.), gpui::px(40.)));
     cx.run_until_parked();
     let reply = cx
         .update_window(window, |_, window, cx| {

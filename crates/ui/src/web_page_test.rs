@@ -113,8 +113,8 @@ fn a_host_key_while_the_app_is_borrowed_is_left_to_the_page() {
     assert!(!unborrowed_host_key(false, || false));
 }
 
-#[gpui_kit::test]
-fn evict_oldest_by_zero_limit_on_empty_pool_is_a_noop(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn evict_oldest_by_zero_limit_on_empty_pool_is_a_noop(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
         let mut pool: WebViewPool<String, ()> = WebViewPool::default();
         pool.evict_oldest_by(0, |_| 0, cx);
@@ -122,8 +122,8 @@ fn evict_oldest_by_zero_limit_on_empty_pool_is_a_noop(cx: &mut gpui_kit::TestApp
     });
 }
 
-#[gpui_kit::test]
-fn a_full_pool_evicts_the_oldest_shown_page(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn a_full_pool_evicts_the_oldest_shown_page(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
         let mut pool: WebViewPool<String, u64> = WebViewPool::default();
         for (key, seen) in [("a", 4), ("b", 2), ("c", 5), ("d", 1)] {

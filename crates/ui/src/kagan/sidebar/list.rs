@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_domain::{ProjectId, Thread, ThreadId};
 
 use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};

@@ -3,11 +3,11 @@ use super::dock;
 use super::{Kagan, MIN_HEIGHT, TITLE, attention, layout, notify, web_panel};
 use crate::kagan::dispatch;
 
-use gpui_kit::component::TitleBar;
-use gpui_kit::{
+use gpui::{
     Action, AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Task, WeakEntity,
     Window, WindowBounds, WindowOptions, px, size,
 };
+use gpui_kit::component::TitleBar;
 use kg_domain::{Op, ProjectId, ThreadId, WindowOp};
 use kg_plugins::HostUi;
 
@@ -15,7 +15,7 @@ type Pending = Box<dyn FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>)>;
 
 enum MainWindow {
     Opening {
-        waiters: Vec<async_channel::Sender<gpui_kit::Result<()>>>,
+        waiters: Vec<async_channel::Sender<gpui::Result<()>>>,
         pending: Vec<Pending>,
     },
     Open {
@@ -26,7 +26,7 @@ enum MainWindow {
 impl Global for MainWindow {}
 
 #[cfg(test)]
-pub(crate) fn open(cx: &mut App) -> Task<gpui_kit::Result<Entity<Kagan>>> {
+pub(crate) fn open(cx: &mut App) -> Task<gpui::Result<Entity<Kagan>>> {
     let opening = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| Kagan::new(window, cx))
     });
@@ -43,7 +43,7 @@ pub(crate) fn open(cx: &mut App) -> Task<gpui_kit::Result<Entity<Kagan>>> {
     })
 }
 
-pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, None)
 }
 
@@ -51,7 +51,7 @@ pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
     clippy::too_many_lines,
     reason = "the single-flight show with its driver, waiter broadcast and teardown"
 )]
-fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui_kit::Result<()>> {
+fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui::Result<()>> {
     if let Some((handle, kagan)) = match cx.try_global::<MainWindow>() {
         Some(MainWindow::Open { handle, kagan }) => Some((*handle, kagan.clone())),
         Some(MainWindow::Opening { .. }) | None => None,
@@ -109,7 +109,7 @@ fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui_kit::Result<()>> {
         cx.new(|cx| Kagan::new(window, cx))
     });
     cx.spawn(async move |cx| {
-        let settled: gpui_kit::Result<()> = match opening.await {
+        let settled: gpui::Result<()> = match opening.await {
             Ok((handle, kagan)) => {
                 let entity = kagan.clone();
                 let (waiters, pending) = cx.update(|cx| {
@@ -218,22 +218,19 @@ pub(crate) fn kagan_windows(cx: &App) -> Vec<AnyWindowHandle> {
     handles
 }
 
-pub(crate) fn show_settings(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_settings(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::open_settings)))
 }
 
-pub(crate) fn show_skills(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_skills(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::show_skills)))
 }
 
-pub(crate) fn show_design(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_design(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::open_design)))
 }
 
-pub(crate) fn show_automations(
-    project: Option<ProjectId>,
-    cx: &mut App,
-) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_automations(project: Option<ProjectId>, cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(
         cx,
         Some(Box::new(move |kagan, window, cx| {
@@ -242,10 +239,7 @@ pub(crate) fn show_automations(
     )
 }
 
-pub(crate) fn show_project_settings(
-    project: ProjectId,
-    cx: &mut App,
-) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_project_settings(project: ProjectId, cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(
         cx,
         Some(Box::new(move |kagan, window, cx| {
@@ -254,7 +248,7 @@ pub(crate) fn show_project_settings(
     )
 }
 
-pub(crate) fn show_plugin_settings(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_plugin_settings(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::manage_plugins)))
 }
 
@@ -277,11 +271,11 @@ pub(crate) fn show_preview(thread: Option<ThreadId>, path: String, cx: &mut App)
     });
 }
 
-pub(crate) fn start_plugin(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn start_plugin(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::add_plugin)))
 }
 
-pub(crate) fn start_skill(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn start_skill(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::ask_for_skill)))
 }
 
@@ -319,7 +313,7 @@ pub(crate) fn release_window(this: &mut Kagan, cx: &mut App) {
 pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
     crate::prepare_window(
         WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
+            window_bounds: Some(WindowBounds::Windowed(gpui::Bounds::centered(
                 None,
                 size(
                     px(crate::design::geometry::review::WINDOW_DEFAULT_WIDTH),
@@ -327,9 +321,9 @@ pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
                 ),
                 cx,
             ))),
-            titlebar: Some(gpui_kit::TitlebarOptions {
+            titlebar: Some(gpui::TitlebarOptions {
                 title: Some(TITLE.into()),
-                traffic_light_position: Some(gpui_kit::point(
+                traffic_light_position: Some(gpui::point(
                     px(crate::design::geometry::shell::TRAFFIC_LIGHT_X),
                     px(crate::design::geometry::shell::TRAFFIC_LIGHT_Y),
                 )),
@@ -349,8 +343,8 @@ pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
 mod tests {
     use super::window_options;
 
-    #[gpui_kit::test]
-    fn traffic_lights_center_in_top_chrome_strip(cx: &mut gpui_kit::TestAppContext) {
+    #[gpui::test]
+    fn traffic_lights_center_in_top_chrome_strip(cx: &mut gpui::TestAppContext) {
         let options = cx.update(window_options);
         let pos = options
             .titlebar

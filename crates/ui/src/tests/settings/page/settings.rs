@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::{AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Appearance, Op, PluginId, PluginOp, UiOp};
 use serde_json::{Value, json};
@@ -16,7 +16,7 @@ use crate::tests::kagan::{
 
 const PREFS: &str = "dev.test.prefs";
 
-#[gpui_kit::test]
+#[gpui::test]
 fn agent_integration_saved_as_off_shows_off_at_start(cx: &mut TestAppContext) {
     let _data = setup_only(cx);
     set_preference(cx, "agent-integration", json!(false));
@@ -26,7 +26,7 @@ fn agent_integration_saved_as_off_shows_off_at_start(cx: &mut TestAppContext) {
     assert!(!cx.update(|cx| kagan.read(cx).agent_integration(cx)));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_theme_card_reports_whether_it_is_the_chosen_theme(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -48,7 +48,7 @@ fn a_theme_card_reports_whether_it_is_the_chosen_theme(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_theme_picker_saves_the_theme(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -57,7 +57,7 @@ fn the_theme_picker_saves_the_theme(cx: &mut TestAppContext) {
     assert_eq!(get_theme(cx).theme, "ember");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_mode_choice_saves_the_mode(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -68,7 +68,7 @@ fn the_mode_choice_saves_the_mode(cx: &mut TestAppContext) {
     assert_eq!(get_theme(cx).mode, Appearance::System);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_setting_saves_from_its_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -95,7 +95,7 @@ fn a_plugin_setting_saves_from_its_page(cx: &mut TestAppContext) {
     wait_until(cx, |cx| label(cx, window, select) == "compact");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_select_with_no_default_or_saved_value_says_not_chosen(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -106,7 +106,7 @@ fn a_select_with_no_default_or_saved_value_says_not_chosen(cx: &mut TestAppConte
     assert_eq!(value_of(cx, window, select).as_deref(), Some("Not chosen"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_project_setting_picks_from_a_dropdown(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -140,7 +140,7 @@ fn a_project_setting_picks_from_a_dropdown(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_missing_project_setting_keeps_its_id(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -170,7 +170,7 @@ fn a_missing_project_setting_keeps_its_id(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_project_menu_scrolls_to_its_last_of_25_projects(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -221,7 +221,7 @@ fn a_project_menu_scrolls_to_its_last_of_25_projects(cx: &mut TestAppContext) {
     assert_eq!(plugin_config(cx, "board"), json!(last.0));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn removing_the_project_while_settings_is_open_shows_missing(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -268,7 +268,7 @@ fn removing_the_project_while_settings_is_open_shows_missing(cx: &mut TestAppCon
     assert!(note.contains("gone"), "{note}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn review_number_type_after_reload(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_string_retries);
     cx.run_until_parked();
@@ -331,7 +331,7 @@ pub(in crate::tests) fn reload_prefs(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_multiline_setting_saves_its_lines_from_the_editor(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -381,7 +381,7 @@ fn set_multiline(data: &Path, key: &str, on: bool) {
     std::fs::write(&path, manifest.to_string()).unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_reload_that_toggles_multiline_swaps_the_row_widget_and_saves_both_ways(
     cx: &mut TestAppContext,
 ) {
@@ -430,7 +430,7 @@ fn a_reload_that_toggles_multiline_swaps_the_row_widget_and_saves_both_ways(
     assert_eq!(plugin_config(cx, "label"), json!("back to one line"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_choice_keeps_its_title_wider_than_it_is_tall(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         write_plugin(

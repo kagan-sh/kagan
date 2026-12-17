@@ -1,11 +1,11 @@
 use std::time::Duration;
 
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, ScrollHandle,
     Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
+use gpui_kit::component::input::{InputEvent, InputState};
 use kg_domain::Role;
 
 mod card;

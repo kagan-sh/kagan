@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext};
 use kg_core::{Target, Updater, Workspace};
 use kg_domain::{Op, OpError, OpResult, UI_PERSON_ONLY, UiOp, UpdateState};
 use serde_json::json;
@@ -64,7 +64,7 @@ fn open_menu(cx: &mut TestAppContext, window: AnyWindowHandle) {
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn each_install_kind_offers_its_own_way_to_update(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let exe = bundle(data.path());
@@ -113,7 +113,7 @@ fn each_install_kind_offers_its_own_way_to_update(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "activity-update"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn kg_ui_cannot_install_an_update(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     offer(
@@ -136,7 +136,7 @@ fn kg_ui_cannot_install_an_update(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "activity-update"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn settings_shows_the_version_and_the_automatic_check_starts_off(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -172,7 +172,7 @@ fn settings_shows_the_version_and_the_automatic_check_starts_off(cx: &mut TestAp
     assert_eq!(value_of(cx, window, "update-check").as_deref(), Some("on"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn kg_ui_cannot_confirm_an_install_a_person_asked_for(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     offer(
@@ -227,7 +227,7 @@ fn rect(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> (f32, f
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_update_does_not_add_a_banner_to_the_page_or_move_it(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     open_settings(cx, window);
@@ -254,7 +254,7 @@ fn an_update_does_not_add_a_banner_to_the_page_or_move_it(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_ready_install_keeps_the_menu_so_restart_can_still_be_chosen(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let target = Target::find("macos", &bundle(data.path()), None, None, &[]);
@@ -279,7 +279,7 @@ fn a_ready_install_keeps_the_menu_so_restart_can_still_be_chosen(cx: &mut TestAp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_update_row_sits_below_rooms_and_spans_full_width(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     offer(

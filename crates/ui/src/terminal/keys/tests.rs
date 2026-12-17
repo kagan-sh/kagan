@@ -1,4 +1,4 @@
-use gpui_kit::Keystroke;
+use gpui::Keystroke;
 
 use kg_domain::KeyPlatform;
 

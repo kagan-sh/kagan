@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use gpui_kit::{App, Context, FocusHandle, Focusable as _, Window};
+use gpui::{App, Context, FocusHandle, Focusable as _, Window};
 
 use super::selected_tab;
 use crate::kagan::Kagan;

@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
-use gpui_kit::{
+use gpui::{
     Animation, AnimationExt as _, AnyElement, App, BoxShadow, ElementId, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
     Styled as _, Transformation, div, percentage, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 
 use crate::brand::{SEAL_ENDED, SEAL_FAILED, SEAL_WORKING};
 use crate::theme::Tone;

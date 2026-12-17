@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, App, AsyncApp, Entity};
+use gpui::{AnyWindowHandle, App, AsyncApp, Entity};
 use kg_domain::{OpError, PluginId};
 
 use super::native::Pages;

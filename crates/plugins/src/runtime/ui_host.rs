@@ -3,10 +3,10 @@ use std::future::Future;
 
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use async_channel::Sender;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global, WindowId,
 };
+use gpui_kit::component::ActiveTheme as _;
 use kg_core::Workspace;
 use kg_domain::{DiffSide, Op, PluginId, ProjectId, ThreadId, ThreadOp};
 use serde::{Deserialize, Serialize};

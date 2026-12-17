@@ -1,4 +1,4 @@
-use gpui_kit::{App, Context, Focusable as _, Window, actions};
+use gpui::{App, Context, Focusable as _, Window, actions};
 use kg_domain::WindowOp;
 
 use super::screen::Center;

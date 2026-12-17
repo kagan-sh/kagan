@@ -1,14 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use gpui::{
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, div, px,
+};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, div, px,
-};
 use kg_domain::{
     ASK_TEXT_MAX_CHARS, AskField, InteractionOption, PendingInteraction, PendingInteractionId,
     ThreadId,
@@ -43,7 +43,7 @@ pub(super) struct Asks {
 }
 
 struct AsksGlobal(Entity<Asks>);
-impl gpui_kit::Global for AsksGlobal {}
+impl gpui::Global for AsksGlobal {}
 
 pub(super) fn init(cx: &mut App) {
     let asks = cx.new(|_| Asks::default());

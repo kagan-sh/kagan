@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
     EventKind, Link, NoticeSeverity, Op, Plugin, Thread, ThreadId, ThreadOp, ThreadStatus,
@@ -176,7 +176,7 @@ fn ask(cx: &mut TestAppContext, id: &ThreadId) {
     panic!("the question was not raised");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn items_reads_the_events_threads_events_returns_and_approvals_stay_their_own_read(
     cx: &mut TestAppContext,
 ) {
@@ -211,7 +211,7 @@ fn items_reads_the_events_threads_events_returns_and_approvals_stay_their_own_re
     assert!(asked[0].get("seq").is_none(), "{asked:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn items_pages_the_events_after_seq_as_threads_events_does(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);
@@ -229,7 +229,7 @@ fn items_pages_the_events_after_seq_as_threads_events_does(cx: &mut TestAppConte
     assert_eq!(page[0]["seq"], 3);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn items_reads_a_hundred_a_call_by_default(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_seeded(cx, plugin, |store| {
@@ -246,7 +246,7 @@ fn items_reads_a_hundred_a_call_by_default(cx: &mut TestAppContext) {
     assert_eq!(page[99]["seq"], 100);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn items_refuses_more_than_two_hundred_a_call(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);
@@ -257,7 +257,7 @@ fn items_refuses_more_than_two_hundred_a_call(cx: &mut TestAppContext) {
     assert_eq!(most.as_array().unwrap().len(), 4, "{most}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_chat_call_refuses_a_thread_that_is_not_a_chat(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);
@@ -284,7 +284,7 @@ fn a_chat_call_refuses_a_thread_that_is_not_a_chat(cx: &mut TestAppContext) {
     assert!(cancelled.contains("is not a chat"), "{cancelled}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_chat_call_leaves_out_a_hidden_or_archived_thread(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);
@@ -310,7 +310,7 @@ fn a_wait_runs_for_a_minute_at_most() {
     assert_eq!(crate::chat::wait_duration(5), Duration::from_millis(5));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn wait_item_returns_each_event_in_turn_then_null_at_the_deadline(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);
@@ -340,7 +340,7 @@ fn wait_item_returns_each_event_in_turn_then_null_at_the_deadline(cx: &mut TestA
     assert_eq!(value, Value::Null);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn wait_item_answers_null_when_a_question_is_raised(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);

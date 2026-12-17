@@ -1,4 +1,4 @@
-use gpui_kit::{Bounds, ElementId, point, px, size};
+use gpui::{Bounds, ElementId, point, px, size};
 
 use super::observed;
 use crate::ui_registry::ElementSnapshot;

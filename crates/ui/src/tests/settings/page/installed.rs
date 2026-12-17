@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Appearance, Op, Plugin, PluginId, PluginOp, ThemeOp};
 use serde_json::{Value, json};
@@ -13,7 +13,7 @@ use crate::tests::kagan::{
 
 const PREFS: &str = "dev.test.prefs";
 
-#[gpui_kit::test]
+#[gpui::test]
 fn installed_names_what_a_plugin_adds_and_the_two_ways_to_get_one(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -29,7 +29,7 @@ fn installed_names_what_a_plugin_adds_and_the_two_ways_to_get_one(cx: &mut TestA
 }
 
 // The page's own heading names the section, so the first card adds none: one heading, not two.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_installed_page_names_the_section_once(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -44,7 +44,7 @@ fn the_installed_page_names_the_section_once(cx: &mut TestAppContext) {
 
 // An install that waits for the person names the plugin, and the question above owns the one
 // Cancel, so two controls never end the same request 120 points apart.
-#[gpui_kit::test]
+#[gpui::test]
 fn an_install_that_waits_for_approval_names_the_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
     let folder = data.path().join("clock-lab");
@@ -92,7 +92,7 @@ fn an_install_that_waits_for_approval_names_the_plugin(cx: &mut TestAppContext) 
     assert!(cx.foreground_executor().block_test(installing).is_err());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn plugin_indexes_wait_behind_advanced(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -106,7 +106,7 @@ fn plugin_indexes_wait_behind_advanced(cx: &mut TestAppContext) {
 
 // An empty field cannot be added: the button waits for an address, and Enter says what one looks
 // like instead of leaving the row dead.
-#[gpui_kit::test]
+#[gpui::test]
 fn adding_an_index_with_an_empty_field_says_what_to_type(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -128,7 +128,7 @@ fn adding_an_index_with_an_empty_field_says_what_to_type(cx: &mut TestAppContext
 
 // `New plugin…` under Settings comes back to Installed when its ask is left, not to the welcome
 // window, and Cancel takes the same way back.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_plugin_ask_returns_to_installed_on_escape_and_cancel(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -166,7 +166,7 @@ fn the_plugin_ask_returns_to_installed_on_escape_and_cancel(cx: &mut TestAppCont
 
 // Only Cancel and Escape take the ask's own way back: choosing a thread shows that thread, as
 // clicking any thread row does, and the page does not come back over it.
-#[gpui_kit::test]
+#[gpui::test]
 fn choosing_a_thread_while_the_plugin_ask_is_open_shows_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let thread = crate::tests::kagan::run_shell(cx);
@@ -180,7 +180,7 @@ fn choosing_a_thread_while_the_plugin_ask_is_open_shows_it(cx: &mut TestAppConte
     assert!(!present(cx, window, "settings-title"), "the page came back");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_enabled_plugin_says_what_it_added_without_a_side(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -192,7 +192,7 @@ fn an_enabled_plugin_says_what_it_added_without_a_side(cx: &mut TestAppContext) 
     assert!(!note.contains("right") && !note.contains("left"), "{note}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn plugin_settings_follow_the_order_in_the_manifest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_ordered);
     cx.run_until_parked();
@@ -213,7 +213,7 @@ fn plugin_settings_follow_the_order_in_the_manifest(cx: &mut TestAppContext) {
     assert!(zeta < alpha, "reload kept zeta {zeta} before alpha {alpha}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_row_does_not_update_from_its_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -235,7 +235,7 @@ fn a_folder_row_does_not_update_from_its_key(cx: &mut TestAppContext) {
     assert_eq!(before, after);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_git_plugin_offers_update_and_a_new_power_waits_in_settings(cx: &mut TestAppContext) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -484,7 +484,7 @@ pub(in crate::tests) const TIDE: &str = r##"{
   }
 }"##;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn with_no_index_the_shipped_plugins_are_suggested(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
     open_settings(cx, window);
@@ -493,7 +493,7 @@ fn with_no_index_the_shipped_plugins_are_suggested(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "suggested-install-dev.kagan.kanban"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_installed_suggested_plugin_is_not_suggested_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         super::values::write_plugin(
@@ -518,7 +518,7 @@ fn an_installed_suggested_plugin_is_not_suggested_again(cx: &mut TestAppContext)
     assert!(shows(cx, window, "suggested-install-dev.kagan.kanban"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn adding_an_index_hides_every_suggestion(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();

@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::{
+use gpui::{
     Anchor, AnyElement, App, Context, Edges, ElementId, FocusHandle, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _,
     Window, anchored, deferred, div, px,
 };
+use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme as _, h_flex};
 use kg_domain::{MAX_THREAD_HIERARCHY_DEPTH, Op, Thread, ThreadId, ThreadOp, Visibility};
 
 use super::Kagan;
@@ -307,21 +307,17 @@ impl Kagan {
         )
         .ui_container()
         .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-        .capture_key_down(
-            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                match CardAction::from_key(event.keystroke.key.as_str()) {
-                    Some(CardAction::Step(delta)) => this.parent_card_cursor(delta, cx),
-                    Some(CardAction::Close) => this.close_parent_card(window, cx),
-                    _ => return,
-                }
-                cx.stop_propagation();
-            }),
-        )
-        .on_mouse_down_out(
-            cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| {
-                this.close_parent_card(window, cx);
-            }),
-        )
+        .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+            match CardAction::from_key(event.keystroke.key.as_str()) {
+                Some(CardAction::Step(delta)) => this.parent_card_cursor(delta, cx),
+                Some(CardAction::Close) => this.close_parent_card(window, cx),
+                _ => return,
+            }
+            cx.stop_propagation();
+        }))
+        .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, window, cx| {
+            this.close_parent_card(window, cx);
+        }))
         .child(control(
             ElementId::Name("thread-parent-heading".into()),
             Facts::label(heading.clone(), heading),

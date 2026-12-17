@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
 
@@ -198,7 +198,7 @@ fn fetch(cx: &mut TestAppContext, url: &str, init: Option<Value>) -> Result<Valu
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_runs_off_thread_and_obeys_the_active_policy(cx: &mut TestAppContext) {
     let (port, server) = serve_once(|_| {
         response(
@@ -264,7 +264,7 @@ fn slow_server() -> (
     (port, started, closed)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn disabling_cancels_an_in_flight_fetch_and_enabling_resets_it(cx: &mut TestAppContext) {
     let (slow_port, started, closed) = slow_server();
     let (fast_port, fast) =
@@ -323,7 +323,7 @@ fn disabling_cancels_an_in_flight_fetch_and_enabling_resets_it(cx: &mut TestAppC
     fast.join().unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_crashed_plugin_cancels_its_in_flight_fetch_and_reload_resets_it(cx: &mut TestAppContext) {
     let (slow_port, started, closed) = slow_server();
     let (fast_port, fast) =
@@ -407,7 +407,7 @@ fn a_crashed_plugin_cancels_its_in_flight_fetch_and_reload_resets_it(cx: &mut Te
     fast.join().unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_lets_the_script_replace_the_user_agent(cx: &mut TestAppContext) {
     let (port, server) =
         serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
@@ -427,7 +427,7 @@ fn fetch_lets_the_script_replace_the_user_agent(cx: &mut TestAppContext) {
     assert_eq!(request.matches("user-agent:").count(), 1, "{request}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_sends_a_post_string_body_and_custom_header(cx: &mut TestAppContext) {
     let (port, server) =
         serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
@@ -452,7 +452,7 @@ fn fetch_sends_a_post_string_body_and_custom_header(cx: &mut TestAppContext) {
     assert!(request.ends_with("hello body"), "{request}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_refuses_cross_origin_307_and_308_posts(cx: &mut TestAppContext) {
     for status in ["307 Temporary Redirect", "308 Permanent Redirect"] {
         let target = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -490,7 +490,7 @@ fn fetch_refuses_cross_origin_307_and_308_posts(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_refuses_cross_origin_redirects_with_caller_headers(cx: &mut TestAppContext) {
     let target = TcpListener::bind("127.0.0.1:0").unwrap();
     target.set_nonblocking(true).unwrap();
@@ -524,7 +524,7 @@ fn fetch_refuses_cross_origin_redirects_with_caller_headers(cx: &mut TestAppCont
     assert!(request.contains("x-api-key: secret\r\n"), "{request}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_follows_a_cross_origin_get_redirect_without_caller_headers(cx: &mut TestAppContext) {
     let target = TcpListener::bind("127.0.0.1:0").unwrap();
     let target_port = target.local_addr().unwrap().port();
@@ -562,7 +562,7 @@ fn fetch_follows_a_cross_origin_get_redirect_without_caller_headers(cx: &mut Tes
     assert!(second.contains("user-agent: kagan/"), "{second}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_reauthorizes_every_redirect_target(cx: &mut TestAppContext) {
     let target = TcpListener::bind("127.0.0.1:0").unwrap();
     target.set_nonblocking(true).unwrap();
@@ -590,7 +590,7 @@ fn fetch_reauthorizes_every_redirect_target(cx: &mut TestAppContext) {
     server.join().unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_rejects_a_response_over_the_buffer_limit(cx: &mut TestAppContext) {
     const TOO_LARGE: usize = 8 * 1024 * 1024 + 1;
     let (port, server) = serve_once(|_| {
@@ -605,7 +605,7 @@ fn fetch_rejects_a_response_over_the_buffer_limit(cx: &mut TestAppContext) {
     server.join().unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_refuses_prohibited_headers_userinfo_and_ip_literals(cx: &mut TestAppContext) {
     let _plugin = fetch_plugin(cx, None);
     let bad_header = fetch(
@@ -676,7 +676,7 @@ impl Drop for ProxyEnv {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_to_loopback_bypasses_http_proxy(cx: &mut TestAppContext) {
     let (origin_port, origin) =
         serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));

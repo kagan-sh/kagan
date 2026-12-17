@@ -1,12 +1,12 @@
 use crate::design::{self, SpaceScale as _, geometry::forms};
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{EnvOp, Op, OpResult, ProjectId};
 
@@ -16,8 +16,8 @@ use crate::ui_registry::Facts;
 pub(crate) struct Variables {
     scope: Option<ProjectId>,
     names: Vec<String>,
-    name: gpui_kit::Entity<InputState>,
-    value: gpui_kit::Entity<InputState>,
+    name: gpui::Entity<InputState>,
+    value: gpui::Entity<InputState>,
     note: Option<SharedString>,
     load: Option<Task<()>>,
     change: Option<Task<()>>,

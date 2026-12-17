@@ -1,7 +1,7 @@
 use super::{Agent, idle};
 use crate::kagan::Kagan;
 use crate::kagan::browser::page_url;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{BrowserOp, Op, OpError, OpResult, ThreadId};
 use std::cell::RefCell;
@@ -62,7 +62,7 @@ fn thirty_idle_minutes_end_the_drive() {
     assert!(idle(used, used + Duration::from_mins(31)));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_idle_drive_ends_before_the_next_command(cx: &mut TestAppContext) {
     let (kagan, window, owner) = harness(cx);
     let now = Instant::now();
@@ -104,7 +104,7 @@ fn an_idle_drive_ends_before_the_next_command(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn another_thread_is_refused_with_the_owners_name(cx: &mut TestAppContext) {
     let (kagan, window, owner) = harness(cx);
     let caller = thread("thr_other");
@@ -154,7 +154,7 @@ fn another_thread_is_refused_with_the_owners_name(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_browser_screenshot_writes_a_png_from_the_fake_page_host(cx: &mut TestAppContext) {
     let (kagan, _window, data) = crate::tests::kagan::open(cx);
     let owner = crate::tests::kagan::run_shell(cx);

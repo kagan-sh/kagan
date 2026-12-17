@@ -4,7 +4,7 @@ use super::*;
 // resolver's payload; the `.image_source(document_image)` wiring is read, not run.
 #[test]
 fn a_markdown_image_resolves_to_nothing() {
-    let uri = gpui_kit::SharedUri::from("https://example.com/pixel.png");
+    let uri = gpui::SharedUri::from("https://example.com/pixel.png");
     let ImageSource::Image(image) = document_image(&uri) else {
         panic!("a document image must not become a resource")
     };

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{IndexEntry, IndexOp, Op, OpError, OpResult, PluginId, PluginOp};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -394,7 +394,7 @@ fn repo_index_selects_named_plugin_and_refuses_ambiguous_or_escaping_sources() {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn indexes_are_added_in_order_searched_and_an_unreadable_one_is_a_warning(cx: &mut TestAppContext) {
     let Indexed {
         source,
@@ -454,7 +454,7 @@ fn indexes_are_added_in_order_searched_and_an_unreadable_one_is_a_warning(cx: &m
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn install_by_name_reads_the_index_and_still_asks_a_person(cx: &mut TestAppContext) {
     let Indexed {
         source,
@@ -550,7 +550,7 @@ fn install_by_name_reads_the_index_and_still_asks_a_person(cx: &mut TestAppConte
     assert_eq!(records(cx)[0].source, source);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn share_refuses_a_plugin_that_is_not_in_a_git_repository(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("echo");
@@ -588,7 +588,7 @@ fn share_refuses_a_plugin_that_is_not_in_a_git_repository(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn share_prints_an_entry_that_pins_the_pushed_commit_and_installs_through_approval(
     cx: &mut TestAppContext,
 ) {
@@ -648,7 +648,7 @@ fn share_prints_an_entry_that_pins_the_pushed_commit_and_installs_through_approv
     assert_eq!(records(cx)[0].commit.as_deref(), Some(commit.as_str()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_index_cannot_fake_card_lines_or_take_another_index_name(cx: &mut TestAppContext) {
     let (first, second, faker) = (
         tempfile::tempdir().unwrap(),
@@ -707,7 +707,7 @@ fn an_index_cannot_fake_card_lines_or_take_another_index_name(cx: &mut TestAppCo
     assert!(pinned.to_string().contains("--plugin is for"), "{pinned}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_list_that_cannot_be_read_is_not_overwritten(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     std::fs::write(data.path().join("indexes.json"), "{ not json").unwrap();
@@ -730,7 +730,7 @@ fn a_saved_list_that_cannot_be_read_is_not_overwritten(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn share_keeps_the_ssh_user_and_drops_a_token(cx: &mut TestAppContext) {
     let work = tempfile::tempdir().unwrap();
     git(work.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -767,7 +767,7 @@ fn share_keeps_the_ssh_user_and_drops_a_token(cx: &mut TestAppContext) {
     assert_eq!(install, format!("kg plugin install {source}"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn adding_a_path_that_is_not_there_is_invalid_input_that_names_it(cx: &mut TestAppContext) {
     open(cx, &[]);
     let error = run(

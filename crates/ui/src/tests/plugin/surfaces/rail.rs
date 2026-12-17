@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_domain::{Op, PluginId, PluginOp, RailAction};
 
 use super::{
@@ -23,7 +23,7 @@ fn tool() -> String {
     format!("surface-item-{ALPHA}-tool")
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_shelf_row_switches_between_its_tool_and_the_threads(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -42,7 +42,7 @@ fn the_shelf_row_switches_between_its_tool_and_the_threads(cx: &mut TestAppConte
     assert!(!shows(cx, window, &body(ALPHA, "tool")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_shelf_row_names_its_plugin_and_its_kind(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -79,7 +79,7 @@ fn a_shelf_row_names_its_plugin_and_its_kind(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_shelf_lists_every_door_and_scrolls(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| install_pages(data, 15));
     wide(cx, window);
@@ -109,7 +109,7 @@ fn the_shelf_lists_every_door_and_scrolls(cx: &mut TestAppContext) {
 }
 
 // Every plugin's left tool is one row, however many tools it declares, and each page its own.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_with_many_tools_gets_one_door_and_one_row_per_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_many);
     wide(cx, window);
@@ -124,7 +124,7 @@ fn a_plugin_with_many_tools_gets_one_door_and_one_row_per_page(cx: &mut TestAppC
 }
 
 // The foot is one room's width of door at every plugin count and every list width.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_foot_keeps_one_line_at_every_count_and_width(cx: &mut TestAppContext) {
     let heights = foot_heights(cx, 0);
     for count in [3, 30, 100] {
@@ -165,7 +165,7 @@ fn foot_heights(cx: &mut TestAppContext, count: usize) -> Vec<f32> {
     heights
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn zero_plugins_says_so_and_keeps_manage(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
     wide(cx, window);
@@ -189,7 +189,7 @@ fn zero_plugins_says_so_and_keeps_manage(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_without_an_icon_draws_its_initial(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| install_pages(data, 1));
     wide(cx, window);
@@ -201,7 +201,7 @@ fn a_plugin_without_an_icon_draws_its_initial(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_hidden_door_leaves_the_shelf_but_its_tool_still_opens(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -217,7 +217,7 @@ fn a_hidden_door_leaves_the_shelf_but_its_tool_still_opens(cx: &mut TestAppConte
     wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn settings_shows_a_hidden_door_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -232,7 +232,7 @@ fn settings_shows_a_hidden_door_again(cx: &mut TestAppContext) {
     wait_until(cx, |cx| present(cx, window, &tool()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn right_click_on_a_shelf_row_offers_hide_from_the_shelf(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -244,7 +244,7 @@ fn right_click_on_a_shelf_row_offers_hide_from_the_shelf(cx: &mut TestAppContext
     assert!(!present(cx, window, &tool()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn shift_f10_hides_the_cursor_row_and_moves_focus_to_the_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -257,7 +257,7 @@ fn shift_f10_hides_the_cursor_row_and_moves_focus_to_the_list(cx: &mut TestAppCo
     assert_eq!(focused_of(cx, window, "sidebar-pane"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_the_shelf_and_returns_to_the_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -267,7 +267,7 @@ fn escape_closes_the_shelf_and_returns_to_the_door(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_menu_key_opens_the_rows_own_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -276,7 +276,7 @@ fn the_menu_key_opens_the_rows_own_menu(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "rail-hide"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_click_outside_closes_the_shelf(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -285,7 +285,7 @@ fn a_click_outside_closes_the_shelf(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "plugins-shelf"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_shelf_stays_inside_a_short_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| install_pages(data, 30));
     wide(cx, window);
@@ -303,7 +303,7 @@ fn the_shelf_stays_inside_a_short_window(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_shelf_is_reachable_from_the_keyboard(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -316,7 +316,7 @@ fn the_shelf_is_reachable_from_the_keyboard(cx: &mut TestAppContext) {
 }
 
 // The ring marks the door the keyboard is on, not the list that contains both doors.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_doors_ring_only_for_the_keyboard(cx: &mut TestAppContext) {
     use gpui_kit::component::ActiveTheme as _;
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
@@ -353,7 +353,7 @@ fn the_doors_ring_only_for_the_keyboard(cx: &mut TestAppContext) {
 }
 
 // Manage plugins… is the cursor's last row: Down reaches it, Enter opens Settings → Installed.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_shelf_footer_opens_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -373,7 +373,7 @@ fn the_shelf_footer_opens_settings(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "setting-row-install"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn each_door_is_also_a_row_in_the_command_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -386,7 +386,7 @@ fn each_door_is_also_a_row_in_the_command_list(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, &row), "Open Alpha tool");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_tool_at_the_minimum_window_stays_in_the_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -397,7 +397,7 @@ fn a_tool_at_the_minimum_window_stays_in_the_list(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "surface-title"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_row_menu_at_the_minimum_window_opens_in_the_list(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     let id = run_shell(cx);
@@ -407,7 +407,7 @@ fn a_row_menu_at_the_minimum_window_opens_in_the_list(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "popup-menu"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn cmd_b_hides_the_list_and_brings_it_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     narrow(cx, window);

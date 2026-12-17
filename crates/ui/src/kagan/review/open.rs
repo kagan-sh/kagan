@@ -2,8 +2,8 @@ use super::text::{layout, notice, renamed_from};
 
 use std::collections::BTreeSet;
 
+use gpui::{AppContext as _, Context, ScrollHandle, Task, Window};
 use gpui_kit::component::input::InputState;
-use gpui_kit::{AppContext as _, Context, ScrollHandle, Task, Window};
 use kg_core::Workspace;
 use kg_domain::{DiffOp, Op, OpError, OpResult};
 
@@ -225,8 +225,8 @@ impl Kagan {
 }
 
 async fn fresh_syntax(
-    this: &gpui_kit::WeakEntity<Kagan>,
-    cx: &mut gpui_kit::AsyncApp,
+    this: &gpui::WeakEntity<Kagan>,
+    cx: &mut gpui::AsyncApp,
     expect: &ReadExpect,
     shown: &Result<OpResult, OpError>,
     renamed: Option<String>,

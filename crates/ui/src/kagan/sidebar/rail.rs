@@ -1,15 +1,15 @@
 use super::shelf::{self, FocusReturn};
 use super::{ActivateRow, EnterRow, Event, Sidebar};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Selectable, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
-};
 use kg_domain::{Op, SkillOp};
 
 use crate::kagan::controls::{bound_keys, tip};
@@ -19,7 +19,7 @@ use crate::ui_registry::Facts;
 
 #[derive(IntoElement)]
 struct DoorTrigger {
-    row: gpui_kit::Stateful<gpui_kit::Div>,
+    row: gpui::Stateful<gpui::Div>,
     selected: bool,
 }
 
@@ -34,7 +34,7 @@ impl Selectable for DoorTrigger {
     }
 }
 
-impl gpui_kit::RenderOnce for DoorTrigger {
+impl gpui::RenderOnce for DoorTrigger {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         self.row
     }
@@ -96,7 +96,7 @@ pub(in crate::kagan) fn foot(
         .into_any_element()
 }
 
-pub(in crate::kagan) fn open_skills(cx: &mut gpui_kit::App) {
+pub(in crate::kagan) fn open_skills(cx: &mut gpui::App) {
     crate::kagan::dispatch::logged(Op::Skill(SkillOp::Open), cx);
 }
 
@@ -209,7 +209,7 @@ fn shortcut_hint(keys: &str, group: &'static str, cx: &App) -> Option<AnyElement
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .invisible()
-            .group_hover(group, gpui_kit::Styled::visible)
+            .group_hover(group, gpui::Styled::visible)
             .child(keys.to_owned())
             .into_any_element(),
     )
@@ -281,7 +281,7 @@ fn room_face(
     selected: bool,
     trailing: Option<AnyElement>,
     cx: &App,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+) -> gpui::Stateful<gpui::Div> {
     let fg = cx.theme().foreground;
     let muted = cx.theme().muted_foreground;
     let hover = cx.theme().list_hover;
@@ -368,7 +368,7 @@ pub(super) fn door(
     let mut popover = Popover::new(ElementId::Name(
         format!("{}-popover", super::PLUGINS_DOOR).into(),
     ))
-    .anchor(gpui_kit::Anchor::BottomLeft)
+    .anchor(gpui::Anchor::BottomLeft)
     .appearance(false)
     .open(open)
     .trigger(trigger)

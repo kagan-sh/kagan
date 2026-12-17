@@ -1,12 +1,12 @@
 use crate::design::{self, Empty, SpaceStep, space};
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, Focusable as _, InteractiveElement,
     IntoElement, ParentElement as _, Role, Styled as _, Window, div, px,
 };
+use gpui_kit::component::input::Input;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use kg_domain::{PluginId, PluginOp, RailAction, is_git_source};
 use kg_plugins::{PluginHost, PluginState, PluginStatus};
 
@@ -195,7 +195,7 @@ fn form_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
         .min_w_0()
         .child(
             Input::new(&kagan.plugins.source)
-                .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                .text_size(gpui::px(crate::theme::type_body(cx)))
                 .small(),
         );
     let install =
@@ -448,7 +448,7 @@ fn row_keys<E: InteractiveElement>(row: E, id: &PluginId, git: bool, cx: &mut Co
     })
 }
 
-fn details_row(status: &PluginStatus, focus: &gpui_kit::FocusHandle, cx: &App) -> Row {
+fn details_row(status: &PluginStatus, focus: &gpui::FocusHandle, cx: &App) -> Row {
     let id = status.id.clone();
     let powers = if status.powers.is_empty() {
         "no powers".to_owned()

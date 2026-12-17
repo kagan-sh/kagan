@@ -1,4 +1,4 @@
-use gpui_kit::{
+use gpui::{
     Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, NoAction, Subscription,
     Unbind, Window, is_unbind,
 };

@@ -1,14 +1,14 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use gpui::{
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
-};
 use kg_domain::PlanStatus;
 
 use super::ChatView;
@@ -142,7 +142,7 @@ fn card(
     body: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<ChatView>,
-) -> gpui_kit::Div {
+) -> gpui::Div {
     let id = ElementId::Name(head.id.into());
     let focus = crate::kagan::tab_stop(window, cx, ElementId::Name(head.id.into()));
     let muted = cx.theme().muted_foreground;
@@ -178,7 +178,7 @@ fn card(
                 .px(px(space(SpaceStep::Sm, cx)))
                 .items_center()
                 .border_1()
-                .border_color(gpui_kit::transparent_black())
+                .border_color(gpui::transparent_black())
                 .text_color(if head.open {
                     cx.theme().foreground
                 } else {

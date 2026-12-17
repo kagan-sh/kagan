@@ -1,4 +1,4 @@
-use gpui_kit::{ElementId, TestAppContext};
+use gpui::{ElementId, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, UiOp};
 
@@ -10,7 +10,7 @@ fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
     cx.foreground_executor().block_test(task)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn starting_plugins_opens_no_window_before_the_main_window(cx: &mut TestAppContext) {
     let _data = host_then(cx, install_timer_status);
     cx.run_until_parked();
@@ -49,7 +49,7 @@ fn starting_plugins_opens_no_window_before_the_main_window(cx: &mut TestAppConte
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_key_name_the_driver_does_not_know_is_refused(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let refused = ui(

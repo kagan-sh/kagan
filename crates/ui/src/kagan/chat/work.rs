@@ -1,13 +1,13 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, WeakEntity, Window, div, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{Icon, Sizable as _};
 use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
 
 use crate::design::geometry::chat::LIVE_PREVIEW_INDENT;
@@ -26,8 +26,8 @@ pub(super) use row::{chevron, disclosure};
 
 use row::{Face, Fold, body_indent, face, state_of};
 
-pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui_kit::ElementId {
-    gpui_kit::ElementId::Name(format!("chat-{part}-{id}").into())
+pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui::ElementId {
+    gpui::ElementId::Name(format!("chat-{part}-{id}").into())
 }
 
 #[derive(Clone, Copy)]
@@ -212,11 +212,9 @@ fn live_preview(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     let text = lines.join("\n");
     Some(
         div()
-            .id(gpui_kit::ElementId::Name(
-                format!("chat-preview-{row}").into(),
-            ))
+            .id(gpui::ElementId::Name(format!("chat-preview-{row}").into()))
             .ui_observe_as(Facts {
-                role: gpui_kit::Role::Label,
+                role: gpui::Role::Label,
                 value: Some(text.clone().into()),
                 ..Facts::button("Preview")
             })

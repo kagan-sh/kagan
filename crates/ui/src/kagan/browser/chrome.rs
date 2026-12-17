@@ -5,13 +5,13 @@ use {
     crate::ui_observe::UiObserveExt as _,
     crate::ui_registry::Facts,
     crate::web_page::WebPage,
-    gpui_kit::assets::IconName,
-    gpui_kit::component::input::Input,
-    gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex},
-    gpui_kit::{
+    gpui::{
         AnyElement, App, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
         ParentElement as _, Styled as _, div, px,
     },
+    gpui_kit::assets::IconName,
+    gpui_kit::component::input::Input,
+    gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex},
     std::time::Duration,
 };
 
@@ -115,7 +115,7 @@ impl Kagan {
             .id("browser-secure")
             .flex_none()
             .ui_observe_as(Facts {
-                role: gpui_kit::Role::Label,
+                role: gpui::Role::Label,
                 ..Facts::button("Secure")
             })
             .text_color(cx.theme().success)
@@ -289,9 +289,9 @@ impl Kagan {
 pub(super) async fn evaluate(
     page: &Entity<WebPage>,
     script: &str,
-    handle: gpui_kit::AnyWindowHandle,
+    handle: gpui::AnyWindowHandle,
     wait: Duration,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<String, kg_domain::OpError> {
     let view = cx.update(|cx| page.read(cx).view().clone());
     evaluate_view(&view, script, handle, wait, cx).await
@@ -301,11 +301,11 @@ pub(super) async fn evaluate(
 pub(crate) async fn evaluate_view(
     view: &Entity<kg_webview::WebView>,
     script: &str,
-    handle: gpui_kit::AnyWindowHandle,
+    handle: gpui::AnyWindowHandle,
     wait: Duration,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<String, kg_domain::OpError> {
-    use gpui_kit::AppContext as _;
+    use gpui::AppContext as _;
     use kg_domain::OpError;
     let (sender, receiver) = async_channel::bounded::<Option<String>>(1);
     let reply = sender.clone();

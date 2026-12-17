@@ -5,14 +5,14 @@ mod pointer;
 
 use std::rc::Rc;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{
+use gpui::{
     App, AppContext as _, BorderStyle, Bounds, Context, Entity, EventEmitter, FocusHandle,
     Focusable, Font, FontStyle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, ParentElement as _, Pixels, Render, Role, SharedString, StrikethroughStyle,
     Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas,
     div, fill, outline, point, px, size,
 };
+use gpui_kit::component::ActiveTheme as _;
 use kg_core::{Cell, Color, Grid, Weight, Workspace, WorkspaceEvent};
 use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
 
@@ -428,7 +428,7 @@ pub(super) fn dispatch(op: ThreadOp, cx: &mut App) {
     crate::kagan::dispatch::logged(Op::Thread(op), cx);
 }
 
-fn cell_size(font: &Font, font_size: Pixels, window: &Window) -> gpui_kit::Size<Pixels> {
+fn cell_size(font: &Font, font_size: Pixels, window: &Window) -> gpui::Size<Pixels> {
     let text = window.text_system();
     let advance = text
         .advance(text.resolve_font(font), font_size, 'm')
@@ -438,7 +438,7 @@ fn cell_size(font: &Font, font_size: Pixels, window: &Window) -> gpui_kit::Size<
 }
 
 // A cell is one measured `m` wide. A font that measures nothing gets 0.6 em.
-fn cell_size_from(advance: Option<Pixels>, font_size: Pixels) -> gpui_kit::Size<Pixels> {
+fn cell_size_from(advance: Option<Pixels>, font_size: Pixels) -> gpui::Size<Pixels> {
     let width = advance
         .filter(|width| *width > px(0.))
         .unwrap_or(font_size * 0.6);
@@ -448,7 +448,7 @@ fn cell_size_from(advance: Option<Pixels>, font_size: Pixels) -> gpui_kit::Size<
     )
 }
 
-fn dimensions(area: gpui_kit::Size<Pixels>, cell: gpui_kit::Size<Pixels>) -> (u16, u16) {
+fn dimensions(area: gpui::Size<Pixels>, cell: gpui::Size<Pixels>) -> (u16, u16) {
     let fits = |length: Pixels, step: Pixels, max: u16| {
         (1..=max)
             .take_while(|count| step * f32::from(*count) <= length)
@@ -561,7 +561,7 @@ pub(crate) fn draws_cursor(live: bool, has_cursor: bool) -> bool {
 fn paint(
     grid: &Grid,
     bounds: Bounds<Pixels>,
-    cell: gpui_kit::Size<Pixels>,
+    cell: gpui::Size<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -587,7 +587,7 @@ fn paint_glyphs(
     bounds: Bounds<Pixels>,
     font: &Font,
     font_size: Pixels,
-    cell: gpui_kit::Size<Pixels>,
+    cell: gpui::Size<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) {

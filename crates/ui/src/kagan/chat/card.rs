@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::tooltip::Tooltip;
 use kg_core::Workspace;
 use kg_domain::PendingInteraction;
 
@@ -155,7 +155,7 @@ fn detail(
     runs_in: Option<RunsIn>,
     always: bool,
     cx: &mut App,
-) -> gpui_kit::AnyElement {
+) -> gpui::AnyElement {
     let mono = cx.theme().mono_font_family.clone();
     div()
         .flex()
@@ -164,12 +164,12 @@ fn detail(
         .when_some(tool_title.map(str::to_owned), |detail, title| {
             let tip = title.clone();
             let fact = Facts {
-                role: gpui_kit::Role::Label,
+                role: gpui::Role::Label,
                 ..Facts::button(title.clone())
             };
             detail.child(
                 div()
-                    .id(gpui_kit::ElementId::Name(
+                    .id(gpui::ElementId::Name(
                         format!("chat-approval-value-{}", id.0).into(),
                     ))
                     .ui_observe_as(fact)
@@ -188,11 +188,11 @@ fn detail(
             let line = runs_in.sentence();
             detail.child(
                 div()
-                    .id(gpui_kit::ElementId::Name(
+                    .id(gpui::ElementId::Name(
                         format!("chat-approval-runs-{}", id.0).into(),
                     ))
                     .ui_observe_as(Facts {
-                        role: gpui_kit::Role::Label,
+                        role: gpui::Role::Label,
                         ..Facts::button(line)
                     })
                     .type_caption(cx)
@@ -203,11 +203,11 @@ fn detail(
         .when(always, |detail| {
             detail.child(
                 div()
-                    .id(gpui_kit::ElementId::Name(
+                    .id(gpui::ElementId::Name(
                         format!("chat-approval-scope-{}", id.0).into(),
                     ))
                     .ui_observe_as(Facts {
-                        role: gpui_kit::Role::Label,
+                        role: gpui::Role::Label,
                         value: Some(SCOPE.into()),
                         ..Facts::button(SCOPE)
                     })

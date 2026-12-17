@@ -1,15 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Component;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem, ShowContextMenu};
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem, ShowContextMenu};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
 use kg_domain::{AutomationOp, Op, Project, ProjectId, ProjectKind, SettingsOp};
 
 use super::rows::icon_command;
@@ -41,9 +41,7 @@ pub(super) fn enter_event(kind: &Kind) -> Event {
     }
 }
 
-pub(super) fn row_actions<
-    E: gpui_kit::StatefulInteractiveElement + gpui_kit::prelude::FluentBuilder,
->(
+pub(super) fn row_actions<E: gpui::StatefulInteractiveElement + gpui::prelude::FluentBuilder>(
     face: E,
     kind: &Kind,
     cx: &mut Context<Sidebar>,

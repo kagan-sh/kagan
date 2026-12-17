@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
     EventKind, Op, OpError, OpResult, PluginId, PluginOp, ProjectId, ThreadOp, Timestamp,
@@ -437,7 +437,7 @@ fn assert_runtime_probe(runtime: &Value, opened: &Opened) {
     assert!(log.contains("contract log"), "{log}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_fixture_checks_and_its_runtime_identity_works(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     assert_eq!(
@@ -449,7 +449,7 @@ fn the_fixture_checks_and_its_runtime_identity_works(cx: &mut TestAppContext) {
     assert_runtime_probe(&runtime, &opened);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_standard_path_and_os_helpers_work(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let _opened = open_contract(cx, fixture, false);
@@ -482,7 +482,7 @@ fn the_standard_path_and_os_helpers_work(cx: &mut TestAppContext) {
     assert!(matches!(os["eol"].as_str(), Some("\n" | "\r\n")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let opened = open_contract(cx, fixture, true);
@@ -555,7 +555,7 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
     assert!(!opened.data_dir.as_os_str().is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_status_surface_accepts_an_item_and_hides_it(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let manifest_path = fixture.root.join(crate::manifest::FILE);
@@ -569,7 +569,7 @@ fn the_status_surface_accepts_an_item_and_hides_it(cx: &mut TestAppContext) {
     assert_ok(&status, "hide");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_threads_surface_answers_every_function(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let opened = open_contract(cx, fixture, false);
@@ -659,7 +659,7 @@ fn the_threads_surface_answers_every_function(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_ask_function_raises_a_question_and_returns_the_answer(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let _opened = open_contract(cx, fixture, false);
@@ -697,7 +697,7 @@ fn the_ask_function_raises_a_question_and_returns_the_answer(cx: &mut TestAppCon
     panic!("ask never answered");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_chat_surface_refuses_a_terminal_thread(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let _opened = open_contract(cx, fixture, false);
@@ -715,7 +715,7 @@ fn the_chat_surface_refuses_a_terminal_thread(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_database_process_and_files_surfaces_work(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let fixture = materialize(free_port());
@@ -771,7 +771,7 @@ fn the_database_process_and_files_surfaces_work(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn filesystem_access_is_confined_to_the_grants(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let read_root = fixture.read_root.clone();
@@ -834,7 +834,7 @@ fn filesystem_access_is_confined_to_the_grants(cx: &mut TestAppContext) {
     assert!(!escape_write.exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_programs_surface_lists_saves_and_removes(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let _opened = open_contract(cx, fixture, false);
@@ -876,7 +876,7 @@ fn the_programs_surface_lists_saves_and_removes(cx: &mut TestAppContext) {
     panic!("programs probe never answered");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_downloads_surface_is_registered_and_checks_its_input(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let _opened = open_contract(cx, fixture, false);
@@ -891,7 +891,7 @@ fn the_downloads_surface_is_registered_and_checks_its_input(cx: &mut TestAppCont
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fetch_is_granted_only_for_the_declared_loopback_port(cx: &mut TestAppContext) {
     let granted = TestServer::start("contract-ok");
     let other = TestServer::start("other-ok");
@@ -934,7 +934,7 @@ fn fetch_is_granted_only_for_the_declared_loopback_port(cx: &mut TestAppContext)
     assert!(!opened.data_dir.as_os_str().is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn local_storage_survives_a_reload(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let opened = open_contract(cx, fixture, false);
@@ -962,7 +962,7 @@ fn local_storage_survives_a_reload(cx: &mut TestAppContext) {
     assert_eq!(read["value"], "kept across reload");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tool_cli_command_and_instruct_jobs_are_handled(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let opened = open_contract(cx, fixture, false);
@@ -1008,7 +1008,7 @@ fn tool_cli_command_and_instruct_jobs_are_handled(cx: &mut TestAppContext) {
     assert_eq!(instruct, format!("Plugin {CONTRACT}:\ncontract instruct"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn event_page_schedule_and_call_jobs_are_handled(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let opened = open_contract(cx, fixture, true);
@@ -1104,7 +1104,7 @@ fn event_page_schedule_and_call_jobs_are_handled(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_runaway_loop_at_load_fails_and_the_plugin_loads_next_time(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let root = fixture.root.clone();
@@ -1125,7 +1125,7 @@ fn a_runaway_loop_at_load_fails_and_the_plugin_loads_next_time(cx: &mut TestAppC
     assert_eq!(runtime["pluginId"], CONTRACT);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_runaway_loop_in_a_job_fails_and_the_host_serves_the_next_job(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let opened = open_contract(cx, fixture, false);
@@ -1156,7 +1156,7 @@ fn a_runaway_loop_in_a_job_fails_and_the_host_serves_the_next_job(cx: &mut TestA
     assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_runaway_loop_in_a_timer_fails_and_the_host_serves_the_next_job(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let opened = open_contract(cx, fixture, false);
@@ -1181,7 +1181,7 @@ fn a_runaway_loop_in_a_timer_fails_and_the_host_serves_the_next_job(cx: &mut Tes
     assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_load_and_a_hundred_jobs_stay_within_the_budget(cx: &mut TestAppContext) {
     let fixture = materialize(free_port());
     let _opened = open_contract(cx, fixture, false);

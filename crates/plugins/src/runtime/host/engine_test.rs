@@ -1,12 +1,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_script::{CallId, HostModule, HostModules, Limits, Script};
 
 use super::*;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn one_poll_resolves_at_most_one_delivery(cx: &mut TestAppContext) {
     let calls: Rc<RefCell<Vec<CallId>>> = Rc::default();
     let recorded = calls.clone();

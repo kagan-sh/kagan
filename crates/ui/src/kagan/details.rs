@@ -1,9 +1,9 @@
 use crate::theme::{SpaceStep, TypeScale as _, space};
-use gpui_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, Styled as _, Task, div, px,
 };
+use gpui_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{EnvironmentProvider, GitDetails, Op, OpResult, ThreadDetails, ThreadId, ThreadOp};
 

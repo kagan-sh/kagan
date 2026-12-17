@@ -1,4 +1,4 @@
-use gpui_kit::{Context, Window};
+use gpui::{Context, Window};
 use kg_core::Workspace;
 use kg_domain::{AutomationOp, Link, Op, OpResult, Program, ProgramOp, ProjectOp};
 

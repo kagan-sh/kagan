@@ -2,7 +2,7 @@ use crate::kagan::review_read;
 use crate::tests::kagan::open_settings;
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentSpec, Op, OpResult, Plugin, PluginId, PluginOp, Project, ProjectId, Run, ThreadId,
@@ -108,7 +108,7 @@ fn click_starter_count(cx: &mut TestAppContext, window: AnyWindowHandle, id: &Pl
     assert_eq!(page.clicked(), vec![1]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_reload(
     cx: &mut TestAppContext,
 ) {
@@ -200,7 +200,7 @@ pub(in crate::tests) fn starter_key_runs_hello(cx: &mut TestAppContext, window: 
     wait_until(cx, |cx| hellos(cx) > before);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_switch_and_the_custom_command_input_state_their_values(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -236,7 +236,7 @@ fn the_switch_and_the_custom_command_input_state_their_values(cx: &mut TestAppCo
     assert_eq!(program.unwrap(), Some("zsh".into()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn installing_from_the_plugins_box_asks_for_approval_in_needs_you(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins(cx, false);
     // A small plugin whose clipboard power needs the person's approval.
@@ -314,7 +314,7 @@ fn installing_from_the_plugins_box_asks_for_approval_in_needs_you(cx: &mut TestA
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn choosing_a_plugin_folder_fills_the_install_form(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins(cx, false);
     open_settings(cx, window);
@@ -329,7 +329,7 @@ fn choosing_a_plugin_folder_fills_the_install_form(cx: &mut TestAppContext) {
     assert_eq!(value_of(cx, window, "plugin-source"), Some(expected));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_install_names_the_folder_and_can_be_dismissed(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins(cx, false);
     let folder = data.path().join("no-such-plugin");
@@ -350,7 +350,7 @@ fn a_failed_install_names_the_folder_and_can_be_dismissed(cx: &mut TestAppContex
 
 // Choosing a folder that is not a plugin is the easiest mistake with Choose…, and it must say so
 // in plain words before any op runs: the op would print the system's own sentence.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_without_a_plugin_manifest_says_so(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins(cx, false);
     let folder = data.path().join("notes");
@@ -374,7 +374,7 @@ fn a_folder_without_a_plugin_manifest_says_so(cx: &mut TestAppContext) {
 
 // A manifest kagan refuses speaks in the plugin's own words; the window never repeats an OS
 // sentence at the top of the page.
-#[gpui_kit::test]
+#[gpui::test]
 fn an_install_the_manifest_refuses_keeps_the_plugins_own_words(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins(cx, false);
     let folder = data.path().join("newer-plugin");
@@ -513,7 +513,7 @@ pub(in crate::tests) fn run_hidden_shell(cx: &mut TestAppContext) -> ThreadId {
     thread.id
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_panel_shows_beside_the_built_in_panels(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins(cx, true);
     let id = run_shell(cx);

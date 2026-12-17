@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AppContext as _, Role, TestAppContext};
+use gpui::{AppContext as _, Role, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PluginId, UiOp};
 use serde_json::json;
@@ -95,7 +95,7 @@ fn release(cx: &mut TestAppContext) {
     cx.foreground_executor().block_test(task).unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_settings_command_draws_a_row_with_its_title_and_description(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install);
     cx.run_until_parked();
@@ -126,7 +126,7 @@ fn a_settings_command_draws_a_row_with_its_title_and_description(cx: &mut TestAp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_settings_command_is_found_by_settings_search(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install);
     cx.run_until_parked();
@@ -137,7 +137,7 @@ fn a_settings_command_is_found_by_settings_search(cx: &mut TestAppContext) {
             crate::ui_registry::snapshots(window).iter().any(|element| {
                 matches!(
                     element.path.last(),
-                    Some(gpui_kit::ElementId::Name(name)) if name.starts_with(&prefix)
+                    Some(gpui::ElementId::Name(name)) if name.starts_with(&prefix)
                 )
             })
         })
@@ -153,7 +153,7 @@ fn a_settings_command_is_found_by_settings_search(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_settings_command_is_busy_while_its_job_is_open_and_runs_on_click(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install);
     cx.run_until_parked();
@@ -174,7 +174,7 @@ fn a_settings_command_is_busy_while_its_job_is_open_and_runs_on_click(cx: &mut T
     wait_until(cx, |cx| plugin_log(cx, ACTION).contains("run finished"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_settings_command_runs_from_the_keyboard_and_keeps_focus(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install);
     cx.run_until_parked();

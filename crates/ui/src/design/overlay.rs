@@ -1,10 +1,10 @@
 //! The one layer shape behind thread search, the command list, the shortcut sheet and saved prompts.
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px,
 };
+use gpui_kit::component::ActiveTheme as _;
 
 use super::{SpaceStep, TypeScale as _, scrim, space};
 use crate::theme::radius;
@@ -16,7 +16,7 @@ pub(crate) const WIDTH: f32 = 560.;
 pub(crate) const TOP: f32 = 48.;
 
 /// The card's frame: the popover fill, one hairline, and the sheet's radius, at the one width.
-pub(crate) fn card(id: &'static str, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+pub(crate) fn card(id: &'static str, cx: &App) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .w(px(WIDTH))
@@ -29,7 +29,7 @@ pub(crate) fn card(id: &'static str, cx: &App) -> gpui_kit::Stateful<gpui_kit::D
 
 /// The window wash and the centred card that make an overlay read as a layer over the window.
 /// `top` is where the card's 48-point inset starts: the window body's top, below the title bar.
-pub(crate) fn frame(card: impl IntoElement, top: gpui_kit::Pixels, cx: &App) -> AnyElement {
+pub(crate) fn frame(card: impl IntoElement, top: gpui::Pixels, cx: &App) -> AnyElement {
     div()
         .absolute()
         .inset_0()

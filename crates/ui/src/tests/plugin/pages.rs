@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_domain::{Plugin, PluginId, Slot};
 use serde_json::json;
 
@@ -119,7 +119,7 @@ fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
 fn opened(
     cx: &mut TestAppContext,
 ) -> (
-    gpui_kit::Entity<crate::kagan::Kagan>,
+    gpui::Entity<crate::kagan::Kagan>,
     AnyWindowHandle,
     tempfile::TempDir,
 ) {
@@ -141,7 +141,7 @@ fn live(cx: &mut TestAppContext, panel: &str) -> crate::kagan::TestPage {
     page
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn four_pages_then_a_fifth_evicts_the_oldest_hidden(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = opened(cx);
     for panel in ["r1", "r2", "r3", "r4"] {
@@ -180,7 +180,7 @@ fn four_pages_then_a_fifth_evicts_the_oldest_hidden(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn hidden_eviction_follows_oldest_shown(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = opened(cx);
     for (panel, initial) in [
@@ -211,7 +211,7 @@ fn hidden_eviction_follows_oldest_shown(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_visible_page_and_a_visible_replaced_slot_are_never_evicted(cx: &mut TestAppContext) {
     let (kagan, window, _data) = opened(cx);
     open(cx, "r2");
@@ -253,7 +253,7 @@ fn a_visible_page_and_a_visible_replaced_slot_are_never_evicted(cx: &mut TestApp
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_evicted_page_rebuilds_from_its_html_with_the_same_store_id(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = opened(cx);
     let plugin = PluginId(CAP.into());
@@ -298,7 +298,7 @@ fn an_evicted_page_rebuilds_from_its_html_with_the_same_store_id(cx: &mut TestAp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn failed_pages_do_not_take_live_slots(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = opened(cx);
     open(cx, "r2");

@@ -1,5 +1,5 @@
+use gpui::{App, IntoElement, ParentElement as _, Window, div};
 use gpui_kit::component::v_flex;
-use gpui_kit::{App, IntoElement, ParentElement as _, Window, div};
 use kg_core::Updater;
 use kg_domain::{InstallKind, Op, PreferenceOp, UpdateState};
 use serde_json::json;

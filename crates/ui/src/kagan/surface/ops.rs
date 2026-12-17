@@ -1,4 +1,4 @@
-use gpui_kit::{App, Context, Window};
+use gpui::{App, Context, Window};
 use kg_domain::{SurfaceItem, SurfaceOp};
 
 use super::mount::{matching_slot, painted};

@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    Action, AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
-};
 use kg_domain::{DiffFile, DiffStatus};
 
 use crate::design::{ROW_ONE_LINE, SpaceScale as _, SpaceStep, fixed, geometry::review, space};
@@ -159,7 +159,7 @@ impl Kagan {
         };
         v_flex()
             .h_full()
-            .w(gpui_kit::px(review::TREE_WIDTH))
+            .w(gpui::px(review::TREE_WIDTH))
             .flex_shrink_0()
             .min_h_0()
             .border_l_1()
@@ -168,7 +168,7 @@ impl Kagan {
                 h_flex()
                     .id("review-tree-bar")
                     .ui_container()
-                    .h(gpui_kit::px(fixed::BAR_HEIGHT))
+                    .h(gpui::px(fixed::BAR_HEIGHT))
                     .flex_none()
                     .px_sm(cx)
                     .gap_sm(cx)
@@ -184,12 +184,12 @@ impl Kagan {
                             .flex_1()
                             .min_w_0()
                             .ui_observe_as(Facts::input("Filter files", &review.filter, cx))
-                            .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
+                            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                                 window.focus(&focus, cx);
                             })
                             .child(
                                 Input::new(&review.filter)
-                                    .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                                    .text_size(gpui::px(crate::theme::type_body(cx)))
                                     .small(),
                             ),
                     )
@@ -248,7 +248,7 @@ impl Kagan {
                     .flex_1()
                     .min_h_0()
                     .px_sm(cx)
-                    .py(gpui_kit::px(space(SpaceStep::Xs, cx)))
+                    .py(gpui::px(space(SpaceStep::Xs, cx)))
                     .ui_container()
                     .overflow_y_scrollbar()
                     .id("review-tree-list")
@@ -263,7 +263,7 @@ impl Kagan {
                     .when(empty, |list| {
                         list.child(
                             div()
-                                .p(gpui_kit::px(space(SpaceStep::Sm, cx)))
+                                .p(gpui::px(space(SpaceStep::Sm, cx)))
                                 .type_body(cx)
                                 .text_color(cx.theme().muted_foreground)
                                 .child(format!("No files match “{query}”.")),
@@ -319,14 +319,14 @@ impl Kagan {
                     .track_focus(&focus)
                     .tab_stop(item.tab)
                     .border_1()
-                    .border_color(gpui_kit::transparent_black())
+                    .border_color(gpui::transparent_black())
                     .when(focused, |row| row.border_color(cx.theme().ring))
-                    .pl(gpui_kit::px(
+                    .pl(gpui::px(
                         f32::from(depth) * review::TREE_DEPTH_STEP + review::TREE_FOLDER_INSET,
                     ))
-                    .pr(gpui_kit::px(space(SpaceStep::Sm, cx)))
-                    .h(gpui_kit::px(ROW_ONE_LINE))
-                    .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+                    .pr(gpui::px(space(SpaceStep::Sm, cx)))
+                    .h(gpui::px(ROW_ONE_LINE))
+                    .gap(gpui::px(space(SpaceStep::Xs, cx)))
                     .rounded(cx.theme().radius)
                     .type_body(cx)
                     .hover(|row| row.bg(cx.theme().list_hover))
@@ -407,14 +407,14 @@ impl Kagan {
             .track_focus(&focus)
             .tab_stop(item.tab)
             .border_1()
-            .border_color(gpui_kit::transparent_black())
+            .border_color(gpui::transparent_black())
             .when(focused, |row| row.border_color(cx.theme().ring))
-            .pl(gpui_kit::px(
+            .pl(gpui::px(
                 f32::from(depth) * review::TREE_DEPTH_STEP + review::TREE_FILE_INSET,
             ))
-            .pr(gpui_kit::px(space(SpaceStep::Sm, cx)))
-            .h(gpui_kit::px(ROW_ONE_LINE))
-            .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+            .pr(gpui::px(space(SpaceStep::Sm, cx)))
+            .h(gpui::px(ROW_ONE_LINE))
+            .gap(gpui::px(space(SpaceStep::Xs, cx)))
             .rounded(cx.theme().radius)
             .type_body(cx)
             .when(selected, |row| row.bg(cx.theme().secondary))
@@ -467,10 +467,10 @@ impl Kagan {
             })
             .child(
                 div()
-                    .w(gpui_kit::px(fixed::KIND_COLUMN))
+                    .w(gpui::px(fixed::KIND_COLUMN))
                     .type_caption(cx)
                     .font_family(cx.theme().mono_font_family.clone())
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(cx.theme().muted_foreground)
                     .child(kind),
             )

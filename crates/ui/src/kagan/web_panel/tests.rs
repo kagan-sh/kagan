@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::ui_observe::UiObserveExt as _;
-use gpui_kit::{
+use gpui::{
     App, AppContext as _, InteractiveElement as _, IntoElement as _, ParentElement as _,
     Styled as _, Window,
 };
@@ -421,30 +421,30 @@ struct Panel {
     page: bool,
 }
 
-impl gpui_kit::Render for Panel {
+impl gpui::Render for Panel {
     fn render(
         &mut self,
-        _window: &mut gpui_kit::Window,
-        cx: &mut gpui_kit::Context<Self>,
-    ) -> impl gpui_kit::IntoElement {
+        _window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
         let page = self.page.then(|| {
-            gpui_kit::div()
-                .id(gpui_kit::ElementId::Name("panel-page".into()))
+            gpui::div()
+                .id(gpui::ElementId::Name("panel-page".into()))
                 .size_full()
                 .ui_observe_as(crate::ui_registry::Facts::button("panel-page"))
                 .into_any_element()
         });
-        gpui_kit::div()
-            .size(gpui_kit::px(400.))
+        gpui::div()
+            .size(gpui::px(400.))
             .child(super::native::panel_body("panel", self.note, page, cx))
     }
 }
 
 fn drawn(
-    cx: &mut gpui_kit::TestAppContext,
+    cx: &mut gpui::TestAppContext,
     note: Option<&'static str>,
     page: bool,
-) -> (tempfile::TempDir, gpui_kit::VisualTestContext) {
+) -> (tempfile::TempDir, gpui::VisualTestContext) {
     let data = tempfile::tempdir().unwrap();
     let opened = cx.update(|cx| {
         kg_core::Workspace::open(
@@ -459,21 +459,18 @@ fn drawn(
         gpui_kit::init(cx);
         crate::theme::init_in(data.path().join("themes"), cx);
     });
-    let handle = cx.open_window(
-        gpui_kit::size(gpui_kit::px(400.), gpui_kit::px(300.)),
-        |window, cx| {
-            let view = cx.new(|_| Panel { note, page });
-            gpui_kit::component::Root::new(view, window, cx)
-        },
-    );
+    let handle = cx.open_window(gpui::size(gpui::px(400.), gpui::px(300.)), |window, cx| {
+        let view = cx.new(|_| Panel { note, page });
+        gpui_kit::component::Root::new(view, window, cx)
+    });
     (
         data,
-        gpui_kit::VisualTestContext::from_window(handle.into(), cx),
+        gpui::VisualTestContext::from_window(handle.into(), cx),
     )
 }
 
-fn placed(window: &gpui_kit::Window, name: &str) -> Option<(f32, f32)> {
-    crate::ui_registry::find(window, &gpui_kit::ElementId::Name(name.to_owned().into())).map(
+fn placed(window: &gpui::Window, name: &str) -> Option<(f32, f32)> {
+    crate::ui_registry::find(window, &gpui::ElementId::Name(name.to_owned().into())).map(
         |element| {
             let bounds = element.bounds;
             (f32::from(bounds.origin.y), f32::from(bounds.size.height))
@@ -482,13 +479,13 @@ fn placed(window: &gpui_kit::Window, name: &str) -> Option<(f32, f32)> {
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
-fn a_surface_verb_finds_the_panel_it_names(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn a_surface_verb_finds_the_panel_it_names(cx: &mut gpui::TestAppContext) {
     use kg_domain::{OpError, PluginId};
 
     let (_kagan, _window, _data) = crate::tests::kagan::open(cx);
     let plugin = PluginId("dev.example.board".into());
-    let page = |plugin: &PluginId, panel: &str, cx: &mut gpui_kit::TestAppContext| {
+    let page = |plugin: &PluginId, panel: &str, cx: &mut gpui::TestAppContext| {
         let plugin = plugin.clone();
         let panel = panel.to_owned();
         cx.read(move |cx| super::native::page(&plugin, &panel, cx))
@@ -513,8 +510,8 @@ fn a_surface_verb_finds_the_panel_it_names(cx: &mut gpui_kit::TestAppContext) {
     ));
 }
 
-#[gpui_kit::test]
-fn a_warning_alone_fills_the_panel(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn a_warning_alone_fills_the_panel(cx: &mut gpui::TestAppContext) {
     let (_themes, mut visual) = drawn(cx, Some("Saving page data needs macOS 14 or later."), false);
     visual.update(|window, cx| {
         window.draw(cx).clear(cx);
@@ -526,8 +523,8 @@ fn a_warning_alone_fills_the_panel(cx: &mut gpui_kit::TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
-fn a_warning_over_a_page_leaves_the_page_its_room(cx: &mut gpui_kit::TestAppContext) {
+#[gpui::test]
+fn a_warning_over_a_page_leaves_the_page_its_room(cx: &mut gpui::TestAppContext) {
     let (_themes, mut visual) = drawn(cx, Some("Saving page data needs macOS 14 or later."), true);
     visual.update(|window, cx| {
         window.draw(cx).clear(cx);

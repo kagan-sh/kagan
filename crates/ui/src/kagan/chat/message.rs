@@ -1,15 +1,15 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, ClipboardItem, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, div, px, relative,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, ClipboardItem, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, div, px, relative,
-};
 use kg_domain::{Attachment, MentionOf, Role, ThreadId, Timestamp};
 
 use super::ChatView;
@@ -189,7 +189,7 @@ pub(super) fn message_view(
                 column.relative().child(ring(crate::theme::radius(cx), cx))
             })
             .children(cards)
-            .when_some(wording, gpui_kit::ParentElement::child)
+            .when_some(wording, gpui::ParentElement::child)
             .children(files)
             .child(hover)
             .when(ending == prose::Ending::Block, |column| {
@@ -206,7 +206,7 @@ pub(super) fn message_view(
         .track_focus(&focus)
         .tab_stop(true)
         // Enter or Space on a message the keyboard is on copies it, as its chip's Copy does.
-        .on_key_down(move |event: &gpui_kit::KeyDownEvent, _, cx| {
+        .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
             if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                 cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
             }
@@ -334,7 +334,7 @@ fn bubble(
                 .gap(px(space(SpaceStep::Sm, cx)))
                 .items_start()
                 .children(cards)
-                .when_some(wording, gpui_kit::ParentElement::child)
+                .when_some(wording, gpui::ParentElement::child)
                 .children(files),
         )
         .when(focused, |bubble| bubble.child(ring(radius, cx)))
@@ -456,8 +456,8 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
             }),
         )
     });
-    chip.when(!focused, gpui_kit::Styled::invisible)
-        .group_hover("chat-message", gpui_kit::Styled::visible)
+    chip.when(!focused, gpui::Styled::invisible)
+        .group_hover("chat-message", gpui::Styled::visible)
         .child(
             div()
                 .type_caption(cx)
@@ -486,7 +486,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
 }
 
 // The pill's left edge dissolves into the words under it, so a full line does not end on a cut.
-fn fade(id: u64, surface: gpui_kit::Hsla, cx: &App) -> AnyElement {
+fn fade(id: u64, surface: gpui::Hsla, cx: &App) -> AnyElement {
     let width = px(space(SpaceStep::Lg, cx));
     div()
         .id(format!("chat-copy-fade-{id}"))
@@ -496,10 +496,10 @@ fn fade(id: u64, surface: gpui_kit::Hsla, cx: &App) -> AnyElement {
         .top_0()
         .bottom_0()
         .w(width)
-        .bg(gpui_kit::linear_gradient(
+        .bg(gpui::linear_gradient(
             90.,
-            gpui_kit::linear_color_stop(surface.opacity(0.), 0.),
-            gpui_kit::linear_color_stop(surface, 1.),
+            gpui::linear_color_stop(surface.opacity(0.), 0.),
+            gpui::linear_color_stop(surface, 1.),
         ))
         .into_any_element()
 }
@@ -632,13 +632,13 @@ fn thread_pill(
     let focus = crate::kagan::tab_stop(window, cx, format!("chat-thread-ref-{msg}-{index}-focus"));
     let target = tid.clone();
     let go = kagan.clone();
-    let open = move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+    let open = move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
         let target = target.clone();
         _ = go.update(cx, |kagan, cx| kagan.select(target, window, cx));
     };
     let key_target = tid.clone();
     let key_go = kagan.clone();
-    let key_open = move |event: &gpui_kit::KeyDownEvent, window: &mut Window, cx: &mut App| {
+    let key_open = move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
         if matches!(event.keystroke.key.as_str(), "enter" | "space") {
             let target = key_target.clone();
             _ = key_go.update(cx, |kagan, cx| kagan.select(target, window, cx));
@@ -724,7 +724,7 @@ pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
         .text_color(quiet_ink(cx))
         .child(
             SelectableText::new(
-                gpui_kit::ElementId::Name(format!("chat-notice-text-{id}").into()),
+                gpui::ElementId::Name(format!("chat-notice-text-{id}").into()),
                 text.to_owned(),
             )
             .document_order(super::order(id, 0, 0)),

@@ -1,4 +1,4 @@
-use gpui_kit::{AppContext as _, TestAppContext, px, size};
+use gpui::{AppContext as _, TestAppContext, px, size};
 use kg_domain::DiffSide;
 
 use crate::kagan::review_read;
@@ -9,11 +9,11 @@ use super::{
     wait_until,
 };
 
-fn tops_differ(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> bool {
+fn tops_differ(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) -> bool {
     (row_top(cx, window, "comment-Old-2") - row_top(cx, window, "comment-New-2")).abs() > 0.5
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn side_by_side_pairs_a_replacement_and_remembers_the_choice(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (thread, repo) = repo_thread(cx, window, data.path());
@@ -64,7 +64,7 @@ fn side_by_side_pairs_a_replacement_and_remembers_the_choice(cx: &mut TestAppCon
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_comment_on_either_side_lands_on_that_side(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -114,7 +114,7 @@ fn a_comment_on_either_side_lands_on_that_side(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_comment_on_an_unchanged_line_stays_drawn_in_both_layouts(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -146,7 +146,7 @@ fn a_comment_on_an_unchanged_line_stays_drawn_in_both_layouts(cx: &mut TestAppCo
     assert!(shows(cx, window, "review-remove-0"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_pane_draws_inline_with_the_choice_kept(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -165,7 +165,7 @@ fn a_narrow_pane_draws_inline_with_the_choice_kept(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "review-split"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn next_and_previous_change_move_the_same_way_in_both_layouts(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());

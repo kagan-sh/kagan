@@ -4,7 +4,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
 use kg_core::{Grid, Workspace};
 use kg_domain::{
     EnvironmentSpec, Op, OpResult, PluginOp, PreferenceOp, Project, ProjectId, ProjectKind, Run,
@@ -93,7 +93,7 @@ pub(crate) fn open(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, 
 /// bindings arrive.
 pub(crate) fn open_then(
     cx: &mut TestAppContext,
-    keys: impl FnOnce(&mut gpui_kit::App),
+    keys: impl FnOnce(&mut gpui::App),
 ) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let data = setup_then(cx, true, keys);
     let task = cx.update(crate::kagan::open);
@@ -126,7 +126,7 @@ pub(in crate::tests) fn setup_with(cx: &mut TestAppContext, seeded: bool) -> tem
 pub(in crate::tests) fn setup_then(
     cx: &mut TestAppContext,
     seeded: bool,
-    keys: impl FnOnce(&mut gpui_kit::App),
+    keys: impl FnOnce(&mut gpui::App),
 ) -> tempfile::TempDir {
     let data = tempfile::tempdir().unwrap();
     if seeded {
@@ -334,7 +334,7 @@ pub(in crate::tests) fn show_panels(cx: &mut TestAppContext, window: AnyWindowHa
 pub(in crate::tests) fn count_repaints(
     cx: &mut TestAppContext,
     view: &Entity<TerminalView>,
-) -> (Rc<Cell<usize>>, gpui_kit::Subscription) {
+) -> (Rc<Cell<usize>>, gpui::Subscription) {
     let count = Rc::new(Cell::new(0));
     let seen = count.clone();
     let subscription = cx.update(|cx| cx.observe(view, move |_, _| seen.set(seen.get() + 1)));
@@ -484,10 +484,7 @@ pub(in crate::tests) fn scroll_form_to_end(cx: &mut TestAppContext, window: AnyW
             window,
             &ElementId::Name("start-fields".into()),
             None,
-            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
-                gpui_kit::px(0.),
-                gpui_kit::px(-10_000.),
-            )),
+            gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-10_000.))),
             cx,
         )
         .unwrap();
@@ -503,7 +500,7 @@ pub(in crate::tests) fn scroll_form_to_start(cx: &mut TestAppContext, window: An
             window,
             &ElementId::Name("start-fields".into()),
             None,
-            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(10_000.))),
+            gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(10_000.))),
             cx,
         )
         .unwrap();

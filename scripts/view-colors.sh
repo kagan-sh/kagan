@@ -45,7 +45,7 @@ RULES = {
     # A geometry size named in a view instead of a token or a design::geometry file.
     "const": re.compile(
         r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+[A-Z][A-Z0-9_]*\s*:\s*"
-        r"(?:f32|f64|gpui_kit::Rems|Rems|Pixels)\s*="
+        r"(?:f32|f64|gpui::Rems|Rems|Pixels)\s*="
     ),
     # A raw kit button instead of design::Button or design::IconButton.
     "button": re.compile(r"(?<![A-Za-z_])Button::new"),

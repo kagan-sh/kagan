@@ -32,7 +32,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -160,7 +160,7 @@ struct Opened {
     _data: TempDir,
 }
 
-impl gpui_kit::Global for Opened {}
+impl gpui::Global for Opened {}
 
 fn open(cx: &mut TestAppContext, plugins: &[Plugin]) {
     let data = tempfile::tempdir().unwrap();
@@ -309,7 +309,7 @@ fn answer_standalone(cx: &mut TestAppContext, option: &str) {
     cx.foreground_executor().block_test(answered).unwrap();
 }
 
-fn plugin_op(cx: &mut TestAppContext, op: PluginOp) -> gpui_kit::Task<Result<OpResult, OpError>> {
+fn plugin_op(cx: &mut TestAppContext, op: PluginOp) -> gpui::Task<Result<OpResult, OpError>> {
     let task = cx.update(|cx| Workspace::dispatch(Op::Plugin(op), cx));
     cx.run_until_parked();
     task
@@ -392,7 +392,7 @@ fn cli_plugin() -> TempDir {
     dir
 }
 
-fn hanging_calls(cx: &mut TestAppContext) -> [gpui_kit::Task<Result<OpResult, OpError>>; 2] {
+fn hanging_calls(cx: &mut TestAppContext) -> [gpui::Task<Result<OpResult, OpError>>; 2] {
     let tool = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::CallTool {
@@ -533,7 +533,7 @@ fn queue_folder(
     cx: &mut TestAppContext,
 ) -> (
     async_channel::Sender<()>,
-    gpui_kit::Task<Result<OpResult, OpError>>,
+    gpui::Task<Result<OpResult, OpError>>,
     tempfile::TempDir,
 ) {
     let notes = tempfile::tempdir().unwrap();
@@ -1238,7 +1238,7 @@ fn plugin_loaded(cx: &mut TestAppContext, id: &str) -> bool {
     })
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tool_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let subscriber = event_plugin(
@@ -1317,7 +1317,7 @@ import * as threads from "kagan/threads";
 
 "#;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn wait_event_returns_a_tool_ended_row(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&["threads"], WAIT_TOOL_ENDED);
     open(cx, &[installed(plugin.path())]);
@@ -1538,7 +1538,7 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         })
         .detach();
     });
-    let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
+    let handle = cx.add_window(|_, _| gpui::EmptyView);
     let task = cx.update(|cx| {
         handle
             .update(cx, |_, _window, cx| {
@@ -1571,7 +1571,7 @@ fn request_page(
     cx: &mut TestAppContext,
     run: &PageRun,
     raw: &str,
-) -> gpui_kit::Task<Result<serde_json::Value, String>> {
+) -> gpui::Task<Result<serde_json::Value, String>> {
     let alive = std::sync::Arc::downgrade(&run.life);
     cx.update(|cx| {
         crate::PluginHost::global(cx).update(cx, |host, cx| {
@@ -1624,7 +1624,7 @@ import {{ writeFile }} from "fs/promises";
         ),
     )
     .unwrap();
-    let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
+    let handle = cx.add_window(|_, _| gpui::EmptyView);
     let task = cx.update(|cx| {
         handle
             .update(cx, |_, _window, cx| {

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use serde_json::json;
 
 #[cfg(unix)]
@@ -11,11 +11,11 @@ use super::label;
 use super::{bounds_of, focused_of, press_key, send, shows};
 use super::{click, open, present, set_preference, wait_until};
 #[cfg(unix)]
-use gpui_kit::AppContext as _;
+use gpui::AppContext as _;
 #[cfg(unix)]
-use gpui_kit::InputEvent as _;
+use gpui::InputEvent as _;
 #[cfg(unix)]
-use gpui_kit::px;
+use gpui::px;
 
 /// Nothing listens on port 1, so the usage request is refused at once and reaches no provider.
 const REFUSED: &str = "http://127.0.0.1:1/wham/usage";
@@ -32,7 +32,7 @@ fn point_at(cx: &mut TestAppContext, home: PathBuf) {
     cx.update(|cx| kg_core::use_codex_source(cx, Some(home), REFUSED.to_owned()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_usage_button_follows_the_preference(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     wait_until(cx, |cx| present(cx, window, "usage"));
@@ -40,7 +40,7 @@ fn the_usage_button_follows_the_preference(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !present(cx, window, "usage"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_popup_says_when_no_provider_is_signed_in(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     point_at(cx, data.path().join("no-codex"));
@@ -56,7 +56,7 @@ fn the_popup_says_when_no_provider_is_signed_in(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_reading_that_fails_offers_a_retry(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     point_at(cx, sign_in(data.path()));
@@ -67,7 +67,7 @@ fn a_reading_that_fails_offers_a_retry(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn claude_is_started_only_when_the_popup_opens(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -89,7 +89,7 @@ fn claude_is_started_only_when_the_popup_opens(cx: &mut TestAppContext) {
 
 // C38: one section per sign-in, each limit in words with what is left, and eight rows in view.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn ten_limits_read_in_words_and_stop_at_eight_rows(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -193,7 +193,7 @@ fn wide_claude() -> (String, i64) {
 
 // C38/B1: the percent and its time stay 4 points apart at 100% and at the longest reset.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_percent_and_the_time_keep_their_gap_at_the_widest_values(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("claude-bin");
@@ -225,7 +225,7 @@ fn the_percent_and_the_time_keep_their_gap_at_the_widest_values(cx: &mut TestApp
 
 /// Two sign-ins: ten Claude limits and an expired Codex sign-in.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn two_sign_ins_keep_one_head_and_eight_rows_in_view(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("claude-bin");
@@ -263,7 +263,7 @@ fn two_sign_ins_keep_one_head_and_eight_rows_in_view(cx: &mut TestAppContext) {
 
 // C38/B2: the list keeps the sidebar's scroll line, so a row ends before the 6-point gutter.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_usage_list_keeps_the_scroll_gutter(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("claude-bin");
@@ -285,12 +285,12 @@ fn the_usage_list_keeps_the_scroll_gutter(cx: &mut TestAppContext) {
     send(
         cx,
         window,
-        gpui_kit::ScrollEvent {
+        gpui::ScrollEvent {
             position: center,
-            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-80.))),
-            modifiers: gpui_kit::Modifiers::default(),
-            touch_phase: gpui_kit::TouchPhase::Moved,
-            source: gpui_kit::ScrollSource::Pointer,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-80.))),
+            modifiers: gpui::Modifiers::default(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         }
         .to_platform_input(),
     );
@@ -311,7 +311,7 @@ fn the_usage_list_keeps_the_scroll_gutter(cx: &mut TestAppContext) {
 
 // C38: a signed-out sign-in says so and keeps its door; a door that cannot start says why.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_signed_out_provider_says_so_and_offers_its_door(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     point_at(cx, expired_sign_in(data.path()));
@@ -395,7 +395,7 @@ fn fake_claude() -> Claude {
 
 // C38: a keyboard alone walks the popover's own controls, and Escape gives the pie back.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_keyboard_walks_the_usage_popover_and_escape_returns_to_the_pie(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     point_at(cx, expired_sign_in(data.path()));
@@ -452,7 +452,7 @@ fn the_keyboard_walks_the_usage_popover_and_escape_returns_to_the_pie(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn antigravity_limits_and_signed_out_door_render_in_the_popover(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     point_at(cx, data.path().join("no-codex"));

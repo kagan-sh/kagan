@@ -1,9 +1,9 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, IconName, Sizable as _};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     div, px, svg,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{Icon, IconName, Sizable as _};
 use kg_domain::{AGENT_MARKS, Program, ProgramSource, agent_mark};
 
 use crate::kagan::controls::program_key;
@@ -71,7 +71,7 @@ pub(crate) fn program_mark(
         .rounded(px(crate::theme::radius(cx)))
         .bg(cx.theme().border)
         .type_body(cx)
-        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(cx.theme().foreground)
         .child(letter)
         .into_any_element()
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn every_mark_path_is_bundled() {
-        use gpui_kit::AssetSource as _;
+        use gpui::AssetSource as _;
         for (command, path) in kg_domain::AGENT_MARKS {
             let bundled = crate::brand::Assets.load(path).ok().flatten();
             assert!(

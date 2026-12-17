@@ -1,7 +1,7 @@
 use super::chord;
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentOp, EnvironmentProvider, EnvironmentStatus, Op, OpResult, ProjectId, ThreadId,
@@ -15,7 +15,7 @@ use super::{
     scroll_form_to_end, shell, shows, thread_record, wait_until,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_second_start_while_the_first_is_preparing_makes_no_second_thread(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let folder = data.path().join("plain");
@@ -76,7 +76,7 @@ pub(in crate::tests) fn environment_of(
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_branch_read_shows_its_error_and_starts_nothing(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -102,7 +102,7 @@ fn a_failed_branch_read_shows_its_error_and_starts_nothing(cx: &mut TestAppConte
     assert!(threads_in(cx, &project.id).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_worktree_starts_from_the_branch_on_screen_after_a_switch(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -121,7 +121,7 @@ fn a_worktree_starts_from_the_branch_on_screen_after_a_switch(cx: &mut TestAppCo
     assert_eq!(head_commit(&environment.path), pinned);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_window_before_a_worktree_is_prepared_still_finishes_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -157,7 +157,7 @@ fn closing_the_window_before_a_worktree_is_prepared_still_finishes_it(cx: &mut T
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_detached_head_offers_a_worktree_from_its_commit(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -178,7 +178,7 @@ fn a_detached_head_offers_a_worktree_from_its_commit(cx: &mut TestAppContext) {
     assert_eq!(environment.base_branch.as_deref(), Some(head.as_str()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn retry_recovers_a_failed_branch_read_through_its_action(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -211,7 +211,7 @@ pub(in crate::tests) fn head_commit(repo: &Path) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_folder_actions_pick_the_folder_from_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -231,7 +231,7 @@ fn the_folder_actions_pick_the_folder_from_the_keyboard(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_worktree_can_start_from_another_local_branch(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -275,7 +275,7 @@ fn a_worktree_can_start_from_another_local_branch(cx: &mut TestAppContext) {
     assert_eq!(head_commit(&repo), base_commit);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_folder_can_check_out_another_local_branch(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -306,7 +306,7 @@ fn the_project_folder_can_check_out_another_local_branch(cx: &mut TestAppContext
     assert_eq!(head_commit(&repo), topic);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_dirty_project_folder_stays_on_its_branch(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -351,7 +351,7 @@ fn other_branch(repo: &Path) -> (String, String, String) {
     (base, base_commit, topic)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_the_branch_menu_before_the_start_screen(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());

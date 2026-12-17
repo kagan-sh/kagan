@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, ThreadOp};
 
@@ -29,7 +29,7 @@ fn review_open(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, temp
     (kagan, window, data)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_review_previews_the_file_on_screen(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = review_open(cx);
     click(cx, window, "review-preview");
@@ -40,7 +40,7 @@ fn the_review_previews_the_file_on_screen(cx: &mut TestAppContext) {
     assert_eq!(value_of(cx, window, "preview-size"), Some("8 B".into()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn copy_path_puts_the_previewed_path_on_the_clipboard(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = review_open(cx);
     click(cx, window, "review-preview");
@@ -50,7 +50,7 @@ fn copy_path_puts_the_previewed_path_on_the_clipboard(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), Some("notes.txt"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_image_preview_shows_its_size_and_caption(cx: &mut TestAppContext) {
     const PIXEL: &[u8] = &[
         0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
@@ -78,7 +78,7 @@ fn an_image_preview_shows_its_size_and_caption(cx: &mut TestAppContext) {
     assert_eq!(value_of(cx, window, "preview-size"), Some("70 B".into()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_high_resolution_image_fits_the_preview_viewport(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (thread, repo) = repo_thread(cx, window, data.path());
@@ -86,10 +86,7 @@ fn a_high_resolution_image_fits_the_preview_viewport(cx: &mut TestAppContext) {
     image::DynamicImage::ImageRgba8(large)
         .save_with_format(repo.join("large.png"), image::ImageFormat::Png)
         .unwrap();
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(600.), gpui_kit::px(500.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(600.), gpui::px(500.)));
     cx.run_until_parked();
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| {
@@ -118,7 +115,7 @@ fn a_high_resolution_image_fits_the_preview_viewport(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_path_outside_the_thread_keeps_the_tab_and_says_why(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (thread, _repo) = repo_thread(cx, window, data.path());
@@ -137,7 +134,7 @@ fn a_path_outside_the_thread_keeps_the_tab_and_says_why(cx: &mut TestAppContext)
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_switch_closes_the_preview(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = review_open(cx);
     with_sh(cx);
@@ -173,7 +170,7 @@ fn a_thread_switch_closes_the_preview(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !present(cx, window, "right-tab-preview"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_preview_for_a_named_thread_opens_that_thread_and_its_tab(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (thread, _repo) = repo_thread(cx, window, data.path());
@@ -194,7 +191,7 @@ fn a_preview_for_a_named_thread_opens_that_thread_and_its_tab(cx: &mut TestAppCo
     assert_eq!(value_of(cx, window, "preview-size"), Some("8 B".into()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_add_menu_does_not_offer_preview(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -203,7 +200,7 @@ fn the_add_menu_does_not_offer_preview(cx: &mut TestAppContext) {
     assert!(present(cx, window, "right-add-terminal"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_line_fades_at_the_panes_edge(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (thread, repo) = repo_thread(cx, window, data.path());
@@ -238,7 +235,7 @@ fn a_long_line_fades_at_the_panes_edge(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_short_line_has_no_fade(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (thread, repo) = repo_thread(cx, window, data.path());

@@ -1,4 +1,4 @@
-use gpui_kit::{Context, Window};
+use gpui::{Context, Window};
 use kg_domain::SurfacePlacement;
 use kg_plugins::PluginHost;
 

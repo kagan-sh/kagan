@@ -1,7 +1,5 @@
 //! The plugin host: discovery, activation, contributions, and the panels and pages plugins add.
 
-extern crate gpui_kit as gpui;
-
 mod authoring;
 mod call;
 mod install;
@@ -26,7 +24,7 @@ mod tests;
 
 use std::rc::Rc;
 
-use gpui_kit::App;
+use gpui::App;
 use kg_domain::{OpError, PluginId, ThemeFile};
 use serde_json::Value;
 

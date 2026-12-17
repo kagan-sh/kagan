@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
@@ -116,7 +116,7 @@ fn ask_result(cx: &mut TestAppContext, input: Value) -> (String, bool) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_gets_the_reply_of_an_export_it_may_call(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["lookup"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
@@ -135,7 +135,7 @@ fn a_plugin_gets_the_reply_of_an_export_it_may_call(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_call_to_a_name_the_callee_does_not_export_is_refused(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["lookup"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
@@ -151,7 +151,7 @@ fn a_call_to_a_name_the_callee_does_not_export_is_refused(cx: &mut TestAppContex
     assert!(text.contains("does not export missing"), "{text}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_call_to_a_plugin_the_caller_never_asked_for_is_refused(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["lookup"]), CALLEE_MAIN);
     let asker = job_plugin(
@@ -174,7 +174,7 @@ fn a_call_to_a_plugin_the_caller_never_asked_for_is_refused(cx: &mut TestAppCont
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_caller_whose_approval_left_out_the_call_does_not_start(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["lookup"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
@@ -220,7 +220,7 @@ fn a_call_shows_on_the_install_screen_and_needs_approval() {
     assert!(asked.intersect(&Grant::default()).powers.calls.is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_call_to_a_disabled_plugin_is_refused(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["lookup"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
@@ -238,7 +238,7 @@ fn a_call_to_a_disabled_plugin_is_refused(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_export_rejects_the_call_with_its_message(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["broken"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
@@ -254,7 +254,7 @@ fn a_failed_export_rejects_the_call_with_its_message(cx: &mut TestAppContext) {
     assert!(text.contains("no luck"), "{text}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_call_that_is_never_answered_times_out(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["hang"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
@@ -285,7 +285,7 @@ fn a_call_that_is_never_answered_times_out(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_call_made_while_the_caller_loads_answers_without_a_panic(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["lookup"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), BOOT_CALLER_MAIN);
@@ -321,7 +321,7 @@ fn exports_are_unique_nonempty_names() {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_call_reply_hides_the_callee_secrets(cx: &mut TestAppContext) {
     const SECRET: &str = "lin_api_7f3c9d1e";
     let target = job_plugin(
@@ -362,7 +362,7 @@ fn a_call_reply_hides_the_callee_secrets(cx: &mut TestAppContext) {
     assert!(!text.contains(SECRET), "{text}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_call_input_is_capped_at_64_kib(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["size"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
@@ -390,7 +390,7 @@ fn a_call_input_is_capped_at_64_kib(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_call_reply_is_capped_at_64_kib(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["echo_size"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
@@ -418,7 +418,7 @@ fn a_call_reply_is_capped_at_64_kib(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_call_to_a_plugin_unloaded_before_it_answers_ends_unloaded(cx: &mut TestAppContext) {
     let target = job_plugin(CALLEE, exporting(&["hang"]), CALLEE_MAIN);
     let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);

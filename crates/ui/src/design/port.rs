@@ -1,10 +1,10 @@
-use gpui_kit::component::InteractiveElementExt as _;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{ActiveTheme as _, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_kit::component::InteractiveElementExt as _;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::{ActiveTheme as _, v_flex};
 
 use super::fixed;
 use crate::ui_observe::UiObserveExt as _;
@@ -53,7 +53,7 @@ pub(crate) fn scroll_port(
                                 .mode(ScrollbarMode::Scrolling)
                                 .viewport_from_layout()
                                 .styles(|styles| {
-                                    let track = gpui_kit::transparent_black();
+                                    let track = gpui::transparent_black();
                                     let thumb = fixed::SCROLL_THUMB;
                                     let hover = fixed::SCROLL_THUMB_HOVER;
                                     styles

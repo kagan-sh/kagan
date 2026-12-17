@@ -1,4 +1,4 @@
-use gpui_kit::Modifiers;
+use gpui::Modifiers;
 use kg_core::{Motion, Mouse};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

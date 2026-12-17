@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{OpResult, Plugin, PluginId};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -109,7 +109,7 @@ fn plugin_log(data: &Path) -> String {
     text
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_schedule_wakes_the_plugin_once_per_interval_and_waits_for_each_run(cx: &mut TestAppContext) {
     let plugin = scheduled_plugin(&json!([{ "id": "tick", "every": 1 }]));
     let data = tempfile::tempdir().unwrap();
@@ -142,7 +142,7 @@ fn a_schedule_wakes_the_plugin_once_per_interval_and_waits_for_each_run(cx: &mut
     assert_eq!(scheduled_generation(cx), 2);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_run_that_throws_retires_its_load_so_the_next_run_starts_a_new_one(cx: &mut TestAppContext) {
     let plugin = scheduled_plugin_with(&json!([{ "id": "tick", "every": 1 }]), SCHEDULE_THROWS);
     let data = tempfile::tempdir().unwrap();
@@ -169,7 +169,7 @@ fn a_run_that_throws_retires_its_load_so_the_next_run_starts_a_new_one(cx: &mut 
     assert_eq!(scheduled_generation(cx), 2);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn disabling_a_scheduled_plugin_stops_its_clock(cx: &mut TestAppContext) {
     let plugin = scheduled_plugin(&json!([{ "id": "tick", "every": 1 }]));
     let data = tempfile::tempdir().unwrap();

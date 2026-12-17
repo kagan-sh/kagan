@@ -29,8 +29,8 @@ fn write_png(plugin: &PluginId, bytes: Vec<u8>) -> Result<HostValue, HostError> 
         if !allowed {
             return Err(HostError::new("clipboard write is not granted"));
         }
-        let image = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes);
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image));
+        let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
         Ok(HostValue::Null)
     })?
 }

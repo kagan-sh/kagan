@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(target_os = "macos"))]
 use std::time::Duration;
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Pixels, ScrollDelta, Task, point, px,
 };
 use kg_core::{UiJob, Workspace};
@@ -69,7 +69,7 @@ fn closed() -> OpError {
     OpError::Failed("window closed".into())
 }
 
-async fn drive(op: UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
+async fn drive(op: UiOp, cx: &mut gpui::AsyncApp) -> Result<OpResult, OpError> {
     if let UiOp::Snapshot { window } = op {
         return snapshot_with_pages(window, cx).await;
     }
@@ -79,7 +79,7 @@ async fn drive(op: UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpErro
     drive_native(op, cx)
 }
 
-fn drive_native(op: UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
+fn drive_native(op: UiOp, cx: &mut gpui::AsyncApp) -> Result<OpResult, OpError> {
     let _armed = crate::synthetic::arm();
     let index = window_index(&op);
     let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
@@ -99,7 +99,7 @@ fn page_ref(element_id: &str) -> Option<(&str, u32)> {
     Some((parent, ref_id.parse().ok()?))
 }
 
-async fn page_action(op: &UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<Option<OpResult>, OpError> {
+async fn page_action(op: &UiOp, cx: &mut gpui::AsyncApp) -> Result<Option<OpResult>, OpError> {
     let (element_id, index) = match op {
         UiOp::Click {
             element_id, window, ..
@@ -164,7 +164,7 @@ async fn page_action(op: &UiOp, cx: &mut gpui_kit::AsyncApp) -> Result<Option<Op
     Ok(Some(OpResult::Done))
 }
 
-async fn snapshot_with_pages(index: u32, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
+async fn snapshot_with_pages(index: u32, cx: &mut gpui::AsyncApp) -> Result<OpResult, OpError> {
     let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
     let base = cx
         .update_window(handle, |_, window, cx| {
@@ -239,7 +239,7 @@ fn merge_pages(snapshot: UiSnapshot, pages: Vec<(String, BrowserSnapshot)>) -> U
     }
 }
 
-async fn drive_surface(op: SurfaceOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpResult, OpError> {
+async fn drive_surface(op: SurfaceOp, cx: &mut gpui::AsyncApp) -> Result<OpResult, OpError> {
     let warmed = cx.update(|cx| {
         crate::kagan::warm_surface(&op, cx).map(|task| cx.spawn(async move |_| task.await))
     });
@@ -270,7 +270,7 @@ async fn drive_surface(op: SurfaceOp, cx: &mut gpui_kit::AsyncApp) -> Result<OpR
 fn publish(
     claimed: &AtomicBool,
     sender: &async_channel::Sender<Result<(Target, bool), OpError>>,
-    window: &gpui_kit::Window,
+    window: &gpui::Window,
 ) {
     if claimed.swap(true, Ordering::SeqCst) {
         return;
@@ -287,7 +287,7 @@ fn publish(
 async fn capture_after_present(
     index: u32,
     path: PathBuf,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<OpResult, OpError> {
     let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
     let visible = cx
@@ -368,7 +368,7 @@ fn start_pages(handle: AnyWindowHandle, cx: &mut App) -> Vec<PageCapture> {
 #[cfg(not(target_os = "macos"))]
 fn pages_in(
     handle: AnyWindowHandle,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<(Vec<PageCapture>, f32), OpError> {
     cx.update_window(handle, |_, window, cx| {
         Ok((start_pages(handle, cx), window.scale_factor()))
@@ -448,7 +448,7 @@ fn client_crop(
 
 // The native id is read on the window's thread; the capture itself runs off it.
 #[cfg(not(target_os = "macos"))]
-fn target_in(handle: AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) -> Result<Target, OpError> {
+fn target_in(handle: AnyWindowHandle, cx: &mut gpui::AsyncApp) -> Result<Target, OpError> {
     cx.update_window(handle, |_, window, _| window_target(window))
         .map_err(|_| closed())?
 }
@@ -460,7 +460,7 @@ async fn shoot(
     current: bool,
     pages: Vec<PageCapture>,
     scale: f32,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<OpResult, OpError> {
     let pages = collect_pages(pages).await?;
     if pages.is_empty() {
@@ -498,7 +498,7 @@ fn captured(target: Target, path: &Path, current: bool) -> Result<OpResult, OpEr
 async fn capture_scene(
     index: u32,
     path: PathBuf,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<OpResult, OpError> {
     let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
     let captured = cx
@@ -590,7 +590,7 @@ fn no_window_message(index: u32, open: usize) -> String {
 #[cfg(test)]
 mod tests;
 
-fn run_op(op: UiOp, window: &mut gpui_kit::Window, cx: &mut App) -> Result<OpResult, OpError> {
+fn run_op(op: UiOp, window: &mut gpui::Window, cx: &mut App) -> Result<OpResult, OpError> {
     crate::ui_dispatch::render_frame(window, cx);
     match op {
         UiOp::Snapshot { window: index } => {
@@ -662,7 +662,7 @@ fn run_op(op: UiOp, window: &mut gpui_kit::Window, cx: &mut App) -> Result<OpRes
             if !crate::presentation::is_offscreen(cx) {
                 return Err(OpError::Invalid(kg_domain::UI_RESIZE_VISIBLE.into()));
             }
-            window.resize(gpui_kit::size(px(f32::from(width)), px(f32::from(height))));
+            window.resize(gpui::size(px(f32::from(width)), px(f32::from(height))));
             window.refresh();
             flush(window, cx);
             Ok(OpResult::Done)
@@ -674,7 +674,7 @@ fn run_op(op: UiOp, window: &mut gpui_kit::Window, cx: &mut App) -> Result<OpRes
     }
 }
 
-fn flush(window: &mut gpui_kit::Window, cx: &mut App) {
+fn flush(window: &mut gpui::Window, cx: &mut App) {
     for _ in 0..8 {
         crate::ui_dispatch::render_frame(window, cx);
     }
@@ -684,7 +684,7 @@ fn flush(window: &mut gpui_kit::Window, cx: &mut App) {
 type Target = isize;
 
 #[cfg(not(target_os = "macos"))]
-fn window_target(window: &gpui_kit::Window) -> Result<Target, OpError> {
+fn window_target(window: &gpui::Window) -> Result<Target, OpError> {
     #[cfg(target_os = "windows")]
     {
         windows::hwnd(window)

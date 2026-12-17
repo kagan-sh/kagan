@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, Skill, SkillOp, SkillSource};
 use serde_json::json;
 
@@ -46,7 +46,7 @@ fn names(skills: &[Skill]) -> Vec<&str> {
     skills.iter().map(|skill| skill.name.as_str()).collect()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_installed_plugin_skill_is_listed_under_the_plugin_folder(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     with_skill(plugin.path(), "demo");
@@ -63,7 +63,7 @@ fn an_installed_plugin_skill_is_listed_under_the_plugin_folder(cx: &mut TestAppC
     assert!(skills[0].path.as_ref().unwrap().starts_with(root));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_record_with_no_skill_list_gets_one_at_startup(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     with_skill(plugin.path(), "demo");
@@ -76,7 +76,7 @@ fn a_record_with_no_skill_list_gets_one_at_startup(cx: &mut TestAppContext) {
     assert_eq!(names(&plugin_skills(cx)), ["demo"]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn reload_replaces_the_plugin_skill_list(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     with_skill(plugin.path(), "demo");
@@ -100,7 +100,7 @@ fn reload_replaces_the_plugin_skill_list(cx: &mut TestAppContext) {
     assert_eq!(names(&plugin_skills(cx)), ["next"]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_running_plugins_cli_commands_appear_in_the_generated_skill(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let mut manifest = sample_manifest();
@@ -165,7 +165,7 @@ fn a_cli_group_name_is_lowercase_words() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_disabled_plugins_commands_leave_the_generated_skill(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let mut manifest = sample_manifest();

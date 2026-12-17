@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
-use gpui_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
-use gpui_kit::component::text::TextView;
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, ClipboardItem, Context, ElementId, Image, ImageSource, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
 };
+use gpui_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
+use gpui_kit::component::text::TextView;
+use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 use kg_domain::{PreviewImageFormat, PreviewKind};
 
 use super::super::chat::prototype::Scripts;
@@ -77,7 +77,7 @@ impl Preview {
                             .child(
                                 div()
                                     .flex_none()
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .child(name.to_owned()),
                             )
                             .ui_container(),
@@ -204,7 +204,7 @@ fn plain_text(text: &str, preview: &Preview, cx: &mut Context<Kagan>) -> AnyElem
     let fade_w = px(review::LINE_FADE_WIDTH);
     let edge = preview.scroll.bounds().size.width - preview.scroll.offset().x;
     let lines = text.lines().enumerate().map(|(index, line)| {
-        let width = gpui_kit::px(crate::theme::mono_width(
+        let width = gpui::px(crate::theme::mono_width(
             crate::theme::mono_columns(line),
             cx,
         ));
@@ -217,10 +217,10 @@ fn plain_text(text: &str, preview: &Preview, cx: &mut Context<Kagan>) -> AnyElem
                 .bottom_0()
                 .left(edge - fade_w)
                 .w(fade_w)
-                .bg(gpui_kit::linear_gradient(
+                .bg(gpui::linear_gradient(
                     90.,
-                    gpui_kit::linear_color_stop(cx.theme().background.opacity(0.), 0.),
-                    gpui_kit::linear_color_stop(cx.theme().background, 1.),
+                    gpui::linear_color_stop(cx.theme().background.opacity(0.), 0.),
+                    gpui::linear_color_stop(cx.theme().background, 1.),
                 ))
                 .into_any_element()
         });
@@ -279,7 +279,7 @@ fn markdown(text: &str, cx: &mut Context<Kagan>) -> AnyElement {
         .into_any_element()
 }
 
-fn document_image(_: &gpui_kit::SharedUri) -> ImageSource {
+fn document_image(_: &gpui::SharedUri) -> ImageSource {
     ImageSource::Image(Arc::new(Image::empty()))
 }
 

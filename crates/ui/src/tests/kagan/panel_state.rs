@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use gpui_kit::{TestAppContext, px, size};
+use gpui::{TestAppContext, px, size};
 use kg_domain::{Plugin, PluginId};
 
 use super::{click, open_surface, open_with_plugins_then, run_shell, shows, wait_until};
@@ -62,7 +62,7 @@ fn yes() -> kg_domain::InteractionOption {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_threads_panel_and_its_plugin_tab_belong_to_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
     let first = run_shell(cx);
@@ -94,7 +94,7 @@ fn a_threads_panel_and_its_plugin_tab_belong_to_it(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn opening_the_panel_in_one_thread_leaves_the_next_closed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
     let first = run_shell(cx);
@@ -111,7 +111,7 @@ fn opening_the_panel_in_one_thread_leaves_the_next_closed(cx: &mut TestAppContex
     wait_until(cx, |cx| shows(cx, window, "details-header"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_brings_the_panels_forward_and_gives_them_back_when_answered(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_side);
     let id = run_shell(cx);
@@ -132,7 +132,7 @@ fn a_question_brings_the_panels_forward_and_gives_them_back_when_answered(cx: &m
     wait_until(cx, |cx| !shows(cx, window, "right-overlay-panel"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_panel_the_person_opened_stays_when_a_question_is_answered(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
     let id = run_shell(cx);

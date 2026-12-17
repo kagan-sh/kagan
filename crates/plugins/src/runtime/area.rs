@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use gpui_kit::{App, Entity};
+use gpui::{App, Entity};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, PluginId, ThreadOp};
 use serde::Deserialize;

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::{AppContext as _, AsyncApp, Entity};
+use gpui::{AppContext as _, AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{
     GIT_SOURCE, Op, OpError, OpResult, OutdatedPlugin, Plugin, PluginId, ThreadId, ThreadOp,

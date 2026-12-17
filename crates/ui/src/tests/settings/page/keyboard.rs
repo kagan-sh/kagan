@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_domain::{FIXED_KEYS, KeyPlatform, KeymapOp, Op};
 
 use super::{aria_label, bound_keycap, keyboard_with_navigator, run_op, tab_to, try_op};
@@ -49,7 +49,7 @@ fn line_height(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str) -> f
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn leaving_settings_at_the_minimum_brings_back_the_window_layout(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(696.), px(720.)));
@@ -95,7 +95,7 @@ fn leaving_settings_at_the_minimum_brings_back_the_window_layout(cx: &mut TestAp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_keyboard_page_shows_bound_keycaps_only(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -133,7 +133,7 @@ fn the_keyboard_page_shows_bound_keycaps_only(cx: &mut TestAppContext) {
 }
 
 // Every key row is one fixed line, on the same list, whatever it holds.
-#[gpui_kit::test]
+#[gpui::test]
 fn every_key_row_is_one_fixed_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -173,7 +173,7 @@ fn every_key_row_is_one_fixed_line(cx: &mut TestAppContext) {
 }
 
 // A keycap is 24 points high and at least 28 wide, and Enter starts the recorder on it.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_keycap_is_a_button_and_enter_records(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -203,7 +203,7 @@ fn a_keycap_is_a_button_and_enter_records(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_recorder_waits_for_a_second_key_and_saves_a_chord(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -223,7 +223,7 @@ fn the_recorder_waits_for_a_second_key_and_saves_a_chord(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_recorder_saves_one_key_after_its_wait(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -237,7 +237,7 @@ fn the_recorder_saves_one_key_after_its_wait(cx: &mut TestAppContext) {
 
 // The recording cap is dashed under the ring, and one 11 point line under the row says what to
 // press and that Escape cancels.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_recording_cap_and_its_line_say_what_to_press(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -287,7 +287,7 @@ fn the_recording_cap_and_its_line_say_what_to_press(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_restores_the_old_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -304,7 +304,7 @@ fn escape_restores_the_old_key(cx: &mut TestAppContext) {
 
 // A key another command holds is a decision, not a failure: the row says whose it is in the
 // needs tone and offers Use anyway and Cancel.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_conflict_offers_use_anyway_and_cancel(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -343,7 +343,7 @@ fn a_conflict_offers_use_anyway_and_cancel(cx: &mut TestAppContext) {
 }
 
 // A take of a two-key chord draws both of its caps, in the waiting look, 4 apart.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_take_of_a_chord_draws_both_caps(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_op(
@@ -380,7 +380,7 @@ fn a_take_of_a_chord_draws_both_caps(cx: &mut TestAppContext) {
 
 // The `…` draws on the row whose keys have the keyboard, or under the pointer, and its slot stays
 // at rest, so thirty rows do not draw thirty ellipses and the keys never move.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_rows_actions_draw_only_on_the_row_in_use(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -403,7 +403,7 @@ fn a_rows_actions_draw_only_on_the_row_in_use(cx: &mut TestAppContext) {
 }
 
 // Recording a row's own default key is no change: no Reset in `…`, and not under Changed.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_key_equal_to_the_default_is_no_change(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -438,7 +438,7 @@ fn a_key_equal_to_the_default_is_no_change(cx: &mut TestAppContext) {
 }
 
 // Reopening Settings clears the Changed choice with the searches.
-#[gpui_kit::test]
+#[gpui::test]
 fn reopening_settings_clears_the_changed_choice(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -455,7 +455,7 @@ fn reopening_settings_clears_the_changed_choice(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn use_anyway_frees_the_other_command_and_says_so(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -481,7 +481,7 @@ fn use_anyway_frees_the_other_command_and_says_so(cx: &mut TestAppContext) {
 
 // The `…` holds Reset to default only when the key differs from the default, and Remove only
 // while the row has a key.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_menu_holds_reset_and_remove_as_the_row_needs_them(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -519,7 +519,7 @@ fn the_menu_holds_reset_and_remove_as_the_row_needs_them(cx: &mut TestAppContext
 }
 
 // Shift+F10 is the keyboard's door to the same menu the `…` opens.
-#[gpui_kit::test]
+#[gpui::test]
 fn shift_f10_opens_the_rows_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -535,7 +535,7 @@ fn shift_f10_opens_the_rows_menu(cx: &mut TestAppContext) {
 }
 
 // The filter is one segmented choice beside the page's own search, and neither jumps sections.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_changed_filter_lists_only_the_keys_the_person_changed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -573,7 +573,7 @@ fn the_changed_filter_lists_only_the_keys_the_person_changed(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_shortcuts_search_narrows_the_list_in_place(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -603,7 +603,7 @@ fn the_shortcuts_search_narrows_the_list_in_place(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_keyboard_row_is_one_tab_stop(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -630,7 +630,7 @@ fn every_keyboard_row_is_one_tab_stop(cx: &mut TestAppContext) {
 
 // The Keymap file group's buttons sit below the shortcuts, so a Tab onto one must scroll the page
 // to it: the button tracks the same handle the wrapper reports.
-#[gpui_kit::test]
+#[gpui::test]
 fn tabbing_to_the_keymap_file_buttons_brings_them_into_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -652,7 +652,7 @@ fn tabbing_to_the_keymap_file_buttons_brings_them_into_view(cx: &mut TestAppCont
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_refused_fixed_key_says_why_and_offers_no_take(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -677,7 +677,7 @@ fn a_refused_fixed_key_says_why_and_offers_no_take(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_fixed_key_is_not_bound_and_its_row_says_why(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let quit = FIXED_KEYS
@@ -742,7 +742,7 @@ fn a_saved_fixed_key_is_not_bound_and_its_row_says_why(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -763,7 +763,7 @@ fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_command_key_is_not_offered_as_a_take(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     record(cx, window, "NewThread");
@@ -781,7 +781,7 @@ fn a_plugin_command_key_is_not_offered_as_a_take(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_stale_recorder_timer_does_not_finish_a_new_recording_early(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -810,7 +810,7 @@ fn a_stale_recorder_timer_does_not_finish_a_new_recording_early(cx: &mut TestApp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn reset_this_context_drops_only_that_context(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     for (action, key) in [("NewThread", "alt-j"), ("NewSavedPrompt", "f9")] {
@@ -837,7 +837,7 @@ fn reset_this_context_drops_only_that_context(cx: &mut TestAppContext) {
     assert!(prompt_key.is_some(), "another context was reset too");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_unreadable_keymap_file_is_reported_where_it_is_fixed(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     std::fs::write(data.path().join("keymap.json"), "{").unwrap();
@@ -871,7 +871,7 @@ fn an_unreadable_keymap_file_is_reported_where_it_is_fixed(cx: &mut TestAppConte
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_context_picker_is_the_same_height_as_the_reset_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -898,7 +898,7 @@ fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> f32 
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_key_the_window_binds_is_refused_as_an_override(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let taken = cx.update(|cx| kg_plugins::keys::window_keys(cx));
@@ -921,7 +921,7 @@ fn every_key_the_window_binds_is_refused_as_an_override(cx: &mut TestAppContext)
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_reset_all_hint_names_the_control_a_plugin_row_draws(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -934,7 +934,7 @@ fn the_reset_all_hint_names_the_control_a_plugin_row_draws(cx: &mut TestAppConte
 
 // Two rows that both saved a fixed key are both unbound, so neither may print the "deeper surface
 // wins" note: their bound defaults do not overlap.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_fixed_key_prints_no_shadow_note(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let quit = FIXED_KEYS
@@ -968,7 +968,7 @@ fn a_saved_fixed_key_prints_no_shadow_note(cx: &mut TestAppContext) {
 
 // A key two actions share in contexts that can both be open says which one gets it, in words a
 // person can read.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_shared_key_says_the_screen_in_front_gets_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -984,7 +984,7 @@ fn a_shared_key_says_the_screen_in_front_gets_it(cx: &mut TestAppContext) {
 
 // A Tab stop brings its whole row into the page, the note under it included: the page moves by
 // the row, not by the control alone.
-#[gpui_kit::test]
+#[gpui::test]
 fn tabbing_to_reset_all_brings_its_note_into_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -999,7 +999,7 @@ fn tabbing_to_reset_all_brings_its_note_into_view(cx: &mut TestAppContext) {
 }
 
 // The same for a General row whose switch is shorter than the sentence under it.
-#[gpui_kit::test]
+#[gpui::test]
 fn tabbing_to_a_general_row_brings_its_note_into_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);

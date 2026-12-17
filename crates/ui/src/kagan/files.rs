@@ -1,6 +1,6 @@
 use super::{Kagan, Toast};
 
-use gpui_kit::{Context, Window};
+use gpui::{Context, Window};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult};
 

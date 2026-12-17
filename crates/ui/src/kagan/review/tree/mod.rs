@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::{Context, FocusHandle, Window, actions};
+use gpui::{Context, FocusHandle, Window, actions};
 use kg_domain::DiffFile;
 
 use super::Kagan;

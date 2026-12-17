@@ -1,9 +1,9 @@
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::{
+use gpui::{
     App, ClipboardItem, ElementId, Global, InteractiveElement as _, ParentElement as _, Role,
     Window, actions, div,
 };
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_core::{Updater, Workspace};
 use kg_domain::{InstallKind, Op, OpResult, UpdateOp, UpdateState};
 
@@ -218,7 +218,7 @@ fn install(cx: &mut App) {
     let updater = Updater::global(cx);
     let download = updater.update(cx, |updater, cx| {
         if matches!(updater.state(), UpdateState::Ready { .. }) {
-            gpui_kit::Task::ready(Ok(()))
+            gpui::Task::ready(Ok(()))
         } else {
             updater.download(false, cx)
         }

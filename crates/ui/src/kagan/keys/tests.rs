@@ -1,10 +1,10 @@
 use super::chord_bindings;
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS};
 
 const SNAPSHOT: &str = include_str!("../../../tests/fixtures/keys.txt");
 
-#[gpui_kit::test]
+#[gpui::test]
 fn registered_actions_and_default_keymap_match_snapshot(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let mut names = cx.all_action_names().to_vec();
@@ -42,7 +42,7 @@ fn registered_actions_and_default_keymap_match_snapshot(cx: &mut TestAppContext)
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_shortcut_saved_as_a_sequence_binds_both_keys(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let mut keymap = Keymap::default();
@@ -60,7 +60,7 @@ fn a_shortcut_saved_as_a_sequence_binds_both_keys(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_shortcut_builds_an_action(cx: &mut TestAppContext) {
     cx.update(|cx| {
         // SendReview binds in the review's own context and in its input, so one more binding.

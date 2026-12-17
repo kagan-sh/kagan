@@ -9,7 +9,7 @@ use crate::kagan::dispatch;
 use std::collections::BTreeSet;
 
 use crate::terminal::{TerminalView, Typed};
-use gpui_kit::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
+use gpui::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
 use kg_core::Workspace;
 use kg_domain::{
     Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp, archive_span,
@@ -485,7 +485,7 @@ impl Kagan {
     }
 
     fn copy_thread_id(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(id.to_string()));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.to_string()));
         self.show_toast(Toast::said("Copied".to_owned()), cx);
     }
 

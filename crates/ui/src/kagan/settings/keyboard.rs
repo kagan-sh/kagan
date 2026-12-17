@@ -3,14 +3,14 @@ mod menu;
 mod note;
 mod record;
 
-use gpui_kit::component::h_flex;
-use gpui_kit::component::menu::ContextMenuExt as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     Keystroke, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, px,
 };
+use gpui_kit::component::h_flex;
+use gpui_kit::component::menu::ContextMenuExt as _;
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, Keymap, KeymapAction, PluginId, SHORTCUTS, ShortcutGroup};
 use kg_plugins::{CommandContribution, KeySource, PluginHost};
@@ -347,8 +347,8 @@ fn shortcut_row(
             ))
             .flex_shrink_0()
             .ui_container()
-            .when(!focus.is_focused(window), gpui_kit::Styled::invisible)
-            .group_hover("shortcut-row", gpui_kit::Styled::visible)
+            .when(!focus.is_focused(window), gpui::Styled::invisible)
+            .group_hover("shortcut-row", gpui::Styled::visible)
             .child(menu_button(&menu))
             .into_any_element()
     });
@@ -476,7 +476,7 @@ pub(super) fn tools(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
             "shortcuts-filter-all",
             "All",
             !changed,
-            move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
+            move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
                 all.update(cx, |filter, cx| {
                     filter.changed = false;
                     cx.notify();
@@ -487,7 +487,7 @@ pub(super) fn tools(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
             "shortcuts-filter-changed",
             "Changed",
             changed,
-            move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
+            move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
                 only_changed.update(cx, |filter, cx| {
                     filter.changed = true;
                     cx.notify();

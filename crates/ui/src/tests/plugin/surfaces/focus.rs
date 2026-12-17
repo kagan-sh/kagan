@@ -1,7 +1,7 @@
 use crate::kagan::screen_read;
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Focusable as _, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, Focusable as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Op, PluginId, PluginOp};
 
@@ -46,7 +46,7 @@ fn set_plugin(cx: &mut TestAppContext, enabled: bool) {
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_only_left_tool_focuses_a_trigger_that_is_on_screen(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -76,7 +76,7 @@ fn disable_moves_the_only_tool_to_the_door(cx: &mut TestAppContext, window: AnyW
 fn settings_keeps_its_focus_when_the_only_tool_goes(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) {
     set_plugin(cx, true);
     focus_tool_button(cx, window);
@@ -106,7 +106,7 @@ fn a_hidden_sidebar_does_not_focus_tools(cx: &mut TestAppContext, window: AnyWin
 fn terminal_focus_stays_when_the_only_tool_goes(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) {
     set_plugin(cx, true);
     open_surface(cx, ALPHA, "page").unwrap();
@@ -129,7 +129,7 @@ fn open_changed_file(cx: &mut TestAppContext, window: AnyWindowHandle, data: &Pa
     wait_until(cx, |cx| shows(cx, window, "review"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_and_a_review_take_turns_in_the_center(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -164,7 +164,7 @@ fn a_page_and_a_review_take_turns_in_the_center(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "surface-page"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_pending_page_yields_to_a_review(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -189,7 +189,7 @@ fn a_pending_page_yields_to_a_review(cx: &mut TestAppContext) {
     assert!(!item(&surfaces(cx), ALPHA, "page").open);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_page_open_keeps_the_review(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_blank);
     wide(cx, window);
@@ -205,7 +205,7 @@ fn a_failed_page_open_keeps_the_review(cx: &mut TestAppContext) {
     assert!(!item(&surfaces(cx), BLANK, "page").open);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_tool_and_a_side_leave_the_review_open(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
@@ -218,7 +218,7 @@ fn a_tool_and_a_side_leave_the_review_open(cx: &mut TestAppContext) {
     assert!(shows(cx, window, &body(ALPHA, "tool")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_replaced_page_open_does_not_restore_the_review(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);

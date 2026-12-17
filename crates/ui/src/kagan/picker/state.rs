@@ -1,5 +1,5 @@
+use gpui::{App, AppContext as _, Context, Focusable as _, Window};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{App, AppContext as _, Context, Focusable as _, Window};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramList, ProgramOp};
 
@@ -49,7 +49,7 @@ impl Picker {
             cards: Cards::new(),
             open: false,
             grid: cx.focus_handle().tab_stop(true),
-            scroll: gpui_kit::ScrollHandle::new(),
+            scroll: gpui::ScrollHandle::new(),
             search,
             custom: cx.focus_handle().tab_stop(true),
             mode: Mode::Catalog,

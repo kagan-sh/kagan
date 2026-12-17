@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use gpui_kit::AppContext as _;
-use gpui_kit::TestAppContext;
+use gpui::AppContext as _;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, ThreadOp};
 use serde_json::json;
@@ -80,7 +80,7 @@ import * as browser from "kagan/browser";
         .unwrap();
 }
 
-fn browser_labels(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> Vec<String> {
+fn browser_labels(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) -> Vec<String> {
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
         crate::ui_dispatch::snapshot(window, 0)
@@ -126,7 +126,7 @@ fn answer(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     answered.expect("the browser call answered")
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_with_the_browser_area_adds_no_panel_and_reaches_the_session(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_drive);
     with_sh(cx);

@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use async_channel::Receiver;
-use gpui_kit::{AsyncApp, Context, Entity};
+use gpui::{AsyncApp, Context, Entity};
 use kg_domain::{OpError, PluginId, ProjectId, ThreadId};
 use serde::Serialize;
 use serde_json::{Map, Value};

@@ -1,5 +1,5 @@
 use super::{Kagan, layout, picker, right, settings};
-use gpui_kit::{App, Context, Entity, Window};
+use gpui::{App, Context, Entity, Window};
 
 pub(crate) use super::archive_prompt::{SCREEN_LOST, archive_line};
 pub(crate) use super::keys::{chord_for, is_chord};
@@ -63,7 +63,7 @@ impl Kagan {
         }
     }
 
-    pub(crate) fn resize_left(&self, width: gpui_kit::Pixels, window: &mut Window, cx: &mut App) {
+    pub(crate) fn resize_left(&self, width: gpui::Pixels, window: &mut Window, cx: &mut App) {
         self.columns
             .update(cx, |state, cx| state.resize_panel(0, width, window, cx));
     }
@@ -146,7 +146,7 @@ impl Kagan {
         });
     }
 
-    pub(crate) fn window_handle(&self) -> gpui_kit::AnyWindowHandle {
+    pub(crate) fn window_handle(&self) -> gpui::AnyWindowHandle {
         self.window
     }
 }

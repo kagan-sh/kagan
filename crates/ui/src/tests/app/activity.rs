@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::{Target, Updater, Workspace, WorkspaceEvent};
 use kg_domain::{
     Event, EventKind, InteractionOption, Op, Plugin, PluginId, PluginOp, ProjectId, ThreadId,
@@ -44,7 +44,7 @@ fn mark_read(cx: &mut TestAppContext, id: &ThreadId) {
     cx.run_until_parked();
 }
 
-fn raise(cx: &mut TestAppContext, id: &ThreadId, title: &str) -> gpui_kit::Task<TestAnswer> {
+fn raise(cx: &mut TestAppContext, id: &ThreadId, title: &str) -> gpui::Task<TestAnswer> {
     let options = vec![InteractionOption {
         id: "yes".into(),
         label: "Yes".into(),
@@ -224,7 +224,7 @@ fn offer_update(cx: &mut TestAppContext, dir: &std::path::Path) {
 fn assert_strip_holds_no_keyboard(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) {
     for (id, part) in [
         ("activity-update", ActivityPart::Update),
@@ -243,7 +243,7 @@ fn assert_strip_holds_no_keyboard(
 fn terminal_focused(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) -> bool {
     cx.update_window(window, |_, window, cx| {
         screen_read::terminal_focused(kagan.read(cx), window, cx)
@@ -252,7 +252,7 @@ fn terminal_focused(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_foot_stays_quiet_until_an_agent_works(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert!(!shows(cx, window, "activity-strip"));
@@ -275,7 +275,7 @@ fn the_foot_stays_quiet_until_an_agent_works(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_open_strip_sits_under_the_center_and_inside_the_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_log(cx, window);
@@ -283,7 +283,7 @@ fn the_open_strip_sits_under_the_center_and_inside_the_window(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_open_strip_clears_the_center_at_the_minimum_height(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1120.), px(360.)));
@@ -305,7 +305,7 @@ fn assert_open_strip_clears_center(cx: &mut TestAppContext, window: AnyWindowHan
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_program(cx, &busy_program());
@@ -315,11 +315,11 @@ fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
     });
     assert_eq!(
         role_of(cx, window, "activity-summary"),
-        Some(gpui_kit::Role::Status)
+        Some(gpui::Role::Status)
     );
     assert_eq!(
         role_of(cx, window, "activity-toggle"),
-        Some(gpui_kit::Role::Button)
+        Some(gpui::Role::Button)
     );
     assert!(!shows(cx, window, "activity-log"));
 }
@@ -349,7 +349,7 @@ fn ended(cx: &mut TestAppContext, id: &ThreadId, seq: u64) {
 // Twenty finished turns keep eight whole 28 pt rows and scroll the rest, instead of shrinking
 // them. The rows come from the workspace's own end events, so the test reads layout and starts
 // no program: real program time is not layout.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_log_keeps_eight_rows_and_scrolls_the_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
@@ -375,7 +375,7 @@ fn the_log_keeps_eight_rows_and_scrolls_the_rest(cx: &mut TestAppContext) {
 
 // One stop is one end, so the log writes one row for it.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_stop_writes_one_row(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let busy = run_program(cx, &busy_program());
@@ -396,7 +396,7 @@ fn a_stop_writes_one_row(cx: &mut TestAppContext) {
 // One real run writes one row saying it finished. Enter on that row opens its thread, reached by
 // the keyboard alone.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_real_run_writes_one_row_and_enter_opens_that_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let busy = run_program(cx, &busy_program());
@@ -422,7 +422,7 @@ fn a_real_run_writes_one_row_and_enter_opens_that_thread(cx: &mut TestAppContext
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_open_log_says_nothing_has_happened_yet(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_log(cx, window);
@@ -442,7 +442,7 @@ fn the_open_log_says_nothing_has_happened_yet(cx: &mut TestAppContext) {
 // A long event is cut inside the row, with the whole of it in its tooltip, and it never takes
 // the title's width or the row's height.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_event_is_cut_inside_its_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let reason = "a reason that is far too long for one 360 point row ".repeat(8);
@@ -471,7 +471,7 @@ fn a_long_event_is_cut_inside_its_row(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_busy_agent_shows_in_the_summary_and_the_log_has_nothing_yet(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let id = run_program(cx, &busy_program());
@@ -506,7 +506,7 @@ fn a_busy_agent_shows_in_the_summary_and_the_log_has_nothing_yet(cx: &mut TestAp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_on_the_shown_thread_is_not_counted(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -521,7 +521,7 @@ fn a_question_on_the_shown_thread_is_not_counted(cx: &mut TestAppContext) {
     drop(asked);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_waiting_question_shows_and_its_click_opens_the_next_thread_needing_you(
     cx: &mut TestAppContext,
 ) {
@@ -552,7 +552,7 @@ fn a_waiting_question_shows_and_its_click_opens_the_next_thread_needing_you(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_log_button_opens_the_log_and_escape_closes_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_program(cx, &busy_program());
@@ -594,7 +594,7 @@ fn the_log_button_opens_the_log_and_escape_closes_it(cx: &mut TestAppContext) {
 fn start_install(
     cx: &mut TestAppContext,
     folder: &std::path::Path,
-) -> gpui_kit::Task<Result<OpResult, kg_domain::OpError>> {
+) -> gpui::Task<Result<OpResult, kg_domain::OpError>> {
     let created = cx.update(|cx| {
         Workspace::dispatch(
             Op::Plugin(PluginOp::New {
@@ -641,7 +641,7 @@ fn assert_log_toggle_inside(cx: &mut TestAppContext, window: AnyWindowHandle) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_install_names_a_plugin_and_keeps_the_path_off_the_line(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();
@@ -692,7 +692,7 @@ fn a_plugin_install_names_a_plugin_and_keeps_the_path_off_the_line(cx: &mut Test
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_open_strip_keeps_its_log_across_a_thread_switch(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let first = run_program(cx, &busy_program());
@@ -716,21 +716,18 @@ fn the_open_strip_keeps_its_log_across_a_thread_switch(cx: &mut TestAppContext) 
     assert!(shows(cx, window, "activity-empty"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_status_item_is_one_text_line_in_the_strip(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_status);
     wait_until(cx, |cx| shows(cx, window, STATUS_ITEM));
-    assert_eq!(
-        role_of(cx, window, STATUS_ITEM),
-        Some(gpui_kit::Role::Status)
-    );
+    assert_eq!(role_of(cx, window, STATUS_ITEM), Some(gpui::Role::Status));
     assert_eq!(label(cx, window, STATUS_ITEM), "Usage");
     assert_eq!(value_of(cx, window, STATUS_ITEM).as_deref(), Some("42%"));
     assert_eq!(focused_of(cx, window, STATUS_ITEM), None);
     assert_strip_holds_no_keyboard(cx, window, &kagan);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_plugin_status_preference_hides_and_shows_every_item(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_status);
     wait_until(cx, |cx| shows(cx, window, STATUS_ITEM));
@@ -756,7 +753,7 @@ fn the_plugin_status_preference_hides_and_shows_every_item(cx: &mut TestAppConte
     assert!(shows(cx, window, STATUS_ITEM));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_strip_shows_plugin_items_at_every_width(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_status);
     cx.simulate_window_resize(window, size(px(696.), px(720.)));
@@ -764,7 +761,7 @@ fn the_strip_shows_plugin_items_at_every_width(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, STATUS_ITEM));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn disabling_the_plugin_removes_its_item(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_status);
     wait_until(cx, |cx| shows(cx, window, STATUS_ITEM));
@@ -781,7 +778,7 @@ fn disabling_the_plugin_removes_its_item(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, STATUS_ITEM));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_timer_push_redraws_the_strip_without_a_workspace_event(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_timer_status);
     wait_until(cx, |cx| shows(cx, window, TIMER_ITEM));
@@ -791,7 +788,7 @@ fn a_timer_push_redraws_the_strip_without_a_workspace_event(cx: &mut TestAppCont
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn four_long_items_fit_beside_the_summary_at_720(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         for number in 1..=4 {
@@ -823,7 +820,7 @@ fn four_long_items_fit_beside_the_summary_at_720(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_strip_draws_four_of_five_items(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         for number in 1..=5 {
@@ -850,7 +847,7 @@ fn the_strip_draws_four_of_five_items(cx: &mut TestAppContext) {
     assert_eq!(kept, 5, "the host dropped an item instead of the strip");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_does_not_take_the_keyboard_or_open_the_strip(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let asking = run_shell(cx);
@@ -871,29 +868,26 @@ fn a_question_does_not_take_the_keyboard_or_open_the_strip(cx: &mut TestAppConte
     drop(asked);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_update_button_is_a_button_and_does_not_open_the_log(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     offer_update(cx, data.path());
     assert_eq!(
         role_of(cx, window, "activity-update"),
-        Some(gpui_kit::Role::Button)
+        Some(gpui::Role::Button)
     );
     click(cx, window, "activity-update");
     assert!(!shows(cx, window, "activity-log"));
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn clicking_a_status_line_with_a_command_runs_that_command(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         install_status_plugin_with(data, STATUS, "Usage", Some("usage.refresh"), "42%");
     });
     wait_until(cx, |cx| shows(cx, window, STATUS_ITEM));
-    assert_eq!(
-        role_of(cx, window, STATUS_ITEM),
-        Some(gpui_kit::Role::Button)
-    );
+    assert_eq!(role_of(cx, window, STATUS_ITEM), Some(gpui::Role::Button));
     assert_eq!(label(cx, window, STATUS_ITEM), "Usage");
     assert_eq!(value_of(cx, window, STATUS_ITEM).as_deref(), Some("42%"));
     let hint = cx
@@ -915,7 +909,7 @@ fn clicking_a_status_line_with_a_command_runs_that_command(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_activity_log_op_shows_and_hides_the_log(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_program(cx, &busy_program());
@@ -934,7 +928,7 @@ fn the_activity_log_op_shows_and_hides_the_log(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "activity-log"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_key_opens_the_log_with_nothing_running(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert!(!shows(cx, window, "activity-strip"));
@@ -965,7 +959,7 @@ fn the_key_opens_the_log_with_nothing_running(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_log_stays_open_when_the_count_falls_to_zero(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let busy = run_program(cx, &busy_program());
@@ -990,7 +984,7 @@ fn the_log_stays_open_when_the_count_falls_to_zero(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn long_plugin_command_items_keep_the_log_toggle_inside_the_window(cx: &mut TestAppContext) {
     let long = "word ".repeat(24);
     let long = long.trim_end();
@@ -1019,7 +1013,7 @@ fn long_plugin_command_items_keep_the_log_toggle_inside_the_window(cx: &mut Test
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_install_source_keeps_the_log_toggle_inside_the_window(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();
@@ -1039,7 +1033,7 @@ fn a_long_install_source_keeps_the_log_toggle_inside_the_window(cx: &mut TestApp
     assert_log_toggle_inside(cx, window);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn plugin_items_past_the_four_show_as_a_count(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         for number in 1..=5 {
@@ -1062,7 +1056,7 @@ fn plugin_items_past_the_four_show_as_a_count(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_log_lists_every_plugin_item(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         install_status_plugin(data, "dev.test.narrow1", "Usage 1", "x");

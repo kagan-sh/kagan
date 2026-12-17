@@ -1,5 +1,5 @@
+use gpui::{AnyElement, App, IntoElement, ParentElement as _, Styled as _, div, px, svg};
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{AnyElement, App, IntoElement, ParentElement as _, Styled as _, div, px, svg};
 
 /// What one diamond says about a run, as a shape so it reads without the colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,7 +15,7 @@ pub(crate) enum Diamond {
 impl Diamond {
     /// The one filled diamond in a tone the caller owns: a meter's end cap, whose line is the
     /// ink and turns `needs` past a threshold.
-    pub(crate) fn filled(size: f32, color: gpui_kit::Hsla) -> AnyElement {
+    pub(crate) fn filled(size: f32, color: gpui::Hsla) -> AnyElement {
         div()
             .flex_shrink_0()
             .size(px(size))
@@ -43,7 +43,7 @@ impl Diamond {
 mod tests {
     #[test]
     fn every_diamond_is_bundled() {
-        use gpui_kit::AssetSource as _;
+        use gpui::AssetSource as _;
         for name in ["marks/run.svg", "marks/run-failed.svg", "marks/next.svg"] {
             assert!(
                 crate::brand::Assets.load(name).unwrap().is_some(),

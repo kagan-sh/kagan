@@ -1,13 +1,13 @@
-use gpui_kit::Focusable as _;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::Focusable as _;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Bounds, Context, ElementId, InteractiveElement as _, IntoElement,
     KeyDownEvent, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, point, px,
 };
+use gpui_kit::assets::IconName;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::PluginId;
 
@@ -355,7 +355,7 @@ impl Kagan {
 
 // The settings row a control sits in, its note included. A key row's note is drawn under the
 // line the row's id names, so the note is measured beside the line rather than inside it.
-fn row_bounds(window: &Window, focus: &gpui_kit::FocusHandle) -> Option<Bounds<Pixels>> {
+fn row_bounds(window: &Window, focus: &gpui::FocusHandle) -> Option<Bounds<Pixels>> {
     let element = crate::ui_registry::snapshots(window)
         .into_iter()
         .find(|element| element.focus.as_ref() == Some(focus))?;

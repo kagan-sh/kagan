@@ -1,5 +1,5 @@
+use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, Window, actions};
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
-use gpui_kit::{App, KeyBinding, Menu, MenuItem, OsAction, Window, actions};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::WindowOp;
 

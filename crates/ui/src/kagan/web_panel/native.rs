@@ -1,4 +1,4 @@
-use gpui_kit::{AnyElement, App, Entity, Window};
+use gpui::{AnyElement, App, Entity, Window};
 use kg_domain::{PluginId, Slot as HostSlot};
 use kg_plugins::{PluginHost, SCHEME};
 
@@ -18,7 +18,7 @@ pub(super) struct SlotMeta {
     pub(super) generation: u64,
     pub(super) seen: u64,
     pub(super) theme: web::ThemeCss,
-    pub(super) _drain: gpui_kit::Task<()>,
+    pub(super) _drain: gpui::Task<()>,
     pub(super) ipc: async_channel::Sender<Result<String, String>>,
     pub(super) life: std::sync::Arc<()>,
     pub(super) shown: Option<bool>,
@@ -39,7 +39,7 @@ struct Shown {
 struct Built {
     view: Entity<kg_webview::WebView>,
     theme: web::ThemeCss,
-    drain: gpui_kit::Task<()>,
+    drain: gpui::Task<()>,
     ipc: async_channel::Sender<Result<String, String>>,
     life: std::sync::Arc<()>,
     note: Option<String>,
@@ -53,7 +53,7 @@ pub(super) fn body(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -
     panel_body(
         &slot.id,
         shown.note.as_deref(),
-        shown.page.map(gpui_kit::IntoElement::into_any_element),
+        shown.page.map(gpui::IntoElement::into_any_element),
         cx,
     )
 }
@@ -388,7 +388,7 @@ fn open_page(
                         generation,
                         seen: next_seen(),
                         theme: web::ThemeCss::new(String::new()),
-                        _drain: gpui_kit::Task::ready(()),
+                        _drain: gpui::Task::ready(()),
                         ipc,
                         life: std::sync::Arc::new(()),
                         shown: None,

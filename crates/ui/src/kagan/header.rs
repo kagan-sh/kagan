@@ -1,9 +1,9 @@
-use gpui_kit::component::Placement;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div, px,
 };
+use gpui_kit::component::Placement;
 use kg_domain::PluginId;
 use kg_plugins::{CommandContribution, CommandWhen, PluginHost, RunCommand};
 

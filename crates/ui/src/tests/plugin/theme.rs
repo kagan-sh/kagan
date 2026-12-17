@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{Appearance, Op, PluginId, ThemeOp};
 use kg_plugins::HostUi;
@@ -19,7 +19,7 @@ fn css_vars(css: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_native_theme_tokens_match_the_web_stylesheet(cx: &mut TestAppContext) {
     let _ = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();
@@ -34,7 +34,7 @@ fn the_native_theme_tokens_match_the_web_stylesheet(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn switching_theme_updates_the_native_tokens_and_wakes_context_waiters(cx: &mut TestAppContext) {
     let _ = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();
@@ -86,7 +86,7 @@ fn switching_theme_updates_the_native_tokens_and_wakes_context_waiters(cx: &mut 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn starting_plugins_seeds_the_host_theme_without_a_window(cx: &mut TestAppContext) {
     let _ = crate::tests::kagan::host_then(cx, |_| {});
     cx.update(crate::plugins_ready);

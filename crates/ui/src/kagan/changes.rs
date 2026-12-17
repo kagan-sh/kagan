@@ -2,15 +2,15 @@ use crate::theme::TypeScale as _;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use gpui_kit::Role;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::Role;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     KeyBinding, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Task, Window, actions, div, px,
 };
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult, ThreadId};
 
@@ -448,7 +448,7 @@ impl Kagan {
             .items_center()
             .rounded(cx.theme().radius)
             .border_1()
-            .border_color(gpui_kit::transparent_black())
+            .border_color(gpui::transparent_black())
             .type_body(cx)
             .when(selected, |row| row.bg(cx.theme().list_active))
             .hover(|row| row.bg(cx.theme().list_hover))
@@ -462,7 +462,7 @@ impl Kagan {
                     .w(px(fixed::KIND_COLUMN))
                     .type_caption(cx)
                     .font_family(cx.theme().mono_font_family.clone())
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(cx.theme().muted_foreground)
                     .child(kind(file.status)),
             )

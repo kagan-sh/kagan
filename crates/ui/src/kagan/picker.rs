@@ -1,9 +1,9 @@
-use gpui_kit::component::FocusableExt as _;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::{
+use gpui::{
     AnyElement, Context, Entity, EventEmitter, FocusHandle, Focusable as _, IntoElement,
     ScrollHandle, SharedString, Styled as _, Subscription, Task, Window, px,
 };
+use gpui_kit::component::FocusableExt as _;
+use gpui_kit::component::input::{Input, InputState};
 use kg_domain::{Program, split_program};
 
 use super::{CloseCustomCommand, RetryPrograms};
@@ -18,8 +18,8 @@ pub(crate) const GRID_CONTEXT: &str = "ProgramGrid";
 // binds its own.
 pub(crate) const CUSTOM_CONTEXT: &str = "ProgramCustom";
 
-pub(crate) fn bindings() -> [gpui_kit::KeyBinding; 7] {
-    use gpui_kit::KeyBinding;
+pub(crate) fn bindings() -> [gpui::KeyBinding; 7] {
+    use gpui::KeyBinding;
     use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
     [
         KeyBinding::new("up", SelectUp, Some(CONTEXT)),

@@ -1,5 +1,5 @@
 use super::chord;
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{ApprovalDetail, InteractionOption, Op, OpError, OpResult, UI_PERSON_ONLY, UiOp};
 
@@ -10,7 +10,7 @@ use super::{
     wait_until,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn add_project_opens_the_picker_and_lists_the_folder(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("Fresh folder");
@@ -34,7 +34,7 @@ fn add_project_opens_the_picker_and_lists_the_folder(cx: &mut TestAppContext) {
     assert!(listed);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn synthetic_input_cannot_answer_an_approval(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let options = vec![InteractionOption {
@@ -72,7 +72,7 @@ fn synthetic_input_cannot_answer_an_approval(cx: &mut TestAppContext) {
     assert_eq!(cx.foreground_executor().block_test(asked).unwrap(), "yes");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn unrelated_input_succeeds_once_while_an_approval_waits(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -131,7 +131,7 @@ fn unrelated_input_succeeds_once_while_an_approval_waits(cx: &mut TestAppContext
     click(cx, window, &name);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_answer_attempt_fails_and_leaves_the_approval_waiting(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let options = vec![InteractionOption {
@@ -211,7 +211,7 @@ pub(in crate::tests) fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult
 
 // The card's four parts: its title, where it comes from with the folder cut from its start and
 // whole in the tooltip, what it may do, and the caution.
-#[gpui_kit::test]
+#[gpui::test]
 fn an_approval_card_shows_its_parts_and_cancels(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let options = vec![
@@ -289,7 +289,7 @@ fn an_approval_card_shows_its_parts_and_cancels(cx: &mut TestAppContext) {
 }
 
 // A card lists five powers as one line each, then counts the rest; the whole set stays in the tip.
-#[gpui_kit::test]
+#[gpui::test]
 fn an_approval_lists_five_powers_then_counts_the_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let options = vec![InteractionOption {
@@ -345,7 +345,7 @@ fn an_approval_lists_five_powers_then_counts_the_rest(cx: &mut TestAppContext) {
 }
 
 // A plugin that asks for nothing new still says in the card what it cannot do.
-#[gpui_kit::test]
+#[gpui::test]
 fn an_approval_with_no_powers_says_what_the_plugin_cannot_do(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let options = vec![InteractionOption {
@@ -394,7 +394,7 @@ fn an_approval_with_no_powers_says_what_the_plugin_cannot_do(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_approval_can_be_answered(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let options = vec![

@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
+use gpui::hsla;
 use gpui_kit::component::highlighter::HighlightTheme;
-use gpui_kit::hsla;
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffSide};
 
 use super::{captures, language_of, runs};

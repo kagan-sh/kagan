@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, PluginOp, ProjectId, ThreadOp};
 use serde_json::json;
@@ -15,7 +15,7 @@ use super::{
     probe_plugin, read_manifest, records, run, sample_manifest, thread, tool_names, write_plugin,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tools_follow_scope_and_thread_metadata(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -46,7 +46,7 @@ fn tools_follow_scope_and_thread_metadata(cx: &mut TestAppContext) {
     assert!(!loaded(cx), "listing tools runs no plugin code");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_tool_name_two_plugins_share_is_a_note_naming_both(cx: &mut TestAppContext) {
     let first = plugin_dir();
     let second = tempfile::tempdir().unwrap();
@@ -72,7 +72,7 @@ fn a_tool_name_two_plugins_share_is_a_note_naming_both(cx: &mut TestAppContext) 
     assert!(note.contains("is also declared by plugin"), "{note}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn calls_are_checked_before_the_plugin_loads_then_answered_by_its_jobs(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -105,7 +105,7 @@ fn calls_are_checked_before_the_plugin_loads_then_answered_by_its_jobs(cx: &mut 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn unloading_fails_open_jobs_and_makes_tools_unavailable(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -155,7 +155,7 @@ fn unloading_fails_open_jobs_and_makes_tools_unavailable(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_unloaded_plugin_reports_the_same_reason_to_tools_and_cli(cx: &mut TestAppContext) {
     let plugin = cli_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -175,7 +175,7 @@ fn an_unloaded_plugin_reports_the_same_reason_to_tools_and_cli(cx: &mut TestAppC
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_hung_plugin_reports_the_same_timeout_to_tools_and_cli(cx: &mut TestAppContext) {
     let plugin = cli_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -206,7 +206,7 @@ import { settings } from "kagan/host";
 
 "#;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_command_hides_the_plugin_secrets(cx: &mut TestAppContext) {
     const SECRET: &str = "lin_api_7f3c9d1e";
     let plugin = probe_plugin(&[], LEAKING_COMMAND);
@@ -243,7 +243,7 @@ fn a_failed_command_hides_the_plugin_secrets(cx: &mut TestAppContext) {
     assert!(!error.contains(SECRET), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn commands_run_as_jobs_and_need_a_thread_when_they_are_asked_to(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], COMMAND_PROBE);
     open(cx, &[installed(plugin.path())]);
@@ -259,7 +259,7 @@ fn commands_run_as_jobs_and_need_a_thread_when_they_are_asked_to(cx: &mut TestAp
     assert_eq!(run(cx, command(Some(thread()))).unwrap(), OpResult::Done);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_cli_command_runs_as_a_cli_job(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], CLI_PROBE);
     let mut value = sample_manifest();
@@ -302,7 +302,7 @@ fn a_declared_cli_command_runs_as_a_cli_job(cx: &mut TestAppContext) {
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_cli_command_two_plugins_declare_is_refused(cx: &mut TestAppContext) {
     let first = probe_plugin(&[], CLI_PROBE);
     let second = probe_plugin(&[], CLI_PROBE);
@@ -348,7 +348,7 @@ fn a_cli_command_two_plugins_declare_is_refused(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_instruct_plugin_appends_text_for_a_start(cx: &mut TestAppContext) {
     let plugin = instruct_plugin(
         r#"
@@ -372,7 +372,7 @@ import { next, reply } from "kagan/jobs";
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_instruct_timeout_contributes_nothing(cx: &mut TestAppContext) {
     let plugin = instruct_plugin(
         r#"
@@ -402,7 +402,7 @@ import { next } from "kagan/jobs";
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn instruct_text_is_capped_in_bytes(cx: &mut TestAppContext) {
     let plugin = instruct_plugin(
         r#"
@@ -427,7 +427,7 @@ import { next, reply } from "kagan/jobs";
     assert!(body.chars().all(|c| c == 'é'), "{body}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn instruct_joined_text_is_capped_across_plugins(cx: &mut TestAppContext) {
     let script = |fill: &str| {
         format!(

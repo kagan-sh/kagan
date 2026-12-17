@@ -1,4 +1,4 @@
-use gpui_kit::{App, Entity, Window};
+use gpui::{App, Entity, Window};
 use kg_domain::ProjectId;
 
 #[cfg(unix)]

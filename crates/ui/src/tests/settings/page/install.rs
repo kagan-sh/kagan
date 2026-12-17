@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, PluginOp};
 use serde_json::{Value, json};
@@ -9,7 +9,7 @@ use crate::tests::kagan::{
     value_of, wait_until,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn cancel_install_with_nothing_installing_says_so(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open_with_plugins_then(cx, |_| {});
     let cancel = cx.update(|cx| Workspace::dispatch(Op::Plugin(PluginOp::CancelInstall), cx));
@@ -21,7 +21,7 @@ fn cancel_install_with_nothing_installing_says_so(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_name_the_disk_cannot_hold_says_so_plainly(cx: &mut TestAppContext) {
     let (_kagan, _window, data) = open_with_plugins_then(cx, |_| {});
     let name = "a".repeat(300);
@@ -42,7 +42,7 @@ fn a_plugin_name_the_disk_cannot_hold_says_so_plainly(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_index_added_in_settings_finds_a_plugin_and_install_asks_for_approval(
     cx: &mut TestAppContext,
 ) {
@@ -181,7 +181,7 @@ pub(in crate::tests) fn keyboard_with_navigator(
     (window, data)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_bad_index_address_is_named_beside_its_field(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
     open_settings(cx, window);
@@ -193,7 +193,7 @@ fn a_bad_index_address_is_named_beside_its_field(cx: &mut TestAppContext) {
         cx.update_window(window, |_, window, _| {
             crate::ui_registry::find(
                 window,
-                &gpui_kit::ElementId::Name("setting-row-index-add".into()),
+                &gpui::ElementId::Name("setting-row-index-add".into()),
             )
             .map(|element| element.bounds.size.height.as_f32())
         })

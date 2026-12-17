@@ -2,8 +2,8 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use gpui::{Animation, App, Font, Hsla, Styled, ease_in_out, px, rgb};
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{Animation, App, Font, Hsla, Styled, ease_in_out, px, rgb};
 use kg_domain::Color;
 
 mod terminal;
@@ -186,14 +186,14 @@ pub(crate) fn theme_summary(cx: &App) -> (String, &'static str, &'static str) {
 /// The monospace face, with installed Nerd Fonts after it for glyphs the face lacks, such as
 /// the icons a shell prints.
 pub(crate) fn mono_font(cx: &App) -> Font {
-    let mut font = gpui_kit::font(cx.theme().mono_font_family.clone());
+    let mut font = gpui::font(cx.theme().mono_font_family.clone());
     font.fallbacks = ThemeState::global(cx).read(cx).icon_fonts().cloned();
     font
 }
 
 /// The serif face, reached only through the design layer's `display_serif` style.
 pub(crate) fn serif_font() -> Font {
-    gpui_kit::font("Instrument Serif")
+    gpui::font("Instrument Serif")
 }
 
 pub(crate) fn load_fonts(cx: &mut App) {
