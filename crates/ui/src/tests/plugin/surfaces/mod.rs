@@ -10,10 +10,10 @@ mod prompt;
 mod rail;
 mod webview;
 
+pub(in crate::tests) use crate::tests::plugin::write_plugin;
 pub(in crate::tests) use install::{
     ALPHA, BETA, BLANK, PAGES, body, close_surface, height_of, install_blank, install_many,
     install_pages, install_pair, item, manifest, open_surface, run, surfaces, wide, width_of,
-    write_plugin,
 };
 pub(in crate::tests) use layout::{
     focus_page_input, replied, saved, show_thread, terminal_focused,
@@ -26,6 +26,21 @@ pub(in crate::tests) use prompt::{plugin_agent, use_environment, wait_for_plugin
 
 use crate::tests::kagan::focused_of;
 use gpui::{AppContext as _, TestAppContext};
+use kg_domain::{Op, PluginId, PluginOp};
+
+fn set_plugin(cx: &mut TestAppContext, enabled: bool) {
+    let op = if enabled {
+        PluginOp::Enable {
+            id: PluginId(ALPHA.into()),
+        }
+    } else {
+        PluginOp::Disable {
+            id: PluginId(ALPHA.into()),
+        }
+    };
+    run(cx, Op::Plugin(op)).unwrap();
+    cx.run_until_parked();
+}
 
 pub(in crate::tests) fn tab_to(cx: &mut TestAppContext, window: gpui::AnyWindowHandle, id: &str) {
     for _ in 0..80 {

@@ -1,8 +1,8 @@
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::{Target, Updater, Workspace, WorkspaceEvent};
 use kg_domain::{
-    Event, EventKind, InteractionOption, Op, Plugin, PluginId, PluginOp, ProjectId, ThreadId,
-    ThreadOp, Timestamp, TurnOutcome, UpdateState,
+    Event, EventKind, InteractionOption, Op, PluginId, PluginOp, ProjectId, ThreadId, ThreadOp,
+    Timestamp, TurnOutcome, UpdateState,
 };
 #[cfg(unix)]
 use kg_domain::{OpResult, WindowOp};
@@ -18,6 +18,7 @@ use crate::tests::kagan::{thread_record, wait_for_output};
 
 #[cfg(unix)]
 use crate::tests::kagan::run_program;
+use crate::tests::plugin::{insert_plugin, plugin};
 
 fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> (f32, f32, f32, f32) {
     cx.update_window(window, |_, window, _| {
@@ -128,26 +129,19 @@ import {{ setStatus }} from "kagan/host";
     .unwrap();
     std::fs::create_dir(root.join("schemas")).unwrap();
     std::fs::write(root.join("schemas/any.json"), r#"{"type":"object"}"#).unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(id.into()),
-            source: root.display().to_string(),
+    insert_plugin(
+        data,
+        &plugin(
+            id,
             root,
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({
+            serde_json::json!({
                 "powers": {},
                 "folders": {},
                 "status": title,
                 "status_command": command.map(|id| serde_json::json!({ "id": id, "title": "Refresh usage" })),
             }),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+        ),
+    );
 }
 
 const TIMER: &str = "dev.test.push";
@@ -176,21 +170,14 @@ pub(super) fn install_timer_status(data: &std::path::Path) {
 "#,
     )
     .unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(TIMER.into()),
-            source: root.display().to_string(),
+    insert_plugin(
+        data,
+        &plugin(
+            TIMER,
             root,
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({"powers": {}, "folders": {}, "status": "Push"}),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+            serde_json::json!({"powers": {}, "folders": {}, "status": "Push"}),
+        ),
+    );
 }
 
 #[cfg(unix)]

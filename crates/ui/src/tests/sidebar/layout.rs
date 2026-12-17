@@ -17,6 +17,7 @@ use crate::tests::kagan::{
     set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, visible_of,
     wait_until,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
     let get = cx.update(|cx| {
@@ -3274,21 +3275,14 @@ fn a_page_plugin(data: &std::path::Path) {
     std::fs::write(root.join("main.js"), "\n// @ts-check\n").unwrap();
     std::fs::create_dir(root.join("ui")).unwrap();
     std::fs::write(root.join("ui/index.html"), "<p>page</p>").unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&kg_domain::Plugin {
-            id: kg_domain::PluginId("dev.test.page".into()),
-            source: root.display().to_string(),
+    insert_plugin(
+        data,
+        &plugin(
+            "dev.test.page",
             root,
-            commit: None,
-            enabled: true,
-            approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+            json!({"powers": {}, "downloads": {}, "folders": {}}),
+        ),
+    );
 }
 
 #[gpui::test]

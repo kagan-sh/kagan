@@ -64,7 +64,7 @@ struct Kept {
     life: Option<u64>,
 }
 
-pub(super) fn sync(drafts: &mut Drafts, window: &mut Window, cx: &mut Context<Kagan>) {
+pub(in crate::kagan) fn sync(drafts: &mut Drafts, window: &mut Window, cx: &mut Context<Kagan>) {
     let Some(host) = PluginHost::try_global(cx) else {
         return;
     };

@@ -7,7 +7,8 @@ use kg_domain::{Op, PluginId, PluginOp};
 
 use super::{
     ALPHA, BETA, BLANK, assert_replaced, body, close_surface, emit_open, install_blank,
-    install_pair, item, open_surface, run, show_thread, surfaces, terminal_focused, wide,
+    install_pair, item, open_surface, run, set_plugin, show_thread, surfaces, terminal_focused,
+    wide,
 };
 use crate::tests::kagan::{
     click, focused_of, open_with_plugins_then, present, press_key, repo_thread, run_shell, shows,
@@ -30,20 +31,6 @@ fn focus_tool_button(cx: &mut TestAppContext, window: AnyWindowHandle) {
     wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
     click(cx, window, &body(ALPHA, "tool"));
     assert_eq!(focused_of(cx, window, &body(ALPHA, "tool")), Some(true));
-}
-
-fn set_plugin(cx: &mut TestAppContext, enabled: bool) {
-    let op = if enabled {
-        PluginOp::Enable {
-            id: PluginId(ALPHA.into()),
-        }
-    } else {
-        PluginOp::Disable {
-            id: PluginId(ALPHA.into()),
-        }
-    };
-    run(cx, Op::Plugin(op)).unwrap();
-    cx.run_until_parked();
 }
 
 #[gpui::test]

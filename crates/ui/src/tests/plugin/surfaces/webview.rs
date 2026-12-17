@@ -26,7 +26,6 @@ pub(in crate::tests) fn install_web_panel(data: &Path) {
     write_plugin(
         data,
         "web-panel",
-        WEB_PANEL,
         &manifest(
             WEB_PANEL,
             "Web panel",
@@ -772,20 +771,16 @@ import {{ writeFile }} from "fs/promises";
 
 #[cfg(target_os = "macos")]
 pub(in crate::tests) fn life_seen(data: &Path) -> std::path::PathBuf {
-    data.join("plugins")
-        .join(LIFE)
-        .join("data")
-        .join("seen.json")
+    kg_core::plugin_data_dir(data, &PluginId(LIFE.into())).join("seen.json")
 }
 
 #[cfg(target_os = "macos")]
 pub(in crate::tests) fn install_life(data: &Path) {
-    let dir = data.join("plugins").join(LIFE).join("data");
+    let dir = kg_core::plugin_data_dir(data, &PluginId(LIFE.into()));
     std::fs::create_dir_all(&dir).unwrap();
     write_plugin(
         data,
         "web-life",
-        LIFE,
         &manifest(
             LIFE,
             "Web life",

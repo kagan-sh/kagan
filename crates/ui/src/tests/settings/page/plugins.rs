@@ -13,6 +13,7 @@ use crate::tests::kagan::{
     click, focused_of, open_settings, open_with_plugins_then, plugin_log, present, shows, value_of,
     wait_until,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 const PREFS: &str = "dev.test.prefs";
 const OTHER: &str = "dev.test.other";
@@ -430,21 +431,14 @@ fn install_outdated_git_plugin(data: &Path) {
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(root.join("main.js"), "export default class Plugin {}\n").unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&kg_domain::Plugin {
-            id: PluginId(OUTDATED.into()),
-            source: "git:https://example.invalid/swap@main".into(),
-            root,
-            commit: Some("0123456789abcdef0123456789abcdef01234567".into()),
-            enabled: true,
-            approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
+    let mut installed = plugin(
+        OUTDATED,
+        root,
+        json!({"powers": {}, "downloads": {}, "folders": {}}),
+    );
+    installed.source = "git:https://example.invalid/swap@main".into();
+    installed.commit = Some("0123456789abcdef0123456789abcdef01234567".into());
+    let store = insert_plugin(data, &installed);
     store
         .set_setting(Slot::Threads.preference(), &json!(OUTDATED))
         .unwrap();

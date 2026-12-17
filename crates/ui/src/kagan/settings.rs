@@ -15,7 +15,7 @@ mod nav;
 mod open;
 pub(in crate::kagan) use open::{next_control, previous_control};
 mod pages;
-mod plugins;
+pub(super) mod plugins;
 pub(super) mod project;
 mod row;
 mod slots;
@@ -277,14 +277,6 @@ pub(super) fn watch(prefs: &Entity<Prefs>, cx: &mut Context<Kagan>) -> [Subscrip
         cx.observe(prefs, |_, _, cx| cx.notify()),
         cx.observe(&ThemeState::global(cx), |_, _, cx| cx.notify()),
     ]
-}
-
-pub(in crate::kagan) fn sync_plugin_drafts(
-    drafts: &mut plugins::Drafts,
-    window: &mut Window,
-    cx: &mut Context<Kagan>,
-) {
-    plugins::sync(drafts, window, cx);
 }
 
 impl Kagan {

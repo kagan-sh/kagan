@@ -2,8 +2,10 @@ use std::path::Path;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, SurfaceItem, SurfaceOp};
+use kg_domain::{Op, OpError, OpResult, PluginId, SurfaceItem, SurfaceOp};
 use serde_json::json;
+
+use crate::tests::plugin::write_plugin;
 
 pub(in crate::tests) const ALPHA: &str = "dev.test.alpha";
 pub(in crate::tests) const BETA: &str = "dev.test.beta";
@@ -97,7 +99,7 @@ fn install_web(data: &Path, folder: &str, id: &str, name: &str, panels: serde_js
         }
     }
     let manifest = manifest(id, name, panels, false);
-    write_plugin(data, folder, id, &manifest, web_source());
+    write_plugin(data, folder, &manifest, web_source());
 }
 
 pub(in crate::tests) fn manifest(
@@ -121,34 +123,6 @@ pub(in crate::tests) fn manifest(
         value["commands"] = json!([{ "id": "open", "title": "Open", "when": "always" }]);
     }
     value
-}
-
-pub(in crate::tests) fn write_plugin(
-    data: &Path,
-    folder: &str,
-    id: &str,
-    manifest: &serde_json::Value,
-    entry: &str,
-) {
-    let root = data.join(folder);
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(root.join("main.js"), entry).unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(id.into()),
-            source: root.display().to_string(),
-            root,
-            commit: None,
-            enabled: true,
-            approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        })
-        .unwrap();
 }
 
 pub(in crate::tests) fn wide(cx: &mut TestAppContext, window: AnyWindowHandle) {
