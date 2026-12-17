@@ -116,6 +116,7 @@ impl Inner {
 struct Active {
     kill: Sender<()>,
     config: RunConfig,
+    stop_requested: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -303,6 +304,7 @@ impl Sidecar {
             inner.active = Some(Active {
                 kill: kill.clone(),
                 config: config.clone(),
+                stop_requested: false,
             });
             inner.publish(make_status(
                 &config,
@@ -360,7 +362,8 @@ impl Sidecar {
                     HostError::new("the plugin was unloaded").with_kind("unloaded"),
                 );
             }
-            if let Some(active) = &inner.active {
+            if let Some(active) = &mut inner.active {
+                active.stop_requested = true;
                 match active.kill.try_send(()) {
                     Ok(()) | Err(TrySendError::Full(())) => true,
                     Err(TrySendError::Closed(())) => {

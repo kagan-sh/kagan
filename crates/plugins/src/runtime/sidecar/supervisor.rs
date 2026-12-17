@@ -259,8 +259,17 @@ fn finish_state(
     tail: String,
 ) -> SidecarStatus {
     let mut inner = shared.lock();
+    let stop_requested = inner
+        .active
+        .as_ref()
+        .is_some_and(|active| active.stop_requested);
     inner.active = None;
     inner.backoff = None;
+    let (state, exit_code, tail) = if stop_requested && state == SidecarState::Failed {
+        (SidecarState::Stopped, None, String::new())
+    } else {
+        (state, exit_code, tail)
+    };
     inner.publish(make_status(config, state, None, restarts, exit_code, tail))
 }
 

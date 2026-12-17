@@ -12,6 +12,8 @@ use tempfile::TempDir;
 #[cfg(unix)]
 use crate::PluginHostGlobal;
 use crate::manifest::Sidecar as SidecarGrant;
+#[cfg(unix)]
+use crate::module::HostArguments;
 use crate::sidecar::{Restart, StartOptions, bind_port, plan_start, restart_policy};
 
 #[cfg(unix)]
@@ -167,6 +169,20 @@ fn close_processes(cx: &mut TestAppContext) -> Vec<async_channel::Receiver<()>> 
                 .processes
                 .update(cx, |processes, _| processes.close())
         })
+    })
+}
+
+#[cfg(unix)]
+fn loaded_sidecar(cx: &mut TestAppContext) -> crate::sidecar::Sidecar {
+    cx.read(|cx| {
+        cx.global::<PluginHostGlobal>()
+            .0
+            .read(cx)
+            .active
+            .get(&PluginId(ID.into()))
+            .and_then(|active| active.loaded.as_ref())
+            .map(|loaded| loaded.sidecar.clone())
+            .expect("the sidecar plugin is loaded")
     })
 }
 
@@ -423,6 +439,89 @@ fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppCont
     );
     sidecar_call(cx, "stop", json!([])).unwrap();
     assert!(super::gone(&second_pid.to_string()));
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn stopping_around_the_third_fast_crash_resolves_stopped(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let port = free_port();
+    let plugin = sidecar_plugin(&[("third.sh", port, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(
+        cx,
+        "third.sh",
+        r#"#!/bin/sh
+n=0
+[ -f runs ] && n=$(cat runs)
+echo $((n + 1)) > runs
+if [ "$n" = "2" ]; then
+  python3 -c '
+import os, time
+os.setsid()
+open("held", "w").write(str(os.getpid()))
+while not os.path.exists("release"):
+    time.sleep(0.01)
+' &
+  while [ ! -f held ]; do sleep 0.01; done
+fi
+exit 2
+"#,
+    );
+    let started = sidecar_call(cx, "start", json!(["third.sh", [], { "port": port }])).unwrap();
+    let seq = started["seq"].as_u64().expect("seq");
+    let restarting = sidecar_call(cx, "changed", json!([seq])).unwrap();
+    assert_eq!(restarting["state"], "restarting");
+    let seq = restarting["seq"].as_u64().expect("seq");
+    let running = sidecar_call_tick(cx, "changed", json!([seq]), Duration::from_secs(1)).unwrap();
+    let seq = running["seq"].as_u64().expect("seq");
+    let restarting = sidecar_call(cx, "changed", json!([seq])).unwrap();
+    assert_eq!(restarting["state"], "restarting");
+    let seq = restarting["seq"].as_u64().expect("seq");
+    let third = sidecar_call_tick(cx, "changed", json!([seq]), Duration::from_secs(1)).unwrap();
+    assert_eq!(third["state"], "running");
+    let held = wait_file(&data_dir(cx).join("held"));
+    assert!(!held.trim().is_empty());
+    let third_pid = third["pid"].as_u64().expect("third pid").to_string();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while super::alive(&third_pid) && Instant::now() < deadline {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!super::alive(&third_pid), "the third run must exit");
+    for _ in 0..20 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let module = crate::sidecar::module(&loaded_sidecar(cx));
+    let stop = module
+        .begin("stop", &HostArguments::new(std::iter::empty()))
+        .unwrap();
+    let (sender, receiver) = async_channel::bounded(1);
+    cx.foreground_executor()
+        .spawn(async move {
+            let _ = sender.send(stop.await).await;
+        })
+        .detach();
+    cx.run_until_parked();
+    std::thread::sleep(Duration::from_millis(10));
+    std::fs::write(data_dir(cx).join("release"), "go").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let outcome = loop {
+        cx.run_until_parked();
+        if let Ok(result) = receiver.try_recv() {
+            break result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "stop() did not resolve after the third crash"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    outcome.expect("stop succeeds");
+    let status = sidecar_call(cx, "status", json!([])).unwrap();
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["pid"], Value::Null);
 }
 
 #[cfg(unix)]
