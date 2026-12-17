@@ -1,7 +1,6 @@
 //! Compatibility facade for rich text now owned by `gpui-base`.
 
 mod compat;
-mod frontmatter;
 mod style;
 
 pub use crate::base::text::{
@@ -13,7 +12,6 @@ pub use crate::base::text::{
 pub use compat::{
     Text, TextView, TextViewLayoutState, TextViewPlugin, TextViewPrepaintState, html, markdown,
 };
-pub use frontmatter::FrontmatterPlugin;
 pub use style::TextViewStyle;
 
 use gpui::Styled as _;

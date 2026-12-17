@@ -8,8 +8,6 @@ publish.workspace = true
 [lib]
 doctest = false
 
-[lints]
-
 [features]
 default = ["gpui-fast"]
 gpui-fast = []

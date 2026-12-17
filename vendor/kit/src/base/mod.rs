@@ -33,11 +33,9 @@ mod number_input;
 mod observe;
 mod otp_input;
 mod overscroll;
-pub mod plot;
 mod popover;
 mod popup;
 mod positioner;
-mod progress;
 mod reduce_motion;
 mod resizable;
 mod root;
@@ -118,11 +116,9 @@ pub use number_input::{
 };
 pub use observe::{ObservedElement, ObservedTextElement, TestSupportExt, TestTextExt};
 pub use otp_input::{OtpEvent, OtpInput, OtpState};
-pub use plot::PlotMotion;
 pub use popover::{Popover, PopoverState};
 pub use popup::{POPUP_PRIORITY, Popup, logical_anchor};
 pub use positioner::{Align, Positioner, ResolvedPosition};
-pub use progress::{Progress, ProgressIndicator, ProgressTrack};
 pub use reduce_motion::{
     ReduceMotionPreference, apply_system_reduce_motion, set_reduce_motion_preference,
 };
@@ -164,7 +160,7 @@ pub use text_selection::{
     TextSelectionRegistration, TextSelectionRun, TextSelectionScopeId, TextSelectionSnapshot,
     TextSelectionWindowPoints, TouchHandleLayout,
 };
-pub use theme::{PlotTheme, ResizableTheme, ScrollbarTheme, Theme, ThemeAppearance};
+pub use theme::{ResizableTheme, ScrollbarTheme, Theme, ThemeAppearance};
 pub use theme_tokens::{
     ColorTokens, RadiusTokens, SemanticThemeTokens, ShadowTokens, SpacingTokens, TextStyleToken,
     TypographyTokens,

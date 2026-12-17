@@ -3,8 +3,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::base::{
-    PlotMotion, ScrollbarMode, ScrollbarMotion, ScrollbarStyles, SemanticThemeTokens,
-    input::CursorBlink,
+    ScrollbarMode, ScrollbarMotion, ScrollbarStyles, SemanticThemeTokens, input::CursorBlink,
 };
 
 /// Application-wide defaults for Base behavior modules.
@@ -25,7 +24,6 @@ pub struct Theme {
     pub tokens: SemanticThemeTokens,
     pub scrollbar: ScrollbarTheme,
     pub resizable: ResizableTheme,
-    pub plot: PlotTheme,
     /// Application-wide caret blink behavior.
     pub cursor_blink: CursorBlink,
 }
@@ -98,30 +96,6 @@ impl ScrollbarTheme {
 
     pub fn styles(&self) -> &ScrollbarStyles {
         &self.styles
-    }
-}
-
-/// Global defaults used by [`crate::base::plot`].
-///
-/// `motion` defaults to motionless. Styled layers project their own timing;
-/// Base never installs a fade or glide of its own.
-#[derive(Clone, Default)]
-pub struct PlotTheme {
-    motion: PlotMotion,
-}
-
-impl PlotTheme {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn with_motion(mut self, motion: PlotMotion) -> Self {
-        self.motion = motion;
-        self
-    }
-
-    pub fn motion(&self) -> &PlotMotion {
-        &self.motion
     }
 }
 

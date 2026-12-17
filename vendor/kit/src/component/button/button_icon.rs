@@ -1,7 +1,7 @@
-use crate::component::{Icon, Sizable, Size, progress::ProgressCircle, spinner::Spinner};
+use crate::component::{Icon, Sizable, Size, spinner::Spinner};
 use gpui::{App, IntoElement, RenderOnce, Window, prelude::FluentBuilder};
 
-/// Button icon which can be an Icon, Spinner, or Progress use for `icon` method of Button.
+/// Button icon which can be an Icon or Spinner use for `icon` method of Button.
 #[doc(hidden)]
 #[derive(IntoElement)]
 pub struct ButtonIcon {
@@ -49,13 +49,12 @@ impl Sizable for ButtonIcon {
     }
 }
 
-/// Button icon which can be an Icon, Spinner, Progress, or ProgressCircle use for `icon` method of Button.
+/// Button icon which can be an Icon or Spinner use for `icon` method of Button.
 #[doc(hidden)]
 #[derive(IntoElement)]
 pub enum ButtonIconVariant {
     Icon(Icon),
     Spinner(Spinner),
-    Progress(ProgressCircle),
 }
 
 impl<T> From<T> for ButtonIconVariant
@@ -73,23 +72,11 @@ impl From<Spinner> for ButtonIconVariant {
     }
 }
 
-impl From<ProgressCircle> for ButtonIconVariant {
-    fn from(progress: ProgressCircle) -> Self {
-        Self::Progress(progress)
-    }
-}
-
 impl ButtonIconVariant {
     /// Returns true if the ButtonIconKind is an Icon.
     #[inline]
     pub(crate) fn is_spinner(&self) -> bool {
         matches!(self, Self::Spinner(_))
-    }
-
-    /// Returns true if the ButtonIconKind is a Progress or ProgressCircle.
-    #[inline]
-    pub(crate) fn is_progress(&self) -> bool {
-        matches!(self, Self::Progress(_))
     }
 }
 
@@ -98,7 +85,6 @@ impl Sizable for ButtonIconVariant {
         match self {
             Self::Icon(icon) => Self::Icon(icon.with_size(size)),
             Self::Spinner(spinner) => Self::Spinner(spinner.with_size(size)),
-            Self::Progress(progress) => Self::Progress(progress.with_size(size)),
         }
     }
 }
@@ -108,7 +94,6 @@ impl RenderOnce for ButtonIconVariant {
         match self {
             Self::Icon(icon) => icon.into_any_element(),
             Self::Spinner(spinner) => spinner.into_any_element(),
-            Self::Progress(progress) => progress.into_any_element(),
         }
     }
 }
@@ -116,7 +101,7 @@ impl RenderOnce for ButtonIconVariant {
 impl RenderOnce for ButtonIcon {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         if self.loading {
-            if self.icon.is_spinner() || self.icon.is_progress() {
+            if self.icon.is_spinner() {
                 self.icon.with_size(self.size).into_any_element()
             } else {
                 Spinner::new()
@@ -153,17 +138,10 @@ mod tests {
         // Test Icon variant
         let icon_variant = ButtonIconVariant::Icon(Icon::new(IconName::Plus));
         assert!(!icon_variant.is_spinner());
-        assert!(!icon_variant.is_progress());
 
         // Test Spinner variant
         let spinner_variant = ButtonIconVariant::Spinner(Spinner::new());
         assert!(spinner_variant.is_spinner());
-        assert!(!spinner_variant.is_progress());
-
-        // Test Progress variant
-        let progress_variant = ButtonIconVariant::Progress(ProgressCircle::new(75));
-        assert!(!progress_variant.is_spinner());
-        assert!(progress_variant.is_progress());
     }
 
     #[test]
