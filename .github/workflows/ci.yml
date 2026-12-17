@@ -169,7 +169,7 @@ jobs:
           trap 'rm -rf -- "${probe:?}"' EXIT
           mkdir -p "$probe/scripts" "$probe/.config" "$probe/crates/a/src"
           cp scripts/size-budget.sh "$probe/scripts/"
-          printf '%s\n' 'target 10' 'allow_expect 0' > "$probe/.config/size-budget.txt"
+          printf '%s\n' 'target 10' 'vendor_ceiling 0' 'allow_expect 0' > "$probe/.config/size-budget.txt"
           printf 'fn a() {}\n' > "$probe/crates/a/src/lib.rs"
           cd "$probe"
           git init -q -b main

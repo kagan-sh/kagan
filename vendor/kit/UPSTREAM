@@ -40,6 +40,8 @@ local changes:
   `module::test_name` with its reason.
 - Removed dead helpers and test-only methods left unused by the dropped modules, and marked the
   remaining test-only helpers #[cfg(test)].
+- Added build.rs and resources/windows to embed the Common Controls v6 test manifest when the
+  workspace host opts out; trimmed five blank lines to keep the vendor ceiling.
 
 dropped upstream tests (151):
 

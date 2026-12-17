@@ -147,7 +147,7 @@ pub(crate) fn clear(cx: &mut App) {
 
 // The page a surface command drives, found by the plugin and panel id it names. The page is
 // driven even when it is not drawn: a preview's window is never on screen.
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 pub(super) fn page(
     plugin: &PluginId,
     panel: &str,

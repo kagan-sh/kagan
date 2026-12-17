@@ -255,7 +255,7 @@ fn send_to_page(plugin: &PluginId, panel: &str, message: Result<String, String>,
 }
 
 // Puts a raw IPC body on the page channel. The drain, not this helper, checks the generation.
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 pub(crate) fn inject(plugin: &PluginId, panel: &str, raw: &str, cx: &App) -> bool {
     send_to_page(plugin, panel, Ok(format!("[\"post\",{raw}]")), cx)
 }

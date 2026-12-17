@@ -302,6 +302,15 @@ fn a_keychain_secret_goes_with_its_plugin_even_when_its_folder_is_gone(cx: &mut 
     disable_and_enable(cx);
     assert_eq!(plugin_reads(cx).1.as_deref(), Some(SECRET));
 
+    // A loaded plugin holds its grant folder open; Windows refuses removal until it is unloaded.
+    #[cfg(windows)]
+    run(
+        cx,
+        Op::Plugin(PluginOp::Disable {
+            id: PluginId(ID.into()),
+        }),
+    )
+    .unwrap();
     std::fs::remove_dir_all(plugin.path()).unwrap();
     assert_eq!(remove(cx), OpResult::Done);
     assert!(matches!(

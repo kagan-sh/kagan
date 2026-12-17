@@ -385,13 +385,13 @@ fn build_view(
 }
 
 #[cfg(target_os = "linux")]
-fn restrain(view: &kg_webview::WebView, cx: &App) {
+fn restrain(view: &Entity<kg_webview::WebView>, cx: &App) {
     let mode = crate::theme::ThemeState::global(cx).read(cx).mode;
     let native = match mode {
         gpui_kit::component::ThemeMode::Light => kg_webview::Theme::Light,
         gpui_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
     };
-    if let Err(error) = view.set_theme(native) {
+    if let Err(error) = view.read(cx).set_theme(native) {
         eprintln!("kg: the browser page could not take the theme: {error}");
     }
 }
