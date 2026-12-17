@@ -84,7 +84,7 @@ pub fn init(cx: &mut App) -> Task<Result<()>> {
                 }
             }
         }),
-        _quit: cx.on_app_quit(|host, cx| host.stop_programs(cx)),
+        _quit: cx.on_app_quit(PluginHost::stop_programs),
         #[cfg(test)]
         holds: BTreeMap::new(),
     });
