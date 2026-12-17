@@ -43,3 +43,18 @@ impl Pending {
         self.scripts.borrow_mut().take()
     }
 }
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if Rc::strong_count(&self.scripts) > 1 {
+            return;
+        }
+        if let Some(scripts) = self.scripts.borrow_mut().take() {
+            for eval in scripts {
+                if let Some(callback) = eval.callback {
+                    callback(String::new());
+                }
+            }
+        }
+    }
+}

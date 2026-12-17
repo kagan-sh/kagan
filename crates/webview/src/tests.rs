@@ -51,6 +51,31 @@ fn a_script_queued_before_navigation_keeps_its_callback() {
     );
 }
 
+#[test]
+fn closing_a_page_before_commit_answers_queued_callbacks() {
+    let pending = Pending::new();
+    let copy = pending.clone();
+    let (sender, receiver) = async_channel::bounded(1);
+    let eval = Eval::new(
+        "1 + 1",
+        Some(Box::new(move |value| {
+            let _ = sender.try_send(value);
+        })),
+    );
+    assert!(pending.queue(eval).is_ok(), "the evaluation was not held");
+    drop(pending);
+    assert!(
+        receiver.try_recv().is_err(),
+        "a copy of the queue still holds the page open"
+    );
+    drop(copy);
+    assert_eq!(
+        receiver.try_recv(),
+        Ok(String::new()),
+        "closing the page answers queued callbacks at once"
+    );
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use gpui::{Bounds, DevicePixels, point, px, size};

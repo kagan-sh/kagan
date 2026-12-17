@@ -35,6 +35,7 @@ macro_rules! forward_raw_methods {
 }
 
 mod capture;
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 mod pending;
 mod view;
 
