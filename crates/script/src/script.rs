@@ -232,7 +232,11 @@ impl Script {
                 Err(error) => {
                     let message = format!("{}: {}", pending.label, error.message());
                     let exception = Exception::from_message(ctx.clone(), &message)?;
-                    let value = exception.into_object().into_value();
+                    let object = exception.into_object();
+                    if let Some(kind) = error.kind() {
+                        object.set("kind", kind)?;
+                    }
+                    let value = object.into_value();
                     reject.call::<_, ()>((value,))?;
                 }
             }

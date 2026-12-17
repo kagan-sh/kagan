@@ -59,6 +59,7 @@ pub(crate) async fn run(
                             .get(&record.id)
                             .cloned()
                             .or_else(|| host.failure(&record.id)),
+                        note: host.row_note(&record.id),
                         state: outdated.then(|| "outdated".to_owned()),
                         source: crate::index::shown(&record.source),
                         ..record.clone()

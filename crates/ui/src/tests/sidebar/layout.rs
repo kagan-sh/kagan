@@ -3285,6 +3285,7 @@ fn a_page_plugin(data: &std::path::Path) {
             approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

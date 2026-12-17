@@ -306,6 +306,13 @@ pub(crate) struct Loaded {
     pub(crate) jobs: Rc<Jobs>,
     pub(crate) processes: Entity<process::Processes>,
     pub(crate) downloads: downloads::Downloads,
+    pub(crate) sidecar: crate::sidecar::Sidecar,
+}
+
+impl Drop for Loaded {
+    fn drop(&mut self) {
+        self.sidecar.close();
+    }
 }
 
 /// Why a named export did not mount.

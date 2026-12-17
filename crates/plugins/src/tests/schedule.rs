@@ -72,6 +72,7 @@ fn scheduled(dir: &Path) -> Plugin {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     }
 }

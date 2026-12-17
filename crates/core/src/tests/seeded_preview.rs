@@ -25,6 +25,7 @@ async fn a_seeded_preview_folder_opens_with_its_plugin_enabled_and_approved(
         approved: approved.clone(),
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     };
     seed_preview(dir.path(), &plugin).unwrap();
@@ -52,6 +53,7 @@ async fn kg_preference_refuses_the_preview_marker(cx: &mut TestAppContext) {
         approved: json!({}),
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     };
     seed_preview(dir.path(), &plugin).unwrap();

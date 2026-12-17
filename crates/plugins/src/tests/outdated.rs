@@ -271,6 +271,7 @@ fn record_with(
         approved: serde_json::to_value(Grant::of(&manifest, &repo)).unwrap(),
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     }
 }

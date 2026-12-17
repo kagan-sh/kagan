@@ -490,6 +490,7 @@ pub(in crate::tests) fn install_navigator(data: &Path) {
             }),
             skills: Vec::new(),
             error: None,
+            note: None,
             state: None,
         })
         .unwrap();

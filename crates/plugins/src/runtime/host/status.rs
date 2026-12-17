@@ -47,15 +47,42 @@ impl PluginHost {
         self.active
             .get(id)
             .and_then(|active| {
-                active.fault.clone().or_else(|| {
-                    active
-                        .loaded
-                        .as_ref()
-                        .and_then(|loaded| loaded.watchdog.error.clone())
-                })
+                active
+                    .fault
+                    .clone()
+                    .or_else(|| {
+                        active
+                            .loaded
+                            .as_ref()
+                            .and_then(|loaded| loaded.watchdog.error.clone())
+                    })
+                    .or_else(|| {
+                        active
+                            .loaded
+                            .as_ref()
+                            .and_then(|loaded| loaded.sidecar.failure())
+                    })
             })
             .or_else(|| self.warnings.get(id).cloned())
             .map(|failure| self.secrets.redact(id, &failure))
+    }
+
+    pub(crate) fn kept(&self, id: &PluginId) -> Option<String> {
+        self.active
+            .get(id)
+            .and_then(|active| active.loaded.as_ref())
+            .and_then(|loaded| loaded.sidecar.kept())
+    }
+
+    pub(crate) fn row_note(&self, id: &PluginId) -> Option<String> {
+        let note = self.tool_notes().remove(id);
+        let kept = self.kept(id);
+        match (note, kept) {
+            (Some(note), Some(kept)) => Some(format!("{note} · {kept}")),
+            (Some(note), None) => Some(note),
+            (None, Some(kept)) => Some(kept),
+            (None, None) => None,
+        }
     }
 
     /// Index locations without passwords.
@@ -139,6 +166,7 @@ impl PluginHost {
                     state,
                     error: self.failure(id),
                     note: tool_notes.get(id).cloned(),
+                    kept: self.kept(id),
                 }
             })
             .collect()

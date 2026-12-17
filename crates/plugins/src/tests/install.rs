@@ -1209,6 +1209,7 @@ fn the_plugin_list_hides_a_token_in_a_git_source(cx: &mut TestAppContext) {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     };
     open(cx, &[record]);
@@ -1237,6 +1238,7 @@ fn a_plugin_that_did_not_start_says_why_when_listed(cx: &mut TestAppContext) {
         enabled: true,
         skills: Vec::new(),
         error: None,
+        note: None,
         state: None,
     };
     open(cx, &[record]);
