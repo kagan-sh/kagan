@@ -123,6 +123,37 @@ fn command_line(program: &[u16], args: &[Vec<u16>]) -> io::Result<Vec<u16>> {
 }
 
 #[cfg(any(windows, test))]
+fn batch_command_line(cmd_exe: &[u16], script: &[u16], args: &[Vec<u16>]) -> io::Result<Vec<u16>> {
+    if script.contains(&u16::from(b'"')) || script.last() == Some(&u16::from(b'\\')) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "batch script path cannot contain a quote or end with a backslash",
+        ));
+    }
+    let mut line = Vec::new();
+    line.extend_from_slice(cmd_exe);
+    line.extend(" /c \"\"".encode_utf16());
+    line.extend_from_slice(script);
+    line.push(u16::from(b'"'));
+    for arg in args {
+        line.push(u16::from(b' '));
+        push_quoted(arg, &mut line)?;
+    }
+    line.push(u16::from(b'"'));
+    line.push(0);
+    Ok(line)
+}
+
+#[cfg(any(windows, test))]
+fn launch_line(resolved: &[u16], cmd_exe: &[u16], args: &[Vec<u16>]) -> io::Result<Vec<u16>> {
+    if is_batch(resolved) {
+        batch_command_line(cmd_exe, resolved, args)
+    } else {
+        command_line(resolved, args)
+    }
+}
+
+#[cfg(any(windows, test))]
 fn environment_block(
     current: impl IntoIterator<Item = (Vec<u16>, Vec<u16>)>,
     env_remove: &[Vec<u16>],
@@ -142,6 +173,7 @@ fn environment_block(
     }
     let mut block = Vec::new();
     for (_, (key, value)) in envs {
+        // Windows per-drive cwd keys (=C:) are not valid environment names; the child cwd sets them.
         if key.first() == Some(&u16::from(b'=')) {
             continue;
         }
@@ -222,9 +254,13 @@ fn resolve_application(
 }
 
 #[cfg(any(windows, test))]
+fn is_batch(program: &[u16]) -> bool {
+    has_ascii_suffix(program, ".bat") || has_ascii_suffix(program, ".cmd")
+}
+
+#[cfg(any(windows, test))]
 fn check_batch_arguments(program: &[u16], args: &[Vec<u16>]) -> io::Result<()> {
-    let batch = has_ascii_suffix(program, ".bat") || has_ascii_suffix(program, ".cmd");
-    if !batch {
+    if !is_batch(program) {
         return Ok(());
     }
     for arg in args {
@@ -392,8 +428,7 @@ mod unix {
         pub(crate) fn spawn_command(&self, builder: CommandBuilder) -> io::Result<Child> {
             let mut command = builder.into_command();
             let slave_fd = self.slave.fd.as_raw_fd();
-            // SAFETY: pre_exec runs between fork and exec, and the closure calls only
-            // async-signal-safe libc functions on fds owned by this spawn.
+            // SAFETY: pre_exec runs between fork and exec; only async-signal-safe libc runs on owned fds.
             unsafe {
                 command.pre_exec(move || {
                     for signo in [
@@ -480,8 +515,8 @@ mod windows {
     };
 
     use super::{
-        CommandBuilder, PtyPair, PtySize, check_batch_arguments, command_line, env_value,
-        environment_block, resolve_application,
+        CommandBuilder, PtyPair, PtySize, check_batch_arguments, env_value, environment_block,
+        is_batch, launch_line, resolve_application,
     };
 
     pub(crate) struct MasterPty {
@@ -628,6 +663,32 @@ mod windows {
         Ok(wide)
     }
 
+    fn command_prompt() -> io::Result<Vec<u16>> {
+        use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+
+        let mut buffer = vec![0_u16; 260];
+        loop {
+            // SAFETY: buffer is writable for its length; GetSystemDirectoryW writes at most buffer.len() units.
+            let len = unsafe {
+                GetSystemDirectoryW(
+                    buffer.as_mut_ptr(),
+                    u32::try_from(buffer.len()).map_err(io::Error::other)?,
+                )
+            };
+            if len == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let len = len as usize;
+            if len < buffer.len() {
+                buffer.truncate(len);
+                buffer.extend(r"\cmd.exe".encode_utf16());
+                buffer.push(0);
+                return Ok(buffer);
+            }
+            buffer.resize(len + 1, 0);
+        }
+    }
+
     impl MasterPty {
         pub(crate) fn try_clone_reader(&self) -> io::Result<Box<dyn Read + Send>> {
             Ok(Box::new(self.reader.try_clone()?))
@@ -675,11 +736,22 @@ mod windows {
             let pathext = env_value("PATHEXT", current.iter().cloned(), &env_remove, &env)
                 .or_else(kg_process::pathext);
             let resolved = resolve_application(&program, path.as_deref(), pathext.as_deref())?;
-            let program_units = wide_units(&program);
+            let resolved_units = wide_units(resolved.as_os_str());
             let argument_units: Vec<Vec<u16>> = args.iter().map(|arg| wide_units(arg)).collect();
-            check_batch_arguments(&wide_units(resolved.as_os_str()), &argument_units)?;
-            let mut command_line = command_line(&program_units, &argument_units)?;
-            let application = wide_nul(resolved.as_os_str())?;
+            check_batch_arguments(&resolved_units, &argument_units)?;
+            let cmd_exe = if is_batch(&resolved_units) {
+                Some(command_prompt()?)
+            } else {
+                None
+            };
+            let cmd_units = cmd_exe
+                .as_deref()
+                .map_or(&[][..], |cmd| &cmd[..cmd.len() - 1]);
+            let mut command_line = launch_line(&resolved_units, cmd_units, &argument_units)?;
+            let application = match cmd_exe {
+                Some(cmd) => cmd,
+                None => wide_nul(resolved.as_os_str())?,
+            };
             let current_units = current
                 .into_iter()
                 .map(|(key, value)| (wide_units(&key), wide_units(&value)));
@@ -706,8 +778,7 @@ mod windows {
             startup.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;
             startup.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
             startup.lpAttributeList = attributes.as_mut_ptr();
-            // SAFETY: all buffers stay live through the call: application and command_line are
-            // nul-terminated, environment is a valid wide block, and startup/info are valid.
+            // SAFETY: all buffers stay live through the call and are nul-terminated or valid wide data.
             let created = unsafe {
                 CreateProcessW(
                     application.as_ptr(),
@@ -878,6 +949,56 @@ mod tests {
         )
         .unwrap();
         assert_eq!(resolved, std::path::absolute(program).unwrap());
+    }
+
+    #[test]
+    fn launch_line_runs_batch_targets_through_cmd_with_outer_quotes() {
+        let line = launch_line(
+            &wide(r"C:\Program Files\npm\claude.cmd"),
+            &wide(r"C:\Windows\System32\cmd.exe"),
+            &[wide("plain"), wide("two words")],
+        )
+        .unwrap();
+        assert_eq!(
+            line_text(&line),
+            "C:\\Windows\\System32\\cmd.exe /c \"\"C:\\Program Files\\npm\\claude.cmd\" plain \"two words\"\""
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bare_batch_name_launches_with_its_resolved_path() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("kg-test-agent.cmd");
+        std::fs::write(&program, b"echo\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let resolved = resolve_application(
+            OsStr::new("kg-test-agent"),
+            Some(dir.path().as_os_str()),
+            Some(OsStr::new(".CMD")),
+        )
+        .unwrap();
+        assert!(resolved.is_absolute());
+        let resolved_units: Vec<u16> = resolved.to_string_lossy().encode_utf16().collect();
+        let line = launch_line(
+            &resolved_units,
+            &wide(r"C:\Windows\System32\cmd.exe"),
+            &[wide("arg")],
+        )
+        .unwrap();
+        let expected = format!(
+            r#"C:\Windows\System32\cmd.exe /c ""{}" arg""#,
+            resolved.display()
+        );
+        assert_eq!(line_text(&line), expected);
+    }
+
+    #[test]
+    fn launch_line_uses_the_resolved_program_as_its_first_token() {
+        let line = launch_line(&wide(r"C:\bin\agent.exe"), &[], &[wide("arg")]).unwrap();
+        assert_eq!(line_text(&line), r"C:\bin\agent.exe arg");
     }
 
     #[test]
