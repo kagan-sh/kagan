@@ -207,12 +207,12 @@ impl Sidecar {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) async fn changed_after(&self, after: u64) -> Result<SidecarStatus, HostError> {
         wait_for(self.shared.clone(), move |status| status.seq > after).await
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn backoff_deadline(&self) -> Option<Instant> {
         self.shared.lock().backoff
     }

@@ -3,15 +3,20 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
-use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, ThreadOp};
+use kg_domain::{Op, OpError, OpResult, ThreadOp};
+#[cfg(unix)]
+use kg_domain::{PluginId, PluginOp};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+#[cfg(unix)]
 use crate::PluginHostGlobal;
 use crate::manifest::Sidecar as SidecarGrant;
 use crate::sidecar::{Restart, StartOptions, plan_start, restart_policy};
 
-use super::{dispatched, installed_at, open, run, sample_manifest, settled, thread, write_plugin};
+#[cfg(unix)]
+use super::run;
+use super::{dispatched, installed_at, open, sample_manifest, settled, thread, write_plugin};
 
 const ID: &str = "dev.test.echo";
 
@@ -135,6 +140,7 @@ fn install_script(cx: &mut TestAppContext, name: &str, body: &str) -> PathBuf {
     path
 }
 
+#[cfg(unix)]
 fn wait_file(path: &PathBuf) -> String {
     for _ in 0..2000 {
         if let Ok(text) = std::fs::read_to_string(path)
@@ -147,6 +153,7 @@ fn wait_file(path: &PathBuf) -> String {
     panic!("{} was never written", path.display());
 }
 
+#[cfg(unix)]
 fn close_processes(cx: &mut TestAppContext) -> Vec<async_channel::Receiver<()>> {
     let host = cx.read(|cx| cx.global::<PluginHostGlobal>().0.clone());
     cx.update(|cx| {
@@ -163,6 +170,7 @@ fn close_processes(cx: &mut TestAppContext) -> Vec<async_channel::Receiver<()>> 
     })
 }
 
+#[cfg(unix)]
 fn listed(cx: &mut TestAppContext) -> kg_domain::Plugin {
     let OpResult::Plugins(plugins) = run(cx, Op::Plugin(PluginOp::List)).expect("plugin list")
     else {
