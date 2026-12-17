@@ -49,6 +49,7 @@ pub(crate) async fn run(
         PluginOp::Share { path } => share(host, path, cx).await,
         PluginOp::Types { path } => types(host, path, cx).await,
         PluginOp::List => Ok(OpResult::Plugins(host.read_with(cx, |host, _| {
+            let tool_notes = host.tool_notes();
             host.records
                 .values()
                 .map(|record| {
@@ -59,7 +60,7 @@ pub(crate) async fn run(
                             .get(&record.id)
                             .cloned()
                             .or_else(|| host.failure(&record.id)),
-                        note: host.row_note(&record.id),
+                        note: host.row_note(&record.id, &tool_notes),
                         state: outdated.then(|| "outdated".to_owned()),
                         source: crate::index::shown(&record.source),
                         ..record.clone()

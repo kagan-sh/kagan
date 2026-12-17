@@ -74,8 +74,12 @@ impl PluginHost {
             .and_then(|loaded| loaded.sidecar.kept())
     }
 
-    pub(crate) fn row_note(&self, id: &PluginId) -> Option<String> {
-        let note = self.tool_notes().remove(id);
+    pub(crate) fn row_note(
+        &self,
+        id: &PluginId,
+        tool_notes: &BTreeMap<PluginId, String>,
+    ) -> Option<String> {
+        let note = tool_notes.get(id).cloned();
         let kept = self.kept(id);
         match (note, kept) {
             (Some(note), Some(kept)) => Some(format!("{note} · {kept}")),
