@@ -544,11 +544,10 @@ impl PluginHost {
         if let Some(waiting) = self.join_loading(id, cx) {
             return waiting;
         }
-        let failed = |error: &dyn std::fmt::Display| {
-            OpError::Failed(format!("plugin {id} failed to load: {error}"))
-        };
         let data = self.plugin_data(id);
-        if let Err(error) = std::fs::create_dir_all(&data).map_err(|e| failed(&e)) {
+        if let Err(error) = std::fs::create_dir_all(&data)
+            .map_err(|error| OpError::Failed(format!("plugin {id} failed to load: {error}")))
+        {
             return Task::ready(Err(error));
         }
         #[cfg(unix)]
@@ -584,8 +583,6 @@ impl PluginHost {
         };
         active.generation += 1;
         let generation = active.generation;
-        let root = active.root.clone();
-        let entry = active.manifest.entry.clone();
         let (starter, receiver) = async_channel::bounded(1);
         active.loading = Some(Loading {
             generation,
@@ -601,8 +598,8 @@ impl PluginHost {
             #[cfg(unix)]
             watcher,
             jobs,
-            root,
-            entry,
+            root: active.root.clone(),
+            entry: active.manifest.entry.clone(),
             data,
             secrets: self.secrets.clone(),
         };
