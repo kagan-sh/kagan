@@ -65,7 +65,6 @@ pub fn init(cx: &mut App) -> Task<Result<()>> {
         records: BTreeMap::new(),
         running_commands: BTreeMap::new(),
         started: false,
-        #[cfg(unix)]
         watcher: kg_watch::Watcher::default(),
         active: BTreeMap::new(),
         previews: crate::runtime::preview::Previews::new(&workspace, cx),
@@ -221,7 +220,6 @@ pub struct PluginHost {
     pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, RunningCommand>>,
     // Set once every enabled plugin found at launch has had its start.
     pub(crate) started: bool,
-    #[cfg(unix)]
     pub(crate) watcher: kg_watch::Watcher,
     pub(crate) active: BTreeMap<PluginId, Active>,
     pub(crate) previews: crate::runtime::preview::Previews,
@@ -312,7 +310,6 @@ pub(crate) struct Loaded {
     pub(crate) jobs: Rc<Jobs>,
     pub(crate) processes: Entity<process::Processes>,
     pub(crate) downloads: downloads::Downloads,
-    #[cfg(unix)]
     pub(crate) watches: crate::runtime::watch::Watches,
     pub(crate) sidecar: crate::sidecar::Sidecar,
 }
@@ -584,14 +581,12 @@ impl PluginHost {
         if let Some(ui) = HostUi::global(cx) {
             ui.update(cx, |ui, _| ui.unload(id));
         }
-        #[cfg(unix)]
         let watcher = self.watcher.clone();
         if let Some(active) = self.active.get_mut(id) {
             drop(active.loading.take());
             if let Some(loaded) = active.loaded.take() {
                 loaded.jobs.close();
                 loaded.downloads.close();
-                #[cfg(unix)]
                 loaded.watches.close(&watcher);
                 loaded
                     .processes

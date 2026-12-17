@@ -15,9 +15,24 @@ fn canonical(path: &Path) -> PathBuf {
 
 fn fold(path: &Path) -> Folder {
     let path = canonical(path);
-    let root = File::open(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let root = root_handle(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     Folder::open(&root, Path::new(""), &path)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+#[cfg(not(windows))]
+fn root_handle(path: &Path) -> std::io::Result<File> {
+    File::open(path)
+}
+
+#[cfg(windows)]
+fn root_handle(path: &Path) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
 }
 
 fn watch(watcher: &Watcher, folder: &Path, name: &str) -> (crate::WatchId, Receiver<Change>) {
