@@ -91,14 +91,15 @@ Files under the data folder and the plugin folder need no extra power. A read ou
 
 ### `kagan/sidecar`
 
-Granted when `powers.sidecar` is not empty. `start(program, args, { port, env? })` runs one granted data-folder program on a declared loopback port (a busy port rejects with `error.kind === "port-busy"`) and resolves once it has spawned; `running` means spawned, not answering. `stop()` kills the tree; `status()` reads the current status or `null`. A crash restarts after 1 s, then 5 s; three crashes in 10 minutes leave it `failed` and the plugin row says why. `changed(afterSeq)` waits for the status past `afterSeq`, so no change is missed:
+Granted when `powers.sidecar` is not empty. `start(program, args, { port, env? })` runs one granted data-folder program on a declared loopback port (a busy port rejects with `error.kind === "port-busy"`) and resolves once it has spawned; `running` means spawned, not answering. `stop()` kills the tree; `status()` reads the current status or `null`. A crash restarts after 1 s, then 5 s; three crashes in 10 minutes leave it `failed` and the plugin row says why. `restarting` and `failed` carry a typed `reason` (`crashed`, `port-busy` or `invalid`; `invalid` also on `stopped` after a failed first spawn, else `null`) so a plugin never matches error text; `tail` is the program's output only. `changed(afterSeq)` waits for the status past `afterSeq`, so no change is missed:
 
 ```js
 import * as sidecar from "kagan/sidecar";
 
 for (let seq = 0; ;) {
-  const { seq: next, state, port, tail } = await sidecar.changed(seq);
+  const { seq: next, state, reason, port, tail } = await sidecar.changed(seq);
   seq = next;
+  if (state === "restarting" && reason === "port-busy") { await sidecar.stop(); break; }
   if (state === "failed") throw new Error(tail);
   if (state === "running") await ready(port);
 }

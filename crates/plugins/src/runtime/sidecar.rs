@@ -39,6 +39,14 @@ pub(crate) enum SidecarState {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum SidecarReason {
+    Crashed,
+    PortBusy,
+    Invalid,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SidecarStatus {
@@ -49,6 +57,7 @@ pub(crate) struct SidecarStatus {
     pub(crate) pid: Option<u32>,
     pub(crate) restarts: u32,
     pub(crate) exit_code: Option<i32>,
+    pub(crate) reason: Option<SidecarReason>,
     pub(crate) tail: String,
 }
 
@@ -312,6 +321,7 @@ impl Sidecar {
                 None,
                 0,
                 None,
+                None,
                 String::new(),
             ));
             drop(inner);
@@ -387,6 +397,7 @@ impl Sidecar {
                         pid: None,
                         restarts: old.restarts,
                         exit_code: None,
+                        reason: None,
                         tail: String::new(),
                     });
                 }
