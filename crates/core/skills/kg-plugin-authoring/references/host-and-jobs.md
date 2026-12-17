@@ -1,49 +1,76 @@
-# Host calls and the job loop
+# Host calls, entry and standard modules
 
-   ```js
-   // @ts-check
-   import { View } from "gpui-kit";
-   import { log, setStatus } from "kagan/host";
-   import { next, reply, fail } from "kagan/jobs";
+The entry is an ES module with **no default export**. Top-level code runs on load, and load ends when the module body first suspends on a top-level `await` or completes. Run the job loop at top level:
 
-   export default class Plugin extends View {
-     init(_props, cx) {
-       cx.spawn(async () => {
-         for (;;) {
-           const job = await next();
-           handle(job).then((value) => reply(job.id, value), (error) => fail(job.id, String(error)));
-         }
-       });
-     }
-     render() { return ""; }
-   }
+```js
+// @ts-check
+import { log } from "kagan/host";
+import { fail, next, reply } from "kagan/jobs";
 
-   async function handle(job) {
-     if (job.kind === "command" && job.command === "hello") {
-       log("info", "hello from the starter plugin");
-       return null;
-     }
-     if (job.kind === "page" && job.message?.type === "hello") {
-       return { echo: job.message.text ?? "" };
-     }
-     throw new Error(`Unknown job ${job.kind}`);
-   }
-   ```
+for (;;) {
+  const job = await next();
+  handle(job).then(
+    (value) => reply(job.id, value === undefined ? null : value),
+    (error) => fail(job.id, error && error.message ? error.message : String(error)),
+  );
+}
 
-   The entry draws no UI. The starter `ui/index.html` has HTML controls that call `window.kagan.post`/`request`; the script reads `page` jobs and replies (or pushes JSON with `post(panelId, value)` from `kagan/panel`).
+async function handle(job) {
+  if (job.kind === "command" && job.command === "hello") {
+    log("info", "hello from the starter plugin");
+    return null;
+  }
+  if (job.kind === "page") {
+    return { echo: job.message };
+  }
+  throw new Error(`Unknown job ${job.kind}: ${job.name ?? ""}`);
+}
+```
 
-   Job kinds the loop receives, and the reply each one expects:
-   - `command` `{ command, threadId?, projectId? }`: reply `null`.
-   - `tool` `{ name, input, threadId }`: reply `{ text, isError? }`.
-   - `event` `{ type, threadId, projectId, data }`: reply nothing.
-   - `cli` `{ command, argv, cwd, threadId?, projectId? }`: reply `{ exitCode, stdout, stderr }`.
-   - `page` `{ panelId, message }`: reply value for `window.kagan.request`, ignored for `window.kagan.post`.
-   - `instruct` `{ threadId, projectId }`: reply string or `{ text }`.
-   - `schedule` `{ name }`: reply `null` when the run ends.
-   - `call` `{ name, input, caller }`: any JSON value; a thrown error rejects the caller's `call`.
+Jobs may be handled at once and replied to in any order (`reply(id, value)`, `fail(id, message)` are sync). Budgets: 5 s for the synchronous part of load, 500 ms per synchronous slice of a job, event, timer or page call; 64 MiB memory and 1 MiB stack per plugin. A loop past a budget fails that call and the app keeps running; heavy work goes to `process.run`.
 
-   Host calls come from `kagan/host` (`log`, `openPanel`, `openThread`, `toast`, `openUrl`, `addComment`, `setStatus`, `theme`, `context`, `onContextChanged`), `kagan/panel` (`post`, `load`), `kagan/threads`, `kagan/chat`, and the other `kagan/*` modules named by `powers.areas`. `threads.send(id, text)` needs the `threads` area. It types the text and presses Enter in any running program, at most 1 MiB, into whatever that program is reading now, and writes a user `message` only after the write succeeds. It does not queue on a terminal thread; on a chat thread it is the prompt, and while the agent replies it waits in that thread's queue until the reply ends. Empty text, control-only text, and a program that is not running are refused. `threads.spawn` starts a thread the way `kg thread run` does, with the same `link`, `options` and first-`prompt` rules, and `threads.startAgain(id)` runs a stopped thread's program again like `kg thread start-again`; both need the `threads` area. `process.dataDir` is this plugin's data folder (read-write through `fs/promises`); `process.env` is empty.
+Job kinds the loop receives, and the reply each expects:
 
-   Files under that folder need no extra power. A read outside it needs `powers.read` or a `folder` setting.
+- `command` `{ command, threadId?, projectId? }`: reply `null`.
+- `tool` `{ name, input, threadId }`: reply `{ text, isError? }`.
+- `event` `{ type, threadId, projectId, data }`: reply nothing.
+- `cli` `{ command, argv, cwd, threadId?, projectId? }`: reply `{ exitCode, stdout, stderr }`.
+- `page` `{ panelId, message }`: reply value for `window.kagan.request`, ignored for `window.kagan.post`.
+- `instruct` `{ threadId, projectId }`: reply string or `{ text }`.
+- `schedule` `{ name }`: reply `null` when the run ends.
+- `call` `{ name, input, caller }`: any JSON value; a thrown error rejects the caller's `call`.
 
-   `process.run(program, args)` finds `program` on the login-shell PATH (on Windows, the app's own PATH). It does not add the directory of the running binary. `powers.run` of `kg` fails with `program kg not found` unless that PATH already contains `kg`. On macOS the app binary is `/Applications/kagan.app/Contents/MacOS/kg`, and that directory is not on the login-shell PATH. When `kg` is found, `KG_DATA_DIR` and `KG_SOCKET` are passed only if this app was started with them, and the child then talks to this app.
+## Standard modules and globals
+
+The entry and its relative modules may import these built-ins; a relative import is confined to the plugin folder (no `..`, no absolute path, no symlinks, 8 MiB per module).
+
+- `path`: `join`, `resolve`, `normalize`, `isAbsolute`, `dirname`, `basename`, `extname`, `relative`, `parse`, `format`, `sep`, `delimiter` (also a default object).
+- `os`: `platform()`, `arch()`, `homedir()`, `tmpdir()`, `EOL` (also a default object).
+- `process`: `env` (empty object: kagan provides no host variables and no power grants one), `platform`, `arch`, `dataDir` (this plugin's data folder, the base of relative `fs/promises` paths; also a default object).
+- `crypto`: `randomBytes(size)` → `Uint8Array` (at most 16 MiB; `.toString("hex")` gives hex), `randomUUID()`, `getRandomValues(typedArray)` (at most 64 KiB), `createHash("sha256").update(data, "utf8"?).digest("hex" | "base64")` (also a default object and the global `crypto`).
+- `console`: `debug`, `log`, `info`, `warn`, `error`, written to the plugin log (the `console` module default-exports the global).
+- Globals: `setTimeout`/`clearTimeout`, `setInterval`/`clearInterval`, `queueMicrotask`, `TextEncoder`/`TextDecoder` (UTF-8 only), `URL`/`URLSearchParams`, `crypto`, `process`, `fetch`, `localStorage`.
+
+Refused imports: `node:*`, `buffer`, `zlib`, `net`, `url`, `websocket` (module not found), and every `gpui-*` specifier (fails load with `Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.`). There is no `Buffer` and no WebSocket.
+
+### `fetch`
+
+`fetch(url, { method?, headers?, body? })` uses only the manifest's `powers.fetch` grants: a remote hostname is HTTPS on port 443; a local entry is `http://127.0.0.1:<port>` or `http://localhost:<port>` with its explicit port, at most eight local entries. IP literals, userinfo, proxies and ungranted hosts or methods are refused. Redirects are followed and re-authorized at every hop (at most 10). Request body and reply cap at 8 MiB (UTF-8 string or `Uint8Array`), the timeout is 30 s, and the default `User-Agent` is kagan's unless the script sets one. Prohibited headers include `host`, `content-length`, `connection`, `expect`, `proxy-*`, `te`, `trailer`, `transfer-encoding` and `upgrade`. It returns a response with `status`, `ok`, `url`, `headers.get(name)`/`headers.has(name)`, `text()`, `json()`, `arrayBuffer()` and `bytes()`. Calls run off the UI thread and cancel on unload.
+
+### `fs/promises`
+
+`readFile(path, encoding?)`, `writeFile(path, contents)`, `mkdir(path, { recursive? })`, `readdir(path, { withFileTypes? })`, `stat(path)`, `unlink(path)`, `rename(from, to)` and `exists(path)` are async and run off the UI thread. A relative path resolves inside the plugin's data folder. Reads are confined to the read roots (the plugin folder, the data folder, approved `folder` settings and `powers.read` folders; a symlink that leaves a root is refused); writes (`writeFile`, `mkdir`, `unlink`, `rename`) are allowed only inside the data folder and refuse symlinks on the path. `writeFile` writes a temp sibling and renames it, reads cap at 64 MiB, writes at 8 MiB, `readdir` caps at 10,000 entries, and `readFile` returns a string only with encoding `"utf8"`/`"utf-8"` (or `{ encoding: "utf8" }`), else a `Uint8Array`. `stat` returns `{ isFile(), isDirectory(), isSymbolicLink(), size, mtimeMs }`; `readdir` returns sorted names, or `{ name, isFile(), isDirectory(), isSymbolicLink() }` with `withFileTypes: true`.
+
+### `localStorage`
+
+Synchronous `getItem(key)` → string or `null`, `setItem(key, value)`, `removeItem(key)`, `clear()`. Values are strings and persist in one JSON file in the plugin data folder, capped at 1 MiB (one value and the whole file). It needs no power. Writes use a temp file and rename.
+
+## Host calls
+
+Host calls come from `kagan/host` (`pluginId`, `log`, `settings`, `call`, `context`, `onContextChanged`, `theme`, `setStatus`, `threadOnScreen`, `openThread`, `openPanel`, `openUrl`, `toast`, `addComment`, `pasteIntoThread`, `writeClipboardPng`), `kagan/panel` (`post`, `load`), `kagan/threads`, `kagan/chat`, and the other `kagan/*` modules named by `powers.areas`; `fs/promises`, `kagan/files`, `kagan/jobs`, `kagan/panel` and `kagan/host` are always granted. An unlisted area fails with an error that names it. `settings()` returns the declared settings, with a secret's text or `null`; never put a secret in a page, log or reply. `writeClipboardPng(pngBase64)` is sync and needs `powers.clipboard.write` (Linux refuses it).
+
+`threads.send(id, text)` needs the `threads` area. It types the text and presses Enter in any running program, at most 1 MiB, into whatever that program is reading now, and writes a user `message` only after the write succeeds. It does not queue on a terminal thread; on a chat thread it is the prompt, and while the agent replies it waits in that thread's queue until the reply ends. Empty text, control-only text, and a program that is not running are refused. `threads.spawn` starts a thread the way `kg thread run` does, with the same `link`, `options` and first-`prompt` rules, and `threads.startAgain(id)` runs a stopped thread's program again like `kg thread start-again`; both need the `threads` area. `process.dataDir` is this plugin's data folder (read-write through `fs/promises`); `process.env` is empty.
+
+Files under the data folder need no extra power. A read outside it needs `powers.read` or a `folder` setting.
+
+`process.run(program, args)` finds `program` on the login-shell PATH (on Windows, the app's own PATH). It does not add the directory of the running binary. `powers.run` of `kg` fails with `program kg not found` unless that PATH already contains `kg`. On macOS the app binary is `/Applications/kagan.app/Contents/MacOS/kg`, and that directory is not on the login-shell PATH. When `kg` is found, `KG_DATA_DIR` and `KG_SOCKET` are passed only if this app was started with them, and the child then talks to this app.
