@@ -32,6 +32,7 @@ use unix as host_fs;
 use unsupported as host_fs;
 
 #[cfg(test)]
+#[cfg(unix)]
 mod tests;
 
 #[cfg(unix)]
@@ -145,12 +146,12 @@ impl Watcher {
         self.inner.folders.load(Ordering::SeqCst)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn reset_wake_count(&self) {
         self.inner.wake_count.store(0, Ordering::SeqCst);
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn wake_count(&self) -> u64 {
         self.inner.wake_count.load(Ordering::SeqCst)
     }
