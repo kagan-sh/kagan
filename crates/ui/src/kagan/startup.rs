@@ -64,7 +64,7 @@ impl Kagan {
             typed_watch: None,
             changes: Changes::new(),
             details: details::Details::default(),
-            tabs: tabs::Tabs::default(),
+            tabs: tabs::Tabs::new(None),
             review_drafts: review::Drafts::default(),
             plugins: Plugins::new(window, cx),
             right: right::Sidebar::new(cx),

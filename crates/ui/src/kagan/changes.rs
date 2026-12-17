@@ -1,7 +1,7 @@
 use crate::theme::TypeScale as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -19,6 +19,7 @@ use kg_domain::{
 
 use super::Kagan;
 use super::right::{self, Tab};
+use super::throttle::Throttle;
 use crate::design::{SpaceStep, space};
 use crate::theme;
 use crate::ui_observe::UiObserveExt as _;
@@ -109,7 +110,8 @@ pub(super) struct Changes {
     pub(super) menu: Option<(String, Entity<PopupMenu>, Subscription)>,
     loading: LoadState,
     load: Task<()>,
-    badge_at: Option<Instant>,
+    badge_thread: Option<ThreadId>,
+    badge: Throttle,
 }
 
 impl Changes {
@@ -130,7 +132,8 @@ impl Changes {
             menu: None,
             loading: LoadState::Idle,
             load: Task::ready(()),
-            badge_at: None,
+            badge_thread: None,
+            badge: Throttle::new(POLL),
         }
     }
 
@@ -315,15 +318,20 @@ impl Kagan {
         if !self.thread_visible(cx) || self.screen.review().is_some() || self.right_mounted() {
             return;
         }
-        let now = cx.background_executor().now();
-        if self
-            .changes
-            .badge_at
-            .is_some_and(|at| now.saturating_duration_since(at) < POLL)
-        {
+        let Some(thread) = self.shown_thread(cx) else {
+            return;
+        };
+        if self.changes.badge_thread.as_ref() != Some(&thread) {
+            self.changes.badge_thread = Some(thread);
+            self.changes.badge.reset();
+        }
+        if !self.changes.badge.fire(
+            |this| &mut this.changes.badge,
+            Self::refresh_closed_changes,
+            cx,
+        ) {
             return;
         }
-        self.changes.badge_at = Some(now);
         self.load_changes(cx);
     }
 
@@ -462,6 +470,11 @@ impl Kagan {
         self.sync_review_after_changes(cx);
         self.refresh_review(cx);
         self.validate_viewed(cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn changes_idle_for_test(&self) -> bool {
+        self.changes.loading == LoadState::Idle
     }
 
     pub(super) fn toggle_repo_fold(&mut self, name: String, cx: &mut Context<Self>) {

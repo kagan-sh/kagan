@@ -50,6 +50,7 @@ mod skills;
 mod start;
 mod surface;
 mod tabs;
+mod throttle;
 mod update;
 mod usage;
 mod variables;
