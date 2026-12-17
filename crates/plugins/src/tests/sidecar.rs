@@ -661,7 +661,7 @@ fn stop_programs_kills_a_running_sidecar(cx: &mut TestAppContext) {
     assert!(super::alive(&pid));
     let wait = cx.update(|cx| {
         let host = cx.global::<PluginHostGlobal>().0.clone();
-        host.update(cx, |host, cx| host.stop_programs(cx))
+        host.update(cx, crate::PluginHost::stop_programs)
     });
     cx.foreground_executor().block_test(wait);
     assert!(super::gone(&pid));
