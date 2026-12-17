@@ -14,15 +14,11 @@
     clippy::useless_conversion,
     reason = "vendored upstream code keeps gpui-kit's workspace lint allowances and is not rewritten"
 )]
-
 //! kagan's vendored subset of GPUI Kit: base, component and the bundled icons.
-
 pub mod base;
 pub mod component;
 pub mod icons;
-
 pub use icons::{IconName, IconNamed};
-
 /// Initialize the vendored base and component layers.
 pub fn init(cx: &mut gpui::App) {
     component::init(cx);

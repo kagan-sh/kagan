@@ -4860,6 +4860,7 @@ dependencies = [
  "anyhow",
  "ashpd 0.13.13",
  "data-url",
+ "embed-resource",
  "futures",
  "gpui-fast",
  "gpui-fast-platform",
