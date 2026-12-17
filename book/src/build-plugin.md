@@ -22,7 +22,7 @@ kg plugin dev ./hello
 
 ## The manifest
 
-`kagan.json` describes the plugin and its powers. A manifest has these keys:
+`kagan.json` describes the plugin and its powers. A manifest's keys include:
 
 - `id`: the plugin id, such as `dev.kagan.hello`.
 - `name`: the name.
@@ -34,7 +34,7 @@ kg plugin dev ./hello
 - `schedules`: runs a job every so many minutes while kagan is open, for example `[{ "id": "sync", "every": 15 }]`. kagan loads the plugin for each run. A missed run is not made up.
 - `powers`: what it can do. The starter asks for none.
 - `commands`: commands you can bind to a key. `"header": true` with `"when": "thread"` also draws the command on the page header. `"menu": true` with `"when": "thread"` also lists it in the thread actions menu.
-- `ui.panels`: `"placement": "left"` is a left tool below the threads in the list. `"placement": "center"` is a page that replaces the work. `"placement": "right"` is a tab in the panels. A panel names `"web"`, an HTML file in the plugin such as `ui/index.html`. A web panel draws that file. The page calls `window.kagan.post`/`request`; the script handles `page` jobs and replies or pushes with `kagan/panel`. See `examples/plugins/web-panel`.
+- `ui.panels`: `"placement": "left"` is a left tool below the threads in the list. `"placement": "center"` is a page that replaces the work. `"placement": "right"` is a tab in the right sidebar. A panel names `"web"`, an HTML file in the plugin such as `ui/index.html`. A web panel draws that file. The page calls `window.kagan.post`/`request`; the script handles `page` jobs and replies or pushes with `kagan/panel`. See `examples/plugins/web-panel`.
 - `tools` and `skills`: agent tools and skills. The starter has none.
 - `ui.status`: one plain line in the [foot of the list](window.md#the-lists-foot). See [Status line](#status-line).
 

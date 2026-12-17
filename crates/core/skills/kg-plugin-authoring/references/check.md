@@ -5,7 +5,7 @@
 `kg plugin check [path]` (default `.`) reads the plugin without running any script:
 
 - It refuses an outdated manifest with each named reason: a panel `view`, `ui.overlay`, a string `ui.settings`, or a `kagan` floor before `0.27.0` (each ends with `Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.`).
-- It refuses an invalid manifest (unknown key, bad schema, bad powers/routes, bad theme file, missing skill `SKILL.md`) and a missing or unreadable panel `web` HTML file.
+- It refuses an invalid manifest (unknown key, bad setting or tool schema, bad powers, bad theme file, missing skill `SKILL.md`) and a missing or unreadable panel `web` HTML file.
 - It refuses a JavaScript syntax error in the entry module.
 - It scans every `.js` file under the plugin folder (hidden folders and `node_modules` skipped) and refuses an import of a `gpui-*` module with the outdated-plugin sentence, and a `kagan/*` import or namespace read of a host export that does not exist. Type-only imports are skipped.
 - It warns (not fails) when a panel's served HTML contains an `<iframe>` or `<form>`; kagan's page policy blocks both.
