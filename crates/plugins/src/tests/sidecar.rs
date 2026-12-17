@@ -420,7 +420,7 @@ fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppCont
     install_script(
         cx,
         "crash.sh",
-        "#!/bin/sh\nn=0\n[ -f runs ] && n=$(cat runs)\necho $((n + 1)) > runs\necho \"run $n\" >&2\nif [ \"$n\" = \"0\" ]; then exit 3; fi\nsleep 30\n",
+        "#!/bin/sh\nn=0\n[ -f runs ] && n=$(cat runs)\necho $((n + 1)) > runs\necho \"run $n\" >&2\nif [ \"$n\" = \"0\" ]; then\n  while [ ! -f crash ]; do sleep 0.01; done\n  exit 3\nfi\nsleep 30\n",
     );
     let started = sidecar_call(cx, "start", json!(["crash.sh", [], { "port": port }])).unwrap();
     assert_eq!(started["state"], "running");
@@ -437,6 +437,7 @@ fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppCont
         None,
         "a running sidecar holds no backoff timer"
     );
+    std::fs::write(data_dir(cx).join("crash"), "now").unwrap();
     let first_pid = started["pid"].as_u64().expect("first pid");
     let first_seq = started["seq"].as_u64().expect("first seq");
     let receive = dispatched(cx, probe_op("changed", json!([first_seq])));
