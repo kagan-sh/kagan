@@ -1,6 +1,8 @@
 # Product Rust per-file ceilings, allow_expect ceiling and no dead_code allow or expect.
 # Product Rust growth against the PR base is checked by scripts/size-budget.sh --base.
 target 35000
+# Cost: vendor Rust went from epic/decouple-deps's 0 to 200198 (+200198), tests included: the vendored gpui-kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress. The vendor ceiling only shrinks.
+vendor_ceiling 200198
 allow_expect 26
 crates/plugins/src/runtime/ui_host.rs 670
 crates/plugins/src/runtime/process.rs 696

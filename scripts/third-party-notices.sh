@@ -57,6 +57,15 @@ out=assets/THIRD-PARTY-NOTICES.txt
   echo "--------------------------------------------------------------------------------"
   cat crates/script/NOTICE
   echo
+  echo "--------------------------------------------------------------------------------"
+  echo "kg-kit: vendored GPUI Kit subset"
+  echo "--------------------------------------------------------------------------------"
+  cat vendor/kit/NOTICE
+  echo
+  cat vendor/kit/LICENSE-APACHE
+  echo
+  cat vendor/kit/src/icons/LICENSE-LUCIDE
+  echo
   echo "Crate licenses follow. Each block is the license text and the crates that use it."
   echo
   cat "$crates"
