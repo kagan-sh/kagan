@@ -28,19 +28,24 @@ impl Platform {
         _folder: &Folder,
         _names: &BTreeSet<OsString>,
     ) -> io::Result<()> {
+        let _ = self;
         Err(unsupported())
     }
 
-    pub(crate) fn remove_folder(&mut self, _id: u64) {}
+    pub(crate) fn remove_folder(&mut self, _id: u64) {
+        let _ = self;
+    }
 
     pub(crate) fn wait(&mut self, _timeout: Option<Duration>) -> io::Result<Vec<SourceEvent>> {
+        let _ = self;
         Err(unsupported())
     }
 }
 
 impl Wake {
     pub(crate) fn wake(&self) -> io::Result<()> {
-        Ok(())
+        let _ = self;
+        Err(unsupported())
     }
 }
 
