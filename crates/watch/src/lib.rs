@@ -31,8 +31,7 @@ use unix as host_fs;
 #[cfg(not(unix))]
 use unsupported as host_fs;
 
-#[cfg(test)]
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 mod tests;
 
 #[cfg(unix)]
