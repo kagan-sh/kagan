@@ -124,7 +124,7 @@ fn a_host_chord_reaches_its_action_while_a_page_is_focused(cx: &mut TestAppConte
         before,
         "the host chord did not run its action"
     );
-    for key in ["n".to_owned(), pressed("primary-g"), pressed("secondary-c")] {
+    for key in ["n".to_owned(), pressed("primary-g"), pressed("secondary-x")] {
         let ignored = cx
             .update_window(window, |_, window, cx| page.press(&key, window, cx))
             .unwrap();
