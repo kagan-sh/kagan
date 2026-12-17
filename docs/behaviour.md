@@ -18,7 +18,7 @@ All questions answered by the person on 2026-10-08.
 
 ## Thread
 
-A thread is one program running in one environment, with a status (`pending`, `idle`, `starting`, `active`, `stopping`, `error`) and an append-only event log [CONTEXT]. The program line is stored on the thread. Unread means its attention is newer than its last read [CONTEXT]. `Stop`, `Cancel`, `Archive` and `Delete` act on the id the command names, or on the thread that runs the command with `--self`; an id that only `KG_THREAD_ID` filled is refused, so an empty variable never names the caller. Every other thread command still takes its id from `KG_THREAD_ID`.
+A thread is one program running in one environment, with a status (`pending`, `idle`, `starting`, `active`, `stopping`, `error`) and an append-only event log [CONTEXT]. The program line is stored on the thread. An idle ACP chat waits on its agent's lines and connection with no polling wake until a line arrives; after the agent stops writing, the connection still drains for up to two seconds. Unread means its attention is newer than its last read [CONTEXT]. `Stop`, `Cancel`, `Archive` and `Delete` act on the id the command names, or on the thread that runs the command with `--self`; an id that only `KG_THREAD_ID` filled is refused, so an empty variable never names the caller. Every other thread command still takes its id from `KG_THREAD_ID`.
 
 ### `Get`, `Metadata`, `Events`, `Interactions`
 
@@ -1108,7 +1108,7 @@ Finds a newer kagan on the GitHub releases page. Installing is not an `Op`: only
 ### `Check`
 
 - **Allowed when**: always, whatever `update-check` says. The kagan menu's Check for Updates…, the command list, and Settings → Updates run it.
-- **Changes**: reads `releases/latest/download/update.json` once, and only after `update.json.sig` matches kagan's key. A newer version that is not a pre-release becomes the offered update; an equal, older or pre-release version reads as current. Checks and downloads use the system proxy through `curl`, and a missing `curl` says `kagan needs curl to reach HTTPS; install curl`.
+- **Changes**: reads `releases/latest/download/update.json` once, and only after `update.json.sig` matches kagan's key. A newer version that is not a pre-release becomes the offered update; an equal, older or pre-release version reads as current. Checks and downloads use the system proxy through `curl`, and a missing `curl` says `kagan needs curl to reach HTTPS; install curl`. Checks and downloads wait off GPUI's shared background workers, so a slow server does not delay other background work.
 - **Shows**: what `Status` shows after the check.
 - **Refused when**: the list cannot be read or parsed — `failed`, and the state says why.
 
@@ -1119,7 +1119,7 @@ Finds a newer kagan on the GitHub releases page. Installing is not an `Op`: only
 ## Usage
 
 - **Shows**: for each signed-in provider, its email, plan, and windows with percent and the time to reset. Claude: kagan runs the installed `claude` for a moment to ask your usage, with the stream-json control requests `initialize` and `get_usage`; kagan never reads the CLI's sign-in. Codex: kagan reads Codex's sign-in file and asks chatgpt.com. Antigravity: when `agy` is installed on the login `PATH` or in `~/.local/bin`, kagan runs `agy usage --json` with a ten-second limit and shows each model group's 5-hour and weekly used percent and reset time, or Signed out with a door that runs `agy login`; when `agy` is not installed, no Antigravity section is shown. Nothing is saved. The plan and email come from those replies. `kg usage show` prints the same readings as text, or JSON with `--json`. Codex and Claude usage requests use the system proxy through `curl`.
-- **Changes**: `refresh` asks each provider again now, but never sooner than thirty seconds after the last request, so repeated clicks make one request. After a 429 or a 5xx, requests wait one minute, then five. `show` asks again only when the last answer is over two minutes old, and obeys the same waits.
+- **Changes**: `refresh` asks each provider again now, but never sooner than thirty seconds after the last request, so repeated clicks make one request. After a 429 or a 5xx, requests wait one minute, then five. `show` asks again only when the last answer is over two minutes old, and obeys the same waits. Provider reads wait off GPUI's shared background workers, so a slow reply does not delay other background work.
 - **Allowed when**: always. The reads happen only while `usage-limits` is on, which is the default. Starting kagan starts no `claude` and makes no request. A Claude read starts `claude` when the popup opens, on Refresh, or on `kg usage show`. A `claude` that does not answer within twenty seconds is stopped and shows "Claude did not answer in time."
 - **Off**: while the `usage-limits` preference is off (turn it off with `kg preference set usage-limits false`), `show` and `refresh` answer `enabled: false` with no accounts, read no file, make no request, and the sidebar draws no button. Saving the preference off drops the readings from memory at once.
 - **Refused when**: nothing. A provider with no sign-in file has no account, and a provider that answers with an error shows that error, never 0%.

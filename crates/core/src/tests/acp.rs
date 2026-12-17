@@ -3616,6 +3616,7 @@ async fn a_fresh_session_starts_on_the_model_and_effort_last_used_with_that_agen
         |kinds| {
             value(kinds, "model").as_deref() == Some("opus")
                 && value(kinds, "thought_level").as_deref() == Some("high")
+                && value(kinds, "mode").as_deref() == Some("plan")
         },
         cx,
     )
@@ -3638,6 +3639,7 @@ async fn a_fresh_session_starts_on_the_model_and_effort_last_used_with_that_agen
         |kinds| {
             value(kinds, "model").as_deref() == Some("opus")
                 && value(kinds, "thought_level").as_deref() == Some("high")
+                && value(kinds, "mode").as_deref() == Some("plan")
         },
         cx,
     )
@@ -3652,9 +3654,10 @@ async fn a_fresh_session_starts_on_the_model_and_effort_last_used_with_that_agen
         Some("high"),
         "{kinds:?}"
     );
-    assert!(
-        !agent.path("set-mode").exists(),
-        "a mode is never carried to a fresh thread"
+    assert_eq!(
+        read_json(&agent.path("set-mode"), cx)["params"]["modeId"],
+        "plan",
+        "a non-risky mode is carried to a fresh thread"
     );
     op(Op::Thread(ThreadOp::Stop { id: second.id }), cx)
         .await

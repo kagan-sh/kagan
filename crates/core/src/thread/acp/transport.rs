@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::BackgroundExecutor;
 use kg_domain::TEXT_MAX;
@@ -15,14 +15,10 @@ use super::proto::{self, Message};
 pub(super) const EXIT_GRACE: Duration = Duration::from_secs(2);
 const TAIL_LINES: usize = 20;
 const LINE_MAX: usize = TEXT_MAX;
-const TICK: Duration = Duration::from_millis(20);
-// Idle threads cost 4 wakes a second, not 50, so the first chunk after an idle prompt can wait 250 ms.
-const IDLE_TICK: Duration = Duration::from_millis(250);
-const BUSY: Duration = Duration::from_secs(1);
 const READ_BACKLOG: usize = 64;
 
 pub(super) struct Transport {
-    pub(super) lines: std::sync::mpsc::Receiver<String>,
+    pub(super) lines: async_channel::Receiver<String>,
     pub(super) frames: futures::channel::mpsc::UnboundedSender<Message>,
     pub(super) inbound: futures::channel::mpsc::UnboundedReceiver<Message>,
     pub(super) outbound: futures::channel::mpsc::UnboundedSender<Message>,
@@ -135,10 +131,10 @@ pub(super) fn carry(
         read_lines(errors, |line| remember(&reader, line));
     })?;
     // Bounded, so an agent that floods its output waits for kagan instead of growing the queue.
-    let (lines, read) = std::sync::mpsc::sync_channel(READ_BACKLOG);
+    let (lines, read) = async_channel::bounded(READ_BACKLOG);
     worker("kg-acp-read", move || {
         read_lines(output, |line| {
-            let _ = lines.send(line);
+            let _ = lines.send_blocking(line);
         });
     })?;
     let (frames, inbound) = futures::channel::mpsc::unbounded::<Message>();
@@ -304,55 +300,45 @@ fn pipes(
 }
 
 pub(super) async fn pump(
-    lines: std::sync::mpsc::Receiver<String>,
+    lines: async_channel::Receiver<String>,
     frames: futures::channel::mpsc::UnboundedSender<Message>,
     connection: impl Future<Output = Result<(), AcpError>>,
     executor: &BackgroundExecutor,
 ) -> Result<(), AcpError> {
-    use std::sync::mpsc::TryRecvError;
+    #[cfg(any(test, feature = "test"))]
+    if executor.is_test() {
+        executor.allow_parking();
+    }
     let mut connection = Box::pin(connection);
-    let mut heard = Instant::now();
     loop {
-        loop {
-            match lines.try_recv() {
-                Ok(line) => {
-                    heard = Instant::now();
-                    // A line that is not a message is the agent printing for itself, such as a
-                    // test harness's summary as it ends. It is not asking anything, so there is
-                    // nothing to answer, and an answer would be a write to a pipe the ending
-                    // agent may have closed: that failed write is then reported as its failure.
-                    if let Some(message) = proto::parse(&line)
-                        && frames.unbounded_send(message).is_err()
-                    {
-                        return Ok(());
-                    }
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    // The agent stopped writing. The connection still reads the frames queued
-                    // ahead of that end, so it is polled until it has answered them.
-                    frames.close_channel();
-                    return match futures::future::select(
-                        connection.as_mut(),
-                        executor.timer(EXIT_GRACE),
-                    )
-                    .await
-                    {
-                        futures::future::Either::Left((result, _)) => result,
-                        futures::future::Either::Right(_) => Ok(()),
-                    };
+        let next = std::pin::pin!(lines.recv());
+        match futures::future::select(next, connection.as_mut()).await {
+            futures::future::Either::Left((Ok(line), _)) => {
+                // A line that is not a message is the agent printing for itself, such as a
+                // test harness's summary as it ends. It is not asking anything, so there is
+                // nothing to answer, and an answer would be a write to a pipe the ending
+                // agent may have closed: that failed write is then reported as its failure.
+                if let Some(message) = proto::parse(&line)
+                    && frames.unbounded_send(message).is_err()
+                {
+                    return Ok(());
                 }
             }
-        }
-        let tick = if heard.elapsed() < BUSY {
-            TICK
-        } else {
-            IDLE_TICK
-        };
-        if let futures::future::Either::Left((result, _)) =
-            futures::future::select(connection.as_mut(), executor.timer(tick)).await
-        {
-            return result;
+            futures::future::Either::Left((Err(_), _)) => {
+                // The agent stopped writing. The connection still reads the frames queued
+                // ahead of that end, so it is polled until it has answered them.
+                frames.close_channel();
+                return match futures::future::select(
+                    connection.as_mut(),
+                    executor.timer(EXIT_GRACE),
+                )
+                .await
+                {
+                    futures::future::Either::Left((result, _)) => result,
+                    futures::future::Either::Right(_) => Ok(()),
+                };
+            }
+            futures::future::Either::Right((result, _)) => return result,
         }
     }
 }
