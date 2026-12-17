@@ -1207,7 +1207,23 @@ fn the_plugin_declarations_match_the_golden() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/types/kagan.d.ts"),
     )
     .unwrap();
-    assert_eq!(generated, golden);
+    let watch = "export function watch(path: string): Promise<void>;\nexport function unwatch(path: string): void;\nexport function changed(): Promise<string[]>;\n";
+    assert!(
+        golden.contains(watch),
+        "the golden lacks the watch declarations"
+    );
+    #[cfg(unix)]
+    {
+        assert_eq!(generated, golden);
+    }
+    #[cfg(not(unix))]
+    {
+        assert!(
+            !generated.contains("export function watch"),
+            "Windows lacks file watching until F2"
+        );
+        assert_eq!(generated, golden.replace(watch, ""));
+    }
 }
 
 #[test]

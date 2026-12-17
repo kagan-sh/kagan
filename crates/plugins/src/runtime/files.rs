@@ -15,7 +15,20 @@ const MAX_BYTES: u64 = 1024 * 1024;
 const MAX_LIST_ENTRIES: usize = 10_000;
 const MAX_LIST_NAME_BYTES: usize = 1024 * 1024;
 
-pub(crate) const DECLARATIONS: &str = "export function read(path: string, options: { offset: number; maxBytes: number }): Promise<{ text: string; next: number; size: number }>;\nexport function list(dir: string): Promise<{ path: string; size: number; modifiedMs: number }[]>;";
+const READ_DECLARATIONS: &str = "export function read(path: string, options: { offset: number; maxBytes: number }): Promise<{ text: string; next: number; size: number }>;\nexport function list(dir: string): Promise<{ path: string; size: number; modifiedMs: number }[]>;";
+#[cfg(unix)]
+const WATCH_DECLARATIONS: &str = "\nexport function watch(path: string): Promise<void>;\nexport function unwatch(path: string): void;\nexport function changed(): Promise<string[]>;";
+
+fn declarations() -> String {
+    #[cfg(unix)]
+    {
+        format!("{READ_DECLARATIONS}{WATCH_DECLARATIONS}")
+    }
+    #[cfg(not(unix))]
+    {
+        READ_DECLARATIONS.to_owned()
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
@@ -42,6 +55,18 @@ pub(crate) enum Error {
     ListLimit,
     #[error("{0}")]
     IoMessage(std::io::Error),
+    #[cfg(unix)]
+    #[error("{} is not a file", .0.display())]
+    NotAFile(PathBuf),
+    #[cfg(unix)]
+    #[error("the folder of {} is missing", .0.display())]
+    NoFolder(PathBuf),
+    #[cfg(unix)]
+    #[error("a plugin may watch at most 16 files")]
+    TooManyWatches,
+    #[cfg(unix)]
+    #[error("changed() is already waiting")]
+    AlreadyWaiting,
 }
 
 impl From<std::io::Error> for Error {
@@ -52,10 +77,12 @@ impl From<std::io::Error> for Error {
 
 pub(crate) fn module(
     roots: Option<&[PathBuf]>,
+    #[cfg(unix)] watch: Option<(&kg_watch::Watcher, &crate::runtime::watch::Watches)>,
     id: &kg_domain::PluginId,
     secrets: &crate::secret::Store,
+    #[cfg(unix)] data: &Path,
 ) -> HostModule {
-    let module = HostModule::new("kagan/files").declarations(DECLARATIONS);
+    let module = HostModule::new("kagan/files").declarations(declarations());
     let Some(roots) = roots else {
         return module;
     };
@@ -64,19 +91,63 @@ pub(crate) fn module(
     let held = Arc::new(open_roots(roots, |error| {
         secrets.note(&id, crate::log::Level::Error, &error.to_string());
     }));
+    let read_roots = Arc::clone(&held);
     let list_roots = Arc::clone(&held);
-    module
+    let module = module
         .async_function("read", move |arguments| {
             let path = arguments.string(0)?.to_owned();
             let (offset, max_bytes) = range(arguments)?;
-            let roots = Arc::clone(&held);
+            let roots = Arc::clone(&read_roots);
             spawn(move || read_at(&roots, Path::new(&path), offset, max_bytes))
         })
         .async_function("list", move |arguments| {
             let path = arguments.string(0)?.to_owned();
             let roots = Arc::clone(&list_roots);
             spawn(move || list_dir(&roots, Path::new(&path)))
-        })
+        });
+    #[cfg(unix)]
+    let module = match watch {
+        Some((source, registry)) => {
+            let watch_roots = Arc::clone(&held);
+            let watch_source = source.clone();
+            let watch_registry = registry.clone();
+            let watch_data = data.to_path_buf();
+            let module = module.async_function("watch", move |arguments| {
+                let path = arguments.string(0)?.to_owned();
+                let roots = Arc::clone(&watch_roots);
+                let source = watch_source.clone();
+                let registry = watch_registry.clone();
+                let data = watch_data.clone();
+                spawn(move || {
+                    registry.watch(&source, &roots, &data, &path)?;
+                    Ok(serde_json::Value::Null)
+                })
+            });
+            let unwatch_source = source.clone();
+            let unwatch_registry = registry.clone();
+            let module = module.function("unwatch", move |arguments| {
+                let path = arguments.string(0)?;
+                unwatch_registry.unwatch(&unwatch_source, path);
+                Ok(HostValue::Null)
+            });
+            let changed_registry = registry.clone();
+            module.async_function("changed", move |_| {
+                let receiver = changed_registry
+                    .changed()
+                    .map_err(|error| HostError::new(error.to_string()))?;
+                Ok(async move {
+                    let paths = receiver
+                        .recv()
+                        .await
+                        .map_err(|_| HostError::new("the plugin was unloaded"))?
+                        .map_err(HostError::new)?;
+                    Ok(to_host(serde_json::json!(paths)))
+                })
+            })
+        }
+        None => module,
+    };
+    module
 }
 
 fn spawn(
@@ -326,6 +397,13 @@ fn held_key(dir: &Dir) -> std::io::Result<(u32, u64)> {
     use std::os::windows::io::{AsHandle, OwnedHandle};
     let owned: OwnedHandle = dir.as_handle().try_clone_to_owned()?;
     file_key(&std::fs::File::from(owned))
+}
+
+#[cfg(unix)]
+pub(crate) fn root_file(dir: &Dir) -> std::io::Result<std::fs::File> {
+    use std::os::fd::{AsFd as _, OwnedFd};
+    let owned: OwnedFd = dir.as_fd().try_clone_to_owned()?;
+    Ok(std::fs::File::from(owned))
 }
 
 #[cfg(windows)]

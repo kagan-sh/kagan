@@ -12,16 +12,17 @@ GPUI's own executors only (`cx.spawn` on the foreground, `cx.background_spawn` f
 
 ## Crates
 
-Normal dependencies (dev-dependencies omitted). `cargo metadata` is the check. `kg-script` is a leaf with no kagan edges, beside `domain`.
+Normal dependencies (dev-dependencies omitted). `cargo metadata` is the check. `kg-script` and `kg-watch` are leaves with no kagan edges, beside `domain`.
 
 ```text
 kg ──► ui ──► plugins ──► core ──► store ──► domain     kg-script (leaf, no kg edges)
- │      │        │          ├──► terminal ──► process
+ │      │        │          ├──► terminal ──► process   kg-watch (leaf, no kg edges)
  │      │        │          ├──► process
  │      │        │          └──► domain
  │      │        ├──► process
  │      │        ├──► domain
  │      │        ├──► script
+ │      │        ├──► watch
  │      │        └──► webview
  │      ├──► core
  │      ├──► domain
@@ -126,6 +127,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 - Fetch refuses IP literals. Manifest entries, tool inputs and script folders refuse symlinks and verify the canonical path stays inside the plugin. The run environment drops `KG_*` and `KAGAN_*`, host tokens, socket variables, `GIT_*` and tool-injection variables; each of stdout and stderr is capped and every timeout is bounded.
 - A sidecar lives no longer than its plugin's load, and the host never polls it. It is one owned process tree on the per-load `Processes` entity, so unload, disable, reload, quit, and a load that fails or retires after a script crash kill it with the plugin; a crash waits on the child's exit and the restart backoff uses the only timer.
 - Teardown runs only when the base commit holds the same file and the stored script consent allows it, else it is skipped with a notice. Git calls carry config-execution guards and `--end-of-options`, reject leading-dash revisions, and validate `.git` pointers with back-references before mounting. Saved icons are parsed as data with strict size, element and reference limits.
+- One watch thread serves every plugin. It sleeps in the kernel and wakes only for a change or a control message; it sets a timer only while a burst settles. A watch says only which granted path changed.
 - Updates stage into random private paths with pinned helper binaries; HTTP loopback and test URL overrides exist only in test and debug builds. Sockets check the peer user and the folder ownership; the data folder refuses links and foreign owners; a thread ask stays on its bound thread.
 
 ### UI and WebView

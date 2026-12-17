@@ -28,6 +28,8 @@ mod skills;
 mod status;
 #[cfg(target_os = "macos")]
 mod surface;
+#[cfg(unix)]
+mod watch;
 
 use std::path::Path;
 use std::process::Command;
