@@ -69,8 +69,8 @@ Built-in thread commands include `stop` and `archive`. A thread's work is the pr
 
 Pinned in the workspace `Cargo.toml`, and upgraded on purpose:
 
-- `gpui-fast` is the only pinned git dependency: one rev of `kagan-sh/gpui-fast` in `[workspace.dependencies]` and `[patch.crates-io]` (its platform, macOS, Windows and Linux crates come from the same rev). The workspace enables `windows-manifest-provided-by-host` because `kg` embeds its own Windows manifest, and `crates/ui` adds `offscreen`.
-- The window runs on GPUI Fast on macOS, Windows and Linux. `kg-kit` is the vendored GPUI Kit subset (`vendor/kit`, with upstream repository and rev in `vendor/kit/UPSTREAM`); `ui`, `plugins`, `kg` and `webview` use it for base, components and icons. `kg-script` is the in-repo GPUI-free QuickJS host for plugins. A plugin's HTML web panel is served from the plugin folder on `kagan-plugin://` through `kg-webview`; `kg-webview` owns the macOS `WKWebView`, Linux WebKitGTK and Windows WebView2 backends and depends on no other kagan crate. There is no plugin component catalog, no general plugin browser and no address bar.
+- `gpui-fast` is the only pinned git dependency: one rev of `kagan-sh/gpui-fast` patched on its crates in `[patch.crates-io]` (its platform, macOS, Windows and Linux crates come from the same rev). The workspace enables `windows-manifest-provided-by-host` because `kg` embeds its own Windows manifest, and `crates/ui` adds `offscreen`.
+- The window runs on GPUI Fast on macOS, Windows and Linux. `kg-kit` is the vendored GPUI Kit subset (`vendor/kit`, with upstream repository and rev in `vendor/kit/UPSTREAM`); `ui`, `plugins`, `kg` and `webview` use it for base, components and icons. `kg-script` is the in-repo GPUI-free QuickJS host for plugins. A plugin's HTML web panel is served from the plugin folder on `kagan-plugin://` through `kg-webview`; `kg-webview` owns the macOS `WKWebView`, Linux WebKitGTK and Windows WebView2 backends and depends on no other crate in `crates/`. There is no plugin component catalog, no general plugin browser and no address bar.
 
 ## Core interface
 
