@@ -1,17 +1,22 @@
 use std::path::Path;
 
-use gpui::{AnyWindowHandle, TestAppContext, px};
+use gpui::{AnyWindowHandle, Bounds, Pixels, TestAppContext, px};
 use kg_domain::{
     EventKind, Link, ProjectId, Role, Thread, ThreadId, ThreadStatus, Timestamp, Visibility,
 };
 
 use super::{
-    bounds_of, click, focused_of, label, open, press_key, set_preference, shows, value_of,
-    wait_until,
+    bounds_of, click, clipped_of, focused_of, label, open, press_key, scroll_transcript,
+    set_preference, show_panels, shows, value_of, wait_until,
 };
 use crate::kagan::chat::prototype::Scripts;
 
 const PAGE: &str = "<section><p>Hello</p></section>";
+
+const WIDE_PAGE: &str = "<!doctype html><style>html,body{margin:0}main{display:flex;width:2600px}\
+section{flex:none;width:380px}</style><main><section><p>1</p></section>\
+<section><p>2</p></section><section><p>3</p></section><section><p>4</p></section>\
+<section><p>5</p></section><section><p>6</p></section></main>";
 
 fn seed_chat(data: &Path, text: &str) -> (ThreadId, usize) {
     let mut store = kg_store::Store::open(data.join("kagan.sqlite3")).expect("a store");
@@ -102,6 +107,69 @@ fn message_text(page: &str) -> String {
     format!("Here it is:\n\n```prototype\n{page}\n```\n")
 }
 
+fn scrolled_message_text(page: &str) -> String {
+    let before = (1..=24)
+        .map(|index| format!("Paragraph {index} before. {}", "word ".repeat(18)))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let after = (1..=24)
+        .map(|index| format!("Paragraph {index} after. {}", "word ".repeat(18)))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    format!("{before}\n\n```prototype\n{page}\n```\n\n{after}\n")
+}
+
+fn contains_bounds(outer: Bounds<Pixels>, inner: Bounds<Pixels>) -> bool {
+    inner.origin.x >= outer.origin.x
+        && inner.origin.y >= outer.origin.y
+        && inner.right() <= outer.right()
+        && inner.bottom() <= outer.bottom()
+}
+
+fn clipped_to_transcript(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    id: &ThreadId,
+    offset: usize,
+) -> (Bounds<Pixels>, Bounds<Pixels>) {
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let page_name = name(id, offset, "page");
+    let page = bounds_of(cx, window, &page_name);
+    let clipped = clipped_of(cx, window, &page_name);
+    assert_eq!(
+        clipped,
+        page.intersect(&transcript),
+        "the page's computed clip is its bounds inside the transcript"
+    );
+    assert!(
+        contains_bounds(transcript, clipped),
+        "the clip {clipped:?} leaves the transcript {transcript:?}"
+    );
+    assert!(
+        !clipped.is_empty(),
+        "the prototype page is visible inside the transcript"
+    );
+    (page, transcript)
+}
+
+fn scroll_page_top_to(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    id: &ThreadId,
+    offset: usize,
+    top: Pixels,
+) {
+    for _ in 0..20 {
+        let page = bounds_of(cx, window, &name(id, offset, "page"));
+        let delta = top - page.origin.y;
+        if delta.as_f32().abs() <= 0.5 {
+            return;
+        }
+        scroll_transcript(cx, window, delta.as_f32());
+    }
+    panic!("the prototype page did not reach {top:?}");
+}
+
 fn preview_scripts(cx: &mut TestAppContext) -> Option<Scripts> {
     cx.update(|cx| {
         cx.try_global::<crate::kagan::chat::prototype::Prototypes>()
@@ -185,6 +253,99 @@ fn a_closed_preview_tab_runs_no_script_when_it_opens_again(cx: &mut TestAppConte
     assert!(shows(cx, window, "preview-run-scripts"));
     assert!(!shows(cx, window, "preview-runs-script"));
     assert_eq!(preview_scripts(cx), Some(Scripts::Inert));
+}
+
+#[gpui::test]
+fn a_wide_prototype_is_clipped_to_the_chat_column(cx: &mut TestAppContext) {
+    let (window, id, offset, _data) = show(cx, &message_text(WIDE_PAGE));
+    cx.simulate_window_resize(window, gpui::size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    let (page, transcript) = clipped_to_transcript(cx, window, &id, offset);
+    let frame = bounds_of(cx, window, &name(&id, offset, ""));
+    assert!(
+        frame.origin.x >= transcript.origin.x && frame.right() <= transcript.right(),
+        "the frame {frame:?} leaves the transcript {transcript:?}"
+    );
+    assert!(
+        page.size.width < px(2600.),
+        "the 2600 px page widens its prototype frame"
+    );
+    assert!(page.right() <= transcript.right());
+}
+
+#[gpui::test]
+fn a_scrolled_prototype_is_clipped_at_the_transcript_edges(cx: &mut TestAppContext) {
+    let (window, id, offset, _data) = show(cx, &scrolled_message_text(PAGE));
+    cx.simulate_window_resize(window, gpui::size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    let transcript = bounds_of(cx, window, "chat-transcript");
+
+    scroll_page_top_to(cx, window, &id, offset, transcript.origin.y - px(80.));
+    let (page, transcript) = clipped_to_transcript(cx, window, &id, offset);
+    let clipped = clipped_of(cx, window, &name(&id, offset, "page"));
+    assert!(page.origin.y < transcript.origin.y);
+    assert_eq!(
+        clipped.origin.y, transcript.origin.y,
+        "the top clip cuts the scrolled page at the transcript"
+    );
+    assert!(clipped.size.height < page.size.height);
+
+    scroll_page_top_to(cx, window, &id, offset, transcript.bottom() - px(260.));
+    let (page, transcript) = clipped_to_transcript(cx, window, &id, offset);
+    let clipped = clipped_of(cx, window, &name(&id, offset, "page"));
+    assert!(page.bottom() > transcript.bottom());
+    assert_eq!(
+        clipped.bottom(),
+        transcript.bottom(),
+        "the bottom clip cuts the scrolled page at the transcript"
+    );
+    assert!(clipped.size.height < page.size.height);
+}
+
+#[gpui::test]
+fn opening_the_right_panel_keeps_the_prototype_clipped_to_the_column(cx: &mut TestAppContext) {
+    let (window, id, offset, _data) = show(cx, &message_text(PAGE));
+    cx.simulate_window_resize(window, gpui::size(px(1120.), px(800.)));
+    cx.run_until_parked();
+    if shows(cx, window, "right-sidebar") {
+        click(cx, window, "right-sidebar-toggle");
+        wait_until(cx, |cx| !shows(cx, window, "right-sidebar"));
+    }
+    let before = bounds_of(cx, window, "chat-transcript");
+    let (before_page, _) = clipped_to_transcript(cx, window, &id, offset);
+
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "right-sidebar"));
+    let after = bounds_of(cx, window, "chat-transcript");
+    let right = bounds_of(cx, window, "right-sidebar");
+    let (page, _) = clipped_to_transcript(cx, window, &id, offset);
+    assert!(
+        after.size.width < before.size.width,
+        "the right panel did not narrow the chat column"
+    );
+    assert!(page.size.width < before_page.size.width);
+    assert!(page.right() <= after.right());
+    assert!(page.right() <= right.origin.x);
+}
+
+#[gpui::test]
+fn opening_the_thread_sidebar_keeps_the_prototype_clipped_to_the_column(cx: &mut TestAppContext) {
+    let (window, id, offset, _data) = show(cx, &message_text(PAGE));
+    set_preference(cx, "main.left-sidebar", serde_json::json!(false));
+    cx.simulate_window_resize(window, gpui::size(px(1120.), px(800.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "sidebar-pane"));
+    let before = bounds_of(cx, window, "chat-transcript");
+
+    click(cx, window, "left-sidebar-toggle");
+    wait_until(cx, |cx| shows(cx, window, "sidebar-pane"));
+    let after = bounds_of(cx, window, "chat-transcript");
+    let (page, _) = clipped_to_transcript(cx, window, &id, offset);
+    assert!(after.origin.x > before.origin.x);
+    assert!(after.size.width < before.size.width);
+    assert!(page.size.width <= after.size.width);
+    assert!(page.origin.x >= after.origin.x);
+    assert!(page.right() <= after.right());
 }
 
 #[gpui::test]

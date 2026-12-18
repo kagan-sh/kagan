@@ -24,9 +24,9 @@ use super::role_of;
 use super::{
     bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
     focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending, point_at, press,
-    press_key, release, right_click, ringed_box, ringed_with, row_top, run_shell, selected_of,
-    set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, visible_of,
-    wait_until,
+    press_key, release, right_click, ringed_box, ringed_with, row_top, run_shell,
+    scroll_transcript, selected_of, set_preference, show_panels, shown, shows, shows_within,
+    thread_record, value_of, visible_of, wait_until,
 };
 use crate::kagan::{ContinueInNewThread, EditMessage};
 use crate::tests::sidebar::layout::span;
@@ -3292,21 +3292,6 @@ fn chat_state(
             .read(cx)
             .scroller_state(cx)
     })
-}
-
-// One wheel scroll over the transcript: a positive delta scrolls up, towards the older rows.
-fn scroll_transcript(cx: &mut TestAppContext, window: AnyWindowHandle, by: f32) {
-    cx.update_window(window, |_, window, cx| {
-        crate::ui_dispatch::scroll_within(
-            window,
-            &ElementId::Name("chat-transcript".into()),
-            None,
-            gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(by))),
-            cx,
-        )
-        .expect("the transcript scrolls");
-    })
-    .unwrap();
 }
 
 // Scrolls up over the page held and every page that joins above it, until `rows` are here.

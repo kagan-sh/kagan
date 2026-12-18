@@ -226,6 +226,19 @@ pub(in crate::tests) fn bounds_of(
     .unwrap()
 }
 
+pub(in crate::tests) fn clipped_of(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) -> gpui::Bounds<gpui::Pixels> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+            .expect("an element")
+            .clipped
+    })
+    .unwrap()
+}
+
 pub(in crate::tests) fn row_top(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
