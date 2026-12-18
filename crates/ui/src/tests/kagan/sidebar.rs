@@ -3,7 +3,7 @@ use crate::kagan::screen_read;
 
 use gpui::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{InteractionOption, Op, ProjectId, ThreadOp};
+use kg_domain::{Op, ProjectId, ThreadOp};
 
 use crate::kagan::{ArchiveThread, FocusSidebar, TogglePinned, ToggleSidebar};
 
@@ -12,11 +12,16 @@ use super::{
     show_panels, shows, thread_record, wait_until,
 };
 
-// K1: a row that leaves with the keyboard hands it to the next row, so the window is never left
-// with no owner.
-#[gpui::test]
-fn archiving_the_focused_row_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+fn two_threads_focused(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<crate::kagan::Kagan>,
+    gpui::AnyWindowHandle,
+    tempfile::TempDir,
+    kg_domain::ThreadId,
+    kg_domain::ThreadId,
+) {
+    let (kagan, window, data) = open(cx);
     let shown = run_shell(cx);
     let leaving = run_shell(cx);
     click(cx, window, &format!("thread-{}", shown.0));
@@ -24,6 +29,14 @@ fn archiving_the_focused_row_hands_the_keyboard_to_the_next_row(cx: &mut TestApp
         cx.update(|cx| kagan.read(cx).shown_thread(cx)).as_ref() == Some(&shown)
     });
     crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", leaving.0));
+    (kagan, window, data, shown, leaving)
+}
+
+// K1: a row that leaves with the keyboard hands it to the next row, so the window is never left
+// with no owner.
+#[gpui::test]
+fn archiving_the_focused_row_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, shown, leaving) = two_threads_focused(cx);
     assert_eq!(
         focused_of(cx, window, &format!("thread-{}", leaving.0)),
         Some(true)
@@ -44,14 +57,7 @@ fn archiving_the_focused_row_hands_the_keyboard_to_the_next_row(cx: &mut TestApp
 // row takes it rather than leaving the window with no owner.
 #[gpui::test]
 fn archiving_from_a_focused_rows_menu_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let shown = run_shell(cx);
-    let leaving = run_shell(cx);
-    click(cx, window, &format!("thread-{}", shown.0));
-    wait_until(cx, |cx| {
-        cx.update(|cx| kagan.read(cx).shown_thread(cx)).as_ref() == Some(&shown)
-    });
-    crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", leaving.0));
+    let (_kagan, window, _data, shown, leaving) = two_threads_focused(cx);
     press_key(cx, window, "shift-f10");
     assert!(shows(cx, window, "popup-menu"), "Shift+F10 drew no menu");
     press_key(cx, window, "down");
@@ -346,32 +352,7 @@ fn the_section_key_reaches_the_panels_while_a_question_waits(cx: &mut TestAppCon
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let _asking = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Ship it?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let _asking = crate::tests::kagan::ask_yes_no(cx, &id, "Ship it?");
     wait_until(cx, |cx| !pending(cx, &id).is_empty());
     let question = pending(cx, &id).into_iter().next().expect("question");
     wait_until(cx, |cx| {

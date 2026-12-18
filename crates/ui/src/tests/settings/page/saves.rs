@@ -8,9 +8,9 @@ use super::{
     install_plugins, plugin_config, press, until_saved, waiting,
 };
 use crate::tests::kagan::{
-    click, label, open_settings, open_with_plugins_then, present, selected_of, shows, value_of,
-    wait_until,
+    click, label, open_with_plugins_then, present, selected_of, shows, value_of, wait_until,
 };
+use crate::tests::settings::open_plugin_section;
 
 const PREFS: &str = "dev.test.prefs";
 
@@ -18,8 +18,7 @@ const PREFS: &str = "dev.test.prefs";
 fn cancelling_a_folder_picker_and_a_file_path_do_not_change_the_setting(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::click(
             window,
@@ -62,8 +61,7 @@ fn cancelling_a_folder_picker_and_a_file_path_do_not_change_the_setting(cx: &mut
 fn an_older_text_save_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
     cx.simulate_input(window, "!");
@@ -95,8 +93,7 @@ fn an_older_text_save_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
 fn an_older_select_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     let select = "setting-select-dev.test.prefs/density";
     press(cx, window, select);
     press(cx, window, "option-dev.test.prefs/density/compact");
@@ -129,8 +126,7 @@ fn an_older_select_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
 fn an_older_folder_save_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     let older = data.path().join("older");
     let newer = data.path().join("newer");
     std::fs::create_dir(&older).unwrap();
@@ -160,8 +156,7 @@ fn an_older_folder_save_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
 fn an_external_save_clears_a_stale_setting_error(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     let file = data.path().join("not-a-folder");
     std::fs::write(&file, "x").unwrap();
     choose_folder(cx, window, &file);

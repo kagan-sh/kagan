@@ -26,10 +26,36 @@ use crate::theme::{Source, SpaceStep, ThemeState, space};
 
 use super::{
     bounds_of, click, committed_repo, contrast, grid_text, input, open, repo_thread, run_shell,
-    shows, value_of, wait_for_output, wait_for_screen,
+    set_preference, shows, value_of, wait_for_output, wait_for_screen,
 };
 #[cfg(unix)]
 use super::{notice_of, thread_record, wait_until};
+
+fn picked_terminal(
+    cx: &mut TestAppContext,
+) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir, ThreadId) {
+    let (kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_input(window, &split_command("pick", "ed"));
+    cx.simulate_keystrokes(window, "enter");
+    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    (kagan, window, data, id)
+}
+
+fn copy_selected_word(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
+    let copy = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-shift-c"
+    };
+    cx.simulate_keystrokes(window, copy);
+    wait_for_screen(cx, kagan, |cx| {
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text())
+            .is_some_and(|text| text == "picked")
+    });
+}
 
 #[gpui::test]
 fn the_header_names_the_folder_a_terminal_runs_in(cx: &mut TestAppContext) {
@@ -374,12 +400,7 @@ fn shift_page_up_scrolls_back_and_the_program_gets_no_keys(cx: &mut TestAppConte
 
 #[gpui::test]
 fn the_copy_key_copies_the_selected_word(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, id) = picked_terminal(cx);
 
     let grid = cx
         .update(|cx| screen_read::terminal_grid(kagan.read(cx), cx))
@@ -408,28 +429,12 @@ fn the_copy_key_copies_the_selected_word(cx: &mut TestAppContext) {
     cx.update(|cx| Workspace::dispatch(Op::Thread(select), cx))
         .detach();
     cx.run_until_parked();
-
-    let copy = if cfg!(target_os = "macos") {
-        "cmd-c"
-    } else {
-        "ctrl-shift-c"
-    };
-    cx.simulate_keystrokes(window, copy);
-    wait_for_screen(cx, &kagan, |cx| {
-        cx.update(|cx| cx.read_from_clipboard())
-            .and_then(|item| item.text())
-            .is_some_and(|text| text == "picked")
-    });
+    copy_selected_word(cx, window, &kagan);
 }
 
 #[gpui::test]
 fn a_double_click_selects_a_word_that_copies(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
 
     let (row, _) = shown_row(cx, &kagan, "picked");
     let at = cell_point(cx, window, &kagan, row, 2);
@@ -437,18 +442,7 @@ fn a_double_click_selects_a_word_that_copies(cx: &mut TestAppContext) {
     release(cx, window, at, 1, Modifiers::default());
     press(cx, window, at, 2, Modifiers::default());
     release(cx, window, at, 2, Modifiers::default());
-
-    let copy = if cfg!(target_os = "macos") {
-        "cmd-c"
-    } else {
-        "ctrl-shift-c"
-    };
-    cx.simulate_keystrokes(window, copy);
-    wait_for_screen(cx, &kagan, |cx| {
-        cx.update(|cx| cx.read_from_clipboard())
-            .and_then(|item| item.text())
-            .is_some_and(|text| text == "picked")
-    });
+    copy_selected_word(cx, window, &kagan);
 }
 
 #[cfg(unix)]
@@ -489,12 +483,7 @@ fn a_program_that_asks_for_mouse_gets_the_click_and_shift_selects_instead(cx: &m
 fn a_press_in_the_left_half_and_a_drag_into_the_right_half_selects_the_character(
     cx: &mut TestAppContext,
 ) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
 
     // The character at column 2 of "picked" is "c".
     let (row, _) = shown_row(cx, &kagan, "picked");
@@ -516,12 +505,7 @@ fn a_press_in_the_left_half_and_a_drag_into_the_right_half_selects_the_character
 
 #[gpui::test]
 fn the_release_is_where_a_selection_ends(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
 
     let (row, _) = shown_row(cx, &kagan, "picked");
     let start = cell_point_at(cx, window, &kagan, row, 0, 0.3);
@@ -740,12 +724,7 @@ pub(in crate::tests) fn split_command(left: &str, right: &str) -> String {
 
 #[gpui::test]
 fn copy_on_select_copies_a_drag_only_while_the_switch_is_on(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
     let drag = |cx: &mut TestAppContext| {
@@ -775,13 +754,11 @@ fn copy_on_select_copies_a_drag_only_while_the_switch_is_on(cx: &mut TestAppCont
     cx.executor().advance_clock(Duration::from_secs(6));
     cx.run_until_parked();
 
-    let off = Op::Preference(kg_domain::PreferenceOp::Set {
-        key: kg_domain::prefs::TERMINAL_COPY_ON_SELECT.into(),
-        value: serde_json::json!(false),
-    });
-    let task = cx.update(|cx| kg_core::Workspace::dispatch(off, cx));
-    cx.foreground_executor().block_test(task).unwrap();
-    cx.run_until_parked();
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
     drag(cx);
     wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).len() == 1);
@@ -810,12 +787,7 @@ fn copy_on_select_copies_a_drag_only_while_the_switch_is_on(cx: &mut TestAppCont
 #[cfg(unix)]
 #[gpui::test]
 fn copy_on_select_skips_a_reported_release_and_copies_a_shift_drag(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
     cx.simulate_input(window, "printf '\\033[?1000h\\033[?1006h'");
     cx.simulate_keystrokes(window, "enter");
     wait_for_output(cx, &kagan, |cx| {
@@ -859,12 +831,7 @@ fn copy_on_select_skips_a_reported_release_and_copies_a_shift_drag(cx: &mut Test
 
 #[gpui::test]
 fn a_plain_click_with_copy_on_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
     let (row, _) = shown_row(cx, &kagan, "picked");
@@ -880,12 +847,7 @@ fn a_plain_click_with_copy_on_leaves_the_clipboard_alone(cx: &mut TestAppContext
 
 #[gpui::test]
 fn a_double_click_with_copy_on_copies_the_word(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
     let (row, _) = shown_row(cx, &kagan, "picked");
     let at = cell_point(cx, window, &kagan, row, 2);
@@ -903,20 +865,13 @@ fn a_double_click_with_copy_on_copies_the_word(cx: &mut TestAppContext) {
 // Cmd+C is the person asking, so it copies and says so even while copy on select is off.
 #[gpui::test]
 fn the_keyboard_copy_says_so_with_copy_on_select_off(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
 
-    let off = Op::Preference(kg_domain::PreferenceOp::Set {
-        key: kg_domain::prefs::TERMINAL_COPY_ON_SELECT.into(),
-        value: serde_json::json!(false),
-    });
-    let task = cx.update(|cx| kg_core::Workspace::dispatch(off, cx));
-    cx.foreground_executor().block_test(task).unwrap();
-    cx.run_until_parked();
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
 
     let (row, _) = shown_row(cx, &kagan, "picked");
     let start = cell_point_at(cx, window, &kagan, row, 0, 0.3);

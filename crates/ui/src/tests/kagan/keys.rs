@@ -428,6 +428,21 @@ fn paging_back_through_an_ended_program_redraws_it(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
+fn double_click_word(
+    cx: &mut TestAppContext,
+    kagan: &Entity<Kagan>,
+    window: gpui::AnyWindowHandle,
+) {
+    wait_for_screen(cx, kagan, |cx| grid_text(cx, kagan).contains("picked"));
+    let (row, _) = shown_row(cx, kagan, "picked");
+    let at = cell_point(cx, window, kagan, row, 2);
+    press(cx, window, at, 1, Modifiers::default());
+    release(cx, window, at, 1, Modifiers::default());
+    press(cx, window, at, 2, Modifiers::default());
+    release(cx, window, at, 2, Modifiers::default());
+}
+
+#[cfg(unix)]
 #[gpui::test]
 fn selecting_text_after_a_program_that_asked_for_the_mouse_exits(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
@@ -441,13 +456,7 @@ fn selecting_text_after_a_program_that_asked_for_the_mouse_exits(cx: &mut TestAp
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let id = finished_program(cx, script.to_str().unwrap());
     click(cx, window, &format!("thread-{}", id.0));
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
-    let (row, _) = shown_row(cx, &kagan, "picked");
-    let at = cell_point(cx, window, &kagan, row, 2);
-    press(cx, window, at, 1, Modifiers::default());
-    release(cx, window, at, 1, Modifiers::default());
-    press(cx, window, at, 2, Modifiers::default());
-    release(cx, window, at, 2, Modifiers::default());
+    double_click_word(cx, &kagan, window);
     wait_until(cx, |cx| !selection(cx, &kagan).is_empty());
     let _ = std::fs::remove_file(&script);
 }
@@ -458,12 +467,6 @@ fn selecting_text_in_an_ended_program_redraws_its_selection(cx: &mut TestAppCont
     let (kagan, window, _data) = open(cx);
     let id = finished_program(cx, "/bin/sh -c \"printf picked; exit 0\"");
     click(cx, window, &format!("thread-{}", id.0));
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
-    let (row, _) = shown_row(cx, &kagan, "picked");
-    let at = cell_point(cx, window, &kagan, row, 2);
-    press(cx, window, at, 1, Modifiers::default());
-    release(cx, window, at, 1, Modifiers::default());
-    press(cx, window, at, 2, Modifiers::default());
-    release(cx, window, at, 2, Modifiers::default());
+    double_click_word(cx, &kagan, window);
     wait_until(cx, |cx| !selection(cx, &kagan).is_empty());
 }

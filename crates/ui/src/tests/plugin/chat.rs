@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use kg_domain::{Thread, ThreadId, ThreadStatus, Timestamp, Visibility};
+use kg_domain::{Thread, ThreadId, ThreadStatus, Timestamp};
 
 pub(super) const CHAT: &str = "thr_chat";
 pub(super) const SHELL: &str = "thr_shell";
@@ -8,28 +8,11 @@ const OTHER: &str = "thr_other";
 
 pub(super) fn seed(path: &Path) {
     let mut store = kg_store::Store::open(path.join("kagan.sqlite3")).unwrap();
-    let record = |id: &str, link| Thread {
-        id: ThreadId(id.into()),
-        project_id: kg_domain::ProjectId("prj_kagan".into()),
-        environment_id: None,
-        title: id.into(),
-        title_locked: false,
-        provider: "opencode".into(),
-        link,
-        status: ThreadStatus::Idle,
-        visibility: Visibility::Visible,
-        parent_thread_id: None,
-        quiet: false,
-        notify: kg_domain::ThreadNotify::Default,
-        lifecycle_owner_thread_id: None,
-        section_id: None,
-        pinned: false,
-        last_read_at: None,
-        latest_attention_at: Timestamp(0),
-        mark: kg_domain::ThreadMark::None,
-        archived_at: None,
-        created_at: Timestamp(0),
-        updated_at: Timestamp(0),
+    let record = |id: &str, link| {
+        let mut thread =
+            crate::tests::kagan::acp_thread(ThreadId(id.into()), id, ThreadStatus::Idle);
+        thread.link = link;
+        thread
     };
     store
         .put_environment(&kg_domain::Environment {

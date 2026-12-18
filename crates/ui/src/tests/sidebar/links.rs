@@ -12,13 +12,7 @@ use crate::tests::kagan::{
 
 #[gpui::test]
 fn a_secondary_click_on_a_printed_link_opens_it(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, "printf 'at http%s now\\n' '://localhost:4321/x'\n");
-    wait_for_screen(cx, &kagan, |cx| {
-        grid_text(cx, &kagan).contains("http://localhost:4321/x")
-    });
+    let (kagan, window, _data) = printed_link(cx);
     let (row, column) = shown_row(cx, &kagan, "http://localhost:4321/x");
     let at = cell_point(cx, window, &kagan, row, column + 3);
 
@@ -62,15 +56,24 @@ fn the_row_over_the_terminal_offers_the_newest_local_link(cx: &mut TestAppContex
     assert_eq!(cx.opened_url().as_deref(), Some("http://127.0.0.1:5173"));
 }
 
-#[gpui::test]
-fn a_link_opens_in_the_browser_tab_when_the_switch_is_on(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+fn printed_link(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<crate::kagan::Kagan>,
+    gpui::AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let (kagan, window, data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_input(window, "printf 'at http%s now\\n' '://localhost:4321/x'\n");
     wait_for_screen(cx, &kagan, |cx| {
         grid_text(cx, &kagan).contains("http://localhost:4321/x")
     });
+    (kagan, window, data)
+}
+
+fn enable_browser_links(cx: &mut TestAppContext) {
     let set = kg_domain::Op::Preference(kg_domain::PreferenceOp::Set {
         key: kg_domain::prefs::TERMINAL_LINKS_BROWSER.into(),
         value: serde_json::json!(true),
@@ -78,24 +81,28 @@ fn a_link_opens_in_the_browser_tab_when_the_switch_is_on(cx: &mut TestAppContext
     let task = cx.update(|cx| kg_core::Workspace::dispatch(set, cx));
     cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
-    let (row, column) = shown_row(cx, &kagan, "http://localhost:4321/x");
-    let at = cell_point(cx, window, &kagan, row, column + 3);
+}
+
+fn secondary_click_link(
+    cx: &mut TestAppContext,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
+    window: gpui::AnyWindowHandle,
+) {
+    let (row, column) = shown_row(cx, kagan, "http://localhost:4321/x");
+    let at = cell_point(cx, window, kagan, row, column + 3);
     let secondary = cx.update(|cx| Modifiers::secondary_key(cx));
     press(cx, window, at, 1, secondary);
     release(cx, window, at, 1, secondary);
+}
+
+#[gpui::test]
+fn a_link_opens_in_the_browser_tab_when_the_switch_is_on(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = printed_link(cx);
+    enable_browser_links(cx);
+    secondary_click_link(cx, &kagan, window);
     let before = crate::kagan::browser::TAB_OPENS.load(std::sync::atomic::Ordering::SeqCst);
-    let set = kg_domain::Op::Preference(kg_domain::PreferenceOp::Set {
-        key: kg_domain::prefs::TERMINAL_LINKS_BROWSER.into(),
-        value: serde_json::json!(true),
-    });
-    let task = cx.update(|cx| kg_core::Workspace::dispatch(set, cx));
-    cx.foreground_executor().block_test(task).unwrap();
-    cx.run_until_parked();
-    let (row, column) = shown_row(cx, &kagan, "http://localhost:4321/x");
-    let at = cell_point(cx, window, &kagan, row, column + 3);
-    let secondary = cx.update(|cx| Modifiers::secondary_key(cx));
-    press(cx, window, at, 1, secondary);
-    release(cx, window, at, 1, secondary);
+    enable_browser_links(cx);
+    secondary_click_link(cx, &kagan, window);
     wait_until(cx, |cx| cx.opened_url().is_some());
     let opened =
         crate::kagan::browser::TAB_OPENS.load(std::sync::atomic::Ordering::SeqCst) - before;
@@ -117,11 +124,7 @@ fn a_link_with_the_switch_off_opens_the_system_browser(cx: &mut TestAppContext) 
     wait_for_screen(cx, &kagan, |cx| {
         grid_text(cx, &kagan).contains("http://localhost:4321/x")
     });
-    let (row, column) = shown_row(cx, &kagan, "http://localhost:4321/x");
-    let at = cell_point(cx, window, &kagan, row, column + 3);
-    let secondary = cx.update(|cx| Modifiers::secondary_key(cx));
-    press(cx, window, at, 1, secondary);
-    release(cx, window, at, 1, secondary);
+    secondary_click_link(cx, &kagan, window);
     wait_until(cx, |cx| cx.opened_url().is_some());
     let opened =
         crate::kagan::browser::TAB_OPENS.load(std::sync::atomic::Ordering::SeqCst) - before;

@@ -8,7 +8,7 @@ use crate::Workspace;
 
 use super::{
     Fixture, idle_thread, op, pid_of, program, screen_of, screen_with, started, thread, type_in,
-    wait_for_status, wait_saved,
+    wait_for_status, wait_saved, watch_ticks,
 };
 
 #[test]
@@ -809,12 +809,10 @@ async fn a_failed_screen_save_backs_off_instead_of_spinning(cx: &mut TestAppCont
     let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
         panic!("thread")
     };
-    let ticks =
-        |cx: &mut TestAppContext| cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks);
-    let before = ticks(cx);
+    let before = watch_ticks(cx);
     wait_saved(fixture.dir.path(), &started.id, cx);
     restore.join().unwrap();
-    let spent = ticks(cx) - before;
+    let spent = watch_ticks(cx) - before;
     assert!(
         spent < 50,
         "a failed screen save retried in a hot loop: {spent} watch passes"

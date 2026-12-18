@@ -25,9 +25,11 @@ fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Enti
     .unwrap();
 }
 
-#[gpui::test]
-fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+fn held_browser(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &Entity<Kagan>,
+) -> kg_domain::ThreadId {
     let driver = run_shell(cx);
     let here = run_shell(cx);
     click(cx, window, &format!("thread-{}", here.0));
@@ -39,6 +41,13 @@ fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
     });
     open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
+    driver
+}
+
+#[gpui::test]
+fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let _driver = held_browser(cx, window, &kagan);
     assert!(!shows(cx, window, "browser-take-back"));
     assert!(shows(cx, window, "browser-held"));
 }
@@ -174,17 +183,7 @@ fn dismissing_the_right_overlay_hides_the_page_in_that_step(cx: &mut TestAppCont
 #[gpui::test]
 fn closing_a_held_browser_tab_leaves_the_drive_running(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    let driver = run_shell(cx);
-    let here = run_shell(cx);
-    click(cx, window, &format!("thread-{}", here.0));
-    show_panels(cx, window);
-    cx.update(|cx| {
-        kagan.update(cx, |kagan, _| {
-            kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
-        });
-    });
-    open_panel_menu(cx, window);
-    click(cx, window, "right-add-browser");
+    let driver = held_browser(cx, window, &kagan);
     click(cx, window, "right-tab-close-browser");
     assert_eq!(
         kagan.read_with(cx, |kagan, _| kagan.browser_driver_for_test()),
@@ -196,17 +195,7 @@ fn closing_a_held_browser_tab_leaves_the_drive_running(cx: &mut TestAppContext) 
 #[gpui::test]
 fn a_link_in_a_held_tab_never_reaches_the_other_page(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    let driver = run_shell(cx);
-    let here = run_shell(cx);
-    click(cx, window, &format!("thread-{}", here.0));
-    show_panels(cx, window);
-    cx.update(|cx| {
-        kagan.update(cx, |kagan, _| {
-            kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
-        });
-    });
-    open_panel_menu(cx, window);
-    click(cx, window, "right-add-browser");
+    let driver = held_browser(cx, window, &kagan);
     let before = Kagan::browser_tab_opens_for_test();
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| {
