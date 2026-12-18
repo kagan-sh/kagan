@@ -139,6 +139,14 @@ mod tests {
                 plugin.id,
                 plugin.kagan
             );
+            assert_eq!(
+                kg_plugins::kagan_at_least(kg_plugins::WEB_UI_SINCE, &plugin.kagan),
+                Some(true),
+                "{} needs kagan {} or later, newer than {}",
+                plugin.id,
+                plugin.kagan,
+                kg_plugins::WEB_UI_SINCE
+            );
         }
     }
 
