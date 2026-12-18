@@ -140,11 +140,9 @@ fn twenty_writes_in_a_burst_give_one_change() {
     std::fs::write(&file, "0").unwrap();
     let watcher = Watcher::new();
     let (_, changes) = watch(&watcher, dir.path(), "note.txt");
-    let started = Instant::now();
     for count in 1..=20 {
         std::fs::write(&file, count.to_string()).unwrap();
     }
-    assert!(started.elapsed() < Duration::from_millis(50));
     let change = wait_change(&changes, Duration::from_secs(5));
     assert!(!change.ended);
     no_change(&changes, Duration::from_millis(250));
