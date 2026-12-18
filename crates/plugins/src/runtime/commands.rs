@@ -261,7 +261,7 @@ impl PluginHost {
         command: &str,
         on: bool,
         thread: Option<ThreadId>,
-    ) -> std::result::Result<(), HostError> {
+    ) -> std::result::Result<bool, HostError> {
         let kind = self
             .active
             .get(plugin)
@@ -279,13 +279,14 @@ impl PluginHost {
                 "command {command} is not a toggle; declare \"kind\": \"toggle\" in kagan.json"
             )));
         }
+        let changed = self.command_on(plugin, command, thread.as_ref()) != on;
         self.command_states
             .entry(plugin.clone())
             .or_default()
             .entry(command.to_owned())
             .or_default()
             .set_on(thread, on);
-        Ok(())
+        Ok(changed)
     }
 
     pub(crate) fn set_command_title(
@@ -294,27 +295,34 @@ impl PluginHost {
         command: &str,
         text: &str,
         thread: Option<ThreadId>,
-    ) -> std::result::Result<(), HostError> {
-        let known = self.active.get(plugin).is_some_and(|active| {
-            active
-                .manifest
-                .commands
-                .iter()
-                .any(|item| item.id == command)
-        });
-        if !known {
-            return Err(HostError::new(format!(
-                "plugin {plugin} has no command {command}"
-            )));
-        }
+    ) -> std::result::Result<bool, HostError> {
+        let default_title = self
+            .active
+            .get(plugin)
+            .and_then(|active| {
+                active
+                    .manifest
+                    .commands
+                    .iter()
+                    .find(|item| item.id == command)
+            })
+            .map(|item| item.title.as_str())
+            .ok_or_else(|| HostError::new(format!("plugin {plugin} has no command {command}")))?;
         let title = checked_command_title(&self.secrets.redact(plugin, text))?;
+        let current = self
+            .command_states
+            .get(plugin)
+            .and_then(|commands| commands.get(command))
+            .and_then(|state| state.title(thread.as_ref()))
+            .unwrap_or(default_title);
+        let changed = current != title;
         self.command_states
             .entry(plugin.clone())
             .or_default()
             .entry(command.to_owned())
             .or_default()
             .set_title(thread, title);
-        Ok(())
+        Ok(changed)
     }
 
     pub(crate) fn command_started(

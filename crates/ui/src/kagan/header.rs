@@ -29,7 +29,7 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .take(MOST_PROMPT)
         .map(|command| {
             let id = prompt_id_for(&command.plugin, &command.id);
-            command_button(&command, id, thread.as_ref(), window, cx)
+            command_button(&command, id, thread.as_ref(), Placement::Right, window, cx)
         })
         .collect()
 }
@@ -40,7 +40,7 @@ pub(super) fn pinned(thread: &ThreadId, window: &mut Window, cx: &mut App) -> Ve
         .take(MOST_HEADER)
         .map(|command| {
             let id = header_id_for(&command.plugin, &command.id);
-            command_button(&command, id, Some(thread), window, cx)
+            command_button(&command, id, Some(thread), Placement::Bottom, window, cx)
         })
         .collect()
 }
@@ -53,16 +53,19 @@ pub(super) fn menu(cx: &App) -> Vec<CommandContribution> {
     placed(cx, |command| command.menu && !command.header)
 }
 
-pub(super) fn menu_rows(cx: &App) -> Vec<PopupMenuItem> {
+pub(super) fn menu_rows(thread: &ThreadId, cx: &App) -> Vec<PopupMenuItem> {
     menu(cx)
         .iter()
-        .map(|command| menu_item(command, cx))
+        .map(|command| menu_item(command, Some(thread), cx))
         .collect()
 }
 
-pub(super) fn menu_item(command: &CommandContribution, cx: &App) -> PopupMenuItem {
-    let thread = shown_thread(cx);
-    let (title, on) = resolved(command, thread.as_ref(), cx);
+pub(super) fn menu_item(
+    command: &CommandContribution,
+    thread: Option<&ThreadId>,
+    cx: &App,
+) -> PopupMenuItem {
+    let (title, on) = resolved(command, thread, cx);
     let toggle = command.kind == CommandKind::Toggle;
     let run = RunCommand::new(command.plugin.clone(), command.id.clone());
     let tip = super::controls::tip(command.description.as_deref().unwrap_or(&title), &run, cx);
@@ -121,6 +124,7 @@ fn command_button(
     command: &CommandContribution,
     id: ElementId,
     thread: Option<&ThreadId>,
+    placement: Placement,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -136,13 +140,11 @@ fn command_button(
     };
     let mut button = crate::design::Button::quiet(name, title.clone())
         .tooltip(tooltip)
-        .tooltip_placement(Placement::Right)
+        .tooltip_placement(placement)
         .focus(&focus)
         .on_click(dispatch(run));
     if toggle {
-        button = button
-            .value(if on { "on" } else { "off" })
-            .accessible_name(title.clone());
+        button = button.value(if on { "on" } else { "off" });
         if on {
             button = button.selected();
         }

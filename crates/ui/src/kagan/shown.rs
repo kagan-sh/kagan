@@ -281,9 +281,10 @@ impl Kagan {
             .update(cx, |sidebar, _| sidebar.close_row_menu());
         let kagan = cx.entity().downgrade();
         let id = thread.id.clone();
+        let menu_thread = thread.id.clone();
         let focus = self.focus.clone();
         let header_commands = super::header::top(cx);
-        let menu_commands = super::header::menu_rows(cx);
+        let menu_commands = super::header::menu_rows(&thread.id, cx);
         let stop = thread.status.running();
         let stop_label = if thread.link == kg_domain::Link::Acp {
             "Stop agent"
@@ -322,7 +323,7 @@ impl Kagan {
             rows.extend(
                 header_commands
                     .into_iter()
-                    .map(|command| super::header::menu_item(&command, cx)),
+                    .map(|command| super::header::menu_item(&command, Some(&menu_thread), cx)),
             );
             let has_top = stop || has_header;
             let menu = rows.into_iter().fold(menu, PopupMenu::item);

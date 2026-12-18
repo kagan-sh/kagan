@@ -270,3 +270,14 @@ fn unload_and_reload_clear_command_state_and_title(cx: &mut TestAppContext) {
     assert!(!command_on(cx, &id, None));
     assert_eq!(command_title(cx, &id, None), "Stage");
 }
+
+#[gpui::test]
+fn a_load_that_fails_after_command_state_leaves_no_stale_toggle_or_title(cx: &mut TestAppContext) {
+    let _plugin = setup(
+        cx,
+        r#"setCommandState("stage", { on: true }); setCommandTitle("stage", "Broken"); throw new Error("boom");"#,
+    );
+    let id = PluginId(PLUGIN.into());
+    assert!(!command_on(cx, &id, None));
+    assert_eq!(command_title(cx, &id, None), "Stage");
+}

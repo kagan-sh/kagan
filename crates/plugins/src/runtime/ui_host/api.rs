@@ -353,17 +353,17 @@ fn set_command_title(plugin: &PluginId, arguments: &HostArguments) -> Result<Hos
 }
 
 fn mutate_command(
-    change: impl FnOnce(&mut crate::PluginHost) -> Result<(), HostError>,
+    change: impl FnOnce(&mut crate::PluginHost) -> Result<bool, HostError>,
 ) -> Result<HostValue, HostError> {
     with_app(|cx| {
         let host = crate::PluginHost::try_global(cx)
             .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
         host.update(cx, |host, cx| {
             let outcome = change(host);
-            if outcome.is_ok() {
+            if matches!(outcome, Ok(true)) {
                 cx.notify();
             }
-            outcome
+            outcome.map(|_| ())
         })
     })??;
     Ok(HostValue::Null)
