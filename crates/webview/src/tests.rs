@@ -618,13 +618,3 @@ fn a_mac_command_chord_becomes_a_gpui_keystroke() {
     let escape = crate::macos::delegates::key_from_parts("\u{1b}", Modifiers::default(), 0x1b);
     assert_eq!(escape.key, "escape");
 }
-
-#[cfg(target_os = "macos")]
-#[test]
-fn macos_draws_background_turns_off_only_for_painted_views() {
-    use crate::macos::webview::disables_draws_background;
-
-    assert!(!disables_draws_background(None));
-    assert!(disables_draws_background(Some([0x12, 0x1a, 0x28, 0xff])));
-    assert!(disables_draws_background(Some([0, 0, 0, 0])));
-}

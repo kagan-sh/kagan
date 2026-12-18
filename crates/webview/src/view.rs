@@ -22,6 +22,7 @@ pub struct WebView {
 
 impl WebView {
     /// Builds a page in the window.
+    ///
     /// # Errors
     /// The platform web engine rejected the page.
     pub fn build(
@@ -53,6 +54,7 @@ impl WebView {
     }
 
     /// Runs a script in the page.
+    ///
     /// # Errors
     /// The platform web engine could not run the script.
     pub fn evaluate_script(&mut self, script: &str) -> Result<(), Error> {
@@ -76,9 +78,10 @@ impl WebView {
         self.platform.url()
     }
 
-    /// Sets the page colour scheme.
-    /// # Errors
-    /// The platform web engine could not change the theme.
+    /** Sets the page colour scheme.
+
+    # Errors
+    The platform web engine could not change the theme. */
     pub fn set_theme(&self, theme: Theme) -> Result<(), Error> {
         #[cfg(target_os = "linux")]
         return crate::linux::set_theme(theme);
@@ -86,9 +89,10 @@ impl WebView {
         self.platform.set_theme(theme)
     }
 
-    /// Sets the background color painted before the page renders.
-    /// # Errors
-    /// The platform web engine could not change the background color.
+    /** Sets the background color painted before the page renders.
+
+    # Errors
+    The platform web engine could not change the background color. */
     pub fn set_background_color(&self, color: [u8; 4]) -> Result<(), Error> {
         self.platform.set_background_color(color)
     }

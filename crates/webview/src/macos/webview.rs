@@ -328,7 +328,7 @@ fn paint_background(
     let Some([red, green, blue, alpha]) = background.filter(|_| version.majorVersion >= 12) else {
         return;
     };
-    // SAFETY: the webview is live on the main thread; underPageBackgroundColor is macOS 12+.
+    // SAFETY: the webview is live on the main thread; underPageBackgroundColor is macOS 12+ (on macOS 11, drawsBackground=false reveals the GPUI surface beneath).
     unsafe {
         let color = NSColor::colorWithSRGBRed_green_blue_alpha(
             f64::from(red) / 255.0,
@@ -338,10 +338,6 @@ fn paint_background(
         );
         webview.setUnderPageBackgroundColor(Some(&color));
     }
-}
-
-pub(crate) fn disables_draws_background(background: Option<[u8; 4]>) -> bool {
-    background.is_some()
 }
 
 struct ConfigOptions {
@@ -381,7 +377,7 @@ fn create_configuration(
             ns_string!("allowsPictureInPictureMediaPlayback"),
         );
         preferences.setValue_forKey(Some(&yes), ns_string!("tabFocusesLinks"));
-        if disables_draws_background(options.background) {
+        if options.background.is_some() {
             let no = NSNumber::numberWithBool(false);
             config.setValue_forKey(Some(&no), ns_string!("drawsBackground"));
         }
