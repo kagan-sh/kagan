@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use kg_domain::*;
 
-use super::{Fixture, op, pending_delete};
+use super::{Fixture, answer_approve, op, pending_delete, remove_project};
 #[cfg(unix)]
 use super::{fake_agent, ran, started};
 use crate::Workspace;
@@ -110,19 +110,10 @@ async fn a_removed_project_takes_its_variables_with_it(cx: &mut TestAppContext) 
     )
     .await
     .unwrap();
-    let remove = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::Remove {
-                id: fixture.project.clone(),
-            }),
-            cx,
-        )
-    });
+    let remove = remove_project(&fixture, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     remove.await.unwrap();
     let merged =
         crate::host::variables::for_project(&data_dir(&fixture, cx), &fixture.project).unwrap();
@@ -265,19 +256,10 @@ async fn a_corrupt_file_does_not_stop_a_project_removal(cx: &mut TestAppContext)
         "{ not json",
     )
     .unwrap();
-    let remove = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::Remove {
-                id: fixture.project.clone(),
-            }),
-            cx,
-        )
-    });
+    let remove = remove_project(&fixture, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     let result = remove.await.unwrap();
     let OpResult::Warnings(warnings) = result else {
         panic!("{result:?}")

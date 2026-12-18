@@ -1,9 +1,7 @@
+use super::{Fixture, approve_pending, op};
 #[cfg(unix)]
-use super::fake_program;
-use super::{Fixture, op};
+use super::{discovered_programs, programs_bin, run_in, set_project_program};
 use gpui::TestAppContext;
-#[cfg(unix)]
-use kg_domain::ProjectOp;
 use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
 
 const CAREFUL: &str = "claude --model claude-opus-5-5 --effort high";
@@ -132,7 +130,7 @@ async fn remove_deletes_the_name_and_a_missing_name_is_not_found(cx: &mut TestAp
         )
     });
     cx.run_until_parked();
-    approve_removal(cx).await;
+    approve_pending(cx).await;
     removal.await.unwrap();
     assert!(saved_list(cx).await.is_empty());
     let missing = op(
@@ -144,21 +142,6 @@ async fn remove_deletes_the_name_and_a_missing_name_is_not_found(cx: &mut TestAp
     .await
     .unwrap_err();
     assert!(matches!(missing, OpError::NotFound(_)), "{missing}");
-}
-
-async fn approve_removal(cx: &mut TestAppContext) {
-    let approval = cx.read(|cx| {
-        crate::Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| crate::Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
 }
 
 #[gpui::test]
@@ -178,33 +161,10 @@ async fn a_bad_name_or_line_is_refused_before_it_is_saved(cx: &mut TestAppContex
 #[gpui::test]
 async fn a_project_can_default_to_a_saved_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let bin = fixture.dir.path().join("bin");
-    std::fs::create_dir(&bin).unwrap();
-    fake_program(&bin, "tool", "true");
-    fake_program(&bin, "claude", "true");
-    fixture.workspace.update(cx, |workspace, _| {
-        workspace.use_program_environment(&bin, std::path::Path::new("/bin/sh"));
-    });
+    programs_bin(&fixture, &["tool", "claude"], cx);
     op(save("Fast tool", "tool --fast"), cx).await.unwrap();
-    op(
-        Op::Project(ProjectOp::SetProgram {
-            id: fixture.project.clone(),
-            program: Some("tool --fast".into()),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    let OpResult::Programs(list) = op(
-        Op::Program(ProgramOp::Discover {
-            project_id: Some(fixture.project.clone()),
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("programs");
-    };
+    set_project_program(&fixture, "tool --fast", cx).await;
+    let list = discovered_programs(&fixture, cx).await;
     assert_eq!(list.default.as_deref(), Some("tool --fast"));
     let rows: Vec<_> = list
         .programs
@@ -517,18 +477,8 @@ async fn a_saved_acp_program_runs_over_acp_and_a_plain_unknown_line_does_not(
 
     let acp = Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
         link: kg_domain::Link::Acp,
-        project_id: fixture.project.clone(),
-        program: line,
-        title: None,
-        environment: kg_domain::EnvironmentSpec::ProjectDefault,
-        visibility: None,
-        parent_thread_id: None,
         quiet: true,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
+        ..run_in(fixture.project.clone(), line)
     })));
     let started = op(acp, cx).await.unwrap();
     assert!(matches!(started, OpResult::Thread(_)));
@@ -547,18 +497,8 @@ async fn a_saved_acp_program_runs_over_acp_and_a_plain_unknown_line_does_not(
     let refused = op(
         Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
             link: kg_domain::Link::Acp,
-            project_id: fixture.project.clone(),
-            program: "kg-no-such-program-xyz".into(),
-            title: None,
-            environment: kg_domain::EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
             quiet: true,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
+            ..run_in(fixture.project.clone(), "kg-no-such-program-xyz")
         }))),
         cx,
     )

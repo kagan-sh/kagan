@@ -36,14 +36,6 @@ impl Source {
         }
     }
 
-    pub(super) fn initial() -> Self {
-        if cfg!(any(test, feature = "test")) {
-            Self::dead()
-        } else {
-            Self::live()
-        }
-    }
-
     pub(super) fn dead() -> Self {
         Self {
             home: None,

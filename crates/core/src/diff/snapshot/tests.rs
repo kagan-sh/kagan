@@ -1,36 +1,14 @@
 use std::fs;
-use std::path::Path;
-use std::process::Command;
 
 use kg_domain::{DiffQuery, DiffScope, ThreadId};
 
+use super::super::test_support::{commit_file, git};
 use super::*;
-
-fn git(root: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .current_dir(root)
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_SYSTEM", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test")
-        .env("GIT_AUTHOR_EMAIL", "test@example.com")
-        .env("GIT_COMMITTER_NAME", "test")
-        .env("GIT_COMMITTER_EMAIL", "test@example.com")
-        .status()
-        .expect("git");
-    assert!(status.success(), "{args:?}");
-}
 
 fn repo(branch: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("temp");
     git(dir.path(), &["init", "-b", branch]);
     dir
-}
-
-fn commit_file(root: &Path, name: &str, body: &str) {
-    fs::write(root.join(name), body).expect("write");
-    git(root, &["add", name]);
-    git(root, &["commit", "-m", name]);
 }
 
 fn query(scope: DiffScope) -> DiffQuery {

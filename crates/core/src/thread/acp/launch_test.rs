@@ -1,5 +1,12 @@
 use super::*;
 
+fn assert_no_mount(folder: &Path) {
+    assert_eq!(worktree_common_dir(folder), None);
+    let mut args = vec![OsString::from("acp")];
+    mount_worktree_git_dir("agy", folder, &mut args);
+    assert_eq!(args, vec![OsString::from("acp")]);
+}
+
 fn repo_with_worktree() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let root = tempfile::tempdir().unwrap();
     let git = root.path().join("repo").join(".git");
@@ -48,19 +55,13 @@ fn plain_repo_needs_no_mount() {
     let root = tempfile::tempdir().unwrap();
     let folder = root.path().join("repo");
     std::fs::create_dir_all(folder.join(".git")).unwrap();
-    assert_eq!(worktree_common_dir(&folder), None);
-    let mut args = vec![OsString::from("acp")];
-    mount_worktree_git_dir("agy", &folder, &mut args);
-    assert_eq!(args, vec![OsString::from("acp")]);
+    assert_no_mount(&folder);
 }
 
 #[test]
 fn folder_without_git_needs_no_mount() {
     let root = tempfile::tempdir().unwrap();
-    assert_eq!(worktree_common_dir(root.path()), None);
-    let mut args = vec![OsString::from("acp")];
-    mount_worktree_git_dir("agy", root.path(), &mut args);
-    assert_eq!(args, vec![OsString::from("acp")]);
+    assert_no_mount(root.path());
 }
 
 #[test]
@@ -204,10 +205,7 @@ fn a_dotgit_pointing_at_a_plain_folder_mounts_nothing() {
         format!("gitdir: {}\n", plain.display()),
     )
     .unwrap();
-    assert_eq!(worktree_common_dir(&folder), None);
-    let mut args = vec![OsString::from("acp")];
-    mount_worktree_git_dir("agy", &folder, &mut args);
-    assert_eq!(args, vec![OsString::from("acp")]);
+    assert_no_mount(&folder);
 }
 
 #[test]
@@ -272,10 +270,7 @@ fn a_missing_gitdir_mounts_nothing() {
         format!("gitdir: {}\n", root.path().join("gone").display()),
     )
     .unwrap();
-    assert_eq!(worktree_common_dir(&folder), None);
-    let mut args = vec![OsString::from("acp")];
-    mount_worktree_git_dir("agy", &folder, &mut args);
-    assert_eq!(args, vec![OsString::from("acp")]);
+    assert_no_mount(&folder);
 }
 
 #[test]
@@ -301,10 +296,7 @@ fn an_inside_folder_target_mounts_nothing() {
     let inner = folder.join("inner");
     std::fs::create_dir_all(&inner).unwrap();
     std::fs::write(folder.join(".git"), "gitdir: ./inner\n").unwrap();
-    assert_eq!(worktree_common_dir(&folder), None);
-    let mut args = vec![OsString::from("acp")];
-    mount_worktree_git_dir("agy", &folder, &mut args);
-    assert_eq!(args, vec![OsString::from("acp")]);
+    assert_no_mount(&folder);
 }
 
 #[test]

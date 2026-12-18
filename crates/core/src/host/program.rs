@@ -35,14 +35,7 @@ pub(crate) async fn list(
         )));
     }
     let project_program = match project_id {
-        Some(id) => {
-            let lookup = id.clone();
-            let project = database
-                .call(move |store| store.project(&lookup))
-                .await?
-                .ok_or_else(|| crate::workspace::missing("project", &id))?;
-            project.program
-        }
+        Some(id) => database.project(&id).await?.program,
         None => None,
     };
     let saved = database.call(|store| store.saved_programs()).await?;

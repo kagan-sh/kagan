@@ -248,11 +248,7 @@ pub(super) fn write_bytes(
                 ));
             }
             Ok(n) => offset += n,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                wait_until_writable(wait_fd);
-            }
-            Err(error) => return Err(error),
+            Err(error) => wait_for_write(error, wait_fd)?,
         }
     }
     loop {
@@ -261,12 +257,20 @@ pub(super) fn write_bytes(
         }
         match writer.flush() {
             Ok(()) => return Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                wait_until_writable(wait_fd);
-            }
-            Err(error) => return Err(error),
+            Err(error) => wait_for_write(error, wait_fd)?,
         }
+    }
+}
+
+#[cfg(unix)]
+fn wait_for_write(error: io::Error, wait_fd: Option<std::os::fd::RawFd>) -> io::Result<()> {
+    match error.kind() {
+        io::ErrorKind::Interrupted => Ok(()),
+        io::ErrorKind::WouldBlock => {
+            wait_until_writable(wait_fd);
+            Ok(())
+        }
+        _ => Err(error),
     }
 }
 

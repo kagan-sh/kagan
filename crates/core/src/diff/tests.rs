@@ -1,43 +1,20 @@
-use std::path::Path;
-use std::process::Command;
-
 use kg_domain::{DiffFileView, DiffQuery, DiffScope, RepoNote, ThreadId};
 
 use super::repos::MAX_DISCOVERIES;
+use super::test_support::commit_file;
 use super::{Cache, MAX_BYTES, MAX_ENTRIES, cached, changed};
-
-fn run_git(root: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .current_dir(root)
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_SYSTEM", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test")
-        .env("GIT_AUTHOR_EMAIL", "test@example.com")
-        .env("GIT_COMMITTER_NAME", "test")
-        .env("GIT_COMMITTER_EMAIL", "test@example.com")
-        .status()
-        .expect("git");
-    assert!(status.success(), "{args:?}");
-}
-
-fn commit_file(root: &Path, name: &str, body: &str) {
-    std::fs::write(root.join(name), body).expect("write");
-    run_git(root, &["add", "."]);
-    run_git(root, &["commit", "-qm", name]);
-}
 
 #[test]
 fn a_linked_worktree_under_the_project_folder_is_the_default_checkout() {
     let dir = tempfile::tempdir().expect("temp");
     let main = dir.path().join("main");
     std::fs::create_dir(&main).expect("main");
-    run_git(&main, &["init", "-q", "-b", "main"]);
+    super::test_support::git(&main, &["init", "-q", "-b", "main"]);
     commit_file(&main, "base.txt", "base\n");
     let project = dir.path().join("project");
     std::fs::create_dir(&project).expect("project");
     let linked = project.join("linked");
-    run_git(
+    super::test_support::git(
         &main,
         &[
             "worktree",
@@ -75,7 +52,7 @@ fn a_deleted_sub_repo_is_skipped_instead_of_reported_as_missing_git() {
     for name in ["alpha", "beta"] {
         let repo = project.join(name);
         std::fs::create_dir(&repo).expect(name);
-        run_git(&repo, &["init", "-q", "-b", "main"]);
+        super::test_support::git(&repo, &["init", "-q", "-b", "main"]);
         commit_file(&repo, &format!("{name}.txt"), "base\n");
         std::fs::write(repo.join(format!("{name}.txt")), "changed\n").expect("edit");
     }
@@ -110,7 +87,7 @@ fn a_repository_without_a_base_branch_is_a_no_base_note_and_a_bad_base_is_failed
     let project = dir.path().join("project");
     let legacy = project.join("legacy");
     std::fs::create_dir_all(&legacy).expect("legacy");
-    run_git(&legacy, &["init", "-q", "-b", "trunk"]);
+    super::test_support::git(&legacy, &["init", "-q", "-b", "trunk"]);
     commit_file(&legacy, "legacy.txt", "one\n");
     std::fs::write(legacy.join("legacy.txt"), "two\n").expect("write");
     let cache = Cache::new();
@@ -162,7 +139,7 @@ fn discovery_is_cached_until_the_folder_changes_or_the_ttl_ends() {
 
     let api = project.join("api");
     std::fs::create_dir(&api).expect("api");
-    run_git(&api, &["init", "-q", "-b", "main"]);
+    super::test_support::git(&api, &["init", "-q", "-b", "main"]);
     let rediscovered = cache.discover(&project);
     assert_eq!(cache.discoveries.loads(), 2, "a direct entry changed");
     assert_eq!(rediscovered.repos.len(), 1);

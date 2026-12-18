@@ -3,12 +3,11 @@ use kg_domain::*;
 
 use crate::Workspace;
 
-#[cfg(unix)]
-use super::worktree_run;
 use super::{
-    Fixture, dispatch_delete, empty_repo, environment_branch, environment_of, events, kinds_of, op,
-    pending_delete, personal_run, pid_of, plant_old_turn, program, socket_rename, started, thread,
-    wait_for_status,
+    Fixture, answer_approve, archive, dispatch_delete, empty_repo, environment_branch,
+    environment_of, events, expect_project, expect_thread, expect_threads, first_approval,
+    kinds_of, op, pending_delete, personal_run, pid_of, plant_old_turn, program, socket_rename,
+    started, stop, stop_and_wait, thread, thread_list, unarchive, wait_for_status, worktree_run,
 };
 #[cfg(unix)]
 use super::{script, stop_archive_and_settle};
@@ -26,28 +25,14 @@ async fn a_bad_program_does_not_start_a_thread(cx: &mut TestAppContext) {
         matches!(missing, OpError::Invalid(ref message) if message.contains("was not found")),
         "{missing}"
     );
-    let OpResult::Threads(threads) = op(
-        Op::Thread(ThreadOp::List {
-            project_id: None,
-            archived: None,
-            limit: None,
-            before: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!()
-    };
+    let threads = thread_list(cx).await;
     assert!(threads.is_empty());
 }
 
 #[gpui::test]
 async fn run_starts_a_thread_and_stop_leaves_it_idle(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     assert_eq!(started.status, ThreadStatus::Active);
     assert_eq!(started.provider, program());
     assert!(
@@ -56,15 +41,7 @@ async fn run_starts_a_thread_and_stop_leaves_it_idle(cx: &mut TestAppContext) {
             .iter()
             .any(|event| event.kind == EventKind::Started)
     );
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&started.id, cx).await;
     assert_eq!(thread(&started.id, cx).await.status, ThreadStatus::Idle);
 }
 
@@ -80,9 +57,7 @@ async fn an_explicit_run_title_is_cleaned_and_a_blank_one_is_refused(cx: &mut Te
     };
     let refused = op(titled("\n\t\x1b"), cx).await.unwrap_err();
     assert_eq!(refused.to_string(), "a thread needs a title");
-    let OpResult::Thread(cleaned) = op(titled("  Ship\nit\t"), cx).await.unwrap() else {
-        panic!()
-    };
+    let cleaned = expect_thread(titled("  Ship\nit\t"), cx).await;
     assert_eq!(cleaned.title, "Shipit");
 }
 
@@ -90,31 +65,7 @@ async fn an_explicit_run_title_is_cleaned_and_a_blank_one_is_refused(cx: &mut Te
 async fn run_starts_a_thread_in_a_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
-    let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: program().into(),
-            title: Some("notes".into()),
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!()
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     assert_eq!(started.title, "notes");
     let OpResult::Environment(folder) = op(
         Op::Environment(EnvironmentOp::Get {
@@ -138,31 +89,7 @@ async fn run_starts_a_thread_in_a_worktree(cx: &mut TestAppContext) {
 async fn a_socket_rename_locks_once_and_the_window_can_rename_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
-    let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: program().into(),
-            title: None,
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("run")
-    };
+    let started = expect_thread(worktree_run(&fixture, None, None), cx).await;
     assert!(!started.title_locked);
     let branch = environment_branch(started.environment_id.as_ref().unwrap(), cx).await;
     let OpResult::Thread(named) = socket_rename(&started.id, "Named", cx).await.unwrap() else {
@@ -175,28 +102,22 @@ async fn a_socket_rename_locks_once_and_the_window_can_rename_again(cx: &mut Tes
         kept.to_string(),
         "the title is kept; rename it in the window"
     );
-    let OpResult::Thread(again) = op(
+    let again = expect_thread(
         Op::Thread(ThreadOp::Get {
             id: started.id.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
+    .await;
     assert_eq!(again.title, "Named");
-    let OpResult::Thread(window) = op(
+    let window = expect_thread(
         Op::Thread(ThreadOp::Rename {
             id: started.id.clone(),
             title: "Win\ndow\t\x1b".into(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("window rename")
-    };
+    .await;
     assert_eq!(window.title, "Window");
     assert!(window.title_locked);
     let blank = op(
@@ -214,16 +135,13 @@ async fn a_socket_rename_locks_once_and_the_window_can_rename_again(cx: &mut Tes
         kept.to_string(),
         "the title is kept; rename it in the window"
     );
-    let OpResult::Thread(held) = op(
+    let held = expect_thread(
         Op::Thread(ThreadOp::Get {
             id: started.id.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
+    .await;
     assert_eq!(held.title, "Window");
     assert_eq!(
         environment_branch(started.environment_id.as_ref().unwrap(), cx).await,
@@ -235,31 +153,7 @@ async fn a_socket_rename_locks_once_and_the_window_can_rename_again(cx: &mut Tes
 async fn a_title_set_at_run_rejects_a_socket_rename(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
-    let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: program().into(),
-            title: Some("Notes".into()),
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("run")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("Notes"), None), cx).await;
     assert!(started.title_locked);
     assert_eq!(
         environment_branch(started.environment_id.as_ref().unwrap(), cx)
@@ -272,16 +166,13 @@ async fn a_title_set_at_run_rejects_a_socket_rename(cx: &mut TestAppContext) {
         kept.to_string(),
         "the title is kept; rename it in the window"
     );
-    let OpResult::Thread(held) = op(
+    let held = expect_thread(
         Op::Thread(ThreadOp::Get {
             id: started.id.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
+    .await;
     assert_eq!(held.title, "Notes");
     assert_eq!(
         environment_branch(started.environment_id.as_ref().unwrap(), cx)
@@ -294,21 +185,16 @@ async fn a_title_set_at_run_rejects_a_socket_rename(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn rename_stores_a_title_and_leaves_the_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     let before = events(&started.id, cx).await.len();
-    let OpResult::Thread(renamed) = op(
+    let renamed = expect_thread(
         Op::Thread(ThreadOp::Rename {
             id: started.id.clone(),
             title: "  Notes  ".into(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("rename")
-    };
+    .await;
     assert_eq!(renamed.title, "Notes");
     assert!(renamed.title_locked);
     assert!(!started.title_locked);
@@ -326,33 +212,16 @@ async fn rename_stores_a_title_and_leaves_the_program(cx: &mut TestAppContext) {
     .unwrap_err();
     assert!(matches!(blank, OpError::Invalid(_)), "{blank}");
     assert_eq!(thread(&started.id, cx).await.title, "Notes");
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    let OpResult::Thread(archived) = op(
+    stop(&started.id, cx).await;
+    archive(&started.id, cx).await;
+    let archived = expect_thread(
         Op::Thread(ThreadOp::Rename {
             id: started.id.clone(),
             title: "Kept".into(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("archived rename")
-    };
+    .await;
     assert_eq!(archived.title, "Kept");
     assert!(archived.archived_at.is_some());
     let missing = op(
@@ -372,27 +241,17 @@ async fn move_changes_the_project_and_the_sidebar_group(cx: &mut TestAppContext)
     let fixture = Fixture::new(cx).await;
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("project")
-    };
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let target = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
+    let started = expect_thread(fixture.run(program()), cx).await;
     let before = events(&started.id, cx).await.len();
-    let OpResult::Thread(moved) = op(
+    let moved = expect_thread(
         Op::Thread(ThreadOp::Move {
             id: started.id.clone(),
             project_id: target.id.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("move")
-    };
+    .await;
     assert_eq!(moved.project_id, target.id);
     assert_eq!(moved.environment_id, started.environment_id);
     assert_eq!(events(&started.id, cx).await.len(), before);
@@ -411,59 +270,33 @@ async fn move_changes_the_project_and_the_sidebar_group(cx: &mut TestAppContext)
         .find(|thread| thread.id == started.id)
         .expect("the thread stays in the sidebar");
     assert_eq!(row.project_id, target.id);
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    stop(&started.id, cx).await;
 }
 
 #[gpui::test]
 async fn move_from_personal_takes_the_target_projects_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
-    let OpResult::Thread(started) = op(
+    let started = expect_thread(
         personal_run(&fixture, "notes", EnvironmentSpec::Personal),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
+    .await;
     let personal = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert_eq!(personal.provider, EnvironmentProvider::Personal);
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&started.id, cx).await;
     let before = events(&started.id, cx).await.len();
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
     empty_repo(&folder);
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("project")
-    };
-    let OpResult::Thread(moved) = op(
+    let target = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
+    let moved = expect_thread(
         Op::Thread(ThreadOp::Move {
             id: started.id.clone(),
             project_id: target.id.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("move")
-    };
+    .await;
     assert_eq!(moved.project_id, target.id);
     let folder = moved.environment_id.clone().expect("a folder");
     assert_ne!(folder, started.environment_id.unwrap());
@@ -494,35 +327,24 @@ async fn move_from_personal_takes_the_target_projects_folder(cx: &mut TestAppCon
 #[gpui::test]
 async fn move_from_personal_stops_a_running_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
-    let OpResult::Thread(started) = op(
+    let started = expect_thread(
         personal_run(&fixture, "notes", EnvironmentSpec::Personal),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
+    .await;
     assert_eq!(started.status, ThreadStatus::Active);
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
     empty_repo(&folder);
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("project")
-    };
-    let OpResult::Thread(moved) = op(
+    let target = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
+    let moved = expect_thread(
         Op::Thread(ThreadOp::Move {
             id: started.id.clone(),
             project_id: target.id.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("move")
-    };
+    .await;
     wait_for_status(&moved.id, ThreadStatus::Idle, cx).await;
     assert_eq!(thread(&moved.id, cx).await.status, ThreadStatus::Idle);
     assert_ne!(moved.environment_id, started.environment_id);
@@ -531,36 +353,25 @@ async fn move_from_personal_stops_a_running_thread(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn move_from_personal_keeps_a_git_backed_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
-    let OpResult::Thread(started) = op(
+    let started = expect_thread(
         personal_run(&fixture, "notes", EnvironmentSpec::Personal),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
+    .await;
     let personal = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     empty_repo(&personal.path);
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
     empty_repo(&folder);
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("project")
-    };
-    let OpResult::Thread(moved) = op(
+    let target = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
+    let moved = expect_thread(
         Op::Thread(ThreadOp::Move {
             id: started.id.clone(),
             project_id: target.id.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("move")
-    };
+    .await;
     assert_eq!(moved.project_id, target.id);
     assert_eq!(moved.environment_id, started.environment_id);
     assert_eq!(
@@ -568,14 +379,7 @@ async fn move_from_personal_keeps_a_git_backed_folder(cx: &mut TestAppContext) {
         ThreadStatus::Active,
         "a folder git already answers to keeps the running thread"
     );
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    stop(&started.id, cx).await;
 }
 
 #[gpui::test]
@@ -587,9 +391,7 @@ async fn move_from_personal_clears_the_conversation_for_a_fresh_start(cx: &mut T
     };
     run.title = Some("notes".into());
     run.environment = EnvironmentSpec::Personal;
-    let OpResult::Thread(first) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let first = expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await;
     wait_for_status(&first.id, ThreadStatus::Active, cx).await;
     let id = first.id;
     let old = thread(&id, cx).await.environment_id.expect("a folder");
@@ -599,29 +401,20 @@ async fn move_from_personal_clears_the_conversation_for_a_fresh_start(cx: &mut T
         "ses_first"
     );
     drop(store);
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     let path = fixture.dir.path().join("Target");
     std::fs::create_dir(&path).unwrap();
     empty_repo(&path);
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path }), cx).await.unwrap()
-    else {
-        panic!("project")
-    };
+    let target = expect_project(Op::Project(ProjectOp::Add { path }), cx).await;
     let before = events(&id, cx).await.len();
-    let OpResult::Thread(moved) = op(
+    let moved = expect_thread(
         Op::Thread(ThreadOp::Move {
             id: id.clone(),
             project_id: target.id.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("move")
-    };
+    .await;
     assert_eq!(moved.project_id, target.id);
     assert_ne!(moved.environment_id, Some(old));
     wait_for_status(&moved.id, ThreadStatus::Idle, cx).await;
@@ -649,7 +442,7 @@ async fn move_from_personal_clears_the_conversation_for_a_fresh_start(cx: &mut T
     let folder = environment_of(&moved.environment_id.clone().unwrap(), cx).await;
     assert_eq!(folder.provider, EnvironmentProvider::Project);
     assert_eq!(folder.project_id, target.id);
-    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    stop(&id, cx).await;
 }
 
 #[cfg(unix)]
@@ -657,41 +450,21 @@ async fn move_from_personal_clears_the_conversation_for_a_fresh_start(cx: &mut T
 async fn move_between_standard_projects_keeps_the_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("moved"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("moved"), None), cx).await;
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("project")
-    };
-    let OpResult::Thread(moved) = op(
+    let target = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
+    let moved = expect_thread(
         Op::Thread(ThreadOp::Move {
             id: started.id.clone(),
             project_id: target.id.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("move")
-    };
+    .await;
     assert_eq!(moved.project_id, target.id);
     assert_eq!(moved.environment_id, started.environment_id);
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    stop(&started.id, cx).await;
 }
 
 #[gpui::test]
@@ -699,23 +472,13 @@ async fn move_leaves_children_in_their_project(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("project")
-    };
-    let OpResult::Thread(parent) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("parent")
-    };
+    let target = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
+    let parent = expect_thread(fixture.run(program()), cx).await;
     let Op::Thread(ThreadOp::Run(mut child_run)) = fixture.run(program()) else {
         panic!("a run")
     };
     child_run.parent_thread_id = Some(parent.id.clone());
-    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(child_run)), cx).await.unwrap()
-    else {
-        panic!("child")
-    };
+    let child = expect_thread(Op::Thread(ThreadOp::Run(child_run)), cx).await;
     op(
         Op::Thread(ThreadOp::Move {
             id: parent.id.clone(),
@@ -729,7 +492,7 @@ async fn move_leaves_children_in_their_project(cx: &mut TestAppContext) {
     assert_eq!(kept.project_id, fixture.project);
     assert_eq!(kept.parent_thread_id, Some(parent.id.clone()));
     for id in [parent.id, child.id] {
-        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+        stop(&id, cx).await;
     }
 }
 
@@ -738,15 +501,8 @@ async fn move_refuses_a_missing_project_the_same_project_and_an_empty_id(cx: &mu
     let fixture = Fixture::new(cx).await;
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("project")
-    };
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let target = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
+    let started = expect_thread(fixture.run(program()), cx).await;
     let missing = op(
         Op::Thread(ThreadOp::Move {
             id: started.id.clone(),
@@ -778,30 +534,19 @@ async fn move_refuses_a_missing_project_the_same_project_and_an_empty_id(cx: &mu
     .unwrap_err();
     assert!(matches!(empty, OpError::Invalid(_)), "{empty}");
     assert_eq!(thread(&started.id, cx).await.project_id, fixture.project);
-    op(Op::Thread(ThreadOp::Stop { id: started.id }), cx)
-        .await
-        .unwrap();
+    stop(&started.id, cx).await;
 }
 
 #[gpui::test]
 async fn the_sidebar_omits_an_archived_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    let started = expect_thread(fixture.run(program()), cx).await;
+    archive(&started.id, cx).await;
     let OpResult::Sidebar(sidebar) = op(Op::Sidebar, cx).await.unwrap() else {
         panic!("sidebar")
     };
     assert!(sidebar.threads.iter().all(|thread| thread.id != started.id));
-    let OpResult::Threads(archived) = op(
+    let archived = expect_threads(
         Op::Thread(ThreadOp::List {
             project_id: None,
             archived: Some(true),
@@ -810,10 +555,7 @@ async fn the_sidebar_omits_an_archived_thread(cx: &mut TestAppContext) {
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("list")
-    };
+    .await;
     assert!(archived.iter().any(|thread| thread.id == started.id));
     let shown = cx.read(|cx| fixture.workspace.read(cx).sidebar(cx));
     assert!(shown.threads.iter().all(|thread| thread.id != started.id));
@@ -822,17 +564,8 @@ async fn the_sidebar_omits_an_archived_thread(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn pin_and_archive_keep_the_saved_history(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    let started = expect_thread(fixture.run(program()), cx).await;
+    stop(&started.id, cx).await;
     {
         let mut store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
         store
@@ -858,14 +591,7 @@ async fn pin_and_archive_keep_the_saved_history(cx: &mut TestAppContext) {
     .await
     .unwrap();
     assert!(thread(&started.id, cx).await.pinned);
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    archive(&started.id, cx).await;
     assert!(thread(&started.id, cx).await.archived_at.is_some());
     assert!(
         events(&started.id, cx).await.iter().any(|event| {
@@ -877,16 +603,12 @@ async fn pin_and_archive_keep_the_saved_history(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(caller) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
+    let caller = expect_thread(fixture.run(program()), cx).await;
     let Op::Thread(ThreadOp::Run(mut run)) = fixture.run(program()) else {
         panic!()
     };
     run.title = Some("victim".into());
-    let OpResult::Thread(victim) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
-        panic!()
-    };
+    let victim = expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await;
     let copies = fixture.dir.path().join("attachments").join(&victim.id.0);
     std::fs::create_dir_all(&copies).unwrap();
     std::fs::write(copies.join("one.png"), b"x").unwrap();
@@ -940,18 +662,8 @@ async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
         )
     });
     cx.run_until_parked();
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    let approval = first_approval(cx);
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(
         op(Op::Thread(ThreadOp::Get { id: victim.id }), cx)
@@ -967,9 +679,7 @@ async fn deleting_a_thread_waits_for_a_person(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_delete_without_a_folder_still_names_the_refusal(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(victim) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let victim = expect_thread(fixture.run(program()), cx).await;
     let deleting = dispatch_delete(&victim.id, cx);
     cx.run_until_parked();
     let (approval, question) = pending_delete(cx);
@@ -993,12 +703,8 @@ async fn a_delete_without_a_folder_still_names_the_refusal(cx: &mut TestAppConte
 #[gpui::test]
 async fn a_stopped_command_takes_its_delete_question_off_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(caller) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
-    let OpResult::Thread(victim) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
+    let caller = expect_thread(fixture.run(program()), cx).await;
+    let victim = expect_thread(fixture.run(program()), cx).await;
     let pending = |cx: &mut TestAppContext| {
         cx.update(|cx| {
             Workspace::dispatch(
@@ -1052,31 +758,16 @@ async fn a_stopped_command_takes_its_delete_question_off_the_thread(cx: &mut Tes
 #[gpui::test]
 async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(parent) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
-    let OpResult::Thread(child) = op(
+    let parent = expect_thread(fixture.run(program()), cx).await;
+    let child = expect_thread(
         Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: program().into(),
             title: Some("child".into()),
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
             parent_thread_id: Some(parent.id.clone()),
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
+            ..fixture.run_thread(program())
         }))),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!()
-    };
+    .await;
     let Fixture { dir, workspace, .. } = fixture;
     cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
     drop(workspace);
@@ -1129,22 +820,12 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn stop_of_a_running_program_is_recorded_as_stopped(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
     let before = thread(&started.id, cx).await.latest_attention_at;
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&started.id, cx).await;
     let stopped = thread(&started.id, cx).await;
     assert_eq!(stopped.status, ThreadStatus::Idle);
     assert_eq!(stopped.latest_attention_at, before);
@@ -1163,32 +844,12 @@ async fn stop_of_a_running_program_is_recorded_as_stopped(cx: &mut TestAppContex
 #[gpui::test]
 async fn an_archived_parent_cannot_own_a_new_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(parent) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("parent")
-    };
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: parent.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    let parent = expect_thread(fixture.run(program()), cx).await;
+    archive(&parent.id, cx).await;
     let error = op(
         Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: program().into(),
-            title: None,
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
             parent_thread_id: Some(parent.id),
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
+            ..fixture.run_thread(program())
         }))),
         cx,
     )
@@ -1201,39 +862,8 @@ async fn an_archived_parent_cannot_own_a_new_thread(cx: &mut TestAppContext) {
 async fn sweep_stops_a_running_thread_after_archive_grace(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
-    let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: program().into(),
-            title: Some("notes".into()),
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
+    archive(&started.id, cx).await;
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(10));
     cx.run_until_parked();
@@ -1264,21 +894,11 @@ async fn sweep_stops_a_running_thread_after_archive_grace(cx: &mut TestAppContex
 async fn a_new_worktree_survives_cleanup_of_a_retired_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
-    let OpResult::Thread(first) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let first = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let old = stop_archive_and_settle(&first.id, &first.environment_id.unwrap(), cx).await;
     assert_eq!(old.status, EnvironmentStatus::Destroyed);
     assert!(!old.path.exists());
-    let OpResult::Thread(second) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let second = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let new = environment_of(&second.environment_id.unwrap(), cx).await;
     assert!(new.path.exists());
     let fixture = fixture.restart(cx, |_| {}).await;
@@ -1409,12 +1029,7 @@ async fn a_restart_recovers_a_thread_left_stopping_by_a_quit(cx: &mut TestAppCon
 #[gpui::test]
 async fn a_program_ended_by_a_signal_fails_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"kill -9 $$\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run("/bin/sh -c \"kill -9 $$\""), cx).await;
     wait_for_status(&started.id, ThreadStatus::Error, cx).await;
     let kinds = kinds_of(&started.id, cx).await;
     assert!(
@@ -1436,9 +1051,7 @@ async fn a_program_ended_by_a_signal_fails_the_thread(cx: &mut TestAppContext) {
 async fn a_program_that_closes_its_pty_but_keeps_running_stays_active(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(fixture.dir.path(), "quiet", "exec >&- 2>&- <&-\nsleep 30");
-    let OpResult::Thread(started) = op(fixture.run(&program), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(&program), cx).await;
     for _ in 0..60 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
@@ -1452,15 +1065,7 @@ async fn a_program_that_closes_its_pty_but_keeps_running_stays_active(cx: &mut T
             .iter()
             .any(|kind| matches!(kind, EventKind::Exited { .. } | EventKind::Failed { .. }))
     );
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&started.id, cx).await;
     assert_eq!(thread(&started.id, cx).await.status, ThreadStatus::Idle);
     let kinds = kinds_of(&started.id, cx).await;
     assert!(
@@ -1553,16 +1158,8 @@ async fn start_again_runs_the_program_in_the_same_thread_and_folder(cx: &mut Tes
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
     let before = thread(&id, cx).await;
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
-    let OpResult::Thread(again) = op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    stop_and_wait(&id, cx).await;
+    let again = expect_thread(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx).await;
     assert_eq!(again.id, id);
     assert_eq!(again.environment_id, before.environment_id);
     assert_eq!(again.status, ThreadStatus::Active);
@@ -1585,13 +1182,8 @@ async fn start_again_refuses_a_running_or_archived_thread(cx: &mut TestAppContex
         .await
         .unwrap_err();
     assert!(running.to_string().contains("still running"), "{running}");
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
-    op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop_and_wait(&id, cx).await;
+    archive(&id, cx).await;
     let archived = op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
         .await
         .unwrap_err();
@@ -1604,10 +1196,7 @@ async fn start_again_needs_its_folder_to_be_ready(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
     let environment = thread(&id, cx).await.environment_id.expect("folder");
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     let fixture = fixture
         .restart(cx, |store| {
             let mut found = store.environment(&environment).unwrap().unwrap();
@@ -1643,38 +1232,15 @@ async fn a_program_that_vanishes_before_start_refuses_the_thread(cx: &mut TestAp
         }
     });
     let run = Op::Thread(ThreadOp::Run(Box::new(Run {
-        link: kg_domain::Link::Terminal,
-        project_id: fixture.project.clone(),
-        program,
-        title: None,
         environment: EnvironmentSpec::Worktree {
             base_branch: None,
             branch: None,
         },
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
+        ..fixture.run_thread(&program)
     })));
     let error = op(run, cx).await.unwrap_err();
     assert!(matches!(error, OpError::Invalid(_)), "{error}");
-    let OpResult::Threads(threads) = op(
-        Op::Thread(ThreadOp::List {
-            project_id: None,
-            archived: None,
-            limit: None,
-            before: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("threads")
-    };
+    let threads = thread_list(cx).await;
     assert_eq!(threads.len(), 1);
     assert_eq!(threads[0].status, ThreadStatus::Error);
     let failed = events(&threads[0].id, cx).await;
@@ -1693,20 +1259,10 @@ async fn a_program_that_vanishes_before_start_refuses_the_thread(cx: &mut TestAp
 #[gpui::test]
 async fn a_stop_after_the_program_ended_records_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"exit 0\""), cx).await.unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run("/bin/sh -c \"exit 0\""), cx).await;
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
     let before = kinds_of(&started.id, cx).await;
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    stop(&started.id, cx).await;
     assert_eq!(kinds_of(&started.id, cx).await, before);
     assert_eq!(thread(&started.id, cx).await.status, ThreadStatus::Idle);
 }
@@ -1718,10 +1274,7 @@ async fn a_new_run_forgets_the_saved_screen_of_the_last_one(cx: &mut TestAppCont
     fixture.workspace.update(cx, |workspace, _| {
         workspace.run_mut(&id).saved = true;
     });
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
         .await
         .unwrap();
@@ -1735,39 +1288,16 @@ async fn a_new_run_forgets_the_saved_screen_of_the_last_one(cx: &mut TestAppCont
 #[gpui::test]
 async fn unarchive_waits_for_an_archived_lifecycle_owner(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(owner) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
-    let OpResult::Thread(dependent) = op(
+    let owner = expect_thread(fixture.run(program()), cx).await;
+    let dependent = expect_thread(
         Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: program().into(),
-            title: None,
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
             lifecycle_owner_thread_id: Some(owner.id.clone()),
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-            quiet: false,
+            ..fixture.run_thread(program())
         }))),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!()
-    };
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: owner.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    .await;
+    archive(&owner.id, cx).await;
     assert!(thread(&dependent.id, cx).await.archived_at.is_some());
     assert_eq!(
         op(
@@ -1782,14 +1312,7 @@ async fn unarchive_waits_for_an_archived_lifecycle_owner(cx: &mut TestAppContext
         ))
     );
     assert!(thread(&dependent.id, cx).await.archived_at.is_some());
-    op(
-        Op::Thread(ThreadOp::Unarchive {
-            id: owner.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    unarchive(&owner.id, cx).await;
     assert!(thread(&dependent.id, cx).await.archived_at.is_some());
 }
 
@@ -1797,31 +1320,7 @@ async fn unarchive_waits_for_an_archived_lifecycle_owner(cx: &mut TestAppContext
 async fn a_rename_for_a_requester_locks_the_title_after_one(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     empty_repo(fixture.dir.path());
-    let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: program().into(),
-            title: None,
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("run")
-    };
+    let started = expect_thread(worktree_run(&fixture, None, None), cx).await;
     let rename = |title: &str| {
         let (keep, gone) = async_channel::bounded::<()>(1);
         let requester = crate::Requester::new(gone);
@@ -1867,9 +1366,7 @@ async fn sending_to_an_unknown_thread_names_the_thread(cx: &mut TestAppContext) 
 #[gpui::test]
 async fn a_title_longer_than_the_cap_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     let refused = op(
         Op::Thread(ThreadOp::Rename {
             id: started.id.clone(),
@@ -1883,45 +1380,34 @@ async fn a_title_longer_than_the_cap_is_refused(cx: &mut TestAppContext) {
         refused.to_string(),
         "a thread title is longer than 200 characters"
     );
-    let OpResult::Thread(held) = op(
+    let held = expect_thread(
         Op::Thread(ThreadOp::Rename {
             id: started.id.clone(),
             title: "x".repeat(200),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("rename")
-    };
+    .await;
     assert_eq!(held.title, "x".repeat(200));
 }
 
 #[gpui::test]
 async fn a_rename_drops_bidi_marks_from_the_title(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
-    let OpResult::Thread(renamed) = op(
+    let started = expect_thread(fixture.run(program()), cx).await;
+    let renamed = expect_thread(
         Op::Thread(ThreadOp::Rename {
             id: started.id.clone(),
             title: "Notes\u{202E}evil\u{2069}".into(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("rename")
-    };
+    .await;
     assert_eq!(renamed.title, "Notesevil");
 }
 
 async fn started_thread(fixture: &Fixture, cx: &mut TestAppContext) -> Thread {
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
-    started
+    expect_thread(fixture.run(program()), cx).await
 }
 
 async fn child_of(fixture: &Fixture, parent: &ThreadId, cx: &mut TestAppContext) -> Thread {
@@ -1929,10 +1415,7 @@ async fn child_of(fixture: &Fixture, parent: &ThreadId, cx: &mut TestAppContext)
         panic!("a run")
     };
     run.parent_thread_id = Some(parent.clone());
-    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
-        panic!("child")
-    };
-    child
+    expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await
 }
 
 async fn parent_event_counts(ids: [&ThreadId; 2], cx: &mut TestAppContext) -> [usize; 2] {
@@ -1972,47 +1455,38 @@ async fn set_parent_attaches_reparents_and_detaches(cx: &mut TestAppContext) {
     let section = thread(&parent_a.id, cx).await.section_id.clone();
     let quiet_before = parent_event_counts([&parent_a.id, &parent_b.id], cx).await;
 
-    let OpResult::Thread(attached) = op(
+    let attached = expect_thread(
         Op::Thread(ThreadOp::SetParent {
             id: child.id.clone(),
             parent_thread_id: Some(parent_b.id.clone()),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("attach")
-    };
+    .await;
     assert_eq!(attached.parent_thread_id, Some(parent_b.id.clone()));
 
-    let OpResult::Thread(reparented) = op(
+    let reparented = expect_thread(
         Op::Thread(ThreadOp::SetParent {
             id: child.id.clone(),
             parent_thread_id: Some(parent_a.id.clone()),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("reparent")
-    };
+    .await;
     assert_eq!(reparented.parent_thread_id, Some(parent_a.id.clone()));
 
     let moved = thread(&child.id, cx).await;
     assert_eq!(moved.project_id, fixture.project);
     assert_eq!(moved.title, child.title);
 
-    let OpResult::Thread(detached) = op(
+    let detached = expect_thread(
         Op::Thread(ThreadOp::SetParent {
             id: child.id.clone(),
             parent_thread_id: None,
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("detach")
-    };
+    .await;
     assert_eq!(detached.parent_thread_id, None);
     assert_eq!(
         detached.section_id, section,
@@ -2024,7 +1498,7 @@ async fn set_parent_attaches_reparents_and_detaches(cx: &mut TestAppContext) {
     );
     assert_parents_stay_quiet([&parent_a.id, &parent_b.id], quiet_before, cx).await;
     for id in [parent_a.id, parent_b.id, child.id] {
-        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+        stop(&id, cx).await;
     }
 }
 
@@ -2045,14 +1519,7 @@ async fn set_parent_refuses_a_missing_or_archived_thread(cx: &mut TestAppContext
     .unwrap_err();
     assert!(matches!(missing, OpError::NotFound(_)), "{missing}");
 
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: child.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    archive(&child.id, cx).await;
     let archived = op(
         Op::Thread(ThreadOp::SetParent {
             id: child.id.clone(),
@@ -2063,9 +1530,7 @@ async fn set_parent_refuses_a_missing_or_archived_thread(cx: &mut TestAppContext
     .await
     .unwrap_err();
     assert!(matches!(archived, OpError::Invalid(_)), "{archived}");
-    op(Op::Thread(ThreadOp::Stop { id: parent.id }), cx)
-        .await
-        .unwrap();
+    stop(&parent.id, cx).await;
 }
 
 #[gpui::test]
@@ -2111,14 +1576,7 @@ async fn set_parent_refuses_self_cycles_archived_and_cross_project_parents(
     assert!(matches!(indirect, OpError::Invalid(_)), "{indirect}");
 
     let live = started_thread(&fixture, cx).await;
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: child.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    archive(&child.id, cx).await;
     let archived = op(
         Op::Thread(ThreadOp::SetParent {
             id: live.id.clone(),
@@ -2132,19 +1590,12 @@ async fn set_parent_refuses_self_cycles_archived_and_cross_project_parents(
 
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("project")
-    };
+    let target = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
     let Op::Thread(ThreadOp::Run(mut run)) = fixture.run(program()) else {
         panic!("a run")
     };
     run.project_id = target.id.clone();
-    let OpResult::Thread(away) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
-        panic!("away")
-    };
+    let away = expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await;
     let cross = op(
         Op::Thread(ThreadOp::SetParent {
             id: away.id.clone(),
@@ -2157,7 +1608,7 @@ async fn set_parent_refuses_self_cycles_archived_and_cross_project_parents(
     assert_eq!(cross.to_string(), "move the thread to that project first");
     assert_eq!(thread(&away.id, cx).await.parent_thread_id, None);
     for id in [parent.id, grandchild.id, away.id, live.id] {
-        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+        stop(&id, cx).await;
     }
 }
 
@@ -2205,7 +1656,7 @@ async fn set_parent_refuses_a_tree_deeper_than_four(cx: &mut TestAppContext) {
     .unwrap();
     assert_eq!(thread(&leaf.id, cx).await.parent_thread_id, None);
     for id in [first.id, second.id, third.id, fourth.id, leaf.id] {
-        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+        stop(&id, cx).await;
     }
 }
 
@@ -2243,6 +1694,6 @@ async fn set_parent_counts_a_moved_subtree_against_the_depth_limit(cx: &mut Test
         Some(second.id.clone())
     );
     for id in [first.id, second.id, third.id, branch.id, twig.id] {
-        op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+        stop(&id, cx).await;
     }
 }
