@@ -176,12 +176,12 @@ fn a_plugin_key_that_a_window_shortcut_takes_is_not_bound(cx: &mut TestAppContex
 #[cfg(windows)]
 #[gpui::test]
 fn on_windows_a_plugin_key_that_bigger_takes_is_not_bound(cx: &mut TestAppContext) {
-    let plugin = "dev.kagan.grow";
+    let plugin_id = "dev.kagan.grow";
     let (_kagan, _window, _data) = open_with_plugins_then(cx, |data| {
         let root = data.join("grow");
         std::fs::create_dir_all(&root).unwrap();
         let manifest = serde_json::json!({
-            "id": plugin, "name": "Grow", "version": "1.0.0", "kagan": ">=0.27.0",
+            "id": plugin_id, "name": "Grow", "version": "1.0.0", "kagan": ">=0.27.0",
             "entry": "main.js", "instructions": "Clashes with Bigger.", "powers": {},
             "commands": [{ "id": "grow", "title": "Grow", "key": chord("Bigger"), "when": "always" }]
         });
@@ -190,14 +190,14 @@ fn on_windows_a_plugin_key_that_bigger_takes_is_not_bound(cx: &mut TestAppContex
         insert_plugin(
             data,
             &plugin(
-                plugin,
+                plugin_id,
                 root,
                 serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
             ),
         );
     });
     cx.run_until_parked();
-    let log = plugin_log(cx, plugin);
+    let log = plugin_log(cx, plugin_id);
     assert!(log.contains("command grow is not bound to"), "{log}");
     assert!(log.contains("takes that key"), "{log}");
 }

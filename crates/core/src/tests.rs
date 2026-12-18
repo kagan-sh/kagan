@@ -521,6 +521,13 @@ fn gone(pid: u32) -> bool {
 
 struct Reap(u32);
 
+impl Reap {
+    fn of(id: &ThreadId, cx: &mut TestAppContext) -> Self {
+        // An immediate exit can end before Run returns, leaving nothing to reap.
+        Self(pid_of(id, cx).unwrap_or(0))
+    }
+}
+
 impl Drop for Reap {
     fn drop(&mut self) {
         // `kill -9 -- -1` signals every process the user owns.
@@ -554,8 +561,8 @@ async fn started(fixture: &Fixture, program: &str, cx: &mut TestAppContext) -> (
     let OpResult::Thread(started) = op(fixture.run(program), cx).await.unwrap() else {
         panic!("thread")
     };
-    let pid = pid_of(&started.id, cx).expect("the host started the program");
-    (started.id, Reap(pid))
+    let reap = Reap::of(&started.id, cx);
+    (started.id, reap)
 }
 
 fn pid_of(id: &ThreadId, cx: &mut TestAppContext) -> Option<u32> {
