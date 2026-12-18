@@ -52,7 +52,7 @@ async fn start(
     if manifest.outdated().is_some() {
         return Err(OpError::Invalid(OLD_UI_SENTENCE.to_owned()));
     }
-    let grant = Grant::of(manifest, &fetched.root);
+    let grant = Grant::of(manifest);
     let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
     let id = preview::new_id();
     let folder = preview::folder(&data_dir, &id);

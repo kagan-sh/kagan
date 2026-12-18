@@ -117,7 +117,7 @@ pub(in crate::runtime::ops) async fn install(
             "plugin {id} is already installed; use kg plugin update {id}"
         )));
     }
-    let grant = Grant::of(manifest, &fetched.root);
+    let grant = Grant::of(manifest);
     approve(
         thread_id.as_ref(),
         requester,
@@ -345,7 +345,7 @@ pub(in crate::runtime::ops) async fn update_all(
             failed.push(format!("{}: {OLD_UI_SENTENCE}", record.id));
             continue;
         }
-        let grant = Grant::of(&fetched.discovered.manifest, &fetched.root);
+        let grant = Grant::of(&fetched.discovered.manifest);
         match approved(&record) {
             Ok(previous) if grant.within(&previous) => {}
             Ok(_) => {
@@ -429,7 +429,7 @@ pub(in crate::runtime::ops) async fn update(
     if manifest.outdated().is_some() {
         return Err(OpError::Invalid(OLD_UI_SENTENCE.to_owned()));
     }
-    let grant = Grant::of(manifest, &fetched.root);
+    let grant = Grant::of(manifest);
     let approved = approved(&record)?;
     let within = grant.within(&approved);
     if within

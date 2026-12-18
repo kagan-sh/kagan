@@ -88,7 +88,7 @@ pub(crate) fn fetch(
             })
         }
         Source::Git { url, reference } => {
-            std::fs::create_dir_all(plugins)?;
+            kg_core::private_data_folder(plugins)?;
             let staging = tempfile::Builder::new()
                 .prefix(STAGING)
                 .tempdir_in(plugins)?;
@@ -315,7 +315,7 @@ impl Fetched {
         let id = &discovered.manifest.id;
         let kept = checkout(plugins, id, &commit);
         if !kept.exists() {
-            std::fs::create_dir_all(plugins.join(&id.0))?;
+            kg_core::private_data_folder(&plugins.join(&id.0))?;
             std::fs::rename(staging.keep(), &kept)?;
         }
         Ok((kept.join(subfolder), discovered))

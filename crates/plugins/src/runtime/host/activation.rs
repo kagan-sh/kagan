@@ -101,7 +101,7 @@ pub(crate) async fn activate(
         return Ok(());
     }
     let approved = crate::ops::approved(record)?;
-    let asked = Grant::of(&discovered.manifest, &record.root);
+    let asked = Grant::of(&discovered.manifest);
     if !asked.within(&approved) {
         host.update(cx, |host, cx| {
             host.end_activation(&record.id);
@@ -521,10 +521,16 @@ impl PluginHost {
             return waiting;
         }
         let data = self.plugin_data(id);
-        if let Err(error) = std::fs::create_dir_all(&data)
-            .map_err(|error| OpError::Failed(format!("plugin {id} failed to load: {error}")))
-        {
-            return Task::ready(Err(error));
+        for folder in [
+            kg_core::plugins_dir(&self.data_dir),
+            kg_core::plugin_dir(&self.data_dir, id),
+            data.clone(),
+        ] {
+            if let Err(error) = kg_core::private_data_folder(&folder)
+                .map_err(|error| OpError::Failed(format!("plugin {id} failed to load: {error}")))
+            {
+                return Task::ready(Err(error));
+            }
         }
         let watcher = self.watcher.clone();
         let Some(active) = self.active.get_mut(id) else {

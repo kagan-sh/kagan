@@ -5,9 +5,11 @@ use kg_domain::{OpError, PluginId, ThemeFile};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod agent_text;
 mod cli;
 pub(crate) mod fetch;
 mod grant;
+mod programs;
 mod roots;
 mod settings;
 pub(crate) use settings::schema_failure;
@@ -15,8 +17,9 @@ pub(crate) use settings::schema_failure;
 #[cfg(test)]
 pub(crate) use fetch::Method;
 pub(crate) use fetch::{
-    Area, Download, Env, Fetch, FetchKind, LOCAL_FETCH_CAP, MAX_SIDECAR, MAX_SIDECAR_PORTS, Powers,
-    Program, ProgramSource, Sidecar, is_forbidden_child_env, parse_fetch_host,
+    Area, Download, Env, Fetch, FetchKind, KG_REFUSAL, LOCAL_FETCH_CAP, MAX_SIDECAR,
+    MAX_SIDECAR_PORTS, Powers, Program, ProgramSource, Sidecar, is_forbidden_child_env, is_kg,
+    parse_fetch_host,
 };
 pub use fetch::{ViewGrant, ViewScheme};
 pub(crate) use grant::Grant;
@@ -87,6 +90,8 @@ pub(crate) struct Manifest {
     pub(crate) exports: Vec<String>,
     #[serde(default)]
     themes: Vec<Theme>,
+    #[serde(skip)]
+    pub(crate) text_hash: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -180,6 +185,7 @@ pub(crate) fn read(root: &Path, data_dir: &Path) -> Result<Manifest, OpError> {
             .map_err(|error| invalid(Error::Invalid(error.to_string())))?;
     }
     manifest.check(root, data_dir).map_err(invalid)?;
+    manifest.text_hash = agent_text::hash(&manifest, root).map_err(invalid)?;
     Ok(manifest)
 }
 

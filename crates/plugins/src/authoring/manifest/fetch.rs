@@ -355,7 +355,7 @@ impl Area {
     pub(crate) fn phrase(self) -> &'static str {
         match self {
             Self::Threads => {
-                "reads, starts and changes your threads, can type into threads and press Enter, reads their screen text, and reads their changed files"
+                "reads, starts and changes your threads, can type into threads and press Enter (which can run any command as you), reads their screen text, and reads their changed files"
             }
             Self::Database => "keeps its own database",
             Self::Process => "starts and stops the programs listed here",
@@ -470,16 +470,23 @@ fn check_allow_env(kind: &str, program: &str, allow_env: &BTreeSet<String>) -> R
     Ok(())
 }
 
+pub(crate) const KG_REFUSAL: &str =
+    "kg cannot be granted: a plugin reaches kagan through the host, not its command line";
+
+pub(crate) fn is_kg(name: &str) -> bool {
+    Path::new(name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe"))
+}
+
 fn check_not_kg(path: &Path) -> Result<(), Error> {
     if path
         .file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe"))
+        .is_some_and(is_kg)
     {
-        return Err(Error::Invalid(
-            "kg cannot be granted: a plugin reaches kagan through the host, not its command line"
-                .into(),
-        ));
+        return Err(Error::Invalid(KG_REFUSAL.into()));
     }
     Ok(())
 }

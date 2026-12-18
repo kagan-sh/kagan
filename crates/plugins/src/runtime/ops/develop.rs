@@ -268,6 +268,12 @@ pub(in crate::runtime::ops) async fn reload(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
+    if record.commit.is_some() {
+        return Err(OpError::Invalid(format!(
+            "plugin {} was installed from git; use `kg plugin update {}` or turn it off and on, not reload",
+            record.id, record.id
+        )));
+    }
     let plugins = kg_core::plugins_dir(&host.read_with(cx, |host, _| host.data_dir.clone()));
     let mut fetched = fetch_local(host, record.root.clone(), cx).await?;
     fetched.commit.clone_from(&record.commit);
@@ -276,7 +282,7 @@ pub(in crate::runtime::ops) async fn reload(
             "reload cannot change the plugin id".into(),
         ));
     }
-    let grant = Grant::of(&fetched.discovered.manifest, &fetched.root);
+    let grant = Grant::of(&fetched.discovered.manifest);
     let approved = approved(&record)?;
     if !grant.within(&approved) {
         let preview = cx.update(|cx| Workspace::global(cx).read(cx).is_preview());

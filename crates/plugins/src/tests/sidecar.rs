@@ -307,6 +307,26 @@ fn start_checks_refuse_bad_program_port_env_and_busy_port() {
     let _listening = listen(number);
 }
 
+#[test]
+fn bind_port_refuses_a_squatter_on_ipv6_loopback() {
+    use std::net::{Ipv6Addr, TcpListener};
+
+    for _ in 0..32 {
+        let Ok(v6) = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)) else {
+            return;
+        };
+        let port = v6.local_addr().unwrap().port();
+        let Ok(v4) = TcpListener::bind(("127.0.0.1", port)) else {
+            continue;
+        };
+        drop(v4);
+        assert_eq!(bind_port(port).unwrap_err().kind(), Some("port-busy"));
+        drop(v6);
+        return;
+    }
+    panic!("no port free on 127.0.0.1 for the IPv6 squatter test");
+}
+
 #[cfg(unix)]
 #[gpui::test]
 fn sidecar_start_reports_running_and_stop_kills_the_tree(cx: &mut TestAppContext) {

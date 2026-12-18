@@ -19,12 +19,14 @@ crates/core/src/host/variables.rs 13
 crates/core/src/instructions.rs 2
 crates/core/src/lib.rs 3
 crates/core/src/preview.rs 5
+crates/core/src/private_data_folder.rs 8
 crates/core/src/project/mod.rs 5
 crates/core/src/saved_prompt.rs 1
 crates/core/src/settings/keymap.rs 17
 crates/core/src/settings/keys.rs 25
 crates/core/src/settings/mod.rs 3
 crates/core/src/skill/catalog.rs 5
+crates/core/src/skill/hash_tree.rs 4
 crates/core/src/skill/mod.rs 4
 crates/core/src/thread/acp/attach.rs 11
 crates/core/src/thread/acp/client.rs 21

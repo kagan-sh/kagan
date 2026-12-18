@@ -8,6 +8,7 @@ use async_channel::{Receiver, Sender};
 use futures::executor::block_on;
 use futures::future::{Either, select};
 use gpui::QuitMode;
+use kg_core::private_data_folder;
 use kg_domain::{Op, OpError, OpResult};
 
 use crate::socket;
@@ -133,41 +134,6 @@ fn open_lock(data_dir: &Path) -> Result<File> {
         .truncate(false)
         .open(&path)
         .with_context(|| format!("cannot open {}", path.display()))
-}
-
-// The folder holds every thread's log, screen text and attachments, so no other local user may
-// read it. An existing folder is tightened as well: earlier versions made it with the umask.
-#[cfg(unix)]
-fn private_data_folder(data_dir: &Path) -> Result<()> {
-    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
-
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(data_dir)
-        .with_context(|| format!("cannot create {}", data_dir.display()))?;
-    let meta = std::fs::symlink_metadata(data_dir)
-        .with_context(|| format!("cannot read {}", data_dir.display()))?;
-    if meta.file_type().is_symlink() {
-        anyhow::bail!(
-            "the data folder {} is a link, not a folder",
-            data_dir.display()
-        );
-    }
-    if !meta.is_dir() || meta.uid() != socket::effective_uid() {
-        anyhow::bail!(
-            "the data folder {} belongs to another user",
-            data_dir.display()
-        );
-    }
-    std::fs::set_permissions(data_dir, std::fs::Permissions::from_mode(0o700))
-        .with_context(|| format!("cannot secure {}", data_dir.display()))
-}
-
-#[cfg(not(unix))]
-fn private_data_folder(data_dir: &Path) -> Result<()> {
-    std::fs::create_dir_all(data_dir)
-        .with_context(|| format!("cannot create {}", data_dir.display()))
 }
 
 fn holder_text(data_dir: &Path) -> String {

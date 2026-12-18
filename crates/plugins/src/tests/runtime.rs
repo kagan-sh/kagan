@@ -477,6 +477,8 @@ fn a_plugin_without_powers_says_what_it_cannot_do(cx: &mut TestAppContext) {
     let mut value = sample_manifest();
     value["powers"] = json!({});
     value["settings"] = json!({});
+    value["tools"] = json!([]);
+    value.as_object_mut().unwrap().remove("instructions");
     write_plugin(plugin.path(), &value);
     open(cx, &[]);
     let install_task = plugin_op(cx, install(plugin.path().display().to_string(), None, None));
@@ -712,4 +714,33 @@ fn process_run_refuses_a_denied_env_even_when_the_grant_names_it(cx: &mut TestAp
     )
     .unwrap_err();
     assert!(refused.contains("cannot be set"), "{refused}");
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn plugin_folders_are_private_and_existing_ones_are_tightened(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::{call, open_kept, plugin_dir};
+
+    let plugin = plugin_dir();
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().to_path_buf();
+    let plugins = path.join("plugins");
+    let id_dir = plugins.join(ID);
+    let plugin_data = id_dir.join("data");
+    std::fs::create_dir_all(&plugin_data).unwrap();
+    for folder in [&plugins, &id_dir, &plugin_data] {
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    open_kept(cx, &path, data, &[installed_at(plugin.path())]);
+    call(cx, "echo", json!({ "text": "hi" })).unwrap();
+    for folder in [&plugins, &id_dir, &plugin_data] {
+        let mode = std::fs::symlink_metadata(folder)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700, "{} is {mode:o}", folder.display());
+    }
 }

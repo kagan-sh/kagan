@@ -16,7 +16,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::area::{from_host, to_host, with_app};
-use crate::manifest::{Env, Grant, Program, ProgramSource, is_forbidden_child_env};
+use crate::manifest::{
+    Env, Grant, KG_REFUSAL, Program, ProgramSource, is_forbidden_child_env, is_kg,
+};
 
 #[derive(Default)]
 pub(crate) struct Processes {
@@ -326,14 +328,8 @@ fn call(
         .iter()
         .find(|entry| entry.name == program)
         .ok_or_else(|| HostError::new(format!("program {program} is not granted for run")))?;
-    if Path::new(&entry.name)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe"))
-    {
-        return Err(HostError::new(
-            "kg cannot be granted to a plugin: use the host's own calls",
-        ));
+    if is_kg(&entry.name) {
+        return Err(HostError::new(KG_REFUSAL));
     }
     let (program, from_data) = match entry.from {
         ProgramSource::Path => (PathBuf::from(program), false),

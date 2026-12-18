@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use super::*;
 use crate::manifest::Method;
@@ -25,19 +24,18 @@ fn a_cancelled_fetch_does_not_start_a_request() {
 fn a_cancelled_in_flight_fetch_returns_promptly() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (accepted_tx, accepted_rx) = std::sync::mpsc::channel();
+    let (responded_tx, responded_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
         let mut head = [0u8; 1024];
         let _ = stream.read(&mut head);
-        let _ = accepted_tx.send(());
-        let _ =
-            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n");
-        let _ = stream.flush();
-        std::thread::sleep(Duration::from_millis(300));
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        stream.flush().unwrap();
+        responded_tx.send(()).unwrap();
+        let _ = release_rx.recv();
     });
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
@@ -52,16 +50,14 @@ fn a_cancelled_in_flight_fetch_returns_promptly() {
         body: Vec::new(),
     };
     let worker = std::thread::spawn(move || execute(&grants, &request, &worker_cancel).map(|_| ()));
-    accepted_rx
-        .recv_timeout(Duration::from_secs(2))
-        .expect("request reached the server");
-    std::thread::sleep(Duration::from_millis(50));
+    responded_rx
+        .recv()
+        .expect("the server sent the response head");
     cancel.store(true, Ordering::SeqCst);
-    let started = Instant::now();
     let error = worker.join().unwrap().unwrap_err();
     assert_eq!(error.message(), "fetch cancelled");
     assert_eq!(error.kind(), Some("cancelled"));
-    assert!(started.elapsed() < Duration::from_secs(2));
+    release_tx.send(()).unwrap();
     server.join().unwrap();
 }
 

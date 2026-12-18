@@ -1,18 +1,23 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use super::fetch::{
-    Clipboard, Download, Env, Fetch, FetchKind, Method, Powers, ProgramSource, Sidecar,
+    Clipboard, Download, Env, Fetch, FetchKind, Method, Powers, Program, ProgramSource, Sidecar,
 };
-use super::{Manifest, Setting};
+use super::{Manifest, Scope, Setting};
 
 /// The command a click on the strip line runs, as the install screen names it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StatusCommand {
     pub(crate) id: String,
     pub(crate) title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ToolGrant {
+    pub(crate) name: String,
+    pub(crate) scope: Scope,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,10 +44,14 @@ pub(crate) struct Grant {
     /// The approved command the strip item runs when the person clicks it.
     #[serde(default)]
     pub(crate) status_command: Option<StatusCommand>,
+    #[serde(default)]
+    pub(crate) tools: Vec<ToolGrant>,
+    #[serde(default)]
+    pub(crate) text_hash: Option<String>,
 }
 
 impl Grant {
-    pub(crate) fn of(manifest: &Manifest, _root: &Path) -> Self {
+    pub(crate) fn of(manifest: &Manifest) -> Self {
         Self {
             powers: manifest.powers.clone(),
             folders: manifest
@@ -83,6 +92,15 @@ impl Grant {
                     id: command.id.clone(),
                     title: command.title.clone(),
                 }),
+            tools: manifest
+                .tools
+                .iter()
+                .map(|tool| ToolGrant {
+                    name: tool.name.clone(),
+                    scope: tool.scope,
+                })
+                .collect(),
+            text_hash: manifest.text_hash.clone(),
         }
     }
 
@@ -179,6 +197,17 @@ impl Grant {
                 .status_command
                 .clone()
                 .filter(|_| other.status_command.is_some()),
+            tools: self
+                .tools
+                .iter()
+                .filter(|tool| other.tools.contains(tool))
+                .cloned()
+                .collect(),
+            text_hash: if self.text_hash == other.text_hash {
+                self.text_hash.clone()
+            } else {
+                None
+            },
         }
     }
 
@@ -224,6 +253,8 @@ impl Grant {
                 .all(|(id, every)| approved.schedules.get(id) == Some(every))
             && (self.status.is_none() || self.status == approved.status)
             && (self.status_command.is_none() || self.status_command == approved.status_command)
+            && self.tools.iter().all(|tool| approved.tools.contains(tool))
+            && (self.text_hash.is_none() || self.text_hash == approved.text_hash)
     }
 
     /// The lines `approved` did not have; all lines when only details changed.
@@ -243,18 +274,7 @@ impl Grant {
         let powers = &self.powers;
         let mut lines = Vec::new();
         for program in &powers.run {
-            let mut line = format!("runs {}", program.name);
-            if matches!(program.from, ProgramSource::Data) {
-                line.push_str(" from its own data folder");
-            }
-            push_sets(&mut line, &program.allow_env);
-            match program.env {
-                Some(Env::Inherit) => {
-                    line.push_str(" with your environment, your files and this app's access");
-                }
-                None => line.push_str(" with your files and this app's access"),
-            }
-            lines.push(line);
+            lines.push(program_line(program));
         }
         for entry in &powers.sidecar {
             let ports = entry
@@ -316,6 +336,9 @@ impl Grant {
         if self.page_store {
             lines.push("keeps page data on macOS 14 or later".into());
         }
+        for tool in &self.tools {
+            lines.push(tool_line(tool));
+        }
         if self.instruct {
             lines.push("adds instructions to a thread's program".into());
         }
@@ -341,6 +364,31 @@ impl Grant {
         }
         lines
     }
+}
+
+fn tool_line(tool: &ToolGrant) -> String {
+    match tool.scope {
+        Scope::All => format!("adds tool {} that every agent sees", tool.name),
+        Scope::Tagged => format!("adds tool {} that agents on tagged threads see", tool.name),
+    }
+}
+
+fn program_line(program: &Program) -> String {
+    let mut line = format!("runs {}", program.name);
+    if matches!(program.from, ProgramSource::Data) {
+        line.push_str(" from its own data folder");
+    }
+    push_sets(&mut line, &program.allow_env);
+    match program.env {
+        Some(Env::Inherit) => {
+            line.push_str(" with your environment, your files and this app's access");
+        }
+        None => line.push_str(" with your files and this app's access"),
+    }
+    if program.runs_any_command() {
+        line.push_str("; it can run any command as you");
+    }
+    line
 }
 
 fn intersect_sidecar(mine: &[Sidecar], theirs: &[Sidecar]) -> Vec<Sidecar> {

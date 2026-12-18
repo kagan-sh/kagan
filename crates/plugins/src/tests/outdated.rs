@@ -268,7 +268,7 @@ fn record_with(
         source: format!("git:{}@{reference}", repo.display()),
         commit: Some(commit.to_owned()),
         enabled: true,
-        approved: serde_json::to_value(Grant::of(&manifest, &repo)).unwrap(),
+        approved: serde_json::to_value(Grant::of(&manifest)).unwrap(),
         skills: Vec::new(),
         error: None,
         note: None,
@@ -524,4 +524,22 @@ fn updating_an_outdated_plugin_from_a_folder_with_old_ui_is_refused(cx: &mut Tes
     );
     let error = updating.wait_err(cx);
     assert!(error.contains(OLD_UI_SENTENCE), "{error}");
+}
+
+#[gpui::test]
+fn reload_refuses_a_git_installed_plugin(cx: &mut TestAppContext) {
+    let (repo, tagged, _head, manifest) = current_git_repo();
+    let data = tempfile::tempdir().unwrap();
+    let record = record_with(data.path(), repo.path(), &manifest, "v0.2.0", &tagged);
+    let path = data.path().to_path_buf();
+    open_kept(cx, &path, data, &[record]);
+    let error = plugin_op(
+        cx,
+        PluginOp::Reload {
+            id: PluginId(ID.into()),
+            thread_id: None,
+        },
+    )
+    .wait_err(cx);
+    assert!(error.contains("installed from git"), "{error}");
 }

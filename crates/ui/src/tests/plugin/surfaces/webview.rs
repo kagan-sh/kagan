@@ -23,6 +23,9 @@ pub(in crate::tests) const WEB_PANEL_SOURCE: &str = r"// @ts-check
 ";
 
 pub(in crate::tests) fn install_web_panel(data: &Path) {
+    let ui = data.join("web-panel").join("ui");
+    std::fs::create_dir_all(&ui).unwrap();
+    std::fs::write(ui.join("index.html"), "<p>page</p>").unwrap();
     write_plugin(
         data,
         "web-panel",
@@ -37,9 +40,6 @@ pub(in crate::tests) fn install_web_panel(data: &Path) {
         ),
         WEB_PANEL_SOURCE,
     );
-    let ui = data.join("web-panel").join("ui");
-    std::fs::create_dir(&ui).unwrap();
-    std::fs::write(ui.join("index.html"), "<p>page</p>").unwrap();
 }
 
 pub(in crate::tests) fn web_panel_id(plugin: &str, id: &str) -> String {
@@ -982,6 +982,9 @@ pub(in crate::tests) fn life_seen(data: &Path) -> std::path::PathBuf {
 pub(in crate::tests) fn install_life(data: &Path) {
     let dir = kg_core::plugin_data_dir(data, &PluginId(LIFE.into()));
     std::fs::create_dir_all(&dir).unwrap();
+    let ui = data.join("web-life").join("ui");
+    std::fs::create_dir_all(&ui).unwrap();
+    std::fs::write(ui.join("index.html"), "<p>page</p>").unwrap();
     write_plugin(
         data,
         "web-life",
@@ -995,9 +998,6 @@ pub(in crate::tests) fn install_life(data: &Path) {
         ),
         &life_script(&dir.join("ready"), &dir.join("seen.json")),
     );
-    let ui = data.join("web-life").join("ui");
-    std::fs::create_dir(&ui).unwrap();
-    std::fs::write(ui.join("index.html"), "<p>page</p>").unwrap();
 }
 
 #[cfg(target_os = "macos")]
