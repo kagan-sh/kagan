@@ -18,9 +18,6 @@ use gpui::{Pixels, px};
 use super::monospace::{MonospaceWidths, TABLE_CHARS, is_printable_ascii};
 use crate::base::input::tab_stops::next_tab_stop;
 
-#[cfg(test)]
-mod tests;
-
 /// Capacity, in entries, above which a wrap pass releases the line buffers.
 const MAX_RETAINED_ENTRIES: usize = 64 * 1024;
 

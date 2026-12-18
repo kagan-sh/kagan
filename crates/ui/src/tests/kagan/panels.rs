@@ -375,7 +375,7 @@ fn full_screen_does_not_keep_requesting_a_sidebar_restore(cx: &mut TestAppContex
     wait_until(cx, |cx| !shows(cx, window, "center"));
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| {
-            kagan.squeeze_left_for_test(px(200.), window, cx);
+            kagan.resize_left(px(200.), window, cx);
         });
     })
     .unwrap();

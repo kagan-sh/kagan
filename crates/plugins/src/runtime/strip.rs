@@ -38,6 +38,7 @@ pub struct StatusItem {
     pub tooltip: Option<String>,
     /// The plugin's command the item runs when the person clicks it.
     pub command: Option<String>,
+    pub icon: Option<String>,
 }
 
 pub struct PluginStrip {
@@ -110,6 +111,7 @@ pub(crate) fn set_status(
         tone: options.tone,
         tooltip: options.tooltip,
         command: status.command.clone(),
+        icon: status.icon.clone(),
     });
     with_app(|cx| {
         let strip = crate::PluginStrip::global(cx)

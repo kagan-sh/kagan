@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
@@ -17,10 +17,10 @@ use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NAME_NORMALIZED, FILE_NOTIFY_CHANGE_CREATION,
-    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
-    FILE_NOTIFY_INFORMATION, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, GetFileInformationByHandle, GetFinalPathNameByHandleW, OPEN_EXISTING,
-    ReadDirectoryChangesW, SYNCHRONIZE, VOLUME_NAME_DOS,
+    FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+    FILE_NOTIFY_CHANGE_SIZE, FILE_NOTIFY_INFORMATION, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle, GetFinalPathNameByHandleW,
+    OPEN_EXISTING, ReadDirectoryChangesW, SYNCHRONIZE, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::IO::{
     CancelIoEx, CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED,
@@ -29,11 +29,12 @@ use windows_sys::Win32::System::IO::{
 use windows_sys::Win32::System::Threading::INFINITE;
 
 use crate::names::Names;
-use crate::{Fingerprint, Folder, SourceEvent, retry_arm};
+use crate::{Filter, Fingerprint, Folder, SourceEvent, retry_arm};
 
 const BUFFER_BYTES: usize = 16 * 1024;
 const REARM_ATTEMPTS: usize = 4;
 const NOTIFY_FILTER: u32 = FILE_NOTIFY_CHANGE_FILE_NAME
+    | FILE_NOTIFY_CHANGE_DIR_NAME
     | FILE_NOTIFY_CHANGE_LAST_WRITE
     | FILE_NOTIFY_CHANGE_SIZE
     | FILE_NOTIFY_CHANGE_CREATION;
@@ -63,10 +64,6 @@ struct Request {
     buffer: [u8; BUFFER_BYTES],
 }
 
-// SAFETY: only the watch thread touches a request after it moves into the thread,
-// and the pending kernel I/O is the only writer until its completion is received.
-unsafe impl Send for Request {}
-
 impl Default for Request {
     fn default() -> Self {
         Self {
@@ -75,6 +72,10 @@ impl Default for Request {
         }
     }
 }
+
+// SAFETY: only the watch thread touches a request after it moves into the thread,
+// and the pending kernel I/O is the only writer until its completion is received.
+unsafe impl Send for Request {}
 
 pub(crate) fn new() -> io::Result<(Platform, Wake)> {
     // SAFETY: INVALID_HANDLE_VALUE and a null existing port ask for a new completion port.
@@ -111,13 +112,13 @@ impl Platform {
         &mut self,
         id: u64,
         folder: &Folder,
-        names: &BTreeSet<OsString>,
+        filter: &Filter,
     ) -> io::Result<()> {
         if let Some(watch) = self.folders.get_mut(&id) {
             if watch.removed || watch.gone {
                 return Err(io::Error::other("the watch folder is gone"));
             }
-            watch.names = watch_names(names);
+            watch.names = watch_names(filter);
             return Ok(());
         }
         let key = usize::try_from(id)
@@ -133,7 +134,7 @@ impl Platform {
             return Err(io::Error::last_os_error());
         }
         let mut watch = FolderWatch {
-            names: watch_names(names),
+            names: watch_names(filter),
             handle,
             request: Box::new(Request::default()),
             pending: false,
@@ -312,10 +313,6 @@ impl FolderWatch {
                 return;
             }
         }
-        self.finish_gone(id, events);
-    }
-
-    fn finish_gone(&mut self, id: u64, events: &mut Vec<SourceEvent>) {
         if !self.gone {
             self.gone = true;
             events.push(SourceEvent::Gone(id));
@@ -370,8 +367,17 @@ impl FolderWatch {
     }
 }
 
-fn watch_names(names: &BTreeSet<OsString>) -> Names {
-    Names::new(names.iter().map(|name| name.encode_wide().collect()))
+fn watch_names(filter: &Filter) -> Names {
+    match filter {
+        Filter::Names(names) => Names::new(names.iter().map(|name| name.encode_wide().collect())),
+        Filter::All => Names::all(),
+    }
+}
+
+pub(crate) fn entry_names(folder: &Folder) -> io::Result<Vec<OsString>> {
+    std::fs::read_dir(final_path(&folder.dir)?)?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect()
 }
 
 pub(crate) fn open_folder(_root: &File, relative: &Path, absolute: &Path) -> io::Result<Folder> {

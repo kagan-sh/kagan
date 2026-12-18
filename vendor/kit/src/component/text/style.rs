@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui::{HighlightStyle, Pixels, Rems, StyleRefinement, px, rems};
 
-use crate::component::highlighter::HighlightTheme;
+use crate::component::theme::HighlightTheme;
 
 /// TextViewStyle used to customize the style for [`super::TextView`].
 ///

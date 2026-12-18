@@ -6,7 +6,7 @@ use gpui::{
     Transformation, div, percentage, rgb,
 };
 use kg_domain::{Color, ThemeFile, Thread, ThreadStatus};
-use kg_kit::component::highlighter::{HighlightTheme, HighlightThemeStyle};
+use kg_kit::component::theme::{HighlightTheme, HighlightThemeStyle};
 use kg_kit::component::{ActiveTheme as _, Icon, Theme, ThemeConfig, ThemeConfigColors, ThemeMode};
 use kg_kit::icons::IconName;
 

@@ -33,7 +33,7 @@ pub(crate) enum WebSurfaceKind {
 }
 
 fn hresult(code: &str) -> String {
-    // `0x` and the digits stay apart in source so view-colors.sh does not treat the HRESULT as a color.
+    // `0x` and the digits stay apart in source so check.py view-colors does not treat the HRESULT as a color.
     format!("0x{code}")
 }
 
@@ -408,9 +408,8 @@ fn private_builder(
 ) -> kg_webview::WebViewBuilder {
     let builder = private(builder);
     match kind {
-        WebSurfaceKind::PluginPanel | WebSurfaceKind::Prototype => {
-            builder.with_background_color(page_background(cx))
-        }
+        WebSurfaceKind::PluginPanel => builder.with_background_color(page_background(cx)),
+        WebSurfaceKind::Prototype => builder.with_transparent(true),
         WebSurfaceKind::Browser => builder,
     }
 }

@@ -28,7 +28,7 @@ fn a_page_paints_the_theme_ground_until_its_content_arrives(cx: &mut gpui::TestA
                 cx
             )
             .configured_background(),
-            Some(dark)
+            Some([0, 0, 0, 0])
         );
         assert_eq!(
             private_builder(

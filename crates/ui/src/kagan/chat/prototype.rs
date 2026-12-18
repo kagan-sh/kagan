@@ -585,7 +585,6 @@ fn build(
         cx,
         move |builder| {
             builder
-                .with_transparent(true)
                 .with_html(html)
                 .with_navigation_handler(move |target| is_own_load(&target, &own))
                 .with_file_dialog(false)

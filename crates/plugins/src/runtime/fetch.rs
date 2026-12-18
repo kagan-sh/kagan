@@ -6,11 +6,12 @@ use kg_core::http::{self, Redirects, Request as HttpRequest};
 use kg_script::HostModules;
 use url::Url;
 
+use super::net;
 use crate::area::bytes_from_items;
 use crate::downloads::{Network, http_error};
 use crate::host::Bridge;
-use crate::manifest::Fetch;
 use crate::manifest::fetch::{LocalHost, local_host};
+use crate::manifest::{Fetch, FetchKind};
 use crate::module::{HostArguments, HostError, HostValue};
 
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
@@ -209,6 +210,17 @@ fn execute(
         return Err(HostError::new("fetch cancelled").with_kind("cancelled"));
     }
     authorize(grants, &request.url, &request.method).map_err(HostError::new)?;
+    let resolve = |url: &Url| {
+        let kind = grants
+            .iter()
+            .find_map(|grant| grant.target(url))
+            .ok_or_else(|| format!("fetch URL {url} is not granted"))?;
+        let policy = match kind {
+            FetchKind::Loopback { .. } => net::Policy::Loopback,
+            FetchKind::Remote => net::Policy::Public,
+        };
+        net::check(url, policy)
+    };
     let header_refs: Vec<(&str, &str)> = request
         .headers
         .iter()
@@ -233,6 +245,7 @@ fn execute(
             },
             cancel: Some(cancel),
             proxy: http::Proxy::Refuse,
+            resolve: Some(&resolve),
         },
     )
     .map_err(|error| {

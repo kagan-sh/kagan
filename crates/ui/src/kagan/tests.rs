@@ -69,16 +69,6 @@ impl Kagan {
             .update(cx, |state, cx| state.resize_panel(0, width, window, cx));
     }
 
-    pub(crate) fn squeeze_left_for_test(
-        &mut self,
-        width: gpui::Pixels,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.columns
-            .update(cx, |state, cx| state.resize_panel(0, width, window, cx));
-    }
-
     pub(crate) fn set_saved_left_for_test(&mut self, saved: gpui::Pixels) {
         self.layout.left_width = saved;
     }

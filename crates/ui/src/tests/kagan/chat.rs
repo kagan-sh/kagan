@@ -1634,6 +1634,28 @@ fn a_keyboard_copy_of_the_draft_copies_it_and_says_nothing(cx: &mut TestAppConte
     });
 }
 
+#[gpui::test]
+fn the_draft_context_menu_pastes_from_the_keyboard(cx: &mut TestAppContext) {
+    let (window, _data) = draft_chat(cx);
+    let menu_open = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, _| {
+            kg_kit::base::test_support::find(window, &[], &ElementId::Name("popup-menu".into()))
+                .is_some()
+        })
+        .unwrap()
+    };
+    cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("pasted".into())));
+    right_click(cx, window, "chat-prompt");
+    wait_until(cx, menu_open);
+    press_key(cx, window, "down");
+    press_key(cx, window, "enter");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy mepasted")
+    });
+    assert!(!menu_open(cx));
+    assert_eq!(focused_of(cx, window, "chat-prompt"), Some(true));
+}
+
 // The kit takes the keyboard to select the transcript's words, so the copy hands it back to the
 // draft: the next keystrokes land there instead of being dropped.
 #[gpui::test]

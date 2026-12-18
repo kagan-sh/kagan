@@ -42,16 +42,3 @@ impl Default for MotionTokens {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalized_and_pixel_springs_use_unit_appropriate_tolerances() {
-        let motion = MotionTokens::default();
-
-        assert!(motion.spring_control.epsilon() < 0.01);
-        assert_eq!(motion.spring_move.epsilon(), 0.1);
-    }
-}

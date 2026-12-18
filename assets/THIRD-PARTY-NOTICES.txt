@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock f556db2a3a9637937e758216bc5f78121b279c93f907b514c12c52a29abad86f
+cargo-lock 4e4a5a0e85ed020f143e5d21f1a401d1c431ef3bf35ae2aeec054b803ffc9d72
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -7009,7 +7009,6 @@ flate2 1.1.11
 fnv 1.0.7
 form_urlencoded 1.2.3
 fs-set-times 0.20.3
-futf 0.1.5
 futures-lite 2.6.1
 gethostname 1.1.0
 gimli 0.34.0
@@ -7020,7 +7019,6 @@ hashbrown 0.17.1
 heapless 0.9.3
 heck 0.4.1
 heck 0.5.0
-html5ever 0.27.0
 idna 1.1.0
 idna_adapter 1.2.2
 indexmap 2.14.2
@@ -7033,8 +7031,6 @@ lazy_static 1.5.1
 linux-raw-sys 0.12.1
 lock_api 0.4.14
 log 0.4.35
-markup5ever 0.12.1
-markup5ever_rcdom 0.3.0
 num-bigint-dig 0.9.1
 num-bigint 0.4.8
 num-complex 0.4.6
@@ -7088,15 +7084,12 @@ smol 2.0.2
 smol_str 0.3.7
 socket2 0.6.5
 stable_deref_trait 1.2.1
-string_cache 0.8.9
-string_cache_codegen 0.5.4
 svgtypes 0.16.2
 swash 0.2.10
 syn 1.0.109
 system-deps 6.2.2
 tar 0.4.46
 tempfile 3.27.0
-tendril 0.4.3
 ttf-parser 0.25.1
 unicode-bidi 0.3.18
 unicode-id 0.3.7
@@ -7108,7 +7101,6 @@ uuid 1.29.3
 version_check 0.9.5
 wait-timeout 0.2.1
 waker-fn 1.2.0
-xml5ever 0.18.1
 zed-font-kit 0.14.1-zed
 
                               Apache License
@@ -8180,7 +8172,6 @@ limitations under the License.
 ================================================================================
 Apache-2.0
 rand_core 0.10.1
-rand_core 0.6.4
 rand_core 0.9.5
 
                               Apache License
@@ -11569,7 +11560,6 @@ litrs 1.0.1
 lyon_geom 1.0.20
 lyon_path 1.0.19
 mac-notification-sys 0.6.15
-mac 0.1.1
 mach2 0.6.0
 miniz_oxide 0.8.9
 miniz_oxide 0.9.1
@@ -11602,7 +11592,6 @@ profiling-procmacros 1.0.18
 profiling 1.0.18
 quote 1.0.47
 rand 0.10.3
-rand 0.8.8
 rand 0.9.5
 rand_chacha 0.9.0
 rand_xorshift 0.5.0
@@ -11640,7 +11629,6 @@ time-core 0.1.9
 time 0.3.55
 unicode-ident 1.0.27
 usvg 0.49.0
-utf-8 0.7.6
 utf8parse 0.2.2
 vte 0.15.0
 wgpu-core-deps-apple 30.0.1
@@ -13394,7 +13382,6 @@ THE SOFTWARE.
 
 ================================================================================
 MIT
-new_debug_unreachable 1.0.6
 ordered-float 5.5.1
 
 Copyright (c) 2015 Jonathan Reem
@@ -14004,33 +13991,6 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 ================================================================================
 MIT
-precomputed-hash 0.1.1
-
-MIT License
-
-Copyright (c) 2017 Emilio Cobos Álvarez
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-================================================================================
-MIT
 imagesize 0.15.0
 
 MIT License
@@ -14578,32 +14538,6 @@ SOFTWARE.
 
 ================================================================================
 MIT
-fluent-uri 0.1.4
-
-MIT License
-
-Copyright (c) 2021 Scallop Ye
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-================================================================================
-MIT
 wayland-protocols-plasma 0.3.12
 
 MIT License Copyright (c) <year> <copyright holders>
@@ -14928,13 +14862,9 @@ SOFTWARE.
 
 ================================================================================
 MIT
-phf 0.11.3
 phf 0.13.1
-phf_codegen 0.11.3
-phf_generator 0.11.3
 phf_generator 0.13.1
 phf_macros 0.13.1
-phf_shared 0.11.3
 phf_shared 0.13.1
 
 The MIT License (MIT)
@@ -15049,34 +14979,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-
-================================================================================
-MIT
-lsp-types 0.97.0
-
-The MIT License (MIT)
-
-Copyright (c) 2016 Markus Westerlind
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
 
 
 ================================================================================

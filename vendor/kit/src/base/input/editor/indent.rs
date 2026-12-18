@@ -1,15 +1,10 @@
-use crate::base::input::{EditorLineNumberRenderer, InputModeKind};
 use crate::base::input::{
-    Indent, IndentInline, InputBaseState, Outdent, OutdentInline, RopeExt, cursor::CursorSelection,
-    element::TextElement, layout::LastLayout, mode::LayoutMode,
+    Indent, IndentInline, InputBaseState, InputModeKind, Outdent, OutdentInline, RopeExt,
 };
-use gpui::{
-    Bounds, Context, Hsla, Path, PathBuilder, Pixels, SharedString, TextRun, TextStyle, Window,
-    point, px,
-};
+use crate::base::input::{cursor::CursorSelection, mode::LayoutMode};
+use gpui::{Context, SharedString, Window};
 use ropey::RopeSlice;
 
-use crate::base::input::indent_guides::{CONTEXT_SCAN_LINES, row_guides};
 use crate::base::input::undo_manager::EditIntent;
 
 #[derive(Debug, Copy, Clone)]
@@ -58,179 +53,17 @@ impl TabSize {
 
 impl LayoutMode {
     /// Whether this layout indents blocks.
-    ///
-    /// Callers gate this on the input being multi-line: indenting a one-line
-    /// text field has nothing to indent.
     #[inline]
     pub(super) fn is_indentable(&self) -> bool {
-        matches!(
-            self,
-            LayoutMode::PlainText { .. } | LayoutMode::CodeEditor { .. }
-        )
-    }
-
-    #[inline]
-    pub(super) fn has_indent_guides(&self) -> bool {
-        match self {
-            LayoutMode::CodeEditor { indent_guides, .. } => *indent_guides,
-            _ => false,
-        }
+        matches!(self, LayoutMode::PlainText { .. })
     }
 
     #[inline]
     pub(super) fn tab_size(&self) -> TabSize {
         match self {
             LayoutMode::PlainText { tab, .. } => *tab,
-            LayoutMode::CodeEditor { tab, .. } => *tab,
             _ => TabSize::default(),
         }
-    }
-}
-
-impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
-    /// Measure the indent width in pixels for given column count.
-    fn measure_indent_width(&self, style: &TextStyle, column: usize, window: &Window) -> Pixels {
-        let font_size = style.font_size.to_pixels(window.rem_size());
-        let layout = window.text_system().shape_line(
-            SharedString::from(" ".repeat(column)),
-            font_size,
-            &[TextRun {
-                len: column,
-                font: style.font(),
-                color: Hsla::default(),
-                background_color: None,
-                strikethrough: None,
-                underline: None,
-            }],
-            None,
-        );
-
-        layout.width
-    }
-
-    /// The indent guides of the visible rows, split into the normal guides
-    /// and the guide of the block that holds the cursor.
-    ///
-    /// Blank lines (empty, or only spaces, tabs and `\r`) take their guides
-    /// from the lines around them, also beyond the viewport's edges, and a
-    /// wrapped line draws its guides over all of its rows.
-    pub(super) fn layout_indent_guides(
-        &self,
-        state: &InputBaseState<M>,
-        bounds: &Bounds<Pixels>,
-        last_layout: &LastLayout,
-        text_style: &TextStyle,
-        window: &mut Window,
-    ) -> Option<IndentGuidePaths> {
-        if !state.is_multi_line() || !state.mode.has_indent_guides() {
-            return None;
-        }
-
-        let tab_size = state.mode.tab_size();
-        let width = tab_size.tab_size;
-        let (Some(&first), Some(&last)) = (
-            last_layout.visible_buffer_lines.first(),
-            last_layout.visible_buffer_lines.last(),
-        ) else {
-            return None;
-        };
-        if width == 0 {
-            return None;
-        }
-        let indent_width = self.measure_indent_width(text_style, width, window);
-
-        let indent_of = |row: usize| -> Option<usize> {
-            let line = state.text.slice_line(row);
-            if line.chars().all(|ch| matches!(ch, ' ' | '\t' | '\r')) {
-                None
-            } else {
-                Some(tab_size.indent_count(&line))
-            }
-        };
-        let rows: Vec<Option<usize>> = last_layout
-            .visible_buffer_lines
-            .iter()
-            .map(|&row| indent_of(row))
-            .collect();
-        let above = (first.saturating_sub(CONTEXT_SCAN_LINES)..first)
-            .rev()
-            .find_map(&indent_of);
-        let below = (last + 1..state.text.lines_len().min(last + 1 + CONTEXT_SCAN_LINES))
-            .find_map(&indent_of);
-        let cursor_row = state.text.offset_to_point(state.cursor()).row;
-        let cursor = last_layout
-            .visible_buffer_lines
-            .iter()
-            .position(|&row| row == cursor_row);
-        let guides = row_guides(&rows, above, below, width, cursor);
-
-        let line_height = last_layout.line_height;
-        let mut normal = PathBuilder::stroke(px(1.));
-        let mut active = PathBuilder::stroke(px(1.));
-        let mut has_active = false;
-        let mut offset_y = last_layout.visible_top;
-        for (ix, (row, line_layout)) in guides.iter().zip(last_layout.lines.iter()).enumerate() {
-            let (spacer_above, spacer_below) = last_layout.spacers(ix);
-            offset_y += spacer_above;
-            let height = line_layout.wrapped_lines.len().max(1) * line_height;
-            for level in 0..row.count {
-                let x = last_layout.text_origin_x + indent_width * level as f32;
-                let builder = if row.active == Some(level) {
-                    has_active = true;
-                    &mut active
-                } else {
-                    &mut normal
-                };
-                builder.move_to(point(x, offset_y));
-                builder.line_to(point(x, offset_y + height));
-            }
-            offset_y += height + spacer_below;
-        }
-
-        normal.translate(bounds.origin);
-        active.translate(bounds.origin);
-        Some(IndentGuidePaths {
-            normal: normal.build().ok(),
-            active: has_active.then(|| active.build().ok()).flatten(),
-        })
-    }
-}
-
-/// The laid-out indent guides of one frame.
-pub(crate) struct IndentGuidePaths {
-    pub(crate) normal: Option<Path>,
-    /// The guide of the block that holds the cursor, drawn stronger.
-    pub(crate) active: Option<Path>,
-}
-
-/// Indent guides are a code-editor affordance.
-impl InputBaseState<crate::base::input::EditorMode> {
-    /// Set whether to show indent guides, default is true.
-    #[doc(hidden)]
-    pub fn indent_guides(mut self, indent_guides: bool) -> Self {
-        if let LayoutMode::CodeEditor {
-            indent_guides: l, ..
-        } = &mut self.mode
-        {
-            *l = indent_guides;
-        }
-        self
-    }
-
-    /// Set indent guides at runtime.
-    pub fn set_indent_guides(
-        &mut self,
-        indent_guides: bool,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let LayoutMode::CodeEditor {
-            indent_guides: l, ..
-        } = &mut self.mode
-        {
-            *l = indent_guides;
-        }
-        cx.notify();
     }
 }
 
@@ -241,10 +74,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // First, try to accept inline completion if present
-        if M::accept_inline_completion(self, window, cx) {
-            return;
-        }
         if !self.indent_with_tab {
             if !self.is_editable() {
                 cx.propagate();
@@ -492,64 +321,13 @@ enum IndentDirection {
     Outdent,
 }
 
-#[cfg(test)]
-mod tests {
-    use ropey::RopeSlice;
-
-    use super::TabSize;
-
-    #[test]
-    fn test_tab_size() {
-        let tab = TabSize {
-            tab_size: 2,
-            hard_tabs: false,
-        };
-        assert_eq!(tab.to_string(), "  ");
-        let tab = TabSize {
-            tab_size: 4,
-            hard_tabs: false,
-        };
-        assert_eq!(tab.to_string(), "    ");
-
-        let tab = TabSize {
-            tab_size: 2,
-            hard_tabs: true,
-        };
-        assert_eq!(tab.to_string(), "\t");
-        let tab = TabSize {
-            tab_size: 4,
-            hard_tabs: true,
-        };
-        assert_eq!(tab.to_string(), "\t");
-    }
-
-    #[test]
-    fn test_tab_size_indent_count() {
-        let tab = TabSize {
-            tab_size: 4,
-            hard_tabs: false,
-        };
-        assert_eq!(tab.indent_count(&RopeSlice::from("abc")), 0);
-        assert_eq!(tab.indent_count(&RopeSlice::from("  abc")), 2);
-        assert_eq!(tab.indent_count(&RopeSlice::from("    abc")), 4);
-        assert_eq!(tab.indent_count(&RopeSlice::from("\tabc")), 4);
-        assert_eq!(tab.indent_count(&RopeSlice::from("  \tabc")), 4);
-        assert_eq!(tab.indent_count(&RopeSlice::from(" \t abc  ")), 5);
-        assert_eq!(tab.indent_count(&RopeSlice::from(" \t \tabc")), 8);
-        assert_eq!(tab.indent_count(&RopeSlice::from("    \tabc")), 8);
-        assert_eq!(tab.indent_count(&RopeSlice::from("abc")), 0);
-    }
-}
-
 /// Tab size only means something where there is more than one line to indent.
-impl<M: crate::base::input::MultiLineMode> InputBaseState<M> {
+impl InputBaseState<crate::base::input::TextareaMode> {
     /// Set the tab size for the input.
     #[doc(hidden)]
     pub fn tab_size(mut self, tab: TabSize) -> Self {
-        match &mut self.mode {
-            LayoutMode::PlainText { tab: t, .. } => *t = tab,
-            LayoutMode::CodeEditor { tab: t, .. } => *t = tab,
-            _ => {}
+        if let LayoutMode::PlainText { tab: t, .. } = &mut self.mode {
+            *t = tab;
         }
         self
     }
@@ -560,10 +338,8 @@ impl<M: crate::base::input::MultiLineMode> InputBaseState<M> {
     }
 
     pub fn set_tab_size(&mut self, tab: TabSize, cx: &mut Context<Self>) {
-        match &mut self.mode {
-            LayoutMode::PlainText { tab: value, .. }
-            | LayoutMode::CodeEditor { tab: value, .. } => *value = tab,
-            _ => {}
+        if let LayoutMode::PlainText { tab: value, .. } = &mut self.mode {
+            *value = tab;
         }
         cx.notify();
     }

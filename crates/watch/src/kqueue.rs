@@ -8,9 +8,9 @@ use std::time::Duration;
 use rustix::event::kqueue::{
     Event, EventFilter, EventFlags, UserDefinedFlags, UserFlags, VnodeEvents, kevent, kqueue,
 };
-use rustix::fs::{AtFlags, Mode, OFlags, fstat, openat, statat};
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, fstat, openat, statat};
 
-use crate::{Folder, SourceEvent};
+use crate::{Filter, Folder, SourceEvent};
 
 const WAKE_IDENT: usize = 1;
 const SYNC_ATTEMPTS: usize = 4;
@@ -29,7 +29,6 @@ pub(crate) struct Wake {
 }
 
 struct FolderWatch {
-    names: BTreeSet<OsString>,
     files: BTreeMap<OsString, FileWatch>,
 }
 
@@ -91,10 +90,10 @@ impl Platform {
         &mut self,
         id: u64,
         folder: &Folder,
-        names: &BTreeSet<OsString>,
+        filter: &Filter,
     ) -> io::Result<()> {
         if self.folders.contains_key(&id) {
-            return self.sync_folder(id, folder, names);
+            return self.sync_folder(id, folder, filter);
         }
         let fd = folder.dir.as_fd().as_raw_fd();
         let vnode = VnodeEvents::WRITE | VnodeEvents::DELETE | VnodeEvents::RENAME;
@@ -108,12 +107,11 @@ impl Platform {
         self.folders.insert(
             id,
             FolderWatch {
-                names: names.clone(),
                 files: BTreeMap::new(),
             },
         );
         self.folder_fds.insert(fd, id);
-        let result = self.sync_folder(id, folder, names);
+        let result = self.sync_folder(id, folder, filter);
         if result.is_err() {
             self.remove_folder(id);
         }
@@ -169,17 +167,15 @@ impl Platform {
         Ok(out)
     }
 
-    fn sync_folder(
-        &mut self,
-        id: u64,
-        folder: &Folder,
-        names: &BTreeSet<OsString>,
-    ) -> io::Result<()> {
+    fn sync_folder(&mut self, id: u64, folder: &Folder, filter: &Filter) -> io::Result<()> {
+        let names: BTreeSet<OsString> = match filter {
+            Filter::Names(names) => names.clone(),
+            Filter::All => crate::host_fs::entry_names(folder)?.into_iter().collect(),
+        };
         let removed: Vec<OsString> = {
             let Some(watch) = self.folders.get_mut(&id) else {
                 return Ok(());
             };
-            watch.names.clone_from(names);
             watch
                 .files
                 .keys()
@@ -191,7 +187,7 @@ impl Platform {
             self.remove_file(id, &name);
         }
         for name in names {
-            self.sync_file(id, &folder.dir, name)?;
+            self.sync_file(id, &folder.dir, &name)?;
         }
         Ok(())
     }
@@ -217,6 +213,13 @@ impl Platform {
                 self.remove_file(id, name);
                 return Ok(());
             };
+            if let Ok(stat) = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+                let kind = FileType::from_raw_mode(stat.st_mode);
+                if !kind.is_file() && !kind.is_dir() {
+                    self.remove_file(id, name);
+                    return Ok(());
+                }
+            }
             let evonly =
                 OFlags::from_bits_retain(u32::try_from(libc::O_EVTONLY).unwrap_or_default());
             let flags = OFlags::NOFOLLOW | OFlags::CLOEXEC | evonly;
@@ -318,11 +321,11 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use crate::{Folder, SourceEvent};
+    use crate::{Filter, Folder, SourceEvent};
 
     use super::new;
 
-    fn note_folder() -> (tempfile::TempDir, PathBuf, Folder, BTreeSet<OsString>) {
+    fn note_folder() -> (tempfile::TempDir, PathBuf, Folder, Filter) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note.txt");
         fs::write(&path, "one").unwrap();
@@ -331,7 +334,7 @@ mod tests {
             dir: File::open(dir.path()).unwrap(),
         };
         let names = BTreeSet::from([OsString::from("note.txt")]);
-        (dir, path, folder, names)
+        (dir, path, folder, Filter::Names(names))
     }
 
     #[test]

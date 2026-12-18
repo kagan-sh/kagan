@@ -113,3 +113,31 @@ pub(super) fn load_at(
 ) -> Result<Script, crate::ScriptError> {
     Script::load(root, entry, modules, limits)
 }
+
+pub(super) const EMPTY_SHA256_HEX: &str =
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+pub(super) const EMPTY_SHA256_BASE64: &str = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+
+pub(super) fn crypto_probe(header: &str, prefix: &str) -> String {
+    format!(
+        r#"
+import {{ record }} from "probe";
+{header}
+const bytes = crypto.randomBytes(8);
+const uuid = crypto.randomUUID();
+const filled = new Uint8Array(4);
+const same = crypto.getRandomValues(filled) === filled;
+const empty = crypto.createHash("sha256").update("").digest("hex");
+const base64 = crypto.createHash("sha256").update("").digest("base64");
+record([
+{prefix}  bytes instanceof Uint8Array,
+  bytes.length,
+  /^[0-9a-f]{{8}}-[0-9a-f]{{4}}-4[0-9a-f]{{3}}-[89ab][0-9a-f]{{3}}-[0-9a-f]{{12}}$/.test(uuid),
+  same,
+  filled.length,
+  empty,
+  base64,
+].join("|"));
+"#
+    )
+}

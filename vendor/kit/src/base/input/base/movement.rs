@@ -94,8 +94,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.scroll_to(offset, direction, cx);
         self.pause_blink_cursor(cx);
         self.update_preferred_column();
-        M::hide_context_menu(self, cx);
-        M::clear_inline_completion(self, cx);
         cx.notify()
     }
 
@@ -249,8 +247,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.cursor_line_end_affinity = active_affinity;
         self.scroll_to(self.cursor(), direction, cx);
         self.pause_blink_cursor(cx);
-        M::hide_context_menu(self, cx);
-        M::clear_inline_completion(self, cx);
         cx.notify();
     }
 
@@ -326,7 +322,6 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Source code stays left to right in any layout direction.
     pub(super) fn arrows_mirrored(&self, cx: &App) -> bool {
         crate::base::LayoutDirection::global(cx).is_rtl()
-            && !self.is_code_editor()
             && self.line_is_rtl_at(self.active_selection().cursor_offset())
     }
 
@@ -419,19 +414,11 @@ impl<M: InputModeKind> InputBaseState<M> {
         );
     }
 
-    pub(super) fn up(&mut self, action: &MoveUp, window: &mut Window, cx: &mut Context<Self>) {
-        if M::handle_context_menu_action(self, Box::new(action.clone()), window, cx) {
-            return;
-        }
-
+    pub(super) fn up(&mut self, _: &MoveUp, window: &mut Window, cx: &mut Context<Self>) {
         self.move_vertical(-1, true, PLAIN_MOVE_REACHES_EDGE, window, cx);
     }
 
-    pub(super) fn down(&mut self, action: &MoveDown, window: &mut Window, cx: &mut Context<Self>) {
-        if M::handle_context_menu_action(self, Box::new(action.clone()), window, cx) {
-            return;
-        }
-
+    pub(super) fn down(&mut self, _: &MoveDown, window: &mut Window, cx: &mut Context<Self>) {
         self.move_vertical(1, true, PLAIN_MOVE_REACHES_EDGE, window, cx);
     }
 

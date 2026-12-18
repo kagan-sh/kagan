@@ -61,6 +61,17 @@ fn quit_within(terminal: Terminal, limit: Duration) {
     within(limit, move || drop(terminal)).expect("quit did not return");
 }
 
+fn stop_and_wait(terminal: Terminal, reap: Reap) {
+    terminal.stop();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while terminal.exit().is_none() {
+        assert!(Instant::now() < deadline, "stop did not end the program");
+        thread::sleep(Duration::from_millis(20));
+    }
+    quit_within(terminal, Duration::from_secs(3));
+    drop(reap);
+}
+
 fn within<T: Send + 'static>(
     limit: Duration,
     work: impl FnOnce() -> T + Send + 'static,

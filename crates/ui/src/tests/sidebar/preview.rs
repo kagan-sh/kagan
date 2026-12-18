@@ -101,6 +101,29 @@ fn a_high_resolution_image_fits_the_preview_viewport(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_csv_preview_lays_out_its_header_and_rows(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (thread, repo) = repo_thread(cx, window, data.path());
+    std::fs::write(repo.join("scores.csv"), "name,score\nAda,10\nGrace,9\n").unwrap();
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.show_preview(Some(thread.clone()), "scores.csv".into(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "preview-csv-table"));
+    let header = bounds_of(cx, window, "preview-csv-header");
+    let first = bounds_of(cx, window, "preview-csv-row-0");
+    let second = bounds_of(cx, window, "preview-csv-row-1");
+    assert!(header.size.height > gpui::px(0.));
+    assert!(first.origin.y >= header.bottom());
+    assert!(second.origin.y >= first.bottom());
+    let head0 = bounds_of(cx, window, "preview-csv-head-0");
+    let head1 = bounds_of(cx, window, "preview-csv-head-1");
+    assert!(head1.origin.x >= head0.right());
+}
+
+#[gpui::test]
 fn a_path_outside_the_thread_keeps_the_tab_and_says_why(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (thread, _repo) = repo_thread(cx, window, data.path());

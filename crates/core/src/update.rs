@@ -421,6 +421,7 @@ fn get(url: &str) -> std::result::Result<Vec<u8>, UpdateError> {
             },
             cancel: None,
             proxy: crate::http::Proxy::System,
+            resolve: None,
         },
     )
     .map_err(|error| match error {

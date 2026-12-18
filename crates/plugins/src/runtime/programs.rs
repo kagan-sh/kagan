@@ -1,4 +1,4 @@
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use kg_domain::{Op, OpResult, ProgramOp, ProgramSource};
@@ -94,20 +94,5 @@ fn remove(
 }
 
 pub(crate) fn confine_icon(data: &Path, rel: &str) -> Result<PathBuf, HostError> {
-    if rel.is_empty() || rel.contains('\0') || rel.contains('\\') {
-        return Err(HostError::new("the icon must be a relative .svg path"));
-    }
-    let candidate = Path::new(rel);
-    if candidate
-        .components()
-        .any(|part| !matches!(part, Component::Normal(_)))
-    {
-        return Err(HostError::new("the icon must be a relative .svg path"));
-    }
-    let root = dunce::canonicalize(data).map_err(error)?;
-    let joined = dunce::canonicalize(root.join(candidate)).map_err(error)?;
-    if joined == root || !joined.starts_with(&root) {
-        return Err(HostError::new("the icon must be a relative .svg path"));
-    }
-    Ok(joined)
+    crate::icon::confine(data, rel).map_err(HostError::new)
 }

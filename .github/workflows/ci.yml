@@ -109,22 +109,22 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: typos@${{ steps.typos.outputs.version }}
-      - run: typos --config .config/typos.toml
+      - run: python3 -I scripts/check.py typos
       - name: Glossary
-        run: sh scripts/glossary-check.sh
+        run: python3 -I scripts/check.py glossary
       - name: Leftover experiments
-        run: sh scripts/leftover-check.sh
+        run: python3 -I scripts/check.py leftover
       - name: Test env reads
-        run: sh scripts/test-env-check.sh
+        run: python3 -I scripts/check.py test-env
       - name: View colors
         run: |
-          sh scripts/view-colors.sh
+          python3 -I scripts/check.py view-colors
           dir=$(mktemp -d)
           mkdir -p "$dir/crates/ui/src"
           # Each probe must fail for its own rule: the output has to name that rule.
           probe() {
             printf '%s\n' "$3" > "$dir/crates/ui/src/paint.rs"
-            if sh scripts/view-colors.sh "$dir" > "$dir/out.txt" 2>&1; then
+            if python3 -I scripts/check.py view-colors "$dir" > "$dir/out.txt" 2>&1; then
               echo "view-colors: $1 passed" >&2
               exit 1
             fi
@@ -150,19 +150,19 @@ jobs:
       - if: needs.scope.outputs.skip != 'true'
         env:
           npm_config_ignore_scripts: "true"
-        run: sh scripts/jscpd-check.sh npx --yes "jscpd@$(tr -d '[:space:]' < scripts/jscpd-version)"
+        run: python3 -I scripts/check.py jscpd -- npx --yes "jscpd@$(tr -d '[:space:]' < scripts/jscpd-version)"
       - if: needs.scope.outputs.skip != 'true'
         name: Copy guard selftest
-        run: sh scripts/jscpd-check.sh --selftest
+        run: python3 -I scripts/check.py jscpd --selftest
       - if: needs.scope.outputs.skip != 'true'
         name: Size budget
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           if [ -n "$BASE_REF" ]; then
-            sh scripts/size-budget.sh --base "origin/$BASE_REF"
+            python3 -I scripts/check.py size-budget --base "origin/$BASE_REF"
           else
-            sh scripts/size-budget.sh
+            python3 -I scripts/check.py size-budget
           fi
       - if: needs.scope.outputs.skip != 'true'
         name: Size budget base probe
@@ -171,7 +171,7 @@ jobs:
           probe=$(mktemp -d)
           trap 'rm -rf -- "${probe:?}"' EXIT
           mkdir -p "$probe/scripts" "$probe/.config" "$probe/crates/a/src"
-          cp scripts/size-budget.sh "$probe/scripts/"
+          cp scripts/check.py "$probe/scripts/"
           printf '%s\n' 'target 10' 'vendor_ceiling 0' 'allow_expect 0' > "$probe/.config/size-budget.txt"
           printf 'fn a() {}\n' > "$probe/crates/a/src/lib.rs"
           cd "$probe"
@@ -181,20 +181,20 @@ jobs:
           git config commit.gpgsign false
           git add -A
           git commit -q -m base
-          sh scripts/size-budget.sh --base main | grep -qx 'size-budget: base 1, now 1 (+0)'
+          python3 -I scripts/check.py size-budget --base main | grep -qx 'size-budget: base 1, now 1 (+0)'
           printf 'fn b() {}\n' >> crates/a/src/lib.rs
-          out=$(sh scripts/size-budget.sh --base main)
+          out=$(python3 -I scripts/check.py size-budget --base main)
           printf '%s\n' "$out" | grep -qx 'size-budget: base 1, now 2 (+1)'
           printf '%s\n' "$out" | grep -qx "Cost: product Rust went from main's 1 to 2 (+1)."
           mkdir -p crates/a/tests
           printf 'fn t() {}\n' > crates/a/src/tests.rs
           printf 'fn t() {}\n' > crates/a/src/foo_test.rs
           printf 'fn t() {}\n' > crates/a/tests/helper.rs
-          sh scripts/size-budget.sh --base main | grep -qx 'size-budget: base 1, now 2 (+1)'
+          python3 -I scripts/check.py size-budget --base main | grep -qx 'size-budget: base 1, now 2 (+1)'
       - if: needs.scope.outputs.skip != 'true'
         run: rustup toolchain install --profile minimal
       - if: needs.scope.outputs.skip != 'true'
-        run: cargo fmt --check
+        run: python3 -I scripts/check.py fmt
 
   hygiene:
     needs: scope
@@ -213,7 +213,7 @@ jobs:
       - run: cargo deny --config .config/deny.toml check advisories licenses bans sources
       - run: cargo shear
       - name: Crate boundaries
-        run: sh scripts/crate-boundaries.sh
+        run: python3 -I scripts/check.py crate-boundaries
       - id: ast-grep
         name: Comment check version
         run: echo "version=$(tr -d '[:space:]' < scripts/ast-grep-version)" >> "$GITHUB_OUTPUT"
@@ -227,9 +227,9 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           if [ -n "$BASE_REF" ]; then
-            sh scripts/comment-check.sh --base "origin/$BASE_REF"
+            python3 -I scripts/check.py comments --base "origin/$BASE_REF"
           else
-            sh scripts/comment-check.sh
+            python3 -I scripts/check.py comments
           fi
       - name: Comment ratchet probe
         run: |
@@ -237,7 +237,7 @@ jobs:
           probe=$(mktemp -d)
           trap 'rm -rf -- "${probe:?}"' EXIT
           mkdir -p "$probe/scripts" "$probe/.config" "$probe/crates/a/src"
-          cp scripts/comment-check.sh scripts/ast-grep-version "$probe/scripts/"
+          cp scripts/check.py scripts/ast-grep-version "$probe/scripts/"
           cp .config/sgconfig.yml "$probe/.config/"
           cp -R .config/ast-grep "$probe/.config/"
           cd "$probe"
@@ -247,36 +247,36 @@ jobs:
           git config commit.gpgsign false
           printf 'docs\n' > README.md
           git add README.md
-          sh scripts/comment-check.sh --staged
+          python3 -I scripts/check.py comments --staged
           printf '// one\nfn a() {}\n' > crates/a/src/lib.rs
           printf 'fn zero() {}\n' > crates/a/src/zero.rs
           printf 'crates/a/src/lib.rs 1\n' > .config/comment-baseline.txt
           git add -A
-          sh scripts/comment-check.sh --staged
+          python3 -I scripts/check.py comments --staged
           git commit -q -m base
           printf '// one\n// two\nfn a() {}\n' > crates/a/src/lib.rs
           git add -A
-          if sh scripts/comment-check.sh --staged; then echo "probe: a staged count above the baseline passed"; exit 1; fi
+          if python3 -I scripts/check.py comments --staged; then echo "probe: a staged count above the baseline passed"; exit 1; fi
           printf '// one\nfn a() {}\n' > crates/a/src/lib.rs
-          if sh scripts/comment-check.sh --staged; then echo "probe: a fix made only in the working tree passed"; exit 1; fi
+          if python3 -I scripts/check.py comments --staged; then echo "probe: a fix made only in the working tree passed"; exit 1; fi
           printf '/* ast-grep-ignore */\nfn z() {}\n' > crates/a/src/zero.rs
           git add -A
-          if sh scripts/comment-check.sh --staged; then echo "probe: block ast-grep-ignore passed"; exit 1; fi
+          if python3 -I scripts/check.py comments --staged; then echo "probe: block ast-grep-ignore passed"; exit 1; fi
           printf '/// ast-grep-ignore\nfn z() {}\n' > crates/a/src/zero.rs
           git add -A
-          if sh scripts/comment-check.sh --staged; then echo "probe: doc ast-grep-ignore passed"; exit 1; fi
+          if python3 -I scripts/check.py comments --staged; then echo "probe: doc ast-grep-ignore passed"; exit 1; fi
           printf 'fn d() {} // ast-grep-ignore -- x\n' > crates/a/src/zero.rs
           git add -A
-          if sh scripts/comment-check.sh --staged; then echo "probe: trailing ast-grep-ignore passed"; exit 1; fi
+          if python3 -I scripts/check.py comments --staged; then echo "probe: trailing ast-grep-ignore passed"; exit 1; fi
           printf 'fn zero() {}\n' > crates/a/src/zero.rs
           git add -A
-          sh scripts/comment-check.sh --base main
+          python3 -I scripts/check.py comments --base main
           printf 'crates/a/src/lib.rs 1\ncrates/a/src/new.rs 1\n' > .config/comment-baseline.txt
-          sh scripts/comment-check.sh --base main
+          python3 -I scripts/check.py comments --base main
           printf 'crates/a/src/lib.rs 2\n' > .config/comment-baseline.txt
-          if sh scripts/comment-check.sh --base main; then echo "probe: a raised baseline passed"; exit 1; fi
+          if python3 -I scripts/check.py comments --base main; then echo "probe: a raised baseline passed"; exit 1; fi
           printf 'crates/a/src/lib.rs 1\ncrates/a/src/zero.rs 1\n' > .config/comment-baseline.txt
-          if sh scripts/comment-check.sh --base main; then echo "probe: an existing 0-comment file rose in the baseline"; exit 1; fi
+          if python3 -I scripts/check.py comments --base main; then echo "probe: an existing 0-comment file rose in the baseline"; exit 1; fi
 
   linux-clippy:
     needs: scope

@@ -751,6 +751,28 @@ fn a_request_line_over_the_cap_is_refused_and_the_connection_closes() {
 }
 
 #[test]
+fn a_multi_line_question_keeps_words_apart() {
+    let (_dir, name) = test_name("multiline");
+    let listener = socket::bind(&name).unwrap().unwrap();
+    socket::serve(listener, |_, _, waiting| {
+        waiting("Approve deleting this file?\nrm\t-rf build");
+        Ok(OpResult::Done)
+    });
+    let mut client = Client::connect(&name).unwrap();
+    let mut notices = Vec::new();
+    assert_eq!(
+        client.call_to(&Op::Sidebar, &mut notices),
+        Ok(OpResult::Done)
+    );
+    let text = String::from_utf8(notices).unwrap();
+    assert_eq!(
+        text,
+        "kg: waiting for the person to answer in kagan: Approve deleting this file? rm -rf build\n\
+         kg: the person answered in kagan.\n"
+    );
+}
+
+#[test]
 fn a_question_is_announced_then_the_reply_says_how_it_ended() {
     let (_dir, name) = test_name("waiting");
     let listener = socket::bind(&name).unwrap().unwrap();

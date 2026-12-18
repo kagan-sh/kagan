@@ -4,13 +4,13 @@ use gpui::{App, Bounds, Entity, FocusHandle, Focusable as _, Pixels, SharedStrin
 use ropey::Rope;
 use std::rc::Rc;
 
-use super::{EditorState, InputState, TextareaState};
+use super::{InputState, TextareaState};
 
 /// Any input-like state, regardless of which input element renders it.
 ///
-/// [`InputState`], [`TextareaState`], [`EditorState`] and [`OtpState`] are
-/// separate types, so an API that refers to “whatever input is here” takes this
-/// enum instead of one of them. [`crate::component::WindowExt::focused_input`] returns it.
+/// [`InputState`], [`TextareaState`] and [`OtpState`] are separate types, so
+/// an API that refers to “whatever input is here” takes this enum instead of
+/// one of them. [`crate::component::WindowExt::focused_input`] returns it.
 ///
 /// Use [`Self::as_input`] and friends to get the concrete state back, or
 /// [`Self::value`] and [`Self::focus_handle`] when the kind does not matter.
@@ -20,13 +20,11 @@ pub enum AnyInputState {
     Input(Entity<InputState>),
     /// A multi-line [`crate::component::input::Textarea`] state.
     Textarea(Entity<TextareaState>),
-    /// A source-code [`crate::component::input::Editor`] state.
-    Editor(Entity<EditorState>),
     /// A one-time-code [`crate::component::input::OtpInput`] state.
     Otp(Entity<OtpState>),
 }
 
-/// The three states the [`crate::component::input::Input`] element can render.
+/// The two states the [`crate::component::input::Input`] element can render.
 ///
 /// [`AnyInputState`] also covers `OtpState`, which is a different engine with
 /// none of these methods, so the element takes this narrower enum instead.
@@ -38,7 +36,6 @@ pub enum AnyInputState {
 pub(crate) enum TextInputState {
     Input(Entity<InputState>),
     Textarea(Entity<TextareaState>),
-    Editor(Entity<EditorState>),
 }
 
 /// Runs `$body` against whichever concrete state this is.
@@ -47,7 +44,6 @@ macro_rules! dispatch {
         match $self {
             TextInputState::Input($state) => $body,
             TextInputState::Textarea($state) => $body,
-            TextInputState::Editor($state) => $body,
         }
     };
 }
@@ -77,9 +73,6 @@ impl TextInputState {
             .install_token_hover_presentation(hover_listener)))
     }
 
-    /// Reads the misspelled word the context menu was opened on. It holds the
-    /// state weakly, so a handler the state keeps can own it without keeping
-    /// the state alive.
     pub(crate) fn context_menu_misspelling(
         &self,
     ) -> Rc<dyn Fn(&App) -> Option<crate::base::input::Misspelling>> {
@@ -134,13 +127,9 @@ impl TextInputState {
             .update(cx, |state, cx| state.set_readonly(readonly, cx)))
     }
 
-    pub(crate) fn set_editor_style(
-        &self,
-        style: crate::base::input::InputEditorStyle,
-        cx: &mut App,
-    ) {
+    pub(crate) fn set_style(&self, style: crate::base::input::InputStyle, cx: &mut App) {
         dispatch!(self, |state| state
-            .update(cx, |state, _| state.set_editor_style(style)))
+            .update(cx, |state, _| state.set_style(style)))
     }
 
     pub(crate) fn set_accessibility(
@@ -151,23 +140,14 @@ impl TextInputState {
         dispatch!(self, |state| state
             .update(cx, |state, _| state.set_accessibility(accessibility)))
     }
-    pub(crate) fn set_editor_paddings(&self, paddings: gpui::Edges<gpui::Pixels>, cx: &mut App) {
+    pub(crate) fn set_paddings(&self, paddings: gpui::Edges<gpui::Pixels>, cx: &mut App) {
         dispatch!(self, |state| state
-            .update(cx, |state, _| state.set_editor_paddings(paddings)))
-    }
-
-    pub(crate) fn ensure_highlighter_factory(
-        &self,
-        factory: crate::base::input::InputHighlighterFactory,
-        cx: &mut App,
-    ) {
-        dispatch!(self, |state| state
-            .update(cx, |state, _| state.ensure_highlighter_factory(factory)))
+            .update(cx, |state, _| state.set_paddings(paddings)))
     }
 
     pub(crate) fn on_context_menu(
         &self,
-        handler: std::rc::Rc<
+        handler: Rc<
             dyn Fn(
                 crate::base::input::NativeMenu,
                 crate::base::input::InputContextMenuCapabilities,
@@ -272,7 +252,6 @@ impl From<&TextInputState> for AnyInputState {
         match state {
             TextInputState::Input(state) => Self::Input(state.clone()),
             TextInputState::Textarea(state) => Self::Textarea(state.clone()),
-            TextInputState::Editor(state) => Self::Editor(state.clone()),
         }
     }
 }
@@ -289,18 +268,11 @@ impl From<Entity<TextareaState>> for TextInputState {
     }
 }
 
-impl From<Entity<EditorState>> for TextInputState {
-    fn from(state: Entity<EditorState>) -> Self {
-        Self::Editor(state)
-    }
-}
-
 impl AnyInputState {
     pub(crate) fn input_bounds(&self, cx: &App) -> Option<Bounds<Pixels>> {
         match self {
             Self::Input(state) => Some(state.read(cx).input_bounds()),
             Self::Textarea(state) => Some(state.read(cx).input_bounds()),
-            Self::Editor(state) => Some(state.read(cx).input_bounds()),
             Self::Otp(_) => None,
         }
     }
@@ -311,9 +283,6 @@ impl AnyInputState {
                 state.update(cx, |state, cx| state.set_selection_focus(focus, cx))
             }
             Self::Textarea(state) => {
-                state.update(cx, |state, cx| state.set_selection_focus(focus, cx))
-            }
-            Self::Editor(state) => {
                 state.update(cx, |state, cx| state.set_selection_focus(focus, cx))
             }
             Self::Otp(_) => {}
@@ -336,14 +305,6 @@ impl AnyInputState {
         }
     }
 
-    /// Returns the [`EditorState`], if this is an `Editor` state.
-    pub fn as_editor(&self) -> Option<&Entity<EditorState>> {
-        match self {
-            Self::Editor(state) => Some(state),
-            _ => None,
-        }
-    }
-
     /// Returns the [`OtpState`], if this is an `OtpInput` state.
     pub fn as_otp(&self) -> Option<&Entity<OtpState>> {
         match self {
@@ -359,7 +320,6 @@ impl AnyInputState {
         match self {
             Self::Input(state) => state.read(cx).value(),
             Self::Textarea(state) => state.read(cx).value(),
-            Self::Editor(state) => state.read(cx).value(),
             Self::Otp(state) => state.read(cx).value().clone(),
         }
     }
@@ -369,7 +329,6 @@ impl AnyInputState {
         match self {
             Self::Input(state) => state.focus_handle(cx),
             Self::Textarea(state) => state.focus_handle(cx),
-            Self::Editor(state) => state.focus_handle(cx),
             Self::Otp(state) => state.focus_handle(cx),
         }
     }
@@ -384,12 +343,6 @@ impl From<Entity<InputState>> for AnyInputState {
 impl From<Entity<TextareaState>> for AnyInputState {
     fn from(state: Entity<TextareaState>) -> Self {
         Self::Textarea(state)
-    }
-}
-
-impl From<Entity<EditorState>> for AnyInputState {
-    fn from(state: Entity<EditorState>) -> Self {
-        Self::Editor(state)
     }
 }
 
