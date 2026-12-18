@@ -15,12 +15,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::component::{
-    ActiveTheme, IconName, Placement, Sizable, StyledExt as _, WindowExt as _,
+    ActiveTheme, IconName, Placement, Sizable, StyledExt as _, TITLE_BAR_HEIGHT, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::overlay_color,
     h_flex,
     scroll::ScrollableElement as _,
-    title_bar::TITLE_BAR_HEIGHT,
     v_flex,
 };
 

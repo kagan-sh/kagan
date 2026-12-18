@@ -6,7 +6,6 @@ use gpui::{
 };
 
 use super::{EditorState, GutterStyle, Input};
-use crate::component::native_menu::NativeMenu;
 use crate::component::{ActiveTheme as _, RoleOverride, Sizable, Size, StyledExt as _};
 
 /// A code editor takes its rows from the font, so that a smaller or larger
@@ -29,11 +28,6 @@ pub struct Editor {
     role: RoleOverride,
     aria_label: Option<SharedString>,
 
-    /// An optional context menu builder to allow a custom context menu.
-    ///
-    /// If set, this overrides the built-in context menu.
-    context_menu_builder: Option<Rc<dyn Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu>>,
-
     paste_handler: Option<Rc<dyn Fn(&gpui::ClipboardItem, &mut Window, &mut App) -> bool>>,
 }
 
@@ -52,7 +46,6 @@ impl Editor {
             tab_index: 0,
             role: RoleOverride::default(),
             aria_label: None,
-            context_menu_builder: None,
             paste_handler: None,
         }
     }
@@ -110,22 +103,6 @@ impl Editor {
         self
     }
 
-    /// Replace the built-in context menu shown on right-click.
-    ///
-    /// The closure receives an empty menu and returns the one to show, so it
-    /// decides entirely what appears — the default items are not added, unless
-    /// it adds them with [`super::default_context_menu`]. It shows only while
-    /// the state's context menu is enabled, which is the default. Read the
-    /// state's `context_menu_hit()` to tell a right-click on the gutter from one
-    /// on the text.
-    pub fn context_menu(
-        mut self,
-        f: impl Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu + 'static,
-    ) -> Self {
-        self.context_menu_builder = Some(Rc::new(f));
-        self
-    }
-
     /// Intercept paste payloads (images, files) before the default text insertion.
     ///
     /// `true` consumes the paste so nothing is inserted, `false` falls through
@@ -178,9 +155,6 @@ impl RenderOnce for Editor {
             .role(self.role)
             .when_some(self.height, |this, height| this.h(height))
             .when_some(self.aria_label, |this, label| this.aria_label(label))
-            .when_some(self.context_menu_builder, |this, build| {
-                this.context_menu(move |menu, window, cx| build(menu, window, cx))
-            })
             .when_some(self.paste_handler, |this, handler| {
                 this.on_paste(move |item, window, cx| handler(item, window, cx))
             })

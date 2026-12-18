@@ -3,11 +3,9 @@ use crate::component::{
     Placement,
     dialog::{AlertDialog, Dialog, DialogId},
     input::AnyInputState,
-    notification::Notification,
     sheet::Sheet,
 };
-use gpui::{App, ElementId, Entity, Window};
-use std::rc::Rc;
+use gpui::{App, Window};
 
 /// Extension trait for [`Window`] to add dialog, sheet .. functionality.
 pub trait WindowExt: Sized {
@@ -119,22 +117,6 @@ pub trait WindowExt: Sized {
     /// Closes all active Dialogs.
     fn close_all_dialogs(&mut self, cx: &mut App);
 
-    /// Pushes a notification to the notification list.
-    fn push_notification(&mut self, note: impl Into<Notification>, cx: &mut App);
-
-    /// Removes all notifications whose id matches `T`, including ones registered with
-    /// either `Notification::id` or `Notification::id1` (any key).
-    fn remove_notification<T: Sized + 'static>(&mut self, cx: &mut App);
-
-    /// Removes a single notification matching the given type `T` and `key` (paired with `Notification::id1`).
-    fn remove_notification1<T: Sized + 'static>(&mut self, key: impl Into<ElementId>, cx: &mut App);
-
-    /// Clears all notifications.
-    fn clear_notifications(&mut self, cx: &mut App);
-
-    /// Returns number of notifications.
-    fn notifications(&mut self, cx: &mut App) -> Rc<Vec<Entity<Notification>>>;
-
     /// Return the currently focused input state.
     ///
     /// Covers `Input`, `Textarea`, `Editor` and `OtpInput`, use
@@ -224,50 +206,6 @@ impl WindowExt for Window {
         WindowState::update(self, cx, |root, window, cx| {
             root.close_all_dialogs(window, cx);
         })
-    }
-
-    #[inline]
-    fn push_notification(&mut self, note: impl Into<Notification>, cx: &mut App) {
-        let note = note.into();
-        WindowState::update(self, cx, |root, window, cx| {
-            root.push_notification(note, window, cx);
-        })
-    }
-
-    #[inline]
-    fn remove_notification<T: Sized + 'static>(&mut self, cx: &mut App) {
-        WindowState::update(self, cx, |root, window, cx| {
-            root.remove_notification::<T>(window, cx);
-        })
-    }
-
-    #[inline]
-    fn remove_notification1<T: Sized + 'static>(
-        &mut self,
-        key: impl Into<ElementId>,
-        cx: &mut App,
-    ) {
-        let key = key.into();
-        WindowState::update(self, cx, |root, window, cx| {
-            root.remove_notification1::<T>(key, window, cx);
-        })
-    }
-
-    #[inline]
-    fn clear_notifications(&mut self, cx: &mut App) {
-        WindowState::update(self, cx, |root, window, cx| {
-            root.clear_notifications(window, cx);
-        })
-    }
-
-    #[inline]
-    fn notifications(&mut self, cx: &mut App) -> Rc<Vec<Entity<Notification>>> {
-        Rc::new(
-            WindowState::read(self, cx)
-                .notification
-                .read(cx)
-                .notifications(),
-        )
     }
 
     #[inline]

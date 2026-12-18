@@ -154,11 +154,6 @@ impl Icon {
         self
     }
 
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    pub(crate) fn source_ref(&self) -> &IconSource {
-        &self.source
-    }
-
     /// Whether `other` takes up exactly the same space as this icon. The
     /// source, color and transformation change only what it paints.
     pub(crate) fn same_layout(&self, other: &Self) -> bool {

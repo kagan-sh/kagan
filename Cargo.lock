@@ -3994,7 +3994,6 @@ dependencies = [
  "anyhow",
  "ashpd",
  "data-url",
- "embed-resource",
  "futures",
  "gpui-fast",
  "gpui_sum_tree",
@@ -4010,7 +4009,6 @@ dependencies = [
  "once_cell",
  "raw-window-handle",
  "regex",
- "resvg",
  "ropey",
  "schemars",
  "serde",
@@ -4023,7 +4021,6 @@ dependencies = [
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
- "uuid",
  "web-time",
  "windows 0.62.2",
 ]

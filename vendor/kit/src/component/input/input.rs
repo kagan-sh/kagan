@@ -11,13 +11,11 @@ use super::state::{TextInputState, sync_focused_input_registry};
 use super::{GutterStyle, InputContentType, InputState, sync_native_content_type};
 use crate::base::InputBase as BaseInput;
 use crate::base::input::Editor as BaseEditor;
-use crate::base::input::InputContextMenuCapabilities;
 use crate::base::{LayoutDirection, LogicalStyledExt as _};
 use crate::component::ThemeStyled as _;
 use crate::component::button::{Button, ButtonRounded, ButtonVariants as _};
 use crate::component::input::clear_button;
 use crate::component::list::{ListDelegate, ListState};
-use crate::component::native_menu::NativeMenu;
 use crate::component::spinner::Spinner;
 use crate::component::touch_selection::{EditMenuItem, TouchSelectionOverlay};
 use crate::component::{ActiveTheme, Colorize, v_flex};
@@ -117,87 +115,6 @@ fn exposes_accessibility_value(content_type: Option<InputContentType>) -> bool {
     )
 }
 
-/// Append the input's built-in context menu items to `menu` and return it.
-///
-/// A custom context menu, which starts from an empty menu, uses this to keep
-/// the default items after its own; read `capabilities` from the state with
-/// `context_menu_capabilities()`.
-pub fn default_context_menu(
-    mut menu: NativeMenu,
-    capabilities: InputContextMenuCapabilities,
-) -> NativeMenu {
-    let enabled = !capabilities.is_disabled();
-    // A read-only input can still navigate the code, it only
-    // rejects the items that would change the text.
-    let editable = enabled && !capabilities.is_readonly();
-    if capabilities.is_code_editor() {
-        menu = menu
-            .menu_with_disabled(
-                "Go to Definition",
-                !(enabled && capabilities.has_definition()),
-                Box::new(crate::base::input::GoToDefinition),
-            )
-            .menu_with_disabled(
-                "Show Code Actions",
-                !(editable && capabilities.has_code_actions()),
-                Box::new(crate::base::input::ToggleCodeActions),
-            )
-            .separator();
-    }
-    menu.menu_with_disabled(
-        "Cut",
-        !(editable && capabilities.is_copyable()),
-        Box::new(crate::base::input::Cut),
-    )
-    .menu_with_disabled(
-        "Copy",
-        !capabilities.is_copyable(),
-        Box::new(crate::base::input::Copy),
-    )
-    // Offered whenever the text can change, without peeking
-    // at the clipboard: the synchronous read is always empty
-    // on the web, and an empty clipboard pastes nothing.
-    .menu_with_disabled("Paste", !editable, Box::new(crate::base::input::Paste))
-    .separator()
-    .menu("Select All", Box::new(crate::base::input::SelectAll))
-}
-
-/// Append what can be done about `misspelling` to `menu` and return it: each
-/// of the spell checker's guesses, which replaces the word, then Learn
-/// Spelling. With no misspelling, `menu` is returned as it was.
-///
-/// The built-in context menu begins with these; a custom one reads the word
-/// it was opened on with `context_menu_misspelling()`.
-pub fn spelling_context_menu(
-    mut menu: NativeMenu,
-    misspelling: Option<&crate::base::input::Misspelling>,
-) -> NativeMenu {
-    let Some(misspelling) = misspelling else {
-        return menu;
-    };
-    if misspelling.guesses.is_empty() {
-        menu = menu.menu_with_disabled(
-            "No Guesses Found",
-            true,
-            Box::new(crate::base::input::LearnSpelling),
-        );
-    }
-    for guess in &misspelling.guesses {
-        menu = menu.menu(
-            guess.clone(),
-            Box::new(crate::base::input::CorrectSpelling {
-                replacement: guess.clone(),
-            }),
-        );
-    }
-    menu.separator()
-        .menu(
-            "Learn Spelling",
-            Box::new(crate::base::input::LearnSpelling),
-        )
-        .separator()
-}
-
 /// Returns `(background, foreground)` colors for input-like components.
 pub(crate) fn input_style(disabled: bool, cx: &App) -> (Hsla, Hsla) {
     if disabled {
@@ -237,11 +154,6 @@ pub struct Input {
     role: RoleOverride,
     accessibility_id: Option<SharedString>,
     aria_label: Option<SharedString>,
-
-    /// An optional context menu builder to allow a custom context menu on the input.
-    ///
-    /// If set, this overrides the built-in context menu.
-    context_menu_builder: Option<Rc<dyn Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu>>,
 
     /// An optional paste handler. If set, it is invoked with the clipboard item
     /// before the default text insertion. Return `true` if handled.
@@ -353,7 +265,6 @@ impl Input {
             role: RoleOverride::default(),
             accessibility_id: None,
             aria_label: None,
-            context_menu_builder: None,
             paste_handler: None,
             token_renderer: None,
             token_click_listener: None,
@@ -499,19 +410,6 @@ impl Input {
     /// Set the tab index for the input, default is 0.
     pub fn tab_index(mut self, index: isize) -> Self {
         self.tab_index = index;
-        self
-    }
-
-    /// Sets a custom context menu builder for the input, shown as a native OS menu.
-    ///
-    /// If set, this overrides the built-in right-click context menu; its items
-    /// can still be added with [`default_context_menu`]. It shows only while the
-    /// state's context menu is enabled, which is the default.
-    pub fn context_menu(
-        mut self,
-        f: impl Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu + 'static,
-    ) -> Self {
-        self.context_menu_builder = Some(Rc::new(f));
         self
     }
 
@@ -757,22 +655,6 @@ impl RenderOnce for Input {
         state.set_disabled(self.disabled, cx);
         state.set_readonly(self.readonly, cx);
         state.set_text_align(text_align, cx);
-        let custom = self.context_menu_builder.clone();
-        let misspelling = state.context_menu_misspelling();
-        state.on_context_menu(
-            Rc::new(move |_, capabilities, position, window, cx| {
-                let menu = match custom.as_ref() {
-                    Some(custom) => custom(NativeMenu::new(), window, cx),
-                    None => {
-                        let misspelling = misspelling(cx);
-                        let menu = spelling_context_menu(NativeMenu::new(), misspelling.as_ref());
-                        default_context_menu(menu, capabilities)
-                    }
-                };
-                menu.show(position, window, cx);
-            }),
-            cx,
-        );
         // The engine ignores `Paste` on a read-only or disabled input; the hook
         // must not see a paste the input itself would refuse.
         let paste_handler = self

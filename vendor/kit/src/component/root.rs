@@ -3,8 +3,6 @@ use crate::component::{
     ActiveTheme, ElementExt, Placement,
     dialog::{ANIMATION_DURATION, Dialog, DialogId, DialogMotion},
     input::AnyInputState,
-    native_menu::FallbackMenuOverlay,
-    notification::{Notification, NotificationList},
     sheet::Sheet,
     tooltip::tooltip_renderer,
     touch_selection::WindowTouchSelectionOverlay,
@@ -14,9 +12,9 @@ use gpui::{
     App, AppContext, Bounds, Context, DefiniteLength, DispatchPhase, ElementId, Entity,
     FocusHandle, GlobalElementId, InteractiveElement, IntoElement, MouseDownEvent, MouseMoveEvent,
     ParentElement as _, Pixels, Render, RenderOnce, Styled, Subscription, WeakEntity,
-    WeakFocusHandle, Window, canvas, deferred, div, prelude::FluentBuilder as _,
+    WeakFocusHandle, Window, canvas, div, prelude::FluentBuilder as _,
 };
-use std::{any::TypeId, cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc};
 
 pub(crate) fn init(cx: &mut App) {
     crate::base::Root::register_plugin::<WindowStateHost>(cx, WindowStateHost::new);
@@ -82,14 +80,12 @@ pub(crate) struct WindowState {
     pub(crate) active_sheet: Option<ActiveSheet>,
     pub(crate) active_dialogs: Vec<ActiveDialog>,
     pub(super) focused_input: Option<AnyInputState>,
-    pub notification: Entity<NotificationList>,
     pub(crate) tooltip_overlay: Entity<crate::base::TooltipOverlay>,
     tooltip_hovered_trigger: Option<GlobalElementId>,
     tooltip_trigger_lifetime: std::rc::Weak<()>,
     /// Bounds of the tooltip trigger last pressed, whose tooltip stays
     /// dismissed until the pointer moves outside them.
     tooltip_pressed_trigger: Option<Bounds<Pixels>>,
-    pub(crate) native_menu_overlay: Entity<FallbackMenuOverlay>,
     touch_selection_overlay: Entity<WindowTouchSelectionOverlay>,
     sheet_size: Option<DefiniteLength>,
     pending_focus_restore: Option<WeakFocusHandle>,
@@ -161,13 +157,11 @@ impl WindowState {
             active_sheet: None,
             active_dialogs: Vec::new(),
             focused_input: None,
-            notification: cx.new(|cx| NotificationList::new(window, cx)),
             tooltip_overlay: cx
                 .new(|_| crate::base::TooltipOverlay::new().render_with(tooltip_renderer())),
             tooltip_hovered_trigger: None,
             tooltip_trigger_lifetime: std::rc::Weak::new(),
             tooltip_pressed_trigger: None,
-            native_menu_overlay: cx.new(|_| FallbackMenuOverlay::new()),
             touch_selection_overlay: cx.new(|cx| WindowTouchSelectionOverlay::new(window, cx)),
             sheet_size: None,
             pending_focus_restore: None,
@@ -263,56 +257,6 @@ impl WindowState {
 
     pub fn read<'a>(window: &'a Window, cx: &'a App) -> &'a Self {
         Self::entity(window, cx).expect(ROOT_MISSING).read(cx)
-    }
-
-    fn notification_layer(
-        root: &Entity<WindowState>,
-        window: &Window,
-        cx: &App,
-    ) -> Option<impl IntoElement + use<>> {
-        let active_sheet_placement = root.read(cx).active_sheet.clone().map(|d| {
-            crate::component::sheet::physical_placement(
-                d.placement,
-                crate::base::LayoutDirection::global(cx),
-            )
-        });
-
-        let sheet_size = root.read(cx).sheet_size;
-        let (mt, mr, mb, ml) = match active_sheet_placement {
-            Some(Placement::Top) => (sheet_size, None, None, None),
-            Some(Placement::Right) => (None, sheet_size, None, None),
-            Some(Placement::Bottom) => (None, None, sheet_size, None),
-            Some(Placement::Left) => (None, None, None, sheet_size),
-            _ => (None, None, None, None),
-        };
-
-        // Base dialogs are deferred at 10 + their layer index. Defer the whole
-        // notification stack after every dialog, including embedded Base forms.
-        let priority = 11 + root.read(cx).active_dialogs.len();
-        // Keep toasts out from under the system bars and the on-screen keyboard.
-        let safe_insets = window_border::window_safe_insets(window);
-
-        Some(
-            deferred(
-                div()
-                    .absolute()
-                    .top(safe_insets.top)
-                    .right(safe_insets.right)
-                    .bottom(safe_insets.bottom)
-                    .left(safe_insets.left)
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .when_some(mt, |this, offset| this.mt(offset))
-                            .when_some(mr, |this, offset| this.mr(offset))
-                            .when_some(mb, |this, offset| this.mb(offset))
-                            .when_some(ml, |this, offset| this.ml(offset))
-                            .child(root.read(cx).notification.clone()),
-                    ),
-            )
-            .with_priority(priority),
-        )
     }
 
     fn sheet_layer(
@@ -780,50 +724,6 @@ impl WindowState {
         cx.notify();
     }
 
-    pub fn push_notification(
-        &mut self,
-        note: impl Into<Notification>,
-        window: &mut Window,
-        cx: &mut Context<'_, WindowState>,
-    ) {
-        self.notification
-            .update(cx, |view, cx| view.push(note, window, cx));
-        cx.notify();
-    }
-
-    /// Removes all notifications whose id matches `T`, including ones registered with
-    /// either [`Notification::id`] or [`Notification::id1`] (any key).
-    pub fn remove_notification<T: Sized + 'static>(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<'_, WindowState>,
-    ) {
-        self.notification.update(cx, |view, cx| {
-            view.close_by_type(TypeId::of::<T>(), window, cx);
-        });
-        cx.notify();
-    }
-
-    /// Removes the notification matching the given type and element id (paired with [`Notification::id1`]).
-    pub fn remove_notification1<T: Sized + 'static>(
-        &mut self,
-        key: impl Into<ElementId>,
-        window: &mut Window,
-        cx: &mut Context<'_, WindowState>,
-    ) {
-        let key = key.into();
-        self.notification.update(cx, |view, cx| {
-            view.close((TypeId::of::<T>(), key), window, cx);
-        });
-        cx.notify();
-    }
-
-    pub fn clear_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, WindowState>) {
-        self.notification
-            .update(cx, |view, cx| view.clear(window, cx));
-        cx.notify();
-    }
-
     /// Get the tooltip overlay entity for this window.
     pub(crate) fn tooltip_overlay(
         window: &Window,
@@ -955,15 +855,6 @@ impl WindowState {
             },
         )
     }
-
-    /// Get the fallback native-menu overlay entity for this window.
-    pub(crate) fn native_menu_overlay(
-        window: &Window,
-        cx: &App,
-    ) -> Option<Entity<FallbackMenuOverlay>> {
-        let root = Self::entity(window, cx)?;
-        Some(root.read(cx).native_menu_overlay.clone())
-    }
 }
 
 impl crate::base::RootPlugin for WindowStateHost {
@@ -1007,9 +898,7 @@ impl crate::base::RootPlugin for WindowStateHost {
 
     fn has_open_layers(&self, cx: &App) -> bool {
         let state = self.state.read(cx);
-        state.active_sheet.is_some()
-            || !state.active_dialogs.is_empty()
-            || !state.notification.read(cx).notifications().is_empty()
+        state.active_sheet.is_some() || !state.active_dialogs.is_empty()
     }
 }
 
@@ -1022,7 +911,6 @@ impl Render for WindowState {
             .child(self.touch_selection_overlay.clone())
             .child(self.tooltip_overlay.clone())
             .child(self.tooltip_press_listener(cx))
-            .child(self.native_menu_overlay.clone())
     }
 }
 
@@ -1045,6 +933,5 @@ impl RenderOnce for WindowStateLayers {
             .debug_selector(|| "root-layers".to_string())
             .children(WindowState::sheet_layer(root.clone(), window, cx))
             .children(WindowState::dialog_layer(&root, window, cx))
-            .children(WindowState::notification_layer(&root, window, cx))
     }
 }

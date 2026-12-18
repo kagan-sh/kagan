@@ -75,26 +75,6 @@ pub(crate) fn popover_shadow(ring: Hsla, strength: f32) -> Vec<BoxShadow> {
     ]
 }
 
-/// shadcn/ui's `shadow-lg`, the elevation it lifts a toast to, at `strength` of
-/// its full ink.
-///
-/// A toast sits higher than a popover and is built differently: shadcn gives it
-/// a real 1px border rather than the translucent ring it puts on a popup, so
-/// there is no ring layer here. Its corner radius is left to the caller.
-///
-/// The radii are Tailwind's halved, for the reason [`popover_shadow`] explains.
-pub(crate) fn toast_shadow(strength: f32) -> Vec<BoxShadow> {
-    let ink = hsla(0., 0., 0., SURFACE_SHADOW_INK * strength.clamp(0., 1.));
-    vec![
-        BoxShadow::new(px(0.), px(10.), ink)
-            .blur_radius(px(7.5))
-            .spread_radius(px(-3.)),
-        BoxShadow::new(px(0.), px(4.), ink)
-            .blur_radius(px(3.))
-            .spread_radius(px(-4.)),
-    ]
-}
-
 /// Finished styles that read the theme.
 ///
 /// Separate from [`StyledExt`], which holds neutral helpers that make no

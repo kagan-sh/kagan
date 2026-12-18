@@ -8,7 +8,6 @@ use gpui::{
     Window, WindowBounds, WindowOptions, px, size,
 };
 use kg_domain::{Op, ProjectId, ThreadId, WindowOp};
-use kg_kit::component::TitleBar;
 use kg_plugins::HostUi;
 
 type Pending = Box<dyn FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>)>;
@@ -323,17 +322,18 @@ pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
             ))),
             titlebar: Some(gpui::TitlebarOptions {
                 title: Some(TITLE.into()),
+                appears_transparent: true,
                 traffic_light_position: Some(gpui::point(
                     px(crate::design::geometry::shell::TRAFFIC_LIGHT_X),
                     px(crate::design::geometry::shell::TRAFFIC_LIGHT_Y),
                 )),
-                ..TitleBar::title_bar_options()
             }),
             window_min_size: Some(size(
                 px(layout::CENTER_MIN + layout::LEFT_RANGE.0),
                 px(MIN_HEIGHT),
             )),
-            ..TitleBar::window_options()
+            app_owns_titlebar_drag: true,
+            ..Default::default()
         },
         cx,
     )

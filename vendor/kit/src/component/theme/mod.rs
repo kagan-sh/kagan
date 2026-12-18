@@ -3,8 +3,7 @@ pub use crate::base::{
     TypographyTokens,
 };
 use crate::component::{
-    highlighter::HighlightTheme, list::ListSettings, notification::NotificationSettings,
-    scroll::ScrollbarMode, sheet::SheetSettings,
+    highlighter::HighlightTheme, list::ListSettings, scroll::ScrollbarMode, sheet::SheetSettings,
 };
 use gpui::{
     App, Global, Hsla, IsZero as _, Pixels, SharedString, Window, WindowAppearance,
@@ -178,9 +177,6 @@ pub struct Theme {
     /// Show the scrollbar mode, default: Scrolling
     #[serde(alias = "scrollbar_show")]
     pub scrollbar_mode: ScrollbarMode,
-    /// The notification setting.
-    #[serde(skip)]
-    pub notification: NotificationSettings,
     /// The list settings.
     pub list: ListSettings,
     /// The sheet settings.
@@ -679,7 +675,6 @@ impl From<&ThemeColor> for Theme {
             shadow: true,
             focus_ring: true,
             scrollbar_mode: ScrollbarMode::default(),
-            notification: NotificationSettings::default(),
             list: ListSettings::default(),
             colors: *colors,
             tokens: ThemeTokens::from(colors),

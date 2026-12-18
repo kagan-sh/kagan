@@ -27,7 +27,6 @@ mod layout_direction;
 mod list_settings;
 #[cfg(target_os = "macos")]
 mod macos_accessibility;
-mod measure;
 pub mod motion;
 mod number_input;
 mod observe;
@@ -48,19 +47,16 @@ mod sheet;
 mod state_style;
 mod styled;
 mod switch;
-mod table;
 pub mod text;
 mod text_boundary;
 mod text_selection;
 mod theme;
 pub mod theme_tokens;
-mod toast;
 mod toggle;
 mod toggle_group;
 mod tooltip;
 mod touch_selection;
 mod undo_history;
-mod value_mapping;
 mod virtual_list;
 
 pub use alert_dialog::{
@@ -99,9 +95,6 @@ pub use list_settings::ListSettings;
 #[cfg(target_os = "macos")]
 #[doc(hidden)]
 pub use macos_accessibility::install_window_hit_test_forwarder;
-#[doc(hidden)]
-pub use measure::measurement_enabled;
-pub use measure::{Measure, measure, measure_if};
 pub use motion::{
     Discrete, DiscreteError, Easing, EasingError, Interpolate, IterationCount, Keyframe,
     KeyframeError, Keyframes, LinearStop, MotionPhase, MotionReveal, MotionStatus, MotionTransform,
@@ -146,7 +139,6 @@ pub use styled::{RoleOverride, StyledExt, box_shadow, h_flex, v_flex};
 pub use switch::{
     Switch, SwitchStyles, SwitchThumb, SwitchThumbStyles, SwitchTrack, SwitchTrackStyles,
 };
-pub use table::{Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow};
 pub use text::{
     CaretAffinity, InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode,
     MarkdownParseContext, MarkdownPlugin, RangeHighlight, RangeHighlightError, RenderedText,
@@ -165,10 +157,6 @@ pub use theme_tokens::{
     ColorTokens, RadiusTokens, SemanticThemeTokens, ShadowTokens, SpacingTokens, TextStyleToken,
     TypographyTokens,
 };
-pub use toast::{
-    Toast, ToastAdvance, ToastManager, ToastMotion, ToastOptions, ToastStack, ToastStackState,
-    ToastTransitionStatus,
-};
 pub use toggle::{Toggle, ToggleStyles};
 pub use toggle_group::ToggleGroup;
 pub use tooltip::{
@@ -176,7 +164,6 @@ pub use tooltip::{
 };
 pub use touch_selection::{SelectionEdge, TouchHandle, TouchSelectionSnapshot};
 pub use undo_history::UndoHistory;
-pub use value_mapping::ValueMapping;
 #[doc(hidden)]
 pub use virtual_list::virtual_list;
 pub use virtual_list::{VirtualList, VirtualListScrollHandle, h_virtual_list, v_virtual_list};
