@@ -72,7 +72,7 @@ pub fn contributions(cx: &App) -> Result<Vec<(PluginId, Contributions)>> {
         .collect())
 }
 
-pub use commands::{CommandContribution, CommandWhen, KeySource, RunCommand};
+pub use commands::{CommandContribution, CommandKind, CommandWhen, KeySource, RunCommand};
 
 #[cfg(any(test, feature = "test"))]
 #[must_use]

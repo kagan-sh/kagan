@@ -37,9 +37,10 @@ impl Kagan {
             .update(cx, |sidebar, _| sidebar.close_row_menu());
         let kagan = cx.entity().downgrade();
         let id = thread.id.clone();
+        let menu_thread = thread.id.clone();
         let focus = self.focus.clone();
         let header_commands = crate::kagan::header::top(cx);
-        let menu_commands = crate::kagan::header::menu_rows(cx);
+        let menu_commands = crate::kagan::header::menu_rows(&thread.id, cx);
         let stop = thread.status.running();
         let stop_label = if thread.link == kg_domain::Link::Acp {
             "Stop agent"
@@ -78,7 +79,7 @@ impl Kagan {
             rows.extend(
                 header_commands
                     .into_iter()
-                    .map(|command| crate::kagan::header::menu_item(command, cx)),
+                    .map(|command| crate::kagan::header::menu_item(&command, &menu_thread, cx)),
             );
             let has_top = stop || has_header;
             let menu = rows.into_iter().fold(menu, PopupMenu::item);
@@ -307,7 +308,9 @@ impl Kagan {
         h_flex()
             .gap_sm(cx)
             .when(!archived, |header| {
-                header.child(self.actions_trigger(window, cx))
+                header
+                    .children(crate::kagan::header::pinned(&thread.id, window, cx))
+                    .child(self.actions_trigger(window, cx))
             })
             .when(self.title.move_card.is_some(), |header| {
                 header.child(self.move_card_element(window, cx))

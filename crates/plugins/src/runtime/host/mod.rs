@@ -64,6 +64,7 @@ pub fn init(cx: &mut App) -> Task<Result<()>> {
         outdated: BTreeMap::new(),
         records: BTreeMap::new(),
         running_commands: BTreeMap::new(),
+        command_states: BTreeMap::new(),
         started: false,
         watcher: kg_watch::Watcher::default(),
         active: BTreeMap::new(),
@@ -202,6 +203,7 @@ pub struct PluginHost {
     pub(crate) outdated: BTreeMap<PluginId, String>,
     pub(crate) records: BTreeMap<PluginId, kg_domain::Plugin>,
     pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, RunningCommand>>,
+    pub(crate) command_states: BTreeMap<PluginId, BTreeMap<String, commands::CommandState>>,
     // Set once every enabled plugin found at launch has had its start.
     pub(crate) started: bool,
     pub(crate) watcher: kg_watch::Watcher,
@@ -542,6 +544,7 @@ impl PluginHost {
 
     pub(crate) fn unload(&mut self, id: &PluginId, cx: &mut App) {
         self.running_commands.remove(id);
+        self.command_states.remove(id);
         if let Some(strip) = crate::PluginStrip::global(cx) {
             strip.update(cx, |strip, cx| strip.clear(id, cx));
         }

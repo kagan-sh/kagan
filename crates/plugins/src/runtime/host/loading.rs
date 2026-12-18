@@ -369,6 +369,7 @@ impl PluginHost {
                     .get_mut(id)
                     .and_then(|active| active.loading.take())
                     .map_or_else(Vec::new, |loading| loading.waiters);
+                host.command_states.remove(id);
                 host.warnings.insert(id.clone(), message.clone());
                 host.secrets.note_later(id, Level::Error, &message, cx);
                 if let Some(strip) = crate::PluginStrip::global(cx) {
