@@ -1,5 +1,4 @@
-#[cfg(unix)]
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -10,7 +9,7 @@ use crate::SelectMode;
 use crate::Terminal;
 use crate::screen::Screen;
 
-use super::super::shared::{Frame, lock, store_frame};
+use super::super::shared::{Frame, Shared, lock, store_frame};
 use super::{Reap, quit_within, shell_launch, within};
 #[cfg(unix)]
 use super::{sh, wait_for};
@@ -268,4 +267,44 @@ fn a_transcript_keeps_what_scrolled_off_the_screen() {
     let text = terminal.view().transcript();
     assert!(text.starts_with("1\n2\n3\n"), "{text:?}");
     drop(reap);
+}
+
+#[test]
+fn output_that_changes_nothing_marks_nothing_and_wakes_no_one() {
+    let shared = Shared::running(Screen::new(12, 4));
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&wakes);
+    shared.on_wake(move || {
+        counted.fetch_add(1, Ordering::AcqRel);
+    });
+    assert_eq!(shared.feed(b"\x1b[6n"), b"\x1b[1;1R");
+    assert!(!shared.changed.load(Ordering::Acquire));
+    assert_eq!(wakes.load(Ordering::Acquire), 0);
+    shared.feed(b"hi");
+    assert!(shared.changed.swap(false, Ordering::AcqRel));
+    assert_eq!(wakes.load(Ordering::Acquire), 1);
+    shared.feed(b"\x1b]2;plain\x07");
+    assert!(shared.changed.swap(false, Ordering::AcqRel));
+    let wakes_after_title = wakes.load(Ordering::Acquire);
+    shared.feed(b"\x1b]2;plain\x07");
+    assert!(!shared.changed.load(Ordering::Acquire));
+    assert_eq!(wakes.load(Ordering::Acquire), wakes_after_title);
+    shared.feed(b"\x1b[?25l");
+    assert!(shared.changed.swap(false, Ordering::AcqRel));
+}
+
+#[test]
+fn a_change_sends_one_wake_until_it_is_taken() {
+    let shared = Shared::running(Screen::new(12, 4));
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&wakes);
+    shared.on_wake(move || {
+        counted.fetch_add(1, Ordering::AcqRel);
+    });
+    shared.feed(b"a");
+    shared.feed(b"b");
+    assert_eq!(wakes.load(Ordering::Acquire), 1);
+    assert!(shared.changed.swap(false, Ordering::AcqRel));
+    shared.feed(b"c");
+    assert_eq!(wakes.load(Ordering::Acquire), 2);
 }

@@ -233,7 +233,7 @@ fn watch_pass(
     }
     let hold = if pass.emitted {
         *last_screen = Some(now);
-        Some(now + STREAM_TICK)
+        None
     } else if !announce {
         last_screen.map(|at| at + STREAM_TICK)
     } else {
@@ -305,13 +305,9 @@ fn watch(wake: async_channel::Receiver<()>, cx: &mut Context<Workspace>) {
                 let delay = at.saturating_duration_since(now) + DEADLINE_SLACK;
                 if !delay.is_zero() {
                     let timer = cx.background_executor().timer(delay);
-                    if hold_until.is_some() {
-                        timer.await;
-                    } else {
-                        let receive = wake.recv();
-                        futures::pin_mut!(timer, receive);
-                        let _ = futures::future::select(receive, timer).await;
-                    }
+                    let receive = wake.recv();
+                    futures::pin_mut!(timer, receive);
+                    let _ = futures::future::select(receive, timer).await;
                 }
             } else if wake.recv().await.is_err() {
                 break;

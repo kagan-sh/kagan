@@ -109,6 +109,12 @@ impl View {
         self.shared.changed.swap(false, Ordering::AcqRel)
     }
 
+    #[cfg(any(test, feature = "test"))]
+    #[must_use]
+    pub fn pending_change(&self) -> bool {
+        self.shared.changed.load(Ordering::Acquire)
+    }
+
     /// Moves the view back into history by `lines`, or forward when negative.
     pub fn scroll(&self, lines: i32) {
         self.edit(Edit::Scroll(lines));

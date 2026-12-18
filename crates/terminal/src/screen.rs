@@ -95,6 +95,8 @@ const MODES: [(TermMode, u16); 8] = [
     (TermMode::BRACKETED_PASTE, 2004),
 ];
 
+mod change;
+
 struct Events(Sender<Event>);
 
 impl EventListener for Events {
@@ -128,11 +130,6 @@ impl Screen {
 
     pub(crate) fn title(&self) -> Option<&str> {
         self.title.as_deref()
-    }
-
-    pub(crate) fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
-        self.processor.advance(&mut self.term, bytes);
-        self.replies()
     }
 
     // A program that holds the screen (`ESC[?2026h`) and never lets go must not freeze it:
