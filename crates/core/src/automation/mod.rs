@@ -521,8 +521,8 @@ async fn fire(
     let Some(workspace) = this.upgrade() else {
         return;
     };
-    let started =
-        cx.update(|app| crate::thread::run_with_options(&workspace, Box::new(run), None, app));
+    let started = cx
+        .update(|app| crate::thread::run_with_options(&workspace, Box::new(run), None, None, app));
     let result = started.await;
     let named = match &result {
         Ok(OpResult::Thread(record)) => Some(record.id.clone()),

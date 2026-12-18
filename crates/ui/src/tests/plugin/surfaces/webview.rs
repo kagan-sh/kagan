@@ -893,6 +893,21 @@ fn a_normal_window_refuses_page_actions_but_reads_the_snapshot(cx: &mut TestAppC
         matches!(ui_refused, Err(OpError::Invalid(ref message)) if message.contains("plugin preview window")),
         "{ui_refused:?}"
     );
+    let drag_refused = ui(
+        cx,
+        UiOp::Drag {
+            from: format!("{node_id}/1"),
+            to: format!("{node_id}/1"),
+            at: kg_domain::DropSide::Bottom,
+            within: None,
+            hold: false,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(drag_refused, Err(OpError::Invalid(ref message)) if message.contains("plugin preview window")),
+        "{drag_refused:?}"
+    );
     assert!(page.clicked().is_empty());
 }
 

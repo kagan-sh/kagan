@@ -546,7 +546,7 @@ impl Workspace {
                 archived,
             }) => crate::thread::search(&workspace, &text, limit, archived, cx),
             Op::Thread(kg_domain::ThreadOp::Run(run)) => {
-                crate::thread::run_with_options(&workspace, run, requester, cx)
+                crate::thread::run_with_options(&workspace, run, requester, origin, cx)
             }
             Op::Automation(op @ (AutomationOp::Add { .. } | AutomationOp::Update { .. }))
                 if requester.is_some()

@@ -958,6 +958,50 @@ fn threads_send_stamps_its_plugin_id_and_ignores_forged_arguments(cx: &mut TestA
     );
 }
 
+#[cfg(unix)]
+#[gpui::test]
+fn threads_spawn_with_a_prompt_stamps_its_plugin_id(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
+    open(cx, &[installed(plugin.path())]);
+    run(
+        cx,
+        Op::Program(kg_domain::ProgramOp::Save {
+            name: "Holder".into(),
+            line: "cat".into(),
+            acp: true,
+            icon: None,
+        }),
+    )
+    .unwrap();
+    let started = forward(
+        cx,
+        "threads",
+        "spawn",
+        &json!([{
+            "projectId": "prj_test",
+            "program": "cat",
+            "link": "acp",
+            "environment": { "kind": "project-default" },
+            "prompt": "hello",
+        }]),
+    )
+    .unwrap();
+    let id = started["id"].as_str().unwrap();
+    let events = forward(cx, "threads", "events", &json!([id, {"order": "asc"}])).unwrap();
+    let message = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["type"] == "message" && event["data"]["role"] == "user")
+        .expect("the spawned prompt");
+    assert_eq!(message["data"]["text"], "hello");
+    assert_eq!(
+        message["data"]["origin"],
+        json!({"kind": "plugin", "pluginId": ID, "userGesture": false})
+    );
+}
+
 fn spawn(cx: &mut TestAppContext, program: &str, extra: &Value) -> Result<Value, String> {
     let mut options = json!({
         "projectId": "prj_test",

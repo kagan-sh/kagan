@@ -312,6 +312,11 @@ CREATE INDEX IF NOT EXISTS events_rewinds ON events(thread_id, seq)
         table: "saved_programs",
         column: "icon",
     },
+    Migration::Guarded {
+        sql: "ALTER TABLE queued_messages ADD COLUMN origin TEXT;",
+        table: "queued_messages",
+        column: "origin",
+    },
 ];
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once

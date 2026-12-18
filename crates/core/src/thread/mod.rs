@@ -82,12 +82,12 @@ pub(crate) fn blocking(
     }
 }
 
-// Starts a run, sets the agent options it names and sends its first prompt before returning, so
-// the caller's first message cannot race them.
+// Sets the agent options and sends the first prompt before returning, so neither can race.
 pub(crate) fn run_with_options(
     workspace: &Entity<Workspace>,
     run: Box<RunOp>,
     requester: Option<Requester>,
+    origin: Option<MessageOrigin>,
     cx: &mut App,
 ) -> Task<Result<OpResult>> {
     let options = run.options.clone();
@@ -103,7 +103,7 @@ pub(crate) fn run_with_options(
                         choose_options(&this, id, &options, requester, cx).await?;
                     }
                     if let Some(text) = &prompt {
-                        acp::prompt(&this, id, text, Vec::new(), None, cx).await?;
+                        acp::prompt(&this, id, text, Vec::new(), origin, cx).await?;
                     }
                 }
                 Ok(result)

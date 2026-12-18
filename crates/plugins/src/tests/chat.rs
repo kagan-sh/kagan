@@ -349,6 +349,55 @@ fn chat_send_stamps_its_plugin_id_and_ignores_forged_arguments(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn a_queued_chat_send_drains_with_its_origin_stamped(cx: &mut TestAppContext) {
+    let (_dir, plugin) = chat_plugin();
+    open_chat(cx, plugin);
+    let chat = ThreadId(CHAT.into());
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| {
+            workspace.pretend_chat(&chat, cx);
+        });
+    });
+    cx.run_until_parked();
+    let sent = forward(cx, "chat", "send", &json!([CHAT, "waiting"])).unwrap();
+    assert!(sent.to_string().contains("Queued"), "{sent}");
+    let before = forward(cx, "threads", "events", &json!([CHAT, {"order": "asc"}])).unwrap();
+    assert!(
+        !before
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["data"]["text"] == "waiting"),
+        "{before}"
+    );
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| {
+            workspace.pretend_idle_chat(&chat, cx);
+        });
+    });
+    let mut message = Value::Null;
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(1));
+        std::thread::sleep(Duration::from_millis(2));
+        let events = forward(cx, "threads", "events", &json!([CHAT, {"order": "asc"}])).unwrap();
+        if let Some(found) = events
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|event| event["type"] == "message" && event["data"]["text"] == "waiting")
+        {
+            message = found["data"].clone();
+            break;
+        }
+    }
+    assert_eq!(
+        message["origin"],
+        json!({"kind": "plugin", "pluginId": "dev.test.echo", "userGesture": false})
+    );
+}
+
+#[gpui::test]
 fn wait_item_answers_null_when_a_question_is_raised(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);

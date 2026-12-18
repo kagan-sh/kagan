@@ -9,6 +9,8 @@ use crate::workspace::{closed, missing};
 use crate::{Workspace, WorkspaceEvent};
 
 use super::acp;
+#[cfg(any(test, feature = "test"))]
+use super::turn_state::Signal;
 
 const LIMIT: usize = 32;
 
@@ -527,25 +529,34 @@ impl Workspace {
         self.runs.get(id).map_or(&[], |run| run.queue.rows())
     }
 
+    #[cfg(any(test, feature = "test"))]
+    fn pretend_turn(&mut self, id: &ThreadId, signal: Signal, cx: &mut gpui::Context<Self>) {
+        if let Some(thread) = self.threads.get(id) {
+            let now = cx.background_executor().now();
+            thread.update(cx, |thread, cx| {
+                thread.turn.apply(signal, now);
+                thread.busy = thread.turn.open();
+                cx.notify();
+            });
+        }
+    }
+
     /// A chat whose agent takes prompts and does nothing with them, with a reply already running,
     /// so a window test can type while it answers without starting a program.
     #[cfg(any(test, feature = "test"))]
     pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut gpui::Context<Self>) {
         self.run_mut(id).acp = Some(crate::thread::acp::fake::connect(cx));
-        if let Some(thread) = self.threads.get(id) {
-            let now = cx.background_executor().now();
-            thread.update(cx, |thread, cx| {
-                thread.turn.apply(super::turn_state::Signal::Prompt, now);
-                thread.busy = thread.turn.open();
-                cx.notify();
-            });
-        }
+        self.pretend_turn(id, Signal::Prompt, cx);
         self.watch.wake();
     }
 
     #[cfg(any(test, feature = "test"))]
     pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut gpui::Context<Self>) {
         self.run_mut(id).acp = Some(crate::thread::acp::fake::connect(cx));
+        self.pretend_turn(id, Signal::PromptDone, cx);
+        let id = id.clone();
+        cx.spawn(async move |this, cx| drain(&this, &id, cx).await)
+            .detach();
         self.watch.wake();
     }
 }
