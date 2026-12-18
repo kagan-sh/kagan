@@ -6,11 +6,11 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Styled as _,
     WeakEntity, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, h_flex};
 use kg_domain::{ProjectId, ProjectKind};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{ContextMenuExt as _, PopupMenu};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, IconName, h_flex};
 
 use super::order::{DragProject, Place};
 
@@ -431,7 +431,7 @@ pub(super) fn row_face(
     let face = line
         .build(cx)
         .type_body(cx)
-        .when(row.selected, gpui_kit::component::StyledExt::font_medium)
+        .when(row.selected, kg_kit::component::StyledExt::font_medium)
         .when(thread_indent(kind).is_some(), |line| {
             line.border_l_1().border_color(cx.theme().border)
         });

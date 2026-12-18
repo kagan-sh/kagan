@@ -18,7 +18,7 @@ use crate::kagan::changes::POLL;
 
 #[cfg(unix)]
 use super::notice_of;
-use gpui_kit::component::ActiveTheme as _;
+use kg_kit::component::ActiveTheme as _;
 
 use super::{
     add_project, approvals_waiting, border_at_row, click, focused_of, git, hover_to, label, open,

@@ -2,9 +2,9 @@ use gpui::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use kg_domain::{IndexOp, OpResult, PluginOp};
+use kg_kit::component::input::{Input, InputState};
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use kg_plugins::PluginHost;
 
 use super::Kagan;

@@ -1,6 +1,6 @@
 use gpui::{App, Entity, IntoElement, Role, SharedString, px};
-use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
-use gpui_kit::component::select::{Select, SelectState};
+use kg_kit::component::searchable_list::{SearchableListItem, SearchableVec};
+use kg_kit::component::select::{Select, SelectState};
 
 use super::row::{Row, row};
 use crate::kagan::controls::control;

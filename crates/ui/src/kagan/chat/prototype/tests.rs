@@ -1,5 +1,5 @@
-use gpui_kit::base::text::markdown_ast;
 use kg_domain::ThreadId;
+use kg_kit::base::text::markdown_ast;
 
 use super::*;
 

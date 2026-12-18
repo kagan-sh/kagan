@@ -5,7 +5,7 @@ use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
+use kg_kit::component::{ActiveTheme as _, h_flex};
 
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -98,7 +98,7 @@ impl Kagan {
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(name.to_owned())
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(hint.clone())
+                                kg_kit::component::tooltip::Tooltip::new(hint.clone())
                                     .build(window, cx)
                             }),
                     ),
@@ -124,7 +124,7 @@ impl Kagan {
             .child(div().flex_none().child(scopes))
             .child(super::actions::tool(
                 "review-close",
-                gpui_kit::assets::IconName::X,
+                kg_kit::icons::IconName::X,
                 "Close",
                 &review.focus,
                 super::CloseReview,

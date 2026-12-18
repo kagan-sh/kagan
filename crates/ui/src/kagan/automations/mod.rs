@@ -15,12 +15,12 @@ use gpui::{
     IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div, px,
 };
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
     Automation, AutomationId, AutomationOp, EnvironmentId, Link, Op, OpResult, Project, ProjectId,
 };
+use kg_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use kg_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};

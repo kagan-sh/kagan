@@ -4,8 +4,8 @@ use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
 
 use super::{SpaceStep, TypeScale as _, space};
 

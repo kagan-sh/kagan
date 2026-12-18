@@ -5,10 +5,6 @@ use gpui::{
     FileDropEvent, Focusable as _, Image, ImageFormat, InputEvent as _, Modifiers, TestAppContext,
     point, px,
 };
-use gpui_kit::base::TextSelection;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::input::Undo;
 use kg_core::Workspace;
 use kg_domain::{
     ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, Link, Op,
@@ -18,6 +14,10 @@ use kg_domain::{
 };
 #[cfg(unix)]
 use kg_domain::{EnvironmentSpec, OpResult, Run};
+use kg_kit::base::TextSelection;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::WindowExt as _;
+use kg_kit::component::input::Undo;
 
 #[cfg(unix)]
 use super::role_of;
@@ -1857,7 +1857,7 @@ fn a_keyboard_copy_of_the_draft_copies_it_and_says_nothing(cx: &mut TestAppConte
     cx.simulate_keystrokes(window, "shift-home");
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
-    cx.dispatch_action(window, gpui_kit::component::input::Copy);
+    cx.dispatch_action(window, kg_kit::component::input::Copy);
 
     wait_until(cx, |cx| clipboard(cx).as_deref() == Some("copy me"));
     assert!(
@@ -1985,7 +1985,7 @@ fn a_keyboard_copy_of_the_transcripts_words_says_the_word(cx: &mut TestAppContex
     });
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
-    cx.dispatch_action(window, gpui_kit::component::input::Copy);
+    cx.dispatch_action(window, kg_kit::component::input::Copy);
 
     wait_until(cx, |cx| {
         clipboard(cx).is_some_and(|text| text.contains("line two"))
@@ -2484,7 +2484,7 @@ fn the_transcript_follows_the_tail_and_offers_jump_to_latest(cx: &mut TestAppCon
     .unwrap();
     wait_until(cx, |cx| !shows(cx, window, "chat-message-60"));
     // The list is scrolled up, so the built-in Jump to latest button sits over the bottom of the
-    // transcript. It is gpui-kit's own button, so it is clicked by its place, not an element id.
+    // transcript. It is kg-kit's own button, so it is clicked by its place, not an element id.
     cx.update_window(window, |_, window, cx| {
         let transcript = ElementId::Name("chat-transcript".into());
         let bounds = crate::ui_registry::find(window, &transcript)
@@ -3369,7 +3369,7 @@ fn the_transcripts_top_fade_ends_before_the_scroll_bar(cx: &mut TestAppContext) 
 
     let fade = bounds_of(cx, window, "chat-top-fade");
     let transcript = bounds_of(cx, window, "chat-transcript");
-    let lane = gpui_kit::component::scroll::Scrollbar::width();
+    let lane = kg_kit::component::scroll::Scrollbar::width();
     assert!(
         fade.right() <= transcript.right() - lane,
         "the fade ends at {:?}, inside the bar's {lane:?} lane at {:?}",
@@ -4503,7 +4503,7 @@ fn a_risky_mode_picked_from_the_keyboard_hands_the_chip_back(cx: &mut TestAppCon
         wait_until(cx, |cx| dialog(cx, window));
     };
     risky(cx);
-    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
     wait_until(cx, |cx| !dialog(cx, window));
     assert_eq!(
         focused_name(cx, window).as_deref(),
@@ -4512,10 +4512,7 @@ fn a_risky_mode_picked_from_the_keyboard_hands_the_chip_back(cx: &mut TestAppCon
     );
 
     risky(cx);
-    cx.dispatch_action(
-        window,
-        gpui_kit::base::actions::Confirm { secondary: false },
-    );
+    cx.dispatch_action(window, kg_kit::base::actions::Confirm { secondary: false });
     wait_until(cx, |cx| !dialog(cx, window));
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-note").is_some_and(|text| text.contains("Could not change Mode"))
@@ -4833,7 +4830,7 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
         !shows(cx, window, "chat-note"),
         "a risky mode reaches the agent only after the person confirms"
     );
-    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
     wait_until(cx, |cx| !dialog(cx, window));
     assert!(!shows(cx, window, "chat-note"), "cancel dispatches nothing");
     assert_eq!(
@@ -4847,10 +4844,7 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
     });
     click(cx, window, "chat-option-mode-bypassPermissions");
     wait_until(cx, |cx| dialog(cx, window));
-    cx.dispatch_action(
-        window,
-        gpui_kit::base::actions::Confirm { secondary: false },
-    );
+    cx.dispatch_action(window, kg_kit::base::actions::Confirm { secondary: false });
     wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert!(
         value_of(cx, window, "chat-note").is_some_and(|text| text
@@ -6100,7 +6094,7 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
         !shows(cx, window, "chat-note"),
         "a risky mode reaches the agent only after the person confirms"
     );
-    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
     wait_until(cx, |cx| !dialog(cx, window));
     assert!(!shows(cx, window, "chat-note"), "cancel dispatches nothing");
     assert_eq!(
@@ -6111,10 +6105,7 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
 
     click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| dialog(cx, window));
-    cx.dispatch_action(
-        window,
-        gpui_kit::base::actions::Confirm { secondary: false },
-    );
+    cx.dispatch_action(window, kg_kit::base::actions::Confirm { secondary: false });
     wait_until(cx, |cx| shows(cx, window, "chat-note"));
     assert!(
         value_of(cx, window, "chat-note").is_some_and(|text| text
@@ -6126,7 +6117,7 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn send_is_a_line_ring_until_there_is_something_to_say(cx: &mut TestAppContext) {
-    use gpui_kit::component::ActiveTheme as _;
+    use kg_kit::component::ActiveTheme as _;
     let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
     wait_until(cx, |cx| shows(cx, window, "chat-send"));
     let (box_fill, ring, ready) = cx.update(|cx| {
@@ -6157,7 +6148,7 @@ fn send_is_a_line_ring_until_there_is_something_to_say(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn send_shows_loading_while_a_send_is_in_flight(cx: &mut TestAppContext) {
-    use gpui_kit::component::ActiveTheme as _;
+    use kg_kit::component::ActiveTheme as _;
     let (chat, window, _data) = typing_chat(cx);
     wait_until(cx, |cx| shows(cx, window, "chat-send"));
     let (ring, ready) = cx.update(|cx| (cx.theme().border, cx.theme().button_primary));
@@ -8995,7 +8986,7 @@ fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestApp
 // action fill on screen while the editor is open, and the editor's Save is outlined.
 #[gpui::test]
 fn editing_a_waiting_message_keeps_send_the_one_action(cx: &mut TestAppContext) {
-    use gpui_kit::component::ActiveTheme as _;
+    use kg_kit::component::ActiveTheme as _;
     let (kagan, window, _data, _id) = answering_chat(cx);
     let chat = cx
         .update(|cx| kagan.read(cx).chat_view())
@@ -10978,8 +10969,9 @@ fn handoff_bin(data: &std::path::Path, agents: &[&str]) -> std::path::PathBuf {
     std::fs::create_dir_all(&bin).unwrap();
     for agent in agents {
         let path = bin.join(agent);
-        // Stay up until the test closes the pipes, so the thread outlives its first prompt.
-        std::fs::write(&path, "#!/bin/sh\nexec cat >/dev/null\n").unwrap();
+        // Stay up with stdout open until the test closes the pipes, so the thread outlives its
+        // first prompt.
+        std::fs::write(&path, "#!/bin/sh\nwhile IFS= read -r _; do :; done\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     bin
@@ -11682,7 +11674,7 @@ fn paste_action_in_focused_prompt_attaches_local_file_and_keeps_plain_text(
             file.to_string_lossy().into_owned(),
         ));
     });
-    cx.dispatch_action(window, gpui_kit::component::input::Paste);
+    cx.dispatch_action(window, kg_kit::component::input::Paste);
     cx.run_until_parked();
     assert!(
         shows(cx, window, "chat-attach-item-0"),
@@ -11695,7 +11687,7 @@ fn paste_action_in_focused_prompt_attaches_local_file_and_keeps_plain_text(
     );
 
     cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("plain text".into())));
-    cx.dispatch_action(window, gpui_kit::component::input::Paste);
+    cx.dispatch_action(window, kg_kit::component::input::Paste);
     cx.run_until_parked();
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
@@ -11882,7 +11874,7 @@ fn the_prompt_cancel_keeps_the_agent_and_the_next_prompt_answers(cx: &mut TestAp
 #[cfg(unix)]
 #[gpui::test]
 fn a_running_chat_stops_from_the_thread_menu(cx: &mut TestAppContext) {
-    use gpui_kit::component::kbd::Kbd;
+    use kg_kit::component::kbd::Kbd;
 
     let (_kagan, window, _data, id) = start_standin_chat(cx);
     wait_until(cx, |cx| shows(cx, window, "chat-cancel"));

@@ -9,11 +9,11 @@ use gpui::{
     Action, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Keystroke,
     ParentElement as _, Role, Styled as _, Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex};
+use kg_kit::component::checkbox::Checkbox;
+use kg_kit::component::kbd::Kbd;
+use kg_kit::component::menu::PopupMenuItem;
+use kg_kit::component::{ActiveTheme as _, Disableable as _, h_flex};
+use kg_kit::icons::IconName;
 
 impl Kagan {
     pub(super) fn review_actions(&self, review: &Review, cx: &mut Context<Self>) -> AnyElement {

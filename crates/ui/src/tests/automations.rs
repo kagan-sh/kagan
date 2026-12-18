@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use gpui::{AppContext as _, TestAppContext};
-use gpui_kit::component::ActiveTheme as _;
 use kg_core::Workspace;
 #[cfg(unix)]
 use kg_domain::KNOWN_PROGRAMS;
@@ -9,6 +8,7 @@ use kg_domain::{
     Automation, AutomationOp, AutomationTime, EnvironmentSpec, Link, Op, OpResult, OptionChoice,
     ProjectBranch, ProjectId, ProjectOp, program_label,
 };
+use kg_kit::component::ActiveTheme as _;
 
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
@@ -966,7 +966,7 @@ fn the_engraved_text_starts_under_its_label(cx: &mut TestAppContext) {
     let name = bounds_of(cx, window, "automation-name");
     let label = bounds_of(cx, window, "automation-prompt-field-label");
     let editor = bounds_of(cx, window, "automation-text-editor");
-    let inset = gpui_kit::component::Size::Small.input_px();
+    let inset = kg_kit::component::Size::Small.input_px();
     let pad = cx.update(|cx| gpui::px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)));
     assert_eq!(
         label.origin.x, name.origin.x,

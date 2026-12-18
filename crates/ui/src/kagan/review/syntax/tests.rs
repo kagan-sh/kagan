@@ -1,6 +1,6 @@
 use gpui::hsla;
-use gpui_kit::component::highlighter::HighlightTheme;
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffSide};
+use kg_kit::component::highlighter::HighlightTheme;
 
 use super::{captures, language_of, runs};
 

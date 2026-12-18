@@ -3,10 +3,10 @@ use gpui::{
     AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
+use kg_kit::component::{ActiveTheme as _, h_flex};
+use kg_kit::icons::IconName;
 
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 

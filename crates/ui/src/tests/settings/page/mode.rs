@@ -1,6 +1,6 @@
 use gpui::TestAppContext;
-use gpui_kit::component::{ActiveTheme as _, ThemeMode};
 use kg_domain::Appearance;
+use kg_kit::component::{ActiveTheme as _, ThemeMode};
 
 use super::{aria_label, install_plugins, set_mode};
 use crate::tests::kagan::{

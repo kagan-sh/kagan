@@ -1,10 +1,10 @@
 use gpui::{App, AsyncApp, Context, Entity, FocusHandle, Subscription, Task, Window, actions};
-use gpui_kit::component::input::InputState;
 use kg_core::Workspace;
 use kg_domain::{
     BranchList, EnvironmentId, EnvironmentOp, EnvironmentStatus, Op, OpError, OpResult,
     PinnedSetup, ProjectId, ProjectKind, SetupFile, ThreadId, ThreadOp,
 };
+use kg_kit::component::input::InputState;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 

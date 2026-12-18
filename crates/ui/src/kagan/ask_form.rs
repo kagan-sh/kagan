@@ -4,15 +4,15 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{h_flex, v_flex};
 use kg_domain::{
     ASK_TEXT_MAX_CHARS, AskField, InteractionOption, PendingInteraction, PendingInteractionId,
     ThreadId,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Input, InputState};
+use kg_kit::component::menu::PopupMenuItem;
+use kg_kit::component::switch::Switch;
+use kg_kit::component::{h_flex, v_flex};
 use serde_json::{Value, json};
 
 use super::controls::control;

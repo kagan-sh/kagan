@@ -2,8 +2,8 @@ use gpui::{
     AnyElement, App, Entity, Global, IntoElement, ParentElement as _, Styled as _, WeakEntity, div,
     px,
 };
-use gpui_kit::component::v_flex;
 use kg_domain::ThreadId;
+use kg_kit::component::v_flex;
 
 use super::ChatView;
 use super::composer::COLUMN;

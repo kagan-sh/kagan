@@ -394,8 +394,8 @@ fn build_view(
 fn restrain(view: &Entity<kg_webview::WebView>, cx: &App) {
     let mode = crate::theme::ThemeState::global(cx).read(cx).mode;
     let native = match mode {
-        gpui_kit::component::ThemeMode::Light => kg_webview::Theme::Light,
-        gpui_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
+        kg_kit::component::ThemeMode::Light => kg_webview::Theme::Light,
+        kg_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
     };
     if let Err(error) = view.read(cx).set_theme(native) {
         eprintln!("kg: the browser page could not take the theme: {error}");

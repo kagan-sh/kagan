@@ -3,8 +3,8 @@ use gpui::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::screen::Center;
 use super::{Kagan, Shown, ToggleRightSidebar};

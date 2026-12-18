@@ -4,13 +4,13 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
     Window, div, px, relative,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::base::SelectableText;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_domain::{Attachment, MentionOf, Role, ThreadId, Timestamp};
+use kg_kit::base::SelectableText;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::ChatView;
 use super::{composer, work};
@@ -422,7 +422,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
             Facts::button("Edit and rerun"),
             IconButton::new(
                 format!("chat-edit-{id}-button"),
-                gpui_kit::assets::IconName::Pencil,
+                kg_kit::icons::IconName::Pencil,
                 "Edit and rerun",
             )
             .tooltip("Edit and rerun…")
@@ -440,7 +440,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
             Facts::button("Continue in a new thread"),
             IconButton::new(
                 format!("chat-fork-{id}-button"),
-                gpui_kit::assets::IconName::GitBranch,
+                kg_kit::icons::IconName::GitBranch,
                 "Continue in a new thread",
             )
             .tooltip("Continue in a new thread")
@@ -465,7 +465,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
             Facts::button("Copy"),
             IconButton::new(
                 format!("chat-copy-{id}-button"),
-                gpui_kit::assets::IconName::Copy,
+                kg_kit::icons::IconName::Copy,
                 "Copy",
             )
             .tooltip("Copy the message")

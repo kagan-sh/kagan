@@ -5,10 +5,10 @@ use gpui::{
     KeyBinding, ParentElement as _, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, actions, div, px,
 };
-use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, Program, ProgramOp, ProjectId, ProjectOp};
+use kg_kit::component::menu::PopupMenu;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::group_block;
 use super::row::{Group, Row, group, row};

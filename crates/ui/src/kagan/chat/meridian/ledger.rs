@@ -3,9 +3,9 @@ use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
 use kg_domain::Role;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
 
 use super::super::part::MessageMark;
 use super::card::Card;

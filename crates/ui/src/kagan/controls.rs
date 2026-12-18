@@ -5,14 +5,14 @@ use gpui::{
     LayoutId, ParentElement as _, Pixels, Point, Position, Role, SharedString, Size,
     StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window, deferred, div, point, px,
 };
-use gpui_kit::base::actions::{Cancel, Confirm};
-use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::h_flex;
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use kg_domain::{PluginId, Program, ProgramSource};
+use kg_kit::base::actions::{Cancel, Confirm};
+use kg_kit::component::dialog::DialogFooter;
+use kg_kit::component::h_flex;
+use kg_kit::component::kbd::Kbd;
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{ActiveTheme as _, Sizable as _};
 
 use super::Kagan;
 use crate::design::{self, SpaceScale as _, control_height, geometry::forms};
@@ -22,7 +22,7 @@ use crate::ui_registry::Facts;
 
 pub(super) fn state_mark(
     id: String,
-    icon: gpui_kit::assets::IconName,
+    icon: kg_kit::icons::IconName,
     label: &'static str,
     cx: &App,
 ) -> AnyElement {
@@ -37,7 +37,7 @@ pub(super) fn state_mark(
         .aria_label(label)
         .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
         .text_color(cx.theme().muted_foreground)
-        .child(gpui_kit::component::Icon::new(icon).small())
+        .child(kg_kit::component::Icon::new(icon).small())
         .into_any_element()
 }
 

@@ -3,11 +3,11 @@ use crate::kagan::screen_read;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use gpui::{InputEvent as _, Modifiers, MouseMoveEvent};
-use gpui_kit::component::ActiveTheme as _;
 #[cfg(unix)]
 use kg_core::Color;
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Op, OpResult, PreferenceOp, ThreadId};
+use kg_kit::component::ActiveTheme as _;
 
 use super::{
     click, count_repaints, grid_text, host_grid, input, line, open, run_shell, set_preference,

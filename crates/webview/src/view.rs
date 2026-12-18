@@ -221,18 +221,20 @@ impl WebView {
         let root = div().track_focus(&self.focus_handle);
         #[cfg(target_os = "macos")]
         let root = root
-            .on_action(cx.listener(|this, _: &gpui::base::input::Cut, _, _| {
+            .on_action(cx.listener(|this, _: &kg_kit::base::input::Cut, _, _| {
                 this.platform.perform_edit_command(objc2::sel!(cut:));
             }))
-            .on_action(cx.listener(|this, _: &gpui::base::input::Copy, _, _| {
+            .on_action(cx.listener(|this, _: &kg_kit::base::input::Copy, _, _| {
                 this.platform.perform_edit_command(objc2::sel!(copy:));
             }))
-            .on_action(cx.listener(|this, _: &gpui::base::input::Paste, _, _| {
+            .on_action(cx.listener(|this, _: &kg_kit::base::input::Paste, _, _| {
                 this.platform.perform_edit_command(objc2::sel!(paste:));
             }))
-            .on_action(cx.listener(|this, _: &gpui::base::input::SelectAll, _, _| {
-                this.platform.perform_edit_command(objc2::sel!(selectAll:));
-            }));
+            .on_action(
+                cx.listener(|this, _: &kg_kit::base::input::SelectAll, _, _| {
+                    this.platform.perform_edit_command(objc2::sel!(selectAll:));
+                }),
+            );
 
         root.size_full()
             .child({

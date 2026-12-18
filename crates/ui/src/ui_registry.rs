@@ -3,7 +3,7 @@ use gpui::{
     InspectorElementId, InteractiveElement, LayoutId, Pixels, Point, SharedString, Visibility,
     Window, px,
 };
-use gpui_kit::component::input::InputState;
+use kg_kit::component::input::InputState;
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -447,6 +447,6 @@ impl<
         + InteractiveElement
         + gpui::Styled
         + gpui::ParentElement,
-> gpui_kit::component::scroll::ScrollableElement for Observed<E>
+> kg_kit::component::scroll::ScrollableElement for Observed<E>
 {
 }

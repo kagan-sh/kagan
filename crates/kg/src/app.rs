@@ -25,7 +25,7 @@ impl gpui::Global for Opened {}
 fn desktop(presentation: kg_ui::Presentation) -> gpui::Application {
     match presentation {
         kg_ui::Presentation::Offscreen => {
-            gpui::Application::with_platform(gpui_kit::platform::current_platform(true))
+            gpui::Application::with_platform(gpui_fast_platform::current_platform(true))
         }
         kg_ui::Presentation::Window => windowed(),
     }
@@ -65,12 +65,12 @@ fn windowed() -> gpui::Application {
     } else {
         gpui::WindowingModes::all()
     };
-    gpui_kit::platform::linux(modes)
+    gpui_fast_platform::linux(modes)
 }
 
 #[cfg(not(target_os = "linux"))]
 fn windowed() -> gpui::Application {
-    gpui_kit::application()
+    gpui_fast_platform::application()
 }
 
 /// The data folder: `KG_DATA_DIR`, else `HOME/.kagan`, else `USERPROFILE/.kagan`.
@@ -208,7 +208,7 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
             }
             let (_open_window, plugins) = cx.update(|cx| {
                 cx.set_global(Opened);
-                gpui_kit::init(cx);
+                kg_kit::init(cx);
                 kg_ui::init(cx);
                 let open_window = cx.subscribe(&kg_core::Workspace::global(cx), |_, event, cx| {
                     if matches!(event, kg_core::WorkspaceEvent::Open) {

@@ -4,7 +4,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use gpui::{ClipboardItem, Context, IntoElement as _, ParentElement as _, Styled as _, div};
-use gpui_kit::component::{ActiveTheme as _, h_flex};
+use kg_kit::component::{ActiveTheme as _, h_flex};
 
 use super::Kagan;
 use super::row::{Group, group as row_group, row};
@@ -245,7 +245,7 @@ fn command_row(command: String, platform: Platform, cx: &mut Context<Kagan>) -> 
 }
 
 fn v_stack(note: &str, cx: &mut Context<Kagan>) -> gpui::Div {
-    gpui_kit::component::v_flex().gap_sm(cx).child(
+    kg_kit::component::v_flex().gap_sm(cx).child(
         div()
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)

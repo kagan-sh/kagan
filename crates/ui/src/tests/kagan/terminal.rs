@@ -9,12 +9,12 @@ use gpui::{
     InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     Point, point,
 };
-use gpui_kit::component::ActiveTheme as _;
 use kg_core::Workspace;
 use kg_domain::{
     Appearance, EnvironmentSpec, KeyPlatform, Keymap, Link, Op, OpResult, Project, Run, ThemeOp,
     ThreadId, ThreadOp,
 };
+use kg_kit::component::ActiveTheme as _;
 
 use crate::kagan::{
     ActualSize, AddProject, ArchiveThread, Bigger, FocusSidebar, Kagan, NewThread, OpenSettings,

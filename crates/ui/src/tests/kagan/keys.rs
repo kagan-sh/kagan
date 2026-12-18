@@ -3,7 +3,7 @@ use crate::kagan::screen_read;
 
 #[cfg(unix)]
 use gpui::Modifiers;
-use gpui::{AppContext as _, ClipboardItem, KeyBinding, TestAppContext};
+use gpui::{AppContext as _, ClipboardItem, TestAppContext};
 #[cfg(unix)]
 use gpui::{Entity, px, size};
 use kg_core::Workspace;
@@ -88,20 +88,11 @@ fn a_plugin_key_reads_secondary_and_primary_as_a_shortcut_does() {
     );
 }
 
-// The kit's development inspector binds its key with no context off macOS, and GPUI ranks a
-// context-free binding deeper than the window's stated one. Off macOS that key is Ctrl+Shift+I,
-// which opens saved prompts from the window: the list must still open from inside a panel too.
+// The saved prompts chord opens its empty list from inside a chat panel too.
 #[gpui::test]
 fn the_saved_prompts_key_opens_the_list_inside_a_panel(cx: &mut TestAppContext) {
     let saved = chord("OpenSavedPrompts");
-    let (kagan, window, _data) = super::chat::show_chat_then(cx, |cx| {
-        let inspector = cx
-            .build_action("inspector::ToggleInspector", None)
-            .expect("the kit registers its development inspector");
-        let bound = KeyBinding::load(&saved, inspector, None, false, None, cx)
-            .expect("the saved prompts chord");
-        cx.bind_keys([bound]);
-    });
+    let (kagan, window, _data) = super::chat::show_chat_then(cx, |_| {});
     click(cx, window, "chat-prompt");
     wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
 

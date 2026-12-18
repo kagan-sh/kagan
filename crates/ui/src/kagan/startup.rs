@@ -6,10 +6,10 @@ use super::{
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 use kg_core::{Updater, Workspace, WorkspaceEvent};
 use kg_domain::ProjectId;
+use kg_kit::component::input::{InputEvent, InputState};
+use kg_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 
 impl Kagan {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {

@@ -2,13 +2,13 @@ use gpui::{
     Anchor, AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::ProjectId;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::popover::Popover;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
+use kg_kit::icons::IconName;
 
 use super::ChatView;
 use super::composer::interactive_chip;
@@ -314,8 +314,8 @@ impl ChatView {
         }
         self.popover = None;
         let picker = project_picker::ProjectPicker::new(projects, current, window, cx, {
-            move |this: &mut Self, event: &gpui_kit::component::input::InputEvent, window, cx| {
-                use gpui_kit::component::input::InputEvent as E;
+            move |this: &mut Self, event: &kg_kit::component::input::InputEvent, window, cx| {
+                use kg_kit::component::input::InputEvent as E;
                 match event {
                     E::Change => this.project_search(cx),
                     E::PressEnter { .. } => this.project_pick(window, cx),

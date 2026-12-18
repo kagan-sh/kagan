@@ -2,9 +2,9 @@ use gpui::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     div, px, svg,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, IconName, Sizable as _};
 use kg_domain::{AGENT_MARKS, Program, ProgramSource, agent_mark};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, IconName, Sizable as _};
 
 use crate::kagan::controls::program_key;
 use crate::theme::TypeScale as _;

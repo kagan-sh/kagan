@@ -6,9 +6,9 @@ use async_channel::Sender;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global, WindowId,
 };
-use gpui_kit::component::ActiveTheme as _;
 use kg_core::Workspace;
 use kg_domain::{DiffSide, Op, PluginId, ProjectId, ThreadId, ThreadOp};
+use kg_kit::component::ActiveTheme as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

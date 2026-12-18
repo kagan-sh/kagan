@@ -159,3 +159,14 @@ pub enum DropSide {
     Middle,
     Bottom,
 }
+
+impl DropSide {
+    #[must_use]
+    pub fn fraction(self) -> f32 {
+        match self {
+            Self::Top => 0.125,
+            Self::Middle => 0.5,
+            Self::Bottom => 0.875,
+        }
+    }
+}

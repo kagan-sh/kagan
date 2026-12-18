@@ -3,10 +3,10 @@ use gpui::{
     AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
-use gpui_kit::component::input::Textarea;
-use gpui_kit::component::text::TextView;
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_domain::SkillSource;
+use kg_kit::component::input::Textarea;
+use kg_kit::component::text::TextView;
+use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::list::source_label;
 use super::{Land, Page, Shown};
@@ -15,7 +15,7 @@ use crate::kagan::controls::note;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::scroll::ScrollableElement as _;
 
 pub(super) fn render(page: &mut Page, window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
     let land = page.land.take();
@@ -241,7 +241,7 @@ fn actions(
 }
 
 fn editor_view(
-    editor: &gpui::Entity<gpui_kit::component::input::TextareaState>,
+    editor: &gpui::Entity<kg_kit::component::input::TextareaState>,
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> impl IntoElement {

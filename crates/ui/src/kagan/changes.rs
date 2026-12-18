@@ -9,13 +9,13 @@ use gpui::{
     IntoElement, KeyBinding, ParentElement as _, SharedString, Styled as _, Subscription, Task,
     Window, actions, div, px,
 };
-use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::{
     DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult, RepoNote, RepoWorktree,
     ThreadId,
 };
+use kg_kit::component::menu::PopupMenu;
+use kg_kit::component::{ActiveTheme as _, h_flex};
 
 use super::Kagan;
 use super::right::{self, Tab};

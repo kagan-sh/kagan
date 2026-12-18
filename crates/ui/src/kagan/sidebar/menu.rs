@@ -7,8 +7,8 @@ use gpui::{
     Context, DismissEvent, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, Styled as _, Window, div,
 };
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_domain::{Op, PreferenceOp};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use serde_json::{Value, json};
 
 use super::options::ThreadOrder;
@@ -121,7 +121,7 @@ pub(super) fn button(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoE
         .child(
             crate::design::IconButton::new(
                 "sidebar-list-options-button",
-                gpui_kit::assets::IconName::ListSortAscending,
+                kg_kit::icons::IconName::ListSortAscending,
                 "List options",
             )
             .skip_tab()

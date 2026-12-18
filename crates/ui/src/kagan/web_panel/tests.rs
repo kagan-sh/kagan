@@ -575,12 +575,12 @@ fn drawn(
     });
     cx.foreground_executor().block_test(opened).unwrap();
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        kg_kit::init(cx);
         crate::theme::init_in(data.path().join("themes"), cx);
     });
     let handle = cx.open_window(gpui::size(gpui::px(400.), gpui::px(300.)), |window, cx| {
         let view = cx.new(|_| Panel { note, page });
-        gpui_kit::component::Root::new(view, window, cx)
+        kg_kit::component::Root::new(view, window, cx)
     });
     (
         data,

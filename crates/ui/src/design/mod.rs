@@ -80,10 +80,10 @@ pub(crate) mod prose {
         App, ClipboardItem, ElementId, FontWeight, HighlightStyle, InteractiveElement as _,
         ParentElement as _, SharedString, StyleRefinement, Styled as _, div, px,
     };
-    use gpui_kit::assets::IconName;
-    use gpui_kit::base::{TextView, TextViewStyle};
-    use gpui_kit::component::ActiveTheme as _;
-    use gpui_kit::component::h_flex;
+    use kg_kit::base::{TextView, TextViewStyle};
+    use kg_kit::component::ActiveTheme as _;
+    use kg_kit::component::h_flex;
+    use kg_kit::icons::IconName;
 
     use super::{IconButton, SpaceStep, space};
     use crate::design::geometry::chat::CODE_BLOCK_TOP;

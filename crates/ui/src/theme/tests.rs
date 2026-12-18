@@ -1,9 +1,9 @@
-use gpui_kit::component::highlighter::HighlightTheme;
 use kg_core::Ansi;
 use kg_domain::{
     Link, ProjectId, Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp,
     Visibility,
 };
+use kg_kit::component::highlighter::HighlightTheme;
 
 use super::colors::{Families, highlight};
 use super::*;

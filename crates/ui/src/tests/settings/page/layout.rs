@@ -2,8 +2,8 @@ use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, InputEvent as _, Modifiers, MouseMoveEvent,
     Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, point, px, size,
 };
-use gpui_kit::component::scroll::Scrollbar;
 use kg_domain::{Op, UiOp};
+use kg_kit::component::scroll::Scrollbar;
 use serde_json::json;
 
 use super::{run_op, saved};
@@ -90,7 +90,7 @@ fn the_settings_scrollbar_hugs_the_window_edge(cx: &mut TestAppContext) {
             (left - right).abs() < 1.,
             "the column is not centered at {width}"
         );
-        // gpui-kit draws the bar along the right side of the element that scrolls.
+        // kg-kit draws the bar along the right side of the element that scrolls.
         let bar = point(px(edge) - Scrollbar::width() / 2., px(300.));
         wheel(cx, window, bar, 10_000.);
         let top = top_of(cx, window, "setting-row-NewThread");

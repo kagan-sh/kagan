@@ -6,13 +6,13 @@ use gpui::{
     KeyBinding, KeyDownEvent, ParentElement as _, Role, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, actions, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::Input;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::Kagan;
 use super::ask_form::{self, Draft};
