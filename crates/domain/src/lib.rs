@@ -34,9 +34,9 @@ pub use diff::{
 };
 pub use event::{
     ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Event, EventKind, MODE_CATEGORY, MentionOf,
-    ModeRisk, NoticeSeverity, PlanEntry, PlanStatus, Role, ThreadCommand, ThreadOption,
-    ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolOutcome, ToolStatus,
-    TurnOutcome, WorkKind,
+    MessageOrigin, ModeRisk, NoticeSeverity, PlanEntry, PlanStatus, Role, ThreadCommand,
+    ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolOutcome,
+    ToolStatus, TurnOutcome, WorkKind,
 };
 pub use fork::{CURSOR_MAX, Cursor, CursorError, ForkSource, Forks};
 pub use id::{

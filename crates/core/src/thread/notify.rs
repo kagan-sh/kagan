@@ -310,7 +310,7 @@ fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Context<Works
     run.held_until = Some(now + SETTLE);
     let parent = parent.clone();
     cx.spawn(async move |this, cx| {
-        if let Err(error) = crate::thread::type_text(&this, &parent, &text, cx).await {
+        if let Err(error) = crate::thread::type_text(&this, &parent, &text, None, cx).await {
             eprintln!("kg: could not tell a parent about its child: {error}");
         }
     })

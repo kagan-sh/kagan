@@ -1,4 +1,4 @@
-use kg_domain::{Attachment, QueuedMessage, ThreadId};
+use kg_domain::{Attachment, MessageOrigin, QueuedMessage, ThreadId};
 use rusqlite::named_params;
 
 use crate::Result;
@@ -8,7 +8,7 @@ impl super::Store {
     /// Every waiting message, oldest first in each thread, ordered by thread.
     pub fn queued_messages(&self) -> Result<Vec<(ThreadId, QueuedMessage)>> {
         let mut statement = self.conn.prepare(
-            "SELECT thread_id, message, text, attachments FROM queued_messages
+            "SELECT thread_id, message, text, attachments, origin FROM queued_messages
              ORDER BY thread_id, position",
         )?;
         let rows = statement.query_map([], |row| {
@@ -18,6 +18,9 @@ impl super::Store {
                     id: row.get("message")?,
                     text: row.get("text")?,
                     attachments: row.get::<_, Json<Vec<Attachment>>>("attachments")?.0,
+                    origin: row
+                        .get::<_, Option<Json<MessageOrigin>>>("origin")?
+                        .map(|Json(origin)| origin),
                 },
             ))
         })?;
@@ -33,8 +36,8 @@ impl super::Store {
         )?;
         {
             let mut insert = tx.prepare(
-                "INSERT INTO queued_messages (thread_id, message, text, position, attachments)
-                 VALUES (:thread_id, :message, :text, :position, :attachments)",
+                "INSERT INTO queued_messages (thread_id, message, text, position, attachments, origin)
+                 VALUES (:thread_id, :message, :text, :position, :attachments, :origin)",
             )?;
             for (position, row) in (0_i64..).zip(rows) {
                 insert.execute(named_params! {
@@ -43,6 +46,7 @@ impl super::Store {
                     ":text": &row.text,
                     ":position": position,
                     ":attachments": Json(&row.attachments),
+                    ":origin": row.origin.as_ref().map(Json),
                 })?;
             }
         }

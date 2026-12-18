@@ -1,4 +1,6 @@
-use kg_domain::{Attachment, Project, ProjectId, ProjectKind, QueuedMessage};
+use kg_domain::{
+    Attachment, MessageOrigin, PluginId, Project, ProjectId, ProjectKind, QueuedMessage,
+};
 
 use super::{id, store, thread};
 use crate::Store;
@@ -8,6 +10,7 @@ fn row(id: u64, text: &str) -> QueuedMessage {
         id,
         text: text.into(),
         attachments: Vec::new(),
+        origin: None,
     }
 }
 
@@ -59,7 +62,7 @@ fn threads_keep_their_own_rows_and_a_save_replaces_them() {
 }
 
 #[test]
-fn a_waiting_message_keeps_its_files_across_a_reopen() {
+fn a_waiting_message_keeps_its_files_and_origin_across_a_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.db");
     let file = Attachment::File {
@@ -72,6 +75,10 @@ fn a_waiting_message_keeps_its_files_across_a_reopen() {
         id: 4,
         text: "look".into(),
         attachments: vec![file.clone()],
+        origin: Some(MessageOrigin::Plugin {
+            plugin_id: PluginId("dev.test".into()),
+            user_gesture: false,
+        }),
     };
     {
         let mut store = Store::open(&path).unwrap();

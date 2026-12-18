@@ -357,6 +357,22 @@ pub(crate) fn host_then(cx: &mut TestAppContext, install: impl FnOnce(&Path)) ->
     data
 }
 
+pub(crate) fn preview_host_then(
+    cx: &mut TestAppContext,
+    install: impl FnOnce(&Path),
+) -> tempfile::TempDir {
+    host_then(cx, |path| {
+        install(path);
+        let store = kg_store::Store::open(path.join("kagan.sqlite3")).unwrap();
+        store
+            .set_setting(
+                kg_domain::prefs::PREVIEW,
+                &serde_json::json!({"interactiveApprovals": true}),
+            )
+            .unwrap();
+    })
+}
+
 pub(crate) fn host_safe_mode_then(
     cx: &mut TestAppContext,
     install: impl FnOnce(&Path),

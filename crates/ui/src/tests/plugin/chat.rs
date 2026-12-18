@@ -46,6 +46,7 @@ pub(super) fn seed(path: &Path) {
                 role: kg_domain::Role::Agent,
                 text: "hi there".into(),
                 message_id: None,
+                origin: None,
                 attachments: Vec::new(),
             }],
         )

@@ -10,7 +10,8 @@ use super::{
     surfaces, tab_to, web_panel_id, web_panel_shown, wide, width_of,
 };
 use crate::tests::kagan::{
-    click, focused_of, open_with_plugins_then, press_key, run_shell, selected_of, shows, wait_until,
+    click, focused_of, open_preview_with_plugins_then, open_with_plugins_then, press_key,
+    run_shell, selected_of, shows, wait_until,
 };
 
 pub(in crate::tests) fn saved(cx: &mut TestAppContext, key: &str) -> serde_json::Value {
@@ -131,7 +132,7 @@ fn a_failed_open_keeps_the_saved_layout(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn opening_the_same_surface_again_keeps_its_view(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
+    let (_kagan, window, _data) = open_preview_with_plugins_then(cx, install_pair);
     wide(cx, window);
     open_surface(cx, ALPHA, "tool").unwrap();
     wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));

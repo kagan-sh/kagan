@@ -84,6 +84,7 @@ async fn events_read_takes_one_kind_and_the_thread_prefix(cx: &mut TestAppContex
                             role: Role::Agent,
                             text: "the answer".into(),
                             message_id: None,
+                            origin: None,
                             attachments: Vec::new(),
                         },
                         EventKind::Idle,

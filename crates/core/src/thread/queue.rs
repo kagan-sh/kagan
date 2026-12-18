@@ -1,7 +1,7 @@
 //! Messages a chat thread holds while its reply runs, sent one at a time when it ends.
 
 use gpui::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{Link, OpError, OpResult, QueuedMessage, ThreadId};
+use kg_domain::{Link, MessageOrigin, OpError, OpResult, QueuedMessage, ThreadId};
 
 use crate::Thread;
 use crate::host::database::Result;
@@ -9,6 +9,8 @@ use crate::workspace::{closed, missing};
 use crate::{Workspace, WorkspaceEvent};
 
 use super::acp;
+#[cfg(any(test, feature = "test"))]
+use super::turn_state::Signal;
 
 const LIMIT: usize = 32;
 
@@ -60,6 +62,7 @@ impl Queue {
         &mut self,
         text: String,
         attachments: Vec<kg_domain::Attachment>,
+        origin: Option<MessageOrigin>,
         at: At,
     ) -> Option<u64> {
         if self.rows.len() >= LIMIT {
@@ -70,6 +73,7 @@ impl Queue {
             id: self.next,
             text,
             attachments,
+            origin,
         };
         match at {
             At::End => self.rows.push(row),
@@ -144,9 +148,10 @@ pub(crate) async fn send(
     id: &ThreadId,
     text: String,
     attachments: Vec<kg_domain::Attachment>,
+    origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let number = hold(this, id, text, attachments, At::End, cx)?;
+    let number = hold(this, id, text, attachments, origin, At::End, cx)?;
     save(this, id, cx).await?;
     changed(this, id, cx)?;
     let waiting = this
@@ -245,7 +250,7 @@ pub(crate) async fn steer(
     if !open && !draining(this, id, cx) {
         // No reply to cancel, so this is an ordinary send.
         return match (text, message) {
-            (Some(text), _) => acp::prompt(this, id, &text, attachments, cx).await,
+            (Some(text), _) => acp::prompt(this, id, &text, attachments, None, cx).await,
             (None, Some(message)) => {
                 let (at, row) = take_for_send(this, id, message, cx)?;
                 send_row(this, id, at, row, cx).await
@@ -254,7 +259,7 @@ pub(crate) async fn steer(
         };
     }
     match (text, message) {
-        (Some(text), _) => _ = hold(this, id, text, attachments, At::Front, cx)?,
+        (Some(text), _) => _ = hold(this, id, text, attachments, None, At::Front, cx)?,
         (None, Some(message)) => promote(this, id, message, cx)?,
         (None, None) => return Err(nothing_to_steer()),
     }
@@ -330,7 +335,16 @@ async fn send_row(
     crate::workspace::hold(this, crate::workspace::Hold::Queue, cx).await;
     // Nothing may queue behind a row that is about to open the turn itself.
     release(this, id, cx);
-    match acp::prompt(this, id, &row.text, row.attachments.clone(), cx).await {
+    match acp::prompt(
+        this,
+        id,
+        &row.text,
+        row.attachments.clone(),
+        row.origin.clone(),
+        cx,
+    )
+    .await
+    {
         Ok(result) => Ok(result),
         Err(error) => {
             restore(this, id, at, row, cx);
@@ -377,6 +391,7 @@ fn hold(
     id: &ThreadId,
     text: String,
     attachments: Vec<kg_domain::Attachment>,
+    origin: Option<MessageOrigin>,
     at: At,
     cx: &mut AsyncApp,
 ) -> Result<u64> {
@@ -386,7 +401,10 @@ fn hold(
         ));
     }
     this.update(cx, |workspace, _| {
-        workspace.run_mut(id).queue.hold(text, attachments, at)
+        workspace
+            .run_mut(id)
+            .queue
+            .hold(text, attachments, origin, at)
     })
     .map_err(closed)?
     .ok_or_else(full)
@@ -511,19 +529,34 @@ impl Workspace {
         self.runs.get(id).map_or(&[], |run| run.queue.rows())
     }
 
+    #[cfg(any(test, feature = "test"))]
+    fn pretend_turn(&mut self, id: &ThreadId, signal: Signal, cx: &mut gpui::Context<Self>) {
+        if let Some(thread) = self.threads.get(id) {
+            let now = cx.background_executor().now();
+            thread.update(cx, |thread, cx| {
+                thread.turn.apply(signal, now);
+                thread.busy = thread.turn.open();
+                cx.notify();
+            });
+        }
+    }
+
     /// A chat whose agent takes prompts and does nothing with them, with a reply already running,
     /// so a window test can type while it answers without starting a program.
     #[cfg(any(test, feature = "test"))]
     pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut gpui::Context<Self>) {
         self.run_mut(id).acp = Some(crate::thread::acp::fake::connect(cx));
-        if let Some(thread) = self.threads.get(id) {
-            let now = cx.background_executor().now();
-            thread.update(cx, |thread, cx| {
-                thread.turn.apply(super::turn_state::Signal::Prompt, now);
-                thread.busy = thread.turn.open();
-                cx.notify();
-            });
-        }
+        self.pretend_turn(id, Signal::Prompt, cx);
+        self.watch.wake();
+    }
+
+    #[cfg(any(test, feature = "test"))]
+    pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut gpui::Context<Self>) {
+        self.run_mut(id).acp = Some(crate::thread::acp::fake::connect(cx));
+        self.pretend_turn(id, Signal::PromptDone, cx);
+        let id = id.clone();
+        cx.spawn(async move |this, cx| drain(&this, &id, cx).await)
+            .detach();
         self.watch.wake();
     }
 }
@@ -535,8 +568,8 @@ mod tests {
     #[test]
     fn a_drain_with_a_row_out_takes_nothing_else() {
         let mut queue = Queue::default();
-        queue.hold("one".into(), Vec::new(), At::End).unwrap();
-        queue.hold("two".into(), Vec::new(), At::End).unwrap();
+        queue.hold("one".into(), Vec::new(), None, At::End).unwrap();
+        queue.hold("two".into(), Vec::new(), None, At::End).unwrap();
         let Next::Row(first) = queue.take_front() else {
             panic!("the front row goes")
         };
@@ -553,7 +586,7 @@ mod tests {
     #[test]
     fn a_held_queue_gives_no_row_and_routes_sends_to_it() {
         let mut queue = Queue::default();
-        queue.hold("one".into(), Vec::new(), At::End).unwrap();
+        queue.hold("one".into(), Vec::new(), None, At::End).unwrap();
         queue.state = super::DrainState::Held;
         assert!(queue.draining());
         assert!(matches!(queue.take_front(), Next::Busy));

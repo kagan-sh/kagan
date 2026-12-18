@@ -459,6 +459,7 @@ mod tests {
                 role,
                 text: text.into(),
                 message_id: None,
+                origin: None,
                 attachments: Vec::new(),
             },
         }

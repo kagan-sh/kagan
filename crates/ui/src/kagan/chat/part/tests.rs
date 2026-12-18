@@ -794,6 +794,7 @@ fn interleaved(seqs: impl Iterator<Item = u64>) -> Vec<Event> {
                     role: Role::Agent,
                     text: (*text).into(),
                     message_id: Some((*id).into()),
+                    origin: None,
                     attachments: Vec::new(),
                 }
             };
@@ -873,6 +874,7 @@ fn a_message_and_a_thought_never_join_under_one_id() {
             role: Role::Agent,
             text: "the answer".into(),
             message_id: Some("msg_one".into()),
+            origin: None,
             attachments: Vec::new(),
         };
         let chunks = if thought_first {
@@ -1303,6 +1305,7 @@ fn said(seq: u64, role: Role, text: &str) -> Event {
             role,
             text: text.into(),
             message_id: None,
+            origin: None,
             attachments: Vec::new(),
         },
     )
@@ -1325,6 +1328,7 @@ fn said_as(seq: u64, id: &str, text: &str) -> Event {
             role: Role::Agent,
             text: text.into(),
             message_id: Some(id.into()),
+            origin: None,
             attachments: Vec::new(),
         },
     )

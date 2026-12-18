@@ -31,6 +31,7 @@ fn seed_chat(data: &Path, text: &str) -> (ThreadId, usize) {
                 role: Role::Agent,
                 text: text.to_owned(),
                 message_id: None,
+                origin: None,
                 attachments: Vec::new(),
             }],
         )
@@ -441,8 +442,9 @@ fn seed_chat_other(data: &Path, text: &str) -> (ThreadId, usize) {
             &id,
             Timestamp(2),
             vec![EventKind::Message {
-                role: Role::Agent,
                 text: text.to_owned(),
+                role: Role::Agent,
+                origin: None,
                 message_id: None,
                 attachments: Vec::new(),
             }],

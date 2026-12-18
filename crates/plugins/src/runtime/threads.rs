@@ -6,7 +6,7 @@ use kg_domain::{Order, PluginId, ThreadId};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::area::{awaited, dispatch, error, from_host, to_host, with_app};
+use crate::area::{awaited, dispatch_plugin, error, from_host, to_host, with_app};
 
 mod calls;
 mod view;
@@ -43,7 +43,10 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
         .async_function("output", read_output);
     for (name, build) in CALLS {
         let plugin = plugin.clone();
-        module = module.async_function(name, move |args| dispatch(build(args, &plugin)?));
+        module = module.async_function(name, move |args| {
+            let op = build(args, &plugin)?;
+            dispatch_plugin(op, &plugin)
+        });
     }
     module
 }

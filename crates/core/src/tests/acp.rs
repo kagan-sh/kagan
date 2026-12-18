@@ -398,6 +398,7 @@ async fn send_records_the_user_seq_when_the_agent_answer_lands_first(cx: &mut Te
                                 role: Role::Agent,
                                 text: "early".into(),
                                 message_id: None,
+                                origin: None,
                                 attachments: Vec::new(),
                             }],
                         )

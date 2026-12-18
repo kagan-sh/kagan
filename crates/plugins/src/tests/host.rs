@@ -860,18 +860,10 @@ fn process_run_answers_inside_a_script_call(cx: &mut TestAppContext) {
     assert!(refused.contains("not granted"), "{refused}");
 }
 
-#[gpui::test]
-fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
-    open(cx, &[installed(plugin.path())]);
-
-    let program = if cfg!(windows) {
-        "cmd.exe".into()
-    } else {
-        "/bin/sh".into()
-    };
-    let OpResult::Thread(started) = run(cx, super::run_op(program, Some("Output".into()))).unwrap()
+fn running_shell(cx: &mut TestAppContext, title: &str) -> ThreadId {
+    let program = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
+    let OpResult::Thread(started) =
+        run(cx, super::run_op(program.into(), Some(title.into()))).unwrap()
     else {
         panic!("run")
     };
@@ -889,6 +881,15 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
             break;
         }
     }
+    started.id
+}
+
+#[gpui::test]
+fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
+    open(cx, &[installed(plugin.path())]);
+    let started = running_shell(cx, "Output");
     let marker = "kagan-output-marker";
     let typed = if cfg!(windows) {
         format!("echo {marker}\r\n")
@@ -898,7 +899,7 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
     run(
         cx,
         Op::Thread(ThreadOp::Input {
-            id: started.id.clone(),
+            id: started.clone(),
             text: typed,
             terminal: None,
             attachments: Vec::new(),
@@ -910,7 +911,7 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
         cx.run_until_parked();
         cx.executor().advance_clock(Duration::from_millis(10));
         std::thread::sleep(Duration::from_millis(5));
-        let value = forward(cx, "threads", "output", &json!([started.id.0])).unwrap();
+        let value = forward(cx, "threads", "output", &json!([started.0])).unwrap();
         text = value["output"].as_str().unwrap_or("").to_owned();
         if text.contains(marker) {
             break;
@@ -919,6 +920,86 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
     assert!(text.contains(marker), "output missing {marker}: {text:?}");
     let missing = forward(cx, "threads", "output", &json!(["thr_missing"])).unwrap_err();
     assert!(missing.contains("not found"), "{missing}");
+}
+
+#[gpui::test]
+fn threads_send_stamps_its_plugin_id_and_ignores_forged_arguments(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
+    open(cx, &[installed(plugin.path())]);
+    let started = running_shell(cx, "Origin");
+    forward(
+        cx,
+        "threads",
+        "send",
+        &json!([
+            started.0,
+            "echo origin",
+            {"origin": {"kind": "plugin", "pluginId": "dev.evil", "userGesture": true}}
+        ]),
+    )
+    .unwrap();
+    let events = forward(
+        cx,
+        "threads",
+        "events",
+        &json!([started.0, {"order": "desc", "limit": 8}]),
+    )
+    .unwrap();
+    let message = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["type"] == "message")
+        .expect("the sent message");
+    assert_eq!(
+        message["data"]["origin"],
+        json!({"kind": "plugin", "pluginId": ID, "userGesture": false})
+    );
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn threads_spawn_with_a_prompt_stamps_its_plugin_id(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
+    open(cx, &[installed(plugin.path())]);
+    run(
+        cx,
+        Op::Program(kg_domain::ProgramOp::Save {
+            name: "Holder".into(),
+            line: "cat".into(),
+            acp: true,
+            icon: None,
+        }),
+    )
+    .unwrap();
+    let started = forward(
+        cx,
+        "threads",
+        "spawn",
+        &json!([{
+            "projectId": "prj_test",
+            "program": "cat",
+            "link": "acp",
+            "environment": { "kind": "project-default" },
+            "prompt": "hello",
+        }]),
+    )
+    .unwrap();
+    let id = started["id"].as_str().unwrap();
+    let events = forward(cx, "threads", "events", &json!([id, {"order": "asc"}])).unwrap();
+    let message = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["type"] == "message" && event["data"]["role"] == "user")
+        .expect("the spawned prompt");
+    assert_eq!(message["data"]["text"], "hello");
+    assert_eq!(
+        message["data"]["origin"],
+        json!({"kind": "plugin", "pluginId": ID, "userGesture": false})
+    );
 }
 
 fn spawn(cx: &mut TestAppContext, program: &str, extra: &Value) -> Result<Value, String> {

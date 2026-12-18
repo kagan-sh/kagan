@@ -787,12 +787,14 @@ fn copied_source(store: &mut Store) -> ThreadId {
         role: kg_domain::Role::User,
         text: text.into(),
         message_id: None,
+        origin: None,
         attachments: Vec::new(),
     };
     let agent = |text: &str| EventKind::Message {
         role: kg_domain::Role::Agent,
         text: text.into(),
         message_id: None,
+        origin: None,
         attachments: Vec::new(),
     };
     store
@@ -942,12 +944,14 @@ fn a_seeded_thread_lists_the_copy_before_its_notice() {
                     role: kg_domain::Role::User,
                     text: "hi".into(),
                     message_id: None,
+                    origin: None,
                     attachments: Vec::new(),
                 },
                 EventKind::Message {
                     role: kg_domain::Role::Agent,
                     text: "hello".into(),
                     message_id: None,
+                    origin: None,
                     attachments: Vec::new(),
                 },
             ],

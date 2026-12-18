@@ -221,6 +221,7 @@ async fn record(
                 role: Role::Agent,
                 text,
                 message_id,
+                origin: None,
                 attachments: Vec::new(),
             }];
             Workspace::events(this, id.clone(), kinds, cx).await

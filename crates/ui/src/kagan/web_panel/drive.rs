@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, App, AsyncApp, Entity};
+use kg_core::Workspace;
 use kg_domain::{OpError, PluginId};
 
 use super::native::Pages;
@@ -9,6 +10,8 @@ use crate::kagan::browser::chrome;
 const WAIT: Duration = Duration::from_secs(10);
 const REMOTE_PAGE: &str =
     "a page loaded from a web address is snapshot-only; actions do not drive it";
+const PREVIEW_ONLY: &str =
+    "web panel actions are allowed only in a plugin preview window; snapshot works in any window";
 
 enum Target {
     View(Entity<kg_webview::WebView>),
@@ -99,13 +102,23 @@ pub(crate) async fn action(
     handle: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> Result<String, OpError> {
-    if cx
-        .update(|cx| page_url(plugin, panel, cx))
-        .as_deref()
-        .is_some_and(|url| is_remote(plugin, url))
-    {
-        return Err(OpError::Invalid(REMOTE_PAGE.into()));
-    }
+    cx.update(|cx| {
+        if held(plugin, panel, cx).is_none() {
+            return Err(OpError::NotFound(
+                "the web panel is not open; open it with kg surface open".into(),
+            ));
+        }
+        if page_url(plugin, panel, cx)
+            .as_deref()
+            .is_some_and(|url| is_remote(plugin, url))
+        {
+            return Err(OpError::Invalid(REMOTE_PAGE.into()));
+        }
+        if !Workspace::global(cx).read(cx).is_preview() {
+            return Err(OpError::Invalid(PREVIEW_ONLY.into()));
+        }
+        Ok(())
+    })?;
     evaluate(plugin, panel, script, handle, cx).await
 }
 

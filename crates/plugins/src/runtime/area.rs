@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Entity};
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, PluginId, ThreadOp};
+use kg_domain::{MessageOrigin, Op, OpError, PluginId, ThreadOp};
 use serde::Deserialize;
 use serde_json::{Map, Number, Value};
 
@@ -92,10 +92,33 @@ pub(crate) fn awaited<T: Send + 'static, F: Future<Output = T> + 'static>(
 pub(crate) fn dispatch(
     op: Op,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
+    dispatch_in(op, None)
+}
+
+pub(crate) fn dispatch_plugin(
+    op: Op,
+    plugin: &PluginId,
+) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
+    dispatch_in(
+        op,
+        Some(MessageOrigin::Plugin {
+            plugin_id: plugin.clone(),
+            user_gesture: false,
+        }),
+    )
+}
+
+fn dispatch_in(
+    op: Op,
+    origin: Option<MessageOrigin>,
+) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let result = with_app(|cx| {
         let task = match op {
             Op::Thread(ThreadOp::Rename { id, title }) => Workspace::rename_once(id, title, cx),
-            op => Workspace::dispatch(op, cx),
+            op => match origin {
+                Some(origin) => Workspace::dispatch_with_origin(op, origin, cx),
+                None => Workspace::dispatch(op, cx),
+            },
         };
         awaited(task, cx)
     })?;
@@ -160,7 +183,7 @@ pub(crate) fn modules(
         (Gate::Downloads, downloads),
         (Gate::Sidecar, sidecar),
         (Gate::Area(Area::Threads), crate::threads::module(id)),
-        (Gate::Area(Area::Chat), crate::chat::module()),
+        (Gate::Area(Area::Chat), crate::chat::module(id)),
         (
             Gate::Area(Area::Database),
             crate::database::module(&data.join("database.sqlite3")),

@@ -1,5 +1,5 @@
 use gpui::{AppContext as _, AsyncApp, WeakEntity};
-use kg_domain::{EventKind, OpError, OpResult, Role, ThreadId};
+use kg_domain::{EventKind, MessageOrigin, OpError, OpResult, Role, ThreadId};
 
 use super::attach::{self, Prepared};
 use super::client::{AcpCommand, FileSupport};
@@ -104,6 +104,7 @@ pub(crate) async fn prompt(
     id: &ThreadId,
     text: &str,
     attachments: Vec<kg_domain::Attachment>,
+    origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let thread = crate::thread::thread(this, id, cx)?;
@@ -120,13 +121,31 @@ pub(crate) async fn prompt(
         || crate::thread::queue::draining(this, id, cx)
     {
         // One prompt runs at a time: a message sent while it does waits its turn.
-        return crate::thread::queue::send(this, id, text.to_owned(), attachments, cx).await;
+        return crate::thread::queue::send(this, id, text.to_owned(), attachments, origin, cx)
+            .await;
     }
     let seeded = fallback_history(this, id, cx).await?;
     match seeded {
-        Some(history) => send_turn(this, id, text, attachments, Some(&history), false, cx).await,
-        None => send_turn(this, id, text, attachments, None, false, cx).await,
+        Some(history) => {
+            send_turn(
+                this,
+                id,
+                text,
+                attachments,
+                Opening::History(&history),
+                origin,
+                cx,
+            )
+            .await
+        }
+        None => send_turn(this, id, text, attachments, Opening::Fresh, origin, cx).await,
     }
+}
+
+pub(super) enum Opening<'a> {
+    Fresh,
+    History(&'a str),
+    Edit(&'a str),
 }
 
 #[expect(
@@ -138,8 +157,8 @@ pub(super) async fn send_turn(
     id: &ThreadId,
     text: &str,
     attachments: Vec<kg_domain::Attachment>,
-    lead: Option<&str>,
-    held: bool,
+    opening: Opening<'_>,
+    origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let thread = crate::thread::thread(this, id, cx)?;
@@ -165,13 +184,13 @@ pub(super) async fn send_turn(
         None => attach::text_only(text.to_owned()),
     };
     // A turn that opened while the files were read takes this one as a waiting message too.
-    if !held
+    if !matches!(opening, Opening::Edit(_))
         && (thread.read_with(cx, |thread, _| thread.turn.open())
             || crate::thread::queue::draining(this, id, cx))
     {
         let mut queued = prepared.stored;
         queued.extend(carried);
-        return crate::thread::queue::send(this, id, text.to_owned(), queued, cx).await;
+        return crate::thread::queue::send(this, id, text.to_owned(), queued, origin, cx).await;
     }
     let folder = crate::thread::thread_folder(this, &thread, cx)?;
     let mut targets = mention::find(&folder, text);
@@ -189,7 +208,10 @@ pub(super) async fn send_turn(
         mut blocks,
         mut stored,
     } = prepared;
-    if let Some(lead) = lead {
+    if let Some(lead) = match opening {
+        Opening::History(lead) | Opening::Edit(lead) => Some(lead),
+        Opening::Fresh => None,
+    } {
         blocks.insert(
             0,
             wire::ContentBlock::Text(wire::TextContent::new(lead.to_owned())),
@@ -230,6 +252,7 @@ pub(super) async fn send_turn(
             role: Role::User,
             text: text.to_owned(),
             message_id: None,
+            origin,
             attachments: stored,
         },
         EventKind::TurnStarted,
