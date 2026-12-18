@@ -4,6 +4,38 @@
 # The baseline may only go down; raise it in the same PR for a deliberate kept copy with a Cost: line.
 set -eu
 
+self=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/$(basename "$0")
+
+if [ "${1:-}" = --selftest ]; then
+  [ $# -eq 1 ] || { echo "jscpd-check: usage: jscpd-check.sh --selftest" >&2; exit 2; }
+  probe=$(mktemp -d)
+  trap 'rm -rf -- "${probe:?}"' EXIT
+  mkdir -p "$probe/scripts" "$probe/.config"
+  cp "$self" "$probe/scripts/jscpd-check.sh"
+  printf '%s\n' 'clones 1' 'duplicated_lines 10' > "$probe/.config/jscpd-baseline.txt"
+  cat > "$probe/jscpd" <<'EOF'
+#!/bin/sh
+out=
+while [ $# -gt 0 ]; do
+  if [ "$1" = --output ]; then out=$2; shift 2; continue; fi
+  shift
+done
+printf '{"statistics":{"total":{"clones":%s,"duplicatedLines":%s}},"duplicates":[{"firstFile":{"name":"a.rs","start":1,"end":10},"secondFile":{"name":"b.rs","start":1,"end":10},"lines":10}]}\n' "$PROBE_CLONES" "$PROBE_LINES" > "$out/jscpd-report.json"
+EOF
+  chmod +x "$probe/jscpd"
+  PROBE_CLONES=1 PROBE_LINES=10 sh "$probe/scripts/jscpd-check.sh" "$probe/jscpd"
+  if PROBE_CLONES=2 PROBE_LINES=20 sh "$probe/scripts/jscpd-check.sh" "$probe/jscpd" > "$probe/out" 2>&1; then
+    echo "jscpd-check: a raised count passed in the selftest" >&2
+    exit 1
+  fi
+  grep -q 'clones 2, above the baseline of 1' "$probe/out" ||
+    { echo "jscpd-check: the raised count was not reported" >&2; cat "$probe/out" >&2; exit 1; }
+  grep -q 'a.rs:1-10 <-> b.rs:1-10' "$probe/out" ||
+    { echo "jscpd-check: the copy was not printed" >&2; cat "$probe/out" >&2; exit 1; }
+  echo "jscpd-check: selftest ok"
+  exit 0
+fi
+
 cd "$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 
 write=0
