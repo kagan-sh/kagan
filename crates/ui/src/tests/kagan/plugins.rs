@@ -5,17 +5,17 @@ use std::path::Path;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, Op, OpResult, PluginId, PluginOp, Project, ProjectId, Run, ThreadId, ThreadOp,
-    UiOp, Visibility,
+    Op, OpResult, PluginId, PluginOp, Project, ProjectId, Run, ThreadId, UiOp, Visibility,
 };
 
 use crate::kagan::Kagan;
 
 use super::{
     approvals_waiting, click, focused_of, git, host_then, label, observed_label, open,
-    open_surface, plugin_log, run_op, run_shell, shell, show_panels, shows, value_of, wait_until,
+    open_surface, plugin_log, run_in_project, run_op, run_shell, run_thread, shell, show_panels,
+    shows, terminal_run, value_of, wait_until,
 };
-use crate::tests::plugin::{insert_plugin, plugin};
+use crate::tests::plugin::{insert_plugin, install_plugin, plugin};
 
 fn create_starter(cx: &mut TestAppContext, folder: &Path) -> PluginId {
     let created = run_op(
@@ -57,16 +57,7 @@ fn create_starter(cx: &mut TestAppContext, folder: &Path) -> PluginId {
 }
 
 fn install_starter(cx: &mut TestAppContext, folder: &Path) {
-    let install = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Plugin(PluginOp::Install {
-                source: folder.display().to_string(),
-                plugin: None,
-                thread_id: None,
-            }),
-            cx,
-        )
-    });
+    let install = install_plugin(cx, &folder.display().to_string());
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
     let approval = cx.update(|cx| {
         Workspace::global(cx)
@@ -464,54 +455,21 @@ pub(in crate::tests) fn repo_thread(
 ) -> (ThreadId, std::path::PathBuf) {
     let (repo, project) = committed_repo(cx, data);
     std::fs::write(repo.join("notes.txt"), "one\ntwo\n").unwrap();
-    let run = Run {
-        link: kg_domain::Link::Terminal,
-        project_id: project.id,
-        program: shell().into(),
-        title: None,
-        environment: EnvironmentSpec::ProjectDefault,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    };
-    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
-    let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    click(cx, window, &format!("thread-{}", thread.id.0));
+    let thread = run_in_project(cx, project.id);
+    click(cx, window, &format!("thread-{}", thread.0));
     show_panels(cx, window);
-    (thread.id, repo)
+    (thread, repo)
 }
 
 /// A running shell thread that no sidebar row lists.
 pub(in crate::tests) fn run_hidden_shell(cx: &mut TestAppContext) -> ThreadId {
-    let run = Run {
-        link: kg_domain::Link::Terminal,
-        project_id: ProjectId("prj_kagan".into()),
-        program: shell().into(),
-        title: None,
-        environment: EnvironmentSpec::Personal,
-        visibility: Some(Visibility::Hidden),
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
-    let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    thread.id
+    run_thread(
+        cx,
+        Run {
+            visibility: Some(Visibility::Hidden),
+            ..terminal_run(ProjectId("prj_kagan".into()), shell())
+        },
+    )
 }
 
 #[gpui::test]

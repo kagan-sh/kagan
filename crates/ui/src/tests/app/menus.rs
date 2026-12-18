@@ -17,7 +17,7 @@ use crate::kagan::menus::{About, Close, Docs, Hide, HideOthers, Minimize, Quit, 
 use super::activity::install_timer_status;
 use crate::tests::kagan::{
     chord, click, focused_of, grid_text, open, open_with_plugins_then, run_shell, shows,
-    wait_for_output, wait_for_screen, wait_until,
+    terminal_focused, wait_for_output, wait_for_screen, wait_until,
 };
 
 #[gpui::test]
@@ -525,17 +525,6 @@ fn record(cx: &mut TestAppContext) -> Rc<RefCell<Vec<WindowOp>>> {
         .detach();
     });
     seen
-}
-
-fn terminal_focused(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    kagan: &gpui::Entity<crate::kagan::Kagan>,
-) -> bool {
-    cx.update_window(window, |_, window, cx| {
-        screen_read::terminal_focused(kagan.read(cx), window, cx)
-    })
-    .unwrap()
 }
 
 fn platform_key(

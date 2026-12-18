@@ -3,19 +3,17 @@ use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext, point, px, size,
 };
 use kg_core::{Workspace, WorkspaceEvent};
-use kg_domain::{
-    DropSide, InteractionOption, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadOp, UiOp,
-};
+use kg_domain::{DropSide, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadOp, UiOp};
 use serde_json::{Value, json};
 
 use crate::kagan::changes::POLL;
 use crate::tests::app::picker::start_in_plain_folder;
 use crate::tests::kagan::{
-    add_project, bounds_of, chord, click, drag_to, filled_with, focused_name, focused_of, hover_to,
-    label, open, open_panel_menu, open_settings, open_with_plugins_then, painted, present, press,
-    press_key, release, repo_thread, run_child, run_program, run_shell, selected_of,
-    set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, visible_of,
-    wait_until,
+    add_project, ask_yes_no, bounds_of, chord, click, drag_to, filled_with, focused_name,
+    focused_of, hover_to, label, open, open_panel_menu, open_settings, open_with_plugins_then,
+    painted, present, press, press_key, release, repo_thread, run_child, run_program, run_shell,
+    selected_of, set_preference, show_panels, shown, shows, shows_within, thread_record, value_of,
+    visible_of, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, plugin};
 
@@ -466,32 +464,7 @@ fn ask(
     thread: &kg_domain::ThreadId,
     title: &str,
 ) -> gpui::Task<Result<OpResult, OpError>> {
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: thread.clone(),
-                title: title.into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                fields: None,
-                other: false,
-                describe: Vec::new(),
-            }),
-            cx,
-        )
-    })
+    ask_yes_no(cx, thread, title)
 }
 
 #[gpui::test]
@@ -993,16 +966,19 @@ fn right_seam(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
     x
 }
 
+fn sidebar_left_width(cx: &mut TestAppContext, window: AnyWindowHandle) -> f32 {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &gpui::ElementId::Name("sidebar-pane".into()))
+            .map_or(0., |element| f32::from(element.bounds.size.width))
+    })
+    .unwrap()
+}
+
 #[gpui::test]
 fn a_saved_left_width_is_shown_at_once(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     set_preference(cx, "main.left-width", json!(330.));
-    let width = cx
-        .update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &gpui::ElementId::Name("sidebar-pane".into()))
-                .map_or(0., |element| f32::from(element.bounds.size.width))
-        })
-        .unwrap();
+    let width = sidebar_left_width(cx, window);
     assert!((width - 330.).abs() < 1., "shown {width}");
 }
 
@@ -1013,12 +989,7 @@ fn a_saved_left_width_is_shown_after_settings(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     set_preference(cx, "main.left-width", json!(330.));
-    let width = cx
-        .update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &gpui::ElementId::Name("sidebar-pane".into()))
-                .map_or(0., |element| f32::from(element.bounds.size.width))
-        })
-        .unwrap();
+    let width = sidebar_left_width(cx, window);
     assert!((width - 330.).abs() < 1., "shown {width}");
 }
 
@@ -1445,15 +1416,13 @@ fn a_longer_thread_title_moves_its_project_right(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
-fn a_long_project_name_leaves_the_thread_title_its_room(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.run_until_parked();
-    let natural = bounds_of(cx, window, "thread-title").size.width.as_f32();
-
-    let folder = data.path().join("a".repeat(120));
+fn move_to_long_project(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    data: &std::path::Path,
+    id: &kg_domain::ThreadId,
+) -> kg_domain::Project {
+    let folder = data.join("a".repeat(120));
     std::fs::create_dir_all(&folder).unwrap();
     let project = add_project(cx, &folder);
     let moved = cx.update(|cx| {
@@ -1468,6 +1437,30 @@ fn a_long_project_name_leaves_the_thread_title_its_room(cx: &mut TestAppContext)
     cx.foreground_executor().block_test(moved).unwrap();
     click(cx, window, &format!("thread-{}", id.0));
     cx.run_until_parked();
+    project
+}
+
+fn assert_title_inside_heading(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let title = bounds_of(cx, window, "thread-title");
+    let heading = bounds_of(cx, window, "thread-heading");
+    let title_right = f32::from(title.origin.x + title.size.width);
+    let heading_right = f32::from(heading.origin.x + heading.size.width);
+    assert!(
+        title_right <= heading_right + 1.,
+        "the title paints to {title_right}, past its row's edge at {heading_right}"
+    );
+    assert!(title.size.width.as_f32() > 0., "the long title is erased");
+}
+
+#[gpui::test]
+fn a_long_project_name_leaves_the_thread_title_its_room(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.run_until_parked();
+    let natural = bounds_of(cx, window, "thread-title").size.width.as_f32();
+
+    let _project = move_to_long_project(cx, window, data.path(), &id);
 
     let title = bounds_of(cx, window, "thread-title");
     assert!(
@@ -1509,15 +1502,7 @@ fn a_long_thread_title_is_cut_at_the_row_it_shares_with_the_controls(cx: &mut Te
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
-    let title = bounds_of(cx, window, "thread-title");
-    let heading = bounds_of(cx, window, "thread-heading");
-    let title_right = f32::from(title.origin.x + title.size.width);
-    let heading_right = f32::from(heading.origin.x + heading.size.width);
-    assert!(
-        title_right <= heading_right + 1.,
-        "the title paints to {title_right}, past its row's edge at {heading_right}"
-    );
-    assert!(title.size.width.as_f32() > 0., "the long title is erased");
+    assert_title_inside_heading(cx, window);
     let project = bounds_of(cx, window, "thread-place");
     assert!(
         project.size.width.as_f32() > 0.,
@@ -1540,33 +1525,11 @@ fn a_long_thread_title_and_a_long_project_name_keep_their_rooms(cx: &mut TestApp
         cx,
         &"A title that runs past the row, twice over, so the row must cut it ".repeat(3),
     );
-    click(cx, window, &format!("thread-{}", id.0));
-    let folder = data.path().join("a".repeat(120));
-    std::fs::create_dir_all(&folder).unwrap();
-    let project = add_project(cx, &folder);
-    let moved = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Move {
-                id: id.clone(),
-                project_id: project.id.clone(),
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(moved).unwrap();
-    click(cx, window, &format!("thread-{}", id.0));
+    let _project = move_to_long_project(cx, window, data.path(), &id);
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
 
-    let title = bounds_of(cx, window, "thread-title");
-    let heading = bounds_of(cx, window, "thread-heading");
-    let title_right = f32::from(title.origin.x + title.size.width);
-    let heading_right = f32::from(heading.origin.x + heading.size.width);
-    assert!(
-        title_right <= heading_right + 1.,
-        "the title paints to {title_right}, past its row's edge at {heading_right}"
-    );
-    assert!(title.size.width.as_f32() > 0., "the long title is erased");
+    assert_title_inside_heading(cx, window);
     let project = bounds_of(cx, window, "thread-place");
     assert!(
         (project.size.width.as_f32() - crate::design::fixed::HEADER_PROJECT).abs() < 1.,
@@ -1788,12 +1751,7 @@ fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &m
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
-    let options = vec![InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    }];
+    let options = vec![crate::tests::kagan::yes_option()];
     let first = cx.update(|cx| {
         Workspace::ask_for_person(
             None,
@@ -1936,8 +1894,7 @@ fn project_names(cx: &mut TestAppContext) -> Vec<String> {
 }
 
 fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
-    let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
-    let result = cx.foreground_executor().block_test(task);
+    let result = crate::tests::kagan::ui(cx, op);
     cx.run_until_parked();
     result
 }
@@ -1995,16 +1952,31 @@ fn dragging_a_project_header_onto_another_reorders_the_sidebar(cx: &mut TestAppC
     );
 }
 
-#[gpui::test]
-fn escape_cancels_a_project_header_drag_without_reordering(cx: &mut TestAppContext) {
-    let (_kagan, _window, data) = open(cx);
+fn two_project_folders(
+    cx: &mut TestAppContext,
+) -> (
+    AnyWindowHandle,
+    tempfile::TempDir,
+    kg_domain::Project,
+    kg_domain::Project,
+) {
+    let (_kagan, window, data) = open(cx);
     let root = data.path();
     let first = root.join("first");
     let second = root.join("second");
     std::fs::create_dir_all(&first).unwrap();
     std::fs::create_dir_all(&second).unwrap();
-    let first = add_project(cx, &first);
-    let second = add_project(cx, &second);
+    (
+        window,
+        data,
+        add_project(cx, &first),
+        add_project(cx, &second),
+    )
+}
+
+#[gpui::test]
+fn escape_cancels_a_project_header_drag_without_reordering(cx: &mut TestAppContext) {
+    let (_window, _data, first, second) = two_project_folders(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         project_names(cx).iter().any(|name| name == "first")
@@ -2044,14 +2016,7 @@ fn escape_cancels_a_project_header_drag_without_reordering(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_sidebar_refresh_keeps_a_held_project_drag_so_drop_still_reorders(cx: &mut TestAppContext) {
-    let (_kagan, _window, data) = open(cx);
-    let root = data.path();
-    let first = root.join("first");
-    let second = root.join("second");
-    std::fs::create_dir_all(&first).unwrap();
-    std::fs::create_dir_all(&second).unwrap();
-    let first = add_project(cx, &first);
-    let second = add_project(cx, &second);
+    let (_window, _data, first, second) = two_project_folders(cx);
     let thread = run_shell(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
@@ -2999,9 +2964,7 @@ fn list_options_sits_with_new_thread_and_search(cx: &mut TestAppContext) {
     ));
 }
 
-// The question's drawer over a page takes the drawer's column, so the page keeps its controls.
-#[gpui::test]
-fn a_question_over_the_new_thread_form_gives_the_page_its_width_back(cx: &mut TestAppContext) {
+fn ask_over_new_thread_form(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir, f32) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
     cx.simulate_window_resize(window, size(px(1492.), px(900.)));
@@ -3010,6 +2973,13 @@ fn a_question_over_the_new_thread_form_gives_the_page_its_width_back(cx: &mut Te
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
     wait_until(cx, |cx| shows(cx, window, "page-drawer"));
+    (window, data, page)
+}
+
+// The question's drawer over a page takes the drawer's column, so the page keeps its controls.
+#[gpui::test]
+fn a_question_over_the_new_thread_form_gives_the_page_its_width_back(cx: &mut TestAppContext) {
+    let (window, _data, page) = ask_over_new_thread_form(cx);
     assert!(
         !shows(cx, window, "right-overlay-panel"),
         "the question covers the page"
@@ -3031,14 +3001,7 @@ fn a_question_over_the_new_thread_form_gives_the_page_its_width_back(cx: &mut Te
 // Escape in the drawer takes back the drawing the question raised; the form and the ask stay.
 #[gpui::test]
 fn escape_takes_the_question_the_page_column_opened_and_leaves_the_page(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    start_in_plain_folder(cx, window, data.path());
-    cx.simulate_window_resize(window, size(px(1492.), px(900.)));
-    cx.run_until_parked();
-    let page = width_of(cx, window, "center");
-    let _asked =
-        cx.update(|cx| Workspace::ask_for_person(None, None, "Install hello?".into(), vec![], cx));
-    wait_until(cx, |cx| shows(cx, window, "page-drawer"));
+    let (window, _data, page) = ask_over_new_thread_form(cx);
     for _ in 0..4 {
         if focused_of(cx, window, "needs-you-header") == Some(true) {
             break;

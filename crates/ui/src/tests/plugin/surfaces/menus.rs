@@ -99,6 +99,23 @@ fn a_row_menu_wider_than_the_room_to_its_left_still_opens_under_the_button(
     assert_under_button(cx, window, &button, "popup-menu");
 }
 
+fn open_row_menu(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    row: &str,
+) -> (f32, f32, f32, f32) {
+    let button = format!("thread-actions-{row}");
+    click(cx, window, &format!("thread-{row}"));
+    click(cx, window, &button);
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    (
+        origin_y(cx, window, &button),
+        height_of(cx, window, &button),
+        origin_y(cx, window, "popup-menu"),
+        height_of(cx, window, "popup-menu"),
+    )
+}
+
 #[gpui::test]
 fn a_row_menu_at_the_bottom_stays_off_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
@@ -118,18 +135,7 @@ fn a_row_menu_at_the_bottom_stays_off_its_button(cx: &mut TestAppContext) {
         .max_by(|left, right| left.0.total_cmp(&right.0))
         .unwrap()
         .1;
-    let button = format!("thread-actions-{}", lowest.0);
-    click(cx, window, &format!("thread-{}", lowest.0));
-    click(cx, window, &button);
-    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
-    let (by, bh) = (
-        origin_y(cx, window, &button),
-        height_of(cx, window, &button),
-    );
-    let (my, mh) = (
-        origin_y(cx, window, "popup-menu"),
-        height_of(cx, window, "popup-menu"),
-    );
+    let (by, bh, my, mh) = open_row_menu(cx, window, &lowest.0);
     // No room under this row, so the menu opens over it: its bottom on the button's top, off the
     // button the pointer is still on.
     assert!(
@@ -157,18 +163,7 @@ fn a_row_menu_stays_inside_a_short_window(cx: &mut TestAppContext) {
             ))
         })
         .unwrap();
-    let button = format!("thread-actions-{}", lowest.0);
-    click(cx, window, &format!("thread-{}", lowest.0));
-    click(cx, window, &button);
-    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
-    let (by, bh) = (
-        origin_y(cx, window, &button),
-        height_of(cx, window, &button),
-    );
-    let (my, mh) = (
-        origin_y(cx, window, "popup-menu"),
-        height_of(cx, window, "popup-menu"),
-    );
+    let (by, bh, my, mh) = open_row_menu(cx, window, &lowest.0);
     // Neither side has room, so the menu is clamped inside the window and covers the button.
     assert!(
         by + bh + mh > 360.,
