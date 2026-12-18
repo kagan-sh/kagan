@@ -32,6 +32,7 @@ macro_rules! forward_raw_methods {
     };
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 macro_rules! shared_platform_methods {
     () => {
         pub(crate) fn load_url(&mut self, url: &str) {
@@ -82,6 +83,7 @@ macro_rules! shared_platform_methods {
     };
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 macro_rules! raw_eval_method {
     () => {
         pub(super) fn eval(
@@ -98,6 +100,7 @@ macro_rules! raw_eval_method {
     };
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 macro_rules! window_keyboard_methods {
     () => {
         pub(crate) fn focus(&self) -> Result<(), Error> {

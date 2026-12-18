@@ -1,12 +1,15 @@
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::cell::Cell;
 
-use gpui::{
-    AnyWindowHandle, AsyncApp, Bounds, CompositionSurfaceId, DevicePixels, Pixels, Window,
-    WindowCompositionSurface,
-};
+use gpui::{AnyWindowHandle, AsyncApp, CompositionSurfaceId};
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use gpui::{Bounds, DevicePixels, Pixels, Window, WindowCompositionSurface};
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::Error;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) struct Composition {
     pub(crate) window_surface: WindowCompositionSurface,
     scale_factor: Cell<f32>,
@@ -14,6 +17,7 @@ pub(crate) struct Composition {
     cx: AsyncApp,
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Composition {
     pub(crate) fn new(window: &Window, cx: &gpui::App) -> Result<Self, Error> {
         let window_surface = window
@@ -58,6 +62,7 @@ impl Composition {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn visible_device_bounds(visible: Bounds<Pixels>, scale: f32) -> Bounds<DevicePixels> {
     visible.to_device_pixels(scale)
 }
