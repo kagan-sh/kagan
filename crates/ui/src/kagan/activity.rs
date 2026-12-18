@@ -410,6 +410,9 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if !self.layout.preset.activity_visible {
+            return None;
+        }
         let working = Workspace::global(cx).read(cx).busy_threads(cx);
         let summary: Option<SharedString> = match working {
             0 => None,

@@ -7,6 +7,7 @@ mod event;
 mod fork;
 pub mod hex;
 mod id;
+mod layout;
 mod notify;
 mod op;
 pub mod prefs;
@@ -41,6 +42,10 @@ pub use id::{
     AutomationId, CONVERSATION_MAX, Conversation, ConversationError, EnvironmentId,
     PendingInteractionId, PluginId, PreviewId, ProjectId, SavedPromptId, SectionId, ThreadId,
     Timestamp,
+};
+pub use layout::{
+    ActivityStripLayout, DrawerLayout, LayoutDensity, LayoutPreset, LayoutPresetError, LayoutSlots,
+    MAX_LAYOUT_BYTES, SidebarLayout,
 };
 pub use notify::{NotifyLevel, NotifyReason, ThreadNotify};
 #[cfg(unix)]

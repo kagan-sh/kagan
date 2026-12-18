@@ -24,7 +24,15 @@ pub(super) struct Layout {
     pub(super) left_open: bool,
     pub(super) left_width: Pixels,
     pub(super) right_width: Pixels,
+    pub(super) preset: PresetLayout,
     pub(super) review: ReviewLayout,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct PresetLayout {
+    pub(super) right_default_open: bool,
+    pub(super) compact_rows: bool,
+    pub(super) activity_visible: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +47,10 @@ impl Default for Layout {
             left_open: true,
             left_width: px(LEFT_DEFAULT),
             right_width: px(crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH),
+            preset: PresetLayout {
+                activity_visible: true,
+                ..PresetLayout::default()
+            },
             review: ReviewLayout {
                 wrap: false,
                 split: false,
@@ -104,12 +116,13 @@ pub(super) fn save(key: &str, value: impl Serialize, cx: &mut App) {
 mod fit;
 mod layer;
 mod panels;
+pub(super) mod presets;
 
 #[cfg(test)]
 mod clamp_tests {
     use gpui::px;
 
-    use super::{LEFT_RANGE, clamp_width};
+    use super::{LEFT_RANGE, Layout, clamp_width};
 
     // A width saved before the range was enforced is still drawn at the nearest edge.
     #[test]
@@ -117,5 +130,19 @@ mod clamp_tests {
         assert_eq!(f32::from(clamp_width(px(99_999_999.), LEFT_RANGE)), 420.);
         assert_eq!(f32::from(clamp_width(px(10.), LEFT_RANGE)), 200.);
         assert_eq!(f32::from(clamp_width(px(300.), LEFT_RANGE)), 300.);
+    }
+
+    #[test]
+    fn the_preset_defaults_match_the_window_defaults() {
+        let preset = kg_domain::LayoutPreset::default();
+        let layout = Layout::default();
+        assert_eq!(f32::from(layout.left_width), preset.sidebar.width);
+        assert_eq!(f32::from(layout.right_width), preset.drawer.width);
+        assert_eq!(layout.left_open, preset.sidebar.default_open);
+        assert_eq!(
+            layout.preset.activity_visible,
+            preset.activity_strip.visible
+        );
+        assert_eq!(layout.preset.right_default_open, preset.drawer.default_open);
     }
 }

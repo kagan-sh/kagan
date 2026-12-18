@@ -16,7 +16,7 @@ use super::order::{DragProject, Place};
 
 use crate::design::{IconButton, Row as DesignRow};
 use crate::kagan::controls::{control, tip};
-use crate::theme::{SpaceStep, control_height, fixed, radius, row_height, space};
+use crate::theme::{SpaceStep, control_height, fixed, radius, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -386,7 +386,7 @@ pub(super) fn row_face(
     let height = if project {
         control_height(cx)
     } else {
-        row_height(cx)
+        crate::kagan::layout::presets::thread_row_height(cx)
     };
     if project {
         let face = div()

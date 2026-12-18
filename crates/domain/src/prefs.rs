@@ -57,6 +57,9 @@ pub const TERMINAL_FONT_DEFAULT: u8 = 12;
 pub const LEFT_SIDEBAR: &str = "left-sidebar";
 pub const LEFT_WIDTH: &str = "left-width";
 pub const RIGHT_WIDTH: &str = "right-width";
+pub const SIDEBAR_COMPACT_ROWS: &str = "sidebar-compact-rows";
+pub const DRAWER_DEFAULT_OPEN: &str = "drawer-default-open";
+pub const ACTIVITY_STRIP_VISIBLE: &str = "activity-strip-visible";
 pub const REVIEW_WRAP: &str = "review-wrap";
 pub const REVIEW_SPLIT: &str = "review-split";
 /// The widths, in pixels, a window's sidebars may be saved at.

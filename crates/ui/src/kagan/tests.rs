@@ -46,6 +46,18 @@ impl Kagan {
         self.layout.left_open
     }
 
+    pub(crate) fn left_width_now(&self) -> f32 {
+        f32::from(self.layout.left_width)
+    }
+
+    pub(crate) fn thread_row_height(cx: &App) -> f32 {
+        super::layout::presets::thread_row_height(cx)
+    }
+
+    pub(crate) fn select_layout_preset_for_test(id: Option<&str>, cx: &mut App) {
+        super::layout::presets::select(id.map(str::to_owned), cx);
+    }
+
     pub(crate) fn settings_text(cx: &App, plugin: &kg_domain::PluginId, key: &str) -> String {
         settings::text_for_test(plugin, key, cx)
     }
