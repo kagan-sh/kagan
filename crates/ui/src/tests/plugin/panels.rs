@@ -2,16 +2,16 @@ use std::path::Path;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{
-    InteractionOption, Op, OpError, OpResult, PluginId, PluginOp, SurfaceOp, UI_PERSON_ONLY, UiOp,
-};
+use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, SurfaceOp, UI_PERSON_ONLY, UiOp};
 use kg_plugins::PluginHost;
 use serde_json::json;
 
 use crate::tests::kagan::{
-    PAGE, PAGE_FRAME, click, install_navigator, install_page, open, open_manage_plugins,
-    open_settings, open_with_plugins_then, present, press_key, shows, value_of, wait_until,
+    PAGE, PAGE_FRAME, approval_answer, approvals_waiting, ask_delete_plugin, click,
+    install_navigator, install_page, open, open_manage_plugins, open_settings,
+    open_with_plugins_then, present, press_key, shows, ui, value_of, wait_until,
 };
+use crate::tests::plugin::install_plugin;
 use crate::tests::plugin::surfaces::{manifest, web_panel_shown, write_plugin};
 
 const BROKEN: &str = "panel-dev.test.broken-hello";
@@ -293,39 +293,12 @@ fn the_error_cards_logs_button_shows_that_plugins_log(cx: &mut TestAppContext) {
     });
 }
 
-fn approvals_waiting(cx: &mut TestAppContext) -> usize {
-    cx.update(|cx| Workspace::global(cx).read(cx).approvals().count())
-}
-
-fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
-    let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
-    cx.foreground_executor().block_test(task)
-}
-
 #[gpui::test]
 fn space_answers_an_approval_as_a_person_and_synthetic_space_is_refused(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    let options = vec![InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    }];
-    let asked = cx.update(|cx| {
-        Workspace::ask_for_person(None, None, "Delete the plugin?".into(), options, cx)
-    });
+    let asked = ask_delete_plugin(cx);
     cx.run_until_parked();
-    let name = cx.update(|cx| {
-        let id = Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .expect("approval waiting")
-            .id
-            .0
-            .clone();
-        format!("answer-{id}-yes")
-    });
+    let name = approval_answer(cx);
 
     // kg ui input is not a person: Space on the focused answer is refused.
     let mut refused = false;
@@ -387,16 +360,7 @@ fn the_install_form_is_disabled_while_an_install_runs_and_follows_the_host(
     click(cx, window, "plugin-install-open");
     cx.run_until_parked();
 
-    let install = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Plugin(PluginOp::Install {
-                source: folder.display().to_string(),
-                plugin: None,
-                thread_id: None,
-            }),
-            cx,
-        )
-    });
+    let install = install_plugin(cx, &folder.display().to_string());
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
     assert!(!shows(cx, window, "plugin-install"));
     assert!(!shows(cx, window, "plugin-source"));

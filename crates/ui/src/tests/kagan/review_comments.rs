@@ -21,9 +21,9 @@ use super::notice_of;
 use kg_kit::component::ActiveTheme as _;
 
 use super::{
-    add_project, approvals_waiting, border_at_row, click, focused_of, git, hover_to, label, open,
-    present, quad_at_row, repo_thread, run_shell, selected_of, shell, shows, two_changes, value_of,
-    wait_until,
+    add_project, approvals_waiting, border_at_row, bounds_found as bounds, click, focused_of, git,
+    hover_to, label, open, present, quad_at_row, refresh_thread, repo_thread, run_shell,
+    selected_of, shell, shows, two_changes, value_of, wait_until,
 };
 #[cfg(unix)]
 use super::{committed_repo, show_panels};
@@ -376,16 +376,7 @@ fn a_chats_review_sends_into_its_box(cx: &mut TestAppContext) {
         .unwrap();
     drop(store);
     // The chat was written straight to the store, so one op reads the workspace again.
-    let read = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::SetPinned {
-                id: id.clone(),
-                pinned: false,
-            }),
-            cx,
-        )
-    });
-    let _ = cx.foreground_executor().block_test(read);
+    refresh_thread(cx, &id);
     cx.executor().advance_clock(POLL);
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", id.0));
@@ -442,31 +433,11 @@ fn seed_chat_in(
             error: None,
         })
         .unwrap();
-    store
-        .put_thread(&kg_domain::Thread {
-            id: id.clone(),
-            project_id: project.clone(),
-            environment_id: Some(environment),
-            title: "Chat under review".into(),
-            title_locked: false,
-            provider: "opencode".into(),
-            link: kg_domain::Link::Acp,
-            status: kg_domain::ThreadStatus::Idle,
-            visibility: Visibility::Visible,
-            parent_thread_id: None,
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: None,
-            latest_attention_at: kg_domain::Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: kg_domain::Timestamp(0),
-            updated_at: kg_domain::Timestamp(0),
-        })
-        .unwrap();
+    let mut thread =
+        crate::tests::kagan::acp_thread(id.clone(), "Chat under review", ThreadStatus::Idle);
+    thread.project_id = project.clone();
+    thread.environment_id = Some(environment);
+    store.put_thread(&thread).unwrap();
     id
 }
 
@@ -843,26 +814,6 @@ fn the_reviews_keys_are_a_real_area_and_the_cursor_follows_them(cx: &mut TestApp
         cx.update(|cx| review_read::review_scroll_offset(kagan.read(cx)))
             .is_some_and(|offset| offset < 0.)
     });
-}
-
-/// The bounds of an element, as x, y, width and height in points.
-fn bounds(
-    cx: &mut TestAppContext,
-    window: gpui::AnyWindowHandle,
-    id: &str,
-) -> Option<(f32, f32, f32, f32)> {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(id.into())).map(|element| {
-            let bounds = element.bounds;
-            (
-                f32::from(bounds.origin.x),
-                f32::from(bounds.origin.y),
-                f32::from(bounds.size.width),
-                f32::from(bounds.size.height),
-            )
-        })
-    })
-    .unwrap()
 }
 
 // C19: the file is the header's breadcrumb and the counts sit on that same row, not a second one.

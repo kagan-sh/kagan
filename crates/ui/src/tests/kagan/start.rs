@@ -1,7 +1,6 @@
 use super::chord;
 use crate::kagan::screen_read;
 
-use gpui::InputEvent as _;
 use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, WindowBounds, px, size,
 };
@@ -20,10 +19,11 @@ use super::setup::disabled;
 use serde_json::json;
 
 use super::{
-    add_project, click, commit_setup, committed_repo, environment_of, focused_name, git, label,
-    open, open_fold, run_shell, scroll_form_to_end, scroll_form_to_start, selected_of,
-    set_preference, set_program, setup, shell, shown, shows, start_plugin, thread_record,
-    thread_status, value_of, wait_until,
+    add_project, bounds_found as bounds, choose_project_folder, click, commit_setup,
+    committed_repo, environment_of, focused_name, git, label, open, open_fold,
+    open_plain_folder_form, run_shell, scroll_form_to_end, scroll_form_to_start, selected_of,
+    set_preference, set_program, setup, shell, shown, shows, start_plugin, start_worktree_thread,
+    thread_record, thread_status, value_of, wait_until,
 };
 use crate::tests::app::picker::open_programs;
 #[cfg(unix)]
@@ -158,14 +158,7 @@ fn enter_on_a_project_opens_the_form_and_never_starts_a_thread(cx: &mut TestAppC
 
 #[gpui::test]
 fn a_folder_that_is_not_git_starts_a_thread_in_itself(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    let folder = data.path().join("plain");
-    std::fs::create_dir(&folder).unwrap();
-    let project = add_project(cx, &folder);
-    click(cx, window, &format!("project-new-{}", project.id.0));
-    wait_until(cx, |cx| {
-        label(cx, window, "folder").contains("No git commit to start a worktree from")
-    });
+    let (kagan, window, _data, _project, folder) = open_plain_folder_form(cx);
     assert!(!shows(cx, window, "folder-worktree"));
     set_program(cx, window, &kagan, shell());
     click(cx, window, "start");
@@ -180,13 +173,7 @@ fn a_folder_that_is_not_git_starts_a_thread_in_itself(cx: &mut TestAppContext) {
 fn a_git_folder_starts_a_worktree_by_default(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
-    click(cx, window, &format!("project-new-{}", project.id.0));
-    open_fold(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
-    set_program(cx, window, &kagan, shell());
-    click(cx, window, "start");
-    wait_until(cx, |cx| shown(cx, &kagan).is_some());
-    let started = shown(cx, &kagan).unwrap();
+    let started = start_worktree_thread(cx, window, &kagan, &project.id);
     let environment = environment_of(cx, &started);
     assert_eq!(environment.provider, EnvironmentProvider::Worktree);
 }
@@ -403,6 +390,43 @@ fn picking_a_project_switches_the_form_and_creates_the_thread_there(cx: &mut Tes
 }
 
 #[cfg(unix)]
+fn goose_project(
+    cx: &mut TestAppContext,
+    data: &std::path::Path,
+    folder: &str,
+) -> kg_domain::Project {
+    fixture_programs(cx, data, &["aider", "goose"]);
+    let folder = data.join(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    set_project_program(cx, &project.id, "goose");
+    cx.run_until_parked();
+    project
+}
+
+fn scroll_fold_into_view(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    open_fold(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
+    scroll_form_to_end(cx, window);
+    let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
+    for id in [
+        "run-as-segments",
+        "folder-segments",
+        "branch-from",
+        "worktree-hint",
+        "start",
+    ] {
+        let (_, y, _, height) = bounds(cx, window, id).unwrap();
+        assert!(
+            y >= fields_y && y + height <= fields_y + fields_height,
+            "{id} is cut by the screen: {y}..{} outside {fields_y}..{}",
+            y + height,
+            fields_y + fields_height
+        );
+    }
+}
+
+#[cfg(unix)]
 fn set_project_program(cx: &mut TestAppContext, project: &ProjectId, program: &str) {
     let set = cx.update(|cx| {
         Workspace::dispatch(
@@ -420,12 +444,7 @@ fn set_project_program(cx: &mut TestAppContext, project: &ProjectId, program: &s
 #[gpui::test]
 fn picking_a_project_selects_its_own_default_program(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["aider", "goose"]);
-    let folder = data.path().join("default-goose");
-    std::fs::create_dir_all(&folder).unwrap();
-    let project = add_project(cx, &folder);
-    set_project_program(cx, &project.id, "goose");
-    cx.run_until_parked();
+    let project = goose_project(cx, data.path(), "default-goose");
     click(cx, window, "project-prj_kagan");
     wait_until(cx, |cx| {
         selected_of(cx, window, "program-aider") == Some(true)
@@ -450,12 +469,7 @@ fn picking_a_project_selects_its_own_default_program(cx: &mut TestAppContext) {
 #[gpui::test]
 fn start_waits_for_the_picked_projects_programs_and_uses_its_default(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["aider", "goose"]);
-    let folder = data.path().join("loading-goose");
-    std::fs::create_dir_all(&folder).unwrap();
-    let project = add_project(cx, &folder);
-    set_project_program(cx, &project.id, "goose");
-    cx.run_until_parked();
+    let project = goose_project(cx, data.path(), "loading-goose");
     click(cx, window, "project-prj_kagan");
     wait_until(cx, |cx| {
         selected_of(cx, window, "program-aider") == Some(true)
@@ -1146,11 +1160,8 @@ fn escape_in_new_thread_here_goes_back_to_the_ended_thread(cx: &mut TestAppConte
     wait_until(cx, |cx| shown(cx, &kagan) == Some(ended.clone()));
 }
 
-#[gpui::test]
-fn escape_leaves_the_new_thread_screen_from_a_choice(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    let (_repo, project) = committed_repo(cx, data.path());
-    click(cx, window, &format!("project-new-{}", project.id.0));
+fn focus_folder_choice(cx: &mut TestAppContext, window: AnyWindowHandle, project: &ProjectId) {
+    click(cx, window, &format!("project-new-{}", project.0));
     open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "folder-project"));
     for _ in 0..40 {
@@ -1161,6 +1172,13 @@ fn escape_leaves_the_new_thread_screen_from_a_choice(cx: &mut TestAppContext) {
             .unwrap();
         cx.run_until_parked();
     }
+}
+
+#[gpui::test]
+fn escape_leaves_the_new_thread_screen_from_a_choice(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (_repo, project) = committed_repo(cx, data.path());
+    focus_folder_choice(cx, window, &project.id);
     assert_eq!(
         crate::tests::kagan::focused_of(cx, window, "folder-project"),
         Some(true)
@@ -1176,39 +1194,12 @@ fn escape_leaves_the_new_thread_screen_from_a_choice(cx: &mut TestAppContext) {
 fn cancel_leaves_the_screen_with_the_branch_menu_open(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
-    click(cx, window, &format!("project-new-{}", project.id.0));
-    open_fold(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "folder-project"));
-    click(cx, window, "folder-project");
-    scroll_form_to_end(cx, window);
-    click(cx, window, "branch-from");
-    scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "branch-checkout"));
+    choose_project_folder(cx, window, &project.id);
     click(cx, window, "start-cancel");
     wait_until(cx, |cx| {
         cx.update(|cx| screen_read::start_project(kagan.read(cx)))
             .is_none()
     });
-}
-
-/// The bounds of an element, as x, y, width and height in points.
-fn bounds(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    id: &str,
-) -> Option<(f32, f32, f32, f32)> {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(id.into())).map(|element| {
-            let bounds = element.bounds;
-            (
-                f32::from(bounds.origin.x),
-                f32::from(bounds.origin.y),
-                f32::from(bounds.size.width),
-                f32::from(bounds.size.height),
-            )
-        })
-    })
-    .unwrap()
 }
 
 #[gpui::test]
@@ -1591,25 +1582,7 @@ fn the_calm_form_fits_the_default_window_with_no_scroll(cx: &mut TestAppContext)
         );
     }
     // The fold's controls open where they are and scroll into view as one page.
-    open_fold(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
-    scroll_form_to_end(cx, window);
-    let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
-    for id in [
-        "run-as-segments",
-        "folder-segments",
-        "branch-from",
-        "worktree-hint",
-        "start",
-    ] {
-        let (_, y, _, height) = bounds(cx, window, id).unwrap();
-        assert!(
-            y >= fields_y && y + height <= fields_y + fields_height,
-            "{id} is cut by the screen after scrolling: {y}..{} outside {fields_y}..{}",
-            y + height,
-            fields_y + fields_height
-        );
-    }
+    scroll_fold_into_view(cx, window);
 }
 
 // The ask adds its field to the form, so the folder it sends the thread to is still one door away
@@ -1631,25 +1604,7 @@ fn the_plugin_ask_keeps_the_folder_one_door_away(cx: &mut TestAppContext) {
         label(cx, window, "start-prompt") == format!("New plugin in {}", project.name)
     });
     wait_until(cx, |cx| shows(cx, window, "program-row"));
-    open_fold(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "run-as-segments"));
-    scroll_form_to_end(cx, window);
-    let (_, fields_y, _, fields_height) = bounds(cx, window, "start-fields").unwrap();
-    for id in [
-        "run-as-segments",
-        "folder-segments",
-        "branch-from",
-        "worktree-hint",
-        "start",
-    ] {
-        let (_, y, _, height) = bounds(cx, window, id).unwrap();
-        assert!(
-            y >= fields_y && y + height <= fields_y + fields_height,
-            "{id} is cut by the screen: {y}..{} outside {fields_y}..{}",
-            y + height,
-            fields_y + fields_height
-        );
-    }
+    scroll_fold_into_view(cx, window);
 }
 
 /// The drawn width of a kit control, in points.
@@ -1678,20 +1633,8 @@ pub(in crate::tests) fn choice_focused(
 /// Presses and releases a key the way the platform does: key down, then key up. A button
 /// clicks from the key up, so a key down alone does nothing.
 pub(in crate::tests) fn press_key(cx: &mut TestAppContext, window: AnyWindowHandle, key: &str) {
-    cx.update_window(window, |_, window, cx| {
-        let keystroke = kg_core::parse_key(key).unwrap();
-        window.dispatch_event(
-            gpui::KeyDownEvent {
-                keystroke: keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.dispatch_event(gpui::KeyUpEvent { keystroke }.to_platform_input(), cx);
-    })
-    .unwrap();
+    cx.update_window(window, |_, window, cx| super::dispatch_key(window, cx, key))
+        .unwrap();
     cx.run_until_parked();
 }
 
@@ -1726,17 +1669,7 @@ fn the_folder_choices_are_named_and_show_which_one_a_start_uses(cx: &mut TestApp
 fn the_folder_choice_takes_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
-    click(cx, window, &format!("project-new-{}", project.id.0));
-    open_fold(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "folder-project"));
-    for _ in 0..40 {
-        if crate::tests::kagan::focused_of(cx, window, "folder-project") == Some(true) {
-            break;
-        }
-        cx.update_window(window, |_, window, cx| window.focus_next(cx))
-            .unwrap();
-        cx.run_until_parked();
-    }
+    focus_folder_choice(cx, window, &project.id);
     assert_eq!(
         crate::tests::kagan::focused_of(cx, window, "folder-project"),
         Some(true),

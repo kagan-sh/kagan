@@ -4,11 +4,12 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, InputEvent as _, TestAppContext};
 use kg_core::{Grid, Workspace};
 use kg_domain::{
-    EnvironmentSpec, Op, OpResult, PluginOp, PreferenceOp, Project, ProjectId, ProjectKind, Run,
-    ThreadId, ThreadOp, ThreadStatus, Visibility,
+    EnvironmentSpec, InteractionOption, Op, OpError, OpResult, PluginOp, PreferenceOp, Project,
+    ProjectId, ProjectKind, Run, ThreadId, ThreadOp, ThreadOptionValue, ThreadStatus, UiOp,
+    Visibility,
 };
 
 use crate::kagan::Kagan;
@@ -17,6 +18,314 @@ use super::shell;
 use crate::terminal::TerminalView;
 
 use super::paint::shows;
+
+pub(crate) fn option_values(
+    values: &[(&str, &str)],
+    describe: impl Fn(&str, &str) -> Option<String>,
+) -> Vec<ThreadOptionValue> {
+    values
+        .iter()
+        .map(|(value, name)| ThreadOptionValue {
+            value: (*value).into(),
+            name: (*name).into(),
+            description: describe(value, name),
+        })
+        .collect()
+}
+
+pub(in crate::tests) fn yes_option() -> InteractionOption {
+    InteractionOption {
+        id: "yes".into(),
+        label: "Yes".into(),
+        description: None,
+        role: None,
+    }
+}
+
+pub(in crate::tests) fn decline_install() -> InteractionOption {
+    InteractionOption {
+        id: "decline".into(),
+        label: "Cancel".into(),
+        description: None,
+        role: Some(kg_domain::OptionRole::Safe),
+    }
+}
+
+pub(in crate::tests) fn approve_install() -> InteractionOption {
+    InteractionOption {
+        id: "approve".into(),
+        label: "Install".into(),
+        description: None,
+        role: None,
+    }
+}
+
+pub(in crate::tests) fn ask_delete_plugin(
+    cx: &mut TestAppContext,
+) -> gpui::Task<Result<String, OpError>> {
+    cx.update(|cx| {
+        Workspace::ask_for_person(
+            None,
+            None,
+            "Delete the plugin?".into(),
+            vec![yes_option()],
+            cx,
+        )
+    })
+}
+
+pub(in crate::tests) fn type_command_search(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &Entity<Kagan>,
+    text: &str,
+) {
+    let state = cx
+        .update(|cx| crate::kagan::commands::search(kagan.read(cx)))
+        .expect("the command list is open");
+    cx.update_window(window, |_, window, cx| {
+        state.update(cx, |state, cx| {
+            state.set_value(text, window, cx);
+            cx.emit(kg_kit::component::input::InputEvent::Change);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+pub(in crate::tests) fn dispatch_key(window: &mut gpui::Window, cx: &mut gpui::App, key: &str) {
+    let keystroke = kg_core::parse_key(key).unwrap();
+    window.dispatch_event(
+        gpui::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        }
+        .to_platform_input(),
+        cx,
+    );
+    window.dispatch_event(gpui::KeyUpEvent { keystroke }.to_platform_input(), cx);
+}
+
+pub(in crate::tests) fn yes_no_options() -> Vec<InteractionOption> {
+    vec![
+        InteractionOption {
+            id: "yes".into(),
+            label: "Yes".into(),
+            description: None,
+            role: None,
+        },
+        InteractionOption {
+            id: "no".into(),
+            label: "No".into(),
+            description: None,
+            role: None,
+        },
+    ]
+}
+
+pub(in crate::tests) fn ask_yes_no(
+    cx: &mut TestAppContext,
+    id: &ThreadId,
+    title: &str,
+) -> gpui::Task<Result<OpResult, OpError>> {
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: title.into(),
+                options: yes_no_options(),
+                describe: Vec::new(),
+                other: false,
+                fields: None,
+            }),
+            cx,
+        )
+    })
+}
+
+pub(in crate::tests) fn approvals_waiting(cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| Workspace::global(cx).read(cx).approvals().count())
+}
+
+pub(in crate::tests) fn next_approval(cx: &mut TestAppContext) -> kg_domain::PendingInteractionId {
+    cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .expect("approval waiting")
+            .id
+            .clone()
+    })
+}
+
+pub(in crate::tests) fn approval_answer(cx: &mut TestAppContext) -> String {
+    format!("answer-{}-yes", next_approval(cx).0)
+}
+
+pub(in crate::tests) fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
+    let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
+    cx.foreground_executor().block_test(task)
+}
+
+pub(in crate::tests) fn terminal_focused(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &Entity<Kagan>,
+) -> bool {
+    cx.update_window(window, |_, window, cx| {
+        screen_read::terminal_focused(kagan.read(cx), window, cx)
+    })
+    .unwrap()
+}
+
+pub(in crate::tests) fn draw_frame(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+pub(in crate::tests) fn bounds_found(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) -> Option<(f32, f32, f32, f32)> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into())).map(|element| {
+            let bounds = element.bounds;
+            (
+                f32::from(bounds.origin.x),
+                f32::from(bounds.origin.y),
+                f32::from(bounds.size.width),
+                f32::from(bounds.size.height),
+            )
+        })
+    })
+    .unwrap()
+}
+
+pub(in crate::tests) fn terminal_run(project_id: ProjectId, program: &str) -> Run {
+    Run {
+        link: kg_domain::Link::Terminal,
+        project_id,
+        program: program.into(),
+        title: None,
+        environment: EnvironmentSpec::Personal,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
+        metadata: None,
+    }
+}
+
+pub(in crate::tests) fn run_thread(cx: &mut TestAppContext, run: Run) -> ThreadId {
+    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
+    let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
+        panic!("thread");
+    };
+    cx.run_until_parked();
+    thread.id
+}
+
+pub(in crate::tests) fn run_in_project(cx: &mut TestAppContext, project_id: ProjectId) -> ThreadId {
+    run_thread(
+        cx,
+        Run {
+            environment: EnvironmentSpec::ProjectDefault,
+            ..terminal_run(project_id, shell())
+        },
+    )
+}
+
+pub(in crate::tests) fn acp_thread(
+    id: ThreadId,
+    title: &str,
+    status: ThreadStatus,
+) -> kg_domain::Thread {
+    kg_domain::Thread {
+        id,
+        project_id: ProjectId("prj_kagan".into()),
+        environment_id: None,
+        title: title.into(),
+        title_locked: false,
+        provider: "opencode".into(),
+        link: kg_domain::Link::Acp,
+        status,
+        visibility: Visibility::Visible,
+        parent_thread_id: None,
+        quiet: false,
+        notify: kg_domain::ThreadNotify::Default,
+        lifecycle_owner_thread_id: None,
+        section_id: None,
+        pinned: false,
+        last_read_at: None,
+        latest_attention_at: kg_domain::Timestamp(0),
+        mark: kg_domain::ThreadMark::None,
+        archived_at: None,
+        created_at: kg_domain::Timestamp(0),
+        updated_at: kg_domain::Timestamp(0),
+    }
+}
+
+pub(in crate::tests) fn reveal_chat(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    id: &ThreadId,
+) {
+    refresh_thread(cx, id);
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
+}
+
+pub(in crate::tests) fn approve_next(cx: &mut TestAppContext) {
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    let approval = next_approval(cx);
+    let answered = cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx));
+    cx.foreground_executor().block_test(answered).unwrap();
+    cx.run_until_parked();
+}
+
+pub(in crate::tests) fn approve_removal(
+    cx: &mut TestAppContext,
+    removal: gpui::Task<Result<OpResult, OpError>>,
+) {
+    approve_next(cx);
+    cx.foreground_executor().block_test(removal).unwrap();
+    cx.run_until_parked();
+}
+
+pub(in crate::tests) fn refresh_thread(cx: &mut TestAppContext, id: &ThreadId) {
+    let read = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::SetPinned {
+                id: id.clone(),
+                pinned: false,
+            }),
+            cx,
+        )
+    });
+    let _ = cx.foreground_executor().block_test(read);
+}
+
+pub(crate) fn with_sh(cx: &mut TestAppContext) {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.use_program_environment(
+                std::path::Path::new(&path),
+                std::path::Path::new("/bin/sh"),
+            );
+        });
+    });
+}
 
 #[cfg(unix)]
 pub(in crate::tests) fn use_environment(cx: &mut TestAppContext, bin: &Path, shell: &Path) {
@@ -149,6 +458,15 @@ pub(crate) fn open_empty(
     (kagan, window, data)
 }
 
+pub(in crate::tests) fn reopen(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle) {
+    cx.run_until_parked();
+    let task = cx.update(crate::kagan::open);
+    let kagan = cx.foreground_executor().block_test(task).unwrap();
+    cx.run_until_parked();
+    let window = cx.update(|cx| cx.windows()[0]);
+    (kagan, window)
+}
+
 pub(in crate::tests) fn setup(cx: &mut TestAppContext) -> tempfile::TempDir {
     setup_with(cx, true)
 }
@@ -220,27 +538,7 @@ pub(crate) fn start_plugin(cx: &mut TestAppContext) {
 }
 
 pub(in crate::tests) fn run_program(cx: &mut TestAppContext, program: &str) -> ThreadId {
-    let run = Run {
-        link: kg_domain::Link::Terminal,
-        project_id: ProjectId("prj_kagan".into()),
-        program: program.into(),
-        title: None,
-        environment: EnvironmentSpec::Personal,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
-    let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    thread.id
+    run_thread(cx, terminal_run(ProjectId("prj_kagan".into()), program))
 }
 
 /// A thread run under `parent`, shown in the sidebar under it.
@@ -254,27 +552,14 @@ pub(in crate::tests) fn run_hidden_child(cx: &mut TestAppContext, parent: &Threa
 }
 
 fn run_child_with(cx: &mut TestAppContext, parent: &ThreadId, visibility: Visibility) -> ThreadId {
-    let run = Run {
-        link: kg_domain::Link::Terminal,
-        project_id: ProjectId("prj_kagan".into()),
-        program: shell().into(),
-        title: None,
-        environment: EnvironmentSpec::Personal,
-        visibility: Some(visibility),
-        parent_thread_id: Some(parent.clone()),
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
-    let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    thread.id
+    run_thread(
+        cx,
+        Run {
+            visibility: Some(visibility),
+            parent_thread_id: Some(parent.clone()),
+            ..terminal_run(ProjectId("prj_kagan".into()), shell())
+        },
+    )
 }
 
 pub(in crate::tests) fn input(id: &ThreadId, text: &str) -> Op {

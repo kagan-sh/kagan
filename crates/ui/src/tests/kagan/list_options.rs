@@ -1,17 +1,14 @@
 use std::time::Duration;
 
 use gpui::TestAppContext;
-use kg_core::Workspace;
-use kg_domain::{
-    InteractionOption, Op, OpResult, PreferenceOp, ProjectId, SettingsOp, ThreadId, ThreadOp,
-};
+use kg_domain::{Op, OpResult, PreferenceOp, ProjectId, SettingsOp, ThreadId, ThreadOp};
 use serde_json::json;
 
 use crate::tests::sidebar::layout::focus_row;
 
 use super::{
-    click, focused_of, open, row_top, run_op, run_shell, selected_of, set_preference, shows,
-    thread_record, wait_until,
+    ask_yes_no, click, focused_of, open, row_top, run_op, run_shell, selected_of, set_preference,
+    shows, thread_record, wait_until,
 };
 
 fn later(cx: &mut TestAppContext) {
@@ -33,33 +30,7 @@ fn above(
 
 fn ask(cx: &mut TestAppContext, id: &ThreadId) {
     later(cx);
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Still there?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    })
-    .detach();
+    ask_yes_no(cx, id, "Still there?").detach();
     cx.run_until_parked();
 }
 

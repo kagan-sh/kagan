@@ -48,7 +48,6 @@ mod threads;
 mod usage;
 mod worktree;
 
-pub(in crate::tests) use approvals::approvals_waiting;
 pub(in crate::tests) use commands::{NAVIGATOR, run_navigator};
 #[cfg(unix)]
 pub(in crate::tests) use keys::notice_of;
@@ -77,13 +76,18 @@ pub(in crate::tests) use start::{choice_focused, press_key};
 pub(in crate::tests) use support::app_then;
 pub(in crate::tests) use support::setup_with;
 pub(in crate::tests) use support::{
-    click, click_within, count_repaints, git, grid_text, host_grid, host_then, input, open_change,
-    open_fold, open_manage_plugins, open_panel_menu, open_settings, pending, run_child,
-    run_hidden_child, run_program, screen_text, scroll_form_to_end, scroll_form_to_start,
-    scroll_transcript, set_preference, setup, show_panels, thread_record, thread_status,
-    wait_for_output, wait_for_screen, wait_until, wait_until_reporting,
+    acp_thread, approval_answer, approvals_waiting, approve_install, approve_next, approve_removal,
+    ask_delete_plugin, ask_yes_no, bounds_found, click, click_within, count_repaints,
+    decline_install, dispatch_key, draw_frame, git, grid_text, host_grid, host_then, input,
+    next_approval, open_change, open_fold, open_manage_plugins, open_panel_menu, open_settings,
+    pending, refresh_thread, reopen, reveal_chat, run_child, run_hidden_child, run_in_project,
+    run_program, run_thread, screen_text, scroll_form_to_end, scroll_form_to_start,
+    scroll_transcript, set_preference, setup, show_panels, terminal_focused, terminal_run,
+    thread_record, thread_status, type_command_search, ui, wait_for_output, wait_for_screen,
+    wait_until, wait_until_reporting, yes_no_options, yes_option,
 };
 pub(crate) use support::{open, open_empty, open_then, run_shell, start_plugin};
+pub(crate) use support::{option_values, with_sh};
 #[cfg(unix)]
 pub(in crate::tests) use support::{use_environment, use_fake_providers};
 pub(in crate::tests) use surfaces::{click_through_driver, observed_label, open_surface, run_op};
@@ -94,4 +98,7 @@ pub(in crate::tests) use terminal::{
 };
 #[cfg(unix)]
 pub(in crate::tests) use worktree::threads_in;
-pub(in crate::tests) use worktree::{environment_of, head_commit, set_program, shown};
+pub(in crate::tests) use worktree::{
+    choose_project_folder, environment_of, head_commit, open_plain_folder_form, set_program, shown,
+    start_worktree_thread,
+};

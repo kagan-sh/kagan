@@ -8,9 +8,8 @@ use gpui::{
 use kg_core::Workspace;
 use kg_domain::{
     ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, Link, Op,
-    OptionRole, PendingInteraction, PendingInteractionId, Role, Thread, ThreadCommand, ThreadId,
-    ThreadOp, ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind,
-    ToolStatus, UiOp,
+    OptionRole, PendingInteraction, PendingInteractionId, Role, ThreadCommand, ThreadId, ThreadOp,
+    ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
 };
 #[cfg(unix)]
 use kg_domain::{EnvironmentSpec, OpResult, Run};
@@ -22,11 +21,12 @@ use kg_kit::component::input::Undo;
 #[cfg(unix)]
 use super::role_of;
 use super::{
-    bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with, focused_name,
-    focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending, point_at, press,
-    press_key, release, right_click, ringed_box, ringed_with, row_top, run_shell,
-    scroll_transcript, selected_of, set_preference, show_panels, shown, shows, shows_within,
-    thread_record, value_of, visible_of, wait_until,
+    acp_thread, bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with,
+    focused_name, focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending,
+    point_at, press, press_key, refresh_thread as refresh, release, reveal_chat as reveal,
+    right_click, ringed_box, ringed_with, row_top, run_shell, scroll_transcript, selected_of,
+    set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, visible_of,
+    wait_until,
 };
 #[cfg(unix)]
 use super::{use_environment, use_fake_providers};
@@ -59,31 +59,9 @@ fn seed_thread_in(
             .unwrap();
     }
     let id = ThreadId("thr_chat".into());
-    store
-        .put_thread(&Thread {
-            id: id.clone(),
-            project_id: kg_domain::ProjectId("prj_kagan".into()),
-            environment_id: environment,
-            title: "Chat".into(),
-            title_locked: false,
-            provider: "opencode".into(),
-            link: Link::Acp,
-            status: ThreadStatus::Idle,
-            visibility: kg_domain::Visibility::Visible,
-            parent_thread_id: None,
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: None,
-            latest_attention_at: Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
-        })
-        .unwrap();
+    let mut thread = acp_thread(id.clone(), "Chat", ThreadStatus::Idle);
+    thread.environment_id = environment;
+    store.put_thread(&thread).unwrap();
     store.append_events(&id, Timestamp(1), events).unwrap();
     id
 }
@@ -142,13 +120,6 @@ fn show_chat_from(
     (kagan, window, data)
 }
 
-fn reveal(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) {
-    refresh(cx, id);
-    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
-    click(cx, window, &format!("thread-{}", id.0));
-    wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
-}
-
 // The meridian only fits beside the centered column on a wide pane, so its tests open there.
 fn show_meridian_chat_with(
     cx: &mut TestAppContext,
@@ -184,21 +155,6 @@ fn a_plugin_first_message_waits_in_the_chat_box(cx: &mut TestAppContext) {
     let _ = kagan;
 }
 
-// A thread written behind the window's back arrives with the next refresh, which marking it read
-// asks for.
-fn refresh(cx: &mut TestAppContext, id: &ThreadId) {
-    let read = cx.update(|cx| {
-        kg_core::Workspace::dispatch(
-            kg_domain::Op::Thread(kg_domain::ThreadOp::SetPinned {
-                id: id.clone(),
-                pinned: false,
-            }),
-            cx,
-        )
-    });
-    let _ = cx.foreground_executor().block_test(read);
-}
-
 fn seed_child(
     data: &std::path::Path,
     parent: &ThreadId,
@@ -208,93 +164,62 @@ fn seed_child(
 ) -> ThreadId {
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     let id = ThreadId(id.into());
-    store
-        .put_thread(&Thread {
-            id: id.clone(),
-            project_id: kg_domain::ProjectId("prj_kagan".into()),
-            environment_id: None,
-            title: title.into(),
-            title_locked: false,
-            provider: "opencode".into(),
-            link: Link::Acp,
-            status,
-            visibility: kg_domain::Visibility::Visible,
-            parent_thread_id: Some(parent.clone()),
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: None,
-            latest_attention_at: Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
-        })
-        .unwrap();
+    let mut thread = acp_thread(id.clone(), title, status);
+    thread.parent_thread_id = Some(parent.clone());
+    store.put_thread(&thread).unwrap();
     id
 }
 
-fn mode(current: &str, values: &[(&str, &str)]) -> EventKind {
+fn options_event(
+    id: &str,
+    name: &str,
+    category: Option<&str>,
+    current: &str,
+    values: Vec<ThreadOptionValue>,
+) -> EventKind {
     EventKind::Options {
         options: vec![ThreadOption {
-            id: "mode".into(),
-            name: "Mode".into(),
-            category: Some(kg_domain::MODE_CATEGORY.into()),
+            id: id.into(),
+            name: name.into(),
+            category: category.map(str::to_owned),
             description: None,
             value: current.into(),
-            values: values
-                .iter()
-                .map(|(value, name)| ThreadOptionValue {
-                    value: (*value).into(),
-                    name: (*name).into(),
-                    description: Some(format!("{name} does things")),
-                })
-                .collect(),
+            values,
         }],
     }
 }
 
+fn mode(current: &str, values: &[(&str, &str)]) -> EventKind {
+    options_event(
+        "mode",
+        "Mode",
+        Some(kg_domain::MODE_CATEGORY),
+        current,
+        super::option_values(values, |_, name| Some(format!("{name} does things"))),
+    )
+}
+
 fn model(current: &str, values: &[(&str, &str)]) -> EventKind {
-    EventKind::Options {
-        options: vec![ThreadOption {
-            id: "model".into(),
-            name: "Model".into(),
-            category: Some("model".into()),
-            description: None,
-            value: current.into(),
-            values: values
-                .iter()
-                .map(|(value, name)| ThreadOptionValue {
-                    value: (*value).into(),
-                    name: (*name).into(),
-                    description: None,
-                })
-                .collect(),
-        }],
-    }
+    options_event(
+        "model",
+        "Model",
+        Some("model"),
+        current,
+        super::option_values(values, |_, _| None),
+    )
 }
 
 // A group long enough to search, with the description the agent puts under each name.
 fn described_model(current: &str, values: &[(&str, &str, &str)]) -> EventKind {
-    EventKind::Options {
-        options: vec![ThreadOption {
-            id: "model".into(),
-            name: "Model".into(),
-            category: Some("model".into()),
-            description: None,
-            value: current.into(),
-            values: values
-                .iter()
-                .map(|(value, name, description)| ThreadOptionValue {
-                    value: (*value).into(),
-                    name: (*name).into(),
-                    description: Some((*description).into()),
-                })
-                .collect(),
-        }],
-    }
+    let values = values
+        .iter()
+        .map(|(value, name, description)| ThreadOptionValue {
+            value: (*value).into(),
+            name: (*name).into(),
+            description: Some((*description).into()),
+        })
+        .collect();
+    options_event("model", "Model", Some("model"), current, values)
 }
 
 // Eight or more values open the searchable overlay instead of a menu.
@@ -314,44 +239,24 @@ const SEARCHABLE_MODELS: &[(&str, &str, &str)] = &[
 ];
 
 fn effort(current: &str, values: &[(&str, &str)]) -> EventKind {
-    EventKind::Options {
-        options: vec![ThreadOption {
-            id: "thought_level".into(),
-            name: "Effort".into(),
-            category: Some("thought_level".into()),
-            description: None,
-            value: current.into(),
-            values: values
-                .iter()
-                .map(|(value, name)| ThreadOptionValue {
-                    value: (*value).into(),
-                    name: (*name).into(),
-                    description: None,
-                })
-                .collect(),
-        }],
-    }
+    options_event(
+        "thought_level",
+        "Effort",
+        Some("thought_level"),
+        current,
+        super::option_values(values, |_, _| None),
+    )
 }
 
 // Any group the agent names, such as `fast_mode`, with its values and no description.
 fn group(id: &str, name: &str, current: &str, values: &[(&str, &str)]) -> EventKind {
-    EventKind::Options {
-        options: vec![ThreadOption {
-            id: id.into(),
-            name: name.into(),
-            category: None,
-            description: None,
-            value: current.into(),
-            values: values
-                .iter()
-                .map(|(value, name)| ThreadOptionValue {
-                    value: (*value).into(),
-                    name: (*name).into(),
-                    description: None,
-                })
-                .collect(),
-        }],
-    }
+    options_event(
+        id,
+        name,
+        None,
+        current,
+        super::option_values(values, |_, _| None),
+    )
 }
 
 // One answer carries every option the agent offered, so two helpers become one event.
@@ -412,20 +317,7 @@ fn show_chat(
 }
 
 fn chat_messages() -> Vec<EventKind> {
-    vec![
-        EventKind::Message {
-            role: Role::User,
-            text: "say hi".into(),
-            message_id: None,
-            attachments: Vec::new(),
-        },
-        EventKind::Message {
-            role: Role::Agent,
-            text: "hi there".into(),
-            message_id: None,
-            attachments: Vec::new(),
-        },
-    ]
+    vec![said(Role::User, "say hi"), said(Role::Agent, "hi there")]
 }
 
 fn tool(
@@ -448,6 +340,17 @@ fn tool(
         locations: Vec::new(),
         approval: None,
     })
+}
+
+fn ls_tool() -> EventKind {
+    tool(
+        "t1",
+        ToolKind::Execute,
+        ToolStatus::Completed,
+        "Ran command",
+        Some(serde_json::json!({"command": "ls"})),
+        Some("line one\nline two"),
+    )
 }
 
 fn message(message_id: &str, text: &str) -> EventKind {
@@ -656,9 +559,7 @@ fn two_open_rows_keep_their_own_bodies(cx: &mut TestAppContext) {
             ),
         ],
     );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    open_work_row(cx, window);
     click(cx, window, "chat-work-2");
     wait_until(cx, |cx| shows(cx, window, "chat-terminal-2"));
     assert!(shows(cx, window, "chat-terminal-1"), "the first body stays");
@@ -668,17 +569,7 @@ fn two_open_rows_keep_their_own_bodies(cx: &mut TestAppContext) {
 // the page's hairline and still reads as one block; a dark theme's own fill needs no edge.
 #[gpui::test]
 fn a_light_chat_output_block_keeps_the_page_hairline(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Completed,
-            "Ran command",
-            Some(serde_json::json!({"command": "ls"})),
-            Some("line one\nline two"),
-        )],
-    );
+    let (_kagan, window, _data) = show_chat_with(cx, vec![ls_tool()]);
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Theme(kg_domain::ThemeOp::Set {
@@ -689,9 +580,7 @@ fn a_light_chat_output_block_keeps_the_page_hairline(cx: &mut TestAppContext) {
         )
         .detach();
     });
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    open_work_row(cx, window);
     let line = cx.update(|cx| cx.theme().border);
     wait_until(cx, |cx| ringed_with(cx, window, "chat-terminal-1", line));
 }
@@ -699,20 +588,8 @@ fn a_light_chat_output_block_keeps_the_page_hairline(cx: &mut TestAppContext) {
 // A chat's command-output block selects in the terminal's own foreground wash, not the accent.
 #[gpui::test]
 fn a_chat_output_block_selects_in_the_terminal_wash(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Completed,
-            "Ran command",
-            Some(serde_json::json!({"command": "ls"})),
-            Some("line one\nline two"),
-        )],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let (_kagan, window, _data) = show_chat_with(cx, vec![ls_tool()]);
+    open_work_row(cx, window);
     let wash = cx.update(|cx| crate::theme::terminal_selection(cx));
     let block = bounds_of(cx, window, "chat-terminal-1");
     let (start, end) = (
@@ -971,12 +848,7 @@ fn a_finished_turn_folds_its_work_and_keeps_the_answer(cx: &mut TestAppContext) 
     let (_kagan, window, _data) = show_chat_with(
         cx,
         vec![
-            EventKind::Message {
-                role: Role::User,
-                text: "find the flaky test".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
+            said(Role::User, "find the flaky test"),
             EventKind::TurnStarted,
             tool(
                 "t1",
@@ -986,12 +858,7 @@ fn a_finished_turn_folds_its_work_and_keeps_the_answer(cx: &mut TestAppContext) 
                 Some(serde_json::json!({"file_path": "auth.spec.ts"})),
                 Some("one line"),
             ),
-            EventKind::Message {
-                role: Role::Agent,
-                text: "Found it.".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
+            said(Role::Agent, "Found it."),
             EventKind::TurnEnded {
                 outcome: kg_domain::TurnOutcome::Completed,
                 error: None,
@@ -1176,18 +1043,12 @@ fn a_body_leads_to_where_it_points(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(
         cx,
         vec![
-            EventKind::Tool(ToolCall {
-                id: "t1".into(),
-                name: Some("mcp__github__list_issues".into()),
-                kind: Some(ToolKind::Other),
-                title: Some("List issues".into()),
-                status: Some(ToolStatus::Completed),
-                input: Some(serde_json::json!({"state": "open"})),
-                output: Some(r#"[{"number":1},{"number":2}]"#.into()),
-                diff: Vec::new(),
-                locations: Vec::new(),
-                approval: None,
-            }),
+            mcp_tool(
+                "mcp__github__list_issues",
+                "List issues",
+                serde_json::json!({"state": "open"}),
+                Some(r#"[{"number":1},{"number":2}]"#),
+            ),
             tool_with(
                 "t2",
                 "skill_load",
@@ -1228,18 +1089,12 @@ fn a_body_leads_to_where_it_points(cx: &mut TestAppContext) {
 fn an_mcp_row_names_its_tool_once(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(
         cx,
-        vec![EventKind::Tool(ToolCall {
-            id: "t1".into(),
-            name: Some("mcp__github__list_issues".into()),
-            kind: Some(ToolKind::Other),
-            title: Some("List issues".into()),
-            status: Some(ToolStatus::Completed),
-            input: Some(serde_json::json!({"state": "open"})),
-            output: None,
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        })],
+        vec![mcp_tool(
+            "mcp__github__list_issues",
+            "List issues",
+            serde_json::json!({"state": "open"}),
+            None,
+        )],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     assert_eq!(
@@ -1489,13 +1344,7 @@ fn the_approval_card_lists_the_reject_first_and_the_filled_option_last(cx: &mut 
             "chat-approval-pn_1",
         )
     });
-    let left = |cx: &mut TestAppContext, id: &str| {
-        cx.update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &ElementId::Name(id.into()))
-                .map(|element| element.bounds.left())
-        })
-        .unwrap()
-    };
+    let left = |cx: &mut TestAppContext, id: &str| left_of(cx, window, id);
     let deny = left(cx, "answer-chat-pn_1-reject-once").expect("the deny button");
     let always = left(cx, "answer-chat-pn_1-allow-always").expect("the always allow button");
     let once = left(cx, "answer-chat-pn_1-allow-once").expect("the allow once button");
@@ -1507,23 +1356,9 @@ fn the_approval_card_lists_the_reject_first_and_the_filled_option_last(cx: &mut 
 
 #[gpui::test]
 fn a_pending_permission_takes_the_place_of_the_box_and_gives_it_back(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    let id = seed_thread(
-        data.path(),
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Pending,
-            "Run the tests",
-            Some(serde_json::json!({"command": "cargo t"})),
-            None,
-        )],
-    );
-    reveal(cx, window, &id);
+    let (kagan, window, _data, id) = pending_permission_chat(cx);
     // A draft the person typed before the agent asked.
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
+    let chat = chat_view(cx, &kagan);
     cx.update_window(window, |_, window, cx| {
         chat.update(cx, |chat, cx| chat.set_draft("hi".into(), window, cx));
     })
@@ -1532,21 +1367,9 @@ fn a_pending_permission_takes_the_place_of_the_box_and_gives_it_back(cx: &mut Te
     click(cx, window, "chat-prompt");
     wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
 
-    let _first = cx.update(|cx| {
-        kg_core::Workspace::ask_for_person(
-            Some(&id),
-            None,
-            "OpenCode wants to run a command".into(),
-            permission_options(),
-            cx,
-        )
-    });
+    let _first = ask_permission(cx, &id);
     cx.run_until_parked();
-    let asked = pending(cx, &id)
-        .first()
-        .expect("the question waits")
-        .id
-        .clone();
+    let asked = first_pending(cx, &id);
     let card = format!("chat-approval-{}", asked.0);
     wait_until(cx, |cx| shows(cx, window, &card));
     assert!(!shows(cx, window, "chat-prompt"), "the box steps aside");
@@ -1562,15 +1385,9 @@ fn a_pending_permission_takes_the_place_of_the_box_and_gives_it_back(cx: &mut Te
     let allow = format!("answer-chat-{asked}-allow-once");
     assert!(shows(cx, window, &deny));
     assert!(shows(cx, window, &allow));
-    let left = |cx: &mut TestAppContext, id: &str| {
-        cx.update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &ElementId::Name(id.into()))
-                .map(|element| element.bounds.left())
-        })
-        .unwrap()
-    };
+    let left = |cx: &mut TestAppContext, id: &str| left_of(cx, window, id);
     assert!(
-        left(cx, &deny) < left(cx, &allow),
+        left(cx, &deny).expect(&deny) < left(cx, &allow).expect(&allow),
         "the option that grants nothing comes first"
     );
     assert_eq!(
@@ -1700,15 +1517,7 @@ fn deleting_a_thread_forgets_its_draft_and_keeps_another_threads(cx: &mut TestAp
 // nothing, so the next word typed replaces what is selected, as in any other field.
 #[gpui::test]
 fn releasing_a_drag_over_the_draft_keeps_its_selection_and_copies_nothing(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let id = seed_running_thread(data.path(), Vec::new());
-    reveal(cx, window, &id);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    click(cx, window, "chat-prompt");
-    cx.simulate_input(window, "copy me");
-    wait_until(cx, |cx| {
-        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
-    });
+    let (window, _data) = draft_chat(cx);
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
     drag_over_draft(cx, window);
@@ -1733,23 +1542,9 @@ fn releasing_a_drag_over_the_draft_keeps_its_selection_and_copies_nothing(cx: &m
 
 #[gpui::test]
 fn the_copy_on_select_switch_off_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::Completed,
-                "Ran command",
-                Some(serde_json::json!({"command": "ls"})),
-                Some("line one\nline two"),
-            ),
-            message("m1", "Use cargo t here"),
-        ],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![ls_tool(), message("m1", "Use cargo t here")]);
+    open_work_row(cx, window);
     wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
@@ -1803,23 +1598,9 @@ fn drag_over_draft(cx: &mut TestAppContext, window: AnyWindowHandle) {
 // order, as plain text: the message's `code` arrives without its backticks.
 #[gpui::test]
 fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::Completed,
-                "Ran command",
-                Some(serde_json::json!({"command": "ls"})),
-                Some("line one\nline two"),
-            ),
-            message("m1", "Use `cargo t` here"),
-        ],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![ls_tool(), message("m1", "Use `cargo t` here")]);
+    open_work_row(cx, window);
     wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
@@ -1847,15 +1628,7 @@ fn a_drag_across_the_transcript_copies_its_words_in_reading_order(cx: &mut TestA
 // selection stays until the person types or clicks, as in any other field.
 #[gpui::test]
 fn a_keyboard_copy_of_the_draft_copies_it_and_says_nothing(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let id = seed_running_thread(data.path(), Vec::new());
-    reveal(cx, window, &id);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    click(cx, window, "chat-prompt");
-    cx.simulate_input(window, "copy me");
-    wait_until(cx, |cx| {
-        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
-    });
+    let (window, _data) = draft_chat(cx);
     cx.simulate_keystrokes(window, "shift-home");
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
@@ -1878,23 +1651,9 @@ fn a_keyboard_copy_of_the_draft_copies_it_and_says_nothing(cx: &mut TestAppConte
 // draft: the next keystrokes land there instead of being dropped.
 #[gpui::test]
 fn a_transcript_copy_leaves_the_keyboard_in_the_prompt(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(
-        cx,
-        vec![
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::Completed,
-                "Ran command",
-                Some(serde_json::json!({"command": "ls"})),
-                Some("line one\nline two"),
-            ),
-            message("m1", "Use `cargo t` here"),
-        ],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![ls_tool(), message("m1", "Use `cargo t` here")]);
+    open_work_row(cx, window);
     wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
     click(cx, window, "chat-prompt");
     cx.simulate_input(window, "and then");
@@ -1922,15 +1681,7 @@ fn a_transcript_copy_leaves_the_keyboard_in_the_prompt(cx: &mut TestAppContext) 
 // selected, because only the prompt's own text arms the copy.
 #[gpui::test]
 fn pressing_send_copies_no_part_of_the_draft(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let id = seed_running_thread(data.path(), Vec::new());
-    reveal(cx, window, &id);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    click(cx, window, "chat-prompt");
-    cx.simulate_input(window, "copy me");
-    wait_until(cx, |cx| {
-        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
-    });
+    let (window, _data) = draft_chat(cx);
     cx.simulate_keystrokes(window, "shift-home");
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
@@ -1954,23 +1705,9 @@ fn pressing_send_copies_no_part_of_the_draft(cx: &mut TestAppContext) {
 // Cmd+C repeats a copy the release already made: the chat says the word by its box, not a toast.
 #[gpui::test]
 fn a_keyboard_copy_of_the_transcripts_words_says_the_word(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::Completed,
-                "Ran command",
-                Some(serde_json::json!({"command": "ls"})),
-                Some("line one\nline two"),
-            ),
-            message("m1", "Use `cargo t` here"),
-        ],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![ls_tool(), message("m1", "Use `cargo t` here")]);
+    open_work_row(cx, window);
     wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
     set_preference(
         cx,
@@ -2006,17 +1743,8 @@ fn a_keyboard_copy_of_the_transcripts_words_says_the_word(cx: &mut TestAppContex
 // their shared row is what once let the kit sort them at random.
 #[gpui::test]
 fn a_command_copies_before_its_output(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Completed,
-            "Ran command",
-            Some(serde_json::json!({"command": "printf one\necho two"})),
-            Some("first output\nsecond output"),
-        )],
-    );
+    let (_kagan, window, _data) =
+        show_command_chat(cx, "printf one\necho two", "first output\nsecond output");
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     click(cx, window, "chat-work-1");
     wait_until(cx, |cx| shows(cx, window, "chat-command-1"));
@@ -2044,23 +1772,9 @@ fn a_command_copies_before_its_output(cx: &mut TestAppContext) {
 // over the activity strip, the words still copy.
 #[gpui::test]
 fn a_transcript_drag_released_over_the_list_copies_it(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::Completed,
-                "Ran command",
-                Some(serde_json::json!({"command": "ls"})),
-                Some("line one\nline two"),
-            ),
-            message("m1", "Use cargo t here"),
-        ],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![ls_tool(), message("m1", "Use cargo t here")]);
+    open_work_row(cx, window);
     wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
@@ -2106,15 +1820,7 @@ fn a_transcript_drag_released_over_the_prompt_box_copies_it(cx: &mut TestAppCont
 // nothing and keeps the selection.
 #[gpui::test]
 fn a_draft_drag_released_over_the_list_copies_nothing(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let id = seed_running_thread(data.path(), Vec::new());
-    reveal(cx, window, &id);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    click(cx, window, "chat-prompt");
-    cx.simulate_input(window, "copy me");
-    wait_until(cx, |cx| {
-        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
-    });
+    let (window, _data) = draft_chat(cx);
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
     let from = bounds_of(cx, window, "chat-prompt");
@@ -2160,35 +1866,11 @@ fn clipboard(cx: &mut TestAppContext) -> Option<String> {
 
 #[gpui::test]
 fn the_approval_card_denies_from_its_own_button(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let id = seed_thread(
-        data.path(),
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Pending,
-            "Run the tests",
-            Some(serde_json::json!({"command": "cargo t"})),
-            None,
-        )],
-    );
-    reveal(cx, window, &id);
+    let (_kagan, window, _data, id) = pending_permission_chat(cx);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    let _first = cx.update(|cx| {
-        kg_core::Workspace::ask_for_person(
-            Some(&id),
-            None,
-            "OpenCode wants to run a command".into(),
-            permission_options(),
-            cx,
-        )
-    });
+    let _first = ask_permission(cx, &id);
     cx.run_until_parked();
-    let asked = pending(cx, &id)
-        .first()
-        .expect("the question waits")
-        .id
-        .clone();
+    let asked = first_pending(cx, &id);
     let deny = format!("answer-chat-{}-reject-once", asked.0);
     wait_until(cx, |cx| shows(cx, window, &deny));
     click(cx, window, &deny);
@@ -2205,21 +1887,9 @@ fn escape_leaves_a_card_it_cannot_cancel(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = seed_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
-    let _first = cx.update(|cx| {
-        kg_core::Workspace::ask_for_person(
-            Some(&id),
-            None,
-            "OpenCode wants to run a command".into(),
-            permission_options(),
-            cx,
-        )
-    });
+    let _first = ask_permission(cx, &id);
     cx.run_until_parked();
-    let asked = pending(cx, &id)
-        .first()
-        .expect("the question waits")
-        .id
-        .clone();
+    let asked = first_pending(cx, &id);
     let card = format!("chat-approval-{}", asked.0);
     wait_until(cx, |cx| shows(cx, window, &card));
     cx.dispatch_action(window, crate::kagan::CancelTurn);
@@ -2240,21 +1910,9 @@ fn a_chats_permission_does_not_open_the_questions_pane(cx: &mut TestAppContext) 
     let id = seed_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
     wait_until(cx, |cx| !shows(cx, window, "right-tab-bar"));
-    let _first = cx.update(|cx| {
-        kg_core::Workspace::ask_for_person(
-            Some(&id),
-            None,
-            "OpenCode wants to run a command".into(),
-            permission_options(),
-            cx,
-        )
-    });
+    let _first = ask_permission(cx, &id);
     cx.run_until_parked();
-    let asked = pending(cx, &id)
-        .first()
-        .expect("the question waits")
-        .id
-        .clone();
+    let asked = first_pending(cx, &id);
     wait_until(cx, |cx| {
         shows(cx, window, &format!("chat-approval-{}", asked.0))
     });
@@ -2275,29 +1933,17 @@ fn a_chats_question_replaces_the_prompt_box_and_the_pane_keeps_out_of_its_way(
     let id = seed_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
     wait_until(cx, |cx| !shows(cx, window, "right-tab-bar"));
-    let _asked = cx.update(|cx| {
-        kg_core::Workspace::dispatch(
-            kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
-                id: id.clone(),
-                title: "Ship it?".into(),
-                options: permission_options(),
-                describe: Vec::new(),
-                other: false,
-                fields: Some(vec![kg_domain::AskField::Boolean {
-                    id: "beta".into(),
-                    label: "Include it?".into(),
-                    default: None,
-                }]),
-            }),
-            cx,
-        )
-    });
+    let _asked = ask_ship_it(
+        cx,
+        &id,
+        Some(vec![kg_domain::AskField::Boolean {
+            id: "beta".into(),
+            label: "Include it?".into(),
+            default: None,
+        }]),
+    );
     cx.run_until_parked();
-    let asked = pending(cx, &id)
-        .first()
-        .expect("the question waits")
-        .id
-        .clone();
+    let asked = first_pending(cx, &id);
     // The card takes the prompt box's place, so the pane leaves it alone.
     wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
     assert!(
@@ -2320,25 +1966,9 @@ fn a_docked_ask_without_other_does_not_offer_typing(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = seed_thread(data.path(), Vec::new());
     reveal(cx, window, &id);
-    let _asked = cx.update(|cx| {
-        kg_core::Workspace::dispatch(
-            kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
-                id: id.clone(),
-                title: "Ship it?".into(),
-                options: permission_options(),
-                describe: Vec::new(),
-                other: false,
-                fields: Some(Vec::new()),
-            }),
-            cx,
-        )
-    });
+    let _asked = ask_ship_it(cx, &id, Some(Vec::new()));
     cx.run_until_parked();
-    let asked = pending(cx, &id)
-        .first()
-        .expect("the question waits")
-        .id
-        .clone();
+    let asked = first_pending(cx, &id);
     wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
     assert_eq!(
         value_of(cx, window, &format!("ask-why-{}", asked.0)).as_deref(),
@@ -2357,25 +1987,9 @@ fn a_chats_question_keeps_an_open_pane_off_an_empty_questions_tab(cx: &mut TestA
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "right-tab-bar"));
     assert!(!shows(cx, window, "needs-you-body"), "Changes leads");
-    let _asked = cx.update(|cx| {
-        kg_core::Workspace::dispatch(
-            kg_domain::Op::Thread(kg_domain::ThreadOp::Ask {
-                id: id.clone(),
-                title: "Ship it?".into(),
-                options: permission_options(),
-                describe: Vec::new(),
-                other: false,
-                fields: Some(Vec::new()),
-            }),
-            cx,
-        )
-    });
+    let _asked = ask_ship_it(cx, &id, Some(Vec::new()));
     cx.run_until_parked();
-    let asked = pending(cx, &id)
-        .first()
-        .expect("the question waits")
-        .id
-        .clone();
+    let asked = first_pending(cx, &id);
     wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
     assert!(
         !shows(cx, window, "needs-you"),
@@ -2386,15 +2000,8 @@ fn a_chats_question_keeps_an_open_pane_off_an_empty_questions_tab(cx: &mut TestA
 
 #[gpui::test]
 fn a_question_closes_the_list_left_open_over_the_box(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data) = show_commands_chat(cx);
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-picker-overlay"));
     let id = ThreadId("thr_chat".into());
     let _asked = cx.update(|cx| {
@@ -2411,11 +2018,7 @@ fn a_question_closes_the_list_left_open_over_the_box(cx: &mut TestAppContext) {
         )
     });
     cx.run_until_parked();
-    let asked = pending(cx, &id)
-        .first()
-        .expect("the question waits")
-        .id
-        .clone();
+    let asked = first_pending(cx, &id);
     wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{}", asked.0)));
     assert!(
         !shows(cx, window, "chat-picker-overlay"),
@@ -2516,7 +2119,6 @@ fn a_thread_with_fewer_than_three_prompts_draws_no_meridian(cx: &mut TestAppCont
 #[gpui::test]
 fn a_thread_with_three_prompts_draws_the_meridian(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(3));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     assert!(shows(cx, window, "chat-meridian-tick-1"));
     assert!(shows(cx, window, "chat-meridian-tick-3"));
     assert_eq!(
@@ -2616,9 +2218,7 @@ fn the_meridian_never_paints_over_chat_messages(cx: &mut TestAppContext) {
 fn a_frame_maps_the_cached_marks_without_rebuilding_them(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-49"));
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
+    let chat = chat_view(cx, &kagan);
     let built = cx.update(|cx| chat.read(cx).mark_builds());
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::scroll_within(
@@ -2638,18 +2238,15 @@ fn a_frame_maps_the_cached_marks_without_rebuilding_them(cx: &mut TestAppContext
         "scrolling redraws the marks without rebuilding their lines"
     );
     // A row change does rebuild the one mark it reached, so the counter proves the frame read.
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 51,
-            at: Timestamp(3),
-            kind: EventKind::Message {
-                role: Role::User,
-                text: "one more question".into(),
-                message_id: Some("q25".into()),
-                attachments: Vec::new(),
-            },
+        51,
+        Timestamp(3),
+        EventKind::Message {
+            role: Role::User,
+            text: "one more question".into(),
+            message_id: Some("q25".into()),
+            attachments: Vec::new(),
         },
     );
     wait_until(cx, |cx| shows(cx, window, "chat-meridian-tick-51"));
@@ -2662,7 +2259,6 @@ fn a_frame_maps_the_cached_marks_without_rebuilding_them(cx: &mut TestAppContext
 #[gpui::test]
 fn every_prompt_draws_a_tick_and_an_answer_draws_none(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(5));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     for seq in [1_u64, 3, 5, 7, 9] {
         assert!(
             shows(cx, window, &format!("chat-meridian-tick-{seq}")),
@@ -2746,7 +2342,6 @@ fn crowded_marks_merge_and_say_how_many_messages(cx: &mut TestAppContext) {
 )]
 fn a_three_hundred_message_thread_never_becomes_a_ladder(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_meridian_chat_with(cx, turns(300));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     scroll_back_to(cx, &kagan, window, 600);
     wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
     let drawn: Vec<String> = (0..300_u64)
@@ -2795,7 +2390,6 @@ fn the_bar_marks_the_message_in_view_and_follows_the_scroll(cx: &mut TestAppCont
 #[gpui::test]
 fn a_hover_opens_the_ledger_after_a_moment(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     hover_meridian(cx, window);
     assert!(
         !shows(cx, window, "chat-ledger"),
@@ -2827,7 +2421,6 @@ fn a_hover_opens_the_ledger_after_a_moment(cx: &mut TestAppContext) {
 #[gpui::test]
 fn typing_filters_the_ledger(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     hover_meridian(cx, window);
     cx.executor().advance_clock(Duration::from_millis(200));
     cx.run_until_parked();
@@ -2863,7 +2456,6 @@ fn typing_filters_the_ledger(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_ledger_row_reads_its_message_and_returns_the_keyboard_to_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
     press_key(cx, window, "enter");
@@ -2889,7 +2481,6 @@ fn a_ledger_row_reads_its_message_and_returns_the_keyboard_to_it(cx: &mut TestAp
 #[gpui::test]
 fn a_click_on_a_ledger_row_reads_and_closes_like_enter(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
     click(cx, window, "chat-ledger-row-49");
@@ -2900,7 +2491,6 @@ fn a_click_on_a_ledger_row_reads_and_closes_like_enter(cx: &mut TestAppContext) 
 #[gpui::test]
 fn escape_closes_the_ledger_back_to_the_meridian(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     assert_eq!(
         focused_of(cx, window, "chat-meridian"),
@@ -2934,7 +2524,6 @@ fn escape_closes_the_ledger_back_to_the_meridian(cx: &mut TestAppContext) {
 #[gpui::test]
 fn tab_to_the_meridian_draws_its_ledger(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     // A window that is not active dispatches no focus path, so the test activates it first.
     cx.update_window(window, |_, window, _| window.activate_window())
         .unwrap();
@@ -2951,7 +2540,6 @@ fn tab_to_the_meridian_draws_its_ledger(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_click_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
     press_key(cx, window, "enter");
@@ -2965,7 +2553,6 @@ fn a_click_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
 #[gpui::test]
 fn tab_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
     press_key(cx, window, "enter");
@@ -2981,7 +2568,6 @@ fn tab_away_closes_a_keys_opened_ledger(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_hover_opened_ledger_closes_after_the_linger(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     hover_meridian(cx, window);
     cx.executor().advance_clock(Duration::from_millis(200));
     cx.run_until_parked();
@@ -3001,40 +2587,20 @@ fn a_hover_opened_ledger_closes_after_the_linger(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_pointer_reaches_a_hover_opened_ledger_from_a_low_tick(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
-    let transcript = bounds_of(cx, window, "chat-transcript");
-    let from = gpui::point(
-        transcript.right() - gpui::px(30.),
-        transcript.bottom() - gpui::px(50.),
-    );
-    hover_to(cx, window, from);
-    cx.executor().advance_clock(Duration::from_millis(200));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
-    let card = bounds_of(cx, window, "chat-ledger");
+    let (from, card) = open_rail_ledger(cx, window);
     let to = gpui::point(card.left() + gpui::px(6.), card.top() + gpui::px(6.));
-    for step in [1_u8, 2, 3, 4, 5, 6, 7, 8] {
-        let share = f32::from(step) / 8.;
-        hover_to(
-            cx,
-            window,
-            gpui::point(
-                from.x + (to.x - from.x) * share,
-                from.y + (to.y - from.y) * share,
-            ),
-        );
+    walk_hover(cx, window, from, to, |cx, step| {
         assert!(
             shows(cx, window, "chat-ledger"),
             "the card closed {step} steps out from the rail"
         );
-    }
+    });
 }
 
 // The card stands on the point the person aimed at, and never leaves the transcript.
 #[gpui::test]
 fn the_ledger_opens_at_the_point_that_was_hovered(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     let transcript = bounds_of(cx, window, "chat-transcript");
     let inset = gpui::px(8.);
     let x = transcript.right() - gpui::px(30.);
@@ -3104,29 +2670,10 @@ fn tab_to_the_meridian_opens_the_ledger_at_the_message_in_view(cx: &mut TestAppC
 #[gpui::test]
 fn crossing_from_the_rail_to_the_card_moves_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
-    let transcript = bounds_of(cx, window, "chat-transcript");
-    let from = gpui::point(
-        transcript.right() - gpui::px(30.),
-        transcript.bottom() - gpui::px(50.),
-    );
-    hover_to(cx, window, from);
-    cx.executor().advance_clock(Duration::from_millis(200));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
-    let card = bounds_of(cx, window, "chat-ledger");
+    let (from, card) = open_rail_ledger(cx, window);
     // Cross to the card itself, then into the gap beside it: the card keeps every pixel.
     let to = card.center();
-    for step in [1_u8, 2, 3, 4, 5, 6, 7, 8] {
-        let share = f32::from(step) / 8.;
-        hover_to(
-            cx,
-            window,
-            gpui::point(
-                from.x + (to.x - from.x) * share,
-                from.y + (to.y - from.y) * share,
-            ),
-        );
+    walk_hover(cx, window, from, to, |cx, step| {
         assert!(
             shows(cx, window, "chat-ledger"),
             "the card closed {step} steps out from the rail"
@@ -3136,7 +2683,7 @@ fn crossing_from_the_rail_to_the_card_moves_nothing(cx: &mut TestAppContext) {
             card,
             "the card moved {step} steps out from the rail"
         );
-    }
+    });
     let gap = gpui::point(card.right() + gpui::px(4.), card.center().y);
     hover_to(cx, window, gap);
     assert_eq!(
@@ -3191,7 +2738,6 @@ fn a_click_on_the_rail_pins_the_ledger_open(cx: &mut TestAppContext) {
 #[gpui::test]
 fn typing_never_moves_the_ledger_field_or_its_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
     press_key(cx, window, "enter");
@@ -3270,7 +2816,6 @@ fn a_press_in_the_composer_closes_a_pinned_ledger(cx: &mut TestAppContext) {
 #[gpui::test]
 fn opt_arrows_step_between_prompts_without_the_ledger(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_meridian_chat_with(cx, turns(25));
-    wait_until(cx, |cx| shows(cx, window, "chat-meridian"));
     // Escape first, so the meridian holds the keyboard with its ledger closed.
     click(cx, window, "chat-meridian");
     wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
@@ -3689,18 +3234,7 @@ fn a_load_that_fails_still_draws_the_events_after_it(cx: &mut TestAppContext) {
     let (kagan, _window, data) = open(cx);
     // The store holds this thread and the workspace has never heard of it, so its load fails.
     let id = seed_acp_thread(data.path());
-    let view = kagan.downgrade();
-    let window = cx
-        .add_window(|window, cx| {
-            crate::kagan::chat::ChatView::new(
-                id.clone(),
-                view,
-                crate::kagan::chat::Place::Center,
-                window,
-                cx,
-            )
-        })
-        .into();
+    let (_chat, window) = standalone_chat(cx, &kagan, &id);
     cx.run_until_parked();
     assert!(!shows(cx, window, "chat-message-1"), "nothing was read");
     emit(cx, agent_said(&id, 1, "the first word"));
@@ -3716,30 +3250,14 @@ fn a_failed_load_says_why_and_a_second_showing_reads_again(cx: &mut TestAppConte
     let (kagan, _window, data) = open(cx);
     // The store holds this thread and the workspace has never heard of it, so its load fails.
     let id = seed_thread(data.path(), vec![message("a1", "the first word")]);
-    let view = kagan.downgrade();
-    let window = cx
-        .add_window(|window, cx| {
-            crate::kagan::chat::ChatView::new(
-                id.clone(),
-                view,
-                crate::kagan::chat::Place::Center,
-                window,
-                cx,
-            )
-        })
-        .into();
+    let (chat, window) = standalone_chat(cx, &kagan, &id);
     cx.run_until_parked();
     assert!(
         value_of(cx, window, "chat-note")
             .is_some_and(|text| text.contains("Could not read this chat's log")),
         "the box says why the log is missing"
     );
-    let chat = cx
-        .update_window(window, |root, _, _| {
-            root.downcast::<crate::kagan::chat::ChatView>().ok()
-        })
-        .unwrap()
-        .expect("the chat is the window's root");
+
     refresh(cx, &id);
     cx.update_window(window, |_, window, cx| {
         chat.update(cx, |chat, cx| chat.reshown(window, cx));
@@ -3791,17 +3309,7 @@ fn a_rewritten_draft_undoes_with_the_normal_key(cx: &mut TestAppContext) {
     let (kagan, _window, _data) = open(cx);
     // A running thread, so the box takes typing; the view is drawn on its own so it has the key.
     let id = run_shell(cx);
-    let handle = cx.add_window(|window, cx| {
-        crate::kagan::chat::ChatView::new(
-            id.clone(),
-            kagan.downgrade(),
-            crate::kagan::chat::Place::Center,
-            window,
-            cx,
-        )
-    });
-    let chat = handle.root(cx).unwrap();
-    let window: AnyWindowHandle = handle.into();
+    let (chat, window) = standalone_chat(cx, &kagan, &id);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
     assert_eq!(disabled(cx, window, "chat-prompt"), Some(false));
     click(cx, window, "chat-prompt");
@@ -3879,16 +3387,7 @@ fn an_empty_transcript_centers_one_quiet_line_in_the_column(cx: &mut TestAppCont
 
 #[gpui::test]
 fn a_chat_that_exited_says_it_once_and_offers_start_again(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            EventKind::Started,
-            EventKind::Exited {
-                code: Some(0),
-                signal: None,
-            },
-        ],
-    );
+    let (_kagan, window, _data) = show_chat_with(cx, exited_chat());
     wait_until(cx, |cx| {
         hint_of(cx, window, "chat-prompt").as_deref()
             == Some("OpenCode stopped (exit 0). Start it again to send.")
@@ -3903,16 +3402,7 @@ fn a_chat_that_exited_says_it_once_and_offers_start_again(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_stopped_chat_takes_no_typing_in_its_prompt(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            EventKind::Started,
-            EventKind::Exited {
-                code: Some(0),
-                signal: None,
-            },
-        ],
-    );
+    let (_kagan, window, _data) = show_chat_with(cx, exited_chat());
     wait_until(cx, |cx| {
         hint_of(cx, window, "chat-prompt")
             .is_some_and(|hint| hint.starts_with("OpenCode stopped (exit 0)."))
@@ -3945,16 +3435,13 @@ fn a_thread_without_a_reading_draws_only_its_project_chip(cx: &mut TestAppContex
     );
     assert!(!shows(cx, window, "chat-state"), "no state word");
     // The gauge arrives with the agent's own reading, and the row comes with it.
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 3,
-            at: Timestamp(3),
-            kind: EventKind::Usage {
-                used: 42_000,
-                size: 200_000,
-            },
+        3,
+        Timestamp(3),
+        EventKind::Usage {
+            used: 42_000,
+            size: 200_000,
         },
     );
     wait_until(cx, |cx| {
@@ -4025,9 +3512,7 @@ fn a_stopped_box_with_a_draft_shows_how_it_ended_under_it(cx: &mut TestAppContex
         ],
     );
     reveal(cx, window, &id);
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
+    let chat = chat_view(cx, &kagan);
     cx.update_window(window, |_, window, cx| {
         chat.update(cx, |chat, cx| chat.set_draft("one more".into(), window, cx));
     })
@@ -4097,14 +3582,7 @@ fn the_plan_card_draws_its_title_on_one_row(cx: &mut TestAppContext) {
         }],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-card-plan"));
-    let bounds = |cx: &mut TestAppContext, id: &str| {
-        cx.update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &ElementId::Name(id.into()))
-                .map(|element| element.bounds)
-        })
-        .unwrap()
-        .unwrap_or_else(|| panic!("{id}"))
-    };
+    let bounds = |cx: &mut TestAppContext, id: &str| bounds_of(cx, window, id);
     let card = bounds(cx, "chat-card-plan");
     let title = bounds(cx, "chat-card-plan-title");
     assert!(
@@ -4226,13 +3704,7 @@ fn an_archived_chat_offers_no_way_on(cx: &mut TestAppContext) {
     let id = seed_thread_in(
         data.path(),
         Some(kg_domain::EnvironmentId("env_kagan".into())),
-        vec![
-            EventKind::Started,
-            EventKind::Exited {
-                code: Some(0),
-                signal: None,
-            },
-        ],
+        exited_chat(),
     );
     reveal(cx, window, &id);
     wait_until(cx, |cx| shows(cx, window, "chat-start-again"));
@@ -4299,16 +3771,7 @@ fn a_stopped_chats_more_menu_opens_the_start_screen_and_saves_diagnostics(cx: &m
 
 #[gpui::test]
 fn a_stopped_chat_with_nothing_quiet_to_offer_draws_no_more_menu(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            EventKind::Started,
-            EventKind::Exited {
-                code: Some(0),
-                signal: None,
-            },
-        ],
-    );
+    let (_kagan, window, _data) = show_chat_with(cx, exited_chat());
     assert!(shows(cx, window, "chat-start-again"));
     assert!(!shows(cx, window, "chat-more"));
 }
@@ -4734,14 +4197,7 @@ fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
     click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
-    let bounds = |cx: &mut TestAppContext, id: &str| {
-        cx.update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &ElementId::Name(id.into()))
-                .map(|element| element.bounds)
-        })
-        .unwrap()
-        .unwrap_or_else(|| panic!("{id}"))
-    };
+    let bounds = |cx: &mut TestAppContext, id: &str| bounds_of(cx, window, id);
     let last = bounds(cx, "chat-option-mode-plan");
     let chip = bounds(cx, "chat-option-mode");
     assert!(
@@ -4827,18 +4283,7 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
         shows(cx, window, "chat-option-mode-bypassPermissions")
     });
     click(cx, window, "chat-option-mode-bypassPermissions");
-    wait_until(cx, |cx| dialog(cx, window));
-    assert!(
-        !shows(cx, window, "chat-note"),
-        "a risky mode reaches the agent only after the person confirms"
-    );
-    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
-    wait_until(cx, |cx| !dialog(cx, window));
-    assert!(!shows(cx, window, "chat-note"), "cancel dispatches nothing");
-    assert_eq!(
-        value_of(cx, window, "chat-option-mode").as_deref(),
-        Some("Manual")
-    );
+    cancel_risky_mode_dialog(cx, window, "Manual");
 
     click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| {
@@ -4993,17 +4438,7 @@ fn typing_chat(
 ) {
     let (kagan, _window, data) = open(cx);
     let id = run_shell(cx);
-    let handle = cx.add_window(|window, cx| {
-        crate::kagan::chat::ChatView::new(
-            id.clone(),
-            kagan.downgrade(),
-            crate::kagan::chat::Place::Center,
-            window,
-            cx,
-        )
-    });
-    let chat = handle.root(cx).unwrap();
-    let window: AnyWindowHandle = handle.into();
+    let (chat, window) = standalone_chat(cx, &kagan, &id);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
     (chat, window, data)
 }
@@ -5068,17 +4503,7 @@ fn an_empty_box_is_one_line_and_a_draft_stops_at_six(cx: &mut TestAppContext) {
 fn a_new_row_grows_the_transcript_and_keeps_the_reading_position(cx: &mut TestAppContext) {
     let (kagan, _window, data) = open(cx);
     let id = seed_acp_thread(data.path());
-    let handle = cx.add_window(|window, cx| {
-        crate::kagan::chat::ChatView::new(
-            id.clone(),
-            kagan.downgrade(),
-            crate::kagan::chat::Place::Center,
-            window,
-            cx,
-        )
-    });
-    let chat = handle.root(cx).unwrap();
-    let window: AnyWindowHandle = handle.into();
+    let (chat, window) = standalone_chat(cx, &kagan, &id);
     cx.run_until_parked();
     let state = |cx: &mut TestAppContext| {
         let chat = chat.clone();
@@ -5196,13 +4621,7 @@ fn a_long_thread_keeps_its_command_list(cx: &mut TestAppContext) {
     events.extend(turns(150));
     let (_kagan, window, _data) = show_running_chat(cx, events);
     wait_until(cx, |cx| shows(cx, window, "chat-message-301"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
     assert!(
         shows(cx, window, "chat-command-row-review"),
@@ -5219,15 +4638,12 @@ fn an_explicit_empty_options_clear_is_not_resurrected(cx: &mut TestAppContext) {
     events.extend(turns(150));
     let (kagan, window, _data) = show_running_chat(cx, events);
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 302,
-            at: Timestamp(2),
-            kind: EventKind::Options {
-                options: Vec::new(),
-            },
+        302,
+        Timestamp(2),
+        EventKind::Options {
+            options: Vec::new(),
         },
     );
     wait_until(cx, |cx| !shows(cx, window, "chat-model-chip"));
@@ -5322,14 +4738,7 @@ fn kg_ui_opens_the_chip_and_picks_a_model(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_popover_searches_the_models_and_a_pick_closes_it(cx: &mut TestAppContext) {
-    let models: Vec<(String, String)> = (0..82)
-        .map(|index| (format!("m{index}"), format!("Model {index}")))
-        .collect();
-    let offered: Vec<(&str, &str)> = models
-        .iter()
-        .map(|(value, name)| (value.as_str(), name.as_str()))
-        .collect();
-    let (_kagan, window, _data) = show_running_chat(cx, vec![model("m0", &offered)]);
+    let (_kagan, window, _data) = show_running_chat(cx, vec![many_models("m0", 82)]);
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
     click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
@@ -5434,14 +4843,7 @@ fn the_arrow_keys_keep_the_row_they_move_to_on_screen(cx: &mut TestAppContext) {
 // The chip names one model, so the list the popover opens with has to show that model's check.
 #[gpui::test]
 fn the_popover_opens_on_the_model_in_force(cx: &mut TestAppContext) {
-    let models: Vec<(String, String)> = (0..40)
-        .map(|index| (format!("m{index}"), format!("Model {index}")))
-        .collect();
-    let offered: Vec<(&str, &str)> = models
-        .iter()
-        .map(|(value, name)| (value.as_str(), name.as_str()))
-        .collect();
-    let (_kagan, window, _data) = show_running_chat(cx, vec![model("m20", &offered)]);
+    let (_kagan, window, _data) = show_running_chat(cx, vec![many_models("m20", 40)]);
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
     click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-m20"));
@@ -5537,14 +4939,7 @@ fn only_the_edge_that_cuts_a_row_fades(cx: &mut TestAppContext) {
 // picks a row the person cannot see is a wrong pick.
 #[gpui::test]
 fn a_filter_keeps_the_row_it_moves_the_cursor_to_on_screen(cx: &mut TestAppContext) {
-    let models: Vec<(String, String)> = (0..40)
-        .map(|index| (format!("m{index}"), format!("Model {index}")))
-        .collect();
-    let offered: Vec<(&str, &str)> = models
-        .iter()
-        .map(|(value, name)| (value.as_str(), name.as_str()))
-        .collect();
-    let (_kagan, window, _data) = show_running_chat(cx, vec![model("m0", &offered)]);
+    let (_kagan, window, _data) = show_running_chat(cx, vec![many_models("m0", 40)]);
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
     click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
@@ -5672,20 +5067,7 @@ fn a_long_mode_truncates_and_leaves_the_chip_and_send_in_the_bar(cx: &mut TestAp
 // takes that row: scrolling to the row the step left put the cursor above the list.
 #[gpui::test]
 fn the_up_keys_keep_the_row_they_move_to_on_screen(cx: &mut TestAppContext) {
-    let models: Vec<(String, String, String)> = (0..40)
-        .map(|index| {
-            (
-                format!("m{index}"),
-                format!("Model {index}"),
-                format!("Description number {index}"),
-            )
-        })
-        .collect();
-    let offered: Vec<(&str, &str, &str)> = models
-        .iter()
-        .map(|(value, name, description)| (value.as_str(), name.as_str(), description.as_str()))
-        .collect();
-    let (_kagan, window, _data) = show_running_chat(cx, vec![described_model("m20", &offered)]);
+    let (_kagan, window, _data) = show_running_chat(cx, vec![many_described_models("m20", 40)]);
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
     click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-m20"));
@@ -5711,20 +5093,7 @@ fn the_up_keys_keep_the_row_they_move_to_on_screen(cx: &mut TestAppContext) {
 // whole above the fade rather than dimmed under it.
 #[gpui::test]
 fn the_row_the_list_opens_on_is_never_the_one_the_fade_dims(cx: &mut TestAppContext) {
-    let models: Vec<(String, String, String)> = (0..40)
-        .map(|index| {
-            (
-                format!("m{index}"),
-                format!("Model {index}"),
-                format!("Description number {index}"),
-            )
-        })
-        .collect();
-    let offered: Vec<(&str, &str, &str)> = models
-        .iter()
-        .map(|(value, name, description)| (value.as_str(), name.as_str(), description.as_str()))
-        .collect();
-    let (_kagan, window, _data) = show_running_chat(cx, vec![described_model("m20", &offered)]);
+    let (_kagan, window, _data) = show_running_chat(cx, vec![many_described_models("m20", 40)]);
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
     click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-m20"));
@@ -5961,12 +5330,7 @@ fn a_cancelled_turn_says_it_stopped(cx: &mut TestAppContext) {
                 Some(serde_json::json!({"file_path": "auth.spec.ts"})),
                 Some("one line"),
             ),
-            EventKind::Message {
-                role: Role::Agent,
-                text: "Found it.".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
+            said(Role::Agent, "Found it."),
             EventKind::TurnEnded {
                 outcome: kg_domain::TurnOutcome::Interrupted,
                 error: None,
@@ -5981,14 +5345,11 @@ fn a_cancelled_turn_says_it_stopped(cx: &mut TestAppContext) {
 fn the_state_word_sits_at_the_rows_right_end(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
     let start = now(cx).0 - 1_000;
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(start),
-            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
-        },
+        1,
+        Timestamp(start),
+        call_again("t1", "cargo t", ToolStatus::InProgress),
     );
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     assert_eq!(
@@ -6091,14 +5452,7 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
     assert_eq!(label(cx, window, "chat-option-mode"), "Mode: Off");
     click(cx, window, "chat-option-mode");
-    wait_until(cx, |cx| dialog(cx, window));
-    assert!(
-        !shows(cx, window, "chat-note"),
-        "a risky mode reaches the agent only after the person confirms"
-    );
-    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
-    wait_until(cx, |cx| !dialog(cx, window));
-    assert!(!shows(cx, window, "chat-note"), "cancel dispatches nothing");
+    cancel_risky_mode_dialog(cx, window, "Off");
     assert_eq!(
         value_of(cx, window, "chat-option-mode").as_deref(),
         Some("Off"),
@@ -6467,17 +5821,28 @@ fn answering_chat(
     (kagan, window, data, id)
 }
 
-#[gpui::test]
-fn a_send_while_the_agent_answers_waits_over_the_box_and_deletes(cx: &mut TestAppContext) {
-    let (kagan, window, _data, id) = answering_chat(cx);
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
+fn drafted_answering_chat(
+    cx: &mut TestAppContext,
+    draft: &str,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ThreadId,
+) {
+    let (kagan, window, data, id) = answering_chat(cx);
+    let chat = chat_view(cx, &kagan);
     cx.update_window(window, |_, window, cx| {
-        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
+        chat.update(cx, |chat, cx| chat.set_draft(draft.into(), window, cx));
     })
     .unwrap();
     wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    (kagan, window, data, id)
+}
+
+#[gpui::test]
+fn a_send_while_the_agent_answers_waits_over_the_box_and_deletes(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, id) = drafted_answering_chat(cx, "two");
     click(cx, window, "chat-send");
     wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
     assert_eq!(waiting(&id, cx), ["two"]);
@@ -6517,17 +5882,7 @@ fn a_send_while_the_agent_answers_waits_over_the_box_and_deletes(cx: &mut TestAp
 
 #[gpui::test]
 fn a_multiline_queued_message_stays_on_one_row(cx: &mut TestAppContext) {
-    let (kagan, window, _data, _id) = answering_chat(cx);
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
-    cx.update_window(window, |_, window, cx| {
-        chat.update(cx, |chat, cx| {
-            chat.set_draft("one\ntwo\nthree".into(), window, cx);
-        });
-    })
-    .unwrap();
-    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    let (_kagan, window, _data, _id) = drafted_answering_chat(cx, "one\ntwo\nthree");
     click(cx, window, "chat-send");
     wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
     let text = value_of(cx, window, "chat-queue-1").expect("the queued row's text");
@@ -6549,20 +5904,8 @@ fn a_multiline_queued_message_stays_on_one_row(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_short_output_block_is_only_as_tall_as_its_lines(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Completed,
-            "Ran command",
-            Some(serde_json::json!({"command": "ls"})),
-            Some("one"),
-        )],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let (_kagan, window, _data) = show_command_chat(cx, "ls", "one");
+    open_work_row(cx, window);
     let height = height_of(cx, window, "chat-terminal-1");
     assert!(height < 60., "a one-line block took {height}");
 }
@@ -6573,40 +5916,16 @@ fn a_long_output_block_stops_at_its_maximum(cx: &mut TestAppContext) {
         .map(|n| format!("line {n}"))
         .collect::<Vec<_>>()
         .join("\n");
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Completed,
-            "Ran command",
-            Some(serde_json::json!({"command": "ls"})),
-            Some(&lines),
-        )],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let (_kagan, window, _data) = show_command_chat(cx, "ls", &lines);
+    open_work_row(cx, window);
     let height = height_of(cx, window, "chat-terminal-1");
     assert_eq!(height, 240., "a forty-line block took {height}");
 }
 
 #[gpui::test]
 fn an_output_block_reads_without_the_agents_fence(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Completed,
-            "Ran command",
-            Some(serde_json::json!({"command": "ls"})),
-            Some("```console\none\ntwo\n```"),
-        )],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let (_kagan, window, _data) = show_command_chat(cx, "ls", "```console\none\ntwo\n```");
+    open_work_row(cx, window);
     assert_eq!(
         value_of(cx, window, "chat-terminal-1").as_deref(),
         Some("one\ntwo")
@@ -6615,20 +5934,8 @@ fn an_output_block_reads_without_the_agents_fence(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_blocks_copy_waits_for_the_pointer_and_copies_what_it_shows(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Completed,
-            "Ran command",
-            Some(serde_json::json!({"command": "ls"})),
-            Some("one\ntwo"),
-        )],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
-    click(cx, window, "chat-work-1");
-    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+    let (_kagan, window, _data) = show_command_chat(cx, "ls", "one\ntwo");
+    open_work_row(cx, window);
     assert!(
         !shows(cx, window, "chat-terminal-1-copy"),
         "a block's Copy waits for the pointer"
@@ -6649,16 +5956,7 @@ fn chat_window(
     let id = seed_running_thread(data.path(), events);
     refresh(cx, &id);
     answering(&id, cx);
-    let handle = cx.add_window(|window, cx| {
-        crate::kagan::chat::ChatView::new(
-            id.clone(),
-            kagan.downgrade(),
-            crate::kagan::chat::Place::Center,
-            window,
-            cx,
-        )
-    });
-    let window: AnyWindowHandle = handle.into();
+    let (_chat, window) = standalone_chat(cx, &kagan, &id);
     wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
     (window, data)
 }
@@ -6679,32 +5977,18 @@ fn call_again(id: &str, command: &str, status: ToolStatus) -> EventKind {
 fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 1_000;
-    emit(
+    emit_chat(cx, 1, Timestamp(start), EventKind::TurnStarted);
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(start),
-            kind: EventKind::TurnStarted,
-        },
+        2,
+        Timestamp(start),
+        call_again("t1", "cargo t", ToolStatus::Completed),
     );
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at: Timestamp(start),
-            kind: call_again("t1", "cargo t", ToolStatus::Completed),
-        },
-    );
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 3,
-            at: Timestamp(start + 1_000),
-            kind: call_again("t2", "cargo test one", ToolStatus::InProgress),
-        },
+        3,
+        Timestamp(start + 1_000),
+        call_again("t2", "cargo test one", ToolStatus::InProgress),
     );
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
     assert_eq!(
@@ -6755,9 +6039,7 @@ fn the_terminal_key_takes_the_chat_back_from_the_sidebar(cx: &mut TestAppContext
 #[gpui::test]
 fn the_secondary_enter_steers_the_draft_into_the_queue_first(cx: &mut TestAppContext) {
     let (kagan, window, _data, id) = answering_chat(cx);
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
+    let chat = chat_view(cx, &kagan);
     cx.update_window(window, |_, window, cx| {
         chat.update(cx, |chat, cx| chat.set_draft("now".into(), window, cx));
     })
@@ -6776,15 +6058,7 @@ fn the_secondary_enter_steers_the_draft_into_the_queue_first(cx: &mut TestAppCon
 
 #[gpui::test]
 fn edit_rewrites_the_waiting_message_and_cancel_leaves_it(cx: &mut TestAppContext) {
-    let (kagan, window, _data, id) = answering_chat(cx);
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
-    cx.update_window(window, |_, window, cx| {
-        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
-    })
-    .unwrap();
-    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    let (_kagan, window, _data, id) = drafted_answering_chat(cx, "two");
     click(cx, window, "chat-send");
     wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
     click(cx, window, "chat-queue-edit-1");
@@ -6825,14 +6099,11 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
     );
     // A message is a boundary: the work after it opens a group below it and is the live last row.
     let at = now(cx);
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 4,
-            at,
-            kind: call_again("t2", "cargo test one", ToolStatus::InProgress),
-        },
+        4,
+        at,
+        call_again("t2", "cargo test one", ToolStatus::InProgress),
     );
     wait_until(cx, |cx| {
         label(cx, window, "chat-turn-4") == "Working · 1 step Running command cargo test one"
@@ -6852,23 +6123,12 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
 fn a_groups_span_is_the_turn_it_belongs_to(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 40_000;
-    emit(
+    emit_chat(cx, 1, Timestamp(start), EventKind::TurnStarted);
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(start),
-            kind: EventKind::TurnStarted,
-        },
-    );
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at: Timestamp(start + 40_000),
-            kind: call_again("t1", "cargo t", ToolStatus::Completed),
-        },
+        2,
+        Timestamp(start + 40_000),
+        call_again("t1", "cargo t", ToolStatus::Completed),
     );
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-row-turn-meta-2"));
@@ -6877,16 +6137,13 @@ fn a_groups_span_is_the_turn_it_belongs_to(cx: &mut TestAppContext) {
         Some("40 s"),
         "the live row counts from the turn's start, not from its first step"
     );
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 3,
-            at: Timestamp(start + 59_000),
-            kind: EventKind::TurnEnded {
-                outcome: kg_domain::TurnOutcome::Completed,
-                error: None,
-            },
+        3,
+        Timestamp(start + 59_000),
+        EventKind::TurnEnded {
+            outcome: kg_domain::TurnOutcome::Completed,
+            error: None,
         },
     );
     cx.run_until_parked();
@@ -6902,14 +6159,11 @@ fn a_groups_span_is_the_turn_it_belongs_to(cx: &mut TestAppContext) {
 fn a_running_steps_time_counts_while_no_event_arrives(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 32_000;
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(start),
-            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
-        },
+        1,
+        Timestamp(start),
+        call_again("t1", "cargo t", ToolStatus::InProgress),
     );
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-row-meta-1").as_deref() == Some("32 s")
@@ -6920,14 +6174,11 @@ fn a_running_steps_time_counts_while_no_event_arrives(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-row-meta-1").as_deref() == Some("33 s")
     });
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at: Timestamp(start + 34_000),
-            kind: call_again("t1", "cargo t", ToolStatus::Completed),
-        },
+        2,
+        Timestamp(start + 34_000),
+        call_again("t1", "cargo t", ToolStatus::Completed),
     );
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-row-meta-1").as_deref() == Some("34 s")
@@ -6946,23 +6197,12 @@ fn a_running_steps_time_counts_while_no_event_arrives(cx: &mut TestAppContext) {
 fn a_running_groups_time_counts_while_no_event_arrives(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 5_000;
-    emit(
+    emit_chat(cx, 1, Timestamp(start), EventKind::TurnStarted);
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(start),
-            kind: EventKind::TurnStarted,
-        },
-    );
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at: Timestamp(start),
-            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
-        },
+        2,
+        Timestamp(start),
+        call_again("t1", "cargo t", ToolStatus::InProgress),
     );
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-row-turn-meta-2").as_deref() == Some("5 s")
@@ -6973,16 +6213,13 @@ fn a_running_groups_time_counts_while_no_event_arrives(cx: &mut TestAppContext) 
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-row-turn-meta-2").as_deref() == Some("6 s")
     });
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 3,
-            at: Timestamp(start + 9_000),
-            kind: EventKind::TurnEnded {
-                outcome: kg_domain::TurnOutcome::Completed,
-                error: None,
-            },
+        3,
+        Timestamp(start + 9_000),
+        EventKind::TurnEnded {
+            outcome: kg_domain::TurnOutcome::Completed,
+            error: None,
         },
     );
     wait_until(cx, |cx| {
@@ -7005,23 +6242,17 @@ fn the_narrowest_row_keeps_its_state_word_and_its_number_whole(cx: &mut TestAppC
     cx.simulate_window_resize(window, gpui::size(gpui::px(480.), gpui::px(600.)));
     // A call that has been running for 28 s: the row's number is a span, with its unit.
     let end = now(cx).0;
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(end - 28_000),
-            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
-        },
+        1,
+        Timestamp(end - 28_000),
+        call_again("t1", "cargo t", ToolStatus::InProgress),
     );
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at: Timestamp(end),
-            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
-        },
+        2,
+        Timestamp(end),
+        call_again("t1", "cargo t", ToolStatus::InProgress),
     );
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
@@ -7086,18 +6317,10 @@ fn a_long_tool_name_is_cut_so_the_rows_state_word_shows(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_heredoc_command_reads_on_one_line(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
+    let (_kagan, window, _data) = show_command_chat(
         cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Completed,
-            "Ran command",
-            Some(serde_json::json!({
-                "command": "cd repo && python3 - <<'PY'\nfrom pathlib import Path\nprint(Path('src/lib.rs').read_text())\nPY"
-            })),
-            Some("ok"),
-        )],
+        "cd repo && python3 - <<'PY'\nfrom pathlib import Path\nprint(Path('src/lib.rs').read_text())\nPY",
+        "ok",
     );
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     let name = label(cx, window, "chat-work-1");
@@ -7164,17 +6387,7 @@ fn a_turn_whose_thread_stopped_does_not_read_working(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_expanded_command_shows_the_whole_command(cx: &mut TestAppContext) {
     let command = "cd repo && python3 - <<'PY'\nfrom pathlib import Path\nprint(Path('src/lib.rs').read_text())\nPY";
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Completed,
-            "Ran command",
-            Some(serde_json::json!({ "command": command })),
-            Some("ok"),
-        )],
-    );
+    let (_kagan, window, _data) = show_command_chat(cx, command, "ok");
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     click(cx, window, "chat-work-1");
     wait_until(cx, |cx| shows(cx, window, "chat-command-1"));
@@ -7199,32 +6412,18 @@ fn an_expanded_command_shows_the_whole_command(cx: &mut TestAppContext) {
 fn a_group_and_its_first_step_name_their_own_nodes(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 28_000;
-    emit(
+    emit_chat(cx, 1, Timestamp(start), EventKind::TurnStarted);
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(start),
-            kind: EventKind::TurnStarted,
-        },
+        2,
+        Timestamp(start),
+        call_again("t1", "cargo t", ToolStatus::InProgress),
     );
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at: Timestamp(start),
-            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
-        },
-    );
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 3,
-            at: Timestamp(start + 28_000),
-            kind: call_again("t1", "cargo t", ToolStatus::Completed),
-        },
+        3,
+        Timestamp(start + 28_000),
+        call_again("t1", "cargo t", ToolStatus::Completed),
     );
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
@@ -7253,14 +6452,11 @@ fn a_long_command_is_cut_on_a_word_at_the_narrowest_row(cx: &mut TestAppContext)
     cx.simulate_window_resize(window, gpui::size(gpui::px(480.), gpui::px(600.)));
     cx.run_until_parked();
     let start = now(cx).0 - 1_000;
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(start),
-            kind: call_again("t1", command, ToolStatus::InProgress),
-        },
+        1,
+        Timestamp(start),
+        call_again("t1", command, ToolStatus::InProgress),
     );
     // The row is cut to the width the list reported at its last paint, which the resize moves.
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
@@ -7273,6 +6469,93 @@ fn a_long_command_is_cut_on_a_word_at_the_narrowest_row(cx: &mut TestAppContext)
 }
 
 // The width of a title at the row's own type: the theme's mono face at the small size.
+fn open_rail_ledger(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+) -> (gpui::Point<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    let from = gpui::point(
+        transcript.right() - gpui::px(30.),
+        transcript.bottom() - gpui::px(50.),
+    );
+    hover_to(cx, window, from);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-ledger"));
+    let card = bounds_of(cx, window, "chat-ledger");
+    (from, card)
+}
+
+fn walk_hover(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    from: gpui::Point<gpui::Pixels>,
+    to: gpui::Point<gpui::Pixels>,
+    mut check: impl FnMut(&mut TestAppContext, u8),
+) {
+    for step in [1_u8, 2, 3, 4, 5, 6, 7, 8] {
+        let share = f32::from(step) / 8.;
+        hover_to(
+            cx,
+            window,
+            gpui::point(
+                from.x + (to.x - from.x) * share,
+                from.y + (to.y - from.y) * share,
+            ),
+        );
+        check(cx, step);
+    }
+}
+
+fn emit_long_command(cx: &mut TestAppContext, window: AnyWindowHandle, command: &str) {
+    cx.simulate_window_resize(window, gpui::size(gpui::px(480.), gpui::px(600.)));
+    let end = now(cx).0;
+    emit_chat(
+        cx,
+        1,
+        Timestamp(end - 28_000),
+        tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::InProgress,
+            "Ran command",
+            Some(serde_json::json!({ "command": command })),
+            None,
+        ),
+    );
+    emit_chat(
+        cx,
+        2,
+        Timestamp(end),
+        tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::InProgress,
+            "Ran command",
+            Some(serde_json::json!({ "command": command })),
+            Some("one\nexit code 0"),
+        ),
+    );
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-row-title-1"));
+}
+
+fn show_long_command_row(cx: &mut TestAppContext, command: &str) -> AnyWindowHandle {
+    let (window, _data) = chat_window(cx, Vec::new());
+    emit_long_command(cx, window, command);
+    window
+}
+
+fn command_row_title(cx: &mut TestAppContext, window: AnyWindowHandle) -> (String, String) {
+    let name = label(cx, window, "chat-work-1");
+    let title = name
+        .strip_prefix("Running command ")
+        .and_then(|rest| rest.strip_suffix(" busy"))
+        .unwrap_or_default()
+        .to_owned();
+    (name, title)
+}
+
 fn mono_width(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) -> f32 {
     cx.update_window(window, |_, window, cx| {
         let run = gpui::TextRun {
@@ -7300,50 +6583,10 @@ fn mono_width(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) -> f
 fn the_painted_title_keeps_the_cut_titles_whole_width(cx: &mut TestAppContext) {
     // The widest right-hand slot: `busy`, the span and the exit word at once.
     let command = "cargo test --workspace --locked --all-targets";
-    let (window, _data) = chat_window(cx, Vec::new());
-    cx.simulate_window_resize(window, gpui::size(gpui::px(480.), gpui::px(600.)));
-    let end = now(cx).0;
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(end - 28_000),
-            kind: tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::InProgress,
-                "Ran command",
-                Some(serde_json::json!({ "command": command })),
-                None,
-            ),
-        },
-    );
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at: Timestamp(end),
-            kind: tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::InProgress,
-                "Ran command",
-                Some(serde_json::json!({ "command": command })),
-                Some("one\nexit code 0"),
-            ),
-        },
-    );
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-row-title-1"));
-    let name = label(cx, window, "chat-work-1");
-    let title = name
-        .strip_prefix("Running command ")
-        .and_then(|rest| rest.strip_suffix(" busy"))
-        .unwrap_or_default();
+    let window = show_long_command_row(cx, command);
+    let (name, title) = command_row_title(cx, window);
     let painted = bounds_of(cx, window, "chat-row-title-1");
-    let shaped = mono_width(cx, window, title);
+    let shaped = mono_width(cx, window, &title);
     assert!(
         (painted.size.width.as_f32() - shaped).abs() < 1.,
         "the row paints the whole title its name says ({title:?}: {} points, shaped {shaped}) and \
@@ -7373,53 +6616,14 @@ fn assert_row_truncates_title_tightly(
     cx.update(|cx| {
         crate::theme::set_look_for_test(look, cx);
     });
-    cx.simulate_window_resize(window, gpui::size(gpui::px(480.), gpui::px(600.)));
-    let end = now(cx).0;
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at: Timestamp(end - 28_000),
-            kind: tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::InProgress,
-                "Ran command",
-                Some(serde_json::json!({ "command": command })),
-                None,
-            ),
-        },
-    );
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at: Timestamp(end),
-            kind: tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::InProgress,
-                "Ran command",
-                Some(serde_json::json!({ "command": command })),
-                Some("one\nexit code 0"),
-            ),
-        },
-    );
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-row-title-1"));
-    let name = label(cx, window, "chat-work-1");
-    let title = name
-        .strip_prefix("Running command ")
-        .and_then(|rest| rest.strip_suffix(" busy"))
-        .unwrap_or_default();
+    emit_long_command(cx, window, command);
+    let (name, title) = command_row_title(cx, window);
     assert!(
         title.ends_with('…'),
         "{density} density still truncates the long command: {name:?}"
     );
     let painted = bounds_of(cx, window, "chat-row-title-1");
-    let shaped = mono_width(cx, window, title);
+    let shaped = mono_width(cx, window, &title);
     assert!(
         (painted.size.width.as_f32() - shaped).abs() < 1.,
         "{density} density paints the whole cut title ({title:?}: {} points, shaped {shaped})",
@@ -7492,24 +6696,8 @@ fn a_step_keeps_the_whole_title_its_group_leaves_room_for(cx: &mut TestAppContex
     let (window, _data) = chat_window(cx, Vec::new());
     cx.simulate_window_resize(window, gpui::size(gpui::px(480.), gpui::px(600.)));
     let at = now(cx);
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at,
-            kind: EventKind::TurnStarted,
-        },
-    );
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at,
-            kind: call_again("t1", command, ToolStatus::InProgress),
-        },
-    );
+    emit_chat(cx, 1, at, EventKind::TurnStarted);
+    emit_chat(cx, 2, at, call_again("t1", command, ToolStatus::InProgress));
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
     click(cx, window, "chat-turn-2");
@@ -7567,17 +6755,7 @@ fn a_steps_title_fits_the_bundle_in_its_group(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_rows_body_starts_on_the_label_own_spine(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![tool(
-            "t1",
-            ToolKind::Execute,
-            ToolStatus::Completed,
-            "Ran command",
-            Some(serde_json::json!({ "command": "ls" })),
-            Some("one"),
-        )],
-    );
+    let (_kagan, window, _data) = show_command_chat(cx, "ls", "one");
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     click(cx, window, "chat-work-1");
     wait_until(cx, |cx| shows(cx, window, "chat-work-body-1"));
@@ -7592,8 +6770,477 @@ fn a_rows_body_starts_on_the_label_own_spine(cx: &mut TestAppContext) {
 
 // A `kg ui` step, through the same dispatch the driver sends.
 fn ui(cx: &mut TestAppContext, op: UiOp) {
-    let task = cx.update(|cx| kg_core::Workspace::dispatch(Op::Ui(op), cx));
-    cx.foreground_executor().block_test(task).unwrap();
+    super::ui(cx, op).unwrap();
+}
+
+fn type_text(cx: &mut TestAppContext, text: &str) {
+    ui(
+        cx,
+        UiOp::Type {
+            text: text.into(),
+            window: 0,
+        },
+    );
+}
+
+fn key_ui(cx: &mut TestAppContext, keystroke: &str) {
+    ui(
+        cx,
+        UiOp::Key {
+            keystroke: keystroke.into(),
+            window: 0,
+        },
+    );
+}
+
+fn show_commands_chat(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let shown = show_running_chat(cx, vec![commands()]);
+    wait_until(cx, |cx| shows(cx, shown.1, "chat-prompt"));
+    shown
+}
+
+fn draft_chat(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(data.path(), Vec::new());
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    cx.simulate_input(window, "copy me");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("copy me")
+    });
+    (window, data)
+}
+
+fn chat_view(
+    cx: &mut TestAppContext,
+    kagan: &Entity<crate::kagan::Kagan>,
+) -> Entity<crate::kagan::chat::ChatView> {
+    cx.update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen")
+}
+
+fn open_work_row(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
+    click(cx, window, "chat-work-1");
+    wait_until(cx, |cx| shows(cx, window, "chat-terminal-1"));
+}
+
+fn show_command_chat(
+    cx: &mut TestAppContext,
+    command: &str,
+    output: &str,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    show_chat_with(
+        cx,
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Completed,
+            "Ran command",
+            Some(serde_json::json!({ "command": command })),
+            Some(output),
+        )],
+    )
+}
+
+fn emit_chat(cx: &mut TestAppContext, seq: u64, at: Timestamp, kind: EventKind) {
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq,
+            at,
+            kind,
+        },
+    );
+}
+
+fn ask_ship_it(
+    cx: &mut TestAppContext,
+    id: &ThreadId,
+    fields: Option<Vec<kg_domain::AskField>>,
+) -> gpui::Task<Result<kg_domain::OpResult, kg_domain::OpError>> {
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Ask {
+                id: id.clone(),
+                title: "Ship it?".into(),
+                options: permission_options(),
+                describe: Vec::new(),
+                other: false,
+                fields,
+            }),
+            cx,
+        )
+    })
+}
+
+fn said(role: Role, text: impl Into<String>) -> EventKind {
+    EventKind::Message {
+        role,
+        text: text.into(),
+        message_id: None,
+        attachments: Vec::new(),
+    }
+}
+
+fn many_commands() -> EventKind {
+    EventKind::Commands {
+        commands: (1..=20)
+            .map(|index| ThreadCommand {
+                name: format!("c{index:02}"),
+                description: format!("Command {index}"),
+                hint: None,
+            })
+            .collect(),
+    }
+}
+
+fn ask_permission(
+    cx: &mut TestAppContext,
+    id: &ThreadId,
+) -> gpui::Task<Result<String, kg_domain::OpError>> {
+    cx.update(|cx| {
+        kg_core::Workspace::ask_for_person(
+            Some(id),
+            None,
+            "OpenCode wants to run a command".into(),
+            permission_options(),
+            cx,
+        )
+    })
+}
+
+fn first_pending(cx: &mut TestAppContext, id: &ThreadId) -> kg_domain::PendingInteractionId {
+    pending(cx, id)
+        .first()
+        .expect("the question waits")
+        .id
+        .clone()
+}
+
+fn left_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Option<gpui::Pixels> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(id.into()))
+            .map(|element| element.bounds.left())
+    })
+    .unwrap()
+}
+
+fn exited_chat() -> Vec<EventKind> {
+    vec![
+        EventKind::Started,
+        EventKind::Exited {
+            code: Some(0),
+            signal: None,
+        },
+    ]
+}
+
+fn standalone_chat(
+    cx: &mut TestAppContext,
+    kagan: &Entity<crate::kagan::Kagan>,
+    id: &ThreadId,
+) -> (Entity<crate::kagan::chat::ChatView>, AnyWindowHandle) {
+    let handle = cx.add_window(|window, cx| {
+        crate::kagan::chat::ChatView::new(
+            id.clone(),
+            kagan.downgrade(),
+            crate::kagan::chat::Place::Center,
+            window,
+            cx,
+        )
+    });
+    let chat = handle.root(cx).unwrap();
+    (chat, handle.into())
+}
+
+fn many_models(current: &str, count: usize) -> EventKind {
+    let models: Vec<(String, String)> = (0..count)
+        .map(|index| (format!("m{index}"), format!("Model {index}")))
+        .collect();
+    let offered: Vec<(&str, &str)> = models
+        .iter()
+        .map(|(value, name)| (value.as_str(), name.as_str()))
+        .collect();
+    model(current, &offered)
+}
+
+fn many_described_models(current: &str, count: usize) -> EventKind {
+    let models: Vec<(String, String, String)> = (0..count)
+        .map(|index| {
+            (
+                format!("m{index}"),
+                format!("Model {index}"),
+                format!("Description number {index}"),
+            )
+        })
+        .collect();
+    let offered: Vec<(&str, &str, &str)> = models
+        .iter()
+        .map(|(value, name, description)| (value.as_str(), name.as_str(), description.as_str()))
+        .collect();
+    described_model(current, &offered)
+}
+
+fn running_tool() -> EventKind {
+    tool(
+        "t1",
+        ToolKind::Execute,
+        ToolStatus::InProgress,
+        "cargo t",
+        None,
+        None,
+    )
+}
+
+fn notes_attachment() -> Attachment {
+    Attachment::File {
+        name: "notes.md".into(),
+        uri: "/tmp/notes.md".into(),
+        mime_type: Some("text/markdown".into()),
+        size: 6,
+    }
+}
+
+fn active_env_chat(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    data: tempfile::TempDir,
+) -> (AnyWindowHandle, tempfile::TempDir) {
+    let id = seed_thread_in(
+        data.path(),
+        Some(kg_domain::EnvironmentId("env_chat".into())),
+        Vec::new(),
+    );
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&id, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    (window, data)
+}
+
+fn attach_files(cx: &mut TestAppContext, window: AnyWindowHandle, data: &std::path::Path) {
+    let files: Vec<_> = (0..11)
+        .map(|index| {
+            let path = data.join(format!("{index}.txt"));
+            std::fs::write(&path, "x\n").unwrap();
+            path
+        })
+        .collect();
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(files.clone()));
+    cx.run_until_parked();
+}
+
+fn pending_permission_chat(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ThreadId,
+) {
+    let (kagan, window, data) = open(cx);
+    let id = seed_thread(
+        data.path(),
+        vec![tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Pending,
+            "Run the tests",
+            Some(serde_json::json!({"command": "cargo t"})),
+            None,
+        )],
+    );
+    reveal(cx, window, &id);
+    (kagan, window, data, id)
+}
+
+fn running_chat_with_child(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ThreadId,
+) {
+    let (kagan, window, data) = open(cx);
+    let parent = seed_running_thread(data.path(), Vec::new());
+    seed_child(
+        data.path(),
+        &parent,
+        "thr_child",
+        "Fix the picker",
+        ThreadStatus::Idle,
+    );
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    (kagan, window, data, parent)
+}
+
+fn mcp_tool(name: &str, title: &str, input: serde_json::Value, output: Option<&str>) -> EventKind {
+    EventKind::Tool(ToolCall {
+        id: "t1".into(),
+        name: Some(name.into()),
+        kind: Some(ToolKind::Other),
+        title: Some(title.into()),
+        status: Some(ToolStatus::Completed),
+        input: Some(input),
+        output: output.map(str::to_owned),
+        diff: Vec::new(),
+        locations: Vec::new(),
+        approval: None,
+    })
+}
+
+fn rewound_chat(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ThreadId,
+) {
+    let (kagan, window, data) = show_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
+    let mut store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    store
+        .append_events(
+            &id,
+            Timestamp(3),
+            vec![EventKind::Rewound { before_seq: 2 }],
+        )
+        .unwrap();
+    drop(store);
+    emit(
+        cx,
+        Event {
+            thread_id: id.clone(),
+            seq: 3,
+            at: Timestamp(3),
+            kind: EventKind::Rewound { before_seq: 2 },
+        },
+    );
+    (kagan, window, data, id)
+}
+
+fn chat_with_sibling_message(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ThreadId,
+) {
+    let (kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), vec![said(Role::User, "see thr_sibling")]);
+    let sibling = seed_sibling(data.path(), "thr_sibling");
+    cx.update(|cx| {
+        crate::kagan::chat::seed(&sibling, "sibling words".into(), cx);
+    });
+    kg_store::Store::open(data.path().join("kagan.sqlite3"))
+        .unwrap()
+        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
+        .unwrap();
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-thread-ref-1-0"));
+    (kagan, window, data, parent)
+}
+
+#[cfg(unix)]
+fn pick_handoff_default(cx: &mut TestAppContext, window: AnyWindowHandle, provider: &str) {
+    open_handoff_menu(cx, window);
+    select_handoff_provider(cx, window, provider);
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("chat-option-row-{provider}-default"))
+    });
+    click(cx, window, &format!("chat-option-row-{provider}-default"));
+}
+
+#[cfg(unix)]
+fn submit_handoff(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) -> ThreadId {
+    wait_until(cx, |cx| shows(cx, window, "chat-handoff-submit"));
+    click(cx, window, "chat-handoff-submit");
+    wait_new_provider_thread(cx, id, "opencode")
+}
+
+fn cancel_risky_mode_dialog(cx: &mut TestAppContext, window: AnyWindowHandle, mode: &str) {
+    wait_until(cx, |cx| dialog(cx, window));
+    assert!(
+        !shows(cx, window, "chat-note"),
+        "a risky mode reaches the agent only after the person confirms"
+    );
+    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
+    wait_until(cx, |cx| !dialog(cx, window));
+    assert!(!shows(cx, window, "chat-note"), "cancel dispatches nothing");
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some(mode)
+    );
+}
+
+fn open_child_card(
+    cx: &mut TestAppContext,
+    id: &str,
+    title: &str,
+) -> (AnyWindowHandle, tempfile::TempDir, ThreadId) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    let child = seed_child(data.path(), &parent, id, title, ThreadStatus::Active);
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-card-children"));
+    click(cx, window, "chat-card-children");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("chat-card-child-{}", child.0))
+    });
+    (window, data, child)
+}
+
+fn watch_chat_repaints(
+    cx: &mut TestAppContext,
+    kagan: &Entity<crate::kagan::Kagan>,
+) -> (std::rc::Rc<std::cell::Cell<usize>>, gpui::Subscription) {
+    let chat = chat_view(cx, kagan);
+    let repaints = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let seen = repaints.clone();
+    let watch = cx.update(|cx| {
+        cx.observe(&chat, move |_, _| {
+            seen.set(seen.get() + 1);
+        })
+    });
+    (repaints, watch)
+}
+
+fn show_wide_message_chat(
+    cx: &mut TestAppContext,
+    role: Role,
+    text: &str,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let (kagan, window, data) = show_chat_with(cx, vec![said(role, text)]);
+    cx.simulate_window_resize(window, gpui::size(px(1200.), px(700.)));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    (kagan, window, data)
 }
 
 fn commands() -> EventKind {
@@ -7615,15 +7262,8 @@ fn commands() -> EventKind {
 
 #[gpui::test]
 fn a_slash_lists_the_agents_commands_and_enter_picks_one(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data) = show_commands_chat(cx);
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
     assert!(
         shows(cx, window, "chat-picker-group-commands"),
@@ -7645,13 +7285,7 @@ fn a_slash_lists_the_agents_commands_and_enter_picks_one(cx: &mut TestAppContext
         "the agent's hint for the command sits at the row's right end"
     );
 
-    ui(
-        cx,
-        UiOp::Type {
-            text: "co".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "co");
     wait_until(cx, |cx| !shows(cx, window, "chat-command-row-review"));
     assert!(shows(cx, window, "chat-command-row-compact"));
     assert_eq!(
@@ -7659,13 +7293,7 @@ fn a_slash_lists_the_agents_commands_and_enter_picks_one(cx: &mut TestAppContext
         Some("1 of 2")
     );
 
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
@@ -7683,37 +7311,17 @@ fn a_slash_lists_the_agents_commands_and_enter_picks_one(cx: &mut TestAppContext
 // A list longer than the card scrolls, so the pick never leaves the card it was chosen in.
 #[gpui::test]
 fn the_pick_scrolls_into_the_card_when_the_list_is_long(cx: &mut TestAppContext) {
-    let many = EventKind::Commands {
-        commands: (1..=20)
-            .map(|index| ThreadCommand {
-                name: format!("c{index:02}"),
-                description: format!("Command {index}"),
-                hint: None,
-            })
-            .collect(),
-    };
+    let many = many_commands();
     let (_kagan, window, _data) = show_running_chat(cx, vec![many]);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-c01"));
     assert!(
         !shows(cx, window, "chat-command-row-c14"),
         "the fourteenth row starts below the card"
     );
     for _ in 0..13 {
-        ui(
-            cx,
-            UiOp::Key {
-                keystroke: "down".into(),
-                window: 0,
-            },
-        );
+        key_ui(cx, "down");
     }
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-c14"));
     let row = bounds_of(cx, window, "chat-command-row-c14");
@@ -7728,37 +7336,12 @@ fn the_pick_scrolls_into_the_card_when_the_list_is_long(cx: &mut TestAppContext)
 // A pick after the caret moved replaces the whole token, not only the part before the caret.
 #[gpui::test]
 fn a_pick_replaces_the_whole_token_after_the_caret_moved(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/com".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data) = show_commands_chat(cx);
+    type_text(cx, "/com");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "left".into(),
-            window: 0,
-        },
-    );
-    ui(
-        cx,
-        UiOp::Type {
-            text: "p".into(),
-            window: 0,
-        },
-    );
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "left");
+    type_text(cx, "p");
+    key_ui(cx, "enter");
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("/compact "),
@@ -7769,15 +7352,8 @@ fn a_pick_replaces_the_whole_token_after_the_caret_moved(cx: &mut TestAppContext
 // A click picks, and the box keeps the keyboard, so the next key is typed.
 #[gpui::test]
 fn a_click_pick_keeps_the_keyboard_in_the_box(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data) = show_commands_chat(cx);
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-review"));
     ui(
         cx,
@@ -7788,13 +7364,7 @@ fn a_click_pick_keeps_the_keyboard_in_the_box(cx: &mut TestAppContext) {
         },
     );
     wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "now".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "now");
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("/review now"),
@@ -7805,45 +7375,19 @@ fn a_click_pick_keeps_the_keyboard_in_the_box(cx: &mut TestAppContext) {
 // With nothing to pick, Enter is the box's: the list closes and the words are sent.
 #[gpui::test]
 fn enter_goes_to_the_box_when_no_row_matches(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/zzz".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data) = show_commands_chat(cx);
+    type_text(cx, "/zzz");
     wait_until(cx, |cx| shows(cx, window, "chat-picker-empty"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
 }
 
 #[gpui::test]
 fn escape_closes_the_command_list_and_keeps_the_draft(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data) = show_commands_chat(cx);
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "escape".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "escape");
     wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
     assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
 }
@@ -7864,30 +7408,13 @@ fn file_chat(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
     git(&worktree, &["commit", "--quiet", "-m", "first"]);
     std::fs::write(worktree.join("new.rs"), "").unwrap();
     std::fs::write(worktree.join("secret.txt"), "").unwrap();
-    let id = seed_thread_in(
-        data.path(),
-        Some(kg_domain::EnvironmentId("env_chat".into())),
-        Vec::new(),
-    );
-    kg_store::Store::open(data.path().join("kagan.sqlite3"))
-        .unwrap()
-        .set_thread_status(&id, ThreadStatus::Active, Timestamp(2))
-        .unwrap();
-    reveal(cx, window, &id);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    (window, data)
+    active_env_chat(cx, window, data)
 }
 
 #[gpui::test]
 fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext) {
     let (window, _data) = file_chat(cx);
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "@");
     wait_until(cx, |cx| shows(cx, window, "chat-file-row-new.rs"));
     assert!(
         shows(cx, window, "chat-file-row-new.rs"),
@@ -7902,21 +7429,9 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
         "the folder a file sits in is offered before the files"
     );
 
-    ui(
-        cx,
-        UiOp::Type {
-            text: "src".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "src");
     wait_until(cx, |cx| !shows(cx, window, "chat-file-row-new.rs"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("@src.rs ")
@@ -7928,34 +7443,16 @@ fn an_at_lists_the_folders_files_without_the_ignored_one(cx: &mut TestAppContext
 #[gpui::test]
 fn a_folder_and_a_path_with_a_space_are_mentions(cx: &mut TestAppContext) {
     let (window, _data) = file_chat(cx);
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@docs".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "@docs");
     wait_until(cx, |cx| shows(cx, window, "chat-folder-row-docs/"));
     assert!(shows(cx, window, "chat-file-row-docs/guide.md"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("@docs/ ")
     );
 
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@release".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "@release");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-file-row-docs/release notes.md")
     });
@@ -7963,13 +7460,7 @@ fn a_folder_and_a_path_with_a_space_are_mentions(cx: &mut TestAppContext) {
         label(cx, window, "chat-file-row-docs/release notes.md"),
         "docs/release notes.md"
     );
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("@docs/ @\"docs/release notes.md\" ")
@@ -7980,28 +7471,8 @@ fn a_folder_and_a_path_with_a_space_are_mentions(cx: &mut TestAppContext) {
 // named by the id the agent reads it with.
 #[gpui::test]
 fn an_at_lists_the_threads_and_the_projects_before_the_files(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let parent = seed_thread(data.path(), Vec::new());
-    seed_child(
-        data.path(),
-        &parent,
-        "thr_child",
-        "Fix the picker",
-        ThreadStatus::Idle,
-    );
-    kg_store::Store::open(data.path().join("kagan.sqlite3"))
-        .unwrap()
-        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
-        .unwrap();
-    reveal(cx, window, &parent);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data, _parent) = running_chat_with_child(cx);
+    type_text(cx, "@");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
     assert!(shows(cx, window, "chat-picker-group-threads"));
     assert!(shows(cx, window, "chat-picker-group-projects"));
@@ -8014,13 +7485,7 @@ fn an_at_lists_the_threads_and_the_projects_before_the_files(cx: &mut TestAppCon
         "child thread"
     );
     assert!(shows(cx, window, "chat-project-row-prj_kagan"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
@@ -8037,60 +7502,22 @@ fn an_at_lists_the_threads_and_the_projects_before_the_files(cx: &mut TestAppCon
 // rather than reading a query from before the trigger.
 #[gpui::test]
 fn enter_at_the_trigger_keeps_the_draft_and_closes_the_list(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data) = show_commands_chat(cx);
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "home".into(),
-            window: 0,
-        },
-    );
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "home");
+    key_ui(cx, "enter");
     wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
     assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
 }
 
 #[gpui::test]
 fn escape_at_the_trigger_keeps_the_draft_and_the_app(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data) = show_commands_chat(cx);
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "home".into(),
-            window: 0,
-        },
-    );
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "escape".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "home");
+    key_ui(cx, "escape");
     wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
     assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
 }
@@ -8108,13 +7535,7 @@ fn a_long_agent_hint_keeps_the_name_in_its_row(cx: &mut TestAppContext) {
     };
     let (_kagan, window, _data) = show_running_chat(cx, vec![long]);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-hint-heavy"));
     let row = bounds_of(cx, window, "chat-command-row-hint-heavy");
     let hint = bounds_of(cx, window, "chat-command-hint-hint-heavy");
@@ -8144,13 +7565,7 @@ fn a_chip_menu_closes_the_list_it_opens_over(cx: &mut TestAppContext) {
         ],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
     click(cx, window, "chat-option-mode");
     wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
@@ -8171,13 +7586,7 @@ fn a_searchable_option_overlay_closes_the_list_it_opens_over(cx: &mut TestAppCon
         ],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
     click(cx, window, "chat-model-chip");
     wait_until(cx, |cx| shows(cx, window, "chat-option-overlay"));
@@ -8193,13 +7602,7 @@ fn a_question_card_closes_the_list_it_takes_the_place_of(cx: &mut TestAppContext
     let (_kagan, window, data) = show_running_chat(cx, vec![commands()]);
     let id = ThreadId("thr_chat".into());
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
     let asked = PendingInteraction {
         id: PendingInteractionId("pn_2".into()),
@@ -8235,15 +7638,8 @@ fn a_question_card_closes_the_list_it_takes_the_place_of(cx: &mut TestAppContext
 // The `+` menu is a panel too: a list open over the box goes with it.
 #[gpui::test]
 fn the_attach_menu_closes_the_list_it_opens_over(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data) = show_commands_chat(cx);
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
     click(cx, window, "chat-attach");
     wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
@@ -8280,24 +7676,10 @@ fn the_command_panels_close_the_model_card_they_open_over(cx: &mut TestAppContex
 // A list cut at the card's cap says how many rows it holds, so a short view never reads as all.
 #[gpui::test]
 fn the_count_line_says_how_many_of_a_long_list_show(cx: &mut TestAppContext) {
-    let many = EventKind::Commands {
-        commands: (1..=20)
-            .map(|index| ThreadCommand {
-                name: format!("c{index:02}"),
-                description: format!("Command {index}"),
-                hint: None,
-            })
-            .collect(),
-    };
+    let many = many_commands();
     let (_kagan, window, _data) = show_running_chat(cx, vec![many]);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-c01"));
     assert_eq!(
         value_of(cx, window, "chat-picker-count").as_deref(),
@@ -8309,23 +7691,10 @@ fn the_count_line_says_how_many_of_a_long_list_show(cx: &mut TestAppContext) {
 // Tab picks the highlighted command, as Enter does.
 #[gpui::test]
 fn tab_picks_the_command_too(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data) = show_commands_chat(cx);
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "tab".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "tab");
     wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
@@ -8339,13 +7708,7 @@ fn a_later_command_list_refreshes_the_open_one(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(cx, vec![commands()]);
     let id = ThreadId("thr_chat".into());
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "/".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "/");
     wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
     emit(
         cx,
@@ -8373,30 +7736,13 @@ fn a_later_command_list_refreshes_the_open_one(cx: &mut TestAppContext) {
 fn plain_folder_chat(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
     let (_kagan, window, data) = open(cx);
     std::fs::create_dir_all(data.path().join("worktree")).unwrap();
-    let id = seed_thread_in(
-        data.path(),
-        Some(kg_domain::EnvironmentId("env_chat".into())),
-        Vec::new(),
-    );
-    kg_store::Store::open(data.path().join("kagan.sqlite3"))
-        .unwrap()
-        .set_thread_status(&id, ThreadStatus::Active, Timestamp(2))
-        .unwrap();
-    reveal(cx, window, &id);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    (window, data)
+    active_env_chat(cx, window, data)
 }
 
 #[gpui::test]
 fn an_at_in_a_folder_git_lists_nothing_says_so(cx: &mut TestAppContext) {
     let (window, _data) = plain_folder_chat(cx);
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "@");
     wait_until(cx, |cx| {
         label(cx, window, "chat-picker-empty") == "No files git lists here."
     });
@@ -8451,21 +7797,9 @@ fn a_picked_mention_keeps_the_boxes_files(cx: &mut TestAppContext) {
     click(cx, window, "chat-attach-files");
     cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
     wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@src".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "@src");
     wait_until(cx, |cx| shows(cx, window, "chat-file-row-src.rs"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-prompt").as_deref() == Some("@src.rs ")
     });
@@ -8590,12 +7924,7 @@ fn a_pasted_image_over_the_limit_is_refused_in_the_box(cx: &mut TestAppContext) 
 // must still be its own row, with the files it carried, rather than joining the reply.
 #[gpui::test]
 fn a_person_message_after_an_agent_reply_stays_its_own_row(cx: &mut TestAppContext) {
-    let notes = Attachment::File {
-        name: "notes.md".into(),
-        uri: "/tmp/notes.md".into(),
-        mime_type: Some("text/markdown".into()),
-        size: 6,
-    };
+    let notes = notes_attachment();
     let (_kagan, window, _data) = show_chat_with(
         cx,
         vec![
@@ -8915,17 +8244,7 @@ fn pasting_an_image_attaches_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn removing_a_file_clears_the_refusal(cx: &mut TestAppContext) {
     let (_kagan, window, data) = show_chat_with(cx, Vec::new());
-    let files: Vec<_> = (0..11)
-        .map(|index| {
-            let path = data.path().join(format!("{index}.txt"));
-            std::fs::write(&path, "x\n").unwrap();
-            path
-        })
-        .collect();
-    click(cx, window, "chat-attach");
-    click(cx, window, "chat-attach-files");
-    cx.simulate_path_prompt_response(move |_| Some(files.clone()));
-    cx.run_until_parked();
+    attach_files(cx, window, data.path());
     wait_until(cx, |cx| shows(cx, window, "chat-note"));
     click(cx, window, "chat-attach-remove-0");
     wait_until(cx, |cx| !shows(cx, window, "chat-note"));
@@ -8933,15 +8252,7 @@ fn removing_a_file_clears_the_refusal(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestAppContext) {
-    let (kagan, window, _data, id) = answering_chat(cx);
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
-    cx.update_window(window, |_, window, cx| {
-        chat.update(cx, |chat, cx| chat.set_draft("two".into(), window, cx));
-    })
-    .unwrap();
-    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    let (_kagan, window, _data, id) = drafted_answering_chat(cx, "two");
     click(cx, window, "chat-send");
     wait_until(cx, |cx| shows(cx, window, "chat-queue-1"));
     click(cx, window, "chat-queue-edit-1");
@@ -8990,9 +8301,7 @@ fn saving_an_empty_waiting_message_says_it_needs_text_or_a_file(cx: &mut TestApp
 fn editing_a_waiting_message_keeps_send_the_one_action(cx: &mut TestAppContext) {
     use kg_kit::component::ActiveTheme as _;
     let (kagan, window, _data, _id) = answering_chat(cx);
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
+    let chat = chat_view(cx, &kagan);
     for text in ["two", "three"] {
         cx.update_window(window, |_, window, cx| {
             chat.update(cx, |chat, cx| chat.set_draft(text.into(), window, cx));
@@ -9066,17 +8375,7 @@ fn the_attachment_row_keeps_a_gap_above_the_bar(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_eleventh_file_is_refused_by_count(cx: &mut TestAppContext) {
     let (_kagan, window, data) = show_chat_with(cx, Vec::new());
-    let files: Vec<_> = (0..11)
-        .map(|index| {
-            let path = data.path().join(format!("{index}.txt"));
-            std::fs::write(&path, "x\n").unwrap();
-            path
-        })
-        .collect();
-    click(cx, window, "chat-attach");
-    click(cx, window, "chat-attach-files");
-    cx.simulate_path_prompt_response(move |_| Some(files.clone()));
-    cx.run_until_parked();
+    attach_files(cx, window, data.path());
     let notice = value_of(cx, window, "chat-note").unwrap_or_default();
     assert!(notice.contains("up to 10 files"), "{notice}");
     assert!(shows(cx, window, "chat-attach-item-9"));
@@ -9185,12 +8484,7 @@ fn two_attachments_of_one_name_are_two_cards(cx: &mut TestAppContext) {
 // sends must not join them, or the second message shows the first message's words and its files.
 #[gpui::test]
 fn two_sent_messages_stay_two_rows(cx: &mut TestAppContext) {
-    let notes = Attachment::File {
-        name: "notes.md".into(),
-        uri: "/tmp/notes.md".into(),
-        mime_type: Some("text/markdown".into()),
-        size: 6,
-    };
+    let notes = notes_attachment();
     let second = Attachment::File {
         name: "second.txt".into(),
         uri: "/tmp/second.txt".into(),
@@ -9288,32 +8582,7 @@ fn a_toast_stays_off_a_question_docked_in_the_composer(cx: &mut TestAppContext) 
     let id = ThreadId("thr_chat".into());
     cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
     wait_until(cx, |cx| shows(cx, window, "toast"));
-    let _ask = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Ship it?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let _ask = super::ask_yes_no(cx, &id, "Ship it?");
     wait_until(cx, |cx| !pending(cx, &id).is_empty());
     let question = pending(cx, &id).into_iter().next().expect("question");
     let card = format!("ask-card-{}", question.id.0);
@@ -9357,12 +8626,6 @@ cargo test --workspace --locked --all-targets --no-fail-fast -- --nocapture some
 // transcript's column for the agent. A line sized by its own text would paint past both.
 #[gpui::test]
 fn a_long_message_wraps_inside_its_box(cx: &mut TestAppContext) {
-    let said = |role: Role, text: &str| EventKind::Message {
-        role,
-        text: text.into(),
-        message_id: None,
-        attachments: Vec::new(),
-    };
     let (window, _data) = chat_window(
         cx,
         vec![
@@ -9403,17 +8666,11 @@ fn a_long_message_wraps_inside_its_box(cx: &mut TestAppContext) {
 // lines, not one paragraph with the breaks turned into spaces.
 #[gpui::test]
 fn a_persons_message_keeps_the_line_breaks_they_typed(cx: &mut TestAppContext) {
-    let said = |text: &str| EventKind::Message {
-        role: Role::User,
-        text: text.into(),
-        message_id: None,
-        attachments: Vec::new(),
-    };
     let (window, _data) = chat_window(
         cx,
         vec![
-            said("Line one.\nLine two is short.\nLast line."),
-            said("Line one. Line two is short. Last line."),
+            said(Role::User, "Line one.\nLine two is short.\nLast line."),
+            said(Role::User, "Line one. Line two is short. Last line."),
         ],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-message-words-1"));
@@ -9496,18 +8753,11 @@ fn agent_prose_keeps_a_readable_measure_in_a_wide_transcript(cx: &mut TestAppCon
 // line, and keyboard focus shows it: the message is its own Tab stop.
 #[gpui::test]
 fn a_focused_message_shows_its_chip_beside_the_prose(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
+    let (_kagan, window, _data) = show_wide_message_chat(
         cx,
-        vec![EventKind::Message {
-            role: Role::Agent,
-            text: "The hero pins itself to the viewport, so the copy and the land compete.".into(),
-            message_id: None,
-            attachments: Vec::new(),
-        }],
+        Role::Agent,
+        "The hero pins itself to the viewport, so the copy and the land compete.",
     );
-    cx.simulate_window_resize(window, gpui::size(px(1200.), px(700.)));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
     assert!(
         !shows(cx, window, "chat-copy-1"),
         "the chip waits for the pointer or the keyboard"
@@ -9555,12 +8805,10 @@ fn tab_from_a_message_lands_on_the_next_drawn_stop(cx: &mut TestAppContext) {
 fn a_narrow_column_overlays_the_chip_and_moves_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(
         cx,
-        vec![EventKind::Message {
-            role: Role::Agent,
-            text: "The hero pins itself to the viewport, so the copy and the land compete.".into(),
-            message_id: None,
-            attachments: Vec::new(),
-        }],
+        vec![said(
+            Role::Agent,
+            "The hero pins itself to the viewport, so the copy and the land compete.",
+        )],
     );
     cx.simulate_window_resize(window, gpui::size(px(900.), px(700.)));
     cx.run_until_parked();
@@ -9859,18 +9107,7 @@ fn two_fenced_blocks_in_one_message_copy_only_their_own_code(cx: &mut TestAppCon
 fn a_persons_message_that_ends_in_a_block_keeps_the_chip_at_its_left(cx: &mut TestAppContext) {
     let text =
         "The change lands in one file.\n\n```sh\nkg plugin install ./examples/plugins/chat\n```\n";
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![EventKind::Message {
-            role: Role::User,
-            text: text.into(),
-            message_id: None,
-            attachments: Vec::new(),
-        }],
-    );
-    cx.simulate_window_resize(window, gpui::size(px(1200.), px(700.)));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "chat-message-1"));
+    let (_kagan, window, _data) = show_wide_message_chat(cx, Role::User, text);
     focus_message(cx, window, 1);
     wait_until(cx, |cx| shows(cx, window, "chat-copy-1"));
     assert!(
@@ -9891,12 +9128,6 @@ fn a_persons_message_that_ends_in_a_block_keeps_the_chip_at_its_left(cx: &mut Te
 // both on the design's row padding, and focusing moves nothing.
 #[gpui::test]
 fn the_keyboard_ring_frames_the_whole_message(cx: &mut TestAppContext) {
-    let said = |role: Role, text: &str| EventKind::Message {
-        role,
-        text: text.into(),
-        message_id: None,
-        attachments: Vec::new(),
-    };
     let long = "The hero pins itself to the viewport, so the copy and the land compete.";
     let block = "The step 2 command is on your clipboard:\n\n```sh\n\
 ~/.cache/apm-ask/~/handoffs-2026-12-16/step2-update-2442-and-15575.sh \\\n\
@@ -10104,24 +9335,9 @@ fn message_menu_offers_edit_on_user_messages_without_fork_points(cx: &mut TestAp
     let (_kagan, window, _data) = show_chat_with(
         cx,
         vec![
-            EventKind::Message {
-                role: Role::User,
-                text: "first".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
-            EventKind::Message {
-                role: Role::Agent,
-                text: "reply".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
-            EventKind::Message {
-                role: Role::User,
-                text: "second".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
+            said(Role::User, "first"),
+            said(Role::Agent, "reply"),
+            said(Role::User, "second"),
         ],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-message-3"));
@@ -10282,27 +9498,7 @@ fn a_failed_edit_keeps_the_editor_and_its_note(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_rewound_event_reloads_the_transcript(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = show_chat(cx);
-    let id = ThreadId("thr_chat".into());
-    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
-    let mut store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
-    store
-        .append_events(
-            &id,
-            Timestamp(3),
-            vec![EventKind::Rewound { before_seq: 2 }],
-        )
-        .unwrap();
-    drop(store);
-    emit(
-        cx,
-        Event {
-            thread_id: id.clone(),
-            seq: 3,
-            at: Timestamp(3),
-            kind: EventKind::Rewound { before_seq: 2 },
-        },
-    );
+    let (_kagan, window, _data, _id) = rewound_chat(cx);
     wait_until(cx, |cx| !shows(cx, window, "chat-message-2"));
     assert!(
         shows(cx, window, "chat-message-1"),
@@ -10312,39 +9508,14 @@ fn a_rewound_event_reloads_the_transcript(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_live_event_arriving_with_a_rewound_reload_is_kept(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = show_chat(cx);
-    let id = ThreadId("thr_chat".into());
-    wait_until(cx, |cx| shows(cx, window, "chat-message-2"));
-    let mut store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
-    store
-        .append_events(
-            &id,
-            Timestamp(3),
-            vec![EventKind::Rewound { before_seq: 2 }],
-        )
-        .unwrap();
-    drop(store);
-    emit(
-        cx,
-        Event {
-            thread_id: id.clone(),
-            seq: 3,
-            at: Timestamp(3),
-            kind: EventKind::Rewound { before_seq: 2 },
-        },
-    );
+    let (_kagan, window, _data, id) = rewound_chat(cx);
     emit(
         cx,
         Event {
             thread_id: id.clone(),
             seq: 4,
             at: Timestamp(4),
-            kind: EventKind::Message {
-                role: Role::User,
-                text: "after rewind".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
+            kind: said(Role::User, "after rewind"),
         },
     );
     wait_until(cx, |cx| {
@@ -10393,36 +9564,10 @@ fn picking_the_current_project_closes_the_picker(cx: &mut TestAppContext) {
 // Lane A: an @ thread pick becomes a structured pill, never raw @thread text.
 #[gpui::test]
 fn an_at_thread_pick_becomes_a_pill(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let parent = seed_thread(data.path(), Vec::new());
-    seed_child(
-        data.path(),
-        &parent,
-        "thr_child",
-        "Fix the picker",
-        ThreadStatus::Idle,
-    );
-    kg_store::Store::open(data.path().join("kagan.sqlite3"))
-        .unwrap()
-        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
-        .unwrap();
-    reveal(cx, window, &parent);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data, _parent) = running_chat_with_child(cx);
+    type_text(cx, "@");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
@@ -10438,80 +9583,22 @@ fn an_at_thread_pick_becomes_a_pill(cx: &mut TestAppContext) {
 // Lane A: Backspace at caret 0 pops the last pill.
 #[gpui::test]
 fn backspace_at_caret_zero_pops_the_last_pill(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let parent = seed_thread(data.path(), Vec::new());
-    seed_child(
-        data.path(),
-        &parent,
-        "thr_child",
-        "Fix the picker",
-        ThreadStatus::Idle,
-    );
-    kg_store::Store::open(data.path().join("kagan.sqlite3"))
-        .unwrap()
-        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
-        .unwrap();
-    reveal(cx, window, &parent);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data, _parent) = running_chat_with_child(cx);
+    type_text(cx, "@");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "backspace".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "backspace");
     wait_until(cx, |cx| !shows(cx, window, "chat-thread-refs"));
 }
 
 // Lane A: the pill's remove button clears it.
 #[gpui::test]
 fn the_thread_pill_remove_button_clears_it(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let parent = seed_thread(data.path(), Vec::new());
-    seed_child(
-        data.path(),
-        &parent,
-        "thr_child",
-        "Fix the picker",
-        ThreadStatus::Idle,
-    );
-    kg_store::Store::open(data.path().join("kagan.sqlite3"))
-        .unwrap()
-        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
-        .unwrap();
-    reveal(cx, window, &parent);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data, _parent) = running_chat_with_child(cx);
+    type_text(cx, "@");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-thread-ref-0-remove-button")
     });
@@ -10541,26 +9628,7 @@ fn a_pasted_thread_id_becomes_a_pill(cx: &mut TestAppContext) {
 // Lane A: a bare thread id in a message renders a live pill that jumps to the thread.
 #[gpui::test]
 fn a_bare_thread_id_in_a_message_jumps_to_the_thread(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    let parent = seed_thread(
-        data.path(),
-        vec![EventKind::Message {
-            role: Role::User,
-            text: "see thr_sibling".into(),
-            message_id: None,
-            attachments: Vec::new(),
-        }],
-    );
-    let sibling = seed_sibling(data.path(), "thr_sibling");
-    cx.update(|cx| {
-        crate::kagan::chat::seed(&sibling, "sibling words".into(), cx);
-    });
-    kg_store::Store::open(data.path().join("kagan.sqlite3"))
-        .unwrap()
-        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
-        .unwrap();
-    reveal(cx, window, &parent);
-    wait_until(cx, |cx| shows(cx, window, "chat-thread-ref-1-0"));
+    let (kagan, window, _data, _parent) = chat_with_sibling_message(cx);
     assert_eq!(
         label(cx, window, "chat-thread-ref-1-0"),
         "Thread Chat",
@@ -10731,21 +9799,9 @@ fn a_thread_pill_joins_the_draft_across_a_switch(cx: &mut TestAppContext) {
     );
     reveal(cx, window, &first);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "@");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
     cx.simulate_input(window, "see this");
     wait_until(cx, |cx| {
@@ -10781,33 +9837,11 @@ fn a_thread_pill_joins_the_draft_across_a_switch(cx: &mut TestAppContext) {
 // Lane A r2: a mention-only prompt enables Send.
 #[gpui::test]
 fn a_mention_only_prompt_enables_send(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let parent = seed_running_thread(data.path(), Vec::new());
-    seed_child(
-        data.path(),
-        &parent,
-        "thr_child",
-        "Fix the picker",
-        ThreadStatus::Idle,
-    );
-    reveal(cx, window, &parent);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    let (_kagan, window, _data, _parent) = running_chat_with_child(cx);
     wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(true));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "@");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
     wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
 }
@@ -10837,21 +9871,9 @@ fn ten_files_and_a_thread_pill_queue_together(cx: &mut TestAppContext) {
     reveal(cx, window, &id);
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
     click(cx, window, "chat-prompt");
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@".into(),
-            window: 0,
-        },
-    );
+    type_text(cx, "@");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_other"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-refs"));
     wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
     click(cx, window, "chat-send");
@@ -10869,26 +9891,7 @@ fn ten_files_and_a_thread_pill_queue_together(cx: &mut TestAppContext) {
 // Lane A r2: Enter on a message thread pill jumps to the thread instead of copying the message.
 #[gpui::test]
 fn enter_on_a_message_thread_pill_jumps_instead_of_copying(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    let parent = seed_thread(
-        data.path(),
-        vec![EventKind::Message {
-            role: Role::User,
-            text: "see thr_sibling".into(),
-            message_id: None,
-            attachments: Vec::new(),
-        }],
-    );
-    let sibling = seed_sibling(data.path(), "thr_sibling");
-    cx.update(|cx| {
-        crate::kagan::chat::seed(&sibling, "sibling words".into(), cx);
-    });
-    kg_store::Store::open(data.path().join("kagan.sqlite3"))
-        .unwrap()
-        .set_thread_status(&parent, ThreadStatus::Active, Timestamp(2))
-        .unwrap();
-    reveal(cx, window, &parent);
-    wait_until(cx, |cx| shows(cx, window, "chat-thread-ref-1-0"));
+    let (kagan, window, _data, _parent) = chat_with_sibling_message(cx);
     cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
     focus_message(cx, window, 1);
     for _ in 0..10 {
@@ -10918,32 +9921,10 @@ fn enter_on_a_message_thread_pill_jumps_instead_of_copying(cx: &mut TestAppConte
 // Lane A r2: Enter on the composer pill's remove button clears it.
 #[gpui::test]
 fn enter_on_the_composer_remove_button_clears_the_pill(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let parent = seed_running_thread(data.path(), Vec::new());
-    seed_child(
-        data.path(),
-        &parent,
-        "thr_child",
-        "Fix the picker",
-        ThreadStatus::Idle,
-    );
-    reveal(cx, window, &parent);
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    ui(
-        cx,
-        UiOp::Type {
-            text: "@".into(),
-            window: 0,
-        },
-    );
+    let (_kagan, window, _data, _parent) = running_chat_with_child(cx);
+    type_text(cx, "@");
     wait_until(cx, |cx| shows(cx, window, "chat-thread-row-thr_child"));
-    ui(
-        cx,
-        UiOp::Key {
-            keystroke: "enter".into(),
-            window: 0,
-        },
-    );
+    key_ui(cx, "enter");
     wait_until(cx, |cx| {
         shows(cx, window, "chat-thread-ref-0-remove-button")
     });
@@ -10973,36 +9954,32 @@ fn seed_provider_thread(
 ) -> ThreadId {
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     let id = ThreadId(id.into());
-    store
-        .put_thread(&Thread {
-            id: id.clone(),
-            project_id: kg_domain::ProjectId("prj_kagan".into()),
-            environment_id: None,
-            title: id.0.clone(),
-            title_locked: false,
-            provider: provider.into(),
-            link: Link::Acp,
-            status: ThreadStatus::Idle,
-            visibility: kg_domain::Visibility::Visible,
-            parent_thread_id: None,
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: None,
-            latest_attention_at: Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
-        })
-        .unwrap();
+    let mut thread = acp_thread(id.clone(), &id.0, ThreadStatus::Idle);
+    thread.provider = provider.into();
+    store.put_thread(&thread).unwrap();
     if !events.is_empty() {
         let mut store = store;
         store.append_events(&id, Timestamp(1), events).unwrap();
     }
     id
+}
+
+#[cfg(unix)]
+fn seed_claude_thread(
+    cx: &mut TestAppContext,
+    data: &std::path::Path,
+    agents: &[&str],
+) -> ThreadId {
+    use_fake_providers(cx, data, agents);
+    seed_provider_thread(
+        data,
+        "thr_chat",
+        "claude",
+        vec![model(
+            "opus",
+            &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")],
+        )],
+    )
 }
 
 #[cfg(unix)]
@@ -11017,16 +9994,7 @@ fn show_handoff_chat(
     ThreadId,
 ) {
     let (kagan, window, data) = open(cx);
-    use_fake_providers(cx, data.path(), agents);
-    let id = seed_provider_thread(
-        data.path(),
-        "thr_chat",
-        "claude",
-        vec![model(
-            "opus",
-            &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")],
-        )],
-    );
+    let id = seed_claude_thread(cx, data.path(), agents);
     if !codex_models.is_empty() {
         seed_provider_thread(data.path(), "thr_codex", "codex", codex_models);
     }
@@ -11047,6 +10015,34 @@ fn select_handoff_provider(cx: &mut TestAppContext, window: AnyWindowHandle, pro
     let tab = format!("chat-option-provider-{provider}");
     wait_until(cx, |cx| shows(cx, window, &tab));
     click(cx, window, &tab);
+}
+
+#[cfg(unix)]
+fn choose_handoff_default(cx: &mut TestAppContext, window: AnyWindowHandle, provider: &str) {
+    pick_handoff_default(cx, window, provider);
+    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+}
+
+#[cfg(unix)]
+fn wait_new_provider_thread(cx: &mut TestAppContext, id: &ThreadId, provider: &str) -> ThreadId {
+    wait_until(cx, |cx| {
+        cx.read(|cx| {
+            Workspace::global(cx)
+                .read(cx)
+                .thread_records(cx)
+                .iter()
+                .any(|thread| thread.provider == provider && thread.id != *id)
+        })
+    });
+    cx.read(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .thread_records(cx)
+            .into_iter()
+            .find(|thread| thread.provider == provider && thread.id != *id)
+            .expect("the handoff thread")
+            .id
+    })
 }
 
 #[cfg(unix)]
@@ -11164,11 +10160,7 @@ fn the_fork_chords_hint_when_nothing_qualifies(cx: &mut TestAppContext) {
 #[gpui::test]
 fn picking_an_external_model_enters_handoff_with_a_seeded_prefix(cx: &mut TestAppContext) {
     let (_kagan, window, _data, _id) = show_handoff_chat(cx, &["claude", "codex"], Vec::new());
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "codex");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
-    click(cx, window, "chat-option-row-codex-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    choose_handoff_default(cx, window, "codex");
     assert!(
         shows(cx, window, "chat-thread-ref-0"),
         "the source thread rides along as a pill"
@@ -11193,9 +10185,7 @@ fn picking_an_external_model_enters_handoff_with_a_seeded_prefix(cx: &mut TestAp
 #[gpui::test]
 fn handoff_keeps_a_typed_draft_instead_of_seeding(cx: &mut TestAppContext) {
     let (kagan, window, _data, _id) = show_handoff_chat(cx, &["claude", "codex"], Vec::new());
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
+    let chat = chat_view(cx, &kagan);
     cx.update_window(window, |_, window, cx| {
         chat.update(cx, |chat, cx| {
             chat.set_draft("migrate this".into(), window, cx);
@@ -11203,11 +10193,7 @@ fn handoff_keeps_a_typed_draft_instead_of_seeding(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.run_until_parked();
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "codex");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
-    click(cx, window, "chat-option-row-codex-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    choose_handoff_default(cx, window, "codex");
     assert_eq!(
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("migrate this"),
@@ -11219,11 +10205,7 @@ fn handoff_keeps_a_typed_draft_instead_of_seeding(cx: &mut TestAppContext) {
 #[gpui::test]
 fn handoff_exits_through_dismiss_pill_and_current_pick(cx: &mut TestAppContext) {
     let (_kagan, window, _data, _id) = show_handoff_chat(cx, &["claude", "codex"], Vec::new());
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "codex");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
-    click(cx, window, "chat-option-row-codex-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    choose_handoff_default(cx, window, "codex");
 
     click(cx, window, "chat-handoff-dismiss");
     wait_until(cx, |cx| !shows(cx, window, "chat-handoff-bar"));
@@ -11237,11 +10219,7 @@ fn handoff_exits_through_dismiss_pill_and_current_pick(cx: &mut TestAppContext) 
         "the auto-seeded prefix leaves with the handoff"
     );
 
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "codex");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
-    click(cx, window, "chat-option-row-codex-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    choose_handoff_default(cx, window, "codex");
     click(cx, window, "chat-thread-ref-0-remove-button");
     wait_until(cx, |cx| !shows(cx, window, "chat-handoff-bar"));
     assert!(
@@ -11249,11 +10227,7 @@ fn handoff_exits_through_dismiss_pill_and_current_pick(cx: &mut TestAppContext) 
         "removing the source pill ends the handoff too"
     );
 
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "codex");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
-    click(cx, window, "chat-option-row-codex-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    choose_handoff_default(cx, window, "codex");
     open_handoff_menu(cx, window);
     select_handoff_provider(cx, window, "claude");
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-sonnet"));
@@ -11276,26 +10250,7 @@ fn handoff_submit_starts_a_new_thread_and_selects_it(cx: &mut TestAppContext) {
         shows(cx, window, "chat-option-row-opencode-default")
     });
     click(cx, window, "chat-option-row-opencode-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-submit"));
-    click(cx, window, "chat-handoff-submit");
-    wait_until(cx, |cx| {
-        cx.read(|cx| {
-            Workspace::global(cx)
-                .read(cx)
-                .thread_records(cx)
-                .iter()
-                .any(|thread| thread.provider == "opencode" && thread.id != id)
-        })
-    });
-    let next = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .thread_records(cx)
-            .into_iter()
-            .find(|thread| thread.provider == "opencode" && thread.id != id)
-            .expect("the handoff thread")
-            .id
-    });
+    let next = submit_handoff(cx, window, &id);
     wait_until(cx, |cx| {
         cx.read(|cx| kagan.read(cx).shown_thread(cx)) == Some(next.clone())
     });
@@ -11346,10 +10301,7 @@ fn handoff_submit_starts_a_new_thread_and_selects_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn handoff_submit_failure_keeps_state_and_shows_a_note(cx: &mut TestAppContext) {
     let (_kagan, window, _data, _id) = show_handoff_chat(cx, &["claude", "codex"], Vec::new());
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "codex");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
-    click(cx, window, "chat-option-row-codex-default");
+    pick_handoff_default(cx, window, "codex");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-submit"));
     click(cx, window, "chat-handoff-submit");
     wait_until(cx, |cx| {
@@ -11371,16 +10323,7 @@ fn handoff_submit_failure_keeps_state_and_shows_a_note(cx: &mut TestAppContext) 
 #[gpui::test]
 fn stopped_thread_keeps_chip_and_hands_off_through_submit(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    use_fake_providers(cx, data.path(), &["claude", "opencode"]);
-    let id = seed_provider_thread(
-        data.path(),
-        "thr_chat",
-        "claude",
-        vec![model(
-            "opus",
-            &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")],
-        )],
-    );
+    let id = seed_claude_thread(cx, data.path(), &["claude", "opencode"]);
     reveal(cx, window, &id);
     wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
     wait_until(cx, |cx| disabled(cx, window, "chat-prompt") == Some(true));
@@ -11388,13 +10331,7 @@ fn stopped_thread_keeps_chip_and_hands_off_through_submit(cx: &mut TestAppContex
         shows(cx, window, "chat-model-chip"),
         "a stopped thread still opens the picker"
     );
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "opencode");
-    wait_until(cx, |cx| {
-        shows(cx, window, "chat-option-row-opencode-default")
-    });
-    click(cx, window, "chat-option-row-opencode-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    choose_handoff_default(cx, window, "opencode");
     assert_eq!(
         disabled(cx, window, "chat-prompt"),
         Some(false),
@@ -11407,23 +10344,8 @@ fn stopped_thread_keeps_chip_and_hands_off_through_submit(cx: &mut TestAppContex
         Some(true),
         "dismissing returns the stopped box to read-only"
     );
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "opencode");
-    wait_until(cx, |cx| {
-        shows(cx, window, "chat-option-row-opencode-default")
-    });
-    click(cx, window, "chat-option-row-opencode-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-submit"));
-    click(cx, window, "chat-handoff-submit");
-    wait_until(cx, |cx| {
-        cx.read(|cx| {
-            Workspace::global(cx)
-                .read(cx)
-                .thread_records(cx)
-                .iter()
-                .any(|thread| thread.provider == "opencode" && thread.id != id)
-        })
-    });
+    pick_handoff_default(cx, window, "opencode");
+    let _ = submit_handoff(cx, window, &id);
     wait_until(cx, |cx| !shows(cx, window, "chat-handoff-bar"));
 }
 
@@ -11432,14 +10354,8 @@ fn stopped_thread_keeps_chip_and_hands_off_through_submit(cx: &mut TestAppContex
 fn switching_handoff_target_keeps_typed_text(cx: &mut TestAppContext) {
     let (kagan, window, _data, _id) =
         show_handoff_chat(cx, &["claude", "codex", "opencode"], Vec::new());
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "codex");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
-    click(cx, window, "chat-option-row-codex-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
+    choose_handoff_default(cx, window, "codex");
+    let chat = chat_view(cx, &kagan);
     cx.update_window(window, |_, window, cx| {
         chat.update(cx, |chat, cx| {
             chat.set_draft("Continue from fix the parser".into(), window, cx);
@@ -11447,12 +10363,7 @@ fn switching_handoff_target_keeps_typed_text(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.run_until_parked();
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "opencode");
-    wait_until(cx, |cx| {
-        shows(cx, window, "chat-option-row-opencode-default")
-    });
-    click(cx, window, "chat-option-row-opencode-default");
+    pick_handoff_default(cx, window, "opencode");
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-model-chip").as_deref() == Some("OpenCode · Default")
     });
@@ -11467,11 +10378,7 @@ fn switching_handoff_target_keeps_typed_text(cx: &mut TestAppContext) {
 #[gpui::test]
 fn reopening_picker_in_handoff_checks_only_the_target(cx: &mut TestAppContext) {
     let (_kagan, window, _data, _id) = show_handoff_chat(cx, &["claude", "codex"], Vec::new());
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "codex");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
-    click(cx, window, "chat-option-row-codex-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-bar"));
+    choose_handoff_default(cx, window, "codex");
     open_handoff_menu(cx, window);
     wait_until(cx, |cx| shows(cx, window, "chat-option-row-codex-default"));
     assert_eq!(
@@ -11526,12 +10433,7 @@ fn handoff_submit_with_cached_non_default_model_forwards_option(cx: &mut TestApp
 #[gpui::test]
 fn handoff_secondary_enter_matches_submit(cx: &mut TestAppContext) {
     let (kagan, window, _data, id) = show_handoff_chat(cx, &["claude", "opencode"], Vec::new());
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "opencode");
-    wait_until(cx, |cx| {
-        shows(cx, window, "chat-option-row-opencode-default")
-    });
-    click(cx, window, "chat-option-row-opencode-default");
+    pick_handoff_default(cx, window, "opencode");
     wait_until(cx, |cx| shows(cx, window, "chat-handoff-submit"));
     click(cx, window, "chat-prompt");
     wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
@@ -11541,24 +10443,7 @@ fn handoff_secondary_enter_matches_submit(cx: &mut TestAppContext) {
         "ctrl-enter"
     };
     cx.simulate_keystrokes(window, steer);
-    wait_until(cx, |cx| {
-        cx.read(|cx| {
-            Workspace::global(cx)
-                .read(cx)
-                .thread_records(cx)
-                .iter()
-                .any(|thread| thread.provider == "opencode" && thread.id != id)
-        })
-    });
-    let next = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .thread_records(cx)
-            .into_iter()
-            .find(|thread| thread.provider == "opencode" && thread.id != id)
-            .expect("the handoff thread")
-            .id
-    });
+    let next = wait_new_provider_thread(cx, &id, "opencode");
     wait_until(cx, |cx| {
         cx.read(|cx| kagan.read(cx).shown_thread(cx)) == Some(next.clone())
     });
@@ -11596,29 +10481,14 @@ fn handoff_submit_succeeds_on_a_moved_thread(cx: &mut TestAppContext) {
         .unwrap();
     cx.run_until_parked();
 
-    open_handoff_menu(cx, window);
-    select_handoff_provider(cx, window, "opencode");
-    wait_until(cx, |cx| {
-        shows(cx, window, "chat-option-row-opencode-default")
-    });
-    click(cx, window, "chat-option-row-opencode-default");
-    wait_until(cx, |cx| shows(cx, window, "chat-handoff-submit"));
-    click(cx, window, "chat-handoff-submit");
-    wait_until(cx, |cx| {
-        cx.read(|cx| {
-            Workspace::global(cx)
-                .read(cx)
-                .thread_records(cx)
-                .iter()
-                .any(|thread| thread.provider == "opencode" && thread.id != id)
-        })
-    });
+    pick_handoff_default(cx, window, "opencode");
+    let next_id = submit_handoff(cx, window, &id);
     let next = cx.read(|cx| {
         Workspace::global(cx)
             .read(cx)
             .thread_records(cx)
             .into_iter()
-            .find(|thread| thread.provider == "opencode" && thread.id != id)
+            .find(|thread| thread.id == next_id)
             .expect("the handoff thread")
     });
     assert_eq!(next.project_id, other_project.id);
@@ -11675,14 +10545,11 @@ fn reduce_motion_keeps_live_busy_labels_and_rows_static(cx: &mut TestAppContext)
     let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
     cx.update(|cx| cx.set_reduce_motion(true));
     let at = now(cx);
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at,
-            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
-        },
+        1,
+        at,
+        call_again("t1", "cargo t", ToolStatus::InProgress),
     );
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     assert!(
@@ -11694,16 +10561,13 @@ fn reduce_motion_keeps_live_busy_labels_and_rows_static(cx: &mut TestAppContext)
         crate::theme::working_seal_phase().is_none(),
         "reduce motion must leave the busy seal static"
     );
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at,
-            kind: EventKind::Thought {
-                text: String::new(),
-                message_id: None,
-            },
+        2,
+        at,
+        EventKind::Thought {
+            text: String::new(),
+            message_id: None,
         },
     );
     wait_until(cx, |cx| shows(cx, window, "chat-thought-2"));
@@ -11717,25 +10581,13 @@ fn reduce_motion_keeps_live_busy_labels_and_rows_static(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_live_busy_row_animates_without_notifying_the_chat(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_running_chat(cx, Vec::new());
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
-    let repaints = std::rc::Rc::new(std::cell::Cell::new(0usize));
-    let seen = repaints.clone();
-    let _watch = cx.update(|cx| {
-        cx.observe(&chat, move |_, _| {
-            seen.set(seen.get() + 1);
-        })
-    });
+    let (repaints, _watch) = watch_chat_repaints(cx, &kagan);
     let at = now(cx);
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at,
-            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
-        },
+        1,
+        at,
+        call_again("t1", "cargo t", ToolStatus::InProgress),
     );
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     cx.run_until_parked();
@@ -11817,7 +10669,7 @@ fn the_prompt_cancel_keeps_the_agent_and_the_next_prompt_answers(cx: &mut TestAp
         "the agent stays running after the reply is cancelled"
     );
     assert!(!shows(cx, window, "chat-start-again"));
-    let chat = cx.update(|cx| kagan.read(cx).chat_view()).expect("a chat");
+    let chat = chat_view(cx, &kagan);
     cx.update_window(window, |_, window, cx| {
         chat.update(cx, |chat, cx| chat.set_draft("copy".into(), window, cx));
     })
@@ -11907,14 +10759,7 @@ fn an_idle_chat_with_an_unfinished_step_asks_for_no_more_frames(cx: &mut TestApp
                 attachments: Vec::new(),
             },
             EventKind::TurnStarted,
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::InProgress,
-                "cargo t",
-                None,
-                None,
-            ),
+            running_tool(),
             EventKind::TurnEnded {
                 outcome: kg_domain::TurnOutcome::Interrupted,
                 error: None,
@@ -11924,30 +10769,14 @@ fn an_idle_chat_with_an_unfinished_step_asks_for_no_more_frames(cx: &mut TestApp
     wait_until(cx, |cx| shows(cx, window, "chat-turn-3"));
     click(cx, window, "chat-turn-3");
     wait_until(cx, |cx| shows(cx, window, "chat-work-3"));
-    for _ in 0..3 {
-        frames_requested_by_a_draw(cx, window);
-        cx.run_until_parked();
-    }
-    assert_eq!(
-        frames_requested_by_a_draw(cx, window),
-        0,
-        "an idle chat asked for another frame"
-    );
+    assert_idle(cx, window, "an idle chat");
 }
 
 #[gpui::test]
 fn an_idle_chat_asks_for_no_more_frames(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
     wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
-    for _ in 0..3 {
-        frames_requested_by_a_draw(cx, window);
-        cx.run_until_parked();
-    }
-    assert_eq!(
-        frames_requested_by_a_draw(cx, window),
-        0,
-        "an idle chat asked for another frame"
-    );
+    assert_idle(cx, window, "an idle chat");
 }
 
 fn assert_idle(cx: &mut TestAppContext, window: AnyWindowHandle, what: &str) {
@@ -11967,21 +10796,9 @@ fn a_failed_turn_with_an_unfinished_step_asks_for_no_more_frames(cx: &mut TestAp
     let (_kagan, window, _data) = show_chat_with(
         cx,
         vec![
-            EventKind::Message {
-                role: Role::User,
-                text: "run it".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
+            said(Role::User, "run it"),
             EventKind::TurnStarted,
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::InProgress,
-                "cargo t",
-                None,
-                None,
-            ),
+            running_tool(),
             EventKind::TurnEnded {
                 outcome: kg_domain::TurnOutcome::Failed,
                 error: None,
@@ -11997,21 +10814,9 @@ fn an_open_turn_of_a_stopped_thread_asks_for_no_more_frames(cx: &mut TestAppCont
     let (_kagan, window, _data) = show_chat_with(
         cx,
         vec![
-            EventKind::Message {
-                role: Role::User,
-                text: "run it".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
+            said(Role::User, "run it"),
             EventKind::TurnStarted,
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::InProgress,
-                "cargo t",
-                None,
-                None,
-            ),
+            running_tool(),
         ],
     );
     wait_until(cx, |cx| shows(cx, window, "chat-turn-3"));
@@ -12022,41 +10827,13 @@ fn an_open_turn_of_a_stopped_thread_asks_for_no_more_frames(cx: &mut TestAppCont
 
 #[gpui::test]
 fn an_idle_child_card_asks_for_no_more_frames(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let parent = seed_thread(data.path(), Vec::new());
-    let child = seed_child(
-        data.path(),
-        &parent,
-        "thr_child_active",
-        "An idle child",
-        ThreadStatus::Active,
-    );
-    reveal(cx, window, &parent);
-    wait_until(cx, |cx| shows(cx, window, "chat-card-children"));
-    click(cx, window, "chat-card-children");
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("chat-card-child-{}", child.0))
-    });
+    let (window, _data, _child) = open_child_card(cx, "thr_child_active", "An idle child");
     assert_idle(cx, window, "an idle child card");
 }
 
 #[gpui::test]
 fn a_busy_child_card_animates(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let parent = seed_thread(data.path(), Vec::new());
-    let child = seed_child(
-        data.path(),
-        &parent,
-        "thr_child_busy",
-        "A busy child",
-        ThreadStatus::Active,
-    );
-    reveal(cx, window, &parent);
-    wait_until(cx, |cx| shows(cx, window, "chat-card-children"));
-    click(cx, window, "chat-card-children");
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("chat-card-child-{}", child.0))
-    });
+    let (window, _data, child) = open_child_card(cx, "thr_child_busy", "A busy child");
     answering(&child, cx);
     cx.run_until_parked();
     for _ in 0..3 {
@@ -12071,20 +10848,8 @@ fn a_busy_child_card_animates(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_active_idle_chat_with_an_open_turn_asks_for_no_more_frames(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(
-        cx,
-        vec![
-            EventKind::TurnStarted,
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::InProgress,
-                "cargo t",
-                None,
-                None,
-            ),
-        ],
-    );
+    let (_kagan, window, _data) =
+        show_running_chat(cx, vec![EventKind::TurnStarted, running_tool()]);
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
     assert_eq!(
         label(cx, window, "chat-turn-2"),
@@ -12104,21 +10869,9 @@ fn an_active_between_turns_chat_asks_for_no_more_frames(cx: &mut TestAppContext)
     let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![
-            EventKind::Message {
-                role: Role::User,
-                text: "run it".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
+            said(Role::User, "run it"),
             EventKind::TurnStarted,
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::InProgress,
-                "cargo t",
-                None,
-                None,
-            ),
+            running_tool(),
             EventKind::TurnEnded {
                 outcome: kg_domain::TurnOutcome::Interrupted,
                 error: None,
@@ -12133,45 +10886,28 @@ fn an_active_between_turns_chat_asks_for_no_more_frames(cx: &mut TestAppContext)
 fn a_late_step_after_turn_end_does_not_restart_the_ticker(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_running_chat(cx, Vec::new());
     let at = now(cx);
-    emit(
+    emit_chat(cx, 1, at, EventKind::TurnStarted);
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 1,
-            at,
-            kind: EventKind::TurnStarted,
-        },
+        2,
+        at,
+        call_again("t1", "cargo t", ToolStatus::InProgress),
     );
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 2,
-            at,
-            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
-        },
-    );
-    emit(
-        cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 3,
-            at,
-            kind: EventKind::TurnEnded {
-                outcome: kg_domain::TurnOutcome::Interrupted,
-                error: None,
-            },
+        3,
+        at,
+        EventKind::TurnEnded {
+            outcome: kg_domain::TurnOutcome::Interrupted,
+            error: None,
         },
     );
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
-    emit(
+    emit_chat(
         cx,
-        Event {
-            thread_id: ThreadId("thr_chat".into()),
-            seq: 4,
-            at,
-            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
-        },
+        4,
+        at,
+        call_again("t1", "cargo t", ToolStatus::InProgress),
     );
     cx.run_until_parked();
     assert_eq!(
@@ -12179,9 +10915,7 @@ fn a_late_step_after_turn_end_does_not_restart_the_ticker(cx: &mut TestAppContex
         "Worked for 1 s · stopped",
         "the late step does not revive the finished turn"
     );
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
+    let chat = chat_view(cx, &kagan);
     let repaints = std::rc::Rc::new(std::cell::Cell::new(0usize));
     let seen = repaints.clone();
     let _watch = cx.update(|cx| {

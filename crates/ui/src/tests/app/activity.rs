@@ -1,8 +1,8 @@
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::{Target, Updater, Workspace, WorkspaceEvent};
 use kg_domain::{
-    Event, EventKind, InteractionOption, Op, PluginId, PluginOp, ProjectId, ThreadId, ThreadOp,
-    Timestamp, TurnOutcome, UpdateState,
+    Event, EventKind, Op, PluginId, PluginOp, ProjectId, ThreadId, ThreadOp, Timestamp,
+    TurnOutcome, UpdateState,
 };
 #[cfg(unix)]
 use kg_domain::{OpResult, WindowOp};
@@ -11,7 +11,7 @@ use crate::kagan::ActivityPart;
 use crate::kagan::screen_read;
 use crate::tests::kagan::{
     click, focused_of, label, open, open_settings, open_with_plugins_then, role_of, run_shell,
-    shown, shows, value_of, wait_until,
+    shown, shows, terminal_focused, value_of, wait_until,
 };
 #[cfg(unix)]
 use crate::tests::kagan::{thread_record, wait_for_output};
@@ -46,12 +46,7 @@ fn mark_read(cx: &mut TestAppContext, id: &ThreadId) {
 }
 
 fn raise(cx: &mut TestAppContext, id: &ThreadId, title: &str) -> gpui::Task<TestAnswer> {
-    let options = vec![InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    }];
+    let options = vec![crate::tests::kagan::yes_option()];
     let asked = cx.update(|cx| Workspace::ask(id, title.into(), options, cx));
     cx.run_until_parked();
     asked
@@ -227,17 +222,6 @@ fn assert_strip_holds_no_keyboard(
         assert!(!held, "{id} holds the keyboard");
         assert_ne!(focused_of(cx, window, id), Some(true), "{id} shows focus");
     }
-}
-
-fn terminal_focused(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    kagan: &gpui::Entity<crate::kagan::Kagan>,
-) -> bool {
-    cx.update_window(window, |_, window, cx| {
-        screen_read::terminal_focused(kagan.read(cx), window, cx)
-    })
-    .unwrap()
 }
 
 #[cfg(unix)]

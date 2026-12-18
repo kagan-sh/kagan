@@ -9,6 +9,7 @@ use crate::tests::kagan::{
     click, disabled, focused_of, hint_of, label, open_settings, open_with_plugins_then, plugin_log,
     present, press_key, role_of, wait_until,
 };
+use crate::tests::plugin::command_plugin_source;
 use crate::tests::settings::page::{aria_label, write_plugin};
 
 const ACTION: &str = "dev.test.action";
@@ -17,38 +18,6 @@ const ROW: &str = "setting-row-plugin-action-dev.test.action/run";
 const NOTE: &str = "setting-row-plugin-action-dev.test.action/run-note";
 const TITLE: &str = "Run now";
 const DESCRIPTION: &str = "Runs the action now.";
-
-const SOURCE: &str = r#"import { fail, next, reply } from "kagan/jobs";
-import { log } from "kagan/host";
-
-let release = null;
-
-    (async () => {
-      for (;;) {
-        const job = await next();
-        handle(job).then(
-          (value) => reply(job.id, value),
-          (error) => fail(job.id, String(error)),
-        );
-      }
-    })();
-
-
-async function handle(job) {
-  if (job.kind !== "command") throw new Error(`Unknown job ${job.kind}`);
-  if (job.command === "run") {
-    log("info", "run started");
-    await new Promise((resolve) => { release = resolve; });
-    log("info", "run finished");
-    return null;
-  }
-  if (job.command === "release") {
-    if (release) release();
-    return null;
-  }
-  throw new Error(`Unknown command ${job.command}`);
-}
-"#;
 
 fn install(data: &Path) {
     write_plugin(
@@ -73,7 +42,22 @@ fn install(data: &Path) {
                 { "id": "release", "title": "Release", "when": "always" }
             ]
         }),
-        SOURCE,
+        &command_plugin_source(
+            "import { log } from \"kagan/host\";\n",
+            "\nlet release = null;\n",
+            r#"  if (job.command === "run") {
+    log("info", "run started");
+    await new Promise((resolve) => { release = resolve; });
+    log("info", "run finished");
+    return null;
+  }
+  if (job.command === "release") {
+    if (release) release();
+    return null;
+  }
+  throw new Error(`Unknown command ${job.command}`);
+"#,
+        ),
     );
 }
 

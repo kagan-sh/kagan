@@ -1,14 +1,12 @@
-use crate::kagan::screen_read;
 use std::path::Path;
 
-use gpui::{AnyWindowHandle, AppContext as _, Focusable as _, TestAppContext, px, size};
-use kg_core::Workspace;
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_domain::{Op, PluginId, PluginOp};
 
 use super::{
-    ALPHA, BETA, BLANK, assert_replaced, body, close_surface, emit_open, install_blank,
-    install_pair, item, open_surface, run, set_plugin, show_thread, surfaces, terminal_focused,
-    web_panel_shown, wide,
+    ALPHA, BETA, BLANK, assert_replaced, body, close_surface, emit_open, emit_open_thread,
+    install_blank, install_pair, item, open_surface, run, set_plugin, show_thread, surfaces,
+    terminal_focused, web_panel_shown, wide,
 };
 use crate::tests::kagan::{
     click, focused_of, open_with_plugins_then, present, press_key, repo_thread, run_shell, shows,
@@ -43,7 +41,7 @@ fn the_only_left_tool_focuses_a_trigger_that_is_on_screen(cx: &mut TestAppContex
     disable_moves_the_only_tool_to_the_door(cx, window);
     settings_keeps_its_focus_when_the_only_tool_goes(cx, window, &kagan);
     a_hidden_sidebar_does_not_focus_tools(cx, window);
-    terminal_focus_stays_when_the_only_tool_goes(cx, window, &kagan);
+    super::panels::disable_leaves_terminal_focus(cx, window, &kagan);
     removal_of_the_only_tool_focuses_the_door(cx, window);
 }
 
@@ -88,25 +86,6 @@ fn a_hidden_sidebar_does_not_focus_tools(cx: &mut TestAppContext, window: AnyWin
     set_plugin(cx, false);
     assert_ne!(focused_of(cx, window, "plugins-door"), Some(true));
     click(cx, window, "left-sidebar-toggle");
-}
-
-fn terminal_focus_stays_when_the_only_tool_goes(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    kagan: &gpui::Entity<crate::kagan::Kagan>,
-) {
-    set_plugin(cx, true);
-    open_surface(cx, ALPHA, "page").unwrap();
-    wait_until(cx, |cx| shows(cx, window, "surface-page"));
-    cx.update_window(window, |_, window, cx| {
-        let view = screen_read::terminal_view(kagan.read(cx)).expect("terminal");
-        window.focus(&view.focus_handle(cx), cx);
-    })
-    .unwrap();
-    assert!(terminal_focused(cx, window, kagan));
-    set_plugin(cx, false);
-    assert!(terminal_focused(cx, window, kagan));
-    assert!(!shows(cx, window, "surface-page"));
 }
 
 fn open_changed_file(cx: &mut TestAppContext, window: AnyWindowHandle, data: &Path) {
@@ -215,14 +194,7 @@ fn a_replaced_page_open_does_not_restore_the_review(cx: &mut TestAppContext) {
     let reply = cx
         .update_window(window, |_, _window, cx| {
             let incoming = emit_open(cx, ALPHA, "page", "lost");
-            let (thread_reply, _thread_in) = async_channel::bounded(1);
-            let ui = kg_plugins::HostUi::global(cx).expect("host");
-            ui.update(cx, |_, cx| {
-                cx.emit(kg_plugins::HostUiEvent::OpenThread {
-                    id: second.clone(),
-                    reply: thread_reply,
-                });
-            });
+            emit_open_thread(cx, &second);
             incoming
         })
         .unwrap();
@@ -239,31 +211,7 @@ fn a_replaced_page_open_does_not_restore_the_review(cx: &mut TestAppContext) {
 fn removal_of_the_only_tool_focuses_the_door(cx: &mut TestAppContext, window: AnyWindowHandle) {
     set_plugin(cx, true);
     focus_tool_button(cx, window);
-    let remove = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Plugin(PluginOp::Remove {
-                id: PluginId(ALPHA.into()),
-                thread_id: None,
-            }),
-            cx,
-        )
-    });
-    wait_until(cx, |cx| {
-        cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()) == 1
-    });
-    let approval = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .expect("approval")
-            .id
-            .clone()
-    });
-    let answered = cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx));
-    cx.foreground_executor().block_test(answered).unwrap();
-    cx.foreground_executor().block_test(remove).unwrap();
-    cx.run_until_parked();
+    super::panels::remove_alpha(cx);
     assert!(!present(cx, window, &format!("surface-item-{ALPHA}-tool")));
     assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }

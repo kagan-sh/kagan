@@ -30,11 +30,9 @@ fn a_quiet_thread_notifies_when_no_window_shows_it(cx: &mut TestAppContext) {
     assert_eq!(notes[0].tag.as_ref(), format!("kagan:thread:{id}"));
 }
 
-#[gpui::test]
-fn clicking_the_notice_opens_that_thread(cx: &mut TestAppContext) {
-    let (kagan, _window, data) = open_with_plugins(cx, false);
+fn click_spin_notice(cx: &mut TestAppContext, data: &Path) -> ThreadId {
     let program = script(
-        data.path(),
+        data,
         "spin",
         &format!("{SPINNER}; sleep 1; {PLAIN}; sleep 30"),
     );
@@ -46,6 +44,13 @@ fn clicking_the_notice_opens_that_thread(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     stop(cx, &id);
+    id
+}
+
+#[gpui::test]
+fn clicking_the_notice_opens_that_thread(cx: &mut TestAppContext) {
+    let (kagan, _window, data) = open_with_plugins(cx, false);
+    let id = click_spin_notice(cx, data.path());
     assert_eq!(shown(cx, &kagan), Some(id));
 }
 
@@ -55,19 +60,7 @@ fn a_notice_click_opens_its_thread_before_the_plugin_host_starts(cx: &mut TestAp
     let task = cx.update(crate::kagan::open);
     let kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
-    let program = script(
-        data.path(),
-        "spin",
-        &format!("{SPINNER}; sleep 1; {PLAIN}; sleep 30"),
-    );
-    let id = start(cx, &program);
-    let [note] = until_notice(cx).try_into().unwrap();
-    cx.simulate_system_notification_response(SystemNotificationResponse {
-        tag: note.tag,
-        action_id: None,
-    });
-    cx.run_until_parked();
-    stop(cx, &id);
+    let id = click_spin_notice(cx, data.path());
     assert_eq!(shown(cx, &kagan), Some(id));
 }
 

@@ -4,15 +4,14 @@ use gpui::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_core::Workspace;
 #[cfg(target_os = "macos")]
 use kg_domain::PluginOp;
-use kg_domain::{
-    InteractionOption, KeymapOp, Op, OpError, OpResult, PluginId, SurfaceOp, UI_PERSON_ONLY, UiOp,
-};
+use kg_domain::{KeymapOp, Op, OpError, OpResult, PluginId, SurfaceOp, UI_PERSON_ONLY, UiOp};
 use serde_json::json;
 
 use super::{close_surface, manifest, open_surface, run, tab_to, wide, write_plugin};
 use crate::tests::kagan::{
-    add_project, approvals_waiting, bounds_of, chord, click, focused_of, label,
-    open_with_plugins_then, plugin_log, press_key, pressed, shows, wait_until,
+    add_project, approval_answer, approvals_waiting, ask_delete_plugin, bounds_of, chord, click,
+    draw_frame as draw_page, focused_of, label, open_with_plugins_then, plugin_log, press_key,
+    pressed, shows, ui, wait_until,
 };
 
 pub(in crate::tests) const WEB_PANEL: &str = "dev.test.web-panel";
@@ -110,14 +109,6 @@ fn a_web_panel_in_the_drawer_starts_clear_of_its_seam(cx: &mut TestAppContext) {
         inset >= 8. - 0.5,
         "the page starts {inset} inside the drawer"
     );
-}
-
-fn draw_page(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    cx.update_window(window, |_, window, cx| {
-        crate::ui_dispatch::render_frame(window, cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
 }
 
 fn open_stage_page(
@@ -407,9 +398,27 @@ fn escape_from_another_panel_does_not_close_the_center_page(cx: &mut TestAppCont
     );
 }
 
-fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
-    let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
-    cx.foreground_executor().block_test(task)
+fn open_board_and_stage(
+    cx: &mut TestAppContext,
+) -> (
+    crate::kagan::web_panel::FakePage,
+    crate::kagan::web_panel::FakePage,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let (_kagan, window, data) = open_with_plugins_then(cx, install_web_panel);
+    wide(cx, window);
+    open_surface(cx, WEB_PANEL, "board").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(WEB_PANEL, "board"))
+    });
+    open_surface(cx, WEB_PANEL, "stage").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(WEB_PANEL, "stage"))
+    });
+    let board = crate::kagan::web_panel::fake_page(WEB_PANEL, "board");
+    let stage = crate::kagan::web_panel::fake_page(WEB_PANEL, "stage");
+    (board, stage, window, data)
 }
 
 fn panel_node_id(plugin: &str, panel: &str) -> String {
@@ -632,18 +641,7 @@ fn a_kg_ui_drag_between_page_refs_reaches_the_page(cx: &mut TestAppContext) {
 fn a_kg_ui_drag_across_two_panels_is_refused(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
-    wide(cx, window);
-    open_surface(cx, WEB_PANEL, "board").unwrap();
-    wait_until(cx, |cx| {
-        shows(cx, window, &web_panel_id(WEB_PANEL, "board"))
-    });
-    open_surface(cx, WEB_PANEL, "stage").unwrap();
-    wait_until(cx, |cx| {
-        shows(cx, window, &web_panel_id(WEB_PANEL, "stage"))
-    });
-    let board = crate::kagan::web_panel::fake_page(WEB_PANEL, "board");
-    let stage = crate::kagan::web_panel::fake_page(WEB_PANEL, "stage");
+    let (board, stage, window, _data) = open_board_and_stage(cx);
     board.controls(vec![
         FakeControl::new("button", "Card"),
         FakeControl::new("region", "In progress"),
@@ -943,15 +941,7 @@ fn a_person_answers_an_approval_while_a_page_action_is_pending(cx: &mut TestAppC
     use crate::kagan::web_panel::FakeControl;
 
     let (page, window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
-    let options = vec![InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    }];
-    let asked = cx.update(|cx| {
-        Workspace::ask_for_person(None, None, "Delete the plugin?".into(), options, cx)
-    });
+    let asked = ask_delete_plugin(cx);
     let (answered_tx, answered_rx) = async_channel::bounded(1);
     cx.foreground_executor()
         .spawn(async move {
@@ -980,17 +970,7 @@ fn a_person_answers_an_approval_while_a_page_action_is_pending(cx: &mut TestAppC
         .detach();
     wait_until(cx, |_| entered.try_recv().is_ok());
 
-    let approval = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .expect("approval waiting")
-            .id
-            .0
-            .clone()
-    });
-    let name = format!("answer-{approval}-yes");
+    let name = approval_answer(cx);
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
     })
@@ -1023,15 +1003,7 @@ fn synthetic_input_cannot_answer_an_approval_beside_a_web_panel(cx: &mut TestApp
     use crate::kagan::web_panel::FakeControl;
 
     let (page, window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
-    let options = vec![InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    }];
-    let asked = cx.update(|cx| {
-        Workspace::ask_for_person(None, None, "Delete the plugin?".into(), options, cx)
-    });
+    let asked = ask_delete_plugin(cx);
     cx.run_until_parked();
     let node_id = panel_node_id(WEB_PANEL, "board");
     assert_eq!(
@@ -1046,17 +1018,7 @@ fn synthetic_input_cannot_answer_an_approval_beside_a_web_panel(cx: &mut TestApp
         Ok(OpResult::Done)
     );
     assert_eq!(page.clicked(), vec![1]);
-    let approval = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .expect("approval waiting")
-            .id
-            .0
-            .clone()
-    });
-    let name = format!("answer-{approval}-yes");
+    let name = approval_answer(cx);
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
     })
@@ -1085,18 +1047,7 @@ fn synthetic_input_cannot_answer_an_approval_beside_a_web_panel(cx: &mut TestApp
 fn a_snapshot_keeps_the_native_tree_and_notes_a_failed_page(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
-    wide(cx, window);
-    open_surface(cx, WEB_PANEL, "board").unwrap();
-    wait_until(cx, |cx| {
-        shows(cx, window, &web_panel_id(WEB_PANEL, "board"))
-    });
-    open_surface(cx, WEB_PANEL, "stage").unwrap();
-    wait_until(cx, |cx| {
-        shows(cx, window, &web_panel_id(WEB_PANEL, "stage"))
-    });
-    let board = crate::kagan::web_panel::fake_page(WEB_PANEL, "board");
-    let stage = crate::kagan::web_panel::fake_page(WEB_PANEL, "stage");
+    let (board, stage, window, _data) = open_board_and_stage(cx);
     stage.controls(vec![FakeControl::new("button", "Send")]);
     let plugin = PluginId(WEB_PANEL.into());
     cx.update(|cx| {

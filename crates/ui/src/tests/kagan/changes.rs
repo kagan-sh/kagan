@@ -1,13 +1,12 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{AnyWindowHandle, TestAppContext};
-use kg_core::Workspace;
-use kg_domain::{EnvironmentSpec, Link, Op, OpResult, Project, RepoNote, Run, ThreadId, ThreadOp};
+use kg_domain::{Project, RepoNote, ThreadId};
 use kg_kit::component::ActiveTheme as _;
 
 use super::{
-    add_project, click, focused_of, git, label, open, present, press_key, repo_thread, shell,
-    show_panels, shows, value_of, wait_until,
+    add_project, click, focused_of, git, label, open, present, press_key, repo_thread,
+    run_in_project, show_panels, shows, value_of, wait_until,
 };
 
 fn init_repo(path: &Path, files: &[(&str, &str)]) {
@@ -25,27 +24,7 @@ fn init_repo_on(path: &Path, branch: &str, files: &[(&str, &str)]) {
 }
 
 fn start_thread(cx: &mut TestAppContext, project: &Project) -> ThreadId {
-    let run = Run {
-        link: Link::Terminal,
-        project_id: project.id.clone(),
-        program: shell().into(),
-        title: None,
-        environment: EnvironmentSpec::ProjectDefault,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
-    let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    thread.id
+    run_in_project(cx, project.id.clone())
 }
 
 fn thread_in(

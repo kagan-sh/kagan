@@ -22,7 +22,7 @@ pub(in crate::tests) use layout::{
     focus_page_input, replied, saved, show_thread, terminal_focused,
 };
 pub(in crate::tests) use narrow::narrow;
-pub(in crate::tests) use open_close::{assert_replaced, emit_open};
+pub(in crate::tests) use open_close::{assert_replaced, emit_open, emit_open_thread};
 pub(in crate::tests) use pages::{origin_x, origin_y};
 #[cfg(unix)]
 pub(in crate::tests) use prompt::{plugin_agent, wait_for_plugin};

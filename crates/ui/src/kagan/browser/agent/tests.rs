@@ -1,6 +1,7 @@
 use super::{Agent, idle};
 use crate::kagan::Kagan;
 use crate::kagan::browser::page_url;
+use crate::tests::kagan::with_sh;
 use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{BrowserOp, Op, OpError, OpResult, ThreadId};
@@ -27,18 +28,6 @@ pub(super) fn take_fake_page_capture(thread: &ThreadId) -> Option<kg_webview::Im
 
 fn thread(name: &str) -> ThreadId {
     ThreadId(name.to_owned())
-}
-
-fn with_sh(cx: &mut TestAppContext) {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(
-                std::path::Path::new(&path),
-                std::path::Path::new("/bin/sh"),
-            );
-        });
-    });
 }
 
 /// An open window and one thread the sidebar knows, for the drive tests.

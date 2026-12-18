@@ -5,20 +5,8 @@ use kg_domain::{Op, ThreadOp};
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
     bounds_of, click, open, open_panel_menu, present, repo_thread, run_shell, shows, value_of,
-    wait_until,
+    wait_until, with_sh,
 };
-
-fn with_sh(cx: &mut TestAppContext) {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(
-                std::path::Path::new(&path),
-                std::path::Path::new("/bin/sh"),
-            );
-        });
-    });
-}
 
 fn review_open(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let (kagan, window, data) = open(cx);

@@ -12,6 +12,7 @@ use crate::tests::kagan::{
     click, focused_of, open, open_settings, open_with_plugins_then, present, role_of, run_shell,
     selected_of, shows, value_of,
 };
+use crate::tests::settings::open_plugin_section;
 
 const PREFS: &str = "dev.test.prefs";
 
@@ -83,8 +84,7 @@ fn close_leaves_settings_and_enter_on_the_page_does_not(cx: &mut TestAppContext)
 fn a_text_draft_waits_for_enter_and_revert_puts_the_saved_value_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
     cx.simulate_input(window, "!");
@@ -117,8 +117,7 @@ fn a_text_draft_waits_for_enter_and_revert_puts_the_saved_value_back(cx: &mut Te
 fn a_newer_draft_survives_the_reply(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
     cx.simulate_input(window, "!");
@@ -136,8 +135,7 @@ fn a_newer_draft_survives_the_reply(cx: &mut TestAppContext) {
 fn a_failed_text_save_keeps_the_draft_until_revert(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
     cx.simulate_input(window, "!");
@@ -170,8 +168,7 @@ fn a_failed_text_save_keeps_the_draft_until_revert(cx: &mut TestAppContext) {
 fn a_failed_switch_keeps_the_saved_value_and_shows_the_error(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::click(
             window,

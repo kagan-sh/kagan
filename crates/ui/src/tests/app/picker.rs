@@ -6,7 +6,9 @@ use kg_domain::ProjectId;
 
 #[cfg(unix)]
 use crate::kagan::Kagan;
-use crate::tests::kagan::{add_project, click, label, open, shows, wait_until};
+use crate::tests::kagan::{
+    add_project, bounds_found as bounds, click, label, open, shows, wait_until,
+};
 #[cfg(unix)]
 use crate::tests::kagan::{
     committed_repo, focused_of, open_fold, ringed_with, role_of, scroll_form_to_end, selected_of,
@@ -118,26 +120,6 @@ fn default_program(cx: &mut TestAppContext) -> Option<String> {
         panic!("programs");
     };
     list.default
-}
-
-/// The bounds of an element, as x, y, width and height in points.
-fn bounds(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    id: &str,
-) -> Option<(f32, f32, f32, f32)> {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(id.into())).map(|element| {
-            let bounds = element.bounds;
-            (
-                f32::from(bounds.origin.x),
-                f32::from(bounds.origin.y),
-                f32::from(bounds.size.width),
-                f32::from(bounds.size.height),
-            )
-        })
-    })
-    .unwrap()
 }
 
 #[cfg(unix)]

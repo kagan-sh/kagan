@@ -56,6 +56,36 @@ fn call(
     )
 }
 
+fn completed_tool(seq: u64, output: &str) -> Event {
+    event(
+        seq,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: None,
+            title: None,
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: Some(output.into()),
+            diff: Vec::new(),
+            locations: Vec::new(),
+            approval: None,
+        }),
+    )
+}
+
+fn failed_tool_turn(transcript: &mut Transcript) {
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&call(2, "t1", ToolKind::Execute, ToolStatus::Failed, None));
+    transcript.absorb(&event(
+        3,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Failed,
+            error: None,
+        },
+    ));
+}
+
 #[test]
 fn three_finished_reads_fold_into_one_bundle_and_an_edit_does_not() {
     let mut transcript = Transcript::default();
@@ -259,21 +289,7 @@ fn a_diff_is_counted_once_as_it_arrives() {
         panic!("the edit");
     };
     assert_eq!(tool.counts, (1, 1));
-    transcript.absorb(&event(
-        2,
-        EventKind::Tool(ToolCall {
-            id: "t1".into(),
-            name: None,
-            kind: None,
-            title: None,
-            status: Some(ToolStatus::Completed),
-            input: None,
-            output: Some("done".into()),
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        }),
-    ));
+    transcript.absorb(&completed_tool(2, "done"));
     let RowKind::Work(tool) = &transcript.rows[0].kind else {
         panic!("the edit");
     };
@@ -284,21 +300,7 @@ fn a_diff_is_counted_once_as_it_arrives() {
 fn a_read_row_counts_the_output_it_received() {
     let mut transcript = Transcript::default();
     transcript.absorb(&call(1, "t1", ToolKind::Read, ToolStatus::InProgress, None));
-    transcript.absorb(&event(
-        2,
-        EventKind::Tool(ToolCall {
-            id: "t1".into(),
-            name: None,
-            kind: None,
-            title: None,
-            status: Some(ToolStatus::Completed),
-            input: None,
-            output: Some("```console\none\ntwo\nthree\n```".into()),
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        }),
-    ));
+    transcript.absorb(&completed_tool(2, "```console\none\ntwo\nthree\n```"));
     let RowKind::Work(tool) = &transcript.rows[0].kind else {
         panic!("the read");
     };
@@ -319,21 +321,7 @@ fn a_commands_output_leaves_the_line_count_unset() {
         ToolStatus::InProgress,
         None,
     ));
-    transcript.absorb(&event(
-        2,
-        EventKind::Tool(ToolCall {
-            id: "t1".into(),
-            name: None,
-            kind: None,
-            title: None,
-            status: Some(ToolStatus::Completed),
-            input: None,
-            output: Some("one\ntwo\nthree".into()),
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        }),
-    ));
+    transcript.absorb(&completed_tool(2, "one\ntwo\nthree"));
     let RowKind::Work(tool) = &transcript.rows[0].kind else {
         panic!("the command");
     };
@@ -412,21 +400,7 @@ fn a_diff_body_keeps_the_lines_it_shows_and_says_when_more_wait() {
             approval: None,
         }),
     ));
-    transcript.absorb(&event(
-        2,
-        EventKind::Tool(ToolCall {
-            id: "t1".into(),
-            name: None,
-            kind: None,
-            title: None,
-            status: Some(ToolStatus::Completed),
-            input: None,
-            output: Some("done".into()),
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        }),
-    ));
+    transcript.absorb(&completed_tool(2, "done"));
     let RowKind::Work(tool) = &transcript.rows[0].kind else {
         panic!("the edit");
     };
@@ -493,15 +467,7 @@ fn a_short_diff_body_says_it_is_whole() {
 #[test]
 fn a_failure_that_ends_the_turn_stays_open() {
     let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&call(2, "t1", ToolKind::Execute, ToolStatus::Failed, None));
-    transcript.absorb(&event(
-        3,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Failed,
-            error: None,
-        },
-    ));
+    failed_tool_turn(&mut transcript);
     transcript.absorb(&event(
         4,
         EventKind::Notice {
@@ -535,15 +501,7 @@ fn an_answer_is_one_quiet_line_with_the_question_and_the_answer() {
 #[test]
 fn a_failed_turn_stays_open_while_it_is_the_last_row() {
     let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&call(2, "t1", ToolKind::Execute, ToolStatus::Failed, None));
-    transcript.absorb(&event(
-        3,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Failed,
-            error: None,
-        },
-    ));
+    failed_tool_turn(&mut transcript);
     transcript.absorb(&event(4, EventKind::TurnStarted));
     assert!(transcript.auto_open(0, false), "the failure stays in view");
     let key = transcript.rows[0].key();
@@ -554,15 +512,7 @@ fn a_failed_turn_stays_open_while_it_is_the_last_row() {
 #[test]
 fn a_new_turn_clears_the_outcome_the_last_one_ended_with() {
     let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&call(2, "t1", ToolKind::Execute, ToolStatus::Failed, None));
-    transcript.absorb(&event(
-        3,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Failed,
-            error: None,
-        },
-    ));
+    failed_tool_turn(&mut transcript);
     assert_eq!(transcript.last_outcome, Some(TurnOutcome::Failed));
     transcript.absorb(&event(4, EventKind::TurnStarted));
     assert_eq!(transcript.last_outcome, None, "the new turn starts clean");
@@ -1222,15 +1172,7 @@ fn a_new_turn_starts_collapsed() {
 #[test]
 fn a_person_collapsing_an_open_row_keeps_it_closed() {
     let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&call(2, "t1", ToolKind::Execute, ToolStatus::Failed, None));
-    transcript.absorb(&event(
-        3,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Failed,
-            error: None,
-        },
-    ));
+    failed_tool_turn(&mut transcript);
     assert!(transcript.is_open(0, false));
     let key = transcript.rows[0].key();
     assert_eq!(transcript.toggle(key, false), Some(0));

@@ -244,22 +244,7 @@ fn removing_the_project_while_settings_is_open_shows_missing(cx: &mut TestAppCon
             cx,
         )
     });
-    wait_until(cx, |cx| {
-        cx.update(|cx| Workspace::global(cx).read(cx).approvals().next().is_some())
-    });
-    let approval = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    let answered = cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx));
-    cx.foreground_executor().block_test(answered).unwrap();
-    cx.foreground_executor().block_test(removal).unwrap();
-    cx.run_until_parked();
+    crate::tests::kagan::approve_removal(cx, removal);
     assert_eq!(
         label(cx, window, "setting-project-dev.test.prefs/board"),
         "Missing"
