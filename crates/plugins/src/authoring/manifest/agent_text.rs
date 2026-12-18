@@ -33,7 +33,10 @@ pub(super) fn hash(manifest: &Manifest, root: &Path) -> Result<Option<String>, E
         hash.update(b"\0");
         hash.update(tool.description.as_bytes());
         hash.update(b"\0");
-        hash.update(std::fs::read(root.join(&tool.input))?);
+        let text = std::fs::read_to_string(root.join(&tool.input))?;
+        let mut schema: serde_json::Value = serde_json::from_str(&text)?;
+        schema.sort_all_objects();
+        hash.update(serde_json::to_string(&schema)?.as_bytes());
         hash.update(b"\0");
     }
     for group in &manifest.cli {

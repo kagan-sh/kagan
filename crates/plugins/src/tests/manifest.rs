@@ -1499,6 +1499,30 @@ fn changing_tool_input_schema_asks_again() {
 }
 
 #[test]
+fn reformat_tool_input_schema_does_not_ask_again() {
+    let dir = plugin_dir();
+    let base = Grant::of(&read_manifest(dir.path()).unwrap());
+    std::fs::write(
+        dir.path().join("schemas/echo.json"),
+        r#"{
+            "required": ["text"],
+            "properties": { "text": { "type": "string" } },
+            "type": "object"
+        }"#,
+    )
+    .unwrap();
+    let reformatted = Grant::of(&read_manifest(dir.path()).unwrap());
+    assert!(
+        base.within(&reformatted),
+        "a reformatted schema is already approved"
+    );
+    assert!(
+        reformatted.within(&base),
+        "a reformatted schema stays approved"
+    );
+}
+
+#[test]
 fn fixture_approved_uses_the_production_manifest_read() {
     let dir = plugin_dir();
     let grant = Grant::of(&read_manifest(dir.path()).unwrap());
