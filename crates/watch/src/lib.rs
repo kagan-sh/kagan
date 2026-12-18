@@ -27,6 +27,8 @@ use windows as platform;
 mod unsupported;
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 use unsupported as platform;
+#[cfg(any(windows, test))]
+mod names;
 
 #[cfg(unix)]
 mod unix;
@@ -41,6 +43,25 @@ use windows as host_fs;
 mod tests;
 
 const SETTLE: Duration = Duration::from_millis(100);
+
+#[cfg(any(windows, test))]
+fn retry_arm(
+    attempts: usize,
+    mut arm: impl FnMut() -> io::Result<()>,
+    retryable: impl Fn(&io::Error) -> bool,
+) -> io::Result<()> {
+    let mut remaining = attempts.max(1);
+    loop {
+        let error = match arm() {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        remaining -= 1;
+        if remaining == 0 || !retryable(&error) {
+            return Err(error);
+        }
+    }
+}
 
 pub struct Folder {
     pub(crate) path: PathBuf,

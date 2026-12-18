@@ -193,6 +193,69 @@ fn a_removed_parent_folder_is_reported_once_and_the_watch_ends() {
 }
 
 #[test]
+fn a_transient_arm_error_retries_within_the_bound() {
+    let mut calls = 0;
+    let retried = crate::retry_arm(
+        4,
+        || {
+            calls += 1;
+            if calls < 3 {
+                Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
+            } else {
+                Ok(())
+            }
+        },
+        |error| error.kind() == std::io::ErrorKind::Interrupted,
+    );
+    assert!(retried.is_ok());
+    assert_eq!(calls, 3);
+
+    calls = 0;
+    let exhausted = crate::retry_arm(
+        4,
+        || {
+            calls += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
+        },
+        |error| error.kind() == std::io::ErrorKind::Interrupted,
+    );
+    assert!(exhausted.is_err());
+    assert_eq!(calls, 4);
+
+    calls = 0;
+    let fatal = crate::retry_arm(
+        4,
+        || {
+            calls += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+        },
+        |error| error.kind() == std::io::ErrorKind::Interrupted,
+    );
+    assert!(fatal.is_err());
+    assert_eq!(calls, 1);
+}
+
+#[test]
+fn watched_names_match_exactly_and_ignore_case_without_allocating() {
+    let names = crate::names::Names::new(vec![
+        "Note.TXT".encode_utf16().collect(),
+        "Ärger.log".encode_utf16().collect(),
+    ]);
+    let wide = |text: &str| -> Vec<u8> {
+        text.encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>()
+    };
+    assert!(names.matches(&wide("Note.TXT")));
+    assert!(names.matches(&wide("note.txt")));
+    assert!(names.matches(&wide("NOTE.TXT")));
+    assert!(names.matches(&wide("ärger.log")));
+    assert!(names.matches(&wide("ÄRGER.LOG")));
+    assert!(!names.matches(&wide("other.txt")));
+    assert!(!names.matches(&wide("note.txt.bak")));
+}
+
+#[test]
 fn idle_sixteen_watches_stay_asleep() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("watched");
