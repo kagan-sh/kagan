@@ -2,9 +2,9 @@ use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{h_flex, v_flex};
 
 use super::{CONTEXT, Entry, VISIBLE, What};
 use crate::design::geometry::pages;

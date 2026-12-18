@@ -239,7 +239,7 @@ fn the_browser_opens_from_the_plus_and_closes(cx: &mut TestAppContext) {
     open_panel_menu(cx, window);
     assert!(!present(cx, window, "right-add-browser"));
     assert!(present(cx, window, "right-add-terminal"));
-    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
     cx.run_until_parked();
 
     click(cx, window, "right-tab-close-browser");

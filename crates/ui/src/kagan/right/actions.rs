@@ -1,8 +1,8 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{App, Context, DismissEvent, ElementId, Focusable as _, Role, Window};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 
 use super::tabs::NewTerminal;
 use super::{BUILT_IN, Fill, Tab, ToggleDetails};

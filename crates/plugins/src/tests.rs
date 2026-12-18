@@ -224,7 +224,7 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
     });
     cx.foreground_executor().block_test(opened).unwrap();
     let started = cx.update(|cx| {
-        gpui_kit::init(cx);
+        kg_kit::init(cx);
         crate::init(cx)
     });
     cx.foreground_executor().block_test(started).unwrap();

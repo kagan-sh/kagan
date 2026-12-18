@@ -5,9 +5,9 @@ use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, Focusable as _, InteractiveElement,
     IntoElement, ParentElement as _, Role, Styled as _, Window, div, px,
 };
-use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use kg_domain::{PluginId, PluginOp, RailAction, is_git_source};
+use kg_kit::component::input::Input;
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use kg_plugins::{PluginHost, PluginState, PluginStatus};
 
 use super::Kagan;
@@ -73,7 +73,7 @@ fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
         "installed-empty",
         "No plugins yet.",
         crate::kagan::setup_guide::PLUGIN_ADDS,
-        gpui_kit::assets::IconName::Puzzle,
+        kg_kit::icons::IconName::Puzzle,
     );
     if !kagan.plugins.form {
         let install = design::Button::primary("plugin-install-open", "Install a plugin…")

@@ -3,11 +3,11 @@ use gpui::{
     AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
-use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{FocusableExt as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_domain::{Skill, SkillSource, SkillTemplate};
+use kg_kit::component::input::Input;
+use kg_kit::component::menu::PopupMenuItem;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{FocusableExt as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{LeaveSkills, New, Page, Save, Sort};
 use crate::design;
@@ -16,8 +16,8 @@ use crate::kagan::controls::note;
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::scroll::ScrollableElement as _;
 
 pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
     let skills = page.visible(cx);
@@ -29,7 +29,7 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
             "skills-empty",
             "No skills yet.",
             "Make one with New skill.",
-            gpui_kit::assets::IconName::BookOpen,
+            kg_kit::icons::IconName::BookOpen,
         )
         .page()
         .into_any_element()
@@ -43,7 +43,7 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
             "skills-empty",
             "No skills of your own yet.",
             line,
-            gpui_kit::assets::IconName::BookOpen,
+            kg_kit::icons::IconName::BookOpen,
         )
         .page()
         .into_any_element()
@@ -52,7 +52,7 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
             "skills-empty",
             "No skills match.",
             "Clear the search or the filter.",
-            gpui_kit::assets::IconName::BookOpen,
+            kg_kit::icons::IconName::BookOpen,
         )
         .page()
         .into_any_element()
@@ -167,7 +167,7 @@ fn toolbar(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl Int
 // The main path: one question, then a Personal thread whose agent writes and checks the skill.
 fn ask_form(
     page: &Page,
-    input: &gpui::Entity<gpui_kit::component::input::InputState>,
+    input: &gpui::Entity<kg_kit::component::input::InputState>,
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> AnyElement {
@@ -325,7 +325,7 @@ fn source_icon(source: SkillSource) -> IconName {
 
 fn create_form(
     page: &Page,
-    input: &gpui::Entity<gpui_kit::component::input::InputState>,
+    input: &gpui::Entity<kg_kit::component::input::InputState>,
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> AnyElement {
@@ -362,7 +362,7 @@ fn create_form(
 fn field(
     id: &str,
     name: &str,
-    input: &gpui::Entity<gpui_kit::component::input::InputState>,
+    input: &gpui::Entity<kg_kit::component::input::InputState>,
     window: &Window,
     cx: &App,
 ) -> AnyElement {

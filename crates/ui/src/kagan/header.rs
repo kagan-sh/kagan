@@ -2,10 +2,10 @@ use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::Placement;
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::tooltip::Tooltip;
 use kg_domain::PluginId;
+use kg_kit::component::Placement;
+use kg_kit::component::menu::PopupMenuItem;
+use kg_kit::component::tooltip::Tooltip;
 use kg_plugins::{CommandContribution, CommandWhen, PluginHost, RunCommand};
 
 use super::controls::dispatch;

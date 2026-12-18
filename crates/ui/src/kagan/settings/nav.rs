@@ -5,11 +5,11 @@ use gpui::{
     KeyDownEvent, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, point, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::PluginId;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::row::Group;
 use super::{CONTEXT_SECTIONS, Kagan, OpenSection, pages};

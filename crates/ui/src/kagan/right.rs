@@ -5,9 +5,9 @@ use gpui::{
     Action, AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyBinding,
     ParentElement as _, Styled as _, Window, actions, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::v_flex;
 use kg_domain::{PluginId, ThreadId};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::v_flex;
 
 use super::Kagan;
 use super::surface;
@@ -30,7 +30,7 @@ pub(super) struct Sidebar {
     thread: Option<ThreadId>,
     parked: BTreeMap<Option<ThreadId>, Panel>,
     pub(super) menu: Option<(
-        gpui::Entity<gpui_kit::component::menu::PopupMenu>,
+        gpui::Entity<kg_kit::component::menu::PopupMenu>,
         gpui::Subscription,
     )>,
     pub(super) scroll: gpui::ScrollHandle,
@@ -38,7 +38,7 @@ pub(super) struct Sidebar {
     pub(super) panels: Vec<super::surface::Declared>,
     pub(super) toggle_focus: gpui::FocusHandle,
     pub(super) overflow_menu: Option<(
-        gpui::Entity<gpui_kit::component::menu::PopupMenu>,
+        gpui::Entity<kg_kit::component::menu::PopupMenu>,
         gpui::Subscription,
     )>,
     pub(super) overflow_focus: gpui::FocusHandle,

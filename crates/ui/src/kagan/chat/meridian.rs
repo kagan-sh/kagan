@@ -5,8 +5,8 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, ScrollHandle,
     Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
-use gpui_kit::component::input::{InputEvent, InputState};
 use kg_domain::Role;
+use kg_kit::component::input::{InputEvent, InputState};
 
 mod card;
 mod ledger;

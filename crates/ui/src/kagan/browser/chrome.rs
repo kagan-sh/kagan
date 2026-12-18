@@ -9,9 +9,9 @@ use {
         AnyElement, App, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
         ParentElement as _, Styled as _, div, px,
     },
-    gpui_kit::assets::IconName,
-    gpui_kit::component::input::Input,
-    gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex},
+    kg_kit::component::input::Input,
+    kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex},
+    kg_kit::icons::IconName,
     std::time::Duration,
 };
 

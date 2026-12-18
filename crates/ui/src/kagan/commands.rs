@@ -7,14 +7,14 @@ use gpui::{
     Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     SharedString, Styled as _, Task, WeakEntity, Window, actions, div, px, relative,
 };
-use gpui_kit::base::actions::{Cancel, SelectDown, SelectUp};
-use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
-use gpui_kit::component::input::{Escape, InputEvent, InputState};
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex, v_flex};
 use kg_domain::{
     Found, Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, SurfaceOp, WindowOp,
 };
+use kg_kit::base::actions::{Cancel, SelectDown, SelectUp};
+use kg_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
+use kg_kit::component::input::{Escape, InputEvent, InputState};
+use kg_kit::component::kbd::Kbd;
+use kg_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex, v_flex};
 use kg_plugins::{CommandWhen, RunCommand};
 
 use super::{Kagan, Shown};
@@ -92,7 +92,7 @@ pub(super) struct CommandList {
     failed: Option<SharedString>,
     search: Task<()>,
     menu: Option<(
-        Entity<gpui_kit::component::menu::PopupMenu>,
+        Entity<kg_kit::component::menu::PopupMenu>,
         gpui::Subscription,
         kg_domain::SavedPromptId,
     )>,
@@ -499,7 +499,7 @@ pub(super) fn layer(
     let card = card.child(body);
     // The layer starts at the window's own origin now, so the card's 48 points are measured
     // from the body's top, below the title bar.
-    let top = gpui_kit::component::TITLE_BAR_HEIGHT;
+    let top = kg_kit::component::TITLE_BAR_HEIGHT;
     Some(design::overlay::frame(card, top, cx))
 }
 

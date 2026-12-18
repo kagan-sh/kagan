@@ -2,8 +2,8 @@ use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::h_flex;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::h_flex;
 
 use super::super::Kagan;
 use super::Labels;

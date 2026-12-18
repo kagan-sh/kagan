@@ -4,15 +4,15 @@ use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::row;
 use crate::theme::{SpaceStep, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
-use gpui_kit::component::StyledExt as _;
+use kg_kit::component::StyledExt as _;
 
 pub(super) fn group_block(group: row::Group, cx: &App) -> AnyElement {
     let radius = cx.theme().radius;

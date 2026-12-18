@@ -3,9 +3,9 @@ use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, FocusableExt as _};
 use kg_domain::Op;
+use kg_kit::component::switch::Switch;
+use kg_kit::component::{ActiveTheme as _, FocusableExt as _};
 
 use super::nav::Category;
 

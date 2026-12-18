@@ -4,10 +4,10 @@ use gpui::{
     ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Subscription,
     Task, Window, div, px,
 };
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, Op, OpError, OpResult, ProjectId};
+use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
+use kg_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 
 use crate::kagan::controls::note;
 use crate::theme::{SpaceStep, TypeScale as _, space, type_body};

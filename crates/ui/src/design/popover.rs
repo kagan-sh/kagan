@@ -6,9 +6,9 @@ use gpui::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     ScrollHandle, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::v_flex;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::v_flex;
 
 use super::{SpaceStep, fixed, palette_tokens, space, token_color};
 use crate::theme::TypeScale as _;
@@ -17,7 +17,7 @@ use crate::ui_registry::Facts;
 
 pub(crate) struct PopoverTrigger<E>(pub(crate) E);
 
-impl<E> gpui_kit::component::Selectable for PopoverTrigger<E> {
+impl<E> kg_kit::component::Selectable for PopoverTrigger<E> {
     fn selected(self, _: bool) -> Self {
         self
     }

@@ -5,10 +5,10 @@ use gpui::{
     AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
 use kg_core::Workspace;
 use kg_domain::PendingInteraction;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
 
 use crate::design::{SpaceStep, space};
 use crate::kagan::ask_form;

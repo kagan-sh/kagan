@@ -3,9 +3,9 @@ use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_domain::{PluginId, SurfacePlacement};
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_plugins::{MountError, PluginHost};
 use serde_json::Value;
 

@@ -138,7 +138,7 @@ fn a_plugin_with_the_browser_area_adds_no_panel_and_reaches_the_session(cx: &mut
             "the plus menu should list one Browser: {labels:?}"
         );
     }
-    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
     cx.run_until_parked();
 
     // A test window has no native page, so this verb is answered by the tab rather than by a page.

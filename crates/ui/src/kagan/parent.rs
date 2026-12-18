@@ -5,10 +5,10 @@ use gpui::{
     IntoElement as _, ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _,
     Window, anchored, deferred, div, px,
 };
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, h_flex};
 use kg_domain::{MAX_THREAD_HIERARCHY_DEPTH, Op, Thread, ThreadId, ThreadOp, Visibility};
+use kg_kit::component::input::InputEvent;
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::component::{ActiveTheme as _, h_flex};
 
 use super::Kagan;
 use super::controls::{control, menu_item};
@@ -133,8 +133,7 @@ pub(super) fn section(
                         .overflow_hidden()
                         .text_ellipsis()
                         .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                .build(window, cx)
+                            kg_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                         })
                         .ui_observe_as(Facts {
                             role: Role::MenuItem,
@@ -149,7 +148,7 @@ pub(super) fn section(
                         .child(
                             crate::design::IconButton::new(
                                 "thread-parent-detach-button",
-                                gpui_kit::assets::IconName::X,
+                                kg_kit::icons::IconName::X,
                                 "Detach from parent",
                             )
                             .skip_tab()
@@ -333,8 +332,7 @@ impl Kagan {
                         .min_w_0()
                         .text_ellipsis()
                         .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                .build(window, cx)
+                            kg_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                         })
                         .child(super::shown::heading_title(&card.title)),
                 )

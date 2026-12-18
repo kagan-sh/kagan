@@ -318,7 +318,7 @@ fn the_shelf_is_reachable_from_the_keyboard(cx: &mut TestAppContext) {
 // The ring marks the door the keyboard is on, not the list that contains both doors.
 #[gpui::test]
 fn the_doors_ring_only_for_the_keyboard(cx: &mut TestAppContext) {
-    use gpui_kit::component::ActiveTheme as _;
+    use kg_kit::component::ActiveTheme as _;
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     let ring = cx.update(|cx| cx.theme().ring);

@@ -7,10 +7,10 @@ use gpui::{
     AnyWindowHandle, AppContext as _, ClipboardItem, OsAction, OwnedMenu, OwnedMenuItem,
     TestAppContext,
 };
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Op, SelectMode, ThreadOp, WindowOp};
+use kg_kit::component::WindowExt as _;
+use kg_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
 use crate::kagan::menus::{About, Close, Docs, Hide, HideOthers, Minimize, Quit, ShowAll, Zoom};
 
@@ -300,7 +300,7 @@ fn cancel_keeps_the_running_program(cx: &mut TestAppContext) {
     let before = crate::kagan::quit::quit_requests();
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
     cx.run_until_parked();
     assert!(!dialog(cx, window));
     assert!(pid(cx, &id).is_some());
@@ -339,10 +339,7 @@ fn quit_finishes_when_the_screen_save_never_completes(cx: &mut TestAppContext) {
     let before = crate::kagan::quit::quit_requests();
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    cx.dispatch_action(
-        window,
-        gpui_kit::base::actions::Confirm { secondary: false },
-    );
+    cx.dispatch_action(window, kg_kit::base::actions::Confirm { secondary: false });
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     let started = std::time::Instant::now();

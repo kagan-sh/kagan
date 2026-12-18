@@ -4,11 +4,11 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::v_flex;
 use kg_domain::{Op, PreferenceOp, Thread, prefs};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::WindowExt as _;
+use kg_kit::component::checkbox::Checkbox;
+use kg_kit::component::v_flex;
 
 use super::controls::confirm_footer;
 use crate::kagan::Kagan;

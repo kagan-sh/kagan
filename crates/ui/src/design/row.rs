@@ -3,7 +3,7 @@ use gpui::{
     AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
+use kg_kit::component::ActiveTheme as _;
 
 use crate::theme::{SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;

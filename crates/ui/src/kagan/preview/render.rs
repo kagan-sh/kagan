@@ -6,10 +6,10 @@ use gpui::{
     IntoElement, ObjectFit, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
 };
-use gpui_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
-use gpui_kit::component::text::TextView;
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 use kg_domain::{PreviewImageFormat, PreviewKind};
+use kg_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
+use kg_kit::component::text::TextView;
+use kg_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::super::chat::prototype::Scripts;
 

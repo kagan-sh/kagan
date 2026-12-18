@@ -1,5 +1,3 @@
-extern crate gpui_kit as gpui;
-
 use std::{fmt, path::PathBuf};
 
 macro_rules! forward_raw_methods {

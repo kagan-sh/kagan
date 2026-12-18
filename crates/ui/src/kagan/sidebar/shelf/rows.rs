@@ -2,9 +2,9 @@ use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _};
 use kg_domain::PluginId;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, Sizable as _};
 
 use super::Mark;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, row_height, space};

@@ -489,7 +489,7 @@ fn the_chosen_seal_wears_the_ember_ring_and_says_so_in_words(cx: &mut TestAppCon
     start_in_plain_folder(cx, window, data.path());
     let brand = cx.update(|cx| crate::theme::brand_color(cx));
     let line = cx.update(|cx| {
-        use gpui_kit::component::ActiveTheme as _;
+        use kg_kit::component::ActiveTheme as _;
         cx.theme().border
     });
     assert_eq!(label(cx, window, "program-codex"), "Codex, selected");
@@ -527,7 +527,7 @@ fn the_chosen_seal_wears_the_ember_ring_and_says_so_in_words(cx: &mut TestAppCon
     assert!(ringed_with(cx, window, &other, brand));
     assert!(!ringed_with(cx, window, "program-codex", brand));
     let ring = cx.update(|cx| {
-        use gpui_kit::component::ActiveTheme as _;
+        use kg_kit::component::ActiveTheme as _;
         cx.theme().ring
     });
     let (x, y, width, height) = bounds(cx, window, &other).expect("the chosen seal");
@@ -1667,7 +1667,7 @@ fn the_focused_search_has_the_focus_ring_and_an_idle_field_the_line_border(
     fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
     let (ring, line) = cx.update(|cx| {
-        use gpui_kit::component::ActiveTheme as _;
+        use kg_kit::component::ActiveTheme as _;
         (cx.theme().ring, cx.theme().border)
     });
     search(cx, window, &kagan, "");

@@ -2,8 +2,8 @@ use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     WeakEntity, div,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::icons::IconName;
 
 use super::super::Kagan;
 use super::Save;

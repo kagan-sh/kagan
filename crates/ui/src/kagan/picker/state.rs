@@ -1,7 +1,7 @@
 use gpui::{App, AppContext as _, Context, Focusable as _, Window};
-use gpui_kit::component::input::{InputEvent, InputState};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramList, ProgramOp};
+use kg_kit::component::input::{InputEvent, InputState};
 
 use super::list::custom_command;
 use super::{Cards, Mode, Picker, Programs, Start};

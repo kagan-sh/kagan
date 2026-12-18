@@ -7,9 +7,9 @@ use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::input::{Copy, Input, SelectAll};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use kg_domain::Op;
+use kg_kit::component::input::{Copy, Input, SelectAll};
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::{
     AddComment, CONTEXT, CloseReview, ExtendNextLine, ExtendPrevLine, FindInDiff, NextChange,
@@ -231,7 +231,7 @@ impl Kagan {
             Facts::button(label),
             IconButton::new(
                 "button-review-toggle-files",
-                gpui_kit::assets::IconName::PanelRight,
+                kg_kit::icons::IconName::PanelRight,
                 label,
             )
             .on_click(cx.listener(|this, _, window, cx| {

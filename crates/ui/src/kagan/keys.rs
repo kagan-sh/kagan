@@ -266,10 +266,10 @@ fn screen_bindings() -> Vec<KeyBinding> {
             } else {
                 "ctrl-a"
             },
-            gpui_kit::component::input::SelectAll,
+            kg_kit::component::input::SelectAll,
             Some(NAV_CONTEXT),
         ),
-        KeyBinding::new(COPY, gpui_kit::component::input::Copy, Some(NAV_CONTEXT)),
+        KeyBinding::new(COPY, kg_kit::component::input::Copy, Some(NAV_CONTEXT)),
         KeyBinding::new("j", super::review::NextFile, Some(NAV_CONTEXT)),
         KeyBinding::new("k", super::review::PrevFile, Some(NAV_CONTEXT)),
         KeyBinding::new("n", super::review::NextChange, Some(NAV_CONTEXT)),

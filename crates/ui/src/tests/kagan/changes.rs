@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{AnyWindowHandle, TestAppContext};
-use gpui_kit::component::ActiveTheme as _;
 use kg_core::Workspace;
 use kg_domain::{EnvironmentSpec, Link, Op, OpResult, Project, RepoNote, Run, ThreadId, ThreadOp};
+use kg_kit::component::ActiveTheme as _;
 
 use super::{
     add_project, click, focused_of, git, label, open, present, press_key, repo_thread, shell,

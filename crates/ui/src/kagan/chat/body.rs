@@ -3,11 +3,11 @@ use gpui::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_kit::base::SelectableText;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use kg_domain::{PlanEntry, PlanStatus};
+use kg_kit::base::SelectableText;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
 
 use crate::design::geometry::chat::BODY_MAX;
 use crate::design::{
@@ -154,7 +154,7 @@ fn link(
         .text_color(cx.theme().foreground)
         .child(label)
         .child(
-            Icon::new(gpui_kit::assets::IconName::ChevronRight)
+            Icon::new(kg_kit::icons::IconName::ChevronRight)
                 .xsmall()
                 .text_color(muted),
         )
@@ -244,17 +244,17 @@ pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl I
     for (index, entry) in entries.iter().enumerate() {
         let (icon, color, word) = match entry.status {
             PlanStatus::Completed => (
-                gpui_kit::assets::IconName::CircleCheck,
+                kg_kit::icons::IconName::CircleCheck,
                 Tone::Done.color(cx),
                 "done",
             ),
             PlanStatus::InProgress => (
-                gpui_kit::assets::IconName::CircleDot,
+                kg_kit::icons::IconName::CircleDot,
                 Tone::Busy.color(cx),
                 "in progress",
             ),
             PlanStatus::Pending => (
-                gpui_kit::assets::IconName::Circle,
+                kg_kit::icons::IconName::Circle,
                 cx.theme().muted_foreground,
                 "pending",
             ),
@@ -502,14 +502,11 @@ fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> Any
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
         .child(
-            IconButton::new(
-                format!("{id}-button"),
-                gpui_kit::assets::IconName::Copy,
-                label,
-            )
-            .on_click(move |_, _, cx| {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-            }),
+            IconButton::new(format!("{id}-button"), kg_kit::icons::IconName::Copy, label).on_click(
+                move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+                },
+            ),
         )
         .into_any_element()
 }
@@ -726,7 +723,7 @@ fn diff_header(
                 Facts::button("Copy path"),
                 IconButton::new(
                     format!("chat-diff-copy-{row}-{index}-button"),
-                    gpui_kit::assets::IconName::Copy,
+                    kg_kit::icons::IconName::Copy,
                     "Copy path",
                 )
                 .on_click(move |_, _, cx| {

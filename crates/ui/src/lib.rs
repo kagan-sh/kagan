@@ -19,13 +19,13 @@ mod ui_registry;
 mod web;
 mod web_page;
 
-use gpui::{App, Task};
+use gpui::{App, AppContext as _, Task};
 
 pub use brand::{Assets, prepare_window};
 pub use presentation::{Presentation, set_presentation};
 
 /// Sets up the Workbench theme. Call once, after `kg_core::Workspace::open`
-/// and `gpui_kit::init`, before the first [`open_window`].
+/// and `kg_kit::init`, before the first [`open_window`].
 pub fn init(cx: &mut App) {
     theme::load_fonts(cx);
     let themes = kg_core::Workspace::global(cx)
@@ -68,6 +68,30 @@ pub fn init(cx: &mut App) {
     ui_driver::install(cx);
 }
 
+pub(crate) fn open_root_window<V: gpui::Render>(
+    options: gpui::WindowOptions,
+    cx: &mut App,
+    build: impl FnOnce(&mut gpui::Window, &mut App) -> gpui::Entity<V> + 'static,
+) -> Task<gpui::Result<(gpui::AnyWindowHandle, gpui::Entity<V>)>> {
+    let built = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let window = cx.open_window(options, {
+        let built = built.clone();
+        move |window, cx| {
+            let view = build(window, cx);
+            *built.borrow_mut() = Some(view.clone());
+            cx.new(|cx| kg_kit::base::Root::new(view, window, cx))
+        }
+    });
+    cx.spawn(async move |_| {
+        let window = window.await?;
+        let view = built
+            .borrow_mut()
+            .take()
+            .expect("open_root_window ran its build closure");
+        Ok((window.into(), view))
+    })
+}
+
 /// Installs plugin command bindings. Call once `kg_plugins::init` has made the host global, so
 /// plugin commands work before the first window opens.
 pub fn plugins_ready(cx: &mut App) {
@@ -100,6 +124,6 @@ pub(crate) fn show_preview(thread: Option<kg_domain::ThreadId>, path: String, cx
 ///
 /// When the platform cannot open a window.
 pub fn show_start_failure(message: String, cx: &mut App) -> Task<gpui::Result<()>> {
-    gpui_kit::init(cx);
+    kg_kit::init(cx);
     failed::show(message.into(), cx)
 }

@@ -7,8 +7,8 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div, point, px, size,
 };
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::kagan::menus::Close;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
@@ -78,7 +78,7 @@ pub(crate) fn show(cx: &mut App) -> Task<gpui::Result<()>> {
         };
         waiters.push(starter);
     }
-    let opening = gpui_kit::open_window(options(cx), cx, |window, cx| {
+    let opening = crate::open_root_window(options(cx), cx, |window, cx| {
         cx.new(|cx| AboutWindow::new(window, cx))
     });
     cx.spawn(async move |cx| {

@@ -1,7 +1,7 @@
 use gpui::{App, IntoElement, ParentElement as _, Window, div};
-use gpui_kit::component::v_flex;
 use kg_core::Updater;
 use kg_domain::{InstallKind, Op, PreferenceOp, UpdateState};
+use kg_kit::component::v_flex;
 use serde_json::json;
 
 use super::Kagan;

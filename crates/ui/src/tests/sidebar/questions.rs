@@ -878,7 +878,7 @@ fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
     let yes = format!("ask-option-{interaction}-yes");
     wait_until(cx, |cx| selected_of(cx, window, &yes) == Some(true));
     let (card_fill, raised) = cx.update(|cx| {
-        use gpui_kit::component::ActiveTheme as _;
+        use kg_kit::component::ActiveTheme as _;
         (cx.theme().muted, cx.theme().secondary)
     });
     let card = format!("ask-card-{interaction}");

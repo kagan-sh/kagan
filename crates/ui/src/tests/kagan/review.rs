@@ -4,9 +4,9 @@ use crate::kagan::screen_read;
 use std::path::Path;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
-use gpui_kit::component::{ActiveTheme as _, ThemeMode};
 use kg_core::Workspace;
 use kg_domain::{EnvironmentSpec, Op, OpResult, Run, ThreadOp};
+use kg_kit::component::{ActiveTheme as _, ThemeMode};
 
 use crate::kagan::changes::POLL;
 
@@ -550,8 +550,8 @@ fn copying_a_selected_review_says_the_word(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "review"));
     cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
-    cx.dispatch_action(window, gpui_kit::component::input::SelectAll);
-    cx.dispatch_action(window, gpui_kit::component::input::Copy);
+    cx.dispatch_action(window, kg_kit::component::input::SelectAll);
+    cx.dispatch_action(window, kg_kit::component::input::Copy);
 
     wait_until(cx, |cx| {
         cx.update(|cx| cx.read_from_clipboard())

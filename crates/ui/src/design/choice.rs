@@ -5,9 +5,9 @@ use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Styled,
     div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, Sizable as _};
+use kg_kit::icons::IconName;
 
 use crate::ui_observe::UiObserveExt as _;
 

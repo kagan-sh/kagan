@@ -96,7 +96,7 @@ use gpui::{
     AnyWindowHandle, App, ElementId, Entity, FocusHandle, SharedString, Subscription, Task, Window,
     actions,
 };
-use gpui_kit::component::resizable::ResizableState;
+use kg_kit::component::resizable::ResizableState;
 
 use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
 

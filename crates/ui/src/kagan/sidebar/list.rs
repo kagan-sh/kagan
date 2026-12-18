@@ -6,9 +6,9 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_domain::{ProjectId, Thread, ThreadId};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -310,7 +310,7 @@ fn add_project_row(
         .rounded(px(crate::theme::radius(cx)))
         .text_color(muted)
         .hover(move |row| row.bg(hover).text_color(fg))
-        .child(Icon::new(gpui_kit::assets::IconName::Plus).small())
+        .child(Icon::new(kg_kit::icons::IconName::Plus).small())
         .child(
             div()
                 .flex_1()

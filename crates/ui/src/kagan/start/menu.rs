@@ -4,9 +4,9 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, actions, anchored, deferred, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Input, InputEvent, InputState};
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{BranchPick, Branches, ProjectIntent, StartFolder, base_label};
 use crate::design::{self, SpaceScale as _, fixed};

@@ -3,11 +3,11 @@ use gpui::{
     AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, Styled as _, Task, div, px,
 };
-use gpui_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentProvider, GitDetails, Op, OpResult, ThreadDetails, ThreadId, ThreadOp, ThreadRepo,
 };
+use kg_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::Kagan;
 use super::changes::line;

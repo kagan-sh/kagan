@@ -6,12 +6,12 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
     Window, actions, anchored, deferred, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_core::{Color, Workspace};
 use kg_domain::{EnvironmentProvider, Op, ProjectKind, Thread, ThreadId, ThreadNotify, ThreadOp};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Escape, Input, InputEvent, InputState};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::controls::{
     MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item, menu_item_with_keys,
@@ -243,7 +243,7 @@ pub(super) fn menu_group(menu: PopupMenu, id: &'static str, name: &str, height: 
                             .overflow_hidden()
                             .text_ellipsis()
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                kg_kit::component::tooltip::Tooltip::new(tip.clone())
                                     .build(window, cx)
                             })
                             .type_caption(cx)
@@ -669,8 +669,7 @@ impl Kagan {
                         .min_w_0()
                         .text_ellipsis()
                         .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                .build(window, cx)
+                            kg_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                         })
                         .child(heading_title(&card.title)),
                 )
@@ -837,7 +836,7 @@ impl Kagan {
                 .child(title)
                 .child(state_mark(
                     "title-muted".into(),
-                    gpui_kit::assets::IconName::BellMinus,
+                    kg_kit::icons::IconName::BellMinus,
                     "Notifications muted",
                     cx,
                 ))
@@ -868,7 +867,7 @@ impl Kagan {
                 },
                 IconButton::new(
                     "thread-actions-control",
-                    gpui_kit::assets::IconName::Ellipsis,
+                    kg_kit::icons::IconName::Ellipsis,
                     "Thread actions",
                 )
                 .tooltip(tip("Thread actions", &ThreadActions, cx))
@@ -910,7 +909,7 @@ impl Kagan {
                     .flex_1()
                     .text_ellipsis()
                     .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                        kg_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                     })
                     .child(line)
                     .ui_container(),
@@ -938,7 +937,7 @@ impl Kagan {
                     Facts::button("More actions"),
                     IconButton::new(
                         "ended-more-button",
-                        gpui_kit::assets::IconName::Ellipsis,
+                        kg_kit::icons::IconName::Ellipsis,
                         "More actions",
                     )
                     .menu(|menu, _, _| {
@@ -1103,7 +1102,7 @@ impl Kagan {
             "thread-missing",
             "This thread is gone.",
             "Its folder or thread file was removed.",
-            gpui_kit::assets::IconName::FileX,
+            kg_kit::icons::IconName::FileX,
         )
         .page()
         .into_any_element()

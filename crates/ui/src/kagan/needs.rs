@@ -11,10 +11,10 @@ use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{h_flex, v_flex};
 use kg_core::{Approval, Workspace};
 use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId, Timestamp};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{h_flex, v_flex};
 
 use super::changes::line;
 use super::screen::Side;

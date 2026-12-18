@@ -2,9 +2,9 @@ use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_kit::component::InteractiveElementExt as _;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use kg_kit::component::InteractiveElementExt as _;
+use kg_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use kg_kit::component::{ActiveTheme as _, v_flex};
 
 use super::fixed;
 use crate::ui_observe::UiObserveExt as _;

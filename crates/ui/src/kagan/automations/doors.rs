@@ -2,8 +2,8 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
 
 use super::Page;
 use crate::design::quiet;

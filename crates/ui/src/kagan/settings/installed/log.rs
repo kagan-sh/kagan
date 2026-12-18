@@ -2,8 +2,8 @@ use gpui::{
     Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     Styled as _, div,
 };
-use gpui_kit::component::{ActiveTheme as _, v_flex};
 use kg_domain::PluginId;
+use kg_kit::component::{ActiveTheme as _, v_flex};
 
 use super::super::Kagan;
 use super::super::row::{Row, row};

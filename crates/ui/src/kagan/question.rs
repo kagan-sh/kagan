@@ -7,14 +7,14 @@ use gpui::{
     ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
     div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex};
 use kg_core::{Approval, Workspace};
 use kg_domain::{
     ApprovalDetail, InteractionOption, OptionRole, PendingInteraction, PendingInteractionId,
     ThreadId,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{h_flex, v_flex};
 
 use super::Kagan;
 use crate::ui_observe::UiObserveExt as _;
