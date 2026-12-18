@@ -8,7 +8,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 
-use super::{Reap, alive, quit_within, within};
+use super::{Reap, alive, quit_within, stop_and_wait, within};
 use crate::{Containment, Launch, Terminal};
 
 const WAIT: Duration = Duration::from_secs(30);
@@ -169,14 +169,7 @@ fn a_failed_job_is_kept_as_unavailable_and_stop_still_ends_the_program() {
         }
         other => panic!("expected unavailable containment, got {other}"),
     }
-    terminal.stop();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while terminal.exit().is_none() {
-        assert!(Instant::now() < deadline, "stop did not end the program");
-        thread::sleep(Duration::from_millis(20));
-    }
-    quit_within(terminal, Duration::from_secs(3));
-    drop(reap);
+    stop_and_wait(terminal, reap);
 }
 
 // Three 1 MiB submits to a program that never reads, under the 4 MiB input cap. Each must settle before finish runs, and
