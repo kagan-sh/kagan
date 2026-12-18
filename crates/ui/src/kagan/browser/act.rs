@@ -23,6 +23,7 @@ const HEAD: &str = r#"(() => {
       const setter = proto && Object.getOwnPropertyDescriptor(proto, "value");
       if (setter && setter.set) setter.set.call(element, value); else element.value = value;
     };
+    const file = (element) => element.tagName === "INPUT" && (element.getAttribute("type") || "").toLowerCase() === "file";
 "#;
 
 const TAIL: &str = r#"
@@ -39,11 +40,11 @@ const TEXT_TAIL: &str = r#"
 })()"#;
 
 fn finish(body: &str) -> String {
-    format!("{HEAD}{body}{TAIL}")
+    format!("{HEAD}{body}{TAIL}").replace("__FILE__", &quoted(FILE_REFUSAL))
 }
 
 fn finish_text(body: &str) -> String {
-    format!("{HEAD}{body}{TEXT_TAIL}")
+    format!("{HEAD}{body}{TEXT_TAIL}").replace("__FILE__", &quoted(FILE_REFUSAL))
 }
 
 // Embeds the text in the script as a JSON string, so a quote or newline cannot end it.
@@ -67,7 +68,7 @@ pub(super) fn click(ref_id: u32) -> String {
     const ref = __REF__;
     const element = refs[ref - 1];
     if (!element || !element.isConnected) return missing(ref);
-    if (element.tagName === "INPUT" && (element.getAttribute("type") || "").toLowerCase() === "file") return refuse(__FILE__);
+    if (file(element)) return refuse(__FILE__);
     element.focus({ preventScroll: true });
     const options = { bubbles: true, cancelable: true, composed: true };
     send(element, "pointerdown", options);
@@ -77,17 +78,12 @@ pub(super) fn click(ref_id: u32) -> String {
     element.dispatchEvent(new MouseEvent("click", options));
     return ok();
 "#
-    .replace("__REF__", &ref_id.to_string())
-    .replace("__FILE__", &quoted(FILE_REFUSAL));
+    .replace("__REF__", &ref_id.to_string());
     finish(&body)
 }
 
 pub(crate) fn drag(from_ref: u32, to_ref: u32, side: DropSide) -> String {
-    let share = match side {
-        DropSide::Top => "0.125",
-        DropSide::Middle => "0.5",
-        DropSide::Bottom => "0.875",
-    };
+    let share = side.fraction().to_string();
     let body = r#"
     const from = __FROM__;
     const to = __TO__;
@@ -95,7 +91,7 @@ pub(crate) fn drag(from_ref: u32, to_ref: u32, side: DropSide) -> String {
     const target = refs[to - 1];
     if (!source || !source.isConnected) return missing(from);
     if (!target || !target.isConnected) return missing(to);
-    if (source.tagName === "INPUT" && (source.getAttribute("type") || "").toLowerCase() === "file") return refuse(__FILE__);
+    if (file(source)) return refuse(__FILE__);
     const a = source.getBoundingClientRect();
     const b = target.getBoundingClientRect();
     const start = { x: a.left + a.width / 2, y: a.top + a.height / 2 };
@@ -127,8 +123,7 @@ pub(crate) fn drag(from_ref: u32, to_ref: u32, side: DropSide) -> String {
 "#
     .replace("__FROM__", &from_ref.to_string())
     .replace("__TO__", &to_ref.to_string())
-    .replace("__SHARE__", share)
-    .replace("__FILE__", &quoted(FILE_REFUSAL));
+    .replace("__SHARE__", &share);
     finish(&body)
 }
 
@@ -137,7 +132,7 @@ pub(super) fn fill(ref_id: u32, text: &str) -> String {
     const ref = __REF__;
     const element = refs[ref - 1];
     if (!element || !element.isConnected) return missing(ref);
-    if (element.tagName === "INPUT" && (element.getAttribute("type") || "").toLowerCase() === "file") return refuse(__FILE__);
+    if (file(element)) return refuse(__FILE__);
     element.focus({ preventScroll: true });
     if (element.isContentEditable) {
       document.execCommand("insertText", false, __TEXT__);
@@ -148,7 +143,6 @@ pub(super) fn fill(ref_id: u32, text: &str) -> String {
     return ok();
 "#
     .replace("__REF__", &ref_id.to_string())
-    .replace("__FILE__", &quoted(FILE_REFUSAL))
     .replace("__TEXT__", &quoted(text));
     finish_text(&body)
 }

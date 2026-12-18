@@ -13,8 +13,8 @@ use serde_json::json;
 use super::close_surface;
 use super::{manifest, open_surface, run, tab_to, wide, write_plugin};
 use crate::tests::kagan::{
-    approvals_waiting, bounds_of, chord, click, focused_of, label, open_with_plugins_then,
-    plugin_log, pressed, shows, wait_until,
+    add_project, approvals_waiting, bounds_of, chord, click, focused_of, label,
+    open_with_plugins_then, plugin_log, pressed, shows, wait_until,
 };
 
 pub(in crate::tests) const WEB_PANEL: &str = "dev.test.web-panel";
@@ -583,6 +583,140 @@ fn a_kg_ui_drag_between_page_refs_reaches_the_page(cx: &mut TestAppContext) {
     assert!(
         matches!(crossed, Err(OpError::Invalid(ref message)) if message.contains("cannot cross")),
         "{crossed:?}"
+    );
+    let within = ui(
+        cx,
+        UiOp::Drag {
+            from: format!("{node_id}/1"),
+            to: format!("{node_id}/2"),
+            at: kg_domain::DropSide::Bottom,
+            within: Some("thread-title".into()),
+            hold: false,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(within, Err(OpError::Invalid(ref message)) if message.contains("--within")),
+        "{within:?}"
+    );
+}
+
+#[gpui::test]
+fn a_kg_ui_drag_across_two_panels_is_refused(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
+    wide(cx, window);
+    open_surface(cx, WEB_PANEL, "board").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(WEB_PANEL, "board"))
+    });
+    open_surface(cx, WEB_PANEL, "stage").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(WEB_PANEL, "stage"))
+    });
+    let board = crate::kagan::web_panel::fake_page(WEB_PANEL, "board");
+    let stage = crate::kagan::web_panel::fake_page(WEB_PANEL, "stage");
+    board.controls(vec![
+        FakeControl::new("button", "Card"),
+        FakeControl::new("region", "In progress"),
+    ]);
+    stage.controls(vec![
+        FakeControl::new("button", "Card"),
+        FakeControl::new("region", "In progress"),
+    ]);
+    let plugin = PluginId(WEB_PANEL.into());
+    cx.update(|cx| {
+        crate::kagan::testing_page(
+            &plugin,
+            "board",
+            "ui/index.html",
+            &format!("panel-{WEB_PANEL}-board"),
+            true,
+            cx,
+        );
+        crate::kagan::testing_page(
+            &plugin,
+            "stage",
+            "ui/index.html",
+            &format!("panel-{WEB_PANEL}-stage"),
+            true,
+            cx,
+        );
+    });
+    draw_page(cx, window);
+    let board_node = panel_node_id(WEB_PANEL, "board");
+    let stage_node = panel_node_id(WEB_PANEL, "stage");
+    let crossed = ui(
+        cx,
+        UiOp::Drag {
+            from: format!("{board_node}/1"),
+            to: format!("{stage_node}/2"),
+            at: kg_domain::DropSide::Bottom,
+            within: None,
+            hold: false,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(crossed, Err(OpError::Invalid(ref message)) if message.contains("same panel")),
+        "{crossed:?}"
+    );
+    assert!(board.scripts().is_empty() && stage.scripts().is_empty());
+}
+
+#[gpui::test]
+fn a_kg_ui_page_drag_is_refused_while_a_native_drag_is_held(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (page, _window, data) = open_board(
+        cx,
+        vec![
+            FakeControl::new("button", "Card"),
+            FakeControl::new("region", "In progress"),
+        ],
+    );
+    let first_dir = data.path().join("first");
+    let second_dir = data.path().join("second");
+    std::fs::create_dir_all(&first_dir).unwrap();
+    std::fs::create_dir_all(&second_dir).unwrap();
+    let first = add_project(cx, &first_dir);
+    let second = add_project(cx, &second_dir);
+    assert_eq!(
+        ui(
+            cx,
+            UiOp::Drag {
+                from: format!("project-{}", second.id.0),
+                to: format!("project-{}", first.id.0),
+                at: kg_domain::DropSide::Top,
+                within: None,
+                hold: true,
+                window: 0,
+            },
+        ),
+        Ok(OpResult::Done)
+    );
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    let drag = ui(
+        cx,
+        UiOp::Drag {
+            from: format!("{node_id}/1"),
+            to: format!("{node_id}/2"),
+            at: kg_domain::DropSide::Bottom,
+            within: None,
+            hold: false,
+            window: 0,
+        },
+    );
+    assert_eq!(
+        drag,
+        Err(OpError::Invalid(
+            "a drag is held; finish it with kg ui drop or cancel it with kg ui key escape".into()
+        ))
+    );
+    assert!(
+        page.scripts().is_empty(),
+        "the page script ran while a native drag was held"
     );
 }
 

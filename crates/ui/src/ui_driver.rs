@@ -136,12 +136,12 @@ async fn page_action(op: &UiOp, cx: &mut gpui::AsyncApp) -> Result<Option<OpResu
         from,
         to,
         at,
+        within,
         hold,
         window,
-        ..
     } = op
     {
-        return page_drag(from, to, *at, *hold, *window, cx).await;
+        return page_drag(from, to, *at, within.as_deref(), *hold, *window, cx).await;
     }
     let (element_id, index) = match op {
         UiOp::Click {
@@ -194,6 +194,7 @@ async fn page_drag(
     from: &str,
     to: &str,
     at: DropSide,
+    within: Option<&str>,
     hold: bool,
     index: u32,
     cx: &mut gpui::AsyncApp,
@@ -203,12 +204,10 @@ async fn page_drag(
     if from_target.is_none() && to_target.is_none() {
         return Ok(None);
     }
-    let Some((plugin, panel, from_ref)) = from_target else {
-        return Err(OpError::Invalid(
-            "drag cannot cross between a web page and kagan's own controls".into(),
-        ));
-    };
-    let Some((to_plugin, to_panel, to_ref)) = to_target else {
+    cx.update(|cx| crate::ui_dispatch::ensure_no_active_drag(cx))?;
+    let (Some((plugin, panel, from_ref)), Some((to_plugin, to_panel, to_ref))) =
+        (from_target, to_target)
+    else {
         return Err(OpError::Invalid(
             "drag cannot cross between a web page and kagan's own controls".into(),
         ));
@@ -216,6 +215,12 @@ async fn page_drag(
     if plugin != to_plugin || panel != to_panel {
         return Err(OpError::Invalid(
             "a web page drag needs both refs on the same panel".into(),
+        ));
+    }
+    if within.is_some() {
+        return Err(OpError::Invalid(
+            "drag --within needs kagan's own controls; a web page ref is already the control"
+                .into(),
         ));
     }
     if hold {
