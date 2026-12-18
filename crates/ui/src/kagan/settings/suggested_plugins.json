@@ -11,21 +11,21 @@
       "id": "dev.kagan.canvas",
       "name": "Canvas",
       "description": "A shared drawing canvas beside a thread.",
-      "source": "git:https://github.com/kagan-sh/canvas@9dde983eeabf2a37bfb6e044b485c6445fd95096",
+      "source": "git:https://github.com/kagan-sh/canvas@c9fb1039770b8074d4b3925cc0dc1503ecfb4e37",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.vscodium",
       "name": "VSCodium",
       "description": "An editor panel beside a thread.",
-      "source": "git:https://github.com/kagan-sh/vscodium@f363d558d45e02ffd9048ea7fc1b2653497a9410",
+      "source": "git:https://github.com/kagan-sh/vscodium@cf29c8204c4ba70bf747edd480bef657e29fe926",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.acp-registry",
       "name": "ACP Registry",
       "description": "Browse and install ACP agents from the registry.",
-      "source": "git:https://github.com/kagan-sh/acp-registry@b6daa57a96340bc4904c1b9a4b6b4845abdf6826",
+      "source": "git:https://github.com/kagan-sh/acp-registry@767fb1bfd99f6adafc002f7e82b9227497b84845",
       "kagan": "0.27.0"
     },
     {
