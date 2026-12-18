@@ -84,7 +84,7 @@ impl RawWebView {
         if self.webview.window().is_some() {
             Ok(())
         } else {
-            Err(Error::io("the page is not attached to a window"))
+            Err(crate::not_attached())
         }
     }
 
@@ -176,17 +176,7 @@ impl RawWebView {
         self.webview.load_html(html, None);
     }
 
-    pub(super) fn eval(
-        &self,
-        script: &str,
-        callback: Option<Box<dyn FnOnce(String) + Send>>,
-    ) -> Result<(), Error> {
-        self.require_window()?;
-        self.pending_scripts
-            .dispatch(Eval::new(script, callback), |eval| {
-                run_eval(&self.webview, eval);
-            })
-    }
+    raw_eval_method!();
 
     pub(super) fn url(&self) -> String {
         self.webview.uri().map_or_default(|uri| uri.to_string())
@@ -256,7 +246,7 @@ impl RawWebView {
         self.webview.is_loading()
     }
 
-    pub(super) fn set_bounds(&self, bounds: gpui::Bounds<gpui::Pixels>, scale: f32) {
+    pub(super) fn set_document_bounds(&self, bounds: gpui::Bounds<gpui::Pixels>, scale: f32) {
         let gdk_scale = i64::from(self.webview.scale_factor().max(1));
         let device = bounds.to_device_pixels(scale);
         let to_logical = |value: gpui::DevicePixels| logical_pixels(value, gdk_scale);

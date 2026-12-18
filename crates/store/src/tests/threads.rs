@@ -24,10 +24,8 @@ fn ready_environment(store: &Store) -> kg_domain::Environment {
     environment
 }
 
-#[test]
-fn a_created_thread_arrives_with_its_metadata_and_events() {
-    let mut store = store();
-    let environment = ready_environment(&store);
+fn pending_thread(store: &Store) -> (kg_domain::Environment, Thread, kg_domain::Metadata) {
+    let environment = ready_environment(store);
     let record = Thread {
         environment_id: Some(environment.id.clone()),
         ..thread("thr_1", 7)
@@ -36,6 +34,27 @@ fn a_created_thread_arrives_with_its_metadata_and_events() {
         plugin_id: PluginId("dev.test".into()),
         value: json!({"role": "worker"}),
     };
+    (environment, record, metadata)
+}
+
+fn create_seeded(store: &mut Store, dest: &Thread, notice: &str, seed: &Seed) {
+    store
+        .create_thread(
+            dest,
+            None,
+            [EventKind::Notice {
+                severity: kg_domain::NoticeSeverity::Info,
+                text: notice.into(),
+            }],
+            Some(seed),
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_created_thread_arrives_with_its_metadata_and_events() {
+    let mut store = store();
+    let (environment, record, metadata) = pending_thread(&store);
     let events = store
         .create_thread(
             &record,
@@ -66,15 +85,7 @@ fn a_created_thread_arrives_with_its_metadata_and_events() {
 #[test]
 fn a_failed_creation_rolls_back_the_thread_metadata_events_and_retirement() {
     let mut store = store();
-    let environment = ready_environment(&store);
-    let record = Thread {
-        environment_id: Some(environment.id.clone()),
-        ..thread("thr_1", 7)
-    };
-    let metadata = kg_domain::Metadata {
-        plugin_id: PluginId("dev.test".into()),
-        value: json!({"role": "worker"}),
-    };
+    let (environment, record, metadata) = pending_thread(&store);
     store
         .conn
         .execute_batch(
@@ -738,21 +749,12 @@ fn claiming_a_conversation_clears_fork_from_and_drops_old_points() {
     let mut dest = thread("thr_new", 2);
     dest.environment_id = Some(environment.id.clone());
     dest.status = ThreadStatus::Starting;
-    store
-        .create_thread(
-            &dest,
-            None,
-            [EventKind::Notice {
-                severity: kg_domain::NoticeSeverity::Info,
-                text: "Continued".into(),
-            }],
-            Some(&Seed {
-                from: source.id.clone(),
-                before: None,
-                fork: fork.clone(),
-            }),
-        )
-        .unwrap();
+    create_seeded(
+        &mut store,
+        &dest,
+        "Continued",
+        &fork_seed_from_source(&source, &fork),
+    );
     assert_eq!(store.fork_from(&dest.id).unwrap(), Some(fork));
     store
         .put_fork_point(&dest.id, 2, &source_conversation, &"c_1".parse().unwrap())
@@ -842,18 +844,28 @@ fn continued(store: &mut Store, name: &str, at: i64, seed: &Seed) -> ThreadId {
         .unwrap();
     let mut dest = thread(name, at);
     dest.environment_id = Some(environment.id.clone());
-    store
-        .create_thread(
-            &dest,
-            None,
-            [EventKind::Notice {
-                severity: kg_domain::NoticeSeverity::Info,
-                text: "Continued".into(),
-            }],
-            Some(seed),
-        )
-        .unwrap();
+    create_seeded(store, &dest, "Continued", seed);
     dest.id
+}
+
+fn fork_seed_from_source(source: &Thread, fork: &ForkSource) -> Seed {
+    Seed {
+        from: source.id.clone(),
+        before: None,
+        fork: fork.clone(),
+    }
+}
+
+fn fork_seed(from: ThreadId, before: Option<u64>) -> Seed {
+    Seed {
+        from,
+        before,
+        fork: ForkSource {
+            thread: id("thr_src"),
+            conversation: Conversation::fresh(),
+            cursor: None,
+        },
+    }
 }
 
 #[test]
@@ -861,21 +873,7 @@ fn copy_conversation_keeps_times_order_and_only_visible_conversation_rows() {
     let mut store = store();
     ready_environment(&store);
     let from = copied_source(&mut store);
-    let conversation = Conversation::fresh();
-    let dest = continued(
-        &mut store,
-        "thr_whole",
-        20,
-        &Seed {
-            from,
-            before: None,
-            fork: ForkSource {
-                thread: id("thr_src"),
-                conversation,
-                cursor: None,
-            },
-        },
-    );
+    let dest = continued(&mut store, "thr_whole", 20, &fork_seed(from, None));
     let events = store
         .events(&dest, SeqRange::ALL, None, Order::Asc, None)
         .unwrap();
@@ -913,21 +911,7 @@ fn copy_conversation_before_a_seq_copies_only_the_rows_before_it() {
     let mut store = store();
     ready_environment(&store);
     let from = copied_source(&mut store);
-    let conversation = Conversation::fresh();
-    let dest = continued(
-        &mut store,
-        "thr_part",
-        21,
-        &Seed {
-            from,
-            before: Some(6),
-            fork: ForkSource {
-                thread: id("thr_src"),
-                conversation,
-                cursor: None,
-            },
-        },
-    );
+    let dest = continued(&mut store, "thr_part", 21, &fork_seed(from, Some(6)));
     let events = store
         .events(&dest, SeqRange::ALL, None, Order::Asc, None)
         .unwrap();
@@ -976,21 +960,12 @@ fn a_seeded_thread_lists_the_copy_before_its_notice() {
     };
     let mut dest = thread("thr_new", 4);
     dest.environment_id = Some(environment.id.clone());
-    store
-        .create_thread(
-            &dest,
-            None,
-            [EventKind::Notice {
-                severity: kg_domain::NoticeSeverity::Info,
-                text: "Continued from \"t\".".into(),
-            }],
-            Some(&Seed {
-                from: source.id.clone(),
-                before: None,
-                fork: fork.clone(),
-            }),
-        )
-        .unwrap();
+    create_seeded(
+        &mut store,
+        &dest,
+        "Continued from \"t\".",
+        &fork_seed_from_source(&source, &fork),
+    );
     assert_eq!(store.fork_from(&dest.id).unwrap(), Some(fork));
     let events = store
         .events(&dest.id, SeqRange::ALL, None, Order::Asc, None)

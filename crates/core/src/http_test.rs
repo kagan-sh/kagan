@@ -180,6 +180,15 @@ fn request<'a>(headers: &'a [(&'a str, &'a str)]) -> Request<'a> {
     }
 }
 
+fn following<'a>(headers: &'a [(&'a str, &'a str)]) -> Request<'a> {
+    let mut options = request(headers);
+    options.redirects = Redirects::Follow {
+        max: 2,
+        allowed: Box::new(|url, _| loopback(url)),
+    };
+    options
+}
+
 #[test]
 fn loopback_get_reads_a_content_length_body() {
     let server = Server::start(HashMap::from([(
@@ -214,11 +223,7 @@ fn redirects_follow_relative_locations_and_keep_authorization_same_origin() {
         ("/start".to_owned(), Reply::redirect("/final")),
         ("/final".to_owned(), Reply::ok("done")),
     ]));
-    let mut options = request(&[("Authorization", "Bearer secret")]);
-    options.redirects = Redirects::Follow {
-        max: 2,
-        allowed: Box::new(|url, _| loopback(url)),
-    };
+    let options = following(&[("Authorization", "Bearer secret")]);
     let response = get(&server.url("/start"), &options).unwrap();
     assert_eq!(response.body, b"done");
     let seen = server.seen();
@@ -234,11 +239,7 @@ fn redirects_refuse_cross_origin_authorization() {
         "/start".to_owned(),
         Reply::redirect(target.url("/final").as_str()),
     )]));
-    let mut options = request(&[("Authorization", "Bearer secret")]);
-    options.redirects = Redirects::Follow {
-        max: 2,
-        allowed: Box::new(|url, _| loopback(url)),
-    };
+    let options = following(&[("Authorization", "Bearer secret")]);
     let error = get(&first.url("/start"), &options).err().unwrap();
     assert!(
         matches!(
@@ -260,11 +261,7 @@ fn redirects_refuse_cross_origin_caller_headers() {
         "/start".to_owned(),
         Reply::redirect(target.url("/final").as_str()),
     )]));
-    let mut options = request(&[("X-Api-Key", "secret")]);
-    options.redirects = Redirects::Follow {
-        max: 2,
-        allowed: Box::new(|url, _| loopback(url)),
-    };
+    let options = following(&[("X-Api-Key", "secret")]);
     let error = get(&first.url("/start"), &options).err().unwrap();
     assert!(
         matches!(error, HttpError::Redirect(RedirectRefused::Headers { .. })),
@@ -283,13 +280,9 @@ fn redirects_refuse_cross_origin_for_non_get() {
         "/start".to_owned(),
         Reply::status(308).header("Location", target.url("/final").as_str()),
     )]));
-    let mut options = request(&[]);
+    let mut options = following(&[]);
     options.method = "POST";
     options.body = b"payload";
-    options.redirects = Redirects::Follow {
-        max: 2,
-        allowed: Box::new(|url, _| loopback(url)),
-    };
     let error = get(&first.url("/start"), &options).err().unwrap();
     assert!(
         matches!(
@@ -377,11 +370,7 @@ fn redirects_refuse_a_disallowed_scheme() {
         "/start".to_owned(),
         Reply::redirect("file:///etc/passwd"),
     )]));
-    let mut options = request(&[]);
-    options.redirects = Redirects::Follow {
-        max: 2,
-        allowed: Box::new(|url, _| loopback(url)),
-    };
+    let options = following(&[]);
     let error = get(&server.url("/start"), &options).err().unwrap();
     assert!(matches!(
         error,
@@ -395,11 +384,7 @@ fn redirects_stop_at_the_hop_limit() {
         "/loop".to_owned(),
         Reply::redirect("/loop"),
     )]));
-    let mut options = request(&[]);
-    options.redirects = Redirects::Follow {
-        max: 2,
-        allowed: Box::new(|url, _| loopback(url)),
-    };
+    let options = following(&[]);
     let error = get(&server.url("/loop"), &options).err().unwrap();
     assert!(matches!(
         error,

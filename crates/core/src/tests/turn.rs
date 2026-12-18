@@ -7,9 +7,10 @@ use crate::Workspace;
 use super::{Fixture, ask_op, ask_options, op};
 #[cfg(unix)]
 use super::{
-    answer_ask, assert_quit_leaves_the_turn, begin_ask, begin_wait, busy_and_unread, finish_quit,
-    finish_wait, open_ask, pending, row_end_after_its_event, script, set_row_status, settle,
-    sleeping, wait_for_waiting, wait_until_busy, waiting_count,
+    answer_ask, answered_event, assert_quit_leaves_the_turn, begin_ask, begin_wait,
+    busy_and_unread, expect_thread, expect_threads, finish_quit, finish_wait, open_ask, pending,
+    row_end_after_its_event, script, set_row_status, settle, sleeping, stop, stop_and_wait,
+    wait_for_waiting, wait_until_busy, waiting_count,
 };
 #[cfg(unix)]
 use super::{
@@ -28,9 +29,7 @@ async fn a_natural_exit_cancels_the_questions_and_clears_busy(cx: &mut TestAppCo
          while [ ! -f \"$dir/go\" ]; do sleep 0.05; done\n\
          exit 0",
     );
-    let OpResult::Thread(started) = op(fixture.run(&program), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(&program), cx).await;
     let options = vec![
         InteractionOption {
             id: "approve".into(),
@@ -94,9 +93,7 @@ async fn a_plain_title_after_a_spinner_records_waiting_once_per_reply(cx: &mut T
          title ready\n\
          sleep 60\n",
     );
-    let OpResult::Thread(started) = op(fixture.run(&program), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(&program), cx).await;
     op(
         Op::Thread(ThreadOp::MarkRead {
             id: started.id.clone(),
@@ -112,7 +109,7 @@ async fn a_plain_title_after_a_spinner_records_waiting_once_per_reply(cx: &mut T
     wait_for_waiting(&started.id, 1, cx).await;
     let noticed = thread(&started.id, cx).await;
     assert_eq!(noticed.mark, kg_domain::ThreadMark::Done);
-    let OpResult::Threads(list) = op(
+    let list = expect_threads(
         Op::Thread(ThreadOp::List {
             project_id: None,
             archived: Some(false),
@@ -121,10 +118,7 @@ async fn a_plain_title_after_a_spinner_records_waiting_once_per_reply(cx: &mut T
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("threads")
-    };
+    .await;
     assert_eq!(
         list.iter()
             .find(|thread| thread.id == started.id)
@@ -175,10 +169,7 @@ async fn a_stop_during_a_spinner_ends_the_turn_as_interrupted(cx: &mut TestAppCo
     );
     let (id, _reap) = started(&fixture, &program, cx).await;
     wait_until_busy(&fixture, &id, cx);
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     let kinds = kinds_of(&id, cx).await;
     assert!(kinds.contains(&EventKind::TurnStarted), "{kinds:?}");
     assert!(
@@ -318,12 +309,7 @@ async fn wait_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn wait_on_an_ended_program_returns_at_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf done\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run("/bin/sh -c \"printf done\""), cx).await;
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
     assert_eq!(settle(&started.id, 5_000, cx).await, WaitOutcome::Exited);
     let failed = op(fixture.run("/bin/sh -c \"exit 7\""), cx).await.unwrap();
@@ -393,9 +379,7 @@ async fn stop_during_the_wait_returns_exited(cx: &mut TestAppContext) {
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 30\"", cx).await;
     let task = begin_wait(&id, 10_000, cx);
     cx.run_until_parked();
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
     finish_wait(&task, cx);
     assert_eq!(outcome(&task.await.unwrap()), WaitOutcome::Exited);
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
@@ -411,9 +395,7 @@ async fn stop_while_starting_returns_exited(cx: &mut TestAppContext) {
     let task = begin_wait(&id, 10_000, cx);
     cx.run_until_parked();
     assert!(!task.is_ready());
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
     cx.run_until_parked();
     assert!(task.is_ready());
     assert_eq!(outcome(&task.await.unwrap()), WaitOutcome::Exited);
@@ -595,21 +577,8 @@ async fn ask_returns_the_answer_and_refuses_a_second_ask(cx: &mut TestAppContext
         panic!("asked");
     };
     assert_eq!((option.as_str(), text.as_str()), ("yes", "Yes"));
-    let OpResult::Event(Some(event)) = op(
-        Op::Thread(ThreadOp::WaitEvent {
-            id: id.clone(),
-            kind: "answered".into(),
-            after_seq: None,
-            timeout_ms: 1_000,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("answered");
-    };
     assert_eq!(
-        event.kind,
+        answered_event(&id, cx).await,
         EventKind::Answered {
             title: "Ship it?".into(),
             option: "yes".into(),
@@ -798,9 +767,7 @@ async fn a_claude_hook_opens_and_closes_the_turn_while_the_title_stays_quiet(
         1,
         "a late end is harmless"
     );
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
 }
 
 #[cfg(unix)]
@@ -830,7 +797,7 @@ async fn a_hook_turn_with_no_output_ends_after_the_silence_deadline(cx: &mut Tes
         "a hook turn with no Stop never closed after its silence deadline"
     );
     wait_for_waiting(&id, 1, cx).await;
-    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    stop(&id, cx).await;
 }
 
 #[cfg(unix)]
@@ -885,9 +852,7 @@ async fn a_quiet_agent_that_only_repaints_the_same_screen_ends_its_turn(cx: &mut
         1,
         "identical repaints kept the turn open: {ended:?}"
     );
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
 }
 
 #[cfg(unix)]
@@ -913,9 +878,7 @@ async fn a_quiet_agent_turn_ends_after_its_output_stops(cx: &mut TestAppContext)
     assert_eq!(turn_counts(&opened).0, 1, "{opened:?}");
     let ended = run_clock(cx, &id, 600, |kinds| turn_counts(kinds).1 == 1).await;
     assert_eq!(turn_counts(&ended).1, 1, "{ended:?}");
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
 }
 
 #[cfg(unix)]
@@ -939,7 +902,5 @@ async fn a_shell_that_takes_a_line_opens_no_turn(cx: &mut TestAppContext) {
     .unwrap();
     let kinds = run_clock(cx, &id, 200, |_| false).await;
     assert_eq!(turn_counts(&kinds), (0, 0), "{kinds:?}");
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
 }

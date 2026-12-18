@@ -2,6 +2,10 @@ use std::process::Command;
 
 use serde_json::Value;
 
+mod common;
+
+use common::assert_json_error;
+
 fn kg(args: &[&str]) -> std::io::Result<std::process::Output> {
     Command::new(env!("CARGO_BIN_EXE_kg"))
         .args(args)
@@ -22,14 +26,7 @@ fn a_missing_thread_id_prints_a_hint() {
             String::from_utf8_lossy(&output.stderr)
         )
     });
-    assert_eq!(value["error"]["kind"], "invalid");
-    assert!(
-        value["error"]["message"]
-            .as_str()
-            .is_some_and(|text| !text.is_empty())
-    );
-    assert_eq!(value["error"]["hint"], "set KG_THREAD_ID, or pass the id");
-    assert!(value.get("ok").is_none());
+    assert_json_error(&value, "invalid", "set KG_THREAD_ID, or pass the id");
 
     let project: Value =
         serde_json::from_slice(&kg(&["project", "get", "--json"]).unwrap().stdout).unwrap();

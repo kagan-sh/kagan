@@ -42,12 +42,11 @@ const TYPES: [&str; 23] = [
     "rewound",
 ];
 
-#[test]
-fn run_op() {
-    let op = Op::Thread(ThreadOp::Run(Box::new(crate::Run {
-        link: crate::Link::Terminal,
-        project_id: crate::ProjectId("proj".into()),
-        program: "claude".into(),
+fn run_request(link: crate::Link, program: &str) -> crate::Run {
+    crate::Run {
+        link,
+        project_id: crate::ProjectId("project".into()),
+        program: program.into(),
         title: None,
         environment: EnvironmentSpec::Worktree {
             base_branch: None,
@@ -61,6 +60,48 @@ fn run_op() {
         prompt: None,
         prompt_file: None,
         metadata: None,
+    }
+}
+
+fn automation_add(project_id: crate::ProjectId, name: &str, body: &str) -> Op {
+    Op::Automation(crate::AutomationOp::Add {
+        name: name.into(),
+        body: body.into(),
+        project_id,
+        program: "claude".into(),
+        link: crate::Link::Terminal,
+        every: Some(5),
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: None,
+        environment: crate::EnvironmentSpec::ProjectDefault,
+        options: Vec::new(),
+    })
+}
+
+fn default_off_macos_keys(mut check: impl FnMut(&str, crate::KeyPlatform, &str, &str)) {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                check(name, platform, &chord, key);
+            }
+        }
+    }
+}
+
+#[test]
+fn run_op() {
+    let op = Op::Thread(ThreadOp::Run(Box::new(crate::Run {
+        project_id: crate::ProjectId("proj".into()),
+        ..run_request(crate::Link::Terminal, "claude")
     })));
     let wire = serde_json::to_value(&op).unwrap();
     assert_eq!(wire["thread"]["run"]["program"], "claude");
@@ -1150,75 +1191,42 @@ fn key_of(chord: &str) -> &str {
 
 #[test]
 fn no_default_off_macos_needs_three_modifiers() {
-    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
-    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
-        let built_in = SHORTCUTS
-            .iter()
-            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
-        let fixed = FIXED_KEYS
-            .iter()
-            .map(|key| (key.name, key.chord(platform).to_owned()));
-        for (name, chord) in built_in.chain(fixed) {
-            for key in chord.split_whitespace() {
-                let modifiers = modifiers_of(key);
-                assert!(
-                    !(modifiers.contains(&"ctrl")
-                        && modifiers.contains(&"shift")
-                        && modifiers.contains(&"alt")),
-                    "{name} needs three modifiers on {platform:?}: {chord}"
-                );
-            }
-        }
-    }
+    default_off_macos_keys(|name, platform, chord, key| {
+        let modifiers = modifiers_of(key);
+        assert!(
+            !(modifiers.contains(&"ctrl")
+                && modifiers.contains(&"shift")
+                && modifiers.contains(&"alt")),
+            "{name} needs three modifiers on {platform:?}: {chord}"
+        );
+    });
 }
 
 #[test]
 fn no_default_off_macos_is_a_windows_or_super_chord() {
-    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
-    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
-        let built_in = SHORTCUTS
-            .iter()
-            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
-        let fixed = FIXED_KEYS
-            .iter()
-            .map(|key| (key.name, key.chord(platform).to_owned()));
-        for (name, chord) in built_in.chain(fixed) {
-            for key in chord.split_whitespace() {
-                assert!(
-                    !modifiers_of(key).contains(&"cmd"),
-                    "{name} is a platform key on {platform:?}: {chord}"
-                );
-            }
-        }
-    }
+    default_off_macos_keys(|name, platform, chord, key| {
+        assert!(
+            !modifiers_of(key).contains(&"cmd"),
+            "{name} is a platform key on {platform:?}: {chord}"
+        );
+    });
 }
 
 #[test]
 fn no_default_off_macos_needs_layout_dependent_punctuation() {
-    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
-    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
-        let built_in = SHORTCUTS
-            .iter()
-            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
-        let fixed = FIXED_KEYS
-            .iter()
-            .map(|key| (key.name, key.chord(platform).to_owned()));
-        for (name, chord) in built_in.chain(fixed) {
-            for key in chord.split_whitespace() {
-                let key = key_of(key);
-                assert!(
-                    !matches!(key, "[" | "]" | "="),
-                    "{name} needs a layout key on {platform:?}: {chord}"
-                );
-                // The right sidebar keeps the backslash: it is macOS's own chord, and the F6 /
-                // section keys reach the panel where a layout needs AltGr to type it.
-                assert!(
-                    key != "\\" || name == "ToggleRightSidebar",
-                    "{name} takes the backslash on {platform:?}: {chord}"
-                );
-            }
-        }
-    }
+    default_off_macos_keys(|name, platform, chord, key| {
+        let key = key_of(key);
+        assert!(
+            !matches!(key, "[" | "]" | "="),
+            "{name} needs a layout key on {platform:?}: {chord}"
+        );
+        // The right sidebar keeps the backslash: it is macOS's own chord, and the F6 /
+        // section keys reach the panel where a layout needs AltGr to type it.
+        assert!(
+            key != "\\" || name == "ToggleRightSidebar",
+            "{name} takes the backslash on {platform:?}: {chord}"
+        );
+    });
 }
 
 #[test]
@@ -1404,24 +1412,10 @@ fn a_stop_rejects_a_thread_id_with_a_space_and_a_run_has_none() {
         crate::check(&stop),
         Err("thread id must be a plain identifier".into())
     );
-    let run = Op::Thread(ThreadOp::Run(Box::new(crate::Run {
-        link: crate::Link::Terminal,
-        project_id: crate::ProjectId("project".into()),
-        program: "sh".into(),
-        title: None,
-        environment: EnvironmentSpec::Worktree {
-            base_branch: None,
-            branch: None,
-        },
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    })));
+    let run = Op::Thread(ThreadOp::Run(Box::new(run_request(
+        crate::Link::Terminal,
+        "sh",
+    ))));
     assert_eq!(crate::check(&run), Ok(()));
 }
 
@@ -1429,26 +1423,14 @@ fn a_stop_rejects_a_thread_id_with_a_space_and_a_run_has_none() {
 fn a_run_prompt_reaches_only_a_chat_thread() {
     let run = |link: crate::Link, prompt: Option<&str>, file: Option<&str>| {
         Op::Thread(ThreadOp::Run(Box::new(crate::Run {
-            link,
-            project_id: crate::ProjectId("project".into()),
             program: if link == crate::Link::Acp {
                 "opencode".into()
             } else {
                 "sh".into()
             },
-            title: None,
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
             prompt: prompt.map(Into::into),
             prompt_file: file.map(Into::into),
-            metadata: None,
+            ..run_request(link, "")
         })))
     };
     assert_eq!(crate::check(&run(crate::Link::Acp, None, None)), Ok(()));
@@ -1486,26 +1468,13 @@ fn a_run_prompt_reaches_only_a_chat_thread() {
 fn a_run_names_each_of_its_own_options_once_and_only_on_a_chat_thread() {
     let run = |link: crate::Link, options: Vec<crate::OptionChoice>| {
         Op::Thread(ThreadOp::Run(Box::new(crate::Run {
-            link,
-            project_id: crate::ProjectId("project".into()),
             program: if link == crate::Link::Acp {
                 "opencode".into()
             } else {
                 "sh".into()
             },
-            title: None,
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
             options,
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
+            ..run_request(link, "")
         })))
     };
     let choice = |id: &str, value: &str| crate::OptionChoice {
@@ -1542,24 +1511,10 @@ fn a_run_names_each_of_its_own_options_once_and_only_on_a_chat_thread() {
 #[test]
 fn an_acp_run_accepts_any_program_and_core_resolves_it() {
     let acp = |program: &str| {
-        Op::Thread(ThreadOp::Run(Box::new(crate::Run {
-            link: crate::Link::Acp,
-            project_id: crate::ProjectId("project".into()),
-            program: program.into(),
-            title: None,
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        })))
+        Op::Thread(ThreadOp::Run(Box::new(run_request(
+            crate::Link::Acp,
+            program,
+        ))))
     };
     assert_eq!(crate::check(&acp("opencode")), Ok(()));
     assert_eq!(crate::check(&acp("/opt/bin/opencode --model fast")), Ok(()));
@@ -1621,19 +1576,9 @@ fn a_thread_and_a_run_carry_their_link_on_the_wire() {
         thread
     );
     let run = crate::Run {
-        link: crate::Link::Acp,
         project_id: crate::ProjectId("proj".into()),
-        program: "opencode".into(),
-        title: None,
         environment: EnvironmentSpec::Personal,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
+        ..run_request(crate::Link::Acp, "opencode")
     };
     round_trip(
         &run,
@@ -2327,20 +2272,11 @@ fn rules_refuse_a_control_character_but_keep_line_breaks_and_tabs() {
 #[test]
 fn an_automation_name_with_a_control_character_says_so() {
     let add = |name: &str| {
-        crate::check(&Op::Automation(crate::AutomationOp::Add {
-            name: name.into(),
-            body: "text".into(),
-            project_id: crate::ProjectId("prj_1".into()),
-            program: "claude".into(),
-            link: crate::Link::Terminal,
-            every: Some(5),
-            daily: None,
-            weekdays: None,
-            cron: None,
-            in_minutes: None,
-            environment: crate::EnvironmentSpec::ProjectDefault,
-            options: Vec::new(),
-        }))
+        crate::check(&automation_add(
+            crate::ProjectId("prj_1".into()),
+            name,
+            "text",
+        ))
     };
     assert_eq!(add("nightly"), Ok(()));
     assert_eq!(
@@ -2351,7 +2287,7 @@ fn an_automation_name_with_a_control_character_says_so() {
 
 #[test]
 fn bidi_overrides_are_refused_in_names_like_control_characters() {
-    use crate::{AutomationOp, ProjectId, SavedPromptOp, SectionId, SectionOp};
+    use crate::{ProjectId, SavedPromptOp, SectionId, SectionOp};
     for mark in ['\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}'] {
         let reversed = format!("live {mark}evil");
         assert!(crate::saved_name(&reversed).is_err(), "{mark:?}");
@@ -2366,21 +2302,7 @@ fn bidi_overrides_are_refused_in_names_like_control_characters() {
             "{mark:?}"
         );
         assert!(
-            crate::check(&Op::Automation(AutomationOp::Add {
-                name: reversed.clone(),
-                body: "body".into(),
-                project_id: ProjectId::personal(),
-                program: "claude".into(),
-                link: crate::Link::Terminal,
-                every: Some(5),
-                daily: None,
-                weekdays: None,
-                cron: None,
-                in_minutes: None,
-                environment: crate::EnvironmentSpec::ProjectDefault,
-                options: Vec::new(),
-            }))
-            .is_err(),
+            crate::check(&automation_add(ProjectId::personal(), &reversed, "body")).is_err(),
             "{mark:?}"
         );
         assert!(

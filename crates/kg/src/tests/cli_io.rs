@@ -9,6 +9,15 @@ use clap::Parser;
 use super::cli::parse;
 use crate::Cli;
 
+fn big_file(dir: &std::path::Path) -> std::path::PathBuf {
+    let path = dir.join("big");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(1024 * 1024 + 8)
+        .unwrap();
+    path
+}
+
 #[test]
 fn a_setting_left_off_the_command_line_is_read_as_text_and_never_parsed() {
     use crate::cli::take_value_with;
@@ -208,11 +217,7 @@ fn paste_reads_a_file_or_stdin_and_sends_the_text() {
     assert!(
         Cli::try_parse_from(["kg", "thread", "paste", "thr_1", "hello", "--file", "a"]).is_err()
     );
-    let big = dir.path().join("big");
-    std::fs::File::create(&big)
-        .unwrap()
-        .set_len(1024 * 1024 + 8)
-        .unwrap();
+    let big = big_file(dir.path());
     let err = take_file_text(
         Op::Thread(ThreadOp::Paste {
             id,
@@ -372,11 +377,7 @@ fn browser_fill_reads_a_file_or_stdin_and_sends_the_text() {
         plain
     );
     assert!(Cli::try_parse_from(["kg", "browser", "fill", "3", "ada", "--file", "a"]).is_err());
-    let big = dir.path().join("big");
-    std::fs::File::create(&big)
-        .unwrap()
-        .set_len(1024 * 1024 + 8)
-        .unwrap();
+    let big = big_file(dir.path());
     let err = take_file_text(fill(3, None, Some(big)), std::io::empty()).unwrap_err();
     let message = err.to_string();
     assert!(matches!(err, OpError::Invalid(_)));

@@ -155,11 +155,7 @@ pub(crate) async fn branches(
     id: ProjectId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let lookup = id.clone();
-    let project = database
-        .call(move |store| store.project(&lookup))
-        .await?
-        .ok_or_else(|| missing("project", &id))?;
+    let project = database.project(&id).await?;
     let path = project.path;
     let list = cx
         .background_executor()
@@ -174,11 +170,7 @@ pub(crate) async fn setup(
     rev: String,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let lookup = id.clone();
-    let project = database
-        .call(move |store| store.project(&lookup))
-        .await?
-        .ok_or_else(|| missing("project", &id))?;
+    let project = database.project(&id).await?;
     let path = project.path;
     let mut setup = cx
         .background_executor()

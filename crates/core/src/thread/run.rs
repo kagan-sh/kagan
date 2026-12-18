@@ -12,7 +12,7 @@ use super::clean_title;
 use crate::Workspace;
 use crate::host::database::{Database, Result};
 use crate::host::program::locate;
-use crate::workspace::{Request, RunOutcome, closed, id, missing, time};
+use crate::workspace::{Request, RunOutcome, closed, id, time};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub(crate) enum ResolveError {
@@ -280,11 +280,7 @@ pub(crate) async fn prepare(
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     }
     let program = run.program.clone();
-    let project_id = run.project_id.clone();
-    let project = database
-        .call(move |store| store.project(&project_id))
-        .await?
-        .ok_or_else(|| missing("project", &run.project_id))?;
+    let project = database.project(&run.project_id).await?;
     let thread_id = ThreadId(id("thr"));
     let title_locked = run.title.is_some();
     let title = if let Some(title) = run.title.as_deref() {

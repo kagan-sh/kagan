@@ -13,7 +13,7 @@ use kg_domain::{EnvOp, OpError, OpResult, ProjectId};
 use serde::{Deserialize, Serialize};
 
 use crate::Workspace;
-use crate::workspace::{closed, database, missing};
+use crate::workspace::{closed, database};
 
 const FILE: &str = "environment.json";
 const KEPT: &str = "environment.json.unreadable";
@@ -105,13 +105,7 @@ pub(crate) async fn run(
         .update(cx, |workspace, _| workspace.data_dir.clone())
         .map_err(closed)?;
     if let Some(id) = scope_of(&op) {
-        let lookup = id.clone();
-        let found = database(this, cx)?
-            .call(move |store| store.project(&lookup))
-            .await?;
-        if found.is_none() {
-            return Err(missing("project", id));
-        }
+        database(this, cx)?.project(id).await?;
     }
     if requester.is_some()
         && let Some((thread_id, question)) = env_approval_question(&op)

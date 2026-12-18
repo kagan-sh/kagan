@@ -1,11 +1,14 @@
 #[cfg(unix)]
 use super::fake_program;
 #[cfg(unix)]
-use super::{Fixture, op};
+use super::{
+    Fixture, answer_approve, discovered_programs, expect_thread, first_approval, op, programs_bin,
+    run_in, set_project_program,
+};
 #[cfg(unix)]
 use gpui::TestAppContext;
 #[cfg(unix)]
-use kg_domain::{EventKind, Op, OpError, OpResult, ProgramOp, ProjectId, ProjectOp};
+use kg_domain::{EventKind, Op, OpError, OpResult, ProgramOp, ProjectId};
 
 #[test]
 fn a_program_splits_on_spaces_outside_quotes() {
@@ -362,13 +365,7 @@ async fn acp_catalog_lists_installed_saved_acp_programs(cx: &mut TestAppContext)
 #[gpui::test]
 async fn a_projects_installed_program_is_its_new_thread_default(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let bin = fixture.dir.path().join("bin");
-    std::fs::create_dir(&bin).unwrap();
-    fake_program(&bin, "tool", "true");
-    fake_program(&bin, "claude", "true");
-    fixture.workspace.update(cx, |workspace, _| {
-        workspace.use_program_environment(&bin, std::path::Path::new("/bin/sh"));
-    });
+    programs_bin(&fixture, &["tool", "claude"], cx);
     op(
         Op::Program(ProgramOp::Save {
             name: "Fast".into(),
@@ -380,25 +377,8 @@ async fn a_projects_installed_program_is_its_new_thread_default(cx: &mut TestApp
     )
     .await
     .unwrap();
-    op(
-        Op::Project(ProjectOp::SetProgram {
-            id: fixture.project.clone(),
-            program: Some("tool --fast".into()),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    let OpResult::Programs(list) = op(
-        Op::Program(ProgramOp::Discover {
-            project_id: Some(fixture.project.clone()),
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("programs")
-    };
+    set_project_program(&fixture, "tool --fast", cx).await;
+    let list = discovered_programs(&fixture, cx).await;
     assert_eq!(list.default.as_deref(), Some("tool --fast"));
     let missing = op(
         Op::Program(ProgramOp::Discover {
@@ -676,28 +656,14 @@ async fn a_thread_without_a_title_is_named_by_its_program_not_its_path(cx: &mut 
     let path = fixture.dir.path().join("codex");
     fake_program(fixture.dir.path(), "codex", "true");
     let line = format!("{} --fast", path.display());
-    let OpResult::Thread(started) = op(
+    let started = expect_thread(
         Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: line,
-            title: None,
-            environment: kg_domain::EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
             quiet: true,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
+            ..run_in(fixture.project.clone(), line)
         }))),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
+    .await;
     assert_eq!(started.title, "Codex");
 }
 
@@ -725,18 +691,8 @@ async fn removing_a_saved_program_waits_for_the_person(cx: &mut TestAppContext) 
         ["Zed"],
         "nothing is removed before the person answers"
     );
-    let approval = cx.read(|cx| {
-        crate::Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| crate::Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    let approval = first_approval(cx);
+    answer_approve(approval, cx).await;
     removal.await.unwrap();
     assert!(saved_names(cx).await.is_empty());
 }
@@ -776,28 +732,14 @@ async fn a_thread_from_a_saved_program_takes_its_saved_name_and_stays_renamable(
     )
     .await
     .unwrap();
-    let OpResult::Thread(started) = op(
+    let started = expect_thread(
         Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: line,
-            title: None,
-            environment: kg_domain::EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
             quiet: true,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
+            ..run_in(fixture.project.clone(), line)
         }))),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
+    .await;
     assert_eq!(started.title, "Zed");
     assert!(
         !started.title_locked,
@@ -813,19 +755,8 @@ async fn a_thread_started_with_flags_adds_no_card(cx: &mut TestAppContext) {
     let line = format!("{} --model x", fixture.dir.path().join("claude").display());
     op(
         Op::Thread(kg_domain::ThreadOp::Run(Box::new(kg_domain::Run {
-            link: kg_domain::Link::Terminal,
-            project_id: fixture.project.clone(),
-            program: line.clone(),
-            title: None,
-            environment: kg_domain::EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
             quiet: true,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
+            ..run_in(fixture.project.clone(), line.clone())
         }))),
         cx,
     )

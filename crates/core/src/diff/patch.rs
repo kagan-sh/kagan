@@ -14,9 +14,11 @@ pub(super) fn commits(root: &Path) -> Result<Vec<DiffCommit>> {
         return Ok(Vec::new());
     }
     let stdout = git_ok(root, &["log", "--format=%H%x09%s", "-n", "50"], None)?;
-    let text = String::from_utf8_lossy(&stdout);
-    Ok(text
-        .lines()
+    Ok(parse_commits(&String::from_utf8_lossy(&stdout)))
+}
+
+pub(crate) fn parse_commits(text: &str) -> Vec<DiffCommit> {
+    text.lines()
         .filter_map(|line| {
             let (rev, summary) = line.split_once('\t')?;
             Some(DiffCommit {
@@ -24,7 +26,7 @@ pub(super) fn commits(root: &Path) -> Result<Vec<DiffCommit>> {
                 summary: summary.to_owned(),
             })
         })
-        .collect())
+        .collect()
 }
 pub(super) fn diff_list(
     root: &Path,

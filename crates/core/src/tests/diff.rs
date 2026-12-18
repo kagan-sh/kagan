@@ -1,4 +1,4 @@
-use super::{Fixture, commit, diff_paths, git_in, op, program};
+use super::{Fixture, commit, diff_paths, expect_thread, git_in, op, program};
 use gpui::TestAppContext;
 use kg_domain::*;
 
@@ -15,9 +15,7 @@ async fn a_diff_lists_the_uncommitted_file_and_the_branch_commit(cx: &mut TestAp
     std::fs::write(root.join("a.txt"), "two\n").unwrap();
     commit(root, &["commit", "-am", "two"]);
     std::fs::write(root.join("b.txt"), "new\n").unwrap();
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!()
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     let uncommitted = diff_paths(&started.id, DiffScope::Uncommitted, cx).await;
     assert!(
         uncommitted.iter().any(|path| path == "b.txt"),
@@ -39,9 +37,7 @@ async fn a_staged_deletion_stays_in_the_changes(cx: &mut TestAppContext) {
     commit(root, &["commit", "-m", "add"]);
     std::fs::write(root.join("keep.txt"), "changed\n").unwrap();
     git_in(root, &["rm", "old.txt"]);
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     let OpResult::Diff(list) = op(
         Op::Diff(DiffOp::List {
             query: DiffQuery {
@@ -80,9 +76,7 @@ async fn diff_revision_changes_for_binary_large_and_truncated_files(cx: &mut Tes
     std::fs::write(root.join("patch.txt"), "a".repeat(600_000)).unwrap();
     git_in(root, &["add", "patch.txt"]);
     commit(root, &["commit", "-m", "base"]);
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     let show = |path: &str| {
         Op::Diff(DiffOp::Show {
             query: DiffQuery {
@@ -125,9 +119,7 @@ async fn a_text_file_view_counts_its_lines_and_carries_its_hunks_and_text(cx: &m
     std::fs::write(root.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
     git_in(root, &["add", "notes.txt"]);
     commit(root, &["commit", "-m", "base"]);
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     std::fs::write(root.join("notes.txt"), "one\nTWO\nthree\nfour\n").unwrap();
     let show = Op::Diff(DiffOp::Show {
         query: DiffQuery {
@@ -169,9 +161,7 @@ async fn a_committed_file_that_is_binary_or_too_large_says_so(cx: &mut TestAppCo
     std::fs::write(root.join("large.txt"), big.replacen('x', "y", 1)).unwrap();
     git_in(root, &["add", "."]);
     commit(root, &["commit", "-m", "change"]);
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     let show = |path: &str| {
         Op::Diff(DiffOp::Show {
             query: DiffQuery {

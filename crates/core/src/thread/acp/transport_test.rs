@@ -32,30 +32,9 @@ fn a_line_longer_than_kagan_keeps_is_cut_and_the_next_one_still_arrives() {
 
 #[gpui::test]
 async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut gpui::TestAppContext) {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    cx.executor().allow_parking();
-    let (lines, read) = async_channel::bounded(2);
-    let (frames, mut inbound) = futures::channel::mpsc::unbounded();
-    lines.try_send(spoke("one")).unwrap();
-    lines.try_send(spoke("two")).unwrap();
-    drop(lines);
-    let seen = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&seen);
-    let connection = async move {
-        use futures::StreamExt as _;
-        while inbound.next().await.is_some() {
-            counted.fetch_add(1, Ordering::Relaxed);
-        }
-        Ok(())
-    };
-    pump(read, frames, connection, &cx.background_executor)
-        .await
-        .unwrap();
+    let seen = pumped_frames(&[spoke("one"), spoke("two")], 2, cx).await;
     assert_eq!(
-        seen.load(Ordering::Relaxed),
-        2,
+        seen, 2,
         "the frames the agent wrote before its output ended are read"
     );
 }
@@ -65,18 +44,30 @@ async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut gpui::Te
 // one is a write to a closed pipe, and the failed write came back as the agent's failure.
 #[gpui::test]
 async fn a_line_the_agent_prints_for_itself_is_not_a_frame(cx: &mut gpui::TestAppContext) {
+    let seen = pumped_frames(
+        &[
+            spoke("hi"),
+            "running 1 test".to_owned(),
+            "test result: ok. 1 passed".to_owned(),
+        ],
+        4,
+        cx,
+    )
+    .await;
+    assert_eq!(seen, 1, "only the agent's messages are frames");
+}
+
+async fn pumped_frames(lines: &[String], capacity: usize, cx: &mut gpui::TestAppContext) -> usize {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     cx.executor().allow_parking();
-    let (lines, read) = async_channel::bounded(4);
+    let (sender, read) = async_channel::bounded(capacity);
+    for line in lines {
+        sender.try_send(line.clone()).unwrap();
+    }
+    drop(sender);
     let (frames, mut inbound) = futures::channel::mpsc::unbounded();
-    lines.try_send(spoke("hi")).unwrap();
-    lines.try_send("running 1 test".to_owned()).unwrap();
-    lines
-        .try_send("test result: ok. 1 passed".to_owned())
-        .unwrap();
-    drop(lines);
     let seen = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&seen);
     let connection = async move {
@@ -89,11 +80,7 @@ async fn a_line_the_agent_prints_for_itself_is_not_a_frame(cx: &mut gpui::TestAp
     pump(read, frames, connection, &cx.background_executor)
         .await
         .unwrap();
-    assert_eq!(
-        seen.load(Ordering::Relaxed),
-        1,
-        "only the agent's messages are frames"
-    );
+    seen.load(Ordering::Relaxed)
 }
 
 #[gpui::test]

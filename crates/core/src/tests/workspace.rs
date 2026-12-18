@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use kg_domain::*;
 
-use super::{Fixture, hold_refresh, idle_thread, program, release_refresh, started};
+use super::{Fixture, hold_refresh, idle_thread, program, release_refresh, run_in, started};
 use crate::Workspace;
 
 #[test]
@@ -25,25 +25,15 @@ fn a_stop_waits_in_the_queue_and_a_run_does_not() {
     assert!(crate::dispatch::serialized(&Op::Thread(ThreadOp::Stop {
         id: ThreadId("thr_a".into()),
     })));
+    let run = Run {
+        environment: EnvironmentSpec::Worktree {
+            base_branch: None,
+            branch: None,
+        },
+        ..run_in(ProjectId("project".into()), "sh")
+    };
     assert!(!crate::dispatch::serialized(&Op::Thread(ThreadOp::Run(
-        Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: ProjectId("project".into()),
-            program: "sh".into(),
-            title: None,
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }),
+        Box::new(run)
     ))));
 }
 

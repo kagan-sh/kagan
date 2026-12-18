@@ -315,14 +315,14 @@ mod tests {
     use std::ffi::OsString;
     use std::fs::{self, File, OpenOptions};
     use std::io::Write as _;
+    use std::path::PathBuf;
     use std::time::Duration;
 
     use crate::{Folder, SourceEvent};
 
     use super::new;
 
-    #[test]
-    fn a_file_replaced_between_stat_and_open_is_still_watched() {
+    fn note_folder() -> (tempfile::TempDir, PathBuf, Folder, BTreeSet<OsString>) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note.txt");
         fs::write(&path, "one").unwrap();
@@ -330,8 +330,14 @@ mod tests {
             path: dir.path().to_path_buf(),
             dir: File::open(dir.path()).unwrap(),
         };
-        let (mut platform, _wake) = new().unwrap();
         let names = BTreeSet::from([OsString::from("note.txt")]);
+        (dir, path, folder, names)
+    }
+
+    #[test]
+    fn a_file_replaced_between_stat_and_open_is_still_watched() {
+        let (dir, path, folder, names) = note_folder();
+        let (mut platform, _wake) = new().unwrap();
         platform.add_folder(0, &folder, &names).unwrap();
 
         let replacement = dir.path().join("replacement.txt");
@@ -372,15 +378,8 @@ mod tests {
 
     #[test]
     fn a_file_replaced_on_every_attempt_ends_with_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("note.txt");
-        fs::write(&path, "one").unwrap();
-        let folder = Folder {
-            path: dir.path().to_path_buf(),
-            dir: File::open(dir.path()).unwrap(),
-        };
+        let (_dir, path, folder, names) = note_folder();
         let (mut platform, _wake) = new().unwrap();
-        let names = BTreeSet::from([OsString::from("note.txt")]);
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop_hook = std::sync::Arc::clone(&stop);
         let race_path = path.clone();

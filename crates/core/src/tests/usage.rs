@@ -164,6 +164,21 @@ async fn show(cx: &mut TestAppContext, usage: UsageOp) -> UsageView {
     view
 }
 
+#[cfg(unix)]
+async fn claude_view(folder: &Path, cx: &mut TestAppContext) -> UsageView {
+    cx.update(|cx| crate::use_claude_path(cx, Some(folder.as_os_str().to_owned())));
+    set_enabled(cx, true).await;
+    show(cx, UsageOp::Refresh).await
+}
+
+#[cfg(unix)]
+fn claude_account(view: &UsageView) -> &UsageAccount {
+    view.accounts
+        .iter()
+        .find(|account| account.provider == UsageProvider::Claude)
+        .unwrap()
+}
+
 fn point_at(cx: &mut TestAppContext, home: Option<&Path>, url: &str) {
     let home: Option<PathBuf> = home.map(Path::to_path_buf);
     cx.update(|cx| crate::use_codex_source(cx, home, url.to_owned()));
@@ -562,15 +577,8 @@ const CLAUDE_REPLY: &str = r#"{"type":"control_response","response":{"subtype":"
 async fn claude_bars_come_from_the_installed_cli(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fake_claude(&fixture.dir.path().join("bin"), CLAUDE_REPLY);
-    cx.update(|cx| crate::use_claude_path(cx, Some(folder.clone().into_os_string())));
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
-    let account = view
-        .accounts
-        .iter()
-        .find(|account| account.provider == UsageProvider::Claude)
-        .unwrap();
+    let view = claude_view(&folder, cx).await;
+    let account = claude_account(&view);
     assert_eq!(account.status, UsageStatus::Ok);
     assert_eq!(account.plan.as_deref(), Some("Max"));
     let labels: Vec<_> = account.windows.iter().map(|w| w.label.as_str()).collect();
@@ -598,15 +606,8 @@ async fn no_claude_on_the_path_is_a_message_not_a_crash(cx: &mut TestAppContext)
     let fixture = Fixture::new(cx).await;
     let empty = fixture.dir.path().join("empty");
     std::fs::create_dir_all(&empty).unwrap();
-    cx.update(|cx| crate::use_claude_path(cx, Some(empty.into_os_string())));
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
-    let account = view
-        .accounts
-        .iter()
-        .find(|account| account.provider == UsageProvider::Claude)
-        .unwrap();
+    let view = claude_view(&empty, cx).await;
+    let account = claude_account(&view);
     assert_eq!(
         account.status,
         UsageStatus::Error {
@@ -638,11 +639,7 @@ async fn a_slow_claude_is_stopped_and_says_so(cx: &mut TestAppContext) {
         started.elapsed() < Duration::from_secs(10),
         "the wait is cut short"
     );
-    let account = view
-        .accounts
-        .iter()
-        .find(|account| account.provider == UsageProvider::Claude)
-        .unwrap();
+    let account = claude_account(&view);
     assert_eq!(
         account.status,
         UsageStatus::Error {
@@ -656,15 +653,8 @@ async fn a_slow_claude_is_stopped_and_says_so(cx: &mut TestAppContext) {
 async fn a_reply_kagan_cannot_read_is_a_message(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fake_claude(&fixture.dir.path().join("bin"), "not json at all");
-    cx.update(|cx| crate::use_claude_path(cx, Some(folder.into_os_string())));
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
-    let account = view
-        .accounts
-        .iter()
-        .find(|account| account.provider == UsageProvider::Claude)
-        .unwrap();
+    let view = claude_view(&folder, cx).await;
+    let account = claude_account(&view);
     assert_eq!(
         account.status,
         UsageStatus::Error {

@@ -1,4 +1,4 @@
-use super::{Fixture, op, program};
+use super::{Fixture, expect_thread, op, program};
 use crate::preview::preview_image;
 use gpui::TestAppContext;
 use kg_domain::{
@@ -6,9 +6,7 @@ use kg_domain::{
 };
 
 async fn started(fixture: &Fixture, cx: &mut TestAppContext) -> ThreadId {
-    let OpResult::Thread(thread) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let thread = expect_thread(fixture.run(program()), cx).await;
     thread.id
 }
 

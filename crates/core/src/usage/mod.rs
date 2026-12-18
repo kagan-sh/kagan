@@ -48,10 +48,18 @@ impl Cache {
         Self {
             entries: BTreeMap::new(),
             waiting: BTreeMap::new(),
-            sources: Sources {
-                claude: claude::Source::initial(),
-                codex: codex::Source::initial(),
-                agy: agy::Source::initial(),
+            sources: if cfg!(any(test, feature = "test")) {
+                Sources {
+                    claude: claude::Source::dead(),
+                    codex: codex::Source::dead(),
+                    agy: agy::Source::off(),
+                }
+            } else {
+                Sources {
+                    claude: claude::Source::live(),
+                    codex: codex::Source::live(),
+                    agy: agy::Source::live(),
+                }
             },
             skew: Duration::ZERO,
         }

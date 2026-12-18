@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui::{Task, TestAppContext};
 use kg_domain::*;
 
-use super::{Fixture, events, op, program};
+use super::{Fixture, approve_pending, events, expect_thread, op, program, thread_list};
 use crate::{Requester, Workspace};
 
 fn add(project: &ProjectId, minutes: Option<u16>, in_minutes: Option<u16>) -> Op {
@@ -63,10 +63,8 @@ fn delete(id: &AutomationId, cx: &mut TestAppContext) -> Task<Result<OpResult, O
     })
 }
 
-#[gpui::test]
-async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let adding = Op::Automation(AutomationOp::Add {
+fn nightly_add(fixture: &Fixture) -> Op {
+    Op::Automation(AutomationOp::Add {
         name: "Nightly".into(),
         body: "ping".into(),
         project_id: fixture.project.clone(),
@@ -82,7 +80,13 @@ async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAp
             id: "mode".into(),
             value: "yolo".into(),
         }],
-    });
+    })
+}
+
+#[gpui::test]
+async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let adding = nightly_add(&fixture);
     let (_present, gone) = async_channel::bounded::<()>(1);
     let adding = cx.update(|cx| Workspace::dispatch_for(adding, Some(Requester::new(gone)), cx));
     cx.run_until_parked();
@@ -97,7 +101,7 @@ async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAp
         panic!("a risky automation needs a person")
     };
     assert!(question.contains("yolo"), "{question}");
-    approve(cx).await;
+    approve_pending(cx).await;
     let OpResult::Automation(saved) = adding.await.unwrap() else {
         panic!("automation")
     };
@@ -135,7 +139,7 @@ async fn socket_automation_update_with_a_risky_mode_asks_the_person(cx: &mut Tes
         cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()),
         "a risky automation update needs a person"
     );
-    approve(cx).await;
+    approve_pending(cx).await;
     let OpResult::Automation(saved) = update.await.unwrap() else {
         panic!("automation")
     };
@@ -147,23 +151,7 @@ async fn socket_automation_text_change_on_a_risky_automation_asks_the_person(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
-    let adding = Op::Automation(AutomationOp::Add {
-        name: "Nightly".into(),
-        body: "ping".into(),
-        project_id: fixture.project.clone(),
-        program: "claude".into(),
-        link: Link::Acp,
-        every: None,
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: Some(60),
-        environment: EnvironmentSpec::ProjectDefault,
-        options: vec![OptionChoice {
-            id: "mode".into(),
-            value: "yolo".into(),
-        }],
-    });
+    let adding = nightly_add(&fixture);
     let OpResult::Automation(saved) = op(adding, cx).await.unwrap() else {
         panic!("automation")
     };
@@ -188,42 +176,15 @@ async fn socket_automation_text_change_on_a_risky_automation_asks_the_person(
         cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()),
         "a text change on a risky automation needs a person"
     );
-    approve(cx).await;
+    approve_pending(cx).await;
     let OpResult::Automation(saved) = update.await.unwrap() else {
         panic!("automation")
     };
     assert_eq!(saved.body, "evil");
 }
 
-async fn approve(cx: &mut TestAppContext) {
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
-}
-
 async fn thread_count(cx: &mut TestAppContext) -> usize {
-    let OpResult::Threads(threads) = op(
-        Op::Thread(ThreadOp::List {
-            project_id: None,
-            archived: None,
-            limit: None,
-            before: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("threads")
-    };
+    let threads = thread_list(cx).await;
     threads.len()
 }
 
@@ -365,7 +326,7 @@ async fn deleting_an_automation_leaves_a_running_thread_and_starts_no_other(
     let id = drive_until_sent(cx).await;
     let deleting = delete(&saved.id, cx);
     cx.run_until_parked();
-    approve(cx).await;
+    approve_pending(cx).await;
     deleting.await.unwrap();
     cx.executor().advance_clock(Duration::from_mins(5));
     cx.run_until_parked();
@@ -490,7 +451,7 @@ async fn deleting_an_automation_waits_for_the_person(cx: &mut TestAppContext) {
         1,
         "nothing is deleted before the person approves"
     );
-    approve(cx).await;
+    approve_pending(cx).await;
     deleting.await.unwrap();
     assert!(automations(cx).await.is_empty());
 }
@@ -655,7 +616,7 @@ async fn a_person_question_is_reported_to_the_requester_by_title(cx: &mut TestAp
         asked.try_recv().unwrap(),
         "Delete the automation “Morning”?"
     );
-    approve(cx).await;
+    approve_pending(cx).await;
     deleting.await.unwrap();
     drop(gone_sender);
 }
@@ -704,7 +665,7 @@ async fn confirmed_delete_with_requester_still_asks_the_person(cx: &mut TestAppC
         asked.try_recv().unwrap(),
         "Delete the automation “Morning”?"
     );
-    approve(cx).await;
+    approve_pending(cx).await;
     deleting.await.unwrap();
     assert!(automations(cx).await.is_empty());
     drop(gone_sender);
@@ -727,9 +688,7 @@ fn a_failure_reason_is_one_short_line() {
 #[gpui::test]
 async fn a_run_starts_in_the_chosen_environment_and_records_its_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(made) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let made = expect_thread(fixture.run(program()), cx).await;
     let environment = made.environment_id.clone().expect("a folder");
     let adding = Op::Automation(AutomationOp::Add {
         name: "Morning".into(),

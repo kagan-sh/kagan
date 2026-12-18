@@ -3,6 +3,21 @@ use kg_domain::{Op, OpError, OpResult, ThreadId, ThreadOp};
 use crate::local_socket::Stream;
 use crate::socket::{self, Client};
 
+#[cfg(unix)]
+fn open_until_listener(location: &std::ffi::OsStr) -> crate::local_socket::Listener {
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(listener) = socket::open(location).unwrap_or_else(|error| panic!("{error}")) {
+            break listener;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "stale socket still answers"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 fn test_seq() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -52,17 +67,7 @@ fn socket_dir_is_private_and_stale_socket_is_replaced() {
     assert!(sock.exists(), "stale socket file is gone");
     // Closing the listener does not make connect fail at once. A live socket is left
     // alone; a dead one is removed only after connect fails.
-    let started = std::time::Instant::now();
-    let listener = loop {
-        if let Some(listener) = socket::open(&location).unwrap() {
-            break listener;
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
-            "stale socket still answers"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
+    let listener = open_until_listener(&location);
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
     assert_eq!(
         std::fs::symlink_metadata(&sock)
@@ -215,17 +220,7 @@ fn a_bare_socket_name_replaces_a_stale_socket() {
     drop(std::os::unix::net::UnixListener::bind("kg.sock").unwrap());
     let location = socket::location().unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(location, "kg.sock");
-    let started = std::time::Instant::now();
-    let listener = loop {
-        if let Some(listener) = socket::open(&location).unwrap_or_else(|error| panic!("{error}")) {
-            break listener;
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
-            "stale socket still answers"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
+    let listener = open_until_listener(&location);
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
     assert_eq!(
         Client::connect(socket::name(&location).unwrap())

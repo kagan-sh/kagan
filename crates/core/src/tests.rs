@@ -12,6 +12,7 @@ mod cleanup;
 mod details;
 mod diagnostics;
 mod diff;
+mod disk;
 mod environment;
 #[cfg(unix)]
 mod extra;
@@ -138,22 +139,30 @@ impl Fixture {
         Op::Thread(ThreadOp::Run(run))
     }
 
+    fn run_thread(&self, program: &str) -> Run {
+        run_in(self.project.clone(), program)
+    }
+
     fn run(&self, program: &str) -> Op {
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: self.project.clone(),
-            program: program.into(),
-            title: None,
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        })))
+        Op::Thread(ThreadOp::Run(Box::new(self.run_thread(program))))
+    }
+}
+
+fn run_in(project: ProjectId, program: impl Into<String>) -> Run {
+    Run {
+        link: kg_domain::Link::Terminal,
+        project_id: project,
+        program: program.into(),
+        title: None,
+        environment: EnvironmentSpec::ProjectDefault,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
+        metadata: None,
     }
 }
 
@@ -193,6 +202,10 @@ fn program() -> &'static str {
 
 async fn op(op: Op, cx: &mut TestAppContext) -> Result<OpResult> {
     cx.update(|cx| Workspace::dispatch(op, cx)).await
+}
+
+async fn op_value(operation: Op, cx: &mut TestAppContext) -> OpResult {
+    op(operation, cx).await.unwrap()
 }
 
 async fn events(id: &ThreadId, cx: &mut TestAppContext) -> Vec<Event> {
@@ -435,6 +448,17 @@ async fn started_personal(fixture: &Fixture, cx: &mut TestAppContext) -> (Thread
     (started.id, started.environment_id.unwrap())
 }
 
+async fn started_personal_note(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+) -> (ThreadId, EnvironmentId, PathBuf, PathBuf) {
+    let (thread, environment_id) = started_personal(fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await.path;
+    let note = folder.join("valuable-note.txt");
+    std::fs::write(&note, "keep me").unwrap();
+    (thread, environment_id, folder, note)
+}
+
 fn pending_delete(cx: &mut TestAppContext) -> (PendingInteractionId, String) {
     cx.read(|cx| {
         let workspace = Workspace::global(cx);
@@ -453,6 +477,160 @@ fn dispatch_delete(id: &ThreadId, cx: &mut TestAppContext) -> gpui::Task<Result<
             cx,
         )
     })
+}
+
+async fn stop(id: &ThreadId, cx: &mut TestAppContext) {
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+}
+
+async fn expect_thread(operation: Op, cx: &mut TestAppContext) -> Thread {
+    let OpResult::Thread(thread) = op_value(operation, cx).await else {
+        panic!("thread")
+    };
+    thread
+}
+
+async fn expect_threads(operation: Op, cx: &mut TestAppContext) -> Vec<Thread> {
+    let OpResult::Threads(threads) = op_value(operation, cx).await else {
+        panic!("threads")
+    };
+    threads
+}
+
+async fn expect_project(operation: Op, cx: &mut TestAppContext) -> Project {
+    let OpResult::Project(project) = op_value(operation, cx).await else {
+        panic!("project")
+    };
+    project
+}
+
+#[cfg(unix)]
+async fn set_project_program(fixture: &Fixture, program: &str, cx: &mut TestAppContext) {
+    op(
+        Op::Project(ProjectOp::SetProgram {
+            id: fixture.project.clone(),
+            program: Some(program.into()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+}
+
+#[cfg(unix)]
+async fn discovered_programs(fixture: &Fixture, cx: &mut TestAppContext) -> ProgramList {
+    let OpResult::Programs(list) = op(
+        Op::Program(ProgramOp::Discover {
+            project_id: Some(fixture.project.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("programs")
+    };
+    list
+}
+
+#[cfg(unix)]
+fn programs_bin(fixture: &Fixture, names: &[&str], cx: &mut TestAppContext) -> std::path::PathBuf {
+    let bin = fixture.dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    for name in names {
+        fake_program(&bin, name, "true");
+    }
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.use_program_environment(&bin, std::path::Path::new("/bin/sh"));
+    });
+    bin
+}
+
+async fn stop_and_wait(id: &ThreadId, cx: &mut TestAppContext) {
+    stop(id, cx).await;
+    wait_for_status(id, ThreadStatus::Idle, cx).await;
+}
+
+async fn archive(id: &ThreadId, cx: &mut TestAppContext) {
+    op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
+        .await
+        .unwrap();
+}
+
+async fn unarchive(id: &ThreadId, cx: &mut TestAppContext) {
+    op(Op::Thread(ThreadOp::Unarchive { id: id.clone() }), cx)
+        .await
+        .unwrap();
+}
+
+async fn thread_list(cx: &mut TestAppContext) -> Vec<Thread> {
+    let OpResult::Threads(threads) = op(
+        Op::Thread(ThreadOp::List {
+            project_id: None,
+            archived: None,
+            limit: None,
+            before: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("threads")
+    };
+    threads
+}
+
+#[cfg(unix)]
+async fn project_threads(fixture: &Fixture, cx: &mut TestAppContext) -> Vec<Thread> {
+    let OpResult::Threads(threads) = op(
+        Op::Thread(ThreadOp::List {
+            project_id: Some(fixture.project.clone()),
+            archived: None,
+            limit: None,
+            before: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("threads")
+    };
+    threads
+}
+
+fn remove_project(fixture: &Fixture, cx: &mut TestAppContext) -> gpui::Task<Result<OpResult>> {
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::Remove {
+                id: fixture.project.clone(),
+            }),
+            cx,
+        )
+    })
+}
+
+fn first_approval(cx: &mut TestAppContext) -> PendingInteractionId {
+    cx.read(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .unwrap()
+            .id
+            .clone()
+    })
+}
+
+async fn answer_approve(approval: PendingInteractionId, cx: &mut TestAppContext) {
+    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
+        .await
+        .unwrap();
+}
+
+async fn approve_pending(cx: &mut TestAppContext) {
+    let approval = first_approval(cx);
+    answer_approve(approval, cx).await;
 }
 
 fn hold_removal(fixture: &Fixture, cx: &mut TestAppContext) -> async_channel::Sender<()> {
@@ -921,6 +1099,38 @@ async fn answer_ask(ask: gpui::Task<Result<OpResult>>, expected_option: &str, ex
     );
 }
 
+#[cfg(unix)]
+async fn answer_fields_yes(
+    ask: gpui::Task<Result<OpResult>>,
+    id: &ThreadId,
+    open: &PendingInteraction,
+    values: std::collections::BTreeMap<String, serde_json::Value>,
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| Workspace::answer_fields(id, open.id.clone(), "yes".into(), values, cx))
+        .await
+        .unwrap();
+    answer_ask(ask, "yes", "Yes").await;
+}
+
+#[cfg(unix)]
+async fn answered_event(id: &ThreadId, cx: &mut TestAppContext) -> EventKind {
+    let OpResult::Event(Some(event)) = op(
+        Op::Thread(ThreadOp::WaitEvent {
+            id: id.clone(),
+            kind: "answered".into(),
+            after_seq: None,
+            timeout_ms: 1_000,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("answered");
+    };
+    event.kind
+}
+
 async fn pending(id: &ThreadId, cx: &mut TestAppContext) -> Vec<PendingInteraction> {
     let OpResult::Interactions(pending) =
         op(Op::Thread(ThreadOp::Interactions { id: id.clone() }), cx)
@@ -1140,21 +1350,8 @@ async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAp
     .unwrap();
     assert!(pending(&id, cx).await.is_empty());
     answer_ask(ask, "yes", "Yes").await;
-    let OpResult::Event(Some(event)) = op(
-        Op::Thread(ThreadOp::WaitEvent {
-            id: id.clone(),
-            kind: "answered".into(),
-            after_seq: None,
-            timeout_ms: 1_000,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("answered");
-    };
     assert_eq!(
-        event.kind,
+        answered_event(&id, cx).await,
         EventKind::Answered {
             title: "Ship it?".into(),
             option: "yes".into(),
@@ -1351,10 +1548,7 @@ async fn ask_refuses_more_fields_or_choices_than_the_caps_and_takes_a_full_form(
     for n in 0..31 {
         values.insert(format!("f{n:02}"), serde_json::json!("x"));
     }
-    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
-        .await
-        .unwrap();
-    answer_ask(ask, "yes", "Yes").await;
+    answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
 #[gpui::test]
@@ -1409,10 +1603,7 @@ async fn ask_answer_refuses_a_missing_unknown_or_wrong_kind_field(cx: &mut TestA
         ("name".to_owned(), json!("Ada")),
         ("notify".to_owned(), json!(true)),
     ]);
-    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
-        .await
-        .unwrap();
-    answer_ask(ask, "yes", "Yes").await;
+    answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
 #[gpui::test]
@@ -1444,10 +1635,7 @@ async fn ask_answer_requires_a_whole_number(cx: &mut TestAppContext) {
         "{error}"
     );
     let values = std::collections::BTreeMap::from([("retries".to_owned(), json!(2))]);
-    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
-        .await
-        .unwrap();
-    answer_ask(ask, "yes", "Yes").await;
+    answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
 #[gpui::test]
@@ -1478,10 +1666,7 @@ async fn a_required_select_refuses_none_and_takes_a_choice(cx: &mut TestAppConte
     );
     let mut values = std::collections::BTreeMap::new();
     values.insert("mode".into(), json!("fast"));
-    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
-        .await
-        .unwrap();
-    answer_ask(ask, "yes", "Yes").await;
+    answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
 #[gpui::test]
@@ -1509,27 +1694,9 @@ async fn ask_answer_accepts_none_for_a_select(cx: &mut TestAppContext) {
     let open = open_ask(&id, cx).await;
     let mut values = std::collections::BTreeMap::new();
     values.insert("mode".into(), serde_json::Value::Null);
-    cx.update(|cx| {
-        Workspace::answer_fields(&id, open.id.clone(), "yes".into(), values.clone(), cx)
-    })
-    .await
-    .unwrap();
-    answer_ask(ask, "yes", "Yes").await;
-    let OpResult::Event(Some(event)) = op(
-        Op::Thread(ThreadOp::WaitEvent {
-            id: id.clone(),
-            kind: "answered".into(),
-            after_seq: None,
-            timeout_ms: 1_000,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("answered");
-    };
+    answer_fields_yes(ask, &id, &open, values.clone(), cx).await;
     assert_eq!(
-        event.kind,
+        answered_event(&id, cx).await,
         EventKind::Answered {
             title: "Ship it?".into(),
             option: "yes".into(),
@@ -1926,25 +2093,14 @@ fn assert_diagnostics_keeps_secrets_out(text: &str) {
     assert!(!text.contains("removed"), "{text}");
 }
 
-#[cfg(unix)]
 fn worktree_run(fixture: &Fixture, title: Option<&str>, base: Option<&str>) -> Op {
     Op::Thread(ThreadOp::Run(Box::new(Run {
-        link: kg_domain::Link::Terminal,
-        project_id: fixture.project.clone(),
-        program: program().into(),
         title: title.map(str::to_owned),
         environment: EnvironmentSpec::Worktree {
             base_branch: base.map(str::to_owned),
             branch: None,
         },
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
+        ..fixture.run_thread(program())
     })))
 }
 
@@ -2101,13 +2257,8 @@ async fn stop_archive_and_settle(
     environment_id: &EnvironmentId,
     cx: &mut TestAppContext,
 ) -> Environment {
-    op(Op::Thread(ThreadOp::Stop { id: thread.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(thread, ThreadStatus::Idle, cx).await;
-    op(Op::Thread(ThreadOp::Archive { id: thread.clone() }), cx)
-        .await
-        .unwrap();
+    stop_and_wait(thread, cx).await;
+    archive(thread, cx).await;
     let mut folder = environment_of(environment_id, cx).await;
     for _ in 0..40 {
         cx.executor()
@@ -2240,15 +2391,7 @@ async fn stopped_worktree(
     let folder = environment_of(thread.environment_id.as_ref().unwrap(), cx)
         .await
         .path;
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: thread.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&thread.id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&thread.id, cx).await;
     (thread.id, folder)
 }
 
