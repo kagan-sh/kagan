@@ -4,7 +4,7 @@ use gpui::{
     px,
 };
 use kg_core::Workspace;
-use kg_domain::{EnvironmentSpec, Op, OpResult, ProgramOp, ProjectId, Run, ThreadOp};
+use kg_domain::{Op, OpResult, ProgramOp, ProjectId, ThreadOp};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
 use kg_kit::component::{Sizable as _, h_flex};
 
@@ -186,21 +186,9 @@ impl Kagan {
             };
             let task = cx.update(|cx| {
                 Workspace::dispatch(
-                    Op::Thread(ThreadOp::Run(Box::new(Run {
-                        link: kg_domain::Link::Terminal,
-                        project_id: ProjectId::personal(),
-                        program,
-                        title: Some(title),
-                        environment: EnvironmentSpec::Personal,
-                        visibility: None,
-                        parent_thread_id: None,
-                        quiet: false,
-                        lifecycle_owner_thread_id: None,
-                        options: Vec::new(),
-                        prompt: None,
-                        prompt_file: None,
-                        metadata: None,
-                    }))),
+                    Op::Thread(ThreadOp::Run(Box::new(
+                        crate::kagan::personal_terminal_run(program, title),
+                    ))),
                     cx,
                 )
             });

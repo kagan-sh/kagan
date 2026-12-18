@@ -1,6 +1,6 @@
 use super::super::languages::{Family, Spec};
 use super::{
-    Expect, Token, block_comment_end, byte, classify, comment_end, doubling_quote_end, emit,
+    Expect, Token, block_comment_end, byte, classify, comment_token, doubling_quote_end, emit,
     ident_end, is_ident_start, line_end, next_nonspace_byte, number_end, punctuation, quoted_end,
     starts, step, triple_quoted_end,
 };
@@ -47,6 +47,27 @@ fn triple_at(text: &str, start: usize, quote: u8) -> bool {
     byte(text, start + 1) == Some(quote) && byte(text, start + 2) == Some(quote)
 }
 
+fn line_comment(text: &str, i: usize, base: usize, out: &mut Vec<Token>) -> usize {
+    let end = line_end(text, i);
+    emit(out, base, i, end, "comment");
+    end
+}
+
+fn at_attribute(
+    text: &str,
+    i: usize,
+    base: usize,
+    out: &mut Vec<Token>,
+    state: &mut State,
+) -> Option<usize> {
+    let end = ident_end(text, i + 1);
+    if end <= i + 1 {
+        return None;
+    }
+    binding(out, base, i, end, "attribute", state);
+    Some(end)
+}
+
 fn python_special(
     text: &str,
     i: usize,
@@ -57,9 +78,7 @@ fn python_special(
     let bytes = text.as_bytes();
     let b = bytes[i];
     if b == b'#' {
-        let end = line_end(text, i);
-        emit(out, base, i, end, "comment");
-        return Some(end);
+        return Some(line_comment(text, i, base, out));
     }
     if (b == b'"' || b == b'\'') && triple_at(text, i, b) {
         let end = triple_quoted_end(text, i, b);
@@ -72,11 +91,7 @@ fn python_special(
         return Some(end);
     }
     if b == b'@' {
-        let end = ident_end(text, i + 1);
-        if end > i + 1 {
-            binding(out, base, i, end, "attribute", state);
-            return Some(end);
-        }
+        return at_attribute(text, i, base, out, state);
     }
     if is_ident_start(b) {
         let end = ident_end(text, i);
@@ -147,9 +162,7 @@ fn shell_special(
 ) -> Option<usize> {
     let b = text.as_bytes()[i];
     if b == b'#' && shell_comment_start(text, i) {
-        let end = line_end(text, i);
-        emit(out, base, i, end, "comment");
-        return Some(end);
+        return Some(line_comment(text, i, base, out));
     }
     if b == b'\'' {
         let end = shell_single_end(text, i);
@@ -179,9 +192,7 @@ fn ruby_special(
     let bytes = text.as_bytes();
     let b = bytes[i];
     if b == b'#' {
-        let end = line_end(text, i);
-        emit(out, base, i, end, "comment");
-        return Some(end);
+        return Some(line_comment(text, i, base, out));
     }
     if starts(text, i, "=begin") && (i == 0 || bytes[i - 1] == b'\n') {
         let end = text
@@ -227,9 +238,7 @@ fn elixir_special(
 ) -> Option<usize> {
     let b = text.as_bytes()[i];
     if b == b'#' {
-        let end = line_end(text, i);
-        emit(out, base, i, end, "comment");
-        return Some(end);
+        return Some(line_comment(text, i, base, out));
     }
     if b == b'"' && triple_at(text, i, b'"') {
         let end = triple_quoted_end(text, i, b'"');
@@ -247,11 +256,7 @@ fn elixir_special(
         return Some(end);
     }
     if b == b'@' {
-        let end = ident_end(text, i + 1);
-        if end > i + 1 {
-            binding(out, base, i, end, "attribute", state);
-            return Some(end);
-        }
+        return at_attribute(text, i, base, out, state);
     }
     None
 }
@@ -310,8 +315,7 @@ fn sql_special(
     state: &mut State,
 ) -> Option<usize> {
     let b = text.as_bytes()[i];
-    if let Some(end) = comment_end(spec, text, i) {
-        emit(out, base, i, end, "comment");
+    if let Some(end) = comment_token(spec, text, i, base, out) {
         return Some(end);
     }
     if b == b'\'' {

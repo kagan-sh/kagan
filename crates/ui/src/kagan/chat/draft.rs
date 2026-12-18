@@ -42,18 +42,11 @@ pub(super) fn keep(thread: &ThreadId, text: String, attachments: Vec<Attachment>
         || (Vec::new(), None),
         |draft| (draft.thread_refs, draft.handoff),
     );
-    let draft = Draft {
-        text,
-        attachments,
-        thread_refs,
-        handoff,
-    };
-    let drafts = cx.default_global::<Drafts>();
-    if draft.empty() {
-        drafts.0.remove(thread);
-    } else {
-        drafts.0.insert(thread.clone(), draft);
-    }
+    keep_all(thread, text, attachments, thread_refs, handoff, cx);
+}
+
+pub(super) fn clear(thread: &ThreadId, cx: &mut App) {
+    cx.default_global::<Drafts>().0.remove(thread);
 }
 
 pub(super) fn keep_all(

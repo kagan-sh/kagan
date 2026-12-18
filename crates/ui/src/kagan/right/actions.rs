@@ -1,5 +1,5 @@
 use gpui::prelude::FluentBuilder as _;
-use gpui::{App, Context, DismissEvent, ElementId, Focusable as _, Role, Window};
+use gpui::{App, Context, DismissEvent, ElementId, Focusable as _, Window};
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -7,8 +7,7 @@ use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use super::tabs::NewTerminal;
 use super::{BUILT_IN, Fill, Tab, ToggleDetails};
 use crate::kagan::Kagan;
-use crate::kagan::controls::control;
-use crate::ui_registry::Facts;
+use crate::kagan::controls::menu_item;
 impl Kagan {
     pub(in crate::kagan) fn thread_visible(&self, cx: &App) -> bool {
         self.shown_thread(cx).is_some() && !self.shows_archived() && self.screen.page().is_none()
@@ -81,19 +80,11 @@ impl Kagan {
                  title: &'static str,
                  add: fn(&mut Kagan, &mut Window, &mut Context<Kagan>)| {
                     let kagan = kagan.clone();
-                    PopupMenuItem::element(move |_, _| {
-                        control(
-                            id,
-                            Facts {
-                                role: Role::MenuItem,
-                                ..Facts::button(title)
-                            },
-                            title,
-                        )
-                    })
-                    .on_click(move |_, window, cx| {
-                        _ = kagan.update(cx, |this, cx| add(this, window, cx));
-                    })
+                    PopupMenuItem::element(move |_, _| menu_item(id, title)).on_click(
+                        move |_, window, cx| {
+                            _ = kagan.update(cx, |this, cx| add(this, window, cx));
+                        },
+                    )
                 };
             let menu = menu
                 .when(browser, |menu| {
@@ -112,14 +103,7 @@ impl Kagan {
                 let item_id = format!("right-add-{}-{id}", plugin.0);
                 menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        control(
-                            ElementId::Name(item_id.clone().into()),
-                            Facts {
-                                role: Role::MenuItem,
-                                ..Facts::button(title.clone())
-                            },
-                            title.clone(),
-                        )
+                        menu_item(ElementId::Name(item_id.clone().into()), title.clone())
                     })
                     .on_click(move |_, _, cx| {
                         Workspace::dispatch(
@@ -193,14 +177,7 @@ impl Kagan {
                 let kagan = kagan.clone();
                 menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        control(
-                            ElementId::Name(id.clone().into()),
-                            Facts {
-                                role: Role::MenuItem,
-                                ..Facts::button(title.clone())
-                            },
-                            title.clone(),
-                        )
+                        menu_item(ElementId::Name(id.clone().into()), title.clone())
                     })
                     .on_click(move |_, window, cx| {
                         let tab = tab.clone();
@@ -214,22 +191,13 @@ impl Kagan {
             let open = kagan.clone();
             menu.when(panel, |menu| {
                 menu.item(
-                    PopupMenuItem::element(|_, _| {
-                        control(
-                            "right-tab-add",
-                            Facts {
-                                role: Role::MenuItem,
-                                ..Facts::button("Open a panel…")
-                            },
-                            "Open a panel…",
-                        )
-                    })
-                    .on_click(move |_, window, cx| {
-                        _ = open.update(cx, |this, cx| {
-                            this.right.overflow_menu = None;
-                            this.open_right_menu(window, cx);
-                        });
-                    }),
+                    PopupMenuItem::element(|_, _| menu_item("right-tab-add", "Open a panel…"))
+                        .on_click(move |_, window, cx| {
+                            _ = open.update(cx, |this, cx| {
+                                this.right.overflow_menu = None;
+                                this.open_right_menu(window, cx);
+                            });
+                        }),
                 )
             })
         });

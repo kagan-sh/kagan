@@ -6,9 +6,7 @@ use gpui::{
     SharedString, Styled as _, Task, Window, actions, div, px, relative,
 };
 use kg_core::Workspace;
-use kg_domain::{
-    Op, OpError, OpResult, ProjectId, Run, ThreadOp, UsageOp, UsageProvider, UsageStatus, UsageView,
-};
+use kg_domain::{Op, OpError, OpResult, ThreadOp, UsageOp, UsageProvider, UsageStatus, UsageView};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 
@@ -165,21 +163,9 @@ impl Usage {
         .to_owned();
         let title = format!("Sign in to {}", provider.label());
         let task = Workspace::dispatch(
-            Op::Thread(ThreadOp::Run(Box::new(Run {
-                link: kg_domain::Link::Terminal,
-                project_id: ProjectId::personal(),
-                program,
-                title: Some(title),
-                environment: kg_domain::EnvironmentSpec::Personal,
-                visibility: None,
-                parent_thread_id: None,
-                quiet: false,
-                lifecycle_owner_thread_id: None,
-                options: Vec::new(),
-                prompt: None,
-                prompt_file: None,
-                metadata: None,
-            }))),
+            Op::Thread(ThreadOp::Run(Box::new(
+                crate::kagan::personal_terminal_run(program, title),
+            ))),
             cx,
         );
         self.door = Some(cx.spawn(async move |this, cx| {

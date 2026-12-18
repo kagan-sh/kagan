@@ -571,6 +571,32 @@ pub(super) fn file_chips(
     })
 }
 
+fn thread_chip_style(chip: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::Div> {
+    chip.h(px(crate::theme::control_height(cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .rounded(px(crate::theme::radius(cx)))
+        .bg(cx.theme().background)
+}
+
+fn thread_chip_contents(name: SharedString, cx: &App) -> [AnyElement; 2] {
+    let muted = cx.theme().muted_foreground;
+    [
+        Icon::new(IconName::MessagesSquare)
+            .xsmall()
+            .text_color(muted)
+            .into_any_element(),
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .type_caption(cx)
+            .child(name)
+            .into_any_element(),
+    ]
+}
+
 fn thread_pill(
     msg: u64,
     index: usize,
@@ -587,37 +613,22 @@ fn thread_pill(
         } else {
             fallback.to_owned()
         };
-        return div()
-            .id(ElementId::Name(
-                format!("chat-thread-ref-{msg}-{index}").into(),
-            ))
-            .tooltip(move |window, cx| Tooltip::new("Thread deleted".to_owned()).build(window, cx))
-            .ui_observe_as(Facts::label("Deleted thread".to_owned(), name.clone()))
-            .flex()
-            .items_center()
-            .gap(px(space(SpaceStep::Xs, cx)))
-            .min_w_0()
-            .max_w(px(FILE_CHIP_MAX))
-            .px(px(space(SpaceStep::Sm, cx)))
-            .h(px(crate::theme::control_height(cx)))
-            .rounded(px(crate::theme::radius(cx)))
-            .bg(cx.theme().background)
-            .text_color(cx.theme().muted_foreground)
-            .child(
-                Icon::new(IconName::MessagesSquare)
-                    .xsmall()
-                    .text_color(cx.theme().muted_foreground),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .type_caption(cx)
-                    .child(name),
-            )
-            .into_any_element();
+        return thread_chip_style(
+            div()
+                .id(ElementId::Name(
+                    format!("chat-thread-ref-{msg}-{index}").into(),
+                ))
+                .flex()
+                .items_center(),
+            cx,
+        )
+        .min_w_0()
+        .max_w(px(FILE_CHIP_MAX))
+        .text_color(cx.theme().muted_foreground)
+        .tooltip(move |window, cx| Tooltip::new("Thread deleted".to_owned()).build(window, cx))
+        .ui_observe_as(Facts::label("Deleted thread".to_owned(), name.clone()))
+        .children(thread_chip_contents(name.into(), cx))
+        .into_any_element();
     };
     let tip = if archived {
         format!("{title} (archived) · Open thread")
@@ -641,34 +652,19 @@ fn thread_pill(
         }
     };
     let label = format!("Thread {title}");
-    let chip = composer::interactive_chip(
-        ElementId::Name(format!("chat-thread-ref-{msg}-{index}-chip").into()),
-        &focus,
+    let chip = thread_chip_style(
+        composer::interactive_chip(
+            ElementId::Name(format!("chat-thread-ref-{msg}-{index}-chip").into()),
+            &focus,
+            cx,
+        ),
         cx,
     )
-    .h(px(crate::theme::control_height(cx)))
-    .px(px(space(SpaceStep::Sm, cx)))
-    .gap(px(space(SpaceStep::Xs, cx)))
-    .rounded(px(crate::theme::radius(cx)))
-    .bg(cx.theme().background)
     .hover(|row| row.bg(cx.theme().list_hover))
     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
     .on_click(open)
     .on_key_down(key_open)
-    .child(
-        Icon::new(IconName::MessagesSquare)
-            .xsmall()
-            .text_color(cx.theme().muted_foreground),
-    )
-    .child(
-        div()
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
-            .whitespace_nowrap()
-            .type_caption(cx)
-            .child(title.clone()),
-    );
+    .children(thread_chip_contents(title.clone().into(), cx));
     crate::kagan::controls::control(
         ElementId::Name(format!("chat-thread-ref-{msg}-{index}").into()),
         Facts {

@@ -12,6 +12,7 @@ use kg_domain::{
 
 use super::Kagan;
 use super::chat::prototype::Scripts;
+use super::controls::picked_path;
 
 mod render;
 
@@ -80,17 +81,13 @@ impl Kagan {
         });
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            _ = cx.update_window(handle, |_, window, cx| {
-                _ = this.update(cx, |this, cx| {
-                    this.show_preview(None, path.display().to_string(), window, cx);
+            if let Some(path) = picked_path(picked).await {
+                _ = cx.update_window(handle, |_, window, cx| {
+                    _ = this.update(cx, |this, cx| {
+                        this.show_preview(None, path.display().to_string(), window, cx);
+                    });
                 });
-            });
+            }
         })
         .detach();
     }
@@ -108,22 +105,7 @@ impl Kagan {
             return;
         }
         self.note = None;
-        self.tabs.preview = Some(Preview {
-            thread,
-            path,
-            content: None,
-            image: None,
-            notice: None,
-            loading: false,
-            scripts: Scripts::Inert,
-            generation: 0,
-            load: Task::ready(()),
-            read: Task::ready(()),
-            focus: cx.focus_handle(),
-            scripts_focus: cx.focus_handle(),
-            scroll: ScrollHandle::new(),
-            window: window.window_handle(),
-        });
+        self.tabs.preview = Some(Preview::new(thread, path, None, window, cx));
         self.show_right_tab(super::right::Tab::Preview, window, cx);
         self.load_preview(cx);
     }
@@ -141,22 +123,13 @@ impl Kagan {
             return;
         }
         self.note = None;
-        self.tabs.preview = Some(Preview {
-            thread: self.shown_thread(cx),
-            path: "Prototype".to_owned(),
-            content: Some(Content::Prototype(text)),
-            image: None,
-            notice: None,
-            loading: false,
-            scripts: Scripts::Inert,
-            generation: 0,
-            load: Task::ready(()),
-            read: Task::ready(()),
-            focus: cx.focus_handle(),
-            scripts_focus: cx.focus_handle(),
-            scroll: ScrollHandle::new(),
-            window: window.window_handle(),
-        });
+        self.tabs.preview = Some(Preview::new(
+            self.shown_thread(cx),
+            "Prototype".to_owned(),
+            Some(Content::Prototype(text)),
+            window,
+            cx,
+        ));
         self.show_right_tab(super::right::Tab::Preview, window, cx);
     }
 
@@ -321,6 +294,31 @@ fn image_format(format: PreviewImageFormat) -> ImageFormat {
 }
 
 impl Preview {
+    fn new(
+        thread: Option<ThreadId>,
+        path: String,
+        content: Option<Content>,
+        window: &Window,
+        cx: &App,
+    ) -> Self {
+        Self {
+            thread,
+            path,
+            content,
+            image: None,
+            notice: None,
+            loading: false,
+            scripts: Scripts::Inert,
+            generation: 0,
+            load: Task::ready(()),
+            read: Task::ready(()),
+            focus: cx.focus_handle(),
+            scripts_focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            window: window.window_handle(),
+        }
+    }
+
     pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.contains_focused(window, cx)
     }

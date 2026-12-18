@@ -13,7 +13,7 @@ use kg_kit::component::{h_flex, v_flex};
 use crate::design::Button;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space, type_mono};
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
+use crate::ui_registry::{Facts, Observed};
 use crate::web;
 use crate::web_page::{SyncAction, WebViewPool, conceal_view, reveal_view};
 
@@ -284,8 +284,8 @@ fn head_insertion(lower: &str) -> Option<usize> {
     Some(leading + "<!doctype".len() + end + 1)
 }
 
-fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
-    let mut block = v_flex()
+fn block(fence: &Fence, cx: &App) -> Observed<gpui::Stateful<gpui::Div>> {
+    v_flex()
         .id(element_id(&fence.key(), ""))
         .ui_observe_as(Facts {
             role: Role::Document,
@@ -294,15 +294,18 @@ fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
         })
         .w_full()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(
-            v_flex()
-                .rounded(px(radius(cx)))
-                .border_1()
-                .border_color(cx.theme().border)
-                .overflow_hidden()
-                .child(toolbar(fence, placed, cx))
-                .child(page_area(fence, placed, cx)),
-        );
+}
+
+fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
+    let mut block = block(fence, cx).child(
+        v_flex()
+            .rounded(px(radius(cx)))
+            .border_1()
+            .border_color(cx.theme().border)
+            .overflow_hidden()
+            .child(toolbar(fence, placed, cx))
+            .child(page_area(fence, placed, cx)),
+    );
     if placed.source {
         let text = fence.body.as_deref().unwrap_or_default();
         block = block.child(source_block(element_id(&fence.key(), "text"), text, cx));
@@ -362,15 +365,7 @@ fn page_area(fence: &Fence, placed: &Placed, cx: &App) -> AnyElement {
 }
 
 fn over_limit(fence: &Fence, text: &str, cx: &App) -> AnyElement {
-    v_flex()
-        .id(element_id(&fence.key(), ""))
-        .ui_observe_as(Facts {
-            role: Role::Document,
-            value: Some(format!("{} bytes", fence.bytes).into()),
-            ..Facts::button("Prototype")
-        })
-        .w_full()
-        .gap(px(space(SpaceStep::Xs, cx)))
+    block(fence, cx)
         .child(
             div()
                 .id(element_id(&fence.key(), "note"))

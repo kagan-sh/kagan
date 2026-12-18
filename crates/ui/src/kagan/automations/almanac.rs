@@ -297,8 +297,7 @@ pub(super) fn door(
     div()
         .on_key_down(
             cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
-                let stroke = &event.keystroke;
-                if stroke.modifiers.modified() || (stroke.key != "enter" && stroke.key != "space") {
+                if !crate::design::activation_key(&event.keystroke) {
                     return;
                 }
                 window.prevent_default();

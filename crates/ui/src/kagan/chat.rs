@@ -11,8 +11,8 @@ use gpui::{
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
-    EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, ProviderCatalog,
-    ThreadCommand, ThreadId, ThreadOp, ThreadOption, program_label,
+    Attachment, EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order,
+    ProviderCatalog, ThreadCommand, ThreadId, ThreadOp, ThreadOption, program_label,
 };
 use kg_kit::base::TextSelection;
 use kg_kit::component::ActiveTheme as _;
@@ -867,19 +867,43 @@ impl ChatView {
         }));
     }
 
-    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.handoff.is_some() {
-            self.submit_handoff(window, cx);
-            return;
-        }
+    fn composition(&mut self, cx: &mut Context<Self>) -> Option<(String, Vec<Attachment>)> {
         let text = self.prompt.read(cx).value().trim().to_owned();
         let mut attachments = self.attachments();
         attachments.extend(self.mention_attachments(cx));
         if text.is_empty() && attachments.is_empty() {
             self.notice = Some(ComposerNote::hint("Type a prompt or add a file."));
             cx.notify();
-            return;
+            return None;
         }
+        Some((text, attachments))
+    }
+
+    fn clear_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.notice = None;
+        self.prompt
+            .update(cx, |prompt, cx| prompt.set_value("", window, cx));
+        self.clear_attachments(cx);
+        self.thread_refs.clear();
+        draft::clear(&self.thread, cx);
+    }
+
+    fn take_submission(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, Vec<Attachment>)> {
+        if self.handoff.is_some() {
+            self.submit_handoff(window, cx);
+            return None;
+        }
+        self.composition(cx)
+    }
+
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((text, attachments)) = self.take_submission(window, cx) else {
+            return;
+        };
         let op = Op::Thread(ThreadOp::Input {
             id: self.thread.clone(),
             terminal: None,
@@ -887,21 +911,7 @@ impl ChatView {
             attachments,
         });
         self.run(op, window, cx, |this, result, window, cx| match result {
-            Ok(_) => {
-                this.notice = None;
-                this.prompt
-                    .update(cx, |prompt, cx| prompt.set_value("", window, cx));
-                this.clear_attachments(cx);
-                this.thread_refs.clear();
-                draft::keep_all(
-                    &this.thread,
-                    String::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    None,
-                    cx,
-                );
-            }
+            Ok(_) => this.clear_composer(window, cx),
             Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
         });
     }

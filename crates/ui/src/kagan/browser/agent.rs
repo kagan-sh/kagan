@@ -42,6 +42,10 @@ pub(crate) async fn run(op: BrowserOp, cx: &mut AsyncApp) -> Result<OpResult, Op
     }
 }
 
+fn typed_url(typed: &str) -> Result<url::Url, OpError> {
+    super::page_url(typed).ok_or_else(|| OpError::Invalid(BAD_URL.into()))
+}
+
 async fn open(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
@@ -49,19 +53,14 @@ async fn open(
     typed: &str,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let Some(url) = super::page_url(typed) else {
-        return Err(OpError::Invalid(BAD_URL.into()));
-    };
+    let url = typed_url(typed)?;
     let page = on_window(kagan, handle, cx, |kagan, window, cx| {
         kagan.begin_open(thread_id, &url, Instant::now(), window, cx)
     })??;
     wait_for_load(kagan, handle, &page, cx).await;
-    let text = super::chrome::evaluate(&page, INFO, handle, WAIT, cx).await?;
-    let (url, title, _) = parse_info(&text)?;
-    let view = on_window(kagan, handle, cx, |kagan, _, cx| {
-        kagan.view(thread_id, &page, (url, title), cx)
-    })??;
-    Ok(OpResult::Browser(view))
+    Ok(OpResult::Browser(
+        info_view(kagan, handle, thread_id, &page, cx).await?,
+    ))
 }
 
 async fn status(
@@ -70,15 +69,35 @@ async fn status(
     thread_id: &ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = on_window(kagan, handle, cx, |kagan, window, cx| {
+    let page = require_page(kagan, handle, thread_id, cx)?;
+    Ok(OpResult::Browser(
+        info_view(kagan, handle, thread_id, &page, cx).await?,
+    ))
+}
+
+fn require_page(
+    kagan: &Entity<Kagan>,
+    handle: AnyWindowHandle,
+    thread_id: &ThreadId,
+    cx: &mut AsyncApp,
+) -> Result<Entity<WebPage>, OpError> {
+    on_window(kagan, handle, cx, |kagan, window, cx| {
         kagan.require(thread_id, Instant::now(), window, cx)
-    })??;
-    let text = super::chrome::evaluate(&page, INFO, handle, WAIT, cx).await?;
+    })?
+}
+
+async fn info_view(
+    kagan: &Entity<Kagan>,
+    handle: AnyWindowHandle,
+    thread_id: &ThreadId,
+    page: &Entity<WebPage>,
+    cx: &mut AsyncApp,
+) -> Result<BrowserView, OpError> {
+    let text = super::chrome::evaluate(page, INFO, handle, WAIT, cx).await?;
     let (url, title, _) = parse_info(&text)?;
-    let view = on_window(kagan, handle, cx, |kagan, _, cx| {
-        kagan.view(thread_id, &page, (url, title), cx)
-    })??;
-    Ok(OpResult::Browser(view))
+    on_window(kagan, handle, cx, |kagan, _, cx| {
+        kagan.view(thread_id, page, (url, title), cx)
+    })?
 }
 
 async fn snapshot(
@@ -87,9 +106,7 @@ async fn snapshot(
     thread_id: &ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.require(thread_id, Instant::now(), window, cx)
-    })??;
+    let page = require_page(kagan, handle, thread_id, cx)?;
     let text = super::chrome::evaluate(&page, SNAPSHOT, handle, WAIT, cx).await?;
     let snapshot = parse_snapshot(&text)?;
     on_window(kagan, handle, cx, |kagan, _, cx| {
@@ -106,12 +123,8 @@ async fn goto(
     typed: &str,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let Some(url) = super::page_url(typed) else {
-        return Err(OpError::Invalid(BAD_URL.into()));
-    };
-    let page = on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.require(thread_id, Instant::now(), window, cx)
-    })??;
+    let url = typed_url(typed)?;
+    let page = require_page(kagan, handle, thread_id, cx)?;
     let url = url.as_str().to_owned();
     on_window(kagan, handle, cx, |kagan, _, cx| {
         page.read(cx).arm();
@@ -130,9 +143,7 @@ fn history(
     back: bool,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.require(thread_id, Instant::now(), window, cx)
-    })??;
+    let page = require_page(kagan, handle, thread_id, cx)?;
     on_window(kagan, handle, cx, |kagan, _, cx| {
         page.read(cx).arm();
         let moved = if back {
@@ -154,9 +165,7 @@ async fn reload(
     thread_id: &ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.require(thread_id, Instant::now(), window, cx)
-    })??;
+    let page = require_page(kagan, handle, thread_id, cx)?;
     on_window(kagan, handle, cx, |kagan, _, cx| {
         page.read(cx).arm();
         let moved = page.read(cx).reload(cx).map_err(OpError::Failed);
@@ -266,9 +275,7 @@ async fn act(
     op: BrowserOp,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.require(op.thread(), Instant::now(), window, cx)
-    })??;
+    let page = require_page(kagan, handle, op.thread(), cx)?;
     let action = op
         .action()
         .ok_or_else(|| OpError::Invalid("this browser verb does not act on the page".into()))?;

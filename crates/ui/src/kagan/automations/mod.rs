@@ -243,6 +243,10 @@ impl Page {
             window,
             cx,
         );
+        self.start_new(edit, window, cx);
+    }
+
+    fn start_new(&mut self, edit: Draft, window: &mut Window, cx: &mut Context<Self>) {
         self.open = Some(Open {
             automation: None,
             edit,
@@ -265,15 +269,23 @@ impl Page {
             return;
         };
         let edit = Draft::new(&project, &self.programs, window, cx);
-        self.open = Some(Open {
-            automation: None,
-            edit,
-            runs: false,
-        });
-        self.note = None;
-        self.scroll_to_top();
-        self.focus_first_bracket(window, cx);
-        cx.notify();
+        self.start_new(edit, window, cx);
+    }
+
+    fn rebuild(
+        &self,
+        automation: &Automation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(Draft, FocusHandle)> {
+        let project = self
+            .projects
+            .iter()
+            .find(|project| project.id == automation.project_id)
+            .cloned()?;
+        let edit = Draft::from(&project, automation, window, cx);
+        let focus = edit.name.read(cx).focus_handle(cx);
+        Some((edit, focus))
     }
 
     pub(super) fn open_one(
@@ -283,16 +295,9 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(project) = self
-            .projects
-            .iter()
-            .find(|project| project.id == automation.project_id)
-            .cloned()
-        else {
+        let Some((edit, focus)) = self.rebuild(&automation, window, cx) else {
             return;
         };
-        let edit = Draft::from(&project, &automation, window, cx);
-        let focus = edit.name.read(cx).focus_handle(cx);
         self.open = Some(Open {
             automation: Some(automation),
             edit,
@@ -317,16 +322,9 @@ impl Page {
             self.back(window, cx);
             return;
         };
-        let Some(project) = self
-            .projects
-            .iter()
-            .find(|project| project.id == automation.project_id)
-            .cloned()
-        else {
+        let Some((edit, focus)) = self.rebuild(&automation, window, cx) else {
             return;
         };
-        let edit = Draft::from(&project, &automation, window, cx);
-        let focus = edit.name.read(cx).focus_handle(cx);
         if let Some(open) = &mut self.open {
             open.automation = Some(automation);
             open.edit = edit;

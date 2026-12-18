@@ -311,6 +311,67 @@ pub(super) fn comment_end(spec: &Spec, text: &str, start: usize) -> Option<usize
     starts(text, start, open).then(|| block_comment_end(text, start, open, close))
 }
 
+pub(super) fn comment_token(
+    spec: &Spec,
+    text: &str,
+    i: usize,
+    base: usize,
+    out: &mut Vec<Token>,
+) -> Option<usize> {
+    let end = comment_end(spec, text, i)?;
+    emit(out, base, i, end, "comment");
+    Some(end)
+}
+
+pub(super) fn skip_trivia(
+    spec: &Spec,
+    text: &str,
+    mut i: usize,
+    base: usize,
+    out: &mut Vec<Token>,
+) -> usize {
+    while i < text.len() {
+        let b = text.as_bytes()[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if let Some(end) = comment_token(spec, text, i, base, out) {
+            i = end;
+            continue;
+        }
+        break;
+    }
+    i
+}
+
+pub(super) fn string_token(
+    text: &str,
+    i: usize,
+    quote: u8,
+    base: usize,
+    out: &mut Vec<Token>,
+) -> usize {
+    let end = quoted_end(text, i, quote, false);
+    emit(out, base, i, end, "string");
+    end
+}
+
+pub(super) fn punctuation_or_step(
+    text: &str,
+    i: usize,
+    b: u8,
+    base: usize,
+    out: &mut Vec<Token>,
+) -> usize {
+    if let Some((name, end)) = punctuation(text, i, b) {
+        emit(out, base, i, end, name);
+        end
+    } else {
+        step(text, i)
+    }
+}
+
 fn word_in(list: &[&str], word: &str) -> bool {
     list.binary_search_by(|item| (*item).cmp(word)).is_ok()
 }

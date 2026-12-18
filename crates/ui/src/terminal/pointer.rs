@@ -250,13 +250,7 @@ impl TerminalView {
                     cx,
                 )
             });
-            if let Ok(OpResult::Text(text)) = copied.await
-                && !text.is_empty()
-            {
-                cx.update(|cx| {
-                    crate::kagan::with_front(cx, |kagan, _, cx| kagan.copy(text, None, cx));
-                });
-            }
+            super::share_copy(copied.await, cx);
         })
         .detach();
     }
