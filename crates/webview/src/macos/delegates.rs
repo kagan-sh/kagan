@@ -368,11 +368,7 @@ define_class!(
             _navigation: &WKNavigation,
             error: &NSError,
         ) {
-            report_failure_if_not_cancelled(
-                self.ivars().page_load_handler.as_deref(),
-                error,
-                webview,
-            );
+            report_failure_if_not_cancelled(self, error, webview);
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
@@ -382,11 +378,7 @@ define_class!(
             _navigation: &WKNavigation,
             error: &NSError,
         ) {
-            report_failure_if_not_cancelled(
-                self.ivars().page_load_handler.as_deref(),
-                error,
-                webview,
-            );
+            report_failure_if_not_cancelled(self, error, webview);
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
@@ -420,12 +412,12 @@ fn error_is_cancelled(error: &NSError) -> bool {
 }
 
 fn report_failure_if_not_cancelled(
-    handler: Option<&dyn Fn(PageLoadEvent, String)>,
+    delegate: &KaganNavigationDelegate,
     error: &NSError,
     webview: &WKWebView,
 ) {
     if !error_is_cancelled(error) {
-        report_failure(handler, webview);
+        report_failure(delegate.ivars().page_load_handler.as_deref(), webview);
     }
 }
 
