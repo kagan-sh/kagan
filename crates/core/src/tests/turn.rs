@@ -4,12 +4,13 @@ use kg_domain::*;
 #[cfg(unix)]
 use crate::Workspace;
 
-use super::{Fixture, ask_op, ask_options, expect_thread, expect_threads, op, stop, stop_and_wait};
+use super::{Fixture, ask_op, ask_options, op};
 #[cfg(unix)]
 use super::{
     answer_ask, answered_event, assert_quit_leaves_the_turn, begin_ask, begin_wait,
-    busy_and_unread, finish_quit, finish_wait, open_ask, pending, row_end_after_its_event, script,
-    set_row_status, settle, sleeping, wait_for_waiting, wait_until_busy, waiting_count,
+    busy_and_unread, expect_thread, expect_threads, finish_quit, finish_wait, open_ask, pending,
+    row_end_after_its_event, script, set_row_status, settle, sleeping, stop, stop_and_wait,
+    wait_for_waiting, wait_until_busy, waiting_count,
 };
 #[cfg(unix)]
 use super::{

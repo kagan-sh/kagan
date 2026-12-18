@@ -2050,7 +2050,6 @@ fn assert_diagnostics_keeps_secrets_out(text: &str) {
     assert!(!text.contains("removed"), "{text}");
 }
 
-#[cfg(unix)]
 fn worktree_run(fixture: &Fixture, title: Option<&str>, base: Option<&str>) -> Op {
     Op::Thread(ThreadOp::Run(Box::new(Run {
         title: title.map(str::to_owned),

@@ -3,13 +3,11 @@ use kg_domain::*;
 
 use crate::Workspace;
 
-#[cfg(unix)]
-use super::worktree_run;
 use super::{
     Fixture, answer_approve, archive, dispatch_delete, empty_repo, environment_branch,
     environment_of, events, expect_project, expect_thread, expect_threads, first_approval,
     kinds_of, op, pending_delete, personal_run, pid_of, plant_old_turn, program, socket_rename,
-    started, stop, stop_and_wait, thread, thread_list, unarchive, wait_for_status,
+    started, stop, stop_and_wait, thread, thread_list, unarchive, wait_for_status, worktree_run,
 };
 #[cfg(unix)]
 use super::{script, stop_archive_and_settle};

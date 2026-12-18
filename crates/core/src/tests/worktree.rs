@@ -9,17 +9,17 @@ use crate::Workspace;
 use super::git_in;
 use super::{
     Fixture, answer_approve, commit_file, empty_repo, environment_of, expect_thread, op,
-    pending_delete, personal_run, pid_of, program, project_threads, repo_dir, run_in,
-    started_personal,
+    pending_delete, personal_run, pid_of, program, repo_dir, run_in, started_personal,
 };
 #[cfg(unix)]
 use super::{
-    GitTrack, approve_setup, archive, consent, events, refused_worktree, stop_and_wait,
-    tracks_upstream, unarchive, worktree_count, worktree_run,
+    GitTrack, approve_setup, archive, consent, events, project_threads, refused_worktree,
+    stop_and_wait, tracks_upstream, unarchive, worktree_count, worktree_run,
 };
 #[cfg(unix)]
 use super::{error_rows, stop_archive_and_settle};
 
+#[cfg(unix)]
 async fn repo_with_setup(
     fixture: &Fixture,
     setup: &str,
@@ -32,11 +32,13 @@ async fn repo_with_setup(
     repo
 }
 
+#[cfg(unix)]
 async fn started_setup(fixture: &Fixture, setup: &str, cx: &mut TestAppContext) -> Thread {
     repo_with_setup(fixture, setup, cx).await;
     expect_thread(worktree_run(fixture, Some("notes"), None), cx).await
 }
 
+#[cfg(unix)]
 async fn started_with_teardown(fixture: &Fixture, cx: &mut TestAppContext) -> Thread {
     let repo = repo_dir(fixture);
     empty_repo(&repo);
@@ -46,6 +48,7 @@ async fn started_with_teardown(fixture: &Fixture, cx: &mut TestAppContext) -> Th
     expect_thread(worktree_run(fixture, Some("notes"), None), cx).await
 }
 
+#[cfg(unix)]
 async fn has_notice(id: &ThreadId, needles: &[&str], cx: &mut TestAppContext) -> bool {
     events(id, cx).await.iter().any(|event| {
         matches!(&event.kind, EventKind::Notice { text, .. } if needles.iter().all(|needle| text.contains(needle)))

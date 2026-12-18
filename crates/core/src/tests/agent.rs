@@ -9,12 +9,11 @@ use serde_json::json;
 #[cfg(unix)]
 use crate::Workspace;
 
-use super::{
-    Fixture, answer_approve, expect_project, expect_thread, first_approval, git_in, op, run_in,
-};
+use super::{Fixture, op};
 #[cfg(unix)]
 use super::{
-    archive, events, screen_with, started, stop_and_wait, thread, type_in, wait_for_status,
+    answer_approve, archive, events, expect_project, expect_thread, first_approval, git_in, run_in,
+    screen_with, started, stop_and_wait, thread, type_in, wait_for_status,
 };
 #[cfg(unix)]
 use super::{claude_line, fake_agent, install_plugin, ran};
@@ -159,6 +158,7 @@ async fn started_on(
     (started.id, reap)
 }
 
+#[cfg(unix)]
 fn instruct(id: &ThreadId, cx: &mut TestAppContext) -> Option<String> {
     cx.update(|cx| {
         Workspace::global(cx)

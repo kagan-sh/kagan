@@ -171,6 +171,7 @@ async fn claude_view(folder: &Path, cx: &mut TestAppContext) -> UsageView {
     show(cx, UsageOp::Refresh).await
 }
 
+#[cfg(unix)]
 fn claude_account(view: &UsageView) -> &UsageAccount {
     view.accounts
         .iter()

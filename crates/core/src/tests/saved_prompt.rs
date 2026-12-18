@@ -1,9 +1,9 @@
 use gpui::TestAppContext;
 use kg_domain::*;
 
-use super::{Fixture, answer_approve, approve_pending, first_approval, op, stop, wait_for_status};
+use super::{Fixture, approve_pending, op, stop, wait_for_status};
 #[cfg(unix)]
-use super::{events, screen_with, sent_text, started};
+use super::{answer_approve, events, first_approval, screen_with, sent_text, started};
 
 fn add(title: &str, body: &str) -> Op {
     Op::SavedPrompt(SavedPromptOp::Add {

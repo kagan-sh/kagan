@@ -855,7 +855,6 @@ mod tests {
     #[cfg(unix)]
     fn bare_agent(dir: &std::path::Path) -> PathBuf {
         use std::os::unix::fs::PermissionsExt as _;
-
         let program = dir.join("kg-test-agent.cmd");
         std::fs::write(&program, b"echo\n").unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();

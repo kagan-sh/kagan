@@ -4,12 +4,12 @@ use kg_domain::*;
 use crate::Workspace;
 
 use super::{
-    Fixture, SshRewrite, answer_approve, archive, dispatch_delete, environment_of, expect_project,
-    expect_thread, git_in, hold_removal, op, pending_delete, program, remove_project, run_in,
-    started, started_personal, stop, stop_and_wait, thread,
+    Fixture, SshRewrite, answer_approve, dispatch_delete, environment_of, expect_project,
+    expect_thread, git_in, hold_removal, op, pending_delete, program, run_in, started,
+    started_personal, stop, thread,
 };
 #[cfg(unix)]
-use super::{empty_repo, hold_run, repo_dir, worktree_run};
+use super::{archive, empty_repo, hold_run, remove_project, repo_dir, stop_and_wait, worktree_run};
 #[cfg(unix)]
 use super::{stopped_worktree, wait_until_gone};
 
