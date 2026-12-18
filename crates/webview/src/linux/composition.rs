@@ -1,38 +1,29 @@
-use std::{cell::Cell, rc::Rc};
+use std::rc::Rc;
 
-use gpui::{AnyWindowHandle, App, AsyncApp, Bounds, Pixels, Window, WindowCompositionSurface};
+use gpui::{App, Bounds, Pixels, Window};
 use raw_window_handle::RawWindowHandle;
 
 use crate::Error;
+use crate::composition::Composition;
 
 use super::X11Parent;
 use super::webview::RawWebView;
 
 pub(super) struct NativeWebViewSurface {
-    surface: WindowCompositionSurface,
-    scale_factor: Cell<f32>,
-    window: AnyWindowHandle,
-    cx: AsyncApp,
+    pub(super) common: Composition,
 }
 
 impl NativeWebViewSurface {
     pub(super) fn new(window: &Window, cx: &App) -> Result<Self, Error> {
-        let surface = window
-            .enable_window_composition()
-            .map_err(Error::io)?
-            .create_native_surface()
-            .map_err(Error::io)?;
         Ok(Self {
-            surface,
-            scale_factor: Cell::new(window.scale_factor()),
-            window: window.window_handle(),
-            cx: cx.to_async(),
+            common: Composition::new(window, cx)?,
         })
     }
 
     pub(super) fn parent(&self) -> Result<X11Parent, Error> {
         let handle = self
-            .surface
+            .common
+            .window_surface
             .platform_surface()
             .and_then(gpui::PlatformSurfaceAttachment::platform_handle)
             .map_err(Error::io)?;
@@ -42,46 +33,28 @@ impl NativeWebViewSurface {
         }
     }
 
-    pub(super) fn set_scale_factor(&self, scale_factor: f32) {
-        self.scale_factor.set(scale_factor);
-    }
-
     pub(super) fn set_geometry(
         &self,
         raw: &RawWebView,
         document: Bounds<Pixels>,
         visible: Bounds<Pixels>,
     ) -> Result<(), Error> {
-        let scale = self.scale_factor.get();
-        self.surface
-            .platform_surface()
-            .map_err(Error::io)?
-            .set_bounds(visible.to_device_pixels(scale))
-            .map_err(Error::io)?;
+        let scale = self.common.set_visible_bounds(visible)?;
         let child = Bounds::new(document.origin - visible.origin, document.size);
-        raw.set_bounds(child, scale);
+        raw.set_document_bounds(child, scale);
         Ok(())
-    }
-
-    pub(super) fn set_visible(&self, visible: bool) -> Result<(), Error> {
-        self.surface
-            .platform_surface()
-            .map_err(Error::io)?
-            .set_visible(visible)
-            .map_err(Error::io)
     }
 
     pub(super) fn release(self, raw: Rc<RawWebView>) {
         detach_from_surface(&raw);
-        self.cx
-            .clone()
+        let (surface, window, cx) = self.common.into_parts();
+        cx.clone()
             .spawn(async move |cx| {
                 drop(raw);
                 while gtk::events_pending() {
                     gtk::main_iteration_do(false);
                 }
-                crate::composition::remove_surface_when_free(self.window, cx, self.surface.id())
-                    .await;
+                crate::composition::remove_surface_when_free(window, cx, surface.id()).await;
             })
             .detach();
     }

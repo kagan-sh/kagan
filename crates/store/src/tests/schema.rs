@@ -20,17 +20,49 @@ fn released() -> Vec<Migration<'static>> {
     crate::store::MIGRATIONS[..other].to_vec()
 }
 
+fn insert_project(conn: &rusqlite::Connection) {
+    conn.execute(
+        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
+        [],
+    )
+    .unwrap();
+}
+
+fn assert_current(store: &Store) {
+    assert_eq!(
+        store.schema_version().unwrap(),
+        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
+    );
+}
+
+fn assert_every_30(store: &Store) {
+    let every = store
+        .automation(&kg_domain::AutomationId("auto_every".into()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(every.time, kg_domain::AutomationTime::Every { minutes: 30 });
+}
+
+fn assert_events_rewinds_index(store: &Store) {
+    let index: Option<String> = store
+        .conn
+        .query_row(
+            "SELECT name FROM sqlite_master WHERE name = 'events_rewinds'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap();
+    assert_eq!(index.as_deref(), Some("events_rewinds"));
+}
+
 #[test]
 fn the_released_schema_upgrades_and_keeps_a_pending_interaction() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
     crate::migrate(&mut conn, released()).unwrap();
-    conn.execute(
-        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
-        [],
-    )
-    .unwrap();
+    insert_project(&conn);
     conn.execute(
         "INSERT INTO threads (id, project_id, title, provider, status, visibility, pinned, latest_attention_at, created_at, updated_at) VALUES ('thr_1', 'prj_1', 't', 'claude-code', 'idle', 'visible', 0, 1, 1, 1)",
         [],
@@ -44,10 +76,7 @@ fn the_released_schema_upgrades_and_keeps_a_pending_interaction() {
     drop(conn);
 
     let store = Store::open(&path).unwrap();
-    assert_eq!(
-        store.schema_version().unwrap(),
-        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
-    );
+    assert_current(&store);
     let open = store.pending_interactions(&id("thr_1")).unwrap();
     assert_eq!(open.len(), 1, "the question survived the upgrade");
     assert!(
@@ -88,7 +117,7 @@ fn conflicting_schema_five_keeps_threads_and_accepts_new_ones() {
     )
     .unwrap();
     conn.pragma_update(None, "user_version", 5).unwrap();
-    conn.execute("INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')", []).unwrap();
+    insert_project(&conn);
     conn.execute("INSERT INTO threads (id, project_id, title, provider, model, reasoning_level, status, visibility, pinned, latest_attention_at, created_at, updated_at) VALUES ('thr_1', 'prj_1', 'existing', 'codex', '', '', 'idle', 'visible', 0, 1, 1, 1)", []).unwrap();
     drop(conn);
 
@@ -121,11 +150,8 @@ fn conflicting_earlier_schemas_upgrade_without_repeating_columns() {
         crate::migrate(&mut conn, earlier).unwrap();
         drop(conn);
         let store = Store::open(&path).unwrap();
-        assert_eq!(
-            store.schema_version().unwrap(),
-            i64::try_from(migrations.len()).unwrap()
-        );
-        store.conn.execute("INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')", []).unwrap();
+        assert_current(&store);
+        insert_project(&store.conn);
         store.put_thread(&thread("thr_1", 1)).unwrap();
         drop(store);
     }
@@ -157,10 +183,7 @@ fn a_schema_one_database_gains_the_conversation_and_keeps_its_threads() {
     assert_eq!(store.schema_version().unwrap(), 1);
     drop(store);
     let store = Store::open(&path).unwrap();
-    assert_eq!(
-        store.schema_version().unwrap(),
-        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
-    );
+    assert_current(&store);
     assert!(store.thread(&id("thr_1")).unwrap().is_some());
     assert_eq!(store.conversation(&id("thr_1")).unwrap(), None);
     assert_eq!(
@@ -217,10 +240,7 @@ fn a_future_schema_is_refused_before_anything_is_written() {
 #[test]
 fn a_new_database_is_current_schema_and_marked_as_kagan() {
     let store = store();
-    assert_eq!(
-        store.schema_version().unwrap(),
-        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
-    );
+    assert_current(&store);
     let application: i32 = store
         .conn
         .pragma_query_value(None, "application_id", |row| row.get(0))
@@ -418,10 +438,7 @@ fn a_main_line_version_three_database_reaches_the_latest_schema() {
     drop(conn);
 
     let store = Store::open(&path).unwrap();
-    assert_eq!(
-        store.schema_version().unwrap(),
-        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
-    );
+    assert_current(&store);
     assert!(store.thread(&id("thr_1")).unwrap().is_some());
     assert_eq!(
         store
@@ -449,11 +466,7 @@ fn an_old_automation_gains_its_time_environment_and_run_kind() {
         .rposition(|migration| matches!(migration, Migration::Step(_)))
         .unwrap();
     crate::migrate(&mut conn, migrations[..rebuild].iter().copied()).unwrap();
-    conn.execute(
-        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
-        [],
-    )
-    .unwrap();
+    insert_project(&conn);
     conn.execute(
         "INSERT INTO automations (id, project_id, name, body, program, minutes, paused, next_at)
          VALUES ('auto_every', 'prj_1', 'Every', 'ping', 'claude', 30, 0, 7)",
@@ -522,11 +535,7 @@ fn a_release_database_gains_the_automations_rebuild() {
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
     crate::migrate(&mut conn, released()).unwrap();
-    conn.execute(
-        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
-        [],
-    )
-    .unwrap();
+    insert_project(&conn);
     conn.execute(
         "INSERT INTO automations (id, project_id, name, body, program, minutes, paused, next_at)
          VALUES ('auto_every', 'prj_1', 'Every', 'ping', 'claude', 30, 0, 7)",
@@ -536,15 +545,8 @@ fn a_release_database_gains_the_automations_rebuild() {
     drop(conn);
 
     let store = Store::open(&path).unwrap();
-    assert_eq!(
-        store.schema_version().unwrap(),
-        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
-    );
-    let every = store
-        .automation(&kg_domain::AutomationId("auto_every".into()))
-        .unwrap()
-        .unwrap();
-    assert_eq!(every.time, kg_domain::AutomationTime::Every { minutes: 30 });
+    assert_current(&store);
+    assert_every_30(&store);
 }
 
 // The automations lane ran the rebuild at an earlier index, so its database has the new table at
@@ -555,11 +557,7 @@ fn a_database_with_a_rebuilt_automations_table_is_left_alone() {
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
     crate::migrate(&mut conn, crate::store::MIGRATIONS.iter().copied()).unwrap();
-    conn.execute(
-        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
-        [],
-    )
-    .unwrap();
+    insert_project(&conn);
     let time = serde_json::to_string(&kg_domain::AutomationTime::Every { minutes: 30 }).unwrap();
     conn.execute(
         "INSERT INTO automations (id, project_id, name, body, program, time, paused, next_at)
@@ -571,25 +569,9 @@ fn a_database_with_a_rebuilt_automations_table_is_left_alone() {
     drop(conn);
 
     let store = Store::open(&path).unwrap();
-    assert_eq!(
-        store.schema_version().unwrap(),
-        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
-    );
-    let every = store
-        .automation(&kg_domain::AutomationId("auto_every".into()))
-        .unwrap()
-        .unwrap();
-    assert_eq!(every.time, kg_domain::AutomationTime::Every { minutes: 30 });
-    let index: Option<String> = store
-        .conn
-        .query_row(
-            "SELECT name FROM sqlite_master WHERE name = 'events_rewinds'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .unwrap();
-    assert_eq!(index.as_deref(), Some("events_rewinds"));
+    assert_current(&store);
+    assert_every_30(&store);
+    assert_events_rewinds_index(&store);
     assert!(
         store.endings().unwrap().is_empty(),
         "the rewound index is back after the drop step"
@@ -615,11 +597,7 @@ fn a_pre_fork_database_gains_fork_support_and_keeps_rewind_filtering() {
         })
         .expect("the rewind drop migration");
     crate::migrate(&mut conn, migrations[..=cut].iter().copied()).unwrap();
-    conn.execute(
-        "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
-        [],
-    )
-    .unwrap();
+    insert_project(&conn);
     conn.execute(
         "INSERT INTO threads (id, project_id, title, provider, status, visibility, pinned, latest_attention_at, created_at, updated_at) VALUES ('thr_1', 'prj_1', 't', 'claude-code', 'idle', 'visible', 0, 1, 1, 1)",
         [],
@@ -642,22 +620,10 @@ fn a_pre_fork_database_gains_fork_support_and_keeps_rewind_filtering() {
     drop(conn);
 
     let store = Store::open(&path).unwrap();
-    assert_eq!(
-        store.schema_version().unwrap(),
-        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
-    );
+    assert_current(&store);
     assert!(crate::has_column(&store.conn, "threads", "forks").unwrap());
     assert!(crate::has_column(&store.conn, "threads", "fork_from").unwrap());
-    let index: Option<String> = store
-        .conn
-        .query_row(
-            "SELECT name FROM sqlite_master WHERE name = 'events_rewinds'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .unwrap();
-    assert_eq!(index.as_deref(), Some("events_rewinds"));
+    assert_events_rewinds_index(&store);
     assert_eq!(store.fork_from(&id("thr_1")).unwrap(), None);
     assert_eq!(
         store.forks_all().unwrap(),

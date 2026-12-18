@@ -70,6 +70,7 @@ pub(crate) struct Platform {
 
 impl Platform {
     forward_raw_methods!();
+    shared_platform_methods!();
 
     pub(crate) fn build(
         mut builder: WebViewBuilder,
@@ -129,28 +130,12 @@ impl Platform {
         })
     }
 
-    pub(crate) fn load_url(&mut self, url: &str) {
-        self.raw.load_url(url);
-    }
-
-    pub(crate) fn load_html(&mut self, html: &str) {
-        self.raw.load_html(html);
-    }
-
     pub(crate) fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
         if !zoom.is_finite() || zoom <= 0.0 {
             return Err(Error::io("the page zoom must be positive"));
         }
         self.zoom.set(zoom);
         self.raw.match_scale_factor(self.scale_factor.get(), zoom);
-        Ok(())
-    }
-
-    pub(crate) fn set_visible(&self, visible: bool) -> Result<(), Error> {
-        self.raw.set_visible(visible);
-        if let Some(surface) = &self.composition {
-            surface.set_visible(visible)?;
-        }
         Ok(())
     }
 
@@ -170,51 +155,15 @@ impl Platform {
         Ok(())
     }
 
-    pub(crate) fn is_loading(&self) -> bool {
-        self.raw.is_loading()
-    }
-
-    pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
-        crate::capture::capture_task(&self.executor, |sender| {
-            self.raw.snapshot(sender);
-            Ok(())
-        })
-    }
-
     pub(crate) fn prepare(&self, document: Bounds<Pixels>, scale: f32, _window: &mut Window) {
         self.origin.set(document.origin);
         if let Some(surface) = &self.composition {
-            surface.set_scale_factor(scale);
+            surface.common.set_scale_factor(scale);
         }
         let previous = self.scale_factor.replace(scale);
         if (previous - scale).abs() > f32::EPSILON {
             self.raw.match_scale_factor(scale, self.zoom.get());
         }
-    }
-
-    pub(crate) fn set_geometry(
-        &self,
-        document: Bounds<Pixels>,
-        visible: Bounds<Pixels>,
-        _scale: f32,
-    ) -> Result<(), Error> {
-        if let Some(surface) = &self.composition {
-            surface.set_geometry(&self.raw, document, visible)?;
-            surface.set_visible(true)?;
-            self.raw.set_visible(true);
-            return Ok(());
-        }
-        self.raw.set_bounds(document, self.scale_factor.get());
-        self.raw.set_visible(!visible.is_empty());
-        Ok(())
-    }
-
-    pub(crate) fn after_geometry(&self, _visible: Bounds<Pixels>, _window: &mut Window) {
-        let _ = self;
-    }
-
-    pub(crate) fn paint(&self, _bounds: Bounds<Pixels>, _window: &mut Window) {
-        let _ = self;
     }
 
     pub(crate) fn on_mouse_down_outside(&self, bounds: Bounds<Pixels>, window: &mut Window) {

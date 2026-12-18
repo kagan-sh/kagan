@@ -46,6 +46,7 @@ pub(crate) struct Platform {
 
 impl Platform {
     forward_raw_methods!();
+    window_keyboard_methods!();
 
     pub(crate) fn build(
         builder: WebViewBuilder,
@@ -136,14 +137,6 @@ impl Platform {
         Ok(())
     }
 
-    pub(crate) fn focus(&self) -> Result<(), Error> {
-        self.raw.focus()
-    }
-
-    pub(crate) fn release_keyboard(&self) -> Result<(), Error> {
-        self.raw.focus_parent()
-    }
-
     pub(crate) fn is_loading(&self) -> bool {
         let _ = self;
         false
@@ -219,62 +212,48 @@ impl Platform {
 
     fn pointer_events(&self, layer: &Hitbox, window: &mut Window) {
         {
-            let webview = Rc::clone(&self.raw);
-            let layer = layer.clone();
-            let pointer_over = Rc::clone(&self.pointer_over);
-            let pointer_buttons = Rc::clone(&self.pointer_buttons);
-            let origin = self.origin.get();
-            let scale = self.scale.get();
-            let leave = LeaveState {
-                webview: Rc::clone(&self.raw),
-                origin,
-                scale,
-                page_cursor: Rc::clone(&self.page_cursor),
-                current_cursor: Rc::clone(&self.current_cursor),
-                handle: self.window,
-                cx: self.cx.clone(),
-            };
+            let pointer = self.pointer_state(layer);
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                 if !phase.bubble() {
                     return;
                 }
-                let hovered = layer.is_hovered(window);
-                let (deliver_event, leaves) =
-                    layer_pointer_move(hovered, pointer_over.get(), pointer_buttons.get() != 0);
+                let hovered = pointer.layer.is_hovered(window);
+                let (deliver_event, leaves) = layer_pointer_move(
+                    hovered,
+                    pointer.pointer_over.get(),
+                    pointer.pointer_buttons.get() != 0,
+                );
                 if deliver_event {
                     let _ = deliver(
-                        &webview,
-                        origin,
-                        scale,
+                        &pointer.webview,
+                        pointer.origin,
+                        pointer.scale,
                         &PlatformInput::MouseMove(event.clone()),
                     );
                     cx.stop_propagation();
                 }
                 if leaves {
-                    leave.leave(event.position, event.pressed_button, event.modifiers);
+                    pointer.leave(event.position, event.pressed_button, event.modifiers);
                 }
-                pointer_over.set(hovered);
+                pointer.pointer_over.set(hovered);
             });
         }
         {
-            let webview = Rc::clone(&self.raw);
-            let layer = layer.clone();
-            let pointer_over = Rc::clone(&self.pointer_over);
-            let pointer_buttons = Rc::clone(&self.pointer_buttons);
-            let origin = self.origin.get();
-            let scale = self.scale.get();
+            let pointer = self.pointer_state(layer);
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-                if !phase.bubble() || !layer_pointer_down(layer.is_hovered(window)) {
+                if !phase.bubble() || !layer_pointer_down(pointer.layer.is_hovered(window)) {
                     return;
                 }
                 if let Some(bit) = button_mask(event.button) {
-                    pointer_buttons.set(pointer_buttons.get() | bit);
+                    pointer
+                        .pointer_buttons
+                        .set(pointer.pointer_buttons.get() | bit);
                 }
-                pointer_over.set(true);
+                pointer.pointer_over.set(true);
                 let _ = deliver(
-                    &webview,
-                    origin,
-                    scale,
+                    &pointer.webview,
+                    pointer.origin,
+                    pointer.scale,
                     &PlatformInput::MouseDown(event.clone()),
                 );
                 cx.stop_propagation();
@@ -284,52 +263,55 @@ impl Platform {
     }
 
     fn pointer_up_events(&self, layer: &Hitbox, window: &mut Window) {
-        let webview = Rc::clone(&self.raw);
-        let layer = layer.clone();
-        let pointer_over = Rc::clone(&self.pointer_over);
-        let pointer_buttons = Rc::clone(&self.pointer_buttons);
-        let origin = self.origin.get();
-        let scale = self.scale.get();
-        let leave = LeaveState {
-            webview: Rc::clone(&self.raw),
-            origin,
-            scale,
-            page_cursor: Rc::clone(&self.page_cursor),
-            current_cursor: Rc::clone(&self.current_cursor),
-            handle: self.window,
-            cx: self.cx.clone(),
-        };
+        let pointer = self.pointer_state(layer);
         window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
             if !phase.bubble() {
                 return;
             }
-            let hovered = layer.is_hovered(window);
+            let hovered = pointer.layer.is_hovered(window);
             let bit = button_mask(event.button);
-            let button_captured = bit.is_some_and(|bit| pointer_buttons.get() & bit != 0);
-            let other_captured = bit.is_some_and(|bit| pointer_buttons.get() & !bit != 0)
-                || (bit.is_none() && pointer_buttons.get() != 0);
+            let button_captured = bit.is_some_and(|bit| pointer.pointer_buttons.get() & bit != 0);
+            let other_captured = bit.is_some_and(|bit| pointer.pointer_buttons.get() & !bit != 0)
+                || (bit.is_none() && pointer.pointer_buttons.get() != 0);
             let (deliver_event, leaves) =
                 layer_pointer_up(hovered, button_captured, other_captured);
             if !deliver_event {
                 return;
             }
             if let Some(bit) = bit {
-                pointer_buttons.set(pointer_buttons.get() & !bit);
+                pointer
+                    .pointer_buttons
+                    .set(pointer.pointer_buttons.get() & !bit);
             }
             let _ = deliver(
-                &webview,
-                origin,
-                scale,
+                &pointer.webview,
+                pointer.origin,
+                pointer.scale,
                 &PlatformInput::MouseUp(event.clone()),
             );
             if leaves {
-                leave.leave(event.position, None, event.modifiers);
-                pointer_over.set(false);
+                pointer.leave(event.position, None, event.modifiers);
+                pointer.pointer_over.set(false);
             } else {
-                pointer_over.set(hovered);
+                pointer.pointer_over.set(hovered);
             }
             cx.stop_propagation();
         });
+    }
+
+    fn pointer_state(&self, layer: &Hitbox) -> PointerState {
+        PointerState {
+            webview: Rc::clone(&self.raw),
+            layer: layer.clone(),
+            pointer_over: Rc::clone(&self.pointer_over),
+            pointer_buttons: Rc::clone(&self.pointer_buttons),
+            origin: self.origin.get(),
+            scale: self.scale.get(),
+            page_cursor: Rc::clone(&self.page_cursor),
+            current_cursor: Rc::clone(&self.current_cursor),
+            handle: self.window,
+            cx: self.cx.clone(),
+        }
     }
 
     pub(crate) fn on_mouse_down_outside(&self, _bounds: Bounds<Pixels>, _window: &mut Window) {
@@ -468,7 +450,7 @@ impl Drop for Platform {
             let _ = platform.set_visible(false);
         }
         let _ = self.raw.set_visible(false);
-        let _ = self.raw.focus_parent();
+        let _ = self.raw.release_keyboard();
         self.release();
     }
 }
@@ -493,8 +475,11 @@ fn composed_visual(handle: Box<dyn std::any::Any>) -> Result<windows::core::IUnk
         .map_err(|_| Error::io("native surface is not a DirectComposition visual"))
 }
 
-struct LeaveState {
+struct PointerState {
     webview: Rc<RawWebView>,
+    layer: Hitbox,
+    pointer_over: Rc<Cell<bool>>,
+    pointer_buttons: Rc<Cell<u8>>,
     origin: Point<Pixels>,
     scale: f32,
     page_cursor: Rc<Cell<Option<PageCursor>>>,
@@ -503,7 +488,7 @@ struct LeaveState {
     cx: AsyncApp,
 }
 
-impl LeaveState {
+impl PointerState {
     fn leave(
         &self,
         position: Point<Pixels>,

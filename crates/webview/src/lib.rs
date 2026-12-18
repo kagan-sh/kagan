@@ -32,6 +32,88 @@ macro_rules! forward_raw_methods {
     };
 }
 
+macro_rules! shared_platform_methods {
+    () => {
+        pub(crate) fn load_url(&mut self, url: &str) {
+            self.raw.load_url(url);
+        }
+
+        pub(crate) fn load_html(&mut self, html: &str) {
+            self.raw.load_html(html);
+        }
+
+        pub(crate) fn set_visible(&self, visible: bool) -> Result<(), Error> {
+            self.raw.set_visible(visible);
+            if let Some(surface) = &self.composition {
+                surface.common.set_visible(visible)?;
+            }
+            Ok(())
+        }
+
+        pub(crate) fn is_loading(&self) -> bool {
+            self.raw.is_loading()
+        }
+
+        pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
+            crate::capture::capture_task(&self.executor, |sender| self.raw.snapshot(sender))
+        }
+
+        pub(crate) fn set_geometry(
+            &self,
+            document: Bounds<Pixels>,
+            visible: Bounds<Pixels>,
+            _scale: f32,
+        ) -> Result<(), Error> {
+            if let Some(surface) = &self.composition {
+                surface.set_geometry(&self.raw, document, visible)?;
+                surface.common.set_visible(true)?;
+                self.raw.set_visible(true);
+                return Ok(());
+            }
+            self.raw
+                .set_document_bounds(document, self.scale_factor.get());
+            self.raw.set_visible(!visible.is_empty());
+            Ok(())
+        }
+
+        pub(crate) fn after_geometry(&self, _visible: Bounds<Pixels>, _window: &mut Window) {
+            let _ = self;
+        }
+
+        pub(crate) fn paint(&self, _bounds: Bounds<Pixels>, _window: &mut Window) {
+            let _ = self;
+        }
+    };
+}
+
+macro_rules! raw_eval_method {
+    () => {
+        pub(super) fn eval(
+            &self,
+            script: &str,
+            callback: Option<Box<dyn FnOnce(String) + Send>>,
+        ) -> Result<(), Error> {
+            crate::require_attached(self.webview.window().is_some())?;
+            self.pending_scripts
+                .dispatch(Eval::new(script, callback), |eval| {
+                    run_eval(&self.webview, eval);
+                })
+        }
+    };
+}
+
+macro_rules! window_keyboard_methods {
+    () => {
+        pub(crate) fn focus(&self) -> Result<(), Error> {
+            self.raw.focus()
+        }
+
+        pub(crate) fn release_keyboard(&self) -> Result<(), Error> {
+            self.raw.release_keyboard()
+        }
+    };
+}
+
 mod capture;
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 mod pending;
@@ -74,6 +156,15 @@ pub enum Error {
 impl Error {
     pub(crate) fn io(message: impl fmt::Display) -> Self {
         Self::Io(message.to_string())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn require_attached(attached: bool) -> Result<(), Error> {
+    if attached {
+        Ok(())
+    } else {
+        Err(Error::io("the page is not attached to a window"))
     }
 }
 

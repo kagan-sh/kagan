@@ -12,6 +12,11 @@ use crate::{Cli, Command, json_error};
 
 use super::socket::{drop_inherited_ids, set_env};
 
+#[path = "../../tests/common/mod.rs"]
+mod common;
+
+use common::assert_json_error;
+
 pub(super) fn parse(args: &[&str]) -> Op {
     drop_inherited_ids();
     match Cli::try_parse_from(std::iter::once("kg").chain(args.iter().copied()))
@@ -544,17 +549,11 @@ fn a_missing_id_names_the_variable_that_would_fill_it() {
                     panic!("{args:?} parsed without an id");
                 };
                 let value: Value = serde_json::from_str(&json_error(&error, &argv)).unwrap();
-                assert_eq!(value["error"]["kind"], "invalid");
-                assert!(
-                    value["error"]["message"]
-                        .as_str()
-                        .is_some_and(|text| !text.is_empty())
+                assert_json_error(
+                    &value,
+                    "invalid",
+                    Some(&format!("set {variable}, or pass the id")),
                 );
-                assert_eq!(
-                    value["error"]["hint"],
-                    format!("set {variable}, or pass the id")
-                );
-                assert!(value.get("ok").is_none());
             }
             let argv = ["kg", "thread", "run"].map(String::from);
             let Err(error) = Cli::try_parse_from(argv.clone()) else {
@@ -1428,16 +1427,19 @@ fn parent_takes_a_parent_id_or_clear_but_not_both() {
             parent_thread_id: None,
         })
     );
+    let matches = |words: &[&str]| {
+        let argv: Vec<String> = words.iter().copied().map(String::from).collect();
+        crate::command()
+            .try_get_matches_from(argv)
+            .unwrap_or_else(|error| {
+                panic!("{words:?}: {error}");
+            })
+    };
     for words in [
         ["kg", "thread", "parent", "thr_1", "thr_2", "--clear"].as_slice(),
         ["kg", "thread", "parent", "thr_1"].as_slice(),
     ] {
-        let argv: Vec<String> = words.iter().copied().map(String::from).collect();
-        let matches = crate::command()
-            .try_get_matches_from(argv)
-            .unwrap_or_else(|error| {
-                panic!("{words:?}: {error}");
-            });
+        let matches = matches(words);
         let Err(OpError::Invalid(message)) = crate::parent_target(&matches) else {
             panic!("{words:?} names a parent and --clear, or neither");
         };
@@ -1450,20 +1452,10 @@ fn parent_takes_a_parent_id_or_clear_but_not_both() {
         ["kg", "thread", "parent", "thr_1", "thr_2"].as_slice(),
         ["kg", "thread", "parent", "thr_1", "--clear"].as_slice(),
     ] {
-        let argv: Vec<String> = words.iter().copied().map(String::from).collect();
-        let matches = crate::command()
-            .try_get_matches_from(argv)
-            .unwrap_or_else(|error| {
-                panic!("{words:?}: {error}");
-            });
+        let matches = matches(words);
         assert_eq!(crate::parent_target(&matches), Ok(()), "{words:?}");
     }
-    let argv: Vec<String> = ["kg", "thread", "parent", "thr_1", "--clear"]
-        .iter()
-        .copied()
-        .map(String::from)
-        .collect();
-    let matches = crate::command().try_get_matches_from(argv).unwrap();
+    let matches = matches(&["kg", "thread", "parent", "thr_1", "--clear"]);
     let cli = Cli::from_arg_matches(&matches).unwrap();
     let Some(Command::Op(op)) = cli.command else {
         panic!("parent --clear is an op");

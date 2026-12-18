@@ -108,13 +108,7 @@ fn spawn_keeps_the_stdio_the_caller_set() -> std::io::Result<()> {
 
 #[test]
 fn killing_the_process_kills_a_background_grandchild() -> std::io::Result<()> {
-    let path = TempPath::new("grandchild");
-    let mut process = Process::spawn(
-        tree_command(&path.0),
-        Stdio::null(),
-        Stdio::null(),
-        Stdio::null(),
-    )?;
+    let (path, mut process) = spawn_tree("grandchild")?;
     let pid = read_pid(&path.0)?;
     let _reap = Reap(pid);
     if !alive(pid) {
@@ -171,6 +165,17 @@ fn echo_hello() -> std::process::Command {
     let mut command = std::process::Command::new("cmd");
     command.args(["/C", "echo hello"]);
     command
+}
+
+fn spawn_tree(name: &str) -> std::io::Result<(TempPath, Process)> {
+    let path = TempPath::new(name);
+    let process = Process::spawn(
+        tree_command(&path.0),
+        Stdio::null(),
+        Stdio::null(),
+        Stdio::null(),
+    )?;
+    Ok((path, process))
 }
 
 #[cfg(unix)]
@@ -299,13 +304,7 @@ impl Drop for Reap {
 
 #[test]
 fn dropping_the_process_kills_a_background_grandchild() -> std::io::Result<()> {
-    let path = TempPath::new("drop-grandchild");
-    let process = Process::spawn(
-        tree_command(&path.0),
-        Stdio::null(),
-        Stdio::null(),
-        Stdio::null(),
-    )?;
+    let (path, process) = spawn_tree("drop-grandchild")?;
     let pid = read_pid(&path.0)?;
     let _reap = Reap(pid);
     drop(process);

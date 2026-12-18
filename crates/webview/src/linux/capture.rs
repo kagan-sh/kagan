@@ -7,7 +7,7 @@ use crate::capture::SnapshotSender;
 use super::webview::RawWebView;
 
 impl RawWebView {
-    pub(super) fn snapshot(&self, sender: SnapshotSender) {
+    pub(super) fn snapshot(&self, sender: SnapshotSender) -> Result<(), CaptureError> {
         let webview = self.webview.clone();
         webview.snapshot(
             SnapshotRegion::Visible,
@@ -20,6 +20,7 @@ impl RawWebView {
                 let _ = sender.try_send(bytes);
             },
         );
+        Ok(())
     }
 }
 

@@ -1,4 +1,60 @@
-use gpui::{AnyWindowHandle, AsyncApp, CompositionSurfaceId};
+use std::cell::Cell;
+
+use gpui::{
+    AnyWindowHandle, AsyncApp, Bounds, CompositionSurfaceId, Pixels, Window,
+    WindowCompositionSurface,
+};
+
+use crate::Error;
+
+pub(crate) struct Composition {
+    pub(crate) window_surface: WindowCompositionSurface,
+    scale_factor: Cell<f32>,
+    window: AnyWindowHandle,
+    cx: AsyncApp,
+}
+
+impl Composition {
+    pub(crate) fn new(window: &Window, cx: &gpui::App) -> Result<Self, Error> {
+        let window_surface = window
+            .enable_window_composition()
+            .map_err(Error::io)?
+            .create_native_surface()
+            .map_err(Error::io)?;
+        Ok(Self {
+            window_surface,
+            scale_factor: Cell::new(window.scale_factor()),
+            window: window.window_handle(),
+            cx: cx.to_async(),
+        })
+    }
+
+    pub(crate) fn set_scale_factor(&self, scale_factor: f32) {
+        self.scale_factor.set(scale_factor);
+    }
+
+    pub(crate) fn set_visible_bounds(&self, visible: Bounds<Pixels>) -> Result<f32, Error> {
+        let scale = self.scale_factor.get();
+        self.window_surface
+            .platform_surface()
+            .map_err(Error::io)?
+            .set_bounds(visible.to_device_pixels(scale))
+            .map_err(Error::io)?;
+        Ok(scale)
+    }
+
+    pub(crate) fn set_visible(&self, visible: bool) -> Result<(), Error> {
+        self.window_surface
+            .platform_surface()
+            .map_err(Error::io)?
+            .set_visible(visible)
+            .map_err(Error::io)
+    }
+
+    pub(crate) fn into_parts(self) -> (WindowCompositionSurface, AnyWindowHandle, AsyncApp) {
+        (self.window_surface, self.window, self.cx)
+    }
+}
 
 pub(crate) async fn remove_surface_when_free(
     window: AnyWindowHandle,

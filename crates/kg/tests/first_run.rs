@@ -20,12 +20,8 @@ fn documented_first_run_commands_run() {
     let dir = tempfile::tempdir().unwrap();
     private(dir.path());
     let data = dir.path().join("data");
-    let socket = dir.path().join("kg.sock");
-    let _ = std::fs::remove_file(&socket);
-    let log = dir.path().join("server.log");
     let home = data.parent().unwrap();
-    let mut server = Server::start(home, Some(&data), &socket, &log, "--headless");
-    server.wait_until_listening();
+    let (socket, server) = start_app(home, Some(&data), "--headless");
 
     for command in first_run_commands() {
         let output = kg(&command, home, Some(&data), &socket);
@@ -74,12 +70,8 @@ fn offscreen_app_answers_ui_commands_and_captures_its_window() {
     let dir = tempfile::tempdir().unwrap();
     private(dir.path());
     let data = dir.path().join("data");
-    let socket = dir.path().join("kg.sock");
-    let _ = std::fs::remove_file(&socket);
-    let log = dir.path().join("server.log");
     let home = data.parent().unwrap();
-    let mut server = Server::start(home, Some(&data), &socket, &log, "--offscreen");
-    server.wait_until_listening();
+    let (socket, server) = start_app(home, Some(&data), "--offscreen");
     let open = kg(&["kg".into(), "open".into()], home, Some(&data), &socket);
     assert!(
         open.status.success(),
@@ -141,13 +133,8 @@ fn offscreen_app_answers_ui_commands_and_captures_its_window() {
 fn the_app_keeps_its_data_in_home_kagan_without_kg_data_dir() {
     let home = tempfile::tempdir().unwrap();
     private(home.path());
-    let socket = home.path().join("kg.sock");
-    let _ = std::fs::remove_file(&socket);
-    let log = home.path().join("server.log");
     let status = ["kg".to_owned(), "status".into(), "--json".into()];
-
-    let mut server = Server::start(home.path(), None, &socket, &log, "--headless");
-    server.wait_until_listening();
+    let (socket, server) = start_app(home.path(), None, "--headless");
     let output = kg(&status, home.path(), None, &socket);
     assert!(
         output.status.success(),
@@ -237,6 +224,16 @@ fn environment(command: &mut Command, home: &Path, data: Option<&Path>, socket: 
     if let Some(data) = data {
         command.env("KG_DATA_DIR", data);
     }
+}
+
+#[cfg(unix)]
+fn start_app(home: &Path, data: Option<&Path>, mode: &str) -> (PathBuf, Server) {
+    let socket = home.join("kg.sock");
+    let _ = std::fs::remove_file(&socket);
+    let log = home.join("server.log");
+    let mut server = Server::start(home, data, &socket, &log, mode);
+    server.wait_until_listening();
+    (socket, server)
 }
 
 #[cfg(unix)]
@@ -502,13 +499,9 @@ fn offscreen_screenshot_draws_browser_page_pixels() {
     let dir = tempfile::tempdir().unwrap();
     private(dir.path());
     let data = dir.path().join("data");
-    let socket = dir.path().join("kg.sock");
-    let _ = std::fs::remove_file(&socket);
-    let log = dir.path().join("server.log");
     let home = data.parent().unwrap();
     let port = serve_pink_page();
-    let mut server = Server::start(home, Some(&data), &socket, &log, "--offscreen");
-    server.wait_until_listening();
+    let (socket, server) = start_app(home, Some(&data), "--offscreen");
     kg_ok(&server, &["status"], home, &data, &socket);
     kg_ok(&server, &["open"], home, &data, &socket);
     wait_snapshot(&server, "sidebar-new-thread", home, &data, &socket);

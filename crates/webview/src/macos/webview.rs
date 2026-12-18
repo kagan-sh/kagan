@@ -166,24 +166,10 @@ impl RawWebView {
     }
 
     fn require_window(&self) -> Result<(), Error> {
-        if self.webview.window().is_some() {
-            Ok(())
-        } else {
-            Err(Error::io("the page is not attached to a window"))
-        }
+        crate::require_attached(self.webview.window().is_some())
     }
 
-    pub(super) fn eval(
-        &self,
-        script: &str,
-        callback: Option<Box<dyn FnOnce(String) + Send>>,
-    ) -> Result<(), Error> {
-        self.require_window()?;
-        self.pending_scripts
-            .dispatch(Eval::new(script, callback), |eval| {
-                run_eval(&self.webview, eval);
-            })
-    }
+    raw_eval_method!();
 
     pub(super) fn url(&self) -> String {
         url_from_webview(&self.webview).unwrap_or_default()
@@ -277,7 +263,11 @@ impl RawWebView {
         self.webview.setFrame(frame);
     }
 
-    pub(super) fn set_bounds_logical(&self, x: f64, y: f64, width: f64, height: f64) {
+    pub(super) fn set_document_bounds(&self, bounds: gpui::Bounds<gpui::Pixels>, _scale: f32) {
+        let x = f64::from(bounds.origin.x);
+        let y = f64::from(bounds.origin.y);
+        let width = f64::from(bounds.size.width);
+        let height = f64::from(bounds.size.height);
         // SAFETY: the webview and its parent view are live main-thread objects.
         unsafe {
             let Some(parent) = self.webview.superview() else {

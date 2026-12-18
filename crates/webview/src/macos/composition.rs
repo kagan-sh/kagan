@@ -1,28 +1,26 @@
-use std::{cell::Cell, rc::Rc};
+use std::rc::Rc;
 
-use gpui::{AnyWindowHandle, AsyncApp, Bounds, Pixels, Window, WindowCompositionSurface};
+use gpui::{Bounds, Pixels, Window};
 use objc2::rc::Retained;
 use objc2_app_kit::NSView;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::Error;
+use crate::composition::Composition;
 
 use super::webview::RawWebView;
 
 pub(super) struct NativeWebViewSurface {
-    surface: WindowCompositionSurface,
+    pub(super) common: Composition,
     original_parent: Retained<NSView>,
-    scale_factor: Cell<f32>,
-    window: AnyWindowHandle,
-    cx: AsyncApp,
 }
 
 impl NativeWebViewSurface {
     pub(super) fn new(raw: &RawWebView, window: &Window, cx: &gpui::App) -> Result<Self, Error> {
-        let composition = window.enable_window_composition().map_err(Error::io)?;
-        let surface = composition.create_native_surface().map_err(Error::io)?;
+        let common = Composition::new(window, cx)?;
         let attached = (|| {
-            let handle = surface
+            let handle = common
+                .window_surface
                 .platform_surface()
                 .map_err(Error::io)?
                 .platform_handle()
@@ -42,23 +40,16 @@ impl NativeWebViewSurface {
         })();
         match attached {
             Ok(original_parent) => Ok(Self {
-                surface,
+                common,
                 original_parent,
-                scale_factor: Cell::new(window.scale_factor()),
-                window: window.window_handle(),
-                cx: cx.to_async(),
             }),
             Err(error) => {
                 if let Ok(composition) = window.enable_window_composition() {
-                    let _ = composition.remove_surface(surface.id());
+                    let _ = composition.remove_surface(common.window_surface.id());
                 }
                 Err(error)
             }
         }
-    }
-
-    pub(super) fn set_scale_factor(&self, scale_factor: f32) {
-        self.scale_factor.set(scale_factor);
     }
 
     pub(super) fn set_geometry(
@@ -67,36 +58,24 @@ impl NativeWebViewSurface {
         document: Bounds<Pixels>,
         visible: Bounds<Pixels>,
     ) -> Result<(), Error> {
-        let scale = self.scale_factor.get();
-        self.surface
-            .platform_surface()
-            .map_err(Error::io)?
-            .set_bounds(visible_device_bounds(visible, scale))
-            .map_err(Error::io)?;
+        self.common.set_visible_bounds(visible)?;
         raw.set_frame(document_rect(document, visible));
         Ok(())
     }
 
-    pub(super) fn set_visible(&self, visible: bool) -> Result<(), Error> {
-        self.surface
-            .platform_surface()
-            .map_err(Error::io)?
-            .set_visible(visible)
-            .map_err(Error::io)
-    }
-
     pub(super) fn release(self, raw: Rc<RawWebView>) {
-        self.cx
-            .clone()
+        let (surface, window, cx) = self.common.into_parts();
+        let original_parent = self.original_parent;
+        cx.clone()
             .spawn(async move |cx| {
-                raw.set_window_attached(&self.original_parent);
-                crate::composition::remove_surface_when_free(self.window, cx, self.surface.id())
-                    .await;
+                raw.set_window_attached(&original_parent);
+                crate::composition::remove_surface_when_free(window, cx, surface.id()).await;
             })
             .detach();
     }
 }
 
+#[cfg(test)]
 pub(crate) fn visible_device_bounds(
     visible: Bounds<Pixels>,
     scale: f32,
