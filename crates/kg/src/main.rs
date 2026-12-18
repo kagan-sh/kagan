@@ -9,6 +9,8 @@ mod out;
 mod pipe;
 mod preview;
 mod prompt;
+#[cfg(unix)]
+mod signal;
 mod socket;
 #[cfg(test)]
 mod tests;

@@ -134,14 +134,15 @@ impl Store {
             .fold(text.to_owned(), |text, secret| text.replace(secret, HIDDEN))
     }
 
-    /// The only way kagan writes a plugin's log, so no line holds a secret.
+    /// The only way kagan writes a plugin's log, so no line holds a secret or URL token.
     pub(crate) fn log(
         &self,
         id: &PluginId,
         level: crate::Level,
         message: &str,
     ) -> crate::Result<()> {
-        crate::log(&self.data_dir, id, level, &self.redact(id, message))
+        let redacted = crate::source::redact(&self.redact(id, message));
+        crate::log(&self.data_dir, id, level, &redacted)
     }
 
     /// Writes a line kagan has to say about the plugin. A line that cannot be written goes to

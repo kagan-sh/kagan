@@ -11,6 +11,7 @@ target 35000
 # Cost: the Windows batch launch and refused-socket fixes added crates/terminal/src/pty.rs (ceiling 1034) and crates/kg/src/socket.rs (ceiling 642).
 vendor_ceiling 200198
 # Cost: the audit web panel and webview fixes added lines to crates/ui/src/kagan/web_panel/native.rs (ceiling 915, including the shared bounded deferred busy reply helper), crates/ui/src/ui_driver.rs (744), web_page.rs (587), web.rs (647), kagan/chat/prototype.rs (599, via the one pool eviction rule and one build result mapping), and crates/webview/src/macos/delegates.rs (913) plus the Linux webview (606) and GTK pump (mod.rs ceiling 398).
+# Cost: the loading page background added page_background and its builder call in crates/ui/src/web_page.rs (ceiling 611 after panel_builder/browser_builder split), painted_background and with_background_color in crates/webview/src/lib.rs, live theme repaint in web_panel/native.rs (ceiling 937), and set_background_color in each platform's webview (Linux ceiling 665, Windows ceiling 953).
 # Cost: DD2 dedup moved shared anchored-card, action-row, picked-path, and menu-item helpers into crates/ui/src/kagan/controls.rs (ceiling 641).
 # Cost: kg ui page-ref drag shares the page script path with click and rigs a page drag (ceiling ui_driver.rs 811).
 # Cost: page drags share the held-drag refusal and drop-side fraction (ceiling ui_driver.rs 816).
@@ -64,16 +65,16 @@ crates/core/src/thread/acp/mod.rs 1535
 crates/core/src/thread/archive.rs 731
 crates/core/src/thread/run.rs 637
 crates/core/src/workspace/mod.rs 652
-crates/ui/src/web_page.rs 587
+crates/ui/src/web_page.rs 611
 crates/terminal/src/pty.rs 1034
-crates/ui/src/kagan/web_panel/native.rs 933
+crates/ui/src/kagan/web_panel/native.rs 937
 crates/ui/src/ui_driver.rs 816
 crates/ui/src/web.rs 647
 crates/webview/src/macos/delegates.rs 970
-crates/webview/src/linux/webview.rs 652
+crates/webview/src/linux/webview.rs 666
 crates/webview/src/linux/mod.rs 398
 crates/webview/src/windows/mod.rs 629
-crates/webview/src/windows/webview.rs 933
+crates/webview/src/windows/webview.rs 953
 crates/watch/src/windows.rs 526
 # Cost: product Rust went from epic/decouple-deps's 159918 to 160064 (+146), tests not counted: `powers.sidecar` manifest parsing and refusals, grant within/intersect/lines, one install card line per entry, and the docs and skill sentences. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 744 for the sidecar check and shown programs.
 # Cost: FX7 raises manifest/mod.rs to 755 for the grant agent-text hash field and its call; the hash itself and the exec-program list live in new manifest/agent_text.rs and manifest/programs.rs.

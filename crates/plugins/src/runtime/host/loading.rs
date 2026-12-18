@@ -255,11 +255,22 @@ impl PluginHost {
             return waiting;
         }
         let data = self.plugin_data(id);
-        for folder in [
+        let plugin_dir = kg_core::plugin_dir(&self.data_dir, id);
+        let checkout = self
+            .active
+            .get(id)
+            .and_then(|active| active.root.strip_prefix(&plugin_dir).ok())
+            .and_then(|relative| relative.components().next())
+            .map(|component| plugin_dir.join(component));
+        let mut folders = vec![
             kg_core::plugins_dir(&self.data_dir),
-            kg_core::plugin_dir(&self.data_dir, id),
+            plugin_dir,
             data.clone(),
-        ] {
+        ];
+        if let Some(checkout) = checkout.filter(|path| *path != data) {
+            folders.push(checkout);
+        }
+        for folder in folders {
             if let Err(error) = kg_core::private_data_folder(&folder)
                 .map_err(|error| OpError::Failed(format!("plugin {id} failed to load: {error}")))
             {

@@ -664,6 +664,44 @@ fn three_fast_crashes_fail_and_stop_spawning(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui::test]
+fn a_sidecar_crash_log_hides_a_connection_token(cx: &mut TestAppContext) {
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    cx.executor().allow_parking();
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("token.sh", number, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(
+        cx,
+        "token.sh",
+        &format!(
+            "#!/bin/sh\necho \"Web UI available at http://127.0.0.1:{number}?tkn={TOKEN}\" >&2\nwhile [ ! -f crash ]; do sleep 0.01; done\nexit 3\n"
+        ),
+    );
+    let started = start(cx, &mut port, "token.sh");
+    let seq = started["seq"].as_u64().expect("seq");
+    std::fs::write(data_dir(cx).join("crash"), "now").unwrap();
+    let restarting = sidecar_call(cx, "changed", json!([seq])).expect("restarting");
+    assert_eq!(restarting["state"], "restarting");
+    let OpResult::Logs { text, .. } = run(
+        cx,
+        Op::Plugin(PluginOp::Logs {
+            id: PluginId(ID.into()),
+            follow: false,
+            after: None,
+        }),
+    )
+    .unwrap() else {
+        panic!("logs");
+    };
+    assert!(text.contains("token.sh exited with code 3"), "{text}");
+    assert!(!text.contains(TOKEN), "{text}");
+    assert!(text.contains("tkn=***"), "{text}");
+    sidecar_call(cx, "stop", json!([])).unwrap();
+}
+
+#[cfg(unix)]
+#[gpui::test]
 fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let mut port = free_port();

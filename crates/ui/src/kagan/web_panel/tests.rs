@@ -568,20 +568,7 @@ fn drawn(
     note: Option<&'static str>,
     page: bool,
 ) -> (tempfile::TempDir, gpui::VisualTestContext) {
-    let data = tempfile::tempdir().unwrap();
-    let opened = cx.update(|cx| {
-        kg_core::Workspace::open(
-            data.path().into(),
-            std::env::current_exe().unwrap(),
-            None,
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(opened).unwrap();
-    cx.update(|cx| {
-        kg_kit::init(cx);
-        crate::theme::init_in(data.path().join("themes"), cx);
-    });
+    let data = crate::tests::kagan::theme_only(cx);
     let handle = cx.open_window(gpui::size(gpui::px(400.), gpui::px(300.)), |window, cx| {
         let view = cx.new(|_| Panel { note, page });
         kg_kit::component::Root::new(view, window, cx)

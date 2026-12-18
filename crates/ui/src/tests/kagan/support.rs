@@ -360,6 +360,29 @@ pub(in crate::tests) fn host_then(
     data
 }
 
+fn open_workspace(cx: &mut TestAppContext, data: &Path) {
+    let opened = cx.update(|cx| {
+        Workspace::open(
+            data.to_path_buf(),
+            std::env::current_exe().unwrap(),
+            None,
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(opened).unwrap();
+}
+
+/// The workspace, kit and theme alone, for a test that needs a theme but mounts no window.
+pub(crate) fn theme_only(cx: &mut TestAppContext) -> tempfile::TempDir {
+    let data = tempfile::tempdir().unwrap();
+    open_workspace(cx, data.path());
+    cx.update(|cx| {
+        kg_kit::init(cx);
+        crate::theme::init_in(data.path().join("themes"), cx);
+    });
+    data
+}
+
 /// The workspace and app, as `host_then` builds them, but with no plugin host.
 pub(in crate::tests) fn app_then(
     cx: &mut TestAppContext,
@@ -370,15 +393,7 @@ pub(in crate::tests) fn app_then(
     install(data.path());
     // A terminal's reader and exit threads wake the workspace from outside the test thread.
     cx.executor().allow_parking();
-    let opened = cx.update(|cx| {
-        Workspace::open(
-            data.path().into(),
-            std::env::current_exe().unwrap(),
-            None,
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(opened).unwrap();
+    open_workspace(cx, data.path());
     cx.update(|cx| {
         kg_kit::init(cx);
         crate::init(cx);
@@ -478,15 +493,7 @@ pub(in crate::tests) fn setup_then(
     }
     // A terminal's reader and exit threads wake the workspace from outside the test thread.
     cx.executor().allow_parking();
-    let opened = cx.update(|cx| {
-        Workspace::open(
-            data.path().into(),
-            std::env::current_exe().unwrap(),
-            None,
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(opened).unwrap();
+    open_workspace(cx, data.path());
     // No test finds a program in the machine's own install folders.
     let no_home = data.path().join("no-home");
     cx.update(|cx| {

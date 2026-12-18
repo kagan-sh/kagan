@@ -8,7 +8,7 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-    NSAutoresizingMaskOptions, NSTitlebarSeparatorStyle, NSView,
+    NSAutoresizingMaskOptions, NSColor, NSTitlebarSeparatorStyle, NSView,
 };
 use objc2_foundation::{
     NSDate, NSError, NSJSONSerialization, NSJSONWritingOptions, NSNumber,
@@ -33,6 +33,7 @@ pub(super) struct RawWebView {
     pub(super) webview: Retained<KaganWebView>,
     manager: Retained<WKUserContentController>,
     window_view: *mut NSView,
+    transparent: bool,
     pending_scripts: Pending,
     ipc_delegate: Option<Retained<KaganScriptMessageHandler>>,
     _navigation_delegate: Retained<KaganNavigationDelegate>,
@@ -55,6 +56,7 @@ impl RawWebView {
             url,
             html,
             transparent,
+            background_color,
             drag_drop,
             incognito,
             data_directory: _,
@@ -71,11 +73,12 @@ impl RawWebView {
         } = builder;
 
         let version = NSProcessInfo::processInfo().operatingSystemVersion();
+        let background = crate::painted_background(transparent, background_color);
         let config = create_configuration(
             mtm,
             version,
             &ConfigOptions {
-                transparent,
+                background,
                 incognito,
                 data_store_identifier,
             },
@@ -103,6 +106,7 @@ impl RawWebView {
         );
 
         let webview = KaganWebView::new(mtm, &config, drag_drop, host_key_handler);
+        paint_background(&webview, version, background);
         let pending_scripts = Pending::new();
         let navigation_delegate = KaganNavigationDelegate::new(
             mtm,
@@ -125,6 +129,7 @@ impl RawWebView {
             webview,
             manager,
             window_view: ns_view,
+            transparent,
             pending_scripts,
             ipc_delegate,
             _navigation_delegate: navigation_delegate,
@@ -199,6 +204,16 @@ impl RawWebView {
         let appearance = NSAppearance::appearanceNamed(name)
             .ok_or_else(|| Error::io("the appearance is unavailable"))?;
         self.webview.setAppearance(Some(&appearance));
+        Ok(())
+    }
+
+    pub(super) fn set_background_color(&self, color: [u8; 4]) -> Result<(), Error> {
+        self.require_window()?;
+        paint_background(
+            &self.webview,
+            NSProcessInfo::processInfo().operatingSystemVersion(),
+            crate::painted_background(self.transparent, Some(color)),
+        );
         Ok(())
     }
 
@@ -305,8 +320,28 @@ impl RawWebView {
     }
 }
 
+fn paint_background(
+    webview: &KaganWebView,
+    version: objc2_foundation::NSOperatingSystemVersion,
+    background: Option<[u8; 4]>,
+) {
+    let Some([red, green, blue, alpha]) = background.filter(|_| version.majorVersion >= 12) else {
+        return;
+    };
+    // SAFETY: the webview is live on the main thread; underPageBackgroundColor is macOS 12+ (on macOS 11, drawsBackground=false reveals the GPUI surface beneath).
+    unsafe {
+        let color = NSColor::colorWithSRGBRed_green_blue_alpha(
+            f64::from(red) / 255.0,
+            f64::from(green) / 255.0,
+            f64::from(blue) / 255.0,
+            f64::from(alpha) / 255.0,
+        );
+        webview.setUnderPageBackgroundColor(Some(&color));
+    }
+}
+
 struct ConfigOptions {
-    transparent: bool,
+    background: Option<[u8; 4]>,
     incognito: bool,
     data_store_identifier: Option<[u8; 16]>,
 }
@@ -342,7 +377,7 @@ fn create_configuration(
             ns_string!("allowsPictureInPictureMediaPlayback"),
         );
         preferences.setValue_forKey(Some(&yes), ns_string!("tabFocusesLinks"));
-        if options.transparent {
+        if options.background.is_some() {
             let no = NSNumber::numberWithBool(false);
             config.setValue_forKey(Some(&no), ns_string!("drawsBackground"));
         }

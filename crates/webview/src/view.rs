@@ -78,15 +78,23 @@ impl WebView {
         self.platform.url()
     }
 
-    /// Sets the page colour scheme.
-    ///
-    /// # Errors
-    /// The platform web engine could not change the theme.
+    /** Sets the page colour scheme.
+
+    # Errors
+    The platform web engine could not change the theme. */
     pub fn set_theme(&self, theme: Theme) -> Result<(), Error> {
         #[cfg(target_os = "linux")]
         return crate::linux::set_theme(theme);
         #[cfg(not(target_os = "linux"))]
         self.platform.set_theme(theme)
+    }
+
+    /** Sets the background color painted before the page renders.
+
+    # Errors
+    The platform web engine could not change the background color. */
+    pub fn set_background_color(&self, color: [u8; 4]) -> Result<(), Error> {
+        self.platform.set_background_color(color)
     }
 
     /// Sets the page zoom factor.
