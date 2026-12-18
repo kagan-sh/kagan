@@ -1,7 +1,9 @@
 use crate::kagan::screen_read;
 use std::path::Path;
 
-use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+#[cfg(unix)]
+use gpui::ElementId;
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_domain::ProjectId;
 
 #[cfg(unix)]

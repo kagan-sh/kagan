@@ -427,6 +427,7 @@ fn paging_back_through_an_ended_program_redraws_it(cx: &mut TestAppContext) {
     wait_for_screen(cx, &kagan, |cx| !grid_text(cx, &kagan).contains("row200"));
 }
 
+#[cfg(unix)]
 fn double_click_word(
     cx: &mut TestAppContext,
     kagan: &Entity<Kagan>,

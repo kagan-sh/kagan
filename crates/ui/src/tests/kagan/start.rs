@@ -404,6 +404,7 @@ fn goose_project(
     project
 }
 
+#[cfg(unix)]
 fn scroll_fold_into_view(cx: &mut TestAppContext, window: AnyWindowHandle) {
     open_fold(cx, window);
     wait_until(cx, |cx| shows(cx, window, "run-as-segments"));

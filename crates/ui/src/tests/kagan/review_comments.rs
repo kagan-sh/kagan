@@ -22,11 +22,11 @@ use kg_kit::component::ActiveTheme as _;
 
 use super::{
     add_project, approvals_waiting, border_at_row, bounds_found as bounds, click, focused_of, git,
-    hover_to, label, open, present, quad_at_row, refresh_thread, repo_thread, run_shell,
-    selected_of, shell, shows, two_changes, value_of, wait_until,
+    hover_to, label, open, present, quad_at_row, repo_thread, run_shell, selected_of, shell, shows,
+    two_changes, value_of, wait_until,
 };
 #[cfg(unix)]
-use super::{committed_repo, show_panels};
+use super::{committed_repo, refresh_thread, show_panels};
 #[cfg(unix)]
 use super::{grid_text, line, run_program, thread_status};
 

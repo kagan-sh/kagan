@@ -8,6 +8,7 @@ use kg_domain::{
 use kg_domain::{OpResult, WindowOp};
 
 use crate::kagan::ActivityPart;
+#[cfg(unix)]
 use crate::kagan::screen_read;
 use crate::tests::kagan::{
     click, focused_of, label, open, open_settings, open_with_plugins_then, role_of, run_shell,
