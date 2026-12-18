@@ -23,7 +23,7 @@ use gpui::px;
 #[track_caller]
 fn assert_left(got: &str, prefix: &str, resets_at: i64, before: i64, after: i64) {
     let mut expected = Vec::new();
-    for now in before..=after.max(before) {
+    for now in before.min(after)..=before.max(after) {
         let label = format!("{prefix}, {} left", kg_domain::resets_in(resets_at, now));
         if !expected.contains(&label) {
             expected.push(label);
@@ -33,6 +33,16 @@ fn assert_left(got: &str, prefix: &str, resets_at: i64, before: i64, after: i64)
         expected.iter().any(|label| label == got),
         "reading {got:?} was rendered between {before} and {after}, so it must be one of {expected:?}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reading_window_that_steps_backwards_still_accepts_a_second_in_between() {
+    let resets_at = 1_000;
+    let before = 130;
+    let after = 70;
+    let got = format!("Resets, {} left", kg_domain::resets_in(resets_at, 100));
+    assert_left(&got, "Resets", resets_at, before, after);
 }
 
 /// Nothing listens on port 1, so the usage request is refused at once and reaches no provider.
