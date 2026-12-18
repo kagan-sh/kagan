@@ -73,21 +73,21 @@ pub(crate) fn open_root_window<V: gpui::Render>(
     cx: &mut App,
     build: impl FnOnce(&mut gpui::Window, &mut App) -> gpui::Entity<V> + 'static,
 ) -> Task<gpui::Result<(gpui::AnyWindowHandle, gpui::Entity<V>)>> {
-    let built = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
     let window = cx.open_window(options, {
-        let built = built.clone();
+        let slot = slot.clone();
         move |window, cx| {
             let view = build(window, cx);
-            *built.borrow_mut() = Some(view.clone());
+            *slot.borrow_mut() = Some(view.clone());
             cx.new(|cx| kg_kit::base::Root::new(view, window, cx))
         }
     });
     cx.spawn(async move |_| {
         let window = window.await?;
-        let view = built
+        let view = slot
             .borrow_mut()
             .take()
-            .expect("open_root_window ran its build closure");
+            .ok_or_else(|| std::io::Error::other("open_root_window built no view"))?;
         Ok((window.into(), view))
     })
 }
