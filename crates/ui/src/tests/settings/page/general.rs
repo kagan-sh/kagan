@@ -32,6 +32,12 @@ pub(in crate::tests) fn try_op(
 pub(in crate::tests) const THEMES: &str = "dev.test.themes";
 
 pub(in crate::tests) fn install_theme_plugin(data: &Path) {
+    let themes = data.join("themes-plugin/themes");
+    std::fs::create_dir_all(&themes).unwrap();
+    let midnight = TIDE
+        .replace("Tide", "Midnight")
+        .replace("#f2f2f2", "#101010");
+    std::fs::write(themes.join("midnight.json"), midnight).unwrap();
     write_plugin(
         data,
         "themes-plugin",
@@ -46,12 +52,6 @@ pub(in crate::tests) fn install_theme_plugin(data: &Path) {
         }),
         "// @ts-check\nexport default class Plugin {}\n",
     );
-    let themes = data.join("themes-plugin/themes");
-    std::fs::create_dir(&themes).unwrap();
-    let midnight = TIDE
-        .replace("Tide", "Midnight")
-        .replace("#f2f2f2", "#101010");
-    std::fs::write(themes.join("midnight.json"), midnight).unwrap();
 }
 
 #[gpui::test]

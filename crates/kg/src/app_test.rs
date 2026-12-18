@@ -76,6 +76,10 @@ fn a_linked_data_folder_is_refused() {
         error.to_string().contains("is a link, not a folder"),
         "{error}"
     );
+    assert!(
+        error.to_string().starts_with("the folder ") && !error.to_string().contains("data folder"),
+        "the error names the folder that failed, not the data folder: {error}"
+    );
     assert!(!real.join("kagan.lock").exists());
 
     let owned = dir.path().join("owned");

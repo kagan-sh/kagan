@@ -30,13 +30,13 @@ pub fn private_data_folder(path: &Path) -> io::Result<()> {
     if meta.file_type().is_symlink() {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            format!("the data folder {} is a link, not a folder", path.display()),
+            format!("the folder {} is a link, not a folder", path.display()),
         ));
     }
     if !meta.is_dir() || meta.uid() != rustix::process::geteuid().as_raw() {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            format!("the data folder {} belongs to another user", path.display()),
+            format!("the folder {} belongs to another user", path.display()),
         ));
     }
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).map_err(|error| {
