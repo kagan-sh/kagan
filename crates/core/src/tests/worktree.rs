@@ -3,6 +3,7 @@ use kg_domain::*;
 #[cfg(unix)]
 use serde_json::json;
 
+#[cfg(unix)]
 use crate::Workspace;
 
 #[cfg(unix)]
