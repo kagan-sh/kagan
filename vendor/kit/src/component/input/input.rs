@@ -10,6 +10,7 @@ use gpui::{
 use super::state::{TextInputState, sync_focused_input_registry};
 use super::{InputContentType, InputState, sync_native_content_type};
 use crate::base::InputBase as BaseInput;
+use crate::base::input::{InputContextMenuCapabilities, NativeMenu};
 use crate::base::{LayoutDirection, LogicalStyledExt as _};
 use crate::component::ThemeStyled as _;
 use crate::component::button::{Button, ButtonVariants as _};
@@ -112,6 +113,57 @@ fn exposes_accessibility_value(content_type: Option<InputContentType>) -> bool {
         content_type,
         Some(InputContentType::Password | InputContentType::NewPassword)
     )
+}
+
+fn default_context_menu(
+    menu: NativeMenu,
+    capabilities: InputContextMenuCapabilities,
+) -> NativeMenu {
+    let enabled = !capabilities.is_disabled();
+    let editable = enabled && !capabilities.is_readonly();
+    menu.menu_with_disabled(
+        "Cut",
+        !(editable && capabilities.is_copyable()),
+        Box::new(crate::base::input::Cut),
+    )
+    .menu_with_disabled(
+        "Copy",
+        !capabilities.is_copyable(),
+        Box::new(crate::base::input::Copy),
+    )
+    .menu_with_disabled("Paste", !editable, Box::new(crate::base::input::Paste))
+    .separator()
+    .menu("Select All", Box::new(crate::base::input::SelectAll))
+}
+
+fn spelling_context_menu(
+    mut menu: NativeMenu,
+    misspelling: Option<&crate::base::input::Misspelling>,
+) -> NativeMenu {
+    let Some(misspelling) = misspelling else {
+        return menu;
+    };
+    if misspelling.guesses.is_empty() {
+        menu = menu.menu_with_disabled(
+            "No Guesses Found",
+            true,
+            Box::new(crate::base::input::LearnSpelling),
+        );
+    }
+    for guess in &misspelling.guesses {
+        menu = menu.menu(
+            guess.clone(),
+            Box::new(crate::base::input::CorrectSpelling {
+                replacement: guess.clone(),
+            }),
+        );
+    }
+    menu.separator()
+        .menu(
+            "Learn Spelling",
+            Box::new(crate::base::input::LearnSpelling),
+        )
+        .separator()
 }
 
 /// Returns `(background, foreground)` colors for input-like components.
@@ -605,6 +657,16 @@ impl RenderOnce for Input {
         state.set_disabled(self.disabled, cx);
         state.set_readonly(self.readonly, cx);
         state.set_text_align(text_align, cx);
+        let misspelling = state.context_menu_misspelling();
+        state.on_context_menu(
+            Rc::new(move |_, capabilities, position, window, cx| {
+                let misspelling = misspelling(cx);
+                let menu = spelling_context_menu(NativeMenu::new(), misspelling.as_ref());
+                let menu = default_context_menu(menu, capabilities);
+                crate::component::menu::show_input_menu(menu, position, window, cx);
+            }),
+            cx,
+        );
         // The engine ignores `Paste` on a read-only or disabled input; the hook
         // must not see a paste the input itself would refuse.
         let paste_handler = self

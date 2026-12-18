@@ -17,12 +17,13 @@ use serde::Deserialize;
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::Duration;
 use sum_tree::Bias;
 
 use super::{
-    DisplayMap, InputContextMenuCapabilities, InputStyle, MASK_CHAR, MaskPattern, NumberStep,
-    WrappingIndent,
+    DisplayMap, InputContextMenuCapabilities, InputStyle, MASK_CHAR, MaskPattern, NativeMenu,
+    NumberStep, WrappingIndent,
     blink_cursor::BlinkCursor,
     change::Change,
     cursor::{CursorSelection, Selections},
@@ -599,6 +600,15 @@ pub struct InputBaseState<M: InputModeKind> {
     /// What checks the spelling, when something does.
     pub(super) spelling: Option<super::spelling::Spelling>,
 
+    context_menu_handler: Option<
+        Rc<dyn Fn(NativeMenu, InputContextMenuCapabilities, Point<Pixels>, &mut Window, &mut App)>,
+    >,
+    pending_context_menu: Option<(Point<Pixels>, usize)>,
+    context_menu_offset: Option<usize>,
+
+    /// Whether the context menu that shows on right-click is enabled.
+    pub(super) enable_context_menu: bool,
+
     /// A flag to indicate if we should ignore the next completion event.
     pub(super) silent_replace_text: bool,
     /// A flag to indicate if we should emit InputEvents.
@@ -886,6 +896,15 @@ impl<M: InputModeKind> InputBaseState<M> {
             .masked(self.masked)
     }
 
+    pub fn on_context_menu(
+        &mut self,
+        handler: Rc<
+            dyn Fn(NativeMenu, InputContextMenuCapabilities, Point<Pixels>, &mut Window, &mut App),
+        >,
+    ) {
+        self.context_menu_handler = Some(handler);
+    }
+
     pub fn set_text_align(&mut self, text_align: TextAlign, cx: &mut Context<Self>) {
         if !self.is_single_line() || self.text_align == text_align {
             return;
@@ -1052,12 +1071,31 @@ impl<M: InputModeKind> InputBaseState<M> {
             accessibility: None,
             scrollbar_renderer: None,
             spelling: None,
+            context_menu_handler: None,
+            pending_context_menu: None,
+            context_menu_offset: None,
+            enable_context_menu: true,
             silent_replace_text: false,
             emit_events: true,
             _subscriptions,
             cursor_line_end_affinity: false,
             auto_scroll: AutoScroll::default(),
         }
+    }
+
+    /// Sets whether the context menu that shows on right-click is enabled.
+    ///
+    /// The context menu is enabled by default. Disabling it turns off the
+    /// right-click menu entirely, including a custom menu set on the element.
+    /// A custom menu already replaces the built-in one, so keep this enabled
+    /// to show only your own items.
+    pub fn context_menu(mut self, enable: bool) -> Self {
+        self.enable_context_menu = enable;
+        self
+    }
+
+    pub fn set_context_menu_enabled(&mut self, enabled: bool) {
+        self.enable_context_menu = enabled;
     }
 
     /// Set whether search UI allows replacement, default is true.
@@ -2332,8 +2370,11 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
 
         if event.button == MouseButton::Right {
-            if !self.active_selection().contains(offset) {
-                self.move_to(offset, None, cx);
+            if self.enable_context_menu {
+                if !self.active_selection().contains(offset) {
+                    self.move_to(offset, None, cx);
+                }
+                self.pending_context_menu = Some((event.position, offset));
             }
             return;
         }
@@ -2365,12 +2406,69 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
     }
 
+    /// Show the right-click context menu as a GPUI popup menu.
+    pub(crate) fn handle_right_click_menu(
+        &mut self,
+        position: Point<Pixels>,
+        offset: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disabled {
+            return;
+        }
+        if crate::base::GlobalState::is_in_deferred_context(cx) {
+            return;
+        }
+
+        self.context_menu_offset = Some(offset);
+        if !self.active_selection().contains(offset) {
+            self.move_to(offset, None, cx);
+        }
+
+        if let Some(handler) = self.context_menu_handler.clone() {
+            let capabilities = self.context_menu_capabilities();
+            let input = cx.weak_entity();
+            // The handler runs with the input released, so a custom builder can
+            // read it (cursor, selection, text) to build its items.
+            window.defer(cx, move |window, cx| {
+                if input.upgrade().is_none() {
+                    return;
+                }
+                let previous_focus = window.focused(cx);
+                handler(NativeMenu::new(), capabilities, position, window, cx);
+                // A drawn menu takes focus synchronously; native menus leave it
+                // on the input. Capture it here rather than in the handler.
+                input
+                    .update(cx, |this, cx| {
+                        if window.focused(cx) == previous_focus
+                            && !this.focus_handle.is_focused(window)
+                            && this.has_selection_focus(window, cx)
+                        {
+                            // A custom handler can reuse an already-focused popup.
+                            return;
+                        }
+                        let menu_focus = window.focused(cx).filter(|focus| {
+                            Some(focus) != previous_focus.as_ref() && *focus != this.focus_handle
+                        });
+                        this.set_selection_focus(menu_focus, cx);
+                    })
+                    .ok();
+            });
+        }
+    }
+
     pub(super) fn on_mouse_up(
         &mut self,
-        _event: &MouseUpEvent,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        event: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) {
+        if event.button == MouseButton::Right {
+            if let Some((position, offset)) = self.pending_context_menu.take() {
+                self.handle_right_click_menu(position, offset, window, cx);
+            }
+        }
         if self.active_selection().is_empty() {
             self.active_selection_mut().reversed = false;
         }
@@ -3344,6 +3442,13 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// A right-click inside the selection keeps the selection and the cursor, so a custom
     /// context menu reads this to find the word under the pointer. The offset is the
     /// UTF-8 offset.
+    pub fn context_menu_offset(&self) -> Option<usize> {
+        self.context_menu_offset
+    }
+
+    /// Get byte offset of the cursor.
+    ///
+    /// The offset is the UTF-8 offset.
     pub fn cursor(&self) -> usize {
         if let Some(ime_marked_range) = &self.ime_marked_range {
             return ime_marked_range.end;

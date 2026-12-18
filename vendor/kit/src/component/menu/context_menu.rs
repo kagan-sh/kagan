@@ -7,12 +7,14 @@ use gpui::{
     Anchor, AnyElement, App, Bounds, Context, DismissEvent, Element, ElementId, Entity,
     FocusHandle, Focusable, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
     InteractiveElement, IntoElement, KeyBinding, LayoutId, LongPressEvent, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Point, Position, Style, StyleRefinement, Styled,
+    MouseDownEvent, ParentElement, Pixels, Point, Position, Render, Style, StyleRefinement, Styled,
     Subscription, TouchPhase, Window, actions, anchored, deferred, div, point,
     prelude::FluentBuilder as _, px,
 };
 
-use crate::component::{input::AnyInputState, menu::PopupMenu, root::WindowState};
+use crate::base::input::{NativeMenu, NativeMenuItem};
+use crate::component::menu::{PopupMenu, PopupMenuItem};
+use crate::component::{input::AnyInputState, root::WindowState};
 
 actions!(
     menu,
@@ -670,5 +672,87 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
                 window.refresh();
             }
         }
+    });
+}
+
+pub(crate) struct ContextMenuOverlay {
+    active: Option<ActiveMenu>,
+}
+
+struct ActiveMenu {
+    menu: Entity<PopupMenu>,
+    position: Point<Pixels>,
+    _subscription: Subscription,
+}
+
+impl ContextMenuOverlay {
+    pub(crate) fn new() -> Self {
+        Self { active: None }
+    }
+
+    fn show(
+        &mut self,
+        items: Vec<NativeMenuItem>,
+        position: Point<Pixels>,
+        action_context: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            if let Some(handle) = action_context {
+                menu = menu.action_context(handle);
+            }
+            for item in items {
+                menu = match item {
+                    NativeMenuItem::Separator => menu.separator(),
+                    NativeMenuItem::Action {
+                        label,
+                        disabled,
+                        action,
+                    } => menu.item(PopupMenuItem::new(label).action(action).disabled(disabled)),
+                };
+            }
+            menu
+        });
+        let subscription = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+            this.active = None;
+            cx.notify();
+        });
+        menu.focus_handle(cx).focus(window, cx);
+        self.active = Some(ActiveMenu {
+            menu,
+            position,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+}
+
+impl Render for ContextMenuOverlay {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().children(self.active.as_ref().map(|active| {
+            deferred(
+                anchored()
+                    .position(active.position)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(active.menu.clone()),
+            )
+            .with_priority(crate::base::POPUP_PRIORITY)
+        }))
+    }
+}
+
+pub(crate) fn show_input_menu(
+    menu: NativeMenu,
+    position: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let action_context = window.focused(cx);
+    let Some(overlay) = WindowState::context_menu_overlay(window, cx) else {
+        return;
+    };
+    overlay.update(cx, |overlay, cx| {
+        overlay.show(menu.items, position, action_context, window, cx);
     });
 }

@@ -3,6 +3,7 @@ use crate::component::{
     ActiveTheme, ElementExt, Placement,
     dialog::{ANIMATION_DURATION, Dialog, DialogId, DialogMotion},
     input::AnyInputState,
+    menu::ContextMenuOverlay,
     sheet::Sheet,
     tooltip::tooltip_renderer,
     touch_selection::WindowTouchSelectionOverlay,
@@ -86,6 +87,7 @@ pub(crate) struct WindowState {
     /// Bounds of the tooltip trigger last pressed, whose tooltip stays
     /// dismissed until the pointer moves outside them.
     tooltip_pressed_trigger: Option<Bounds<Pixels>>,
+    context_menu_overlay: Entity<ContextMenuOverlay>,
     touch_selection_overlay: Entity<WindowTouchSelectionOverlay>,
     sheet_size: Option<DefiniteLength>,
     pending_focus_restore: Option<WeakFocusHandle>,
@@ -162,6 +164,7 @@ impl WindowState {
             tooltip_hovered_trigger: None,
             tooltip_trigger_lifetime: std::rc::Weak::new(),
             tooltip_pressed_trigger: None,
+            context_menu_overlay: cx.new(|_| ContextMenuOverlay::new()),
             touch_selection_overlay: cx.new(|cx| WindowTouchSelectionOverlay::new(window, cx)),
             sheet_size: None,
             pending_focus_restore: None,
@@ -733,6 +736,14 @@ impl WindowState {
         Some(root.read(cx).tooltip_overlay.clone())
     }
 
+    pub(crate) fn context_menu_overlay(
+        window: &Window,
+        cx: &App,
+    ) -> Option<Entity<ContextMenuOverlay>> {
+        let root = Self::entity(window, cx)?;
+        Some(root.read(cx).context_menu_overlay.clone())
+    }
+
     /// Only the current trigger may request a hide. Hover listeners run in
     /// reverse paint order, so a new trigger can enter before the old one leaves.
     pub(crate) fn tooltip_overlay_for_trigger(
@@ -911,6 +922,7 @@ impl Render for WindowState {
             .child(self.touch_selection_overlay.clone())
             .child(self.tooltip_overlay.clone())
             .child(self.tooltip_press_listener(cx))
+            .child(self.context_menu_overlay.clone())
     }
 }
 

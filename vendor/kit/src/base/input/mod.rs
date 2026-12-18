@@ -80,6 +80,7 @@ pub use kind::{InputMode, InputModeKind, TextareaExtras, TextareaMode};
 pub use mask_pattern::MaskPattern;
 #[cfg(target_os = "macos")]
 pub use native::set_text_content_type;
+pub use native::{NativeMenu, NativeMenuItem};
 pub use rope_ext::{InputEdit, Point, Position, RopeExt, RopeLines};
 pub use ropey::Rope;
 pub use scrollbar_presentation::{EditorScrollbarContext, EditorScrollbarRenderer};

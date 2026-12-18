@@ -286,19 +286,22 @@ fn web_link(url: &str) -> Option<&str> {
     is_web(url).then_some(url)
 }
 
-fn csv_row(
-    cells: &[String],
-    columns: usize,
-    header: bool,
-    row_index: usize,
-    divider: bool,
-    cx: &App,
-) -> AnyElement {
+#[derive(Clone, Copy)]
+enum CsvRowKind {
+    Header,
+    Body { index: usize, divider: bool },
+}
+
+fn csv_row(cells: &[String], columns: usize, kind: CsvRowKind, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let id = if header {
-        ElementId::Name("preview-csv-header".into())
-    } else {
-        ElementId::Name(format!("preview-csv-row-{}", row_index - 2).into())
+    let (header, row_index, divider, id) = match kind {
+        CsvRowKind::Header => (true, 1, false, ElementId::Name("preview-csv-header".into())),
+        CsvRowKind::Body { index, divider } => (
+            false,
+            index + 2,
+            divider,
+            ElementId::Name(format!("preview-csv-row-{index}").into()),
+        ),
     };
     let mut row = h_flex()
         .id(id)
@@ -319,10 +322,13 @@ fn csv_row(
         (0..columns)
             .map(|column| {
                 let text = cells.get(column).map_or("", String::as_str);
-                let cell_id = if header {
-                    ElementId::Name(format!("preview-csv-head-{column}").into())
-                } else {
-                    ElementId::Name(format!("preview-csv-cell-{}-{column}", row_index - 2).into())
+                let cell_id = match kind {
+                    CsvRowKind::Header => {
+                        ElementId::Name(format!("preview-csv-head-{column}").into())
+                    }
+                    CsvRowKind::Body { index, .. } => {
+                        ElementId::Name(format!("preview-csv-cell-{index}-{column}").into())
+                    }
                 };
                 div()
                     .id(cell_id)
@@ -341,8 +347,11 @@ fn csv_row(
                     } else {
                         theme.foreground
                     })
+                    .overflow_hidden()
+                    .text_ellipsis()
                     .whitespace_nowrap()
                     .child(text.to_owned())
+                    .ui_container()
             })
             .collect::<Vec<_>>(),
     )
@@ -356,8 +365,7 @@ fn csv(rows: &[Vec<String>], cx: &mut Context<Kagan>) -> AnyElement {
         .id("preview-csv-grid")
         .role(Role::Table)
         .aria_label("CSV preview")
-        .w_full()
-        .min_w_0()
+        .min_w_full()
         .text_size(px(type_body(cx)))
         .rounded(px(radius(cx)))
         .border_1()
@@ -365,15 +373,19 @@ fn csv(rows: &[Vec<String>], cx: &mut Context<Kagan>) -> AnyElement {
         .bg(cx.theme().table)
         .overflow_hidden()
         .when_some(rows.first(), |table, header| {
-            table.child(csv_row(header, columns, true, 1, false, cx))
+            table.child(csv_row(header, columns, CsvRowKind::Header, cx))
         })
-        .children(
-            rows.iter()
-                .skip(1)
-                .enumerate()
-                .map(|(ix, row)| csv_row(row, columns, false, ix + 2, ix + 1 < rows.len() - 1, cx))
-                .collect::<Vec<_>>(),
-        );
+        .children(rows.iter().skip(1).enumerate().map(|(index, row)| {
+            csv_row(
+                row,
+                columns,
+                CsvRowKind::Body {
+                    index,
+                    divider: index + 1 < rows.len() - 1,
+                },
+                cx,
+            )
+        }));
     v_flex()
         .id("preview-csv")
         .flex_1()

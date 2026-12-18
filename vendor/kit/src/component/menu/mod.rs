@@ -8,6 +8,7 @@ mod popup_menu;
 
 pub use app_menu_bar::AppMenuBar;
 pub use context_menu::{ContextMenu, ContextMenuExt, ContextMenuState, ShowContextMenu};
+pub(crate) use context_menu::{ContextMenuOverlay, show_input_menu};
 pub use dropdown_menu::DropdownMenu;
 pub use popup_menu::{PopupMenu, PopupMenuItem};
 

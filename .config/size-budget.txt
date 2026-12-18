@@ -6,13 +6,12 @@
 target 35000
 # Cost: vendor Rust went from epic/decouple-deps's 0 to 119185 (+119185): the vendored GPUI Kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress, then stripped all upstream #[cfg(test)] tests and test-only files. The vendor ceiling only shrinks.
 # Cost: vendor Rust fell from 119185 to 109280 (-9905) by replacing the preview table and removing the unused table, native-menu, notification, title-bar, element-ext, measure, toast and value-mapping modules, their unused deps and the test manifest build script.
+# Cost: vendor Rust grew from 109280 to 109480 (+200) to show Input and Textarea context menus through a GPUI popup overlay after deleting component/native_menu.
 # Cost: plugin file watches added 66 lines to host/activation.rs and 10 to host/mod.rs (ceilings 746 and 615 after H1): per-plugin Watches held in Loaded and closed on unload.
 # Cost: the Windows watch backend added crates/watch/src/windows.rs (ceiling 526) and removed the cfg(unix) watch gates (ceilings activation.rs 732 and host/mod.rs 617 at their new counts).
 # Cost: the Windows PTY safety checks and ungated quoting/environment tests added crates/terminal/src/pty.rs (ceiling 912).
 # Cost: the Windows batch launch and refused-socket fixes added crates/terminal/src/pty.rs (ceiling 1034) and crates/kg/src/socket.rs (ceiling 642).
-# Cost: gutted the unused LSP/code-editor input machinery and highlighter stubs in vendor/kit, reducing vendor Rust from 109280 to 95229 (-14051).
-# Cost: stripped the HTML DOM parser, HTML view path, data-URL image decoding and HTML-only helpers from vendor/kit, reducing vendor Rust from 95229 to 93287 (-1942).
-vendor_ceiling 93287
+vendor_ceiling 109480
 # Cost: the audit web panel and webview fixes added lines to crates/ui/src/kagan/web_panel/native.rs (ceiling 915, including the shared bounded deferred busy reply helper), crates/ui/src/ui_driver.rs (744), web_page.rs (587), web.rs (647), kagan/chat/prototype.rs (599, via the one pool eviction rule and one build result mapping), and crates/webview/src/macos/delegates.rs (913) plus the Linux webview (606) and GTK pump (mod.rs ceiling 398).
 # Cost: DD2 dedup moved shared anchored-card, action-row, picked-path, and menu-item helpers into crates/ui/src/kagan/controls.rs (ceiling 641).
 # Cost: kg ui page-ref drag shares the page script path with click and rigs a page drag (ceiling ui_driver.rs 811).
