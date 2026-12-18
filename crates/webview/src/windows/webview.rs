@@ -1,47 +1,38 @@
-use std::{path::Path, rc::Rc, sync::mpsc};
+use std::{path::Path, sync::mpsc};
 
 use gpui::{Bounds, Pixels};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS, COREWEBVIEW2_COLOR,
-    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PERMISSION_KIND,
-    COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
-    COREWEBVIEW2_PERMISSION_STATE_DENY, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
-    COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN,
-    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2_4, ICoreWebView2_13,
-    ICoreWebView2_21, ICoreWebView2_22, ICoreWebView2CompositionController,
+    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+    COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, CreateCoreWebView2EnvironmentWithOptions,
+    ICoreWebView2, ICoreWebView2_13, ICoreWebView2_21, ICoreWebView2CompositionController,
     ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Controller3,
     ICoreWebView2Controller4, ICoreWebView2ControllerOptions3, ICoreWebView2Environment,
     ICoreWebView2Environment5, ICoreWebView2Environment10, ICoreWebView2EnvironmentOptions,
-    ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2Profile2, ICoreWebView2Settings5,
-    ICoreWebView2Settings6, ICoreWebView2WebResourceRequestedEventArgs,
+    ICoreWebView2Profile2,
 };
 use webview2_com::{
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler, BrowserProcessExitedEventHandler,
-    ClearBrowsingDataCompletedHandler, ContentLoadingEventHandler, CoreWebView2EnvironmentOptions,
-    CreateCoreWebView2CompositionControllerCompletedHandler,
+    BrowserProcessExitedEventHandler, ClearBrowsingDataCompletedHandler,
+    CoreWebView2EnvironmentOptions, CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
-    DownloadStartingEventHandler, ExecuteScriptCompletedHandler,
-    ExecuteScriptWithResultCompletedHandler, NavigationCompletedEventHandler,
-    NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    PermissionRequestedEventHandler, WebMessageReceivedEventHandler,
-    WebResourceRequestedEventHandler, take_pwstr,
+    ExecuteScriptCompletedHandler, ExecuteScriptWithResultCompletedHandler, take_pwstr,
 };
 use windows::{
     Win32::{
         Foundation::{E_UNEXPECTED, FALSE, HWND, RECT},
-        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, IStream},
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
         UI::{
-            HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::SetFocus, Shell::SHCreateMemStream,
-            WindowsAndMessaging::HCURSOR,
+            HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::SetFocus, WindowsAndMessaging::HCURSOR,
         },
     },
     core::{HSTRING, IUnknown, Interface, PCWSTR, PWSTR},
 };
 
-use crate::{Error, IpcRequest, PageLoadEvent, Request, Response, Theme, WebViewBuilder};
+use crate::{Error, Theme, WebViewBuilder};
 
+use super::handlers::{Wire, configure_settings, wire};
 use super::pointer::{self, PagePointer};
+use super::protocol::workaround_for_protocol;
 
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 
@@ -342,361 +333,6 @@ impl Drop for RawWebView {
     }
 }
 
-struct Wire {
-    navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
-    new_window_handler: Option<Box<dyn Fn(String) -> crate::NewWindowResponse>>,
-    page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
-    ipc_handler: Option<Box<dyn Fn(IpcRequest)>>,
-    custom_protocol: Option<crate::CustomProtocol>,
-    initialization_scripts: Vec<String>,
-}
-
-fn wire(webview: &ICoreWebView2, env: &ICoreWebView2Environment, wire: Wire) -> Result<(), Error> {
-    let Wire {
-        navigation_handler,
-        new_window_handler,
-        page_load_handler,
-        ipc_handler,
-        custom_protocol,
-        initialization_scripts,
-    } = wire;
-    if let Some(handler) = navigation_handler {
-        add_navigation_handler(webview, handler)?;
-    }
-    if let Some(handler) = new_window_handler {
-        add_new_window_handler(webview, handler)?;
-    }
-    if let Some(handler) = page_load_handler {
-        add_page_load_handlers(webview, handler)?;
-    }
-    if let Some(handler) = ipc_handler {
-        add_ipc(webview, handler)?;
-    }
-    if let Some((name, handler)) = custom_protocol {
-        add_protocol(webview, env, &name, handler)?;
-    }
-    for script in initialization_scripts {
-        add_script(webview, script)?;
-    }
-    add_permission_and_download_handlers(webview)?;
-    Ok(())
-}
-
-fn add_navigation_handler(
-    webview: &ICoreWebView2,
-    callback: Box<dyn Fn(String) -> bool>,
-) -> Result<(), Error> {
-    let callback = Rc::<dyn Fn(String) -> bool>::from(callback);
-    let handler = NavigationStartingEventHandler::create(Box::new(move |_, args| {
-        let Some(args) = args else {
-            return Ok(());
-        };
-        // SAFETY: the navigation event args are live on this UI thread.
-        let cancel = unsafe {
-            let mut uri = PWSTR::null();
-            args.Uri(&raw mut uri)?;
-            !callback(take_pwstr(uri))
-        };
-        // SAFETY: the event args are live on this UI thread.
-        unsafe { args.SetCancel(cancel)? };
-        Ok(())
-    }));
-    let mut token = 0i64;
-    // SAFETY: the webview is live and AddRefs this handler for its lifetime.
-    unsafe {
-        webview
-            .add_NavigationStarting(&handler, &raw mut token)
-            .map_err(Error::io)?;
-        webview
-            .add_FrameNavigationStarting(&handler, &raw mut token)
-            .map_err(Error::io)?;
-    }
-    Ok(())
-}
-
-fn add_new_window_handler(
-    webview: &ICoreWebView2,
-    handler: Box<dyn Fn(String) -> crate::NewWindowResponse>,
-) -> Result<(), Error> {
-    let handler = Rc::<dyn Fn(String) -> crate::NewWindowResponse>::from(handler);
-    let event = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
-        let Some(args) = args else {
-            return Ok(());
-        };
-        // SAFETY: the new-window event args are live on this UI thread.
-        let uri = unsafe {
-            let mut uri = PWSTR::null();
-            args.Uri(&raw mut uri)?;
-            take_pwstr(uri)
-        };
-        let _ = handler(uri);
-        // SAFETY: the event args are live on this UI thread.
-        unsafe { args.SetHandled(true)? };
-        Ok(())
-    }));
-    let mut token = 0i64;
-    // SAFETY: the webview is live and AddRefs this handler for its lifetime.
-    unsafe {
-        webview
-            .add_NewWindowRequested(&event, &raw mut token)
-            .map_err(Error::io)?;
-    }
-    Ok(())
-}
-
-fn add_page_load_handlers(
-    webview: &ICoreWebView2,
-    handler: Box<dyn Fn(PageLoadEvent, String)>,
-) -> Result<(), Error> {
-    let handler = Rc::<dyn Fn(PageLoadEvent, String)>::from(handler);
-    let started = Rc::clone(&handler);
-    let loading = ContentLoadingEventHandler::create(Box::new(move |webview, _| {
-        let Some(webview) = webview else {
-            return Ok(());
-        };
-        let url = url_from_webview(&webview)?;
-        started(PageLoadEvent::Started, url);
-        Ok(())
-    }));
-    let completed = NavigationCompletedEventHandler::create(Box::new(move |webview, args| {
-        let Some(webview) = webview else {
-            return Ok(());
-        };
-        let url = url_from_webview(&webview)?;
-        let (success, status, error) = match args.as_ref() {
-            Some(args) => {
-                let mut ok = FALSE;
-                let mut code = 0;
-                let mut error = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
-                // SAFETY: the completed event args are live on this UI thread.
-                unsafe {
-                    let success = args.IsSuccess(&raw mut ok).is_ok() && ok.as_bool();
-                    let _ = args.WebErrorStatus(&raw mut error);
-                    let status = args
-                        .cast::<ICoreWebView2NavigationCompletedEventArgs2>()
-                        .ok()
-                        .and_then(|args| args.HttpStatusCode(&raw mut code).ok())
-                        .and_then(|()| u16::try_from(code).ok());
-                    (success, status, error.0)
-                }
-            }
-            None => (true, None, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN.0),
-        };
-        handler(
-            if crate::windows_failure(success, status, error) {
-                PageLoadEvent::Failed
-            } else {
-                PageLoadEvent::Finished
-            },
-            url,
-        );
-        Ok(())
-    }));
-    let mut token = 0i64;
-    // SAFETY: the webview is live and AddRefs these handlers for its lifetime.
-    unsafe {
-        webview
-            .add_ContentLoading(&loading, &raw mut token)
-            .map_err(Error::io)?;
-        webview
-            .add_NavigationCompleted(&completed, &raw mut token)
-            .map_err(Error::io)?;
-    }
-    Ok(())
-}
-
-fn configure_settings(webview: &ICoreWebView2) -> Result<(), Error> {
-    // SAFETY: the webview and its settings are live on this UI thread.
-    unsafe {
-        let settings = webview.Settings().map_err(Error::io)?;
-        settings.SetIsStatusBarEnabled(false).map_err(Error::io)?;
-        settings.SetIsZoomControlEnabled(false).map_err(Error::io)?;
-        settings
-            .SetAreDevToolsEnabled(cfg!(debug_assertions))
-            .map_err(Error::io)?;
-        settings.SetIsScriptEnabled(true).map_err(Error::io)?;
-        if let Ok(settings5) = settings.cast::<ICoreWebView2Settings5>() {
-            settings5.SetIsPinchZoomEnabled(false).map_err(Error::io)?;
-        }
-        if let Ok(settings6) = settings.cast::<ICoreWebView2Settings6>() {
-            settings6
-                .SetIsSwipeNavigationEnabled(false)
-                .map_err(Error::io)?;
-        }
-    }
-    Ok(())
-}
-
-fn add_permission_and_download_handlers(webview: &ICoreWebView2) -> Result<(), Error> {
-    let permission = PermissionRequestedEventHandler::create(Box::new(|_, args| {
-        let Some(args) = args else {
-            return Ok(());
-        };
-        // SAFETY: the permission event args are live on this UI thread.
-        unsafe {
-            let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
-            args.PermissionKind(&raw mut kind)?;
-            if kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA
-                || kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
-            {
-                args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
-            }
-        }
-        Ok(())
-    }));
-    let download = DownloadStartingEventHandler::create(Box::new(|_, args| {
-        if let Some(args) = args {
-            // SAFETY: the download event args are live on this UI thread.
-            unsafe { args.SetCancel(true)? };
-        }
-        Ok(())
-    }));
-    let mut token = 0i64;
-    // SAFETY: the webview is live and AddRefs these handlers for its lifetime.
-    unsafe {
-        webview
-            .add_PermissionRequested(&permission, &raw mut token)
-            .map_err(Error::io)?;
-        webview
-            .cast::<ICoreWebView2_4>()
-            .map_err(Error::io)?
-            .add_DownloadStarting(&download, &raw mut token)
-            .map_err(Error::io)?;
-    }
-    Ok(())
-}
-
-fn add_ipc(webview: &ICoreWebView2, handler: Box<dyn Fn(IpcRequest)>) -> Result<(), Error> {
-    add_script(
-        webview,
-        "Object.defineProperty(window, 'ipc', { value: Object.freeze({ postMessage: s => window.chrome.webview.postMessage(s) }) });".to_owned(),
-    )?;
-    let mut token = 0i64;
-    let received = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
-        let Some(args) = args else {
-            return Ok(());
-        };
-        // SAFETY: the web-message event args are live on this UI thread.
-        let (uri, body) = unsafe {
-            let mut uri = PWSTR::null();
-            args.Source(&raw mut uri)?;
-            let mut body = PWSTR::null();
-            args.TryGetWebMessageAsString(&raw mut body)?;
-            (take_pwstr(uri), take_pwstr(body))
-        };
-        handler(IpcRequest::new(uri, body));
-        Ok(())
-    }));
-    // SAFETY: the webview is live and AddRefs this handler for its lifetime.
-    unsafe {
-        webview
-            .add_WebMessageReceived(&received, &raw mut token)
-            .map_err(Error::io)?;
-    }
-    Ok(())
-}
-
-fn add_protocol(
-    webview: &ICoreWebView2,
-    env: &ICoreWebView2Environment,
-    name: &str,
-    handler: crate::ProtocolHandler,
-) -> Result<(), Error> {
-    let filter = HSTRING::from(format!("http://{name}.*"));
-    // SAFETY: the webview is live on this UI thread.
-    unsafe {
-        match webview.cast::<ICoreWebView2_22>() {
-            Ok(webview22) => webview22
-                .AddWebResourceRequestedFilterWithRequestSourceKinds(
-                    &filter,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-                )
-                .map_err(Error::io)?,
-            Err(_) => webview
-                .AddWebResourceRequestedFilter(&filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
-                .map_err(Error::io)?,
-        }
-    }
-    let handler = Rc::<dyn Fn(Request) -> Response + Send + Sync>::from(handler);
-    let scheme = name.to_owned();
-    let env = env.clone();
-    let mut token = 0i64;
-    let requested = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
-        let Some(args) = args else {
-            return Ok(());
-        };
-        respond_protocol(&args, &env, &scheme, &*handler)
-    }));
-    // SAFETY: the webview is live and AddRefs this handler for its lifetime.
-    unsafe {
-        webview
-            .add_WebResourceRequested(&requested, &raw mut token)
-            .map_err(Error::io)?;
-    }
-    Ok(())
-}
-
-fn respond_protocol(
-    args: &ICoreWebView2WebResourceRequestedEventArgs,
-    env: &ICoreWebView2Environment,
-    scheme: &str,
-    handler: &(dyn Fn(Request) -> Response + Send + Sync),
-) -> windows::core::Result<()> {
-    // SAFETY: the resource event args and request are live on this UI thread.
-    let (_webview_request, uri, method) = unsafe {
-        let webview_request = args.Request()?;
-        let mut uri = PWSTR::null();
-        webview_request.Uri(&raw mut uri)?;
-        let mut method = PWSTR::null();
-        webview_request.Method(&raw mut method)?;
-        (webview_request, take_pwstr(uri), take_pwstr(method))
-    };
-    if !is_workaround_uri(&uri, scheme) {
-        return Ok(());
-    }
-    let request = Request::new(method, revert_uri(&uri, scheme));
-    let response = handler(request);
-    let mut headers = String::new();
-    for (key, value) in &response.headers {
-        let _ = std::fmt::Write::write_fmt(&mut headers, format_args!("{key}: {value}\r\n"));
-    }
-    let stream: Option<IStream> = if response.body.is_empty() {
-        None
-    } else {
-        // SAFETY: the byte slice lives until CreateWebResourceResponse copies it into the stream.
-        unsafe { SHCreateMemStream(Some(response.body.as_slice())) }
-    };
-    // SAFETY: the environment is live on this UI thread.
-    let web_response = unsafe {
-        env.CreateWebResourceResponse(
-            stream.as_ref(),
-            i32::from(response.status),
-            &HSTRING::from(reason(response.status)),
-            &HSTRING::from(headers),
-        )
-    }?;
-    // SAFETY: the event args are live on this UI thread.
-    unsafe { args.SetResponse(&web_response)? };
-    Ok(())
-}
-
-fn add_script(webview: &ICoreWebView2, script: String) -> Result<(), Error> {
-    let webview = webview.clone();
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
-        Box::new(move |handler| {
-            // SAFETY: the webview is live on this UI thread.
-            unsafe {
-                webview
-                    .AddScriptToExecuteOnDocumentCreated(&HSTRING::from(script), &handler)
-                    .map_err(Into::into)
-            }
-        }),
-        Box::new(|error, _| error),
-    )
-    .map_err(Error::io)
-}
-
 fn execute_script(
     webview: &ICoreWebView2,
     js: &str,
@@ -735,7 +371,7 @@ fn execute_script(
     }
 }
 
-fn url_from_webview(webview: &ICoreWebView2) -> windows::core::Result<String> {
+pub(super) fn url_from_webview(webview: &ICoreWebView2) -> windows::core::Result<String> {
     let mut source = PWSTR::null();
     // SAFETY: the webview is live on this UI thread.
     unsafe { webview.Source(&raw mut source)? };
@@ -839,94 +475,4 @@ fn create_composition_controller(
         }
     }
     Ok(controller)
-}
-
-pub(crate) fn workaround_for_protocol(url: &str, protocol: Option<&str>) -> String {
-    let Some(protocol) = protocol else {
-        return url.to_owned();
-    };
-    if url.starts_with(&format!("{protocol}://")) {
-        workaround_uri(url, protocol)
-    } else {
-        url.to_owned()
-    }
-}
-
-fn workaround_uri(uri: &str, scheme: &str) -> String {
-    uri.replacen(&format!("{scheme}://"), &format!("http://{scheme}."), 1)
-}
-
-pub(crate) fn is_workaround_uri(uri: &str, scheme: &str) -> bool {
-    uri.starts_with(&format!("http://{scheme}."))
-}
-
-pub(crate) fn revert_uri(uri: &str, scheme: &str) -> String {
-    uri.replacen(&format!("http://{scheme}."), &format!("{scheme}://"), 1)
-}
-
-pub(crate) fn reason(status: u16) -> &'static str {
-    match status {
-        100 => "Continue",
-        101 => "Switching Protocols",
-        102 => "Processing",
-        103 => "Early Hints",
-        201 => "Created",
-        202 => "Accepted",
-        203 => "Non Authoritative Information",
-        204 => "No Content",
-        205 => "Reset Content",
-        206 => "Partial Content",
-        207 => "Multi-Status",
-        208 => "Already Reported",
-        226 => "IM Used",
-        300 => "Multiple Choices",
-        301 => "Moved Permanently",
-        302 => "Found",
-        303 => "See Other",
-        304 => "Not Modified",
-        305 => "Use Proxy",
-        307 => "Temporary Redirect",
-        308 => "Permanent Redirect",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        402 => "Payment Required",
-        403 => "Forbidden",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        406 => "Not Acceptable",
-        407 => "Proxy Authentication Required",
-        408 => "Request Timeout",
-        409 => "Conflict",
-        410 => "Gone",
-        411 => "Length Required",
-        412 => "Precondition Failed",
-        413 => "Payload Too Large",
-        414 => "URI Too Long",
-        415 => "Unsupported Media Type",
-        416 => "Range Not Satisfiable",
-        417 => "Expectation Failed",
-        418 => "I'm a teapot",
-        421 => "Misdirected Request",
-        422 => "Unprocessable Entity",
-        423 => "Locked",
-        424 => "Failed Dependency",
-        425 => "Too Early",
-        426 => "Upgrade Required",
-        428 => "Precondition Required",
-        429 => "Too Many Requests",
-        431 => "Request Header Fields Too Large",
-        451 => "Unavailable For Legal Reasons",
-        500 => "Internal Server Error",
-        501 => "Not Implemented",
-        502 => "Bad Gateway",
-        503 => "Service Unavailable",
-        504 => "Gateway Timeout",
-        505 => "HTTP Version Not Supported",
-        506 => "Variant Also Negotiates",
-        507 => "Insufficient Storage",
-        508 => "Loop Detected",
-        510 => "Not Extended",
-        511 => "Network Authentication Required",
-        _ => "OK",
-    }
 }

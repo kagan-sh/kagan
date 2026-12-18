@@ -26,7 +26,7 @@ crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 1569
 crates/ui/src/kagan/chat/edit.rs 787
 crates/domain/src/event.rs 590
-crates/domain/src/op/thread.rs 741
+crates/domain/src/op/thread.rs 508
 crates/store/src/store/thread.rs 719
 crates/ui/src/kagan/chat/part.rs 995
 crates/ui/src/kagan/chat/body.rs 739
@@ -36,7 +36,7 @@ crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 717
 crates/core/src/thread/mod.rs 631
 crates/ui/src/kagan/picker/render.rs 563
-crates/kg/src/socket.rs 642
+crates/kg/src/socket.rs 315
 crates/plugins/src/authoring/manifest/mod.rs 757
 crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 628
@@ -65,15 +65,15 @@ crates/core/src/thread/archive.rs 731
 crates/core/src/thread/run.rs 637
 crates/core/src/workspace/mod.rs 652
 crates/ui/src/web_page.rs 587
-crates/terminal/src/pty.rs 1034
+crates/terminal/src/pty.rs 265
 crates/ui/src/kagan/web_panel/native.rs 933
 crates/ui/src/ui_driver.rs 816
 crates/ui/src/web.rs 647
-crates/webview/src/macos/delegates.rs 970
-crates/webview/src/linux/webview.rs 652
+crates/webview/src/macos/delegates.rs 499
+crates/webview/src/linux/webview.rs 545
 crates/webview/src/linux/mod.rs 398
-crates/webview/src/windows/mod.rs 629
-crates/webview/src/windows/webview.rs 933
+crates/webview/src/windows/mod.rs 353
+crates/webview/src/windows/webview.rs 478
 crates/watch/src/windows.rs 526
 # Cost: product Rust went from epic/decouple-deps's 159918 to 160064 (+146), tests not counted: `powers.sidecar` manifest parsing and refusals, grant within/intersect/lines, one install card line per entry, and the docs and skill sentences. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 744 for the sidecar check and shown programs.
 # Cost: FX7 raises manifest/mod.rs to 755 for the grant agent-text hash field and its call; the hash itself and the exec-program list live in new manifest/agent_text.rs and manifest/programs.rs.

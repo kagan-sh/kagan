@@ -66,12 +66,11 @@ impl NativeWebViewSurface {
     pub(super) fn release(self, raw: Rc<RawWebView>) {
         let (surface, window, cx) = self.common.into_parts();
         let original_parent = self.original_parent;
-        cx.clone()
-            .spawn(async move |cx| {
-                raw.set_window_attached(&original_parent);
-                crate::composition::remove_surface_when_free(window, cx, surface.id()).await;
-            })
-            .detach();
+        cx.spawn(async move |cx| {
+            raw.set_window_attached(&original_parent);
+            crate::composition::remove_surface_when_free(window, cx, surface.id()).await;
+        })
+        .detach();
     }
 }
 

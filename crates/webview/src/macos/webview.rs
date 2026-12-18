@@ -26,8 +26,9 @@ use crate::{Error, Theme, WebViewBuilder};
 
 use super::delegates::{
     KaganNavigationDelegate, KaganScriptMessageHandler, KaganUIDelegate, KaganWebView,
-    make_scheme_handler,
 };
+use super::input::release_keyboard;
+use super::scheme::{KaganSchemeHandler, make_scheme_handler};
 
 pub(super) struct RawWebView {
     pub(super) webview: Retained<KaganWebView>,
@@ -37,7 +38,7 @@ pub(super) struct RawWebView {
     ipc_delegate: Option<Retained<KaganScriptMessageHandler>>,
     _navigation_delegate: Retained<KaganNavigationDelegate>,
     _ui_delegate: Retained<KaganUIDelegate>,
-    _scheme_handler: Option<Retained<super::delegates::KaganSchemeHandler>>,
+    _scheme_handler: Option<Retained<KaganSchemeHandler>>,
 }
 
 impl RawWebView {
@@ -292,7 +293,7 @@ impl RawWebView {
 
     pub(super) fn release_keyboard(&self) -> Result<(), Error> {
         self.require_window()?;
-        super::delegates::release_keyboard(&self.webview, self.window_view());
+        release_keyboard(&self.webview, self.window_view());
         Ok(())
     }
 
