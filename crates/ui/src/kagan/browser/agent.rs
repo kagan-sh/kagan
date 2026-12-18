@@ -368,7 +368,7 @@ impl Kagan {
         self.check_driver(thread_id, now, window, cx)?;
         self.browser
             .page
-            .clone()
+            .entity_cloned()
             .ok_or_else(|| OpError::NotFound(ENDED.into()))
     }
 
@@ -390,7 +390,7 @@ impl Kagan {
         let page = self
             .browser
             .page
-            .clone()
+            .entity_cloned()
             .ok_or_else(|| OpError::NotFound(ENDED.into()))?;
         self.touch(&page, cx)?;
         Ok(CaptureTarget::View(page.read(cx).view().clone()))
@@ -426,7 +426,7 @@ impl Kagan {
             }
         }
         let page = if let Some(agent) = &mut self.browser.agent {
-            let Some(page) = self.browser.page.clone() else {
+            let Some(page) = self.browser.page.entity_cloned() else {
                 return Err(OpError::NotFound(ENDED.into()));
             };
             page.read(cx).arm();
@@ -438,7 +438,7 @@ impl Kagan {
             // Linux keeps this WebKitGTK view: replacing it destroys an X11 window GTK still owns. A failed open leaves the person's page where it was.
             self.browser.follow = self.browser.follow.wrapping_add(1);
             #[cfg(target_os = "linux")]
-            if let Some(page) = &self.browser.page {
+            if let Some(page) = self.browser.page.entity() {
                 page.read(cx).arm();
             }
             #[cfg(not(target_os = "linux"))]
@@ -450,16 +450,16 @@ impl Kagan {
             let page = match self.browser.page_for(url, window, cx) {
                 Ok(page) => page,
                 Err(error) => {
-                    self.browser.page = previous;
+                    self.browser.page.restore(previous);
                     return Err(OpError::Failed(error));
                 }
             };
             #[cfg(target_os = "windows")]
             if let Err(error) = page.read(cx).quiet_dialogs(cx) {
-                self.browser.page = previous;
+                self.browser.page.restore(previous);
                 return Err(OpError::Failed(error));
             }
-            self.browser.page = Some(page.clone());
+            self.browser.page.open(page.clone());
             self.browser.agent = Some(Agent {
                 thread: thread_id.clone(),
                 url: url.as_str().to_owned(),
@@ -491,7 +491,7 @@ impl Kagan {
         if !owns(&agent.thread, thread_id) {
             return Err(OpError::Invalid(self.owner_refusal(&agent.thread, cx)));
         }
-        if self.browser.page.as_ref() != Some(page) {
+        if !self.browser.page.is_open(page) {
             return Err(OpError::NotFound(ENDED.into()));
         }
         let thread = self
@@ -515,7 +515,7 @@ impl Kagan {
         let Some(agent) = &mut self.browser.agent else {
             return Err(OpError::NotFound(ENDED.into()));
         };
-        if self.browser.page.as_ref() != Some(page) {
+        if !self.browser.page.is_open(page) {
             return Err(OpError::NotFound(ENDED.into()));
         }
         agent.url = page.read(cx).url(cx);

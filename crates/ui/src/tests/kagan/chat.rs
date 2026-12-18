@@ -637,7 +637,7 @@ fn a_failed_command_row_reads_failed(cx: &mut TestAppContext) {
 fn a_running_command_previews_its_output(cx: &mut TestAppContext) {
     let lines: Vec<String> = (1..=60).map(|n| format!("line {n}")).collect();
     let output = lines.join("\n");
-    let (_kagan, window, _data) = show_running_chat(
+    let (_kagan, window, _data) = show_busy_chat(
         cx,
         vec![tool(
             "t1",
@@ -5330,7 +5330,7 @@ fn a_cancelled_turn_says_it_stopped(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_state_word_sits_at_the_rows_right_end(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 1_000;
     emit_chat(
         cx,
@@ -10526,6 +10526,7 @@ fn paste_action_in_focused_prompt_attaches_local_file_and_keeps_plain_text(
 fn reduce_motion_keeps_live_busy_labels_and_rows_static(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
     cx.update(|cx| cx.set_reduce_motion(true));
+    answering(&ThreadId("thr_chat".into()), cx);
     let at = now(cx);
     emit_chat(
         cx,
@@ -10562,7 +10563,7 @@ fn reduce_motion_keeps_live_busy_labels_and_rows_static(cx: &mut TestAppContext)
 #[cfg(unix)]
 #[gpui::test]
 fn a_live_busy_row_animates_without_notifying_the_chat(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let (kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let (repaints, _watch) = watch_chat_repaints(cx, &kagan);
     let at = now(cx);
     emit_chat(
@@ -10817,6 +10818,39 @@ fn a_busy_child_card_animates(cx: &mut TestAppContext) {
         frames_requested_by_a_draw(cx, window) > 0,
         "a busy child card asked for no more frames"
     );
+}
+
+#[gpui::test]
+fn an_active_idle_chat_settles_its_top_level_steps(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_running_thread(
+        data.path(),
+        vec![
+            running_tool(),
+            EventKind::Thought {
+                text: String::new(),
+                message_id: None,
+            },
+        ],
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-thought-2"));
+    assert_eq!(
+        label(cx, window, "chat-work-1"),
+        "Ran command cargo t",
+        "an unfinished step outside an open turn settles with the idle thread"
+    );
+    assert!(
+        label(cx, window, "chat-thought-2").starts_with("Thought for "),
+        "a thought outside an open turn is not still thinking: {}",
+        label(cx, window, "chat-thought-2")
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-work-1").as_deref(),
+        Some("collapsed · done"),
+        "the settled step carries no busy mark"
+    );
+    assert_idle(cx, window, "an active idle chat with top-level steps");
 }
 
 #[gpui::test]

@@ -6,7 +6,8 @@ use gpui::App;
 use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
-use super::native::{self, PageIpc, PageSignal, PageStop, Pages, SlotMeta};
+use super::native::ipc::{PageIpc, PageSignal, PageStop};
+use super::native::{self, Pages, SlotMeta};
 use crate::web::{self, PageMessage};
 
 pub(super) fn watch(
@@ -210,7 +211,7 @@ fn failed(plugin: &PluginId, panel: &str, generation: u64, stop: PageStop, cx: &
     }) else {
         return;
     };
-    if cx.default_global::<Pages>().pages[index].meta.stopped {
+    if cx.default_global::<Pages>().pages[index].state.stopped() {
         return;
     }
     if let Some(host) = PluginHost::try_global(cx) {
@@ -222,10 +223,7 @@ fn failed(plugin: &PluginId, panel: &str, generation: u64, stop: PageStop, cx: &
     }
     crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
     let held = &mut cx.default_global::<Pages>().pages[index];
-    held.view = None;
-    held.note = Some(stop.note().to_owned());
-    held.meta.live = false;
-    held.meta.stopped = true;
+    held.state.stop(stop.note().to_owned());
     let _ = held.meta.signals.take();
     cx.refresh_windows();
 }
@@ -274,10 +272,10 @@ fn live(plugin: &PluginId, panel: &str, generation: u64, cx: &App) -> bool {
             {
                 return false;
             }
-            let has_view = page.view.is_some();
+            let has_view = page.state.view().is_some();
             #[cfg(test)]
             let has_view = has_view || super::tests::simulated(plugin, panel);
-            page.meta.live && has_view
+            page.state.is_live() && has_view
         })
     })
 }

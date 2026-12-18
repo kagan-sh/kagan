@@ -1,5 +1,10 @@
+use super::Kagan;
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::FocusHandle;
+#[cfg(target_os = "linux")]
+use gpui::Task;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
@@ -7,23 +12,18 @@ use gpui::{
 };
 use kg_domain::ThreadId;
 use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::h_flex;
 use kg_kit::component::input::{InputEvent, InputState};
 use kg_kit::component::v_flex;
-
-use super::Kagan;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
-use std::time::Instant;
-
-#[cfg(target_os = "linux")]
-use gpui::Task;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
-
-use kg_kit::component::h_flex;
+use std::time::Instant;
 
 use crate::web_page::WebPage;
+
+mod page;
+
+pub(super) use page::BrowserPage;
 
 pub(crate) mod act;
 pub(crate) mod agent;
@@ -38,7 +38,7 @@ pub(super) struct Agent {
 
 pub(super) struct Browser {
     address: Entity<InputState>,
-    page: Option<Entity<WebPage>>,
+    page: BrowserPage,
     // Whether the page was last told to show. Tests read it, since they build no native page.
     #[cfg(test)]
     pub(super) shown: bool,
@@ -63,7 +63,7 @@ impl Browser {
         });
         Self {
             address,
-            page: None,
+            page: BrowserPage::Closed,
             #[cfg(test)]
             shown: false,
             agent: None,
@@ -78,7 +78,7 @@ impl Browser {
 
     fn open(&mut self, url: &url::Url, window: &mut Window, cx: &mut Context<Kagan>) {
         match self.page_for(url, window, cx) {
-            Ok(page) => self.page = Some(page),
+            Ok(page) => self.page.open(page),
             Err(error) => self.note = Some(error),
         }
     }
@@ -89,7 +89,7 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Kagan>,
     ) -> Result<Entity<WebPage>, String> {
-        if let Some(page) = &self.page {
+        if let Some(page) = self.page.entity() {
             page.update(cx, |page, cx| page.load_url(url.as_str(), cx));
             return Ok(page.clone());
         }
@@ -160,7 +160,9 @@ impl Browser {
         {
             self.shown = shown;
         }
-        let Some(page) = &self.page else { return };
+        let Some(page) = self.page.entity() else {
+            return;
+        };
         if page.read(cx).visible(cx) != shown {
             page.update(cx, |page, cx| {
                 if shown {
@@ -176,7 +178,7 @@ impl Browser {
     pub(super) fn close(&mut self, window: &mut Window, cx: &mut App) {
         {
             self.sync_page(false, cx);
-            self.page = None;
+            self.page.close();
             self.agent = None;
             self.follow = self.follow.wrapping_add(1);
             #[cfg(target_os = "linux")]
@@ -192,7 +194,7 @@ impl Browser {
             self.sync_page(false, cx);
             self.follow = self.follow.wrapping_add(1);
             if self.agent.is_none() {
-                self.page = None;
+                self.page.close();
             }
             #[cfg(target_os = "linux")]
             {
@@ -338,7 +340,7 @@ impl Kagan {
                 .text_color(cx.theme().danger)
                 .child(note)
         });
-        let page = self.browser.page.clone();
+        let page = self.browser.page.entity_cloned();
         v_flex()
             .id("browser")
             .ui_container()
@@ -451,7 +453,7 @@ impl Kagan {
                         ),
                     ),
             );
-        let page = self.browser.page.clone();
+        let page = self.browser.page.entity_cloned();
         v_flex()
             .id("browser")
             .ui_container()
@@ -497,7 +499,7 @@ impl Kagan {
             cx.open_url(link);
             return;
         };
-        self.browser.page = Some(page.clone());
+        self.browser.page.open(page.clone());
         self.open_browser(window, cx);
         self.follow_address(page, cx);
         cx.notify();
@@ -507,12 +509,12 @@ impl Kagan {
         match page_url(&typed) {
             Some(url) => {
                 self.browser.note = None;
-                if let Some(page) = self.browser.page.clone() {
+                if let Some(page) = self.browser.page.entity_cloned() {
                     page.read(cx).arm();
                 }
                 self.browser.open(&url, window, cx);
                 if self.browser.note.is_none()
-                    && let Some(page) = self.browser.page.clone()
+                    && let Some(page) = self.browser.page.entity_cloned()
                 {
                     self.follow_address(page, cx);
                 }

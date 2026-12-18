@@ -142,7 +142,7 @@ impl Kagan {
     }
 
     pub(super) fn window_toggles(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let full = self.panes.right && self.right.fill == super::right::Fill::Window;
+        let full = self.full_screen();
         let changed = self.changed_files(cx);
         let inset = px(design::fixed::PAGE_INSET + space(SpaceStep::Md, cx));
         let left = (!full).then(|| self.left_toggle(self.in_settings(), cx));

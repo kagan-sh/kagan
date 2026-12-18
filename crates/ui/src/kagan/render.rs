@@ -154,7 +154,7 @@ impl Render for Kagan {
         self.fit_picker_columns(cx);
         self.sync_browser(cx);
         self.sync_views(cx);
-        let columns = if self.right.fill == right::Fill::Window && self.panes.right {
+        let columns = if self.full_screen() {
             div()
                 .id("right-full-column")
                 .size_full()

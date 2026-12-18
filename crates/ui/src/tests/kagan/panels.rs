@@ -9,9 +9,9 @@ use crate::kagan::changes::POLL;
 use kg_core::TYPING_QUIET;
 
 use super::{
-    PAGE, bounds_of, click, focused_of, label, open, open_lines, open_surface, open_with_plugins,
-    pending, press_key, repo_thread, run_hidden_shell, run_shell, selected_of, set_preference,
-    setup, show_panels, shows, thread_record, value_of, wait_until,
+    PAGE, bounds_of, click, focused_of, frames_requested_by_a_draw, label, open, open_lines,
+    open_surface, open_with_plugins, pending, press_key, repo_thread, run_hidden_shell, run_shell,
+    selected_of, set_preference, setup, show_panels, shows, thread_record, value_of, wait_until,
 };
 
 #[gpui::test]
@@ -362,6 +362,51 @@ fn full_screen_gives_the_drawer_the_window_and_the_page_back(cx: &mut TestAppCon
     );
 }
 
+// Full screen draws no columns group, so a saved sidebar width it cannot apply yet must not
+// schedule another restore on every frame.
+#[gpui::test]
+fn full_screen_does_not_keep_requesting_a_sidebar_restore(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "right-full"));
+    click(cx, window, "right-full");
+    wait_until(cx, |cx| !shows(cx, window, "center"));
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.squeeze_left_for_test(px(200.), window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| kagan.update(cx, |kagan, _| kagan.set_saved_left_for_test(px(300.))));
+    let (sizes, saved) = cx.read(|cx| kagan.read(cx).left_probe_for_test(cx));
+    assert_eq!(sizes.first(), Some(&200.), "squeezed column: {sizes:?}");
+    assert_eq!(saved, 300., "saved width");
+    for _ in 0..3 {
+        frames_requested_by_a_draw(cx, window);
+        cx.run_until_parked();
+    }
+    let (sizes, _) = cx.read(|cx| kagan.read(cx).left_probe_for_test(cx));
+    assert_eq!(
+        sizes.first(),
+        Some(&200.),
+        "full screen resized an unmounted column: {sizes:?}"
+    );
+    click(cx, window, "right-full");
+    wait_until(cx, |cx| shows(cx, window, "center"));
+    for _ in 0..3 {
+        frames_requested_by_a_draw(cx, window);
+        cx.run_until_parked();
+    }
+    let (sizes, _) = cx.read(|cx| kagan.read(cx).left_probe_for_test(cx));
+    assert!(
+        (sizes.first().copied().unwrap_or_default() - 300.).abs() < 1.,
+        "the mounted sidebar did not restore its saved width: {sizes:?}"
+    );
+}
+
 // Full screen is drawn at rest and the keyboard reaches it and presses it.
 #[gpui::test]
 fn the_full_screen_control_is_drawn_at_rest_and_answers_the_keyboard(cx: &mut TestAppContext) {
@@ -373,30 +418,8 @@ fn the_full_screen_control_is_drawn_at_rest_and_answers_the_keyboard(cx: &mut Te
         shows(cx, window, "right-full"),
         "the control is drawn without the pointer"
     );
-    for _ in 0..6 {
-        if focused_of(cx, window, "right-sidebar") == Some(true) {
-            break;
-        }
-        cx.simulate_keystrokes(window, "f6");
-        cx.run_until_parked();
-    }
-    assert_eq!(
-        focused_of(cx, window, "right-sidebar"),
-        Some(true),
-        "F6 never reached the drawer"
-    );
-    for _ in 0..8 {
-        if focused_of(cx, window, "right-full") == Some(true) {
-            break;
-        }
-        cx.simulate_keystrokes(window, "tab");
-        cx.run_until_parked();
-    }
-    assert_eq!(
-        focused_of(cx, window, "right-full"),
-        Some(true),
-        "Tab never reached Full screen"
-    );
+    focus_right_sidebar(cx, window);
+    focus_full_screen(cx, window);
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     assert!(!shows(cx, window, "center"), "Enter did not turn it on");
@@ -427,6 +450,16 @@ fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut Test
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "right-full"));
+    focus_right_sidebar(cx, window);
+    let resting = painted_around(cx, window, "right-full");
+    focus_full_screen(cx, window);
+    assert!(
+        resting != painted_around(cx, window, "right-full"),
+        "the keyboard is on Full screen and its frame does not change"
+    );
+}
+
+fn focus_right_sidebar(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) {
     for _ in 0..6 {
         if focused_of(cx, window, "right-sidebar") == Some(true) {
             break;
@@ -434,7 +467,14 @@ fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut Test
         cx.simulate_keystrokes(window, "f6");
         cx.run_until_parked();
     }
-    let resting = painted_around(cx, window, "right-full");
+    assert_eq!(
+        focused_of(cx, window, "right-sidebar"),
+        Some(true),
+        "F6 never reached the drawer"
+    );
+}
+
+fn focus_full_screen(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) {
     for _ in 0..8 {
         if focused_of(cx, window, "right-full") == Some(true) {
             break;
@@ -446,10 +486,6 @@ fn the_full_screen_control_draws_a_ring_when_the_keyboard_is_on_it(cx: &mut Test
         focused_of(cx, window, "right-full"),
         Some(true),
         "Tab never reached Full screen"
-    );
-    assert!(
-        resting != painted_around(cx, window, "right-full"),
-        "the keyboard is on Full screen and its frame does not change"
     );
 }
 

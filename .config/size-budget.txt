@@ -24,7 +24,7 @@ crates/plugins/src/runtime/host/activation.rs 732
 crates/plugins/src/runtime/host/mod.rs 617
 crates/ui/src/kagan/sidebar/list.rs 536
 crates/ui/src/theme/catalog.rs 777
-crates/ui/src/kagan/chat.rs 1569
+crates/ui/src/kagan/chat.rs 171
 crates/ui/src/kagan/chat/edit.rs 787
 crates/domain/src/event.rs 590
 crates/domain/src/op/thread.rs 741
@@ -43,11 +43,11 @@ crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 628
 crates/ui/src/kagan/archived.rs 767
 crates/ui/src/kagan/ask_card.rs 927
-crates/ui/src/kagan/shown.rs 1192
-crates/ui/src/kagan/commands.rs 1038
-crates/ui/src/kagan/chat/option_menu.rs 1305
+crates/ui/src/kagan/shown.rs 144
+crates/ui/src/kagan/commands.rs 514
+crates/ui/src/kagan/chat/option_menu.rs 478
 crates/ui/src/kagan/commands/saved.rs 933
-crates/ui/src/kagan/design.rs 1567
+crates/ui/src/kagan/design.rs 590
 crates/ui/src/kagan/settings.rs 537
 crates/ui/src/kagan/tabs.rs 628
 crates/ui/src/kagan/sidebar.rs 616
@@ -65,9 +65,9 @@ crates/core/src/thread/acp/mod.rs 1535
 crates/core/src/thread/archive.rs 731
 crates/core/src/thread/run.rs 637
 crates/core/src/workspace/mod.rs 652
-crates/ui/src/web_page.rs 611
+crates/ui/src/web_page.rs 526
 crates/terminal/src/pty.rs 1034
-crates/ui/src/kagan/web_panel/native.rs 937
+crates/ui/src/kagan/web_panel/native.rs 490
 crates/ui/src/ui_driver.rs 816
 crates/ui/src/web.rs 647
 crates/webview/src/macos/delegates.rs 970

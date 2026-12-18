@@ -11,10 +11,8 @@ use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 use serde_json::json;
 
-use super::native::{
-    BusyReplies, PageIpc, PageSignal, PageStop, Pages, SlotHeld, SlotMeta, find, ipc_channel,
-    next_seen, save,
-};
+use super::native::ipc::{BusyReplies, PageIpc, PageSignal, PageStop, ipc_channel};
+use super::native::{Pages, SlotHeld, SlotMeta, find, next_seen, save};
 use super::page_watch;
 
 #[derive(Clone, Debug)]
@@ -175,8 +173,8 @@ impl FakePage {
         let Ok(uri) = crate::web::page_url(&self.plugin, "ui/index.html") else {
             return false;
         };
-        super::native::accept_ipc(&self.plugin, &sender, &uri, body, |script| {
-            super::native::defer_busy(&replies, script);
+        super::native::ipc::accept_ipc(&self.plugin, &sender, &uri, body, |script| {
+            super::native::ipc::defer_busy(&replies, script);
         });
         true
     }
@@ -379,7 +377,7 @@ pub(crate) fn serve_page(plugin: &PluginId, panel: &str, cx: &mut App) -> bool {
     let Ok(url) = crate::web::page_url(&plugin.0, &file) else {
         return false;
     };
-    let protocol = super::native::PageProtocol {
+    let protocol = super::native::ipc::PageProtocol {
         root,
         plugin: plugin.0.clone(),
         grants,
@@ -477,8 +475,7 @@ pub(crate) fn testing_page_retried(
         cx,
         SlotHeld {
             key: slot.to_owned(),
-            view: None,
-            note: None,
+            state: crate::web_page::WebSurfaceState::simulated(retried),
             meta: SlotMeta {
                 plugin: plugin.clone(),
                 panel: panel.to_owned(),
@@ -493,9 +490,6 @@ pub(crate) fn testing_page_retried(
                 signals,
                 life,
                 shown: Some(shown),
-                live: true,
-                stopped: false,
-                retried,
                 keyboard_focused: std::cell::Cell::new(false),
             },
         },
@@ -521,12 +515,12 @@ pub(crate) fn testing_pages(cx: &App) -> Vec<TestPage> {
         .iter()
         .map(|page| TestPage {
             slot: page.key.clone(),
-            view: page.view.is_some(),
-            live: page.meta.live,
+            view: page.state.view().is_some(),
+            live: page.state.is_live(),
             shown: page.meta.shown,
             file: page.meta.file.clone(),
-            note: page.note.clone(),
-            retried: page.meta.retried,
+            note: page.state.note().map(str::to_owned),
+            retried: page.state.retried(),
         })
         .collect()
 }
@@ -680,7 +674,7 @@ fn the_page_ipc_queue_holds_the_in_flight_cap_and_headroom() {
     let (sender, receiver) = ipc_channel();
     let own = "kagan-plugin://dev.example.page/index.html";
     for _ in 0..crate::web::PAGE_IPC_QUEUE {
-        super::native::accept_ipc(
+        super::native::ipc::accept_ipc(
             "dev.example.page",
             &sender,
             own,
@@ -690,7 +684,7 @@ fn the_page_ipc_queue_holds_the_in_flight_cap_and_headroom() {
     }
     let expected = crate::web::page_reply("7", &Err("busy".into())).unwrap();
     let mut busy = Vec::new();
-    super::native::accept_ipc(
+    super::native::ipc::accept_ipc(
         "dev.example.page",
         &sender,
         own,
@@ -712,7 +706,7 @@ fn the_page_ipc_queue_holds_the_in_flight_cap_and_headroom() {
 #[test]
 fn a_foreign_page_message_is_not_enqueued() {
     let (sender, receiver) = async_channel::bounded::<PageIpc>(4);
-    super::native::accept_ipc(
+    super::native::ipc::accept_ipc(
         "dev.example.page",
         &sender,
         "https://example.com/other",
@@ -723,7 +717,7 @@ fn a_foreign_page_message_is_not_enqueued() {
         receiver.try_recv().is_err(),
         "a foreign page message was queued"
     );
-    super::native::accept_ipc(
+    super::native::ipc::accept_ipc(
         "dev.example.page",
         &sender,
         "kagan-plugin://dev.example.page/index.html",

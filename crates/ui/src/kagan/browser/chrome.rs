@@ -42,7 +42,7 @@ impl Kagan {
     }
 
     pub(super) fn browser_nav(&self, cx: &mut Context<Self>) -> AnyElement {
-        let idle = self.browser.page.is_none();
+        let idle = self.browser.page.is_closed();
         let mut row = h_flex()
             .flex_none()
             .gap(px(space(SpaceStep::Xs, cx)))
@@ -87,7 +87,7 @@ impl Kagan {
     }
 
     pub(super) fn clear_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let off = self.browser.page.is_none();
+        let off = self.browser.page.is_closed();
         let mut button = crate::design::IconButton::new(
             "browser-clear-button",
             IconName::Trash,
@@ -212,7 +212,7 @@ impl Kagan {
     }
 
     fn step(&mut self, nav: Nav, cx: &mut Context<Self>) {
-        let Some(page) = self.browser.page.clone() else {
+        let Some(page) = self.browser.page.entity_cloned() else {
             return;
         };
         page.read(cx).arm();
@@ -237,7 +237,7 @@ impl Kagan {
     }
 
     fn clear_browser_data(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = self.browser.page.clone() else {
+        let Some(page) = self.browser.page.entity_cloned() else {
             return;
         };
         if let Err(error) = page.read(cx).clear_data(cx) {
@@ -256,7 +256,7 @@ impl Kagan {
             const WIPE_SETTLE: Duration = Duration::from_secs(1);
             cx.background_executor().timer(WIPE_SETTLE).await;
             this.update(cx, |this, cx| {
-                let Some(page) = this.browser.page.clone() else {
+                let Some(page) = this.browser.page.entity_cloned() else {
                     return;
                 };
                 if let Err(error) = page.read(cx).reload(cx) {
@@ -272,7 +272,7 @@ impl Kagan {
     pub(super) fn live_url(&self, cx: &App) -> String {
         self.browser
             .page
-            .as_ref()
+            .entity()
             .map(|page| page.read(cx).url(cx))
             .filter(|url| !url.is_empty())
             .unwrap_or_else(|| match &self.browser.agent {

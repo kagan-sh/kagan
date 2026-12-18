@@ -63,7 +63,7 @@ fn an_idle_drive_ends_before_the_next_command(cx: &mut TestAppContext) {
                         url: "https://example.com/".into(),
                         used: stale(now),
                     });
-                    kagan.browser.page = None;
+                    kagan.browser.page.close();
                     if begin {
                         kagan
                             .begin_open(
@@ -117,7 +117,7 @@ fn another_thread_is_refused_with_the_owners_name(cx: &mut TestAppContext) {
                         url: String::new(),
                         used: now,
                     });
-                    kagan.browser.page = None;
+                    kagan.browser.page.close();
                     if begin {
                         kagan
                             .begin_open(

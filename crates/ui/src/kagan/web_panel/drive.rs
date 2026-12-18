@@ -61,7 +61,8 @@ fn has_fake(_plugin: &PluginId, _panel: &str) -> bool {
 }
 
 pub(crate) fn has_page(plugin: &PluginId, panel: &str, cx: &App) -> bool {
-    held(plugin, panel, cx).is_some_and(|page| has_fake(plugin, panel) || page.view.is_some())
+    held(plugin, panel, cx)
+        .is_some_and(|page| has_fake(plugin, panel) || page.state.view().is_some())
 }
 
 pub(super) fn own_origin(plugin: &PluginId, url: &str) -> bool {
@@ -78,7 +79,7 @@ fn page_url(plugin: &PluginId, panel: &str, cx: &App) -> Option<String> {
         return Some(super::tests::fake_url(plugin, panel));
     }
     let page = held(plugin, panel, cx)?;
-    page.view.as_ref().map(|view| view.read(cx).url())
+    page.state.view().map(|view| view.read(cx).url())
 }
 
 pub(crate) async fn snapshot(
@@ -125,11 +126,11 @@ async fn evaluate(
         if super::tests::fake_known(plugin, panel) {
             return Ok(Target::Fake);
         }
-        page.view.clone().map(Target::View).ok_or_else(|| {
+        page.state.view_cloned().map(Target::View).ok_or_else(|| {
             OpError::Failed(
-                page.note
-                    .clone()
-                    .unwrap_or_else(|| "the web panel has no page".into()),
+                page.state
+                    .note()
+                    .map_or_else(|| "the web panel has no page".into(), str::to_owned),
             )
         })
     })?;
