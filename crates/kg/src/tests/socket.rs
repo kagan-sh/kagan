@@ -7,7 +7,7 @@ use crate::socket::{self, Client};
 fn open_until_listener(location: &std::ffi::OsStr) -> crate::local_socket::Listener {
     let started = std::time::Instant::now();
     loop {
-        if let Some(listener) = socket::open(location).unwrap() {
+        if let Some(listener) = socket::open(location).unwrap_or_else(|error| panic!("{error}")) {
             break listener;
         }
         assert!(

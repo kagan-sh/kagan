@@ -552,7 +552,7 @@ fn a_missing_id_names_the_variable_that_would_fill_it() {
                 assert_json_error(
                     &value,
                     "invalid",
-                    Some(&format!("set {variable}, or pass the id")),
+                    &format!("set {variable}, or pass the id"),
                 );
             }
             let argv = ["kg", "thread", "run"].map(String::from);

@@ -26,7 +26,7 @@ fn a_missing_thread_id_prints_a_hint() {
             String::from_utf8_lossy(&output.stderr)
         )
     });
-    assert_json_error(&value, "invalid", Some("set KG_THREAD_ID, or pass the id"));
+    assert_json_error(&value, "invalid", "set KG_THREAD_ID, or pass the id");
 
     let project: Value =
         serde_json::from_slice(&kg(&["project", "get", "--json"]).unwrap().stdout).unwrap();
