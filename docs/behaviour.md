@@ -813,6 +813,11 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 - **Changes**: scrolls the element by `dy` pixels: negative scrolls down, positive scrolls up [docs:ui-driver]. On a web page ref it scrolls that page through the Browser tab's scroll script.
 - **Refused when**: a missing element — `not-found` [op/]. A page loaded from a web address — `invalid`.
 
+### `Drag`
+
+- **Changes**: presses `from`, moves onto `to` at `--at` and releases [docs:ui-driver]. Two web page refs on the same panel run one page script of pointer and mouse moves, with HTML5 drag-and-drop events when the source is draggable; a native drag stays native.
+- **Refused when**: a missing native element — `not-found`; a page loaded from a web address — `invalid`; `--hold` on web page refs — `invalid`; a drag across a native control and a web page ref — `invalid`; two web page refs on different panels — `invalid`; a drag already held — `invalid`.
+
 ### `Screenshot`
 
 - **Shows**: a PNG at the given path, without focusing the window [docs:ui-driver] [book:cli]. On macOS the window renders its own scene and any visible page pixels, on screen and offscreen, so no Screen Recording permission is needed and the capture is current. Windows captures a visible window with `PrintWindow`, or the last presented buffer when it is covered; an offscreen window renders its own scene on macOS only.

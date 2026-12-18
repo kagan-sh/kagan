@@ -533,6 +533,60 @@ fn a_kg_ui_click_on_a_page_ref_reaches_the_page(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_kg_ui_drag_between_page_refs_reaches_the_page(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (page, _window, _data) = open_board(
+        cx,
+        vec![
+            FakeControl::new("button", "Card"),
+            FakeControl::new("region", "In progress"),
+        ],
+    );
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    let drag = |from: String, to: String, hold: bool| UiOp::Drag {
+        from,
+        to,
+        at: kg_domain::DropSide::Bottom,
+        within: None,
+        hold,
+        window: 0,
+    };
+    assert_eq!(
+        ui(
+            cx,
+            drag(format!("{node_id}/1"), format!("{node_id}/2"), false),
+        ),
+        Ok(OpResult::Done)
+    );
+    let scripts = page.scripts();
+    let script = scripts.last().expect("the drag script");
+    assert!(script.contains("const from = 1;"), "{script}");
+    assert!(script.contains("const to = 2;"), "{script}");
+    assert!(script.contains("0.875"), "{script}");
+    assert!(
+        script.contains("dragstart") && script.contains(r#"dragged("drop""#),
+        "{script}"
+    );
+    let held = ui(
+        cx,
+        drag(format!("{node_id}/1"), format!("{node_id}/2"), true),
+    );
+    assert!(
+        matches!(held, Err(OpError::Invalid(ref message)) if message.contains("--hold")),
+        "{held:?}"
+    );
+    let crossed = ui(
+        cx,
+        drag("thread-title".into(), format!("{node_id}/2"), false),
+    );
+    assert!(
+        matches!(crossed, Err(OpError::Invalid(ref message)) if message.contains("cannot cross")),
+        "{crossed:?}"
+    );
+}
+
+#[gpui::test]
 fn a_kg_ui_fill_and_select_on_page_refs_reach_the_page(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
