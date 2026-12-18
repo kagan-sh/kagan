@@ -129,6 +129,7 @@ pub(crate) fn finish(cx: &mut App) {
     CONFIRMED.store(true, Ordering::SeqCst);
     #[cfg(test)]
     REQUESTS.with(|requests| requests.set(requests.get() + 1));
+    cx.shutdown();
     cx.quit();
 }
 
