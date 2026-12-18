@@ -909,10 +909,14 @@ fn paint_theme(view: &Entity<kg_webview::WebView>, cx: &mut App) {
         kg_kit::component::ThemeMode::Light => kg_webview::Theme::Light,
         kg_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
     };
+    let background = crate::web_page::page_background(cx);
     let script = web::theme_refresh(cx);
     view.update(cx, |view, _| {
         if let Err(error) = view.set_theme(native) {
             eprintln!("kg: a web panel could not take the theme: {error}");
+        }
+        if let Err(error) = view.set_background_color(background) {
+            eprintln!("kg: a web panel could not take the background color: {error}");
         }
         if let Err(error) = view.evaluate_script(&script) {
             eprintln!("kg: a web panel could not refresh its colors: {error}");
