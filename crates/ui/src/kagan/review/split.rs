@@ -102,19 +102,18 @@ impl Kagan {
         let ReviewRow::Fold { lines } = &rows[index] else {
             return div().into_any_element();
         };
-        match self.collapsed_fold(lines) {
-            Some(key) => Self::review_fold_closed(key, lines, cx),
-            None => {
-                let column = px(self.review_body_width() / 2.);
-                v_flex()
-                    .w_full()
-                    .children(
-                        lines
-                            .iter()
-                            .map(|line| self.split_fold_line(line, index, column, cx)),
-                    )
-                    .into_any_element()
-            }
+        if let Some(key) = self.collapsed_fold(lines) {
+            Self::review_fold_closed(key, lines, cx)
+        } else {
+            let column = px(self.review_body_width() / 2.);
+            v_flex()
+                .w_full()
+                .children(
+                    lines
+                        .iter()
+                        .map(|line| self.split_fold_line(line, index, column, cx)),
+                )
+                .into_any_element()
         }
     }
 

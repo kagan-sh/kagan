@@ -134,8 +134,8 @@ fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
 }
 
 fn choose_program(
-    page: gpui::WeakEntity<Page>,
-    chosen: String,
+    page: &gpui::WeakEntity<Page>,
+    chosen: &str,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
@@ -143,9 +143,9 @@ fn choose_program(
         if let Some(open) = &mut page.open {
             let state = open.edit.program.clone();
             state.update(cx, |state, cx| {
-                state.set_value(chosen.clone(), window, cx);
+                state.set_value(chosen.to_owned(), window, cx);
             });
-            let run_as = if crate::kagan::picker::mark::is_acp_program(&chosen, cx) {
+            let run_as = if crate::kagan::picker::mark::is_acp_program(chosen, cx) {
                 open.edit.link
             } else {
                 kg_domain::Link::Terminal
@@ -190,7 +190,7 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
                 selected,
             )
             .on_click(move |_, window, cx| {
-                choose_program(page.clone(), chosen.clone(), window, cx);
+                choose_program(&page, &chosen, window, cx);
             })
         };
         let mut menu = menu.scrollable(true);
@@ -265,7 +265,7 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
                         false,
                     )
                     .on_click(move |_, window, cx| {
-                        choose_program(page.clone(), chosen.clone(), window, cx);
+                        choose_program(&page, &chosen, window, cx);
                     }),
                 )
             })
