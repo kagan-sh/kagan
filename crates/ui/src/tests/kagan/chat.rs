@@ -7,12 +7,12 @@ use gpui::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, Link, Op,
+    ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, Op,
     OptionRole, PendingInteraction, PendingInteractionId, Role, ThreadCommand, ThreadId, ThreadOp,
     ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
 };
 #[cfg(unix)]
-use kg_domain::{EnvironmentSpec, OpResult, Run};
+use kg_domain::{EnvironmentSpec, Link, OpResult, Run};
 use kg_kit::base::TextSelection;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::WindowExt as _;
