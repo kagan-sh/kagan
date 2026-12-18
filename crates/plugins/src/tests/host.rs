@@ -38,20 +38,6 @@ fn watch_echo(cx: &mut TestAppContext) -> gpui::Task<Result<OpResult, OpError>> 
     })
 }
 
-fn host_forward() -> String {
-    forward_script(
-        "import { pasteIntoThread } from \"kagan/host\";",
-        "host: { pasteIntoThread }",
-    )
-}
-
-fn host_threads_forward() -> String {
-    forward_script(
-        "import { pasteIntoThread } from \"kagan/host\";\nimport * as threads from \"kagan/threads\";",
-        "host: { pasteIntoThread }, threads",
-    )
-}
-
 fn run_plugin(cx: &mut TestAppContext) -> (&'static str, Vec<&'static str>, tempfile::TempDir) {
     cx.executor().allow_parking();
     let (name, args) = shell();
@@ -1104,7 +1090,14 @@ fn host_forwarding(cx: &mut TestAppContext, areas: &[&str], script: &str) -> tem
 #[gpui::test]
 fn paste_into_thread_needs_the_threads_area(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let _plugin = host_forwarding(cx, &[], &host_forward());
+    let _plugin = host_forwarding(
+        cx,
+        &[],
+        &forward_script(
+            "import { pasteIntoThread } from \"kagan/host\";",
+            "host: { pasteIntoThread }",
+        ),
+    );
     let refused = forward(cx, "host", "pasteIntoThread", &json!([THREAD, "hello"])).unwrap_err();
     assert!(refused.contains("threads area"), "{refused}");
 }
@@ -1112,7 +1105,14 @@ fn paste_into_thread_needs_the_threads_area(cx: &mut TestAppContext) {
 #[gpui::test]
 fn paste_into_thread_takes_one_line_on_a_shown_thread(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let _plugin = host_forwarding(cx, &["threads"], &host_threads_forward());
+    let _plugin = host_forwarding(
+        cx,
+        &["threads"],
+        &forward_script(
+            "import { pasteIntoThread } from \"kagan/host\";\nimport * as threads from \"kagan/threads\";",
+            "host: { pasteIntoThread }, threads",
+        ),
+    );
     let multiline =
         forward(cx, "host", "pasteIntoThread", &json!([THREAD, "one\ntwo"])).unwrap_err();
     assert!(multiline.contains("one line"), "{multiline}");

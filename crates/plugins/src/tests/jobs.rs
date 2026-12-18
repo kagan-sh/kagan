@@ -343,7 +343,7 @@ import {{ next, reply }} from "kagan/jobs";
 #[gpui::test]
 fn an_instruct_plugin_appends_text_for_a_start(cx: &mut TestAppContext) {
     let plugin = instruct_plugin(&instruct_script(
-        "`persona for ${job.threadId} in ${job.projectId}`",
+        "{ text: `persona for ${job.threadId} in ${job.projectId}` }",
     ));
     open(cx, &[installed_at(plugin.path())]);
     let text = ask_instruct(cx);
