@@ -9,9 +9,8 @@ its implementation without adding public module-path segments.
 - `input/` contains the single-line `Input` element and `InputState` facade.
 - `textarea/` contains the multi-line `Textarea` element and `TextareaState`
   facade.
-- `editor/` contains the `Editor` element and `EditorState` facade together
-  with display mapping, highlighting, search, diagnostics, decorations,
-  indentation, and LSP integration.
+- `editor/` contains the remaining shared editor modules: display mapping,
+  decorations, search and indentation.
 
 `mod.rs` is the external seam. Keep public re-exports there so reorganizing the
 implementation does not change callers' imports.

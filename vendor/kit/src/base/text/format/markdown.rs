@@ -1038,12 +1038,12 @@ fn decoded_entity(source: &str) -> Option<(String, usize)> {
         return None;
     }
     let semicolon = candidate_end + 1;
-    let name = &source[1..=semicolon];
+    let name = &source[1..semicolon];
     let decoded = if let Some(number) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X"))
     {
-        char::from_u32(u32::from_str_radix(number.strip_suffix(';')?, 16).ok()?)?.to_string()
+        char::from_u32(u32::from_str_radix(number, 16).ok()?)?.to_string()
     } else if let Some(number) = name.strip_prefix('#') {
-        char::from_u32(number.strip_suffix(';')?.parse().ok()?)?.to_string()
+        char::from_u32(number.parse().ok()?)?.to_string()
     } else if let Some(decoded) = named_entity(name) {
         decoded.to_string()
     } else {
@@ -2005,7 +2005,10 @@ fn ast_to_node(source: &str, value: mdast::Node, cx: &mut NodeContext) -> BlockN
             )
         }
         Node::Html(val) => {
-            if html_block_div_value(&val.value).is_some() {
+            let trimmed = val.value.trim();
+            if html_block_div_value(trimmed).is_some()
+                || (trimmed.starts_with("<!--") && trimmed.ends_with("-->"))
+            {
                 BlockNode::Root {
                     children: Vec::new(),
                     align: None,
@@ -2078,5 +2081,51 @@ fn ast_to_node(source: &str, value: mdast::Node, cx: &mut NodeContext) -> BlockN
             }
             BlockNode::Unknown
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_entities_decode_and_align_with_their_source() {
+        assert_eq!(decoded_entity("&amp; rest"), Some(("&".into(), 5)));
+        assert_eq!(decoded_entity("&mdash;"), Some(("—".into(), 7)));
+        assert_eq!(decoded_entity("&nbsp;"), Some(("\u{a0}".into(), 6)));
+        assert_eq!(decoded_entity("&#65;"), Some(("A".into(), 5)));
+        assert_eq!(decoded_entity("&#x41;"), Some(("A".into(), 6)));
+
+        let segments = aligned_source_segments("a &amp; b &mdash; c", "a & b — c", 0, true, true);
+        assert_eq!(
+            segments,
+            vec![
+                SourceSegment {
+                    rendered: 0..2,
+                    source: 0..2,
+                    linear: true,
+                },
+                SourceSegment {
+                    rendered: 2..3,
+                    source: 2..7,
+                    linear: false,
+                },
+                SourceSegment {
+                    rendered: 3..6,
+                    source: 7..10,
+                    linear: true,
+                },
+                SourceSegment {
+                    rendered: 6..9,
+                    source: 10..17,
+                    linear: false,
+                },
+                SourceSegment {
+                    rendered: 9..11,
+                    source: 17..19,
+                    linear: true,
+                },
+            ]
+        );
     }
 }

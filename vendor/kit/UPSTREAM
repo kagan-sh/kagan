@@ -43,6 +43,8 @@ local changes:
 - Dropped the unreferenced component/table, component/native_menu, component/notification,
   component/title_bar, component/element_ext, base/table, base/toast, base/value_mapping and
   base/measure modules with their unused deps and test manifest build script.
+- Input and Textarea show their right-click and spelling context menus through a GPUI popup
+  overlay (component/menu/context_menu.rs) after component/native_menu was dropped.
 - Dropped the unused LSP/code-editor machinery from base/input, component/input and
   component/highlighter: the Editor element/state, LSP completions, hover, diagnostics,
   go-to-definition, code actions, folding, line-number gutters, overview ruler, code-editor
