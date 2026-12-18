@@ -148,7 +148,7 @@ fn installed(root: &Path) -> Plugin {
     Plugin {
         id: PluginId(ID.into()),
         source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap(), &root)).unwrap(),
+        approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap())).unwrap(),
         root,
         commit: None,
         enabled: true,
@@ -1016,7 +1016,7 @@ fn forwarding(cx: &mut TestAppContext, powers: Value) -> (TempDir, Grant) {
     write_plugin(plugin.path(), &value);
     std::fs::write(plugin.path().join("main.js"), FORWARD).unwrap();
     open(cx, &[installed(plugin.path())]);
-    let grant = Grant::of(&read_manifest(plugin.path()).unwrap(), plugin.path());
+    let grant = Grant::of(&read_manifest(plugin.path()).unwrap());
     (plugin, grant)
 }
 
@@ -1078,7 +1078,7 @@ fn downloads_forwarding(cx: &mut TestAppContext, powers: Value) -> (TempDir, Gra
     write_plugin(plugin.path(), &value);
     std::fs::write(plugin.path().join("main.js"), DOWNLOADS_FORWARD).unwrap();
     open(cx, &[installed(plugin.path())]);
-    let grant = Grant::of(&read_manifest(plugin.path()).unwrap(), plugin.path());
+    let grant = Grant::of(&read_manifest(plugin.path()).unwrap());
     (plugin, grant)
 }
 
@@ -1218,7 +1218,7 @@ fn installed_example(root: &Path) -> Plugin {
     Plugin {
         id: manifest.id.clone(),
         source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&manifest, &root)).unwrap(),
+        approved: serde_json::to_value(Grant::of(&manifest)).unwrap(),
         root,
         commit: None,
         enabled: true,
@@ -1255,7 +1255,7 @@ fn installed_at(root: &Path) -> Plugin {
     Plugin {
         id: manifest.id.clone(),
         source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&manifest, &root)).unwrap(),
+        approved: serde_json::to_value(Grant::of(&manifest)).unwrap(),
         root,
         commit: None,
         enabled: true,

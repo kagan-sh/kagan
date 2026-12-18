@@ -208,7 +208,7 @@ fn a_caller_whose_approval_left_out_the_call_does_not_start(cx: &mut TestAppCont
 fn a_call_shows_on_the_install_screen_and_needs_approval() {
     let plugin = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
     let manifest = read_manifest(plugin.path()).unwrap();
-    let asked = Grant::of(&manifest, plugin.path());
+    let asked = Grant::of(&manifest);
     assert!(
         asked
             .lines()

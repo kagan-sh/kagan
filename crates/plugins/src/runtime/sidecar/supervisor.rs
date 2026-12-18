@@ -325,9 +325,14 @@ fn log_exit(shared: &Shared, config: &RunConfig, exit_code: Option<i32>, tail: &
 }
 
 pub(crate) fn bind_port(port: u16) -> Result<(), HostError> {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", port))
-        .map_err(|_| HostErrorKind::PortBusy.error(format!("port {port} is busy")))?;
+    let busy = || HostErrorKind::PortBusy.error(format!("port {port} is busy"));
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|_| busy())?;
     drop(listener);
+    match std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, port)) {
+        Ok(listener) => drop(listener),
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => return Err(busy()),
+        Err(_) => {}
+    }
     Ok(())
 }
 

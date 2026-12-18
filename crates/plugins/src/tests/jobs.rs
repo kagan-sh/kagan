@@ -319,8 +319,7 @@ fn a_cli_command_two_plugins_declare_is_refused(cx: &mut TestAppContext) {
         Plugin {
             id: PluginId("dev.test.other".into()),
             source: root.display().to_string(),
-            approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap(), &root))
-                .unwrap(),
+            approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap())).unwrap(),
             root,
             commit: None,
             enabled: true,

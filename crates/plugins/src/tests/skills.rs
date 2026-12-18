@@ -92,6 +92,7 @@ fn reload_replaces_the_plugin_skill_list(cx: &mut TestAppContext) {
             thread_id: None,
         },
     );
+    answer_standalone(cx, "approve");
     cx.foreground_executor().block_test(reloading).unwrap();
     assert_eq!(
         records(cx).remove(0).skills,

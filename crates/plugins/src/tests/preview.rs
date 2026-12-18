@@ -147,7 +147,7 @@ fn approving_a_preview_seeds_its_folder_with_the_approved_grant(cx: &mut TestApp
         panic!("one preview folder: {folders:?}");
     };
     let store = Store::open(folder.join("data").join("kagan.sqlite3")).unwrap();
-    let grant = Grant::of(&read_manifest(&root).unwrap(), &root);
+    let grant = Grant::of(&read_manifest(&root).unwrap());
     let stored = store.plugins().unwrap();
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].id, PluginId(ID.into()));
@@ -586,7 +586,7 @@ fn installed_record(root: &Path) -> Plugin {
     Plugin {
         id: PluginId(ID.into()),
         source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&read_manifest(root).unwrap(), root)).unwrap(),
+        approved: serde_json::to_value(Grant::of(&read_manifest(root).unwrap())).unwrap(),
         root: root.to_path_buf(),
         commit: None,
         enabled: true,

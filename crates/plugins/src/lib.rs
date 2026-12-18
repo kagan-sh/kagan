@@ -74,6 +74,26 @@ pub fn contributions(cx: &App) -> Result<Vec<(PluginId, Contributions)>> {
 
 pub use commands::{CommandContribution, CommandWhen, KeySource, RunCommand};
 
+#[cfg(any(test, feature = "test"))]
+#[must_use]
+pub fn fixture_approved(root: &std::path::Path, approved: Value) -> Value {
+    let Some((tools, text_hash)) = manifest::fixture_agent_fields(root) else {
+        return approved;
+    };
+    let Value::Object(mut fields) = approved else {
+        return approved;
+    };
+    if !fields.contains_key("tools") {
+        fields.insert("tools".to_owned(), tools);
+    }
+    if !fields.contains_key("text_hash")
+        && let Some(hash) = text_hash
+    {
+        fields.insert("text_hash".to_owned(), Value::String(hash));
+    }
+    Value::Object(fields)
+}
+
 /// A theme an enabled plugin ships.
 #[derive(Clone, Copy, Debug)]
 pub struct PluginTheme<'a> {

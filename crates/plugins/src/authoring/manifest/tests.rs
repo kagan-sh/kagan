@@ -27,7 +27,7 @@ fn every_area_names_its_own_power() {
 fn the_programs_area_parses_and_grants() {
     let manifest = parsed(&json!({ "powers": { "areas": ["programs"] } }));
     assert!(manifest.powers.areas.contains(&Area::Programs));
-    let grant = Grant::of(&manifest, std::path::Path::new("/tmp"));
+    let grant = Grant::of(&manifest);
     let lines = grant.lines();
     assert!(
         lines.iter().any(|line| line

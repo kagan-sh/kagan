@@ -71,7 +71,7 @@ fn a_linked_data_folder_is_refused() {
     std::fs::create_dir(&real).unwrap();
     let link = dir.path().join("link");
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    let error = super::private_data_folder(&link).unwrap_err();
+    let error = kg_core::private_data_folder(&link).unwrap_err();
     assert!(
         error.to_string().contains("is a link, not a folder"),
         "{error}"
@@ -81,7 +81,7 @@ fn a_linked_data_folder_is_refused() {
     let owned = dir.path().join("owned");
     std::fs::create_dir(&owned).unwrap();
     std::fs::set_permissions(&owned, std::fs::Permissions::from_mode(0o755)).unwrap();
-    super::private_data_folder(&owned).unwrap();
+    kg_core::private_data_folder(&owned).unwrap();
     assert_eq!(
         std::fs::symlink_metadata(&owned)
             .unwrap()

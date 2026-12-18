@@ -66,7 +66,7 @@ fn scheduled(dir: &Path) -> Plugin {
     Plugin {
         id: PluginId(SCHEDULED.into()),
         source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap(), &root)).unwrap(),
+        approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap())).unwrap(),
         root,
         commit: None,
         enabled: true,
@@ -208,7 +208,7 @@ fn schedules_need_a_name_and_whole_minutes_up_to_a_day() {
 #[test]
 fn a_schedule_is_an_install_line_and_needs_approval_again_when_it_changes() {
     let plugin = scheduled_plugin(&json!([{ "id": "tick", "every": 5 }]));
-    let asked = Grant::of(&read_manifest(plugin.path()).unwrap(), plugin.path());
+    let asked = Grant::of(&read_manifest(plugin.path()).unwrap());
     assert!(
         asked
             .lines()

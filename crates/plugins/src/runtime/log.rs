@@ -39,7 +39,7 @@ impl std::str::FromStr for Level {
 
 pub(crate) fn log(data_dir: &Path, id: &PluginId, level: Level, message: &str) -> Result<()> {
     let directory = kg_core::plugin_dir(data_dir, id);
-    std::fs::create_dir_all(&directory)?;
+    kg_core::private_data_folder(&directory)?;
     let at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| OpError::Failed(error.to_string()))?

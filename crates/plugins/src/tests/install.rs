@@ -230,7 +230,12 @@ fn installing_needs_a_person_with_or_without_a_thread(cx: &mut TestAppContext) {
         detail.powers,
         [
             "writes to your clipboard",
-            "reads a folder you choose (Notes)"
+            "reads a folder you choose (Notes)",
+            "adds tool echo that every agent sees",
+            "adds tool broken that every agent sees",
+            "adds tool hang that every agent sees",
+            "adds tool secret that agents on tagged threads see",
+            "adds tool peek that every agent sees",
         ]
     );
     assert!(cx.foreground_executor().block_test(declined).is_err());

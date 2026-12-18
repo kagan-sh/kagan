@@ -10,6 +10,7 @@ pub mod http;
 mod instructions;
 mod plugin_folder;
 mod preview;
+mod private_data_folder;
 mod project;
 mod saved_prompt;
 mod settings;
@@ -27,8 +28,10 @@ pub use kg_terminal::{
 };
 pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir, previews_dir};
 pub use preview::{human_size, image_size, preview_image, preview_note};
+pub use private_data_folder::private_data_folder;
 pub use settings::keys::{host_os, is_known_key, os, parse_chord, parse_key};
 pub use settings::{fixed_owner, keymap_file, keymap_warnings};
+pub use skill::hash_tree;
 pub use update::{Target, Updater};
 #[cfg(any(test, feature = "test"))]
 pub use usage::{

@@ -19,8 +19,10 @@ pub(in crate::tests) fn plugin(id: &str, root: PathBuf, approved: Value) -> Plug
 }
 
 pub(in crate::tests) fn insert_plugin(data: &Path, plugin: &Plugin) -> kg_store::Store {
+    let mut plugin = plugin.clone();
+    plugin.approved = kg_plugins::fixture_approved(&plugin.root, plugin.approved);
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store.insert_plugin(plugin).unwrap();
+    store.insert_plugin(&plugin).unwrap();
     store
 }
 

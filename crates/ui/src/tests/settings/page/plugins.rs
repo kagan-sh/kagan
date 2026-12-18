@@ -122,7 +122,6 @@ fn a_plugin_that_did_not_start_offers_update_and_remove(cx: &mut TestAppContext)
         "version": "1.1.0",
         "kagan": ">=0.27.0",
         "entry": "main.js",
-        "instructions": "A command only.",
         "powers": {},
         "commands": [{"id": "hi", "title": "Say hi"}]
     });

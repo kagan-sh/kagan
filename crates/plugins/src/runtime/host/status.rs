@@ -257,7 +257,7 @@ impl PluginHost {
     fn record_runtime_failure(&self, id: &PluginId, message: &str) {
         let path = self.runtime_failure_file(id);
         if let Some(parent) = path.parent()
-            && let Err(error) = std::fs::create_dir_all(parent)
+            && let Err(error) = kg_core::private_data_folder(parent)
         {
             eprintln!("kg: plugin failure marker: {error}");
             return;
