@@ -53,7 +53,10 @@ pub fn kill_tree(raw_leader: u32) {
             (sid_of(pid_of(pid)?) == Some(leader)).then_some(pid)
         })
         .collect();
-    let mut frontier = vec![raw_leader];
+    let mut frontier: Vec<u32> = doomed.iter().copied().collect();
+    if !doomed.contains(&raw_leader) {
+        frontier.push(raw_leader);
+    }
     while let Some(parent) = frontier.pop() {
         for (pid, ppid) in &rows {
             if *ppid == Some(parent) && doomed.insert(*pid) {

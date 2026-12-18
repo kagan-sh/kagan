@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::{Fingerprint, Folder, WatchId, host_fs};
 
 /// What happened to one entry in a watched folder.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FolderEventKind {
     Created,
     Modified,
@@ -14,7 +14,7 @@ pub enum FolderEventKind {
 }
 
 /// One change to an entry in a watched folder.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FolderEvent {
     pub path: PathBuf,
     pub kind: FolderEventKind,

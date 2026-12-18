@@ -17,10 +17,10 @@ use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NAME_NORMALIZED, FILE_NOTIFY_CHANGE_CREATION,
-    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
-    FILE_NOTIFY_INFORMATION, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, GetFileInformationByHandle, GetFinalPathNameByHandleW, OPEN_EXISTING,
-    ReadDirectoryChangesW, SYNCHRONIZE, VOLUME_NAME_DOS,
+    FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+    FILE_NOTIFY_CHANGE_SIZE, FILE_NOTIFY_INFORMATION, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle, GetFinalPathNameByHandleW,
+    OPEN_EXISTING, ReadDirectoryChangesW, SYNCHRONIZE, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::IO::{
     CancelIoEx, CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED,
@@ -34,6 +34,7 @@ use crate::{Filter, Fingerprint, Folder, SourceEvent, retry_arm};
 const BUFFER_BYTES: usize = 16 * 1024;
 const REARM_ATTEMPTS: usize = 4;
 const NOTIFY_FILTER: u32 = FILE_NOTIFY_CHANGE_FILE_NAME
+    | FILE_NOTIFY_CHANGE_DIR_NAME
     | FILE_NOTIFY_CHANGE_LAST_WRITE
     | FILE_NOTIFY_CHANGE_SIZE
     | FILE_NOTIFY_CHANGE_CREATION;
@@ -366,7 +367,7 @@ fn watch_names(filter: &Filter) -> Names {
 }
 
 pub(crate) fn entry_names(folder: &Folder) -> io::Result<Vec<OsString>> {
-    std::fs::read_dir(&folder.path)?
+    std::fs::read_dir(final_path(&folder.dir)?)?
         .map(|entry| entry.map(|entry| entry.file_name()))
         .collect()
 }
