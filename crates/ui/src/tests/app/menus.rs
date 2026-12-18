@@ -19,6 +19,7 @@ use crate::tests::kagan::{
     chord, click, focused_of, grid_text, open, open_with_plugins_then, run_program, run_shell,
     shows, terminal_focused, wait_for_output, wait_for_screen, wait_until,
 };
+#[cfg(unix)]
 use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
 #[gpui::test]
