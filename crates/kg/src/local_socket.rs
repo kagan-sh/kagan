@@ -169,80 +169,63 @@ impl Stream {
     }
 }
 
-#[cfg(unix)]
-impl Read for Stream {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read(buf)
-    }
-}
-
-#[cfg(unix)]
-impl Read for &Stream {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+impl Stream {
+    #[cfg(unix)]
+    fn read_inner(&self, buf: &mut [u8]) -> io::Result<usize> {
         let mut inner = &self.0;
         inner.read(buf)
     }
-}
 
-#[cfg(unix)]
-impl Write for Stream {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.write(buf)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
-    }
-}
-
-#[cfg(unix)]
-impl Write for &Stream {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+    #[cfg(unix)]
+    fn write_inner(&self, buf: &[u8]) -> io::Result<usize> {
         let mut inner = &self.0;
         inner.write(buf)
     }
 
-    fn flush(&mut self) -> io::Result<()> {
+    #[cfg(unix)]
+    fn flush_inner(&self) -> io::Result<()> {
         let mut inner = &self.0;
         inner.flush()
     }
-}
 
-#[cfg(windows)]
-impl Read for Stream {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+    #[cfg(windows)]
+    fn read_inner(&self, buf: &mut [u8]) -> io::Result<usize> {
         read_pipe(&self.0, buf)
     }
-}
 
-#[cfg(windows)]
-impl Read for &Stream {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        read_pipe(&self.0, buf)
-    }
-}
-
-#[cfg(windows)]
-impl Write for Stream {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+    #[cfg(windows)]
+    fn write_inner(&self, buf: &[u8]) -> io::Result<usize> {
         write_pipe(&self.0, buf)
     }
 
-    fn flush(&mut self) -> io::Result<()> {
+    #[cfg(windows)]
+    fn flush_inner(&self) -> io::Result<()> {
         flush_pipe(&self.0)
     }
 }
 
-#[cfg(windows)]
-impl Write for &Stream {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        write_pipe(&self.0, buf)
-    }
+macro_rules! stream_io {
+    ($ty:ty) => {
+        impl Read for $ty {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.read_inner(buf)
+            }
+        }
 
-    fn flush(&mut self) -> io::Result<()> {
-        flush_pipe(&self.0)
-    }
+        impl Write for $ty {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.write_inner(buf)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                self.flush_inner()
+            }
+        }
+    };
 }
+
+stream_io!(Stream);
+stream_io!(&Stream);
 
 #[cfg(unix)]
 pub(crate) struct PeerCreds(Option<u32>);

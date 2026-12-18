@@ -51,7 +51,7 @@ struct Parser<'a> {
     pos: usize,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     fn skip_ignored(&mut self) {
         while self.pos < self.lines.len() {
             let line = self.lines[self.pos];
@@ -62,6 +62,22 @@ impl Parser<'_> {
                 break;
             }
         }
+    }
+
+    fn next_line(
+        &mut self,
+        indent: usize,
+    ) -> Result<Option<(usize, usize, &'a str)>, FrontmatterError> {
+        self.skip_ignored();
+        let Some(&line) = self.lines.get(self.pos) else {
+            return Ok(None);
+        };
+        let line_no = self.pos;
+        let (at, content) = line_info(line, line_no)?;
+        if at < indent {
+            return Ok(None);
+        }
+        Ok(Some((line_no, at, content)))
     }
 
     fn parse_block(&mut self, indent: usize, depth: usize) -> Result<Value, FrontmatterError> {
@@ -104,16 +120,7 @@ impl Parser<'_> {
         mut map: Map<String, Value>,
         depth: usize,
     ) -> Result<Value, FrontmatterError> {
-        loop {
-            self.skip_ignored();
-            let Some(line) = self.lines.get(self.pos) else {
-                break;
-            };
-            let line_no = self.pos;
-            let (at, content) = line_info(line, line_no)?;
-            if at < indent {
-                break;
-            }
+        while let Some((line_no, at, content)) = self.next_line(indent)? {
             if at > indent || is_seq_item(content) {
                 return Err(FrontmatterError::at(
                     line_no,
@@ -349,16 +356,7 @@ impl Parser<'_> {
         let line_no = self.pos;
         check_depth(depth, line_no)?;
         let mut items = Vec::new();
-        loop {
-            self.skip_ignored();
-            let Some(line) = self.lines.get(self.pos) else {
-                break;
-            };
-            let line_no = self.pos;
-            let (at, content) = line_info(line, line_no)?;
-            if at < indent {
-                break;
-            }
+        while let Some((line_no, at, content)) = self.next_line(indent)? {
             if at > indent {
                 return Err(FrontmatterError::at(
                     line_no,

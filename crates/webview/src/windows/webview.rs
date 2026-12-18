@@ -220,7 +220,7 @@ impl RawWebView {
         .map_err(Error::io)
     }
 
-    pub(super) fn focus_parent(&self) -> Result<(), Error> {
+    pub(super) fn release_keyboard(&self) -> Result<(), Error> {
         // SAFETY: the parent window belongs to the UI thread.
         unsafe { SetFocus(Some(self.hwnd)) }
             .map(|_| ())

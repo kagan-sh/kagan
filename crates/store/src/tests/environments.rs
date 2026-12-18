@@ -35,11 +35,22 @@ fn personal(id: &str, path: &str) -> Environment {
     )
 }
 
+fn personal_in_store(store: &crate::Store, path: &str) -> Environment {
+    let environment = personal("env_1", path);
+    store.put_environment(&environment).unwrap();
+    environment
+}
+
+fn owner(store: &crate::Store, environment: &Environment) {
+    let mut thread = thread("thr_1", 1);
+    thread.environment_id = Some(environment.id.clone());
+    store.put_thread(&thread).unwrap();
+}
+
 #[test]
 fn deleting_an_environment_removes_it() {
     let store = store();
-    let env = personal("env_1", "/code/kagan/personal/one");
-    store.put_environment(&env).unwrap();
+    let env = personal_in_store(&store, "/code/kagan/personal/one");
     store.delete_environment(&env.id).unwrap();
     assert!(store.environment(&env.id).unwrap().is_none());
 }
@@ -114,11 +125,8 @@ fn removal_pending_covers_a_destroyed_personal_folder_and_nothing_else() {
 #[test]
 fn personal_folders_returns_an_unshared_folder_used_by_an_owned_thread() {
     let store = store();
-    let env = personal("env_1", "/code/kagan/personal/one");
-    store.put_environment(&env).unwrap();
-    let mut owner = thread("thr_1", 1);
-    owner.environment_id = Some(env.id.clone());
-    store.put_thread(&owner).unwrap();
+    let env = personal_in_store(&store, "/code/kagan/personal/one");
+    owner(&store, &env);
     let mut child = owned("thr_2", "thr_1", 2);
     child.environment_id = Some(env.id.clone());
     store.put_thread(&child).unwrap();
@@ -136,9 +144,7 @@ fn personal_folders_ignores_a_live_worktree() {
         EnvironmentProvider::Worktree,
     );
     store.put_environment(&worktree).unwrap();
-    let mut owner = thread("thr_1", 1);
-    owner.environment_id = Some(worktree.id.clone());
-    store.put_thread(&owner).unwrap();
+    owner(&store, &worktree);
 
     assert!(store.personal_folders(&id("thr_1")).unwrap().is_empty());
 }
@@ -146,11 +152,8 @@ fn personal_folders_ignores_a_live_worktree() {
 #[test]
 fn personal_folders_skips_a_folder_another_thread_uses() {
     let store = store();
-    let env = personal("env_1", "/code/kagan/personal/one");
-    store.put_environment(&env).unwrap();
-    let mut owner = thread("thr_1", 1);
-    owner.environment_id = Some(env.id.clone());
-    store.put_thread(&owner).unwrap();
+    let env = personal_in_store(&store, "/code/kagan/personal/one");
+    owner(&store, &env);
     let mut other = thread("thr_2", 2);
     other.environment_id = Some(env.id.clone());
     store.put_thread(&other).unwrap();
@@ -161,14 +164,11 @@ fn personal_folders_skips_a_folder_another_thread_uses() {
 #[test]
 fn personal_folders_skips_a_folder_another_environment_nests_in() {
     let store = store();
-    let env = personal("env_1", "/code/kagan/personal/one");
-    store.put_environment(&env).unwrap();
+    let env = personal_in_store(&store, "/code/kagan/personal/one");
     store
         .put_environment(&personal("env_2", "/code/kagan/personal/one/sub"))
         .unwrap();
-    let mut owner = thread("thr_1", 1);
-    owner.environment_id = Some(env.id.clone());
-    store.put_thread(&owner).unwrap();
+    owner(&store, &env);
 
     assert!(store.personal_folders(&id("thr_1")).unwrap().is_empty());
 }
@@ -176,8 +176,7 @@ fn personal_folders_skips_a_folder_another_environment_nests_in() {
 #[test]
 fn personal_folders_skips_a_folder_a_project_sits_in() {
     let store = store();
-    let env = personal("env_1", "/code/kagan/personal/one");
-    store.put_environment(&env).unwrap();
+    let env = personal_in_store(&store, "/code/kagan/personal/one");
     store
         .put_project(&Project {
             id: ProjectId("prj_2".into()),
@@ -189,9 +188,7 @@ fn personal_folders_skips_a_folder_a_project_sits_in() {
             program: None,
         })
         .unwrap();
-    let mut owner = thread("thr_1", 1);
-    owner.environment_id = Some(env.id.clone());
-    store.put_thread(&owner).unwrap();
+    owner(&store, &env);
 
     assert!(store.personal_folders(&id("thr_1")).unwrap().is_empty());
 }
@@ -199,14 +196,11 @@ fn personal_folders_skips_a_folder_a_project_sits_in() {
 #[test]
 fn personal_folders_keeps_a_folder_when_a_sibling_environment_exists() {
     let store = store();
-    let env = personal("env_1", "/code/kagan/personal/one");
-    store.put_environment(&env).unwrap();
+    let env = personal_in_store(&store, "/code/kagan/personal/one");
     store
         .put_environment(&personal("env_2", "/code/kagan/personal/other"))
         .unwrap();
-    let mut owner = thread("thr_1", 1);
-    owner.environment_id = Some(env.id.clone());
-    store.put_thread(&owner).unwrap();
+    owner(&store, &env);
 
     assert_eq!(store.personal_folders(&id("thr_1")).unwrap(), vec![env]);
 }

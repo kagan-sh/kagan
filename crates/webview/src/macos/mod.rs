@@ -27,6 +27,12 @@ pub(crate) struct Platform {
 
 impl Platform {
     forward_raw_methods!();
+    shared_platform_methods!();
+    window_keyboard_methods!();
+
+    pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
+        crate::capture::capture_task(&self.executor, |sender| self.raw.snapshot(sender))
+    }
 
     pub(crate) fn build(
         builder: WebViewBuilder,
@@ -67,44 +73,12 @@ impl Platform {
         })
     }
 
-    pub(crate) fn load_url(&mut self, url: &str) {
-        self.raw.load_url(url);
-    }
-
-    pub(crate) fn load_html(&mut self, html: &str) {
-        self.raw.load_html(html);
-    }
-
     pub(crate) fn set_theme(&self, theme: Theme) -> Result<(), Error> {
         self.raw.set_theme(theme)
     }
 
     pub(crate) fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
         self.raw.zoom(zoom)
-    }
-
-    pub(crate) fn set_visible(&self, visible: bool) -> Result<(), Error> {
-        self.raw.set_visible(visible);
-        if let Some(surface) = &self.composition {
-            surface.set_visible(visible)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn focus(&self) -> Result<(), Error> {
-        self.raw.focus()
-    }
-
-    pub(crate) fn release_keyboard(&self) -> Result<(), Error> {
-        self.raw.release_keyboard()
-    }
-
-    pub(crate) fn is_loading(&self) -> bool {
-        self.raw.is_loading()
-    }
-
-    pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
-        crate::capture::capture_task(&self.executor, |sender| self.raw.snapshot(sender))
     }
 
     pub(crate) fn perform_edit_command(&self, command: Sel) {
@@ -114,38 +88,8 @@ impl Platform {
     pub(crate) fn prepare(&self, _document: Bounds<Pixels>, scale: f32, _window: &mut Window) {
         self.scale_factor.set(scale);
         if let Some(surface) = &self.composition {
-            surface.set_scale_factor(scale);
+            surface.common.set_scale_factor(scale);
         }
-    }
-
-    pub(crate) fn set_geometry(
-        &self,
-        document: Bounds<Pixels>,
-        visible: Bounds<Pixels>,
-        _scale: f32,
-    ) -> Result<(), Error> {
-        if let Some(surface) = &self.composition {
-            surface.set_geometry(&self.raw, document, visible)?;
-            surface.set_visible(true)?;
-            self.raw.set_visible(true);
-            return Ok(());
-        }
-        self.raw.set_bounds_logical(
-            f64::from(document.origin.x),
-            f64::from(document.origin.y),
-            f64::from(document.size.width),
-            f64::from(document.size.height),
-        );
-        self.raw.set_visible(!visible.is_empty());
-        Ok(())
-    }
-
-    pub(crate) fn after_geometry(&self, _visible: Bounds<Pixels>, _window: &mut Window) {
-        let _ = self;
-    }
-
-    pub(crate) fn paint(&self, _bounds: Bounds<Pixels>, _window: &mut Window) {
-        let _ = self;
     }
 
     pub(crate) fn on_mouse_down_outside(&self, bounds: Bounds<Pixels>, window: &mut Window) {

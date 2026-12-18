@@ -8,6 +8,13 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use crate::Result;
 use crate::column::{Json, Text};
 
+fn options(kind: Option<Json<EventKind>>) -> Option<Vec<ThreadOption>> {
+    match kind.map(|Json(kind)| kind) {
+        Some(EventKind::Options { options }) => Some(options),
+        _ => None,
+    }
+}
+
 /// The part of a log a read asks for: after a seq, before one, or between both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SeqRange {
@@ -81,10 +88,7 @@ impl super::Store {
                 |row| row.get("kind"),
             )
             .optional()?;
-        match kind.map(|Json(kind)| kind) {
-            Some(EventKind::Options { options }) => Ok(Some(options)),
-            _ => Ok(None),
-        }
+        Ok(options(kind))
     }
 
     /// The newest `options` event among the threads this provider runs: what the person last chose
@@ -105,10 +109,7 @@ impl super::Store {
                 |row| row.get("kind"),
             )
             .optional()?;
-        match kind.map(|Json(kind)| kind) {
-            Some(EventKind::Options { options }) => Ok(Some(options)),
-            _ => Ok(None),
-        }
+        Ok(options(kind))
     }
 
     /// The bytes the event log holds for the threads it names.

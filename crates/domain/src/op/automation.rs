@@ -137,16 +137,7 @@ impl AutomationTime {
         in_minutes: Option<u16>,
         now: Timestamp,
     ) -> Result<Self, String> {
-        let chosen = [
-            every.is_some(),
-            daily.is_some(),
-            weekdays.is_some(),
-            cron.is_some(),
-            in_minutes.is_some(),
-        ]
-        .into_iter()
-        .filter(|chosen| *chosen)
-        .count();
+        let chosen = chosen_time_flags(every, daily, weekdays, cron, in_minutes);
         if chosen != 1 {
             return Err(
                 "an automation needs a time: --every, --daily, --weekdays, --cron, or --in".into(),
@@ -325,6 +316,25 @@ pub enum AutomationOp {
     },
 }
 
+fn chosen_time_flags(
+    every: Option<u16>,
+    daily: Option<Clock>,
+    weekdays: Option<Clock>,
+    cron: Option<&str>,
+    in_minutes: Option<u16>,
+) -> usize {
+    [
+        every.is_some(),
+        daily.is_some(),
+        weekdays.is_some(),
+        cron.is_some(),
+        in_minutes.is_some(),
+    ]
+    .into_iter()
+    .filter(|chosen| *chosen)
+    .count()
+}
+
 const NAME_MAX: usize = 120;
 
 pub(super) fn valid(op: &AutomationOp) -> Result<(), String> {
@@ -376,16 +386,7 @@ pub(super) fn valid(op: &AutomationOp) -> Result<(), String> {
             if let Some(program) = program {
                 program_line(program)?;
             }
-            let times = [
-                every.is_some(),
-                daily.is_some(),
-                weekdays.is_some(),
-                cron.is_some(),
-                in_minutes.is_some(),
-            ]
-            .into_iter()
-            .filter(|chosen| *chosen)
-            .count();
+            let times = chosen_time_flags(*every, *daily, *weekdays, cron.as_deref(), *in_minutes);
             if times > 1 {
                 return Err(
                     "an update takes one time: --every, --daily, --weekdays, --cron, or --in"
