@@ -1,8 +1,8 @@
 use gpui::TestAppContext;
 use kg_core::{Ansi, Workspace};
 use kg_domain::{
-    Appearance, Link, Op, ProjectId, ThemeOp, Thread, ThreadId, ThreadMark, ThreadNotify,
-    ThreadStatus, Timestamp, Visibility,
+    Appearance, Link, Op, ProjectId, ThemeOp, Thread, ThreadId, ThreadIndicator, ThreadMark,
+    ThreadNotify, ThreadStatus, Timestamp, Visibility,
 };
 use kg_kit::component::theme::HighlightTheme;
 use kg_plugins::HostUi;
@@ -533,18 +533,18 @@ fn thread(status: ThreadStatus, read: bool) -> Thread {
 #[test]
 fn a_turn_held_on_a_permission_request_is_needs_you_while_its_turn_is_busy() {
     assert_eq!(
-        Tone::of(&thread(ThreadStatus::Active, false), true, false, false),
-        Tone::Busy,
+        ThreadIndicator::of(&thread(ThreadStatus::Active, false), true, false, false),
+        ThreadIndicator::Working,
         "an unread busy turn nobody is waiting on is working"
     );
     assert_eq!(
-        Tone::of(&thread(ThreadStatus::Active, true), true, false, true),
-        Tone::Needs,
+        ThreadIndicator::of(&thread(ThreadStatus::Active, true), true, false, true),
+        ThreadIndicator::Needs,
         "a busy turn held open on a permission request needs the person"
     );
     assert_eq!(
-        Tone::of(&thread(ThreadStatus::Active, true), true, false, false),
-        Tone::Busy,
+        ThreadIndicator::of(&thread(ThreadStatus::Active, true), true, false, false),
+        ThreadIndicator::Working,
         "a busy turn nobody is waiting on is working"
     );
 }

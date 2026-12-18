@@ -122,7 +122,7 @@ fn dock_count_tracks_distinct_threads_after_the_window_closes(cx: &mut TestAppCo
         cx.update(|cx| {
             let attention = crate::kagan::attention::global(cx);
             let attention = attention.read(cx);
-            attention.questions.len() == 2 && attention.count(cx) == 1
+            attention.questions.len() == 2 && crate::kagan::attention::count(cx) == 1
         })
     });
     let show = cx.update(crate::about::show);
@@ -136,7 +136,7 @@ fn dock_count_tracks_distinct_threads_after_the_window_closes(cx: &mut TestAppCo
         cx.update(|cx| {
             let attention = crate::kagan::attention::global(cx);
             let attention = attention.read(cx);
-            attention.questions.len() == 3 && attention.count(cx) == 2
+            attention.questions.len() == 3 && crate::kagan::attention::count(cx) == 2
         })
     });
 }
@@ -586,9 +586,8 @@ fn a_question_on_a_hidden_thread_waits_in_needs_you(cx: &mut TestAppContext) {
     let _asked = cx.update(|cx| Workspace::ask(&id, "Hidden ask?".into(), vec![option], cx));
     wait_until(cx, |cx| {
         cx.update(|cx| {
-            let attention = crate::kagan::attention::global(cx);
-            let attention = attention.read(cx);
-            kagan.read(cx).question_titles(cx) == ["Hidden ask?"] && attention.count(cx) == 0
+            kagan.read(cx).question_titles(cx) == ["Hidden ask?"]
+                && crate::kagan::attention::count(cx) == 0
         })
     });
 }

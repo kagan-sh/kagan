@@ -7,7 +7,7 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, actions, px,
 };
 use kg_core::Workspace;
-use kg_domain::{PluginId, Project, ProjectId, ProjectKind, Thread, ThreadId};
+use kg_domain::{PluginId, Project, ProjectId, ProjectKind, Thread, ThreadId, ThreadIndicator};
 use kg_kit::component::menu::PopupMenu;
 
 mod menu;
@@ -19,8 +19,6 @@ use super::shown::{ThreadPick, thread_menu};
 use super::surface::OpenSurface;
 use options::ListOptions;
 use order::Place;
-
-use crate::theme::Tone;
 
 pub(in crate::kagan) const PLUGINS_DOOR: &str = "plugins-door";
 const THREAD_ROW: &str = "thread-";
@@ -562,7 +560,7 @@ enum Kind {
     },
     Thread {
         id: ThreadId,
-        tone: Tone,
+        indicator: ThreadIndicator,
         pinned: bool,
         muted: bool,
         depth: u16,

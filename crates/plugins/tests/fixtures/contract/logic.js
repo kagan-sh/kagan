@@ -293,6 +293,7 @@ async function hostProbe(job) {
     "theme",
     "threadOnScreen",
     "openThread",
+    "openNewThread",
     "openPanel",
     "openUrl",
     "toast",
@@ -309,6 +310,8 @@ async function hostProbe(job) {
     threadOnScreen: host.threadOnScreen(job.threadId),
     log: await attempt(() => host.log("info", "contract log")),
     openThread: await attempt(() => host.openThread(job.threadId)),
+    openNewThread: await attempt(() => host.openNewThread()),
+    openNewThreadMissing: await attempt(() => host.openNewThread({ projectId: "prj_missing" })),
     openPanel: await attempt(() => host.openPanel("board", { contract: true })),
     openUrl: await attempt(() => host.openUrl("https://example.test/contract")),
     toast: await attempt(() => host.toast("contract toast")),
@@ -523,7 +526,13 @@ async function threadsProbe(job) {
   const results = {};
   results.sidebar = await attempt(() => {
     const value = threads.sidebar();
-    return { projects: Array.isArray(value.projects), threads: Array.isArray(value.threads) };
+    return {
+      projects: Array.isArray(value.projects),
+      threads: Array.isArray(value.threads),
+      indicators: value.threads.every(
+        (thread) => typeof thread.indicator === "string" && typeof thread.indicatorLabel === "string",
+      ),
+    };
   });
   results.list = await attempt(() => threads.list());
   results.get = await attempt(() => threads.get(id));

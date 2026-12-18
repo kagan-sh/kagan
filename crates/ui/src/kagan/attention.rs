@@ -1,7 +1,7 @@
 use crate::theme::Tone;
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
 use kg_core::{Workspace, WorkspaceEvent};
-use kg_domain::{Op, OpError, OpResult, PendingInteraction, Thread, ThreadOp};
+use kg_domain::{Op, OpError, OpResult, PendingInteraction, Thread, ThreadIndicator, ThreadOp};
 
 pub(crate) struct Attention {
     pub(crate) questions: Vec<PendingInteraction>,
@@ -86,30 +86,28 @@ impl Attention {
             });
         });
     }
-    pub(crate) fn tone(&self, thread: &Thread, cx: &App) -> Tone {
-        let workspace = Workspace::global(cx);
-        let workspace = workspace.read(cx);
-        Tone::of(
-            thread,
-            workspace
-                .thread(&thread.id)
-                .is_some_and(|thread| thread.read(cx).busy()),
-            workspace.program_ended(&thread.id),
-            self.questions
-                .iter()
-                .any(|question| question.thread_id == thread.id),
-        )
-    }
+}
 
-    #[cfg(any(target_os = "macos", test))]
-    pub(crate) fn count(&self, cx: &App) -> usize {
-        Workspace::global(cx)
-            .read(cx)
-            .sidebar(cx)
-            .threads
-            .iter()
-            .filter(|thread| self.tone(thread, cx) == Tone::Needs)
-            .count()
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn count(cx: &App) -> usize {
+    let workspace = Workspace::global(cx);
+    let workspace = workspace.read(cx);
+    workspace
+        .sidebar(cx)
+        .threads
+        .iter()
+        .filter(|thread| workspace.thread_indicator(thread, cx) == ThreadIndicator::Needs)
+        .count()
+}
+
+pub(crate) fn tone(indicator: ThreadIndicator) -> Tone {
+    match indicator {
+        ThreadIndicator::Needs => Tone::Needs,
+        ThreadIndicator::Failed => Tone::Failed,
+        ThreadIndicator::Working => Tone::Busy,
+        ThreadIndicator::Ended => Tone::Ended,
+        ThreadIndicator::Unread => Tone::Done,
+        ThreadIndicator::Idle => Tone::Idle,
     }
 }
 

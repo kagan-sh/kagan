@@ -7,6 +7,7 @@ mod event;
 mod fork;
 pub mod hex;
 mod id;
+mod indicator;
 mod layout;
 mod notify;
 mod op;
@@ -43,6 +44,7 @@ pub use id::{
     PendingInteractionId, PluginId, PreviewId, ProjectId, SavedPromptId, SectionId, ThreadId,
     Timestamp,
 };
+pub use indicator::ThreadIndicator;
 pub use layout::{
     ActivityStripLayout, DrawerLayout, LayoutDensity, LayoutPreset, LayoutPresetError, LayoutSlots,
     MAX_LAYOUT_BYTES, SidebarLayout,

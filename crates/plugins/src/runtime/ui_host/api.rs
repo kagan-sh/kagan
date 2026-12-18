@@ -3,8 +3,9 @@ use std::future::Future;
 use async_channel::Sender;
 use gpui::{App, WindowId};
 use kg_core::Workspace;
-use kg_domain::{Op, PluginId, ThreadId, ThreadOp};
+use kg_domain::{Op, PluginId, ProjectId, ThreadId, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::{HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchTheme, app};
@@ -54,6 +55,7 @@ pub(crate) fn extend(
     let status_secrets = secrets.clone();
     module
         .async_function("openThread", open_thread)
+        .async_function("openNewThread", open_new_thread)
         .async_function("openPanel", move |arguments| open_panel(&panels, arguments))
         .async_function("openUrl", move |arguments| open_url(&urls, arguments))
         .async_function("toast", move |arguments| toast(&toasts, arguments))
@@ -112,6 +114,35 @@ fn open_thread(
             return Err(HostError::new("thread does not exist"));
         }
         Ok(HostUiEvent::OpenThread { id, reply })
+    })?;
+    Ok(accepted(replied))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NewThreadOptions {
+    project_id: Option<ProjectId>,
+}
+
+fn open_new_thread(
+    arguments: &HostArguments,
+) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
+    let options = match arguments.get(0).map(from_host) {
+        None | Some(Value::Null) => NewThreadOptions::default(),
+        Some(value) => {
+            serde_json::from_value(value).map_err(|error| HostError::new(error.to_string()))?
+        }
+    };
+    let replied = emit_ui(|reply, cx| {
+        if let Some(project) = &options.project_id
+            && Workspace::global(cx).read(cx).project(project).is_none()
+        {
+            return Err(HostError::new("project does not exist"));
+        }
+        Ok(HostUiEvent::OpenNewThread {
+            project: options.project_id,
+            reply,
+        })
     })?;
     Ok(accepted(replied))
 }

@@ -8,6 +8,8 @@ export interface WorkbenchTheme { id: string; mode: 'light' | 'dark'; colors: Wo
 export function theme(): WorkbenchTheme;
 export function threadOnScreen(threadId: string): boolean;
 export function openThread(threadId: string): Promise<void>;
+/** Opens New Thread scoped to `projectId`, or the default project when omitted; rejects a project that does not exist. */
+export function openNewThread(options?: { projectId?: string }): Promise<void>;
 /** Shows a panel this plugin declares, placed left, center or right. Resolves when it is on screen. */
 export function openPanel(panelId: string, props?: unknown): Promise<void>;
 /** Opens a URL in the system browser. Needs `powers.openUrl`. */

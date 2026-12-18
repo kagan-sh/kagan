@@ -1,6 +1,6 @@
 use kg_domain::{
-    EnvironmentId, OpResult, Project, ProjectId, Section, SectionId, ThreadId, ThreadStatus,
-    Timestamp, Visibility, agent_mark,
+    EnvironmentId, OpResult, Project, ProjectId, Section, SectionId, ThreadId, ThreadIndicator,
+    ThreadStatus, Timestamp, Visibility, agent_mark,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -39,10 +39,14 @@ struct PluginThread<'a> {
     archived_at: Option<Timestamp>,
     created_at: Timestamp,
     updated_at: Timestamp,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    indicator: Option<ThreadIndicator>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    indicator_label: Option<&'static str>,
 }
 
-impl<'a> From<&'a kg_domain::Thread> for PluginThread<'a> {
-    fn from(thread: &'a kg_domain::Thread) -> Self {
+impl<'a> PluginThread<'a> {
+    fn of(thread: &'a kg_domain::Thread, indicator: Option<ThreadIndicator>) -> Self {
         // No `..`: a field added to the record must be shown or hidden here on purpose.
         let kg_domain::Thread {
             id,
@@ -87,7 +91,15 @@ impl<'a> From<&'a kg_domain::Thread> for PluginThread<'a> {
             archived_at: *archived_at,
             created_at: *created_at,
             updated_at: *updated_at,
+            indicator,
+            indicator_label: indicator.map(ThreadIndicator::label),
         }
+    }
+}
+
+impl<'a> From<&'a kg_domain::Thread> for PluginThread<'a> {
+    fn from(thread: &'a kg_domain::Thread) -> Self {
+        Self::of(thread, None)
     }
 }
 
@@ -98,8 +110,11 @@ pub(super) struct PluginSidebar<'a> {
     threads: Vec<PluginThread<'a>>,
 }
 
-impl<'a> From<&'a kg_domain::Sidebar> for PluginSidebar<'a> {
-    fn from(sidebar: &'a kg_domain::Sidebar) -> Self {
+impl<'a> PluginSidebar<'a> {
+    pub(super) fn new(
+        sidebar: &'a kg_domain::Sidebar,
+        indicator: impl Fn(&kg_domain::Thread) -> ThreadIndicator,
+    ) -> Self {
         let kg_domain::Sidebar {
             projects,
             sections,
@@ -108,7 +123,21 @@ impl<'a> From<&'a kg_domain::Sidebar> for PluginSidebar<'a> {
         Self {
             projects,
             sections,
-            threads: threads.iter().map(PluginThread::from).collect(),
+            threads: threads
+                .iter()
+                .map(|thread| PluginThread::of(thread, Some(indicator(thread))))
+                .collect(),
         }
     }
 }
+
+impl<'a> From<&'a kg_domain::Sidebar> for PluginSidebar<'a> {
+    fn from(sidebar: &'a kg_domain::Sidebar) -> Self {
+        Self::new(sidebar, |thread| {
+            ThreadIndicator::of(thread, false, false, false)
+        })
+    }
+}
+
+#[cfg(test)]
+mod view_test;

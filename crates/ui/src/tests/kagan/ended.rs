@@ -7,7 +7,7 @@ use kg_domain::ThreadStatus;
 use kg_kit::component::ActiveTheme as _;
 
 use super::{
-    bounds_of, click, open, row_top, run_program, run_shell, shows, thread_status, value_of,
+    bounds_of, click, label, open, row_top, run_program, run_shell, shows, thread_status, value_of,
     wait_for_mark, wait_until,
 };
 
@@ -22,9 +22,9 @@ fn a_clean_exit_marks_the_row_ended_and_names_the_code(cx: &mut TestAppContext) 
     let id = run_program(cx, line);
     wait_until(cx, |cx| thread_status(cx, &id) == ThreadStatus::Idle);
     let mark = format!("thread-mark-{}", id.0);
-    wait_for_mark(cx, window, &mark, "done");
-    click(cx, window, &format!("thread-{}", id.0));
     wait_for_mark(cx, window, &mark, "ended");
+    click(cx, window, &format!("thread-{}", id.0));
+    assert_eq!(label(cx, window, &mark), "ended");
     assert_eq!(
         value_of(cx, window, &format!("thread-{}", id.0)).as_deref(),
         Some("ended")

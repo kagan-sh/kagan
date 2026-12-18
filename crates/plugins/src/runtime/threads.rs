@@ -32,11 +32,12 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
         .declarations(include_str!("threads.d.ts"))
         .function("sidebar", |_| {
             with_app(|cx| {
-                serde_json::to_value(PluginSidebar::from(
-                    &Workspace::global(cx).read(cx).sidebar(cx),
-                ))
-                .map(to_host)
-                .map_err(error)
+                let workspace = Workspace::global(cx);
+                let workspace = workspace.read(cx);
+                let sidebar = workspace.sidebar(cx);
+                let view =
+                    PluginSidebar::new(&sidebar, |thread| workspace.thread_indicator(thread, cx));
+                serde_json::to_value(view).map(to_host).map_err(error)
             })?
         })
         .async_function("output", read_output);

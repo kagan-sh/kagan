@@ -502,10 +502,11 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
         let ui = crate::HostUi::global(cx).unwrap();
         cx.subscribe(&ui, move |_, event, _| {
             use crate::HostUiEvent::{
-                ChatDraft, Comment, LoadPage, OpenPanel, OpenThread, PostPage, Toast,
+                ChatDraft, Comment, LoadPage, OpenNewThread, OpenPanel, OpenThread, PostPage, Toast,
             };
             let (label, reply) = match event {
                 OpenThread { reply, .. } => ("openThread", reply),
+                OpenNewThread { reply, .. } => ("openNewThread", reply),
                 OpenPanel { reply, .. } => ("openPanel", reply),
                 Toast { reply, .. } => ("toast", reply),
                 Comment { reply, .. } => ("addComment", reply),
@@ -524,7 +525,14 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
     });
 
     let host = tool(cx, "host", Value::Null);
-    for key in ["log", "openThread", "openPanel", "toast", "addComment"] {
+    for key in [
+        "log",
+        "openThread",
+        "openNewThread",
+        "openPanel",
+        "toast",
+        "addComment",
+    ] {
         assert_ok(&host, key);
     }
     for key in [
@@ -533,16 +541,27 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
         "setStatus",
         "setStatusHide",
         "call",
+        "openNewThreadMissing",
     ] {
         assert_error(&host, key);
     }
+    let missing = host["openNewThreadMissing"]["error"]
+        .as_str()
+        .expect("missing project error");
+    assert!(missing.contains("project does not exist"), "{missing}");
     assert_eq!(host["pluginId"], CONTRACT);
     assert_eq!(host["settings"], json!({ "greeting": "hello" }));
     assert_eq!(host["threadOnScreen"], false);
     assert!(host["context"].is_object(), "{host}");
     assert!(host["theme"].is_object(), "{host}");
     let labels = seen.lock().unwrap().clone();
-    for expected in ["openThread", "openPanel", "toast", "addComment"] {
+    for expected in [
+        "openThread",
+        "openNewThread",
+        "openPanel",
+        "toast",
+        "addComment",
+    ] {
         assert!(labels.iter().any(|label| label == expected), "{labels:?}");
     }
 
@@ -648,6 +667,7 @@ fn the_threads_surface_answers_every_function(cx: &mut TestAppContext) {
     }
     assert_eq!(threads["sidebar"]["value"]["projects"], true);
     assert_eq!(threads["sidebar"]["value"]["threads"], true);
+    assert_eq!(threads["sidebar"]["value"]["indicators"], true);
     assert_eq!(threads["metadata"]["value"], json!({ "contract": true }));
     assert_eq!(threads["rename"]["value"]["title"], "Contract renamed");
     assert!(threads["events"]["value"].is_array(), "{threads}");

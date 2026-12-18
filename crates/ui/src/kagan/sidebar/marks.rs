@@ -321,7 +321,7 @@ pub(super) fn row_marks(
     match kind {
         Kind::Thread {
             id,
-            tone,
+            indicator,
             pinned,
             muted,
             agent,
@@ -330,10 +330,10 @@ pub(super) fn row_marks(
             custom_icon,
             ..
         } => (
-            Some(tone.word().into()),
+            Some(indicator.label().into()),
             Some(seal(
                 &id.0,
-                *tone,
+                crate::kagan::attention::tone(*indicator),
                 *agent,
                 *link,
                 provider,

@@ -488,9 +488,9 @@ fn append_thread(
     rows.push(Row {
         kind: Kind::Thread {
             id: thread.id.clone(),
-            tone: crate::kagan::attention::global(scope.cx)
+            indicator: kg_core::Workspace::global(scope.cx)
                 .read(scope.cx)
-                .tone(thread, scope.cx),
+                .thread_indicator(thread, scope.cx),
             pinned: thread.pinned,
             muted: thread.notify == kg_domain::ThreadNotify::Muted,
             depth,

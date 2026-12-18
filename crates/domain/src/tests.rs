@@ -2522,6 +2522,134 @@ fn edit_sent_and_continue_round_trip() {
     );
 }
 
+fn indicator_thread() -> Thread {
+    Thread {
+        id: ThreadId("thr_1".into()),
+        project_id: crate::ProjectId("prj_1".into()),
+        environment_id: None,
+        title: "Thread".into(),
+        title_locked: false,
+        provider: "sh".into(),
+        link: crate::Link::Terminal,
+        status: ThreadStatus::Idle,
+        visibility: Visibility::Visible,
+        parent_thread_id: None,
+        quiet: false,
+        notify: crate::ThreadNotify::Default,
+        lifecycle_owner_thread_id: None,
+        section_id: None,
+        pinned: false,
+        last_read_at: Some(Timestamp(1)),
+        latest_attention_at: Timestamp(1),
+        mark: crate::ThreadMark::None,
+        archived_at: None,
+        created_at: Timestamp(0),
+        updated_at: Timestamp(0),
+    }
+}
+
+#[test]
+fn thread_indicator_precedence_matches_the_built_in_sidebar() {
+    let mut base = indicator_thread();
+    let cases = [
+        (
+            (true, true, true),
+            ThreadStatus::Error,
+            crate::ThreadMark::Done,
+            None,
+            crate::ThreadIndicator::Needs,
+        ),
+        (
+            (true, false, false),
+            ThreadStatus::Error,
+            crate::ThreadMark::None,
+            None,
+            crate::ThreadIndicator::Failed,
+        ),
+        (
+            (true, false, false),
+            ThreadStatus::Active,
+            crate::ThreadMark::None,
+            None,
+            crate::ThreadIndicator::Working,
+        ),
+        (
+            (false, true, false),
+            ThreadStatus::Idle,
+            crate::ThreadMark::Done,
+            Some(1),
+            crate::ThreadIndicator::Ended,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Idle,
+            crate::ThreadMark::Done,
+            Some(1),
+            crate::ThreadIndicator::Unread,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Idle,
+            crate::ThreadMark::None,
+            None,
+            crate::ThreadIndicator::Unread,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Stopping,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Working,
+        ),
+        (
+            (true, false, false),
+            ThreadStatus::Starting,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Working,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Active,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Idle,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Idle,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Idle,
+        ),
+    ];
+    for ((busy, ended, asked), status, mark, read, expected) in cases {
+        base.status = status;
+        base.mark = mark;
+        base.last_read_at = read.map(Timestamp);
+        base.latest_attention_at = Timestamp(1);
+        assert_eq!(
+            crate::ThreadIndicator::of(&base, busy, ended, asked),
+            expected
+        );
+    }
+}
+
+#[test]
+fn thread_indicator_labels_match_the_built_in_sidebar() {
+    let labels = [
+        (crate::ThreadIndicator::Needs, "needs you"),
+        (crate::ThreadIndicator::Failed, "failed"),
+        (crate::ThreadIndicator::Working, "busy"),
+        (crate::ThreadIndicator::Ended, "ended"),
+        (crate::ThreadIndicator::Unread, "done"),
+        (crate::ThreadIndicator::Idle, "idle"),
+    ];
+    for (indicator, label) in labels {
+        assert_eq!(indicator.label(), label);
+    }
+}
+
 #[test]
 fn a_continue_title_is_plain_text_and_an_edit_is_bounded() {
     let titled = |title: Option<&str>| {
