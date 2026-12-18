@@ -14,8 +14,8 @@ pub(crate) use super::tabs::{
 #[cfg(target_os = "macos")]
 pub(crate) use super::web_panel::inject;
 pub(crate) use super::web_panel::{
-    TestPage, deliver as post, forget, page_failed, page_held, serve_page, testing_page,
-    testing_page_retried, testing_pages, testing_set_seen,
+    TestPage, deliver as post, forget, page_failed, page_held, page_load_failed, serve_page,
+    testing_page, testing_page_retried, testing_pages, testing_set_seen,
 };
 #[cfg(target_os = "macos")]
 pub(crate) use super::web_panel::{mark_stale, queue_page};

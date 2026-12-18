@@ -14,12 +14,13 @@ use webkit2gtk::{
     AutoplayPolicy, CookieManagerExt as _, CookiePersistentStorage, DownloadExt as _,
     FileChooserRequestExt as _, InputMethodContextExt as _, LoadEvent,
     NavigationPolicyDecisionExt as _, PermissionRequestExt as _, PolicyDecisionExt as _,
-    PolicyDecisionType, ScriptDialogType, SecurityManagerExt as _, SettingsExt as _,
-    URIRequestExt as _, URISchemeRequest, URISchemeRequestExt as _, URISchemeResponse,
-    URISchemeResponseExt as _, UserContentInjectedFrames, UserContentManager,
-    UserContentManagerExt as _, UserScript, UserScriptInjectionTime, WebContext,
-    WebContextExt as _, WebView, WebViewExt as _, WebsiteDataManager, WebsiteDataManagerExt as _,
-    WebsiteDataManagerExtManual as _, WebsiteDataTypes, WebsitePolicies,
+    PolicyDecisionType, ResponsePolicyDecisionExt, ScriptDialogType, SecurityManagerExt as _,
+    SettingsExt as _, URIRequestExt as _, URIResponseExt as _, URISchemeRequest,
+    URISchemeRequestExt as _, URISchemeResponse, URISchemeResponseExt as _,
+    UserContentInjectedFrames, UserContentManager, UserContentManagerExt as _, UserScript,
+    UserScriptInjectionTime, WebContext, WebContextExt as _, WebView, WebViewExt as _,
+    WebsiteDataManager, WebsiteDataManagerExt as _, WebsiteDataManagerExtManual as _,
+    WebsiteDataTypes, WebsitePolicies,
 };
 use x11::xlib;
 
@@ -458,6 +459,8 @@ fn wire(
         // SAFETY: the view is valid for the duration of the signal.
         unsafe { close_view.destroy() };
     });
+    let page_load_handler = page_load_handler
+        .map(|handler| std::rc::Rc::<dyn Fn(PageLoadEvent, String)>::from(handler));
     connect_loads(webview, page_load_handler, pending_scripts);
     if let Some(handler) = navigation_handler {
         webview.connect_decide_policy(move |_view, decision, decision_type| {
@@ -539,14 +542,15 @@ fn run_eval(webview: &WebView, eval: Eval) {
 
 fn connect_loads(
     webview: &WebView,
-    page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
+    page_load_handler: Option<std::rc::Rc<dyn Fn(PageLoadEvent, String)>>,
     pending_scripts: Pending,
 ) {
+    let changed = page_load_handler.clone();
     webview.connect_load_changed(move |webview, event| {
         let url = webview.uri().map_or_default(|uri| uri.to_string());
         match event {
             LoadEvent::Committed => {
-                if let Some(handler) = &page_load_handler {
+                if let Some(handler) = &changed {
                     handler(PageLoadEvent::Started, url);
                 }
                 if let Some(scripts) = pending_scripts.take() {
@@ -556,12 +560,41 @@ fn connect_loads(
                 }
             }
             LoadEvent::Finished => {
-                if let Some(handler) = &page_load_handler {
+                if let Some(handler) = &changed {
                     handler(PageLoadEvent::Finished, url);
                 }
             }
             _ => {}
         }
+    });
+    let Some(handler) = page_load_handler else {
+        return;
+    };
+    let failed = handler.clone();
+    webview.connect_load_failed(move |_webview, _event, uri, _error| {
+        failed(PageLoadEvent::Failed, uri.to_owned());
+        false
+    });
+    webview.connect_decide_policy(move |_view, decision, decision_type| {
+        if decision_type != PolicyDecisionType::Response {
+            return false;
+        }
+        let Some(policy) = decision.dynamic_cast_ref::<webkit2gtk::ResponsePolicyDecision>() else {
+            return false;
+        };
+        let Some(response) = policy.response() else {
+            return false;
+        };
+        let status = u16::try_from(response.status_code()).unwrap_or(0);
+        if !crate::failed_response(status) {
+            return false;
+        }
+        handler(
+            PageLoadEvent::Failed,
+            response.uri().map_or_default(|uri| uri.to_string()),
+        );
+        policy.ignore();
+        true
     });
 }
 

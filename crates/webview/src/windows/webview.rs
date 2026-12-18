@@ -12,8 +12,9 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2CompositionController, ICoreWebView2Controller, ICoreWebView2Controller2,
     ICoreWebView2Controller3, ICoreWebView2Controller4, ICoreWebView2ControllerOptions3,
     ICoreWebView2Environment, ICoreWebView2Environment5, ICoreWebView2Environment10,
-    ICoreWebView2EnvironmentOptions, ICoreWebView2Profile2, ICoreWebView2Settings5,
-    ICoreWebView2Settings6, ICoreWebView2WebResourceRequestedEventArgs,
+    ICoreWebView2EnvironmentOptions, ICoreWebView2NavigationCompletedEventArgs2,
+    ICoreWebView2Profile2, ICoreWebView2Settings5, ICoreWebView2Settings6,
+    ICoreWebView2WebResourceRequestedEventArgs,
 };
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, BrowserProcessExitedEventHandler,
@@ -457,12 +458,39 @@ fn add_page_load_handlers(
         started(PageLoadEvent::Started, url);
         Ok(())
     }));
-    let completed = NavigationCompletedEventHandler::create(Box::new(move |webview, _| {
+    let completed = NavigationCompletedEventHandler::create(Box::new(move |webview, args| {
         let Some(webview) = webview else {
             return Ok(());
         };
         let url = url_from_webview(&webview)?;
-        handler(PageLoadEvent::Finished, url);
+        let (success, status) = match args.as_ref() {
+            Some(args) => {
+                let mut ok = FALSE;
+                let mut code = 0;
+                // SAFETY: the completed event args are live on this UI thread.
+                unsafe {
+                    let success = args.IsSuccess(&raw mut ok).is_ok() && ok.as_bool();
+                    let status = args
+                        .cast::<ICoreWebView2NavigationCompletedEventArgs2>()
+                        .ok()
+                        .and_then(|args| args.HttpStatusCode(&raw mut code).ok().map(|()| code));
+                    (success, status)
+                }
+            }
+            None => (true, None),
+        };
+        let failed = !success
+            || status
+                .and_then(|code| u16::try_from(code).ok())
+                .is_some_and(crate::failed_response);
+        handler(
+            if failed {
+                PageLoadEvent::Failed
+            } else {
+                PageLoadEvent::Finished
+            },
+            url,
+        );
         Ok(())
     }));
     let mut token = 0i64;
@@ -616,15 +644,14 @@ fn respond_protocol(
     scheme: &str,
     handler: &(dyn Fn(Request) -> Response + Send + Sync),
 ) -> windows::core::Result<()> {
-    // SAFETY: the resource event args are live on this UI thread.
-    let webview_request = unsafe { args.Request()? };
-    // SAFETY: the web resource request is live on this UI thread.
-    let (uri, method) = unsafe {
+    // SAFETY: the resource event args and request are live on this UI thread.
+    let (_webview_request, uri, method) = unsafe {
+        let webview_request = args.Request()?;
         let mut uri = PWSTR::null();
         webview_request.Uri(&raw mut uri)?;
         let mut method = PWSTR::null();
         webview_request.Method(&raw mut method)?;
-        (take_pwstr(uri), take_pwstr(method))
+        (webview_request, take_pwstr(uri), take_pwstr(method))
     };
     if !is_workaround_uri(&uri, scheme) {
         return Ok(());

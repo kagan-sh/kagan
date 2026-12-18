@@ -103,8 +103,8 @@ mod tests;
 pub(crate) use tests::inject;
 #[cfg(test)]
 pub(crate) use tests::{
-    FakeControl, FakePage, TestPage, fake_page, page_failed, page_held, serve_page, testing_page,
-    testing_page_retried, testing_pages, testing_set_seen,
+    FakeControl, FakePage, TestPage, fake_page, page_failed, page_held, page_load_failed,
+    serve_page, testing_page, testing_page_retried, testing_pages, testing_set_seen,
 };
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use tests::{mark_stale, queue_page};

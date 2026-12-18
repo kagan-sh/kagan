@@ -1,8 +1,10 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
+use std::future::poll_fn;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
@@ -19,6 +21,8 @@ use super::{
     crash_limit_summary, program_label, restart_policy,
 };
 use crate::runtime::error_kind::{HostErrorKind, unloaded};
+
+const READER_DRAIN: Duration = Duration::from_millis(50);
 
 pub(super) struct Run {
     pub(super) shared: Arc<Shared>,
@@ -348,12 +352,32 @@ struct ChildRun {
 impl ChildRun {
     async fn finish(mut self) -> String {
         self.process.kill();
+        let deadline = Instant::now() + READER_DRAIN;
+        while self.readers.iter().any(|reader| !reader.is_ready()) && Instant::now() < deadline {
+            yield_once().await;
+        }
         for reader in self.readers.drain(..) {
-            let () = reader.await;
+            if reader.is_ready() {
+                let () = reader.await;
+            }
         }
         let ring = self.tail.lock().unwrap_or_else(PoisonError::into_inner);
         String::from_utf8_lossy(&ring.iter().copied().collect::<Vec<_>>()).into_owned()
     }
+}
+
+async fn yield_once() {
+    let mut yielded = false;
+    poll_fn(|cx| {
+        if yielded {
+            Poll::Ready(())
+        } else {
+            yielded = true;
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        }
+    })
+    .await;
 }
 
 fn spawn_child(

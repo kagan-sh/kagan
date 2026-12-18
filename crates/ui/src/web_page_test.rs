@@ -31,6 +31,15 @@ fn a_finished_load_reports_the_committed_epoch() {
 }
 
 #[test]
+fn a_failed_load_reports_the_committed_epoch() {
+    let mark = LoadMark::opening();
+    let (sender, receiver) = async_channel::bounded(4);
+    report_load(kg_webview::PageLoadEvent::Started, &mark, &sender);
+    report_load(kg_webview::PageLoadEvent::Failed, &mark, &sender);
+    assert_eq!(receiver.try_recv(), Ok(1));
+}
+
+#[test]
 fn a_missing_runtime_names_the_download() {
     let message = failure(&format!(
         "creating the environment failed: {}",

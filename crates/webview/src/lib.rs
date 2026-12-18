@@ -81,6 +81,11 @@ impl Error {
 pub enum PageLoadEvent {
     Started,
     Finished,
+    Failed,
+}
+
+pub(crate) fn failed_response(status: u16) -> bool {
+    (500..600).contains(&status)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

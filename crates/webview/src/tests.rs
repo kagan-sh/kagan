@@ -9,6 +9,16 @@ use crate::pending::{Eval, Pending, Queued};
 use crate::view::visible_bounds;
 
 #[test]
+fn a_server_error_response_fails_the_page_load() {
+    assert!(crate::failed_response(500));
+    assert!(crate::failed_response(503));
+    assert!(crate::failed_response(599));
+    assert!(!crate::failed_response(404));
+    assert!(!crate::failed_response(200));
+    assert!(!crate::failed_response(0));
+}
+
+#[test]
 fn visible_bounds_clip_at_fractional_scale() {
     let document = Bounds::new(point(px(0.5), px(0.5)), size(px(80.5), px(40.5)));
     let visible = Bounds::new(point(px(10.5), px(0.5)), size(px(70.5), px(30.0)));

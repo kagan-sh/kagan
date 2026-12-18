@@ -705,6 +705,56 @@ fn stop_programs_kills_a_running_sidecar(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui::test]
+fn a_normal_exit_is_reported_even_when_a_descendant_keeps_the_pipes_open(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("holder.sh", number, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(
+        cx,
+        "holder.sh",
+        r#"#!/bin/sh
+if [ ! -f runs ]; then
+  echo run > runs
+  python3 -c '
+import os, time
+os.setsid()
+open("held", "w").write(str(os.getpid()))
+while not os.path.exists("release"):
+    time.sleep(0.01)
+' &
+  while [ ! -f held ]; do sleep 0.01; done
+  echo ready
+  exit 0
+fi
+sleep 30
+"#,
+    );
+    let started = start(cx, &mut port, "holder.sh");
+    assert_eq!(started["state"], "running");
+    let seq = started["seq"].as_u64().expect("seq");
+    let receive = dispatched(cx, probe_op("changed", json!([seq])));
+    let restarting = decode(settled(cx, &receive, Duration::ZERO)).expect("restarting");
+    assert_eq!(restarting["state"], "restarting");
+    assert_eq!(restarting["reason"], "crashed");
+    assert_eq!(restarting["exitCode"], 0);
+    let tail = restarting["tail"].as_str().unwrap_or_default();
+    assert!(tail.contains("ready"), "{restarting}");
+    std::fs::write(data_dir(cx).join("release"), "go").unwrap();
+    sidecar_call(cx, "stop", json!([])).unwrap();
+    let held = wait_file(&data_dir(cx).join("held"));
+    let held = held.trim().to_owned();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while super::alive(&held) && Instant::now() < deadline {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(super::gone(&held));
+}
+
+#[cfg(unix)]
+#[gpui::test]
 fn closing_processes_while_restarting_spawns_nothing_after(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let mut port = free_port();
