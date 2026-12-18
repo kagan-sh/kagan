@@ -5,9 +5,7 @@ use std::time::Duration;
 
 use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{
-    ConfigOp, Op, OpError, OpResult, OutdatedPlugin, Plugin, PluginId, PluginOp, ThreadOp,
-};
+use kg_domain::{Op, OpError, OpResult, OutdatedPlugin, Plugin, PluginId, PluginOp, ThreadOp};
 use serde_json::json;
 
 use crate::host::Hold;
@@ -16,10 +14,59 @@ use crate::source;
 
 use super::{
     ID, activation_of, answer, answer_standalone, assert_folder_did_not_land, assert_folder_landed,
-    call, git, hold_at, install, installed, installing_now, loaded, open, open_kept, plugin_dir,
-    plugin_op, queue_folder, records, run, sample_manifest, save_notes_now, stored_value, thread,
-    tool_names, unique, write_plugin,
+    call, config_get, config_set, git, hold_at, install, installed, installing_now, loaded, open,
+    open_kept, plugin_dir, plugin_disable, plugin_enable, plugin_op, plugin_record, plugin_reload,
+    plugin_remove, plugin_update, queue_folder, records, run, sample_manifest, save_notes_now,
+    set_notes, standalone_approval, stored_value, thread, tool_names, unique, write_plugin,
 };
+
+fn git_plugin_repo(branch: &str) -> tempfile::TempDir {
+    let repo = tempfile::tempdir().unwrap();
+    let initial = format!("--initial-branch={branch}");
+    git(repo.path(), &["init", "--quiet", &initial]);
+    write_plugin(&repo.path().join("echo"), &sample_manifest());
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "--quiet", "-m", "one"]);
+    repo
+}
+
+fn install_approved(cx: &mut TestAppContext, source: String) {
+    let installing = plugin_op(cx, install(source, Some(thread()), Some("echo")));
+    answer(cx, "approve");
+    cx.foreground_executor().block_test(installing).unwrap();
+}
+
+fn newer_manifest(version: &str) -> serde_json::Value {
+    let mut manifest = sample_manifest();
+    manifest["version"] = json!(version);
+    manifest
+}
+
+fn commit_plugin(repo: &Path, manifest: &serde_json::Value) {
+    write_plugin(&repo.join("echo"), manifest);
+    git(repo, &["commit", "--quiet", "-am", "two"]);
+}
+
+fn install_git_repo(cx: &mut TestAppContext, repo: &Path, reference: &str) {
+    let source = format!("git:{}@{reference}", repo.display());
+    open(cx, &[]);
+    install_approved(cx, source);
+}
+
+fn approve_update(cx: &mut TestAppContext) {
+    let updating = plugin_op(
+        cx,
+        plugin_update(
+            kg_domain::UpdateTarget::One(PluginId(ID.into())),
+            Some(thread()),
+        ),
+    );
+    assert_eq!(
+        answer(cx, "approve").title,
+        format!("Update Echo to 1.0.0 ({ID})?")
+    );
+    cx.foreground_executor().block_test(updating).unwrap();
+}
 
 #[test]
 fn clear_staging_removes_only_the_staging_folders() {
@@ -160,10 +207,7 @@ fn an_install_or_removal_whose_command_stopped_never_acts(cx: &mut TestAppContex
     let (present, gone) = async_channel::bounded::<()>(1);
     let removing = cx.update(|cx| {
         Workspace::dispatch_for(
-            Op::Plugin(PluginOp::Remove {
-                id: PluginId(ID.into()),
-                thread_id: None,
-            }),
+            Op::Plugin(plugin_remove(ID, None)),
             Some(kg_core::Requester::new(gone)),
             cx,
         )
@@ -188,14 +232,7 @@ fn installing_needs_a_person_with_or_without_a_thread(cx: &mut TestAppContext) {
     open(cx, &[]);
 
     let standalone = plugin_op(cx, install(source.clone(), None, None));
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .cloned()
-            .unwrap()
-    });
+    let approval = standalone_approval(cx);
     assert!(approval.detail.as_ref().is_some_and(|detail| {
         detail
             .powers
@@ -274,14 +311,7 @@ fn a_sidecar_manifest_installs_and_the_card_lists_its_program(cx: &mut TestAppCo
     open(cx, &[]);
 
     let pending = plugin_op(cx, install(source, None, None));
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .cloned()
-            .unwrap()
-    });
+    let approval = standalone_approval(cx);
     let detail = approval.detail.expect("the card's parts");
     assert!(
         detail.powers.iter().any(|power| power
@@ -299,18 +329,12 @@ fn a_sidecar_manifest_installs_and_the_card_lists_its_program(cx: &mut TestAppCo
 
 #[gpui::test]
 fn git_installs_lock_to_a_commit_and_updates_ask_only_for_new_powers(cx: &mut TestAppContext) {
-    let repo = tempfile::tempdir().unwrap();
-    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
-    write_plugin(&repo.path().join("echo"), &sample_manifest());
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "--quiet", "-m", "one"]);
+    let repo = git_plugin_repo("main");
     let first = git(repo.path(), &["rev-parse", "HEAD"]);
     let source = format!("git:{}@main", repo.path().display());
     open(cx, &[]);
 
-    let installing = plugin_op(cx, install(source.clone(), Some(thread()), Some("echo")));
-    answer(cx, "approve");
-    cx.foreground_executor().block_test(installing).unwrap();
+    install_approved(cx, source.clone());
     let [record] = records(cx).try_into().unwrap();
     assert_eq!(record.commit.as_deref(), Some(first.as_str()));
     assert!(record.root.ends_with(Path::new(&first).join("echo")));
@@ -323,21 +347,17 @@ fn git_installs_lock_to_a_commit_and_updates_ask_only_for_new_powers(cx: &mut Te
         }
     );
 
-    let update = |thread_id| PluginOp::Update {
-        target: kg_domain::UpdateTarget::One(PluginId(ID.into())),
-        thread_id,
-    };
+    let update =
+        |thread_id| plugin_update(kg_domain::UpdateTarget::One(PluginId(ID.into())), thread_id);
     assert_eq!(
         run(cx, Op::Plugin(update(None))).unwrap(),
         OpResult::Done,
         "the same commit needs no approval"
     );
 
-    let mut grown = sample_manifest();
-    grown["version"] = json!("1.1.0");
+    let mut grown = newer_manifest("1.1.0");
     grown["powers"]["run"] = json!([{ "program": "gh" }]);
-    write_plugin(&repo.path().join("echo"), &grown);
-    git(repo.path(), &["commit", "--quiet", "-am", "two"]);
+    commit_plugin(repo.path(), &grown);
     let second = git(repo.path(), &["rev-parse", "HEAD"]);
 
     let declined = plugin_op(cx, update(None));
@@ -371,14 +391,13 @@ fn git_sources_need_a_ref() {
 fn powers_that_grow_on_disk_are_not_loaded_until_approved(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
-    let id = || PluginId(ID.into());
 
     let mut grown = sample_manifest();
     grown["powers"]["clipboard"]["read"] = json!(true);
     grown["powers"]["fetch"] = json!([{ "host": "api.github.com", "methods": ["POST"] }]);
     write_plugin(plugin.path(), &grown);
-    run(cx, Op::Plugin(PluginOp::Disable { id: id() })).unwrap();
-    let error = run(cx, Op::Plugin(PluginOp::Enable { id: id() })).unwrap_err();
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
+    let error = run(cx, Op::Plugin(plugin_enable(ID))).unwrap_err();
     assert!(
         error
             .to_string()
@@ -391,19 +410,8 @@ fn powers_that_grow_on_disk_are_not_loaded_until_approved(cx: &mut TestAppContex
         Err(OpError::NotFound(_))
     ));
 
-    let updating = plugin_op(
-        cx,
-        PluginOp::Update {
-            target: kg_domain::UpdateTarget::One(id()),
-            thread_id: Some(thread()),
-        },
-    );
-    assert_eq!(
-        answer(cx, "approve").title,
-        format!("Update Echo to 1.0.0 ({ID})?")
-    );
-    cx.foreground_executor().block_test(updating).unwrap();
-    run(cx, Op::Plugin(PluginOp::Enable { id: id() })).unwrap();
+    approve_update(cx);
+    run(cx, Op::Plugin(plugin_enable(ID))).unwrap();
     assert_eq!(
         tool_names(cx).1,
         ["echo", "broken", "hang", "peek", "skill_load"]
@@ -425,20 +433,22 @@ fn a_folder_setting_is_approved_by_a_person(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let notes = tempfile::tempdir().unwrap();
     open(cx, &[installed(plugin.path())]);
-    let set = |thread_id| PluginOp::Config {
-        id: PluginId(ID.into()),
-        op: ConfigOp::Set {
-            key: "notes".into(),
-            value: Some(json!(notes.path().display().to_string())),
-        },
-        thread_id,
-    };
 
-    let declined = plugin_op(cx, set(None));
+    let declined = plugin_op(
+        cx,
+        config_set("notes", json!(notes.path().display().to_string()), None),
+    );
     answer_standalone(cx, "decline");
     assert!(cx.foreground_executor().block_test(declined).is_err());
 
-    let setting = plugin_op(cx, set(Some(thread())));
+    let setting = plugin_op(
+        cx,
+        config_set(
+            "notes",
+            json!(notes.path().display().to_string()),
+            Some(thread()),
+        ),
+    );
     let path = dunce::canonicalize(notes.path()).unwrap();
     assert_eq!(
         answer(cx, "approve").title,
@@ -446,17 +456,7 @@ fn a_folder_setting_is_approved_by_a_person(cx: &mut TestAppContext) {
     );
     cx.foreground_executor().block_test(setting).unwrap();
     assert_eq!(
-        run(
-            cx,
-            Op::Plugin(PluginOp::Config {
-                id: PluginId(ID.into()),
-                op: ConfigOp::Get {
-                    key: "notes".into()
-                },
-                thread_id: None,
-            })
-        )
-        .unwrap(),
+        run(cx, config_get("notes")).unwrap(),
         OpResult::Setting(json!(path.display().to_string()))
     );
 }
@@ -469,25 +469,13 @@ fn an_update_that_adds_a_read_folder_asks_again(cx: &mut TestAppContext) {
     let mut grown = sample_manifest();
     grown["powers"]["read"] = json!([folder]);
     write_plugin(plugin.path(), &grown);
-    let id = || PluginId(ID.into());
-    run(cx, Op::Plugin(PluginOp::Disable { id: id() })).unwrap();
-    let error = run(cx, Op::Plugin(PluginOp::Enable { id: id() })).unwrap_err();
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
+    let error = run(cx, Op::Plugin(plugin_enable(ID))).unwrap_err();
     assert!(
         error.to_string().contains(&format!("reads {folder}")),
         "{error}"
     );
-    let updating = plugin_op(
-        cx,
-        PluginOp::Update {
-            target: kg_domain::UpdateTarget::One(id()),
-            thread_id: Some(thread()),
-        },
-    );
-    assert_eq!(
-        answer(cx, "approve").title,
-        format!("Update Echo to 1.0.0 ({ID})?")
-    );
-    cx.foreground_executor().block_test(updating).unwrap();
+    approve_update(cx);
 }
 
 #[gpui::test]
@@ -498,22 +486,13 @@ fn disabling_while_a_folder_waits_for_approval_keeps_it_disabled(cx: &mut TestAp
 
     let setting = plugin_op(
         cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "notes".into(),
-                value: Some(json!(notes.path().display().to_string())),
-            },
-            thread_id: Some(thread()),
-        },
+        config_set(
+            "notes",
+            json!(notes.path().display().to_string()),
+            Some(thread()),
+        ),
     );
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
     answer(cx, "approve");
     let error = cx.foreground_executor().block_test(setting).unwrap_err();
     assert!(
@@ -540,24 +519,8 @@ fn a_save_held_across_reload_does_not_persist(cx: &mut TestAppContext) {
     open(cx, &[installed(plugin.path())]);
     let before = activation_of(cx);
     let release = hold_at(cx, Hold::Write);
-    let setting = plugin_op(
-        cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "sounds".into(),
-                value: Some(json!(false)),
-            },
-            thread_id: None,
-        },
-    );
-    let reloading = plugin_op(
-        cx,
-        PluginOp::Reload {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        },
-    );
+    let setting = plugin_op(cx, config_set("sounds", json!(false), None));
+    let reloading = plugin_op(cx, plugin_reload(ID, None));
     release.try_send(()).unwrap();
     cx.foreground_executor().block_test(reloading).unwrap();
     assert_ne!(activation_of(cx), before);
@@ -567,17 +530,7 @@ fn a_save_held_across_reload_does_not_persist(cx: &mut TestAppContext) {
         "{error}"
     );
     assert_eq!(
-        run(
-            cx,
-            Op::Plugin(PluginOp::Config {
-                id: PluginId(ID.into()),
-                op: ConfigOp::Get {
-                    key: "sounds".into(),
-                },
-                thread_id: None,
-            }),
-        )
-        .unwrap(),
+        run(cx, config_get("sounds")).unwrap(),
         OpResult::Setting(json!(true))
     );
     assert_eq!(stored_value(cx, "sounds"), None);
@@ -588,46 +541,16 @@ fn a_save_held_across_disable_and_enable_does_not_persist(cx: &mut TestAppContex
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
     let release = hold_at(cx, Hold::Write);
-    let setting = plugin_op(
-        cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "sounds".into(),
-                value: Some(json!(false)),
-            },
-            thread_id: None,
-        },
-    );
-    let disabling = plugin_op(
-        cx,
-        PluginOp::Disable {
-            id: PluginId(ID.into()),
-        },
-    );
-    let enabling = plugin_op(
-        cx,
-        PluginOp::Enable {
-            id: PluginId(ID.into()),
-        },
-    );
+    let setting = plugin_op(cx, config_set("sounds", json!(false), None));
+    let disabling = plugin_op(cx, plugin_disable(ID));
+    let enabling = plugin_op(cx, plugin_enable(ID));
     release.try_send(()).unwrap();
     cx.foreground_executor().block_test(disabling).unwrap();
     cx.foreground_executor().block_test(enabling).unwrap();
     assert!(cx.foreground_executor().block_test(setting).is_err());
     assert_eq!(stored_value(cx, "sounds"), None);
     assert_eq!(
-        run(
-            cx,
-            Op::Plugin(PluginOp::Config {
-                id: PluginId(ID.into()),
-                op: ConfigOp::Get {
-                    key: "sounds".into(),
-                },
-                thread_id: None,
-            }),
-        )
-        .unwrap(),
+        run(cx, config_get("sounds")).unwrap(),
         OpResult::Setting(json!(true))
     );
 }
@@ -637,13 +560,7 @@ fn a_folder_save_queued_across_reload_does_not_persist(cx: &mut TestAppContext) 
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
     let (release, setting, _notes) = queue_folder(cx);
-    let reloading = plugin_op(
-        cx,
-        PluginOp::Reload {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        },
-    );
+    let reloading = plugin_op(cx, plugin_reload(ID, None));
     release.try_send(()).unwrap();
     cx.foreground_executor().block_test(reloading).unwrap();
     assert!(cx.foreground_executor().block_test(setting).is_err());
@@ -664,10 +581,10 @@ fn a_failed_update_leaves_a_running_plugin_active(cx: &mut TestAppContext) {
     cx.foreground_executor().block_test(removed).unwrap();
     let error = run(
         cx,
-        Op::Plugin(PluginOp::Update {
-            target: kg_domain::UpdateTarget::One(PluginId(ID.into())),
-            thread_id: None,
-        }),
+        Op::Plugin(plugin_update(
+            kg_domain::UpdateTarget::One(PluginId(ID.into())),
+            None,
+        )),
     )
     .unwrap_err();
     assert!(error.to_string().contains("plugin was removed"), "{error}");
@@ -681,10 +598,7 @@ fn a_folder_save_queued_across_update_does_not_persist(cx: &mut TestAppContext) 
     let (release, setting, _notes) = queue_folder(cx);
     let updating = plugin_op(
         cx,
-        PluginOp::Update {
-            target: kg_domain::UpdateTarget::One(PluginId(ID.into())),
-            thread_id: None,
-        },
+        plugin_update(kg_domain::UpdateTarget::One(PluginId(ID.into())), None),
     );
     release.try_send(()).unwrap();
     cx.foreground_executor().block_test(updating).unwrap();
@@ -697,18 +611,8 @@ fn a_folder_save_queued_across_disable_and_enable_does_not_persist(cx: &mut Test
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
     let (release, setting, _notes) = queue_folder(cx);
-    let disabling = plugin_op(
-        cx,
-        PluginOp::Disable {
-            id: PluginId(ID.into()),
-        },
-    );
-    let enabling = plugin_op(
-        cx,
-        PluginOp::Enable {
-            id: PluginId(ID.into()),
-        },
-    );
+    let disabling = plugin_op(cx, plugin_disable(ID));
+    let enabling = plugin_op(cx, plugin_enable(ID));
     release.try_send(()).unwrap();
     cx.foreground_executor().block_test(disabling).unwrap();
     cx.foreground_executor().block_test(enabling).unwrap();
@@ -725,12 +629,7 @@ fn a_folder_save_on_the_new_activation_survives_enable(cx: &mut TestAppContext) 
     installed.enabled = false;
     open(cx, &[installed]);
     let release = hold_at(cx, Hold::Activation);
-    let enabling = plugin_op(
-        cx,
-        PluginOp::Enable {
-            id: PluginId(ID.into()),
-        },
-    );
+    let enabling = plugin_op(cx, plugin_enable(ID));
     let (_notes, path) = save_notes_now(cx);
     release.try_send(()).unwrap();
     cx.foreground_executor().block_test(enabling).unwrap();
@@ -745,13 +644,7 @@ fn a_folder_save_on_the_new_activation_survives_reload(cx: &mut TestAppContext) 
     open(cx, &[installed(plugin.path())]);
     let before = activation_of(cx);
     let release = hold_at(cx, Hold::Activation);
-    let reloading = plugin_op(
-        cx,
-        PluginOp::Reload {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        },
-    );
+    let reloading = plugin_op(cx, plugin_reload(ID, None));
     assert_ne!(activation_of(cx), before);
     let (_notes, path) = save_notes_now(cx);
     release.try_send(()).unwrap();
@@ -764,18 +657,8 @@ fn a_folder_save_on_the_new_activation_survives_disable(cx: &mut TestAppContext)
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
     let release = hold_at(cx, Hold::Lifecycle);
-    let disabling = plugin_op(
-        cx,
-        PluginOp::Disable {
-            id: PluginId(ID.into()),
-        },
-    );
-    let enabling = plugin_op(
-        cx,
-        PluginOp::Enable {
-            id: PluginId(ID.into()),
-        },
-    );
+    let disabling = plugin_op(cx, plugin_disable(ID));
+    let enabling = plugin_op(cx, plugin_enable(ID));
     cx.foreground_executor().block_test(enabling).unwrap();
     let (_notes, path) = save_notes_now(cx);
     release.try_send(()).unwrap();
@@ -790,26 +673,10 @@ fn a_folder_save_held_across_remove_and_reinstall_does_not_persist(cx: &mut Test
     let path = dunce::canonicalize(notes.path()).unwrap();
     open(cx, &[installed(plugin.path())]);
     let release = hold_at(cx, Hold::Commit);
-    let setting = plugin_op(
-        cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "notes".into(),
-                value: Some(json!(notes.path().display().to_string())),
-            },
-            thread_id: Some(thread()),
-        },
-    );
+    let setting = set_notes(cx, &notes);
     answer(cx, "approve");
     cx.run_until_parked();
-    let removing = plugin_op(
-        cx,
-        PluginOp::Remove {
-            id: PluginId(ID.into()),
-            thread_id: Some(thread()),
-        },
-    );
+    let removing = plugin_op(cx, plugin_remove(ID, Some(thread())));
     answer(cx, "approve");
     cx.foreground_executor().block_test(removing).unwrap();
     release.try_send(()).unwrap();
@@ -832,33 +699,13 @@ fn a_folder_save_keeps_the_activation_and_a_decline_stores_nothing(cx: &mut Test
     let notes = tempfile::tempdir().unwrap();
     open(cx, &[installed(plugin.path())]);
     let before = activation_of(cx);
-    let setting = plugin_op(
-        cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "notes".into(),
-                value: Some(json!(notes.path().display().to_string())),
-            },
-            thread_id: Some(thread()),
-        },
-    );
+    let setting = set_notes(cx, &notes);
     answer(cx, "approve");
     cx.foreground_executor().block_test(setting).unwrap();
     assert_eq!(activation_of(cx), before);
     assert!(stored_value(cx, "notes").is_some());
 
-    let again = plugin_op(
-        cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "notes".into(),
-                value: Some(json!(notes.path().display().to_string())),
-            },
-            thread_id: Some(thread()),
-        },
-    );
+    let again = set_notes(cx, &notes);
     answer(cx, "decline");
     assert!(cx.foreground_executor().block_test(again).is_err());
     assert_eq!(activation_of(cx), before);
@@ -876,22 +723,12 @@ fn a_folder_approved_while_an_update_waits_is_kept(cx: &mut TestAppContext) {
     write_plugin(plugin.path(), &grown);
     let updating = plugin_op(
         cx,
-        PluginOp::Update {
-            target: kg_domain::UpdateTarget::One(PluginId(ID.into())),
-            thread_id: Some(thread()),
-        },
+        plugin_update(
+            kg_domain::UpdateTarget::One(PluginId(ID.into())),
+            Some(thread()),
+        ),
     );
-    let setting = plugin_op(
-        cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "notes".into(),
-                value: Some(json!(notes.path().display().to_string())),
-            },
-            thread_id: Some(thread()),
-        },
-    );
+    let setting = set_notes(cx, &notes);
     let Ok(OpResult::Interactions(pending)) =
         run(cx, Op::Thread(ThreadOp::Interactions { id: thread() }))
     else {
@@ -932,19 +769,8 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers(cx: &mut TestAppContext
         changed.to_string(),
     )
     .unwrap();
-    let reload = |thread_id| PluginOp::Reload {
-        id: PluginId(ID.into()),
-        thread_id,
-    };
-    let declined = plugin_op(cx, reload(None));
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .cloned()
-            .expect("a standalone approval")
-    });
+    let declined = plugin_op(cx, plugin_reload(ID, None));
+    let approval = standalone_approval(cx);
     assert!(approval.detail.as_ref().is_some_and(|detail| {
         detail
             .powers
@@ -954,7 +780,7 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers(cx: &mut TestAppContext
     assert_eq!(approval.options[0].label, "Cancel");
     answer_standalone(cx, "decline");
     assert!(cx.foreground_executor().block_test(declined).is_err());
-    let pending = plugin_op(cx, reload(Some(thread())));
+    let pending = plugin_op(cx, plugin_reload(ID, Some(thread())));
     assert!(answer(cx, "decline").detail.is_some_and(|detail| {
         detail
             .powers
@@ -979,14 +805,11 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers(cx: &mut TestAppContext
         cx.foreground_executor().block_test(pending).unwrap(),
         OpResult::Plugins(_)
     ));
-    assert_eq!(run(cx, Op::Plugin(reload(None))).unwrap(), OpResult::Done);
-    let removing = plugin_op(
-        cx,
-        PluginOp::Remove {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        },
+    assert_eq!(
+        run(cx, Op::Plugin(plugin_reload(ID, None))).unwrap(),
+        OpResult::Done
     );
+    let removing = plugin_op(cx, plugin_remove(ID, None));
     answer_standalone(cx, "approve");
     cx.foreground_executor().block_test(removing).unwrap();
     assert!(
@@ -1003,11 +826,7 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers(cx: &mut TestAppContext
 fn removing_a_plugin_waits_for_a_person(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
-    let remove = |thread_id| PluginOp::Remove {
-        id: PluginId(ID.into()),
-        thread_id,
-    };
-    let removing = plugin_op(cx, remove(Some(thread())));
+    let removing = plugin_op(cx, plugin_remove(ID, Some(thread())));
     assert_eq!(answer(cx, "decline").title, format!("Remove “{ID}”?"));
     let error = cx.foreground_executor().block_test(removing).unwrap_err();
     assert!(
@@ -1018,7 +837,7 @@ fn removing_a_plugin_waits_for_a_person(cx: &mut TestAppContext) {
     );
     assert_eq!(records(cx).len(), 1);
 
-    let removing = plugin_op(cx, remove(Some(thread())));
+    let removing = plugin_op(cx, plugin_remove(ID, Some(thread())));
     answer(cx, "approve");
     assert_eq!(
         cx.foreground_executor().block_test(removing).unwrap(),
@@ -1061,13 +880,7 @@ fn removing_a_plugin_defers_and_retries_store_delete_past_the_drop_turn(cx: &mut
             .plugin_data(&PluginId(ID.into()))
     });
     crate::keep_store(&data, "board").expect("store");
-    let removing = plugin_op(
-        cx,
-        PluginOp::Remove {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        },
-    );
+    let removing = plugin_op(cx, plugin_remove(ID, None));
     answer_standalone(cx, "approve");
     cx.run_until_parked();
     assert!(dropped.get(), "pages drop in the remove turn");
@@ -1118,20 +931,8 @@ fn reload_stops_when_the_plugin_was_removed(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
     let release = hold_at(cx, Hold::Keep);
-    let reloading = plugin_op(
-        cx,
-        PluginOp::Reload {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        },
-    );
-    let removing = plugin_op(
-        cx,
-        PluginOp::Remove {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        },
-    );
+    let reloading = plugin_op(cx, plugin_reload(ID, None));
+    let removing = plugin_op(cx, plugin_remove(ID, None));
     answer_standalone(cx, "approve");
     cx.foreground_executor().block_test(removing).unwrap();
     release.try_send(()).unwrap();
@@ -1204,18 +1005,13 @@ fn cancel_stops_a_git_install_and_leaves_nothing_staged(cx: &mut TestAppContext)
 fn the_plugin_list_hides_a_token_in_a_git_source(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     write_plugin(plugin.path(), &sample_manifest());
-    let root = dunce::canonicalize(plugin.path()).unwrap();
     let record = Plugin {
-        id: PluginId(ID.into()),
         source: "git:https://user:tok3n@example.com/acme/echo.git@main".into(),
-        approved: json!({"powers": {}, "downloads": {}}),
-        root,
-        commit: None,
-        enabled: true,
-        skills: Vec::new(),
-        error: None,
-        note: None,
-        state: None,
+        ..plugin_record(
+            plugin.path(),
+            PluginId(ID.into()),
+            json!({"powers": {}, "downloads": {}}),
+        )
     };
     open(cx, &[record]);
     let OpResult::Plugins(list) = run(cx, Op::Plugin(PluginOp::List)).unwrap() else {
@@ -1233,19 +1029,11 @@ fn a_plugin_that_did_not_start_says_why_when_listed(cx: &mut TestAppContext) {
     let mut old = sample_manifest();
     old["ui"] = json!({"toolbar": [{"id": "canvas-open", "view": "CanvasButton"}]});
     std::fs::write(plugin.path().join(crate::manifest::FILE), old.to_string()).unwrap();
-    let root = dunce::canonicalize(plugin.path()).unwrap();
-    let record = Plugin {
-        id: PluginId(ID.into()),
-        source: root.display().to_string(),
-        approved: json!({"powers": {}, "downloads": {}}),
-        root,
-        commit: None,
-        enabled: true,
-        skills: Vec::new(),
-        error: None,
-        note: None,
-        state: None,
-    };
+    let record = plugin_record(
+        plugin.path(),
+        PluginId(ID.into()),
+        json!({"powers": {}, "downloads": {}}),
+    );
     open(cx, &[record]);
     let OpResult::Plugins(list) = run(cx, Op::Plugin(PluginOp::List)).unwrap() else {
         panic!("list returned no plugins");
@@ -1296,18 +1084,9 @@ fn a_failed_store_delete_keeps_its_id_and_says_why(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn outdated_lists_a_git_plugin_behind_its_ref_and_update_all_moves_it(cx: &mut TestAppContext) {
-    let repo = tempfile::tempdir().unwrap();
-    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
-    write_plugin(&repo.path().join("echo"), &sample_manifest());
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "--quiet", "-m", "one"]);
+    let repo = git_plugin_repo("main");
     let first = git(repo.path(), &["rev-parse", "HEAD"]);
-    let source = format!("git:{}@main", repo.path().display());
-    open(cx, &[]);
-
-    let installing = plugin_op(cx, install(source, Some(thread()), Some("echo")));
-    answer(cx, "approve");
-    cx.foreground_executor().block_test(installing).unwrap();
+    install_git_repo(cx, repo.path(), "main");
     assert_eq!(
         run(cx, Op::Plugin(PluginOp::Outdated)).unwrap(),
         OpResult::Outdated {
@@ -1317,10 +1096,7 @@ fn outdated_lists_a_git_plugin_behind_its_ref_and_update_all_moves_it(cx: &mut T
         "a plugin on its newest commit is not behind"
     );
 
-    let mut newer = sample_manifest();
-    newer["version"] = json!("1.1.0");
-    write_plugin(&repo.path().join("echo"), &newer);
-    git(repo.path(), &["commit", "--quiet", "-am", "two"]);
+    commit_plugin(repo.path(), &newer_manifest("1.1.0"));
     let second = git(repo.path(), &["rev-parse", "HEAD"]);
     assert_eq!(
         run(cx, Op::Plugin(PluginOp::Outdated)).unwrap(),
@@ -1339,10 +1115,7 @@ fn outdated_lists_a_git_plugin_behind_its_ref_and_update_all_moves_it(cx: &mut T
     assert_eq!(
         run(
             cx,
-            Op::Plugin(PluginOp::Update {
-                target: kg_domain::UpdateTarget::All,
-                thread_id: None,
-            })
+            Op::Plugin(plugin_update(kg_domain::UpdateTarget::All, None))
         )
         .unwrap(),
         OpResult::Updated {
@@ -1354,53 +1127,31 @@ fn outdated_lists_a_git_plugin_behind_its_ref_and_update_all_moves_it(cx: &mut T
     assert_eq!(records(cx)[0].commit.as_deref(), Some(second.as_str()));
 }
 
-#[gpui::test]
-fn a_plugin_pinned_to_a_commit_is_not_checked(cx: &mut TestAppContext) {
-    let repo = tempfile::tempdir().unwrap();
-    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
-    write_plugin(&repo.path().join("echo"), &sample_manifest());
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "--quiet", "-m", "one"]);
-    let first = git(repo.path(), &["rev-parse", "HEAD"]);
-    let source = format!("git:{}@{first}", repo.path().display());
-    open(cx, &[]);
-
-    let installing = plugin_op(cx, install(source, Some(thread()), Some("echo")));
-    answer(cx, "approve");
-    cx.foreground_executor().block_test(installing).unwrap();
-    let mut newer = sample_manifest();
-    newer["version"] = json!("1.1.0");
-    write_plugin(&repo.path().join("echo"), &newer);
-    git(repo.path(), &["commit", "--quiet", "-am", "two"]);
+fn assert_not_behind(cx: &mut TestAppContext, message: &str) {
     assert_eq!(
         run(cx, Op::Plugin(PluginOp::Outdated)).unwrap(),
         OpResult::Outdated {
             plugins: vec![],
             failed: vec![]
-        }
+        },
+        "{message}"
     );
 }
 
 #[gpui::test]
-fn outdated_checks_a_branch_whose_name_looks_like_a_hash(cx: &mut TestAppContext) {
-    let repo = tempfile::tempdir().unwrap();
-    git(
-        repo.path(),
-        &["init", "--quiet", "--initial-branch=cafe123"],
-    );
-    write_plugin(&repo.path().join("echo"), &sample_manifest());
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "--quiet", "-m", "one"]);
-    let source = format!("git:{}@cafe123", repo.path().display());
-    open(cx, &[]);
-    let installing = plugin_op(cx, install(source, Some(thread()), Some("echo")));
-    answer(cx, "approve");
-    cx.foreground_executor().block_test(installing).unwrap();
+fn a_plugin_pinned_to_a_commit_is_not_checked(cx: &mut TestAppContext) {
+    let repo = git_plugin_repo("main");
+    let first = git(repo.path(), &["rev-parse", "HEAD"]);
+    install_git_repo(cx, repo.path(), &first);
+    commit_plugin(repo.path(), &newer_manifest("1.1.0"));
+    assert_not_behind(cx, "a commit-pinned plugin is not behind");
+}
 
-    let mut newer = sample_manifest();
-    newer["version"] = json!("1.1.0");
-    write_plugin(&repo.path().join("echo"), &newer);
-    git(repo.path(), &["commit", "--quiet", "-am", "two"]);
+#[gpui::test]
+fn outdated_checks_a_branch_whose_name_looks_like_a_hash(cx: &mut TestAppContext) {
+    let repo = git_plugin_repo("cafe123");
+    install_git_repo(cx, repo.path(), "cafe123");
+    commit_plugin(repo.path(), &newer_manifest("1.1.0"));
     let second = git(repo.path(), &["rev-parse", "HEAD"]);
     let OpResult::Outdated { plugins, failed } = run(cx, Op::Plugin(PluginOp::Outdated)).unwrap()
     else {
@@ -1413,44 +1164,20 @@ fn outdated_checks_a_branch_whose_name_looks_like_a_hash(cx: &mut TestAppContext
 
 #[gpui::test]
 fn an_annotated_tag_pin_is_not_behind(cx: &mut TestAppContext) {
-    let repo = tempfile::tempdir().unwrap();
-    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
-    write_plugin(&repo.path().join("echo"), &sample_manifest());
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "--quiet", "-m", "one"]);
+    let repo = git_plugin_repo("main");
     git(repo.path(), &["tag", "-a", "v1", "-m", "release"]);
-    let source = format!("git:{}@v1", repo.path().display());
-    open(cx, &[]);
-    let installing = plugin_op(cx, install(source, Some(thread()), Some("echo")));
-    answer(cx, "approve");
-    cx.foreground_executor().block_test(installing).unwrap();
-
-    let mut newer = sample_manifest();
-    newer["version"] = json!("1.1.0");
-    write_plugin(&repo.path().join("echo"), &newer);
-    git(repo.path(), &["commit", "--quiet", "-am", "two"]);
-    assert_eq!(
-        run(cx, Op::Plugin(PluginOp::Outdated)).unwrap(),
-        OpResult::Outdated {
-            plugins: vec![],
-            failed: vec![]
-        },
-        "the tag still names the first commit, so nothing is behind"
+    install_git_repo(cx, repo.path(), "v1");
+    commit_plugin(repo.path(), &newer_manifest("1.1.0"));
+    assert_not_behind(
+        cx,
+        "the tag still names the first commit, so nothing is behind",
     );
 }
 
 #[gpui::test]
 fn a_plugin_whose_remote_is_gone_is_reported_not_hidden(cx: &mut TestAppContext) {
-    let repo = tempfile::tempdir().unwrap();
-    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
-    write_plugin(&repo.path().join("echo"), &sample_manifest());
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "--quiet", "-m", "one"]);
-    let source = format!("git:{}@main", repo.path().display());
-    open(cx, &[]);
-    let installing = plugin_op(cx, install(source, Some(thread()), Some("echo")));
-    answer(cx, "approve");
-    cx.foreground_executor().block_test(installing).unwrap();
+    let repo = git_plugin_repo("main");
+    install_git_repo(cx, repo.path(), "main");
     // Move the repo away instead of deleting it: git's read-only object files do not delete on Windows.
     let elsewhere = tempfile::tempdir().unwrap();
     let moved = elsewhere.path().join("moved");
@@ -1471,30 +1198,17 @@ fn a_plugin_whose_remote_is_gone_is_reported_not_hidden(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn update_all_reports_a_plugin_that_needs_approval_and_leaves_it(cx: &mut TestAppContext) {
-    let repo = tempfile::tempdir().unwrap();
-    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
-    write_plugin(&repo.path().join("echo"), &sample_manifest());
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "--quiet", "-m", "one"]);
+    let repo = git_plugin_repo("main");
     let first = git(repo.path(), &["rev-parse", "HEAD"]);
-    let source = format!("git:{}@main", repo.path().display());
-    open(cx, &[]);
-    let installing = plugin_op(cx, install(source, Some(thread()), Some("echo")));
-    answer(cx, "approve");
-    cx.foreground_executor().block_test(installing).unwrap();
+    install_git_repo(cx, repo.path(), "main");
 
-    let mut grown = sample_manifest();
-    grown["version"] = json!("1.1.0");
+    let mut grown = newer_manifest("1.1.0");
     grown["powers"]["run"] = json!([{ "program": "gh" }]);
-    write_plugin(&repo.path().join("echo"), &grown);
-    git(repo.path(), &["commit", "--quiet", "-am", "two"]);
+    commit_plugin(repo.path(), &grown);
     assert_eq!(
         run(
             cx,
-            Op::Plugin(PluginOp::Update {
-                target: kg_domain::UpdateTarget::All,
-                thread_id: None,
-            })
+            Op::Plugin(plugin_update(kg_domain::UpdateTarget::All, None))
         )
         .unwrap(),
         OpResult::Updated {

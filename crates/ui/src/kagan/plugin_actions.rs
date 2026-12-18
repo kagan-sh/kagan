@@ -12,6 +12,7 @@ use kg_kit::component::input::{InputEvent, InputState};
 use kg_plugins::PluginHost;
 
 use super::Kagan;
+use crate::kagan::controls::picked_path;
 
 const LOG_LINES: usize = 8;
 const MANIFEST: &str = "kagan.json";
@@ -255,17 +256,13 @@ impl Kagan {
         let window = self.window;
         let source = self.plugins.source.clone();
         cx.spawn(async move |_, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            _ = cx.update_window(window, |_, window, cx| {
-                source.update(cx, |state, cx| {
-                    state.set_value(path.to_string_lossy().into_owned(), window, cx);
+            if let Some(path) = picked_path(picked).await {
+                _ = cx.update_window(window, |_, window, cx| {
+                    source.update(cx, |state, cx| {
+                        state.set_value(path.to_string_lossy().into_owned(), window, cx);
+                    });
                 });
-            });
+            }
         })
         .detach();
     }

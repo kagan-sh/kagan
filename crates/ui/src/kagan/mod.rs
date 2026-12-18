@@ -98,13 +98,31 @@ use gpui::{
 };
 use kg_kit::component::resizable::ResizableState;
 
-use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
+use kg_domain::{EnvironmentSpec, Link, PendingInteractionId, ProjectId, Run, Thread, ThreadId};
 
 pub(crate) const TITLE: &str = "Kagan";
 pub(super) use crate::design::geometry::shell::MIN_HEIGHT;
 pub(crate) const CONTEXT: &str = kg_plugins::keys::WINDOW_CONTEXT;
 
 pub(crate) use controls::text_width;
+
+pub(super) fn personal_terminal_run(program: String, title: String) -> Run {
+    Run {
+        link: Link::Terminal,
+        project_id: ProjectId::personal(),
+        program,
+        title: Some(title),
+        environment: EnvironmentSpec::Personal,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
+        metadata: None,
+    }
+}
 
 pub(crate) fn tab_stop(
     window: &mut Window,

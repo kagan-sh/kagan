@@ -111,6 +111,45 @@ fn serve_once(reply: impl FnOnce(&str) -> Vec<u8> + Send + 'static) -> (u16, Joi
     (port, handle)
 }
 
+fn unwatched_listener() -> (TcpListener, u16) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    (listener, port)
+}
+
+fn serve_redirect(status: &'static str, target: String) -> (u16, JoinHandle<String>) {
+    serve_once(move |_| {
+        response(
+            status,
+            &[("Location", target), ("Content-Length", "0".to_owned())],
+            b"",
+        )
+    })
+}
+
+fn assert_not_contacted(target: &TcpListener, message: &str) {
+    assert!(
+        matches!(
+            target.accept(),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+        ),
+        "{message}"
+    );
+}
+
+fn wait_slow(cx: &mut TestAppContext, started: &std::sync::mpsc::Receiver<()>) {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while started.try_recv().is_err() {
+        cx.run_until_parked();
+        assert!(
+            Instant::now() < deadline,
+            "fetch never reached the slow server"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn fetch_plugin(cx: &mut TestAppContext, grant: Option<u16>) -> tempfile::TempDir {
     fetch_plugin_ports(cx, grant.into_iter().collect())
 }
@@ -299,15 +338,7 @@ fn fetch(cx: &mut TestAppContext, url: &str, init: Option<Value>) -> Result<Valu
         Some(init) => json!({ "url": url, "init": init }),
         None => json!({ "url": url }),
     };
-    let result = answered(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "probe".into(),
-            input,
-        }),
-    )
-    .unwrap();
+    let result = super::probe_call(cx, input).unwrap();
     let OpResult::ToolReply { text, is_error } = result else {
         panic!("not a tool reply")
     };
@@ -404,15 +435,7 @@ fn disabling_cancels_an_in_flight_fetch_and_enabling_resets_it(cx: &mut TestAppC
             input: json!({ "url": format!("http://127.0.0.1:{slow_port}/slow") }),
         }),
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while started.try_recv().is_err() {
-        cx.run_until_parked();
-        assert!(
-            Instant::now() < deadline,
-            "fetch never reached the slow server"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_slow(cx, &started);
     let disabled_at = Instant::now();
     run(
         cx,
@@ -474,27 +497,11 @@ fn a_throwing_timer_stops_a_pending_continuation(cx: &mut TestAppContext) {
         panic!("not a tool reply");
     };
     assert!(!is_error && text == "armed", "{text}");
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while started.try_recv().is_err() {
-        cx.run_until_parked();
-        assert!(
-            Instant::now() < deadline,
-            "fetch never reached the slow server"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_slow(cx, &started);
     let failed = Instant::now() + Duration::from_secs(3);
     loop {
         cx.run_until_parked();
-        let error = cx.read(|cx| {
-            cx.global::<crate::PluginHostGlobal>()
-                .0
-                .read(cx)
-                .status()
-                .into_iter()
-                .find(|status| status.id == PluginId(ID.into()))
-                .and_then(|status| status.error)
-        });
+        let error = super::status_error(cx, ID);
         if error.is_some() {
             break;
         }
@@ -543,15 +550,7 @@ fn a_crashed_plugin_cancels_its_in_flight_fetch_and_reload_resets_it(cx: &mut Te
             }),
         }),
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while started.try_recv().is_err() {
-        cx.run_until_parked();
-        assert!(
-            Instant::now() < deadline,
-            "fetch never reached the slow server"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_slow(cx, &started);
     let crash = answered(
         cx,
         Op::Thread(ThreadOp::CallTool {
@@ -658,19 +657,9 @@ fn fetch_sends_a_post_string_body_and_custom_header(cx: &mut TestAppContext) {
 #[gpui::test]
 fn fetch_refuses_cross_origin_307_and_308_posts(cx: &mut TestAppContext) {
     for status in ["307 Temporary Redirect", "308 Permanent Redirect"] {
-        let target = TcpListener::bind("127.0.0.1:0").unwrap();
-        target.set_nonblocking(true).unwrap();
-        let target_port = target.local_addr().unwrap().port();
-        let (port, server) = serve_once(move |_| {
-            response(
-                status,
-                &[
-                    ("Location", format!("http://127.0.0.1:{target_port}/target")),
-                    ("Content-Length", "0".to_owned()),
-                ],
-                b"",
-            )
-        });
+        let (target, target_port) = unwatched_listener();
+        let (port, server) =
+            serve_redirect(status, format!("http://127.0.0.1:{target_port}/target"));
         let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
         let error = fetch(
             cx,
@@ -679,12 +668,9 @@ fn fetch_refuses_cross_origin_307_and_308_posts(cx: &mut TestAppContext) {
         )
         .unwrap_err();
         assert_eq!(error.kind(), Some("redirect-refused"), "{status}: {error}");
-        assert!(
-            matches!(
-                target.accept(),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
-            ),
-            "{status}: the cross-origin target was contacted"
+        assert_not_contacted(
+            &target,
+            &format!("{status}: the cross-origin target was contacted"),
         );
         server.join().unwrap();
     }
@@ -692,19 +678,11 @@ fn fetch_refuses_cross_origin_307_and_308_posts(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn fetch_refuses_cross_origin_redirects_with_caller_headers(cx: &mut TestAppContext) {
-    let target = TcpListener::bind("127.0.0.1:0").unwrap();
-    target.set_nonblocking(true).unwrap();
-    let target_port = target.local_addr().unwrap().port();
-    let (port, server) = serve_once(move |_| {
-        response(
-            "302 Found",
-            &[
-                ("Location", format!("http://127.0.0.1:{target_port}/target")),
-                ("Content-Length", "0".to_owned()),
-            ],
-            b"",
-        )
-    });
+    let (target, target_port) = unwatched_listener();
+    let (port, server) = serve_redirect(
+        "302 Found",
+        format!("http://127.0.0.1:{target_port}/target"),
+    );
     let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
     let error = fetch(
         cx,
@@ -713,13 +691,7 @@ fn fetch_refuses_cross_origin_redirects_with_caller_headers(cx: &mut TestAppCont
     )
     .unwrap_err();
     assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
-    assert!(
-        matches!(
-            target.accept(),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
-        ),
-        "the cross-origin target was contacted"
-    );
+    assert_not_contacted(&target, "the cross-origin target was contacted");
     let request = server.join().unwrap().to_ascii_lowercase();
     assert!(request.contains("x-api-key: secret\r\n"), "{request}");
 }
@@ -742,16 +714,10 @@ fn fetch_follows_a_cross_origin_get_redirect_without_caller_headers(cx: &mut Tes
         let _ = stream.flush();
         request
     });
-    let (port, server) = serve_once(move |_| {
-        response(
-            "302 Found",
-            &[
-                ("Location", format!("http://127.0.0.1:{target_port}/target")),
-                ("Content-Length", "0".to_owned()),
-            ],
-            b"",
-        )
-    });
+    let (port, server) = serve_redirect(
+        "302 Found",
+        format!("http://127.0.0.1:{target_port}/target"),
+    );
     let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
     let answer = fetch(cx, &format!("http://127.0.0.1:{port}/start"), None).unwrap();
     assert_eq!(answer["status"], 200);
@@ -764,29 +730,15 @@ fn fetch_follows_a_cross_origin_get_redirect_without_caller_headers(cx: &mut Tes
 
 #[gpui::test]
 fn fetch_reauthorizes_every_redirect_target(cx: &mut TestAppContext) {
-    let target = TcpListener::bind("127.0.0.1:0").unwrap();
-    target.set_nonblocking(true).unwrap();
-    let target_port = target.local_addr().unwrap().port();
-    let (port, server) = serve_once(move |_| {
-        response(
-            "302 Found",
-            &[
-                ("Location", format!("http://localhost:{target_port}/denied")),
-                ("Content-Length", "0".to_owned()),
-            ],
-            b"",
-        )
-    });
+    let (target, target_port) = unwatched_listener();
+    let (port, server) = serve_redirect(
+        "302 Found",
+        format!("http://localhost:{target_port}/denied"),
+    );
     let _plugin = fetch_plugin(cx, Some(port));
     let error = fetch(cx, &format!("http://127.0.0.1:{port}/redirect"), None).unwrap_err();
     assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
-    assert!(
-        matches!(
-            target.accept(),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
-        ),
-        "the redirect target was contacted without a grant"
-    );
+    assert_not_contacted(&target, "the redirect target was contacted without a grant");
     server.join().unwrap();
 }
 

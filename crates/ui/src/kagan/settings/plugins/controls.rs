@@ -2,7 +2,7 @@ use crate::design::{self, SpaceScale as _, geometry::forms};
 use crate::theme::TypeScale as _;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
+    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::{Change, Secret, save_value};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{choice_item, choice_trigger};
+use crate::kagan::controls::{choice_item, choice_trigger, picked_path};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::Role;
@@ -194,7 +194,26 @@ pub(super) fn short_label(text: &str, max: usize) -> String {
     format!("{}…", text[..cut].trim_end())
 }
 
-pub(super) fn project_menu(
+fn set_pick(
+    weak: WeakEntity<Kagan>,
+    scope: String,
+    plugin: PluginId,
+    key: String,
+    pick: String,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    move |_, _, cx| {
+        save_value(
+            &weak,
+            scope.clone(),
+            plugin.clone(),
+            key.clone(),
+            Change::Set(json!(pick.clone())),
+            cx,
+        );
+    }
+}
+
+fn project_menu(
     menu: PopupMenu,
     weak: &WeakEntity<Kagan>,
     plugin: &PluginId,
@@ -261,16 +280,13 @@ pub(super) fn project_menu(
                     .child(shown.clone())
             })
             .checked(selected)
-            .on_click(move |_, _, cx| {
-                save_value(
-                    &weak,
-                    scope.clone(),
-                    plugin.clone(),
-                    key.clone(),
-                    Change::Set(json!(pick.clone())),
-                    cx,
-                );
-            }),
+            .on_click(set_pick(
+                weak.clone(),
+                scope.clone(),
+                plugin.clone(),
+                key.clone(),
+                pick.clone(),
+            )),
         )
     })
 }
@@ -333,16 +349,7 @@ fn select_menu(
             key.to_owned(),
             option.clone(),
         );
-        menu.item(item.on_click(move |_, _, cx| {
-            save_value(
-                &weak,
-                scope.clone(),
-                plugin.clone(),
-                key.clone(),
-                Change::Set(json!(pick.clone())),
-                cx,
-            );
-        }))
+        menu.item(item.on_click(set_pick(weak, scope, plugin, key, pick)))
     })
 }
 
@@ -391,22 +398,18 @@ pub(super) fn choose_folder(
         prompt: Some("Choose".into()),
     });
     cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = picked.await else {
-            return;
-        };
-        let Some(path) = paths.into_iter().next() else {
-            return;
-        };
-        cx.update(|cx| {
-            save_value(
-                &weak,
-                scope,
-                id,
-                key,
-                Change::Set(json!(path.to_string_lossy().into_owned())),
-                cx,
-            );
-        });
+        if let Some(path) = picked_path(picked).await {
+            cx.update(|cx| {
+                save_value(
+                    &weak,
+                    scope,
+                    id,
+                    key,
+                    Change::Set(json!(path.to_string_lossy().into_owned())),
+                    cx,
+                );
+            });
+        }
     })
     .detach();
 }

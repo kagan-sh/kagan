@@ -66,7 +66,7 @@ impl ChatView {
         if seeded {
             self.set_draft(SEED.into(), window, cx);
         }
-        self.keep_handoff(cx);
+        self.save_composer(cx);
         self.close_option_menu(window, cx);
         let focus = self.prompt.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
@@ -82,7 +82,7 @@ impl ChatView {
             self.prompt
                 .update(cx, |prompt, cx| prompt.set_value("", window, cx));
         }
-        self.keep_handoff(cx);
+        self.save_composer(cx);
         cx.notify();
     }
 
@@ -102,18 +102,6 @@ impl ChatView {
         }
     }
 
-    fn keep_handoff(&mut self, cx: &mut Context<Self>) {
-        let text = self.prompt.read(cx).value().to_string();
-        super::draft::keep_all(
-            &self.thread,
-            text,
-            self.attachments(),
-            self.thread_refs.clone(),
-            self.handoff.clone(),
-            cx,
-        );
-    }
-
     pub(super) fn submit_handoff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sending.is_some() {
             return;
@@ -121,14 +109,9 @@ impl ChatView {
         let Some(handoff) = self.handoff.clone() else {
             return;
         };
-        let text = self.prompt.read(cx).value().trim().to_owned();
-        let mut attachments = self.attachments();
-        attachments.extend(self.mention_attachments(cx));
-        if text.is_empty() && attachments.is_empty() {
-            self.notice = Some(ComposerNote::hint("Type a prompt or add a file."));
-            cx.notify();
+        let Some((text, attachments)) = self.composition(cx) else {
             return;
-        }
+        };
         let Some((project_id, environment)) = self.handoff_target(cx) else {
             return;
         };
@@ -243,7 +226,7 @@ impl ChatView {
                 self.clear_attachments(cx);
                 self.prompt
                     .update(cx, |prompt, cx| prompt.set_value("", window, cx));
-                super::draft::keep_all(source, String::new(), Vec::new(), Vec::new(), None, cx);
+                super::draft::clear(source, cx);
                 _ = kagan.update(cx, |kagan, cx| kagan.select(id, window, cx));
             }
             Err(error) => {

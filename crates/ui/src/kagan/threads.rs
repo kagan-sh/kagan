@@ -5,6 +5,7 @@ use super::{
     ArchiveThread, CopyThreadId, Kagan, NewThread, RenameThread, RestoreThread, SaveDiagnostics,
     Shown, StartAgain, StopThread, TogglePinned, toast::Toast,
 };
+use crate::kagan::controls::picked_path;
 use crate::kagan::dispatch;
 use std::collections::BTreeSet;
 
@@ -685,15 +686,11 @@ impl Kagan {
         });
         let window = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            _ = cx.update_window(window, |_, window, cx| {
-                _ = this.update(cx, |_, cx| Self::add_picked_project(path, window, cx));
-            });
+            if let Some(path) = picked_path(picked).await {
+                _ = cx.update_window(window, |_, window, cx| {
+                    _ = this.update(cx, |_, cx| Self::add_picked_project(path, window, cx));
+                });
+            }
         })
         .detach();
     }

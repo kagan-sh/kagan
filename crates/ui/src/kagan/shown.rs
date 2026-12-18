@@ -1,10 +1,10 @@
 use crate::theme::TypeScale as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Edges, ElementId,
-    Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, KeyBinding,
+    Action, AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Entity,
+    FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, KeyBinding,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Window, actions, anchored, deferred, div, px,
+    Window, actions, div, px,
 };
 use kg_core::{Color, Workspace};
 use kg_domain::{EnvironmentProvider, Op, ProjectKind, Thread, ThreadId, ThreadNotify, ThreadOp};
@@ -14,8 +14,8 @@ use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::controls::{
-    MenuKey, bound_keys, bound_strokes, control, dispatch, menu_item, menu_item_with_keys,
-    menu_popup, reported, state_mark, tip,
+    MenuKey, action_row, anchored_card, bound_keys, bound_strokes, control, dispatch, menu_item,
+    menu_item_with_keys, menu_popup, reported, state_mark, tip,
 };
 use super::sidebar::{project_name, thread_row};
 use super::{
@@ -370,8 +370,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let back = self.card_return(thread, window, cx);
-        self.dismiss_thread_menus(cx);
+        let back = self.open_card(thread, window, cx);
         self.title.parent_card = None;
         let projects = self.sidebar.read(cx).listing.projects.clone();
         let current = thread.project_id.clone();
@@ -429,6 +428,30 @@ impl Kagan {
             return sidebar.row_focus(&thread_row(&thread.id)).cloned();
         }
         window.focused(cx)
+    }
+
+    pub(super) fn open_card(
+        &mut self,
+        thread: &Thread,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<FocusHandle> {
+        let back = self.card_return(thread, window, cx);
+        self.dismiss_thread_menus(cx);
+        back
+    }
+
+    pub(super) fn restore_card(
+        &mut self,
+        back: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match back {
+            Some(back) => window.focus(&back, cx),
+            None => self.focus_work(window, cx),
+        }
+        cx.notify();
     }
 
     // The card's field changed: a query narrows the destinations, and the cursor starts at the
@@ -491,11 +514,7 @@ impl Kagan {
         let Some(card) = self.title.move_card.take() else {
             return;
         };
-        match card.back {
-            Some(back) => window.focus(&back, cx),
-            None => self.focus_work(window, cx),
-        }
-        cx.notify();
+        self.restore_card(card.back, window, cx);
     }
 
     // The project rows of the card: the matches the query leaves, the cursor's row marked, and
@@ -588,22 +607,7 @@ impl Kagan {
         };
         let rows = Self::move_card_rows(card, cx);
         let body = Self::move_card_body(card, rows, window, cx);
-        div()
-            .absolute()
-            .bottom_0()
-            .right_0()
-            .w_0()
-            .h_0()
-            .child(deferred(
-                anchored()
-                    .anchor(Anchor::TopRight)
-                    .snap_to_window_with_margin(Edges::all(px(crate::theme::space(
-                        crate::theme::SpaceStep::Sm,
-                        cx,
-                    ))))
-                    .child(body),
-            ))
-            .into_any_element()
+        anchored_card(body, cx)
     }
 
     fn move_card_body(
@@ -684,21 +688,11 @@ impl Kagan {
         ))
         .child(current)
         .child(rows)
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .type_caption(cx)
-                        .text_color(muted)
-                        .child(foot),
-                )
-                .child(crate::design::Keycap::new("thread-move-esc", "esc")),
-        )
+        .child(action_row(
+            div().type_caption(cx).text_color(muted).child(foot),
+            [crate::design::Keycap::new("thread-move-esc", "esc").into_any_element()],
+            cx,
+        ))
         .into_any_element()
     }
 

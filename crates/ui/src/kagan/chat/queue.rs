@@ -163,21 +163,18 @@ fn named(id: &str) -> ElementId {
 }
 
 impl ChatView {
+    fn settled(&mut self, result: Result<kg_domain::OpResult, kg_domain::OpError>) {
+        self.notice = result
+            .err()
+            .map(|error| ComposerNote::failed(format!("{error}")));
+    }
+
     // The draft leaves the box and becomes the first waiting message: the reply is cancelled, and
     // this is what the agent gets next.
     pub(super) fn steer_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.handoff.is_some() {
-            self.submit_handoff(window, cx);
+        let Some((text, attachments)) = self.take_submission(window, cx) else {
             return;
-        }
-        let text = self.prompt.read(cx).value().trim().to_owned();
-        let mut attachments = self.attachments();
-        attachments.extend(self.mention_attachments(cx));
-        if text.is_empty() && attachments.is_empty() {
-            self.notice = Some(ComposerNote::hint("Type a prompt or add a file."));
-            cx.notify();
-            return;
-        }
+        };
         self.run(
             Op::Thread(ThreadOp::Steer {
                 id: self.thread.clone(),
@@ -188,21 +185,7 @@ impl ChatView {
             window,
             cx,
             |this, result, window, cx| match result {
-                Ok(_) => {
-                    this.notice = None;
-                    this.prompt
-                        .update(cx, |prompt, cx| prompt.set_value("", window, cx));
-                    this.clear_attachments(cx);
-                    this.thread_refs.clear();
-                    super::draft::keep_all(
-                        &this.thread,
-                        String::new(),
-                        Vec::new(),
-                        Vec::new(),
-                        None,
-                        cx,
-                    );
-                }
+                Ok(_) => this.clear_composer(window, cx),
                 Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
             },
         );
@@ -218,10 +201,7 @@ impl ChatView {
             }),
             window,
             cx,
-            |this, result, _, _| match result {
-                Ok(_) => this.notice = None,
-                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
-            },
+            |this, result, _, _| this.settled(result),
         );
     }
 
@@ -233,10 +213,7 @@ impl ChatView {
             }),
             window,
             cx,
-            |this, result, _, _| match result {
-                Ok(_) => this.notice = None,
-                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
-            },
+            |this, result, _, _| this.settled(result),
         );
     }
 }

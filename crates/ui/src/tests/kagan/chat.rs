@@ -22,11 +22,11 @@ use kg_kit::component::input::Undo;
 use super::role_of;
 use super::{
     acp_thread, bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with,
-    focused_name, focused_of, git, hint_of, hover_to, label, open, open_then, painted, pending,
-    point_at, press, press_key, refresh_thread as refresh, release, reveal_chat as reveal,
-    right_click, ringed_box, ringed_with, row_top, run_shell, scroll_transcript, selected_of,
-    set_preference, show_panels, shown, shows, shows_within, thread_record, value_of, visible_of,
-    wait_until,
+    focused_name, focused_of, frames_requested_by_a_draw, git, hint_of, hover_to, label, open,
+    open_then, painted, pending, point_at, press, press_key, refresh_thread as refresh, release,
+    reveal_chat as reveal, right_click, ringed_box, ringed_with, row_top, run_shell,
+    scroll_transcript, selected_of, set_preference, show_panels, shown, shows, shows_within,
+    thread_record, value_of, visible_of, wait_until,
 };
 #[cfg(unix)]
 use super::{use_environment, use_fake_providers};
@@ -10736,15 +10736,6 @@ fn a_running_chat_stops_from_the_thread_menu(cx: &mut TestAppContext) {
         !shows(cx, window, "thread-stop"),
         "a stopped agent still offers Stop agent"
     );
-}
-
-fn frames_requested_by_a_draw(cx: &mut TestAppContext, window: AnyWindowHandle) -> usize {
-    cx.update_window(window, |_, window, cx| {
-        window.refresh();
-        window.draw(cx).clear(cx);
-        window.simulate_next_frame(cx)
-    })
-    .unwrap()
 }
 
 #[gpui::test]

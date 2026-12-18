@@ -154,7 +154,7 @@ impl ChatView {
             return;
         }
         self.thread_refs.push(id);
-        self.keep_refs(cx);
+        self.save_composer(cx);
         cx.notify();
     }
 
@@ -166,13 +166,13 @@ impl ChatView {
     ) {
         if index < self.thread_refs.len() {
             self.thread_refs.remove(index);
-            self.keep_refs(cx);
+            self.save_composer(cx);
             self.after_ref_removed(window, cx);
             cx.notify();
         }
     }
 
-    fn keep_refs(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save_composer(&mut self, cx: &mut Context<Self>) {
         let text = self.prompt.read(cx).value().to_string();
         super::draft::keep_all(
             &self.thread,
@@ -196,7 +196,7 @@ impl ChatView {
             return false;
         }
         self.thread_refs.pop();
-        self.keep_refs(cx);
+        self.save_composer(cx);
         self.after_ref_removed(window, cx);
         cx.notify();
         true

@@ -18,10 +18,10 @@ use crate::tests::sidebar::layout::{hover_row, named_thread};
 
 use super::{
     add_project, bounds_of, click, committed_repo, contrast, filled_with, focused_name, focused_of,
-    highlighted_at, hover_to, label, open, open_with_plugins, point_at, press_key, quad_at_row,
-    repo_thread, ringed_inside, role_of, row_top, run_child, run_hidden_child, run_program,
-    run_shell, selected_of, set_preference, shell, show_panels, shows, thread_record, value_of,
-    wait_until,
+    frames_requested_by_a_draw, highlighted_at, hover_to, label, open, open_with_plugins, point_at,
+    press_key, quad_at_row, repo_thread, ringed_inside, role_of, row_top, run_child,
+    run_hidden_child, run_program, run_shell, selected_of, set_preference, shell, show_panels,
+    shows, thread_record, value_of, wait_until,
 };
 use crate::kagan::parent::eligible_parents;
 
@@ -1373,9 +1373,12 @@ fn the_archive_button_rings_its_fill_in_the_label_colour(cx: &mut TestAppContext
         "the label colour reads against the fill it rings: {:.1}:1",
         contrast(ring, fill)
     );
-    cx.executor().advance_clock(Duration::from_millis(300));
-    cx.run_until_parked();
-    redraw(cx, window);
+    // The dialog fades and slides in, and a draw alone reuses the retained view, so drive a
+    // refreshed frame each tick until the entrance has painted the button at full opacity.
+    wait_until(cx, |cx| {
+        frames_requested_by_a_draw(cx, window);
+        filled_with(cx, window, "archive-confirm", fill)
+    });
     assert!(
         filled_with(cx, window, "archive-confirm", fill),
         "the button keeps its fill while it holds the keyboard"
@@ -1389,16 +1392,11 @@ fn the_archive_button_rings_its_fill_in_the_label_colour(cx: &mut TestAppContext
     wait_until(cx, |cx| {
         focused_of(cx, window, "archive-dont-ask") == Some(true)
     });
-    redraw(cx, window);
+    frames_requested_by_a_draw(cx, window);
     assert!(
         !ringed_inside(cx, window, "archive-confirm", ring),
         "the ring marks the keyboard focus only"
     );
-}
-
-fn redraw(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
-        .unwrap();
 }
 
 #[gpui::test]

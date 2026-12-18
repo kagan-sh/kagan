@@ -143,12 +143,12 @@ fn plugin_dir() -> TempDir {
     dir
 }
 
-fn installed(root: &Path) -> Plugin {
+fn plugin_record(root: &Path, id: PluginId, approved: Value) -> Plugin {
     let root = dunce::canonicalize(root).unwrap();
     Plugin {
-        id: PluginId(ID.into()),
+        id,
         source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap())).unwrap(),
+        approved,
         root,
         commit: None,
         enabled: true,
@@ -157,6 +157,12 @@ fn installed(root: &Path) -> Plugin {
         note: None,
         state: None,
     }
+}
+
+fn installed(root: &Path) -> Plugin {
+    let root = dunce::canonicalize(root).unwrap();
+    let approved = serde_json::to_value(Grant::of(&read_manifest(&root).unwrap())).unwrap();
+    plugin_record(&root, PluginId(ID.into()), approved)
 }
 
 struct Opened {
@@ -184,29 +190,13 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
     };
     store.put_project(&project).unwrap();
     store
-        .put_thread(&Thread {
-            link: kg_domain::Link::Terminal,
-            id: ThreadId(THREAD.into()),
-            project_id: project.id,
-            environment_id: None,
-            title: "Thread".into(),
-            title_locked: false,
-            provider: "claude-code".into(),
-            status: ThreadStatus::Idle,
-            visibility: Visibility::Visible,
-            parent_thread_id: None,
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: None,
-            latest_attention_at: Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
-        })
+        .put_thread(&stored_thread(
+            THREAD,
+            "Thread",
+            kg_domain::Link::Terminal,
+            "claude-code",
+            Visibility::Visible,
+        ))
         .unwrap();
     for plugin in plugins {
         store.insert_plugin(plugin).unwrap();
@@ -301,14 +291,7 @@ fn answer(cx: &mut TestAppContext, option: &str) -> kg_domain::PendingInteractio
 }
 
 fn answer_standalone(cx: &mut TestAppContext, option: &str) {
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .cloned()
-            .unwrap()
-    });
+    let approval = standalone_approval(cx);
     let answered =
         cx.update(|cx| Workspace::answer_standalone(approval.id.clone(), option.into(), cx));
     cx.foreground_executor().block_test(answered).unwrap();
@@ -333,6 +316,80 @@ fn records(cx: &mut TestAppContext) -> Vec<Plugin> {
     cx.foreground_executor().block_test(task).unwrap()
 }
 
+fn pending_tool(
+    cx: &mut TestAppContext,
+    name: &str,
+    input: Value,
+) -> gpui::Task<Result<OpResult, OpError>> {
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: name.into(),
+                input,
+            }),
+            cx,
+        )
+    })
+}
+
+fn probe_call(cx: &mut TestAppContext, input: Value) -> Result<OpResult, OpError> {
+    answered(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "probe".into(),
+            input,
+        }),
+    )
+}
+
+fn stored_thread(
+    id: &str,
+    title: &str,
+    link: kg_domain::Link,
+    provider: &str,
+    visibility: Visibility,
+) -> kg_domain::Thread {
+    Thread {
+        link,
+        id: ThreadId(id.into()),
+        project_id: ProjectId("prj_test".into()),
+        environment_id: None,
+        title: title.into(),
+        title_locked: false,
+        provider: provider.into(),
+        status: ThreadStatus::Idle,
+        visibility,
+        parent_thread_id: None,
+        quiet: false,
+        notify: kg_domain::ThreadNotify::Default,
+        lifecycle_owner_thread_id: None,
+        section_id: None,
+        pinned: false,
+        last_read_at: None,
+        latest_attention_at: Timestamp(0),
+        mark: kg_domain::ThreadMark::None,
+        archived_at: None,
+        created_at: Timestamp(0),
+        updated_at: Timestamp(0),
+    }
+}
+
+fn set_notes(
+    cx: &mut TestAppContext,
+    notes: &tempfile::TempDir,
+) -> gpui::Task<Result<OpResult, OpError>> {
+    plugin_op(
+        cx,
+        config_set(
+            "notes",
+            json!(notes.path().display().to_string()),
+            Some(thread()),
+        ),
+    )
+}
+
 fn stored_value(cx: &mut TestAppContext, key: &str) -> Option<Value> {
     let task = cx.read(|cx| {
         Workspace::global(cx)
@@ -340,6 +397,156 @@ fn stored_value(cx: &mut TestAppContext, key: &str) -> Option<Value> {
             .plugin_value(PluginId(ID.into()), key.into())
     });
     cx.foreground_executor().block_test(task).unwrap()
+}
+
+fn config_op(op: ConfigOp, thread_id: Option<ThreadId>) -> Op {
+    Op::Plugin(PluginOp::Config {
+        id: PluginId(ID.into()),
+        op,
+        thread_id,
+    })
+}
+
+fn config_set(key: &str, value: Value, thread_id: Option<ThreadId>) -> PluginOp {
+    PluginOp::Config {
+        id: PluginId(ID.into()),
+        op: ConfigOp::Set {
+            key: key.into(),
+            value: Some(value),
+        },
+        thread_id,
+    }
+}
+
+fn config_get(key: &str) -> Op {
+    config_op(ConfigOp::Get { key: key.into() }, None)
+}
+
+fn config_set_op(key: &str, value: Value, thread_id: Option<ThreadId>) -> Op {
+    Op::Plugin(config_set(key, value, thread_id))
+}
+
+fn plugin_disable(id: &str) -> PluginOp {
+    PluginOp::Disable {
+        id: PluginId(id.into()),
+    }
+}
+
+fn plugin_enable(id: &str) -> PluginOp {
+    PluginOp::Enable {
+        id: PluginId(id.into()),
+    }
+}
+
+fn plugin_reload(id: &str, thread_id: Option<ThreadId>) -> PluginOp {
+    PluginOp::Reload {
+        id: PluginId(id.into()),
+        thread_id,
+    }
+}
+
+fn plugin_remove(id: &str, thread_id: Option<ThreadId>) -> PluginOp {
+    PluginOp::Remove {
+        id: PluginId(id.into()),
+        thread_id,
+    }
+}
+
+fn plugin_update(target: kg_domain::UpdateTarget, thread_id: Option<ThreadId>) -> PluginOp {
+    PluginOp::Update { target, thread_id }
+}
+
+fn set_plugin_value(cx: &mut TestAppContext, id: &PluginId, key: &str, value: &Value) {
+    cx.update(|cx| {
+        let data = Workspace::global(cx).read(cx).data_dir().to_owned();
+        let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+        store.set_plugin_value(id, key, value).unwrap();
+    });
+}
+
+fn status_warnings(cx: &mut TestAppContext) -> Vec<String> {
+    let status = run(
+        cx,
+        Op::Status {
+            thread_id: None,
+            project_id: None,
+            environment_id: None,
+        },
+    )
+    .unwrap();
+    let OpResult::Status { warnings, .. } = status else {
+        panic!("status")
+    };
+    warnings
+}
+
+fn standalone_approval(cx: &mut TestAppContext) -> kg_core::Approval {
+    cx.read(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .cloned()
+            .unwrap()
+    })
+}
+
+fn emit_events(cx: &mut TestAppContext, events: Vec<kg_domain::Event>) {
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            for event in events {
+                cx.emit(kg_core::WorkspaceEvent::Event {
+                    event: Box::new(event),
+                    project_id: ProjectId("prj_test".into()),
+                });
+            }
+        });
+    });
+}
+
+fn run_op(program: String, title: Option<String>) -> Op {
+    Op::Thread(ThreadOp::Run(Box::new(kg_domain::Run {
+        link: kg_domain::Link::Terminal,
+        project_id: ProjectId("prj_test".into()),
+        program,
+        title,
+        environment: kg_domain::EnvironmentSpec::ProjectDefault,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
+        metadata: None,
+    })))
+}
+
+fn loaded_plugin<T>(
+    cx: &mut TestAppContext,
+    pick: impl FnOnce(&crate::host::Loaded) -> T,
+) -> Option<T> {
+    cx.read(|cx| {
+        cx.global::<PluginHostGlobal>()
+            .0
+            .read(cx)
+            .active
+            .get(&PluginId(ID.into()))
+            .and_then(|active| active.loaded.as_ref())
+            .map(pick)
+    })
+}
+
+fn status_error(cx: &mut TestAppContext, id: &str) -> Option<String> {
+    cx.read(|cx| {
+        cx.global::<PluginHostGlobal>()
+            .0
+            .read(cx)
+            .status()
+            .into_iter()
+            .find(|status| status.id == PluginId(id.into()))
+            .and_then(|status| status.error)
+    })
 }
 
 fn activation_of(cx: &mut TestAppContext) -> Option<u64> {
@@ -398,16 +605,7 @@ fn cli_plugin() -> TempDir {
 }
 
 fn hanging_calls(cx: &mut TestAppContext) -> [gpui::Task<Result<OpResult, OpError>>; 2] {
-    let tool = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "hang".into(),
-                input: json!({}),
-            }),
-            cx,
-        )
-    });
+    let tool = pending_tool(cx, "hang", json!({}));
     let cli = cx.update(|cx| {
         Workspace::dispatch(
             Op::Plugin(PluginOp::Cli {
@@ -464,28 +662,16 @@ fn files_plugin(dir: &Path, folder: &str) {
 }
 
 fn slice(cx: &mut TestAppContext, input: Value) -> OpResult {
-    let task = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "slice".into(),
-                input,
-            }),
-            cx,
-        )
-    });
-    let (sender, reply) = async_channel::bounded(1);
-    cx.foreground_executor()
-        .spawn(async move { sender.send(task.await).await })
-        .detach();
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if let Ok(result) = reply.try_recv() {
-            return result.unwrap();
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    panic!("slice did not answer")
+    await_op(
+        cx,
+        "slice",
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "slice".into(),
+            input,
+        }),
+    )
+    .unwrap()
 }
 
 struct Sweep(std::path::PathBuf);
@@ -543,17 +729,7 @@ fn queue_folder(
 ) {
     let notes = tempfile::tempdir().unwrap();
     let release = hold_at(cx, crate::host::Hold::Write);
-    let setting = plugin_op(
-        cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "notes".into(),
-                value: Some(json!(notes.path().display().to_string())),
-            },
-            thread_id: Some(thread()),
-        },
-    );
+    let setting = set_notes(cx, &notes);
     answer(cx, "approve");
     cx.run_until_parked();
     (release, setting, notes)
@@ -582,17 +758,7 @@ fn assert_folder_landed(cx: &mut TestAppContext, path: &std::path::Path) {
 fn save_notes_now(cx: &mut TestAppContext) -> (tempfile::TempDir, std::path::PathBuf) {
     let notes = tempfile::tempdir().unwrap();
     let path = dunce::canonicalize(notes.path()).unwrap();
-    let setting = plugin_op(
-        cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "notes".into(),
-                value: Some(json!(notes.path().display().to_string())),
-            },
-            thread_id: Some(thread()),
-        },
-    );
+    let setting = set_notes(cx, &notes);
     answer(cx, "approve");
     cx.foreground_executor().block_test(setting).unwrap();
     (notes, path)
@@ -624,6 +790,22 @@ fn real_call(cx: &mut TestAppContext, name: &str) -> Result<OpResult, OpError> {
 fn answered(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     let receive = dispatched(cx, op);
     settled(cx, &receive, Duration::from_millis(5))
+}
+
+fn await_op(cx: &mut TestAppContext, label: &str, op: Op) -> Result<OpResult, OpError> {
+    let task = cx.update(|cx| Workspace::dispatch(op, cx));
+    let (sender, reply) = async_channel::bounded(1);
+    cx.foreground_executor()
+        .spawn(async move { sender.send(task.await).await })
+        .detach();
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if let Ok(result) = reply.try_recv() {
+            return result;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("{label} did not answer")
 }
 
 fn dispatched(
@@ -967,54 +1149,55 @@ import { next, reply } from "kagan/jobs";
 
 "#;
 
-const FORWARD: &str = r#"
-import { next, reply } from "kagan/jobs";
-import * as process from "kagan/process";
-import * as host from "kagan/host";
+fn forward_script(imports: &str, modules: &str) -> String {
+    format!(
+        r#"
+import {{ next, reply }} from "kagan/jobs";
+{imports}
 
-
-const modules = { process, host };
-    (async () => {
-      for (;;) {
+const modules = {{ {modules} }};
+    (async () => {{
+      for (;;) {{
         const job = await next();
-        try {
-          const { module, call, args } = job.input;
+        try {{
+          const {{ module, call, args }} = job.input;
           const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    })();
+          reply(job.id, {{ text: JSON.stringify(value ?? null) }});
+        }} catch (error) {{ reply(job.id, {{ text: String(error), isError: true }}); }}
+      }}
+    }})();
 
-"#;
+"#
+    )
+}
 
-const THREADS_FORWARD: &str = r#"
-import { next, reply } from "kagan/jobs";
-import * as threads from "kagan/threads";
-
-
-const modules = { threads };
-    (async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          const { module, call, args } = job.input;
-          const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    })();
-
-"#;
-
-// A plugin that forwards one host call, so the call runs inside a real script scope.
-fn forwarding(cx: &mut TestAppContext, powers: Value) -> (TempDir, Grant) {
-    let plugin = probe_plugin(&["process"], FORWARD);
+fn forward_plugin(script: &str, powers: Value) -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
     let mut value = sample_manifest();
     value["powers"] = powers;
-    value["powers"]["areas"] = json!(["process"]);
-    value["tools"].as_array_mut().unwrap().push(json!({ "name": "probe", "description": "Forward a host call", "input": "schemas/any.json", "scope": "all" }));
-    write_plugin(plugin.path(), &value);
-    std::fs::write(plugin.path().join("main.js"), FORWARD).unwrap();
+    value["tools"].as_array_mut().unwrap().push(json!({
+        "name": "probe",
+        "description": "Forward a host call",
+        "input": "schemas/any.json",
+        "scope": "all"
+    }));
+    write_plugin(dir.path(), &value);
+    std::fs::write(dir.path().join("main.js"), script).unwrap();
+    dir
+}
+
+// A plugin that forwards one host call, so the call runs inside a real script scope.
+fn forwarding(cx: &mut TestAppContext, mut powers: Value) -> (TempDir, Grant) {
+    powers["areas"] = json!(["process"]);
+    let script = forward_script(
+        "import * as process from \"kagan/process\";\nimport * as host from \"kagan/host\";",
+        "process, host",
+    );
+    open_forwarding(cx, &script, powers)
+}
+
+fn open_forwarding(cx: &mut TestAppContext, script: &str, powers: Value) -> (TempDir, Grant) {
+    let plugin = forward_plugin(script, powers);
     open(cx, &[installed(plugin.path())]);
     let grant = Grant::of(&read_manifest(plugin.path()).unwrap());
     (plugin, grant)
@@ -1049,37 +1232,14 @@ fn forwarded_reply(reply: Result<OpResult, OpError>) -> Result<Value, String> {
     }
 }
 
-const DOWNLOADS_FORWARD: &str = r#"
-import { next, reply } from "kagan/jobs";
-import * as downloads from "kagan/downloads";
-
-
-const modules = { downloads };
-    (async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          const { module, call, args } = job.input;
-          const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    })();
-
-"#;
-
 // A plugin that forwards one `kagan/downloads` call, so the call runs inside a real script scope.
-fn downloads_forwarding(cx: &mut TestAppContext, powers: Value) -> (TempDir, Grant) {
-    let plugin = probe_plugin(&["process"], DOWNLOADS_FORWARD);
-    let mut value = sample_manifest();
-    value["powers"] = powers;
-    value["powers"]["areas"] = json!(["process"]);
-    value["tools"].as_array_mut().unwrap().push(json!({ "name": "probe", "description": "Forward a host call", "input": "schemas/any.json", "scope": "all" }));
-    write_plugin(plugin.path(), &value);
-    std::fs::write(plugin.path().join("main.js"), DOWNLOADS_FORWARD).unwrap();
-    open(cx, &[installed(plugin.path())]);
-    let grant = Grant::of(&read_manifest(plugin.path()).unwrap());
-    (plugin, grant)
+fn downloads_forwarding(cx: &mut TestAppContext, mut powers: Value) -> (TempDir, Grant) {
+    powers["areas"] = json!(["process"]);
+    let script = forward_script(
+        "import * as downloads from \"kagan/downloads\";",
+        "downloads",
+    );
+    open_forwarding(cx, &script, powers)
 }
 
 fn shell() -> (&'static str, Vec<&'static str>) {
@@ -1212,21 +1372,11 @@ fn a_manifest_key_reads_secondary_and_primary_as_a_shortcut_does() {
     }
 }
 
-fn installed_example(root: &Path) -> Plugin {
+fn installed_at(root: &Path) -> Plugin {
     let root = dunce::canonicalize(root).unwrap();
     let manifest = read_manifest(&root).unwrap();
-    Plugin {
-        id: manifest.id.clone(),
-        source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&manifest)).unwrap(),
-        root,
-        commit: None,
-        enabled: true,
-        skills: Vec::new(),
-        error: None,
-        note: None,
-        state: None,
-    }
+    let approved = serde_json::to_value(Grant::of(&manifest)).unwrap();
+    plugin_record(&root, manifest.id.clone(), approved)
 }
 
 const IDLE_PLUGIN: &str = "dev.test.idle";
@@ -1249,25 +1399,18 @@ fn event_plugin(id: &str, events: &[&str]) -> TempDir {
     dir
 }
 
-fn installed_at(root: &Path) -> Plugin {
-    let root = dunce::canonicalize(root).unwrap();
-    let manifest = read_manifest(&root).unwrap();
-    Plugin {
-        id: manifest.id.clone(),
-        source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&manifest)).unwrap(),
-        root,
-        commit: None,
-        enabled: true,
-        skills: Vec::new(),
-        error: None,
-        note: None,
-        state: None,
-    }
-}
-
 fn event_script(seen: &Path) -> String {
     let path = serde_json::to_string(&seen.display().to_string()).unwrap();
+    event_script_body(&path)
+}
+
+fn event_script_for(first: &str, started: &Path, ended: &Path) -> String {
+    let started = serde_json::to_string(&started.display().to_string()).unwrap();
+    let ended = serde_json::to_string(&ended.display().to_string()).unwrap();
+    event_script_body(&format!("job.type === {first:?} ? {started} : {ended}"))
+}
+
+fn event_script_body(path: &str) -> String {
     format!(
         r#"
 import {{ next, reply }} from "kagan/jobs";
@@ -1275,12 +1418,12 @@ import {{ writeFile }} from "fs/promises";
     (async () => {{
       for (;;) {{
         const job = await next();
-        if (job.kind === "event") {{
-          await writeFile({path}, JSON.stringify({{
-            kind: job.kind, type: job.type, threadId: job.threadId, projectId: job.projectId, data: job.data
-          }}));
-          reply(job.id, null);
-        }}
+        if (job.kind !== "event") continue;
+        const path = {path};
+        await writeFile(path, JSON.stringify({{
+          kind: job.kind, type: job.type, threadId: job.threadId, projectId: job.projectId, data: job.data
+        }}));
+        reply(job.id, null);
       }}
     }})();
 
@@ -1312,28 +1455,9 @@ fn tool_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
     let dir = data.join("plugins").join("dev.test.tools").join("data");
     let started_path = dir.join("started.json");
     let ended_path = dir.join("ended.json");
-    let started_js = serde_json::to_string(&started_path.display().to_string()).unwrap();
-    let ended_js = serde_json::to_string(&ended_path.display().to_string()).unwrap();
     std::fs::write(
         subscriber.path().join("main.js"),
-        format!(
-            r#"
-import {{ next, reply }} from "kagan/jobs";
-import {{ writeFile }} from "fs/promises";
-    (async () => {{
-      for (;;) {{
-        const job = await next();
-        if (job.kind !== "event") continue;
-        const path = job.type === "tool.started" ? {started_js} : {ended_js};
-        await writeFile(path, JSON.stringify({{
-          kind: job.kind, type: job.type, threadId: job.threadId, projectId: job.projectId, data: job.data
-        }}));
-        reply(job.id, null);
-      }}
-    }})();
-
-"#
-        ),
+        event_script_for("tool.started", &started_path, &ended_path),
     )
     .unwrap();
     assert_eq!(
@@ -1551,7 +1675,7 @@ import {{ writeFile }} from "fs/promises";
     )
 }
 
-fn open_page(cx: &mut TestAppContext) -> PageRun {
+fn page_plugin(cx: &mut TestAppContext) -> TempDir {
     let plugin = tempfile::tempdir().unwrap();
     let ui = plugin.path().join("ui");
     std::fs::create_dir(&ui).unwrap();
@@ -1571,6 +1695,25 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
     .unwrap();
     std::fs::write(plugin.path().join("main.js"), "// @ts-check\n").unwrap();
     open(cx, &[installed_at(plugin.path())]);
+    plugin
+}
+
+fn load_page(cx: &mut TestAppContext) {
+    let handle = cx.add_window(|_, _| gpui::EmptyView);
+    let task = cx.update(|cx| {
+        handle
+            .update(cx, |_, _window, cx| {
+                crate::PluginHost::global(cx).update(cx, |host, cx| {
+                    host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
+                })
+            })
+            .unwrap()
+    });
+    cx.foreground_executor().block_test(task).unwrap();
+}
+
+fn open_page(cx: &mut TestAppContext) -> PageRun {
+    let plugin = page_plugin(cx);
     let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
     let seen = data
         .join("plugins")
@@ -1597,17 +1740,7 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         })
         .detach();
     });
-    let handle = cx.add_window(|_, _| gpui::EmptyView);
-    let task = cx.update(|cx| {
-        handle
-            .update(cx, |_, _window, cx| {
-                crate::PluginHost::global(cx).update(cx, |host, cx| {
-                    host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
-                })
-            })
-            .unwrap()
-    });
-    cx.foreground_executor().block_test(task).unwrap();
+    load_page(cx);
     PageRun {
         _plugin: plugin,
         seen,
@@ -1615,15 +1748,6 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         loaded,
         life: std::sync::Arc::new(()),
     }
-}
-
-fn deliver_page(cx: &mut TestAppContext, run: &PageRun, raw: &str) -> Result<(), OpError> {
-    let alive = std::sync::Arc::downgrade(&run.life);
-    cx.update(|cx| {
-        crate::PluginHost::global(cx).update(cx, |host, cx| {
-            host.deliver_page(&PluginId(PAGE_PLUGIN.into()), "board", raw, alive, cx)
-        })
-    })
 }
 
 fn request_page(
@@ -1640,25 +1764,7 @@ fn request_page(
 }
 
 fn open_page_holding_next(cx: &mut TestAppContext) -> tempfile::TempDir {
-    let plugin = tempfile::tempdir().unwrap();
-    let ui = plugin.path().join("ui");
-    std::fs::create_dir(&ui).unwrap();
-    std::fs::write(ui.join("index.html"), "<p>page</p>").unwrap();
-    let manifest = json!({
-        "id": PAGE_PLUGIN,
-        "name": "Page",
-        "version": "1.0.0",
-        "kagan": ">=0.27.0",
-        "entry": "main.js",
-        "ui": { "panels": [{ "id": "board", "title": "Board", "web": "ui/index.html", "placement": "right" }] }
-    });
-    std::fs::write(
-        plugin.path().join(crate::manifest::FILE),
-        manifest.to_string(),
-    )
-    .unwrap();
-    std::fs::write(plugin.path().join("main.js"), "// @ts-check\n").unwrap();
-    open(cx, &[installed_at(plugin.path())]);
+    let plugin = page_plugin(cx);
     let ready = cx.read(|cx| {
         Workspace::global(cx)
             .read(cx)
@@ -1683,17 +1789,7 @@ import {{ writeFile }} from "fs/promises";
         ),
     )
     .unwrap();
-    let handle = cx.add_window(|_, _| gpui::EmptyView);
-    let task = cx.update(|cx| {
-        handle
-            .update(cx, |_, _window, cx| {
-                crate::PluginHost::global(cx).update(cx, |host, cx| {
-                    host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
-                })
-            })
-            .unwrap()
-    });
-    cx.foreground_executor().block_test(task).unwrap();
+    load_page(cx);
     for _ in 0..2000 {
         cx.run_until_parked();
         if ready.is_file() {
@@ -1716,6 +1812,10 @@ fn flood_page(
             host.deliver_page(&PluginId(PAGE_PLUGIN.into()), "board", raw, alive, cx)
         })
     })
+}
+
+fn deliver_page(cx: &mut TestAppContext, run: &PageRun, raw: &str) -> Result<(), OpError> {
+    flood_page(cx, &run.life, raw)
 }
 
 fn pending_page_bytes(cx: &mut TestAppContext) -> usize {

@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use crate::runtime::host::engine::{FOREGROUND_SHARE, FOREGROUND_WINDOW};
 
 use super::{
-    ID, answer_standalone, answered, dispatched, installed, installed_at, open, open_kept,
-    plugin_op, probe_plugin, run, thread, write_plugin,
+    ID, answer_standalone, dispatched, installed, installed_at, open, open_kept, plugin_op,
+    probe_plugin, run, thread, write_plugin,
 };
 
 const ENGINE_SCRIPT: &str = r#"
@@ -53,55 +53,32 @@ import { readFile } from "fs/promises";
 })();
 "#;
 
-const TICK_SCRIPT: &str = r#"
-import { next, reply } from "kagan/jobs";
+fn tick_script(tick: &str) -> String {
+    format!(
+        r#"
+import {{ next, reply }} from "kagan/jobs";
 let ticks = 0;
-setInterval(() => {
+setInterval(() => {{
   ticks += 1;
-  console.log(`tick:${ticks}`);
-}, 20);
-(async () => {
-  for (;;) {
+  console.log(`tick:${{ticks}}`);
+  {tick}
+}}, 20);
+(async () => {{
+  for (;;) {{
     const job = await next();
-    if (job.name === "probe" && job.input && job.input.op === "ping") {
-      reply(job.id, { text: "pong" });
-    } else {
+    if (job.name === "probe" && job.input && job.input.op === "ping") {{
+      reply(job.id, {{ text: "pong" }});
+    }} else {{
       reply(job.id, null);
-    }
-  }
-})();
-"#;
-
-const THROWING_TICK_SCRIPT: &str = r#"
-import { next, reply } from "kagan/jobs";
-let ticks = 0;
-setInterval(() => {
-  ticks += 1;
-  console.log(`tick:${ticks}`);
-  throw new Error("tick boom");
-}, 20);
-(async () => {
-  for (;;) {
-    const job = await next();
-    if (job.name === "probe" && job.input && job.input.op === "ping") {
-      reply(job.id, { text: "pong" });
-    } else {
-      reply(job.id, null);
-    }
-  }
-})();
-"#;
+    }}
+  }}
+}})();
+"#
+    )
+}
 
 fn probe(cx: &mut TestAppContext, input: Value) -> String {
-    let result = answered(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "probe".into(),
-            input,
-        }),
-    )
-    .unwrap();
+    let result = super::probe_call(cx, input).unwrap();
     let OpResult::ToolReply { text, is_error } = result else {
         panic!("not a tool reply")
     };
@@ -258,7 +235,7 @@ fn many_pending_deliveries_leave_the_foreground_responsive(cx: &mut TestAppConte
 
 #[gpui::test]
 fn unloading_a_plugin_cancels_its_timers(cx: &mut TestAppContext) {
-    let plugin = probe_plugin(&[], TICK_SCRIPT);
+    let plugin = probe_plugin(&[], &tick_script(""));
     open(cx, &[installed(plugin.path())]);
     assert_eq!(probe(cx, json!({ "op": "ping" })), "pong");
     let mut seen = false;
@@ -280,18 +257,6 @@ fn unloading_a_plugin_cancels_its_timers(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(plugin_log(cx), stopped, "timers kept firing after unload");
-}
-
-fn status_error(cx: &mut TestAppContext) -> Option<String> {
-    cx.read(|cx| {
-        cx.global::<crate::PluginHostGlobal>()
-            .0
-            .read(cx)
-            .status()
-            .into_iter()
-            .find(|status| status.id == PluginId(ID.into()))
-            .and_then(|status| status.error)
-    })
 }
 
 fn fault(cx: &mut TestAppContext, id: &str) -> Option<(Option<ScriptErrorKind>, String)> {
@@ -358,7 +323,7 @@ fn assert_budget_reason(error: &str) {
 
 #[gpui::test]
 fn a_crashed_plugin_drops_its_timers(cx: &mut TestAppContext) {
-    let plugin = probe_plugin(&[], THROWING_TICK_SCRIPT);
+    let plugin = probe_plugin(&[], &tick_script("  throw new Error(\"tick boom\");"));
     open(cx, &[installed(plugin.path())]);
     assert_eq!(probe(cx, json!({ "op": "ping" })), "pong");
     let error = wait_for_thrown_error(cx);
@@ -392,24 +357,17 @@ fn a_job_budget_failure_reaches_the_plugin_row_and_clears_on_reload(cx: &mut Tes
     assert_eq!(probe(cx, json!({ "op": "job-loop" })), "queued");
     let error = wait_for_fault_kind(cx, ID, Some(ScriptErrorKind::Budget));
     assert_budget_reason(&error);
-    let status = run(
-        cx,
-        Op::Status {
-            thread_id: None,
-            project_id: None,
-            environment_id: None,
-        },
-    )
-    .unwrap();
-    let OpResult::Status { warnings, .. } = status else {
-        panic!("status")
-    };
+    let warnings = super::status_warnings(cx);
     assert!(
         warnings.iter().any(|line| line.contains(ID)),
         "{warnings:?}"
     );
     reload(cx, ID);
-    assert_eq!(status_error(cx), None, "reload kept the old failure");
+    assert_eq!(
+        super::status_error(cx, ID),
+        None,
+        "reload kept the old failure"
+    );
 }
 
 #[gpui::test]
@@ -518,15 +476,7 @@ fn a_restart_keeps_a_failed_status_plugin_unloaded_until_reload(cx: &mut TestApp
             .is_loaded(&PluginId(id.into()))
     });
     assert!(!loaded, "a persisted failure auto-loaded on restart");
-    let error = cx.read(|cx| {
-        cx.global::<crate::PluginHostGlobal>()
-            .0
-            .read(cx)
-            .status()
-            .into_iter()
-            .find(|status| status.id == PluginId(id.into()))
-            .and_then(|status| status.error)
-    });
+    let error = super::status_error(cx, id);
     assert!(
         error
             .as_deref()
@@ -568,14 +518,6 @@ fn a_disabled_plugin_ignores_an_old_failure_marker(cx: &mut TestAppContext) {
     write_failure_marker(data.path(), id);
     let path = data.path().to_path_buf();
     open_kept(cx, &path, data, &[record]);
-    let error = cx.read(|cx| {
-        cx.global::<crate::PluginHostGlobal>()
-            .0
-            .read(cx)
-            .status()
-            .into_iter()
-            .find(|status| status.id == PluginId(id.into()))
-            .and_then(|status| status.error)
-    });
+    let error = super::status_error(cx, id);
     assert!(error.is_none(), "{error:?}");
 }

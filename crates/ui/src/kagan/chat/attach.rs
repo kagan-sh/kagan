@@ -365,15 +365,7 @@ fn card_body(
     file_card(name, &size, id, tip, open, facts, cx)
 }
 
-fn image_card(
-    image: &Arc<Image>,
-    id: &str,
-    tip: &str,
-    open: Option<String>,
-    facts: Facts,
-    cx: &App,
-) -> Card {
-    let tip = tip.to_owned();
+fn tile(id: &str, cx: &App) -> gpui::Stateful<gpui::Div> {
     div()
         .id(ElementId::Name(id.into()))
         .relative()
@@ -383,17 +375,35 @@ fn image_card(
         .overflow_hidden()
         .border_1()
         .border_color(cx.theme().border)
-        .when_some(open, |card, path| {
-            card.cursor_pointer()
-                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
-        })
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .ui_observe_as(facts)
-        .child(
-            img(ImageSource::Image(image.clone()))
-                .size_full()
-                .object_fit(gpui::ObjectFit::Cover),
-        )
+}
+
+fn with_preview(
+    card: gpui::Stateful<gpui::Div>,
+    tip: String,
+    open: Option<String>,
+    facts: Facts,
+) -> Card {
+    card.when_some(open, |card, path| {
+        card.cursor_pointer()
+            .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
+    })
+    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+    .ui_observe_as(facts)
+}
+
+fn image_card(
+    image: &Arc<Image>,
+    id: &str,
+    tip: &str,
+    open: Option<String>,
+    facts: Facts,
+    cx: &App,
+) -> Card {
+    with_preview(tile(id, cx), tip.to_owned(), open, facts).child(
+        img(ImageSource::Image(image.clone()))
+            .size_full()
+            .object_fit(gpui::ObjectFit::Cover),
+    )
 }
 
 // Kagan has no video decoder, so a video gets the tile place with a play mark and its name and
@@ -407,67 +417,56 @@ fn video_card(
     facts: Facts,
     cx: &App,
 ) -> Card {
-    let tip = tip.to_owned();
-    div()
-        .id(ElementId::Name(id.into()))
-        .relative()
-        .w(px(tile_width(cx)))
-        .h(px(tile_height(cx)))
-        .rounded(cx.theme().radius)
-        .overflow_hidden()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
-        .when_some(open, |card, path| {
-            card.cursor_pointer()
-                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
-        })
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .ui_observe_as(facts)
-        .child(
-            v_flex()
-                .size_full()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            div()
-                                .id(ElementId::Name(format!("{id}-play").into()))
-                                .ui_container()
-                                .child(
-                                    Icon::new(IconName::Play)
-                                        .small()
-                                        .text_color(cx.theme().muted_foreground),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .id(ElementId::Name(format!("{id}-name").into()))
-                        .ui_container()
-                        .w_full()
-                        .px(px(space(SpaceStep::Xs, cx)))
-                        .bg(cx.theme().background)
-                        .line_height(relative(1.2))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .type_caption(cx)
-                                .text_color(cx.theme().foreground)
-                                .text_ellipsis()
-                                .child(name.to_owned()),
-                        )
-                        .child(
-                            div()
-                                .type_caption(cx)
-                                .text_color(cx.theme().muted_foreground)
-                                .child(size.to_owned()),
-                        ),
-                ),
-        )
+    with_preview(
+        tile(id, cx).bg(cx.theme().secondary),
+        tip.to_owned(),
+        open,
+        facts,
+    )
+    .child(
+        v_flex()
+            .size_full()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{id}-play").into()))
+                            .ui_container()
+                            .child(
+                                Icon::new(IconName::Play)
+                                    .small()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .id(ElementId::Name(format!("{id}-name").into()))
+                    .ui_container()
+                    .w_full()
+                    .px(px(space(SpaceStep::Xs, cx)))
+                    .bg(cx.theme().background)
+                    .line_height(relative(1.2))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .type_caption(cx)
+                            .text_color(cx.theme().foreground)
+                            .text_ellipsis()
+                            .child(name.to_owned()),
+                    )
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(size.to_owned()),
+                    ),
+            ),
+    )
 }
 
 fn file_card(
@@ -479,8 +478,7 @@ fn file_card(
     facts: Facts,
     cx: &App,
 ) -> Card {
-    let tip = tip.to_owned();
-    h_flex()
+    let card = h_flex()
         .id(ElementId::Name(id.into()))
         .relative()
         .h(px(file_height(cx)))
@@ -494,13 +492,8 @@ fn file_card(
         .rounded(cx.theme().radius)
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
-        .when_some(open, |card, path| {
-            card.cursor_pointer()
-                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
-        })
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .ui_observe_as(facts)
+        .bg(cx.theme().secondary);
+    with_preview(card, tip.to_owned(), open, facts)
         .child(
             Icon::new(IconName::File)
                 .small()

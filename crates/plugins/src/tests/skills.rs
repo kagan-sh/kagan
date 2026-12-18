@@ -5,9 +5,22 @@ use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, Skill, SkillOp, Skill
 use serde_json::json;
 
 use super::{
-    ID, answer_standalone, install, installed, open, plugin_dir, plugin_op, records, run,
-    sample_manifest, write_plugin,
+    ID, answer_standalone, install, installed, open, plugin_dir, plugin_disable, plugin_op,
+    records, run, sample_manifest, write_plugin,
 };
+
+fn open_cli_skill_plugin(cx: &mut TestAppContext) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mut manifest = sample_manifest();
+    manifest["cli"] = json!([{
+        "name": "probe",
+        "commands": [{ "name": "hang", "usage": "hang <seconds>" }]
+    }]);
+    write_plugin(dir.path(), &manifest);
+    open(cx, &[installed(dir.path())]);
+    cx.run_until_parked();
+    dir
+}
 
 fn with_skill(dir: &Path, name: &str) {
     let folder = dir.join("skills").join(name);
@@ -103,13 +116,7 @@ fn reload_replaces_the_plugin_skill_list(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_running_plugins_cli_commands_appear_in_the_generated_skill(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let mut manifest = sample_manifest();
-    manifest["cli"] =
-        json!([{ "name": "probe", "commands": [{ "name": "hang", "usage": "hang <seconds>" }] }]);
-    write_plugin(dir.path(), &manifest);
-    open(cx, &[installed(dir.path())]);
-    cx.run_until_parked();
+    let _dir = open_cli_skill_plugin(cx);
     let OpResult::Skill { body, .. } = run(
         cx,
         Op::Skill(SkillOp::Show {
@@ -168,24 +175,12 @@ fn a_cli_group_name_is_lowercase_words() {
 
 #[gpui::test]
 fn a_disabled_plugins_commands_leave_the_generated_skill(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let mut manifest = sample_manifest();
-    manifest["cli"] =
-        json!([{ "name": "probe", "commands": [{ "name": "hang", "usage": "hang <seconds>" }] }]);
-    write_plugin(dir.path(), &manifest);
-    open(cx, &[installed(dir.path())]);
-    cx.run_until_parked();
+    let _dir = open_cli_skill_plugin(cx);
     let show = Op::Skill(SkillOp::Show {
         name: "kg-plugin-commands".into(),
         project_id: None,
     });
     assert!(run(cx, show.clone()).is_ok());
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
     assert!(matches!(run(cx, show), Err(OpError::NotFound(_))));
 }

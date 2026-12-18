@@ -1,4 +1,4 @@
-use crate::{Args, HostError, HostModule, Value};
+use crate::{Args, HostError, HostModule, Script, Value};
 
 use super::support::{Probe, limits, load};
 
@@ -8,9 +8,25 @@ fn echo_module() -> HostModule {
     })
 }
 
+fn load_echo(
+    source: &str,
+) -> (
+    tempfile::TempDir,
+    Script,
+    std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+) {
+    let (probe, records) = Probe::new();
+    let (root, script) = load(
+        &[("main.js", source)],
+        probe.modules().module(echo_module()),
+        limits(),
+    )
+    .expect("load");
+    (root, script, records)
+}
+
 #[test]
 fn values_round_trip_with_object_field_order() {
-    let (probe, records) = Probe::new();
     let source = r#"
 import { echo } from "echo";
 import { record } from "probe";
@@ -26,18 +42,12 @@ record([
   Object.keys(output.m).join(","),
 ].join("|"));
 "#;
-    let (_root, _script) = load(
-        &[("main.js", source)],
-        probe.modules().module(echo_module()),
-        limits(),
-    )
-    .expect("load");
+    let (_root, _script, records) = load_echo(source);
     assert_eq!(&*records.borrow(), &["z,a,m|1|true||x|2.5|inner"]);
 }
 
 #[test]
 fn value_bridge_enforces_depth_array_function_and_cycle_limits() {
-    let (probe, records) = Probe::new();
     let source = r#"
 import { echo } from "echo";
 import { record } from "probe";
@@ -66,12 +76,7 @@ record([
   cycle,
 ].join("|"));
 "#;
-    let (_root, _script) = load(
-        &[("main.js", source)],
-        probe.modules().module(echo_module()),
-        limits(),
-    )
-    .expect("load");
+    let (_root, _script, records) = load_echo(source);
     assert_eq!(
         &*records.borrow(),
         &["true|TypeError|RangeError|10000|TypeError|TypeError"]

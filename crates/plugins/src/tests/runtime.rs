@@ -5,8 +5,8 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, EventKind, Op, OpError, OpResult, PluginId, PluginOp, ProjectId, Run,
-    ThreadOp, ThreadStatus, Timestamp, TurnOutcome,
+    EventKind, Op, OpError, OpResult, PluginId, ProjectId, ThreadOp, ThreadStatus, Timestamp,
+    TurnOutcome,
 };
 use serde_json::{Value, json};
 
@@ -15,8 +15,9 @@ use crate::source;
 
 use super::{
     ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, answered, check_plugin,
-    downloads_forwarding, event_plugin, event_script, forward, forwarded, forwarding, install,
-    installed_at, job_seen, open, plugin_loaded, plugin_op, run, sample_manifest, sleep_command,
+    downloads_forwarding, emit_events, event_plugin, event_script, event_script_for, forward,
+    forwarded, forwarding, install, installed_at, job_seen, loaded_plugin, open, plugin_disable,
+    plugin_loaded, plugin_op, run, run_op, sample_manifest, sleep_command, standalone_approval,
     thread, write_plugin,
 };
 
@@ -268,16 +269,7 @@ fn a_thread_idle_event_reaches_only_a_subscribed_plugin(cx: &mut TestAppContext)
         .unwrap();
     drop(store);
     assert!(persisted.iter().any(|event| event.kind == EventKind::Idle));
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |_, cx| {
-            for event in persisted {
-                cx.emit(kg_core::WorkspaceEvent::Event {
-                    event: Box::new(event),
-                    project_id: ProjectId("prj_test".into()),
-                });
-            }
-        });
-    });
+    emit_events(cx, persisted);
 
     for _ in 0..2000 {
         cx.run_until_parked();
@@ -313,28 +305,9 @@ fn turn_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
     let dir = data.join("plugins").join("dev.test.turns").join("data");
     let started_path = dir.join("started.json");
     let ended_path = dir.join("ended.json");
-    let started_js = serde_json::to_string(&started_path.display().to_string()).unwrap();
-    let ended_js = serde_json::to_string(&ended_path.display().to_string()).unwrap();
     std::fs::write(
         plugin.path().join("main.js"),
-        format!(
-            r#"
-import {{ next, reply }} from "kagan/jobs";
-import {{ writeFile }} from "fs/promises";
-    (async () => {{
-      for (;;) {{
-        const job = await next();
-        if (job.kind !== "event") continue;
-        const path = job.type === "turn.started" ? {started_js} : {ended_js};
-        await writeFile(path, JSON.stringify({{
-          kind: job.kind, type: job.type, threadId: job.threadId, projectId: job.projectId, data: job.data
-        }}));
-        reply(job.id, null);
-      }}
-    }})();
-
-"#
-        ),
+        event_script_for("turn.started", &started_path, &ended_path),
     )
     .unwrap();
     let mut store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
@@ -352,16 +325,7 @@ import {{ writeFile }} from "fs/promises";
         )
         .unwrap();
     drop(store);
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |_, cx| {
-            for event in persisted {
-                cx.emit(kg_core::WorkspaceEvent::Event {
-                    event: Box::new(event),
-                    project_id: ProjectId("prj_test".into()),
-                });
-            }
-        });
-    });
+    emit_events(cx, persisted);
     let started = job_seen(cx, &started_path, "turn.started");
     assert_eq!(started["data"], Value::Null, "{started}");
     let ended = job_seen(cx, &ended_path, "turn.ended");
@@ -386,21 +350,10 @@ fn created_and_deleted_events_carry_the_project(cx: &mut TestAppContext) {
 
     let OpResult::Thread(forked) = run(
         cx,
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: ProjectId("prj_test".into()),
-            program: if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.into(),
-            title: None,
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
+        run_op(
+            if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.into(),
+            None,
+        ),
     )
     .unwrap() else {
         panic!("run")
@@ -482,14 +435,7 @@ fn a_plugin_without_powers_says_what_it_cannot_do(cx: &mut TestAppContext) {
     write_plugin(plugin.path(), &value);
     open(cx, &[]);
     let install_task = plugin_op(cx, install(plugin.path().display().to_string(), None, None));
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .cloned()
-            .unwrap()
-    });
+    let approval = standalone_approval(cx);
     let detail = approval.detail.expect("the card's parts");
     assert!(
         detail.powers.is_empty(),
@@ -661,25 +607,10 @@ fn unloading_a_plugin_cancels_its_downloads(cx: &mut TestAppContext) {
         &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "not-hex"}]),
     )
     .unwrap_err();
-    let cancel = cx
-        .read(|cx| {
-            cx.global::<PluginHostGlobal>()
-                .0
-                .read(cx)
-                .active
-                .get(&PluginId(ID.into()))
-                .and_then(|active| active.loaded.as_ref())
-                .map(|loaded| loaded.downloads.shared())
-        })
+    let cancel = loaded_plugin(cx, |loaded| loaded.downloads.shared())
         .expect("the download test plugin is loaded");
     assert!(!cancel.cancel().load(Ordering::SeqCst));
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
     assert!(cancel.cancel().load(Ordering::SeqCst));
 }
 

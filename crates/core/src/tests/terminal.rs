@@ -5,7 +5,7 @@ use crate::Workspace;
 
 use super::{
     Fixture, Reap, alive, events, gone, op, pid_of, program, screen, screen_with, started, thread,
-    type_in, wait_for_status,
+    type_in, wait_for_status, watch_ticks,
 };
 #[cfg(unix)]
 use super::{
@@ -1099,8 +1099,9 @@ async fn stop_ends_the_background_jobs_a_shell_started(cx: &mut TestAppContext) 
 }
 
 // A terminal whose program printed its marker and then stays silent. ConPTY writes startup
-// control bytes before the program's output, so waiting for the marker and advancing past the
-// stream hold leaves the watcher parked on an idle program.
+// control bytes and its title around the program's output, so wait for that final startup state
+// and one clock step with no watcher wake; a pass within a stream tick of the last screen change
+// arms the throttled follow-up that would be counted as an idle wake.
 async fn quiet_started(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, Reap) {
     let line = if cfg!(windows) {
         "cmd.exe /c echo kagan-quiet & ping -n 30 127.0.0.1 >NUL"
@@ -1109,9 +1110,29 @@ async fn quiet_started(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId,
     };
     let (id, reap) = started(fixture, line, cx).await;
     screen_with(&id, "kagan-quiet", cx).await;
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(50));
-    cx.run_until_parked();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    loop {
+        let before = watch_ticks(cx);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        let quiet = cx.update(|cx| {
+            let workspace = Workspace::global(cx).read(cx);
+            let Some(crate::thread::Shown::Running(terminal)) = workspace.shown(&id) else {
+                return false;
+            };
+            let title = !cfg!(windows) || terminal.title().is_some();
+            title && terminal.view().grid().cursor.is_some() && !terminal.view().pending_change()
+        });
+        if quiet && watch_ticks(cx) == before {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the terminal did not settle after its startup"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     (id, reap)
 }
 
@@ -1119,18 +1140,45 @@ async fn quiet_started(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId,
 async fn an_idle_terminal_does_not_wake_the_watcher(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = quiet_started(&fixture, cx).await;
-    let ticks =
-        |cx: &mut TestAppContext| cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks);
-    let before = ticks(cx);
+    let before = watch_ticks(cx);
     for _ in 0..100 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
         cx.run_until_parked();
     }
     assert_eq!(
-        ticks(cx),
+        watch_ticks(cx),
         before,
         "an idle terminal kept waking the watcher"
+    );
+    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+}
+
+#[gpui::test]
+async fn a_screen_change_does_not_schedule_another_wake(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = quiet_started(&fixture, cx).await;
+    let before = watch_ticks(cx);
+    cx.update(|cx| {
+        let workspace = Workspace::global(cx).read(cx);
+        let Some(crate::thread::Shown::Running(terminal)) = workspace.shown(&id) else {
+            panic!("the terminal is not running");
+        };
+        terminal.view().scroll(0);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        watch_ticks(cx),
+        before + 1,
+        "a screen change did not wake the watcher"
+    );
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(50));
+    cx.run_until_parked();
+    assert_eq!(
+        watch_ticks(cx),
+        before + 1,
+        "a screen change scheduled another wake"
     );
     op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
 }
@@ -1194,16 +1242,14 @@ async fn a_deadline_outside_a_running_terminal_does_not_wake_the_watcher(cx: &mu
         Workspace::global(cx).update(cx, |workspace, _| workspace.watch.wake());
     });
     cx.run_until_parked();
-    let ticks =
-        |cx: &mut TestAppContext| cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks);
-    let before = ticks(cx);
+    let before = watch_ticks(cx);
     for _ in 0..100 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
         cx.run_until_parked();
     }
     assert_eq!(
-        ticks(cx),
+        watch_ticks(cx),
         before,
         "a deadline on a thread with no running program kept waking the watcher"
     );

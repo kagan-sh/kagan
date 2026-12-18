@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
-    ConfigOp, EnvironmentSpec, KeymapOp, Op, OpError, OpResult, PluginId, PluginOp, ProjectId, Run,
+    ConfigOp, EnvironmentSpec, KeymapOp, Op, OpError, OpResult, PluginId, PluginOp, ProjectId,
     ThreadId, ThreadOp, ThreadStatus,
 };
 use serde_json::{Value, json};
@@ -11,14 +11,47 @@ use serde_json::{Value, json};
 use crate::PluginHostGlobal;
 
 use super::{
-    AREAS_PROBE, COMMAND_PROBE, ID, MAIN, RENAME_PROBE, THREAD, THREAD_OPS, THREADS_FORWARD,
-    answered, call, call_and_approve, dispatched, example_roots, forward, forwarded,
-    forwarded_reply, forwarding, hides_agent, installed, installed_example, loaded, open,
-    pick_worker, plugin_dir, plugin_loaded, probe_plugin, real_call, run, sample_manifest, settled,
-    shell, sleeping, thread, write_plugin,
+    AREAS_PROBE, COMMAND_PROBE, ID, MAIN, RENAME_PROBE, THREAD, THREAD_OPS, answered, await_op,
+    call, call_and_approve, config_get, config_op, config_set_op, dispatched, example_roots,
+    forward, forward_plugin, forward_script, forwarded, forwarded_reply, forwarding, hides_agent,
+    installed, installed_at, loaded, open, pick_worker, plugin_dir, plugin_disable, plugin_enable,
+    plugin_loaded, probe_plugin, real_call, run, sample_manifest, set_plugin_value, settled, shell,
+    sleeping, thread, write_plugin,
 };
 #[cfg(unix)]
 use super::{alive, start_tree};
+
+fn threads_forward() -> String {
+    forward_script("import * as threads from \"kagan/threads\";", "threads")
+}
+
+fn watch_echo(cx: &mut TestAppContext) -> gpui::Task<Result<OpResult, OpError>> {
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: "echo".into(),
+                input: json!({"text":"watch"}),
+            }),
+            cx,
+        )
+    })
+}
+
+fn run_plugin(cx: &mut TestAppContext) -> (&'static str, Vec<&'static str>, tempfile::TempDir) {
+    cx.executor().allow_parking();
+    let (name, args) = shell();
+    let script = forward_script(
+        "import * as process from \"kagan/process\";\nimport * as host from \"kagan/host\";",
+        "process, host",
+    );
+    let plugin = forward_plugin(
+        &script,
+        json!({ "areas": ["process"], "run": [{ "program": name }] }),
+    );
+    open(cx, &[installed(plugin.path())]);
+    (name, args, plugin)
+}
 
 #[gpui::test]
 fn a_stale_command_finish_does_not_clear_a_new_activation_run(cx: &mut TestAppContext) {
@@ -73,51 +106,18 @@ fn a_paused_activation_is_restored_unless_it_is_committed(cx: &mut TestAppContex
 fn settings_are_typed_by_the_manifest(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
-    let config = |op| {
-        Op::Plugin(PluginOp::Config {
-            id: PluginId(ID.into()),
-            op,
-            thread_id: None,
-        })
-    };
 
     assert_eq!(
-        run(
-            cx,
-            config(ConfigOp::Get {
-                key: "sounds".into()
-            })
-        )
-        .unwrap(),
+        run(cx, config_get("sounds")).unwrap(),
         OpResult::Setting(json!(true))
     );
     assert_eq!(
-        run(
-            cx,
-            config(ConfigOp::Get {
-                key: "retries".into()
-            })
-        )
-        .unwrap(),
+        run(cx, config_get("retries")).unwrap(),
         OpResult::Setting(json!(3))
     );
-    let error = run(
-        cx,
-        config(ConfigOp::Set {
-            key: "sounds".into(),
-            value: Some(json!("loud")),
-        }),
-    )
-    .unwrap_err();
+    let error = run(cx, config_set_op("sounds", json!("loud"), None)).unwrap_err();
     assert!(error.to_string().contains("takes true or false"), "{error}");
-    let number_error = run(
-        cx,
-        config(ConfigOp::Set {
-            key: "retries".into(),
-            value: Some(json!("three")),
-        }),
-    )
-    .unwrap_err();
+    let number_error = run(cx, config_set_op("retries", json!("three"), None)).unwrap_err();
     assert!(
         number_error
             .to_string()
@@ -127,36 +127,19 @@ fn settings_are_typed_by_the_manifest(cx: &mut TestAppContext) {
     assert!(matches!(
         run(
             cx,
-            config(ConfigOp::Get {
-                key: "missing".into()
-            })
+            config_op(
+                ConfigOp::Get {
+                    key: "missing".into()
+                },
+                None
+            )
         ),
         Err(OpError::Invalid(_))
     ));
-    run(
-        cx,
-        config(ConfigOp::Set {
-            key: "sounds".into(),
-            value: Some(json!(false)),
-        }),
-    )
-    .unwrap();
-    run(
-        cx,
-        config(ConfigOp::Set {
-            key: "retries".into(),
-            value: Some(json!(2.5)),
-        }),
-    )
-    .unwrap();
+    run(cx, config_set_op("sounds", json!(false), None)).unwrap();
+    run(cx, config_set_op("retries", json!(2.5), None)).unwrap();
     assert_eq!(
-        run(
-            cx,
-            config(ConfigOp::Get {
-                key: "retries".into()
-            })
-        )
-        .unwrap(),
+        run(cx, config_get("retries")).unwrap(),
         OpResult::Setting(json!(2.5))
     );
     assert_eq!(
@@ -188,13 +171,7 @@ fn a_removed_project_keeps_its_stored_id(cx: &mut TestAppContext) {
         }),
     )
     .unwrap();
-    cx.update(|cx| {
-        let data = Workspace::global(cx).read(cx).data_dir().to_owned();
-        let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-        store
-            .set_plugin_value(&id, "board", &json!("prj_gone"))
-            .unwrap();
-    });
+    set_plugin_value(cx, &id, "board", &json!("prj_gone"));
     run(
         cx,
         Op::Plugin(PluginOp::Reload {
@@ -232,24 +209,14 @@ fn a_stored_project_id_loads_only_as_text_or_null(cx: &mut TestAppContext) {
         thread_id: None,
     });
     for old in [json!(true), json!(3), json!({ "id": "prj_kagan" })] {
-        cx.update(|cx| {
-            let data = Workspace::global(cx).read(cx).data_dir().to_owned();
-            let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-            store.set_plugin_value(&id, "board", &old).unwrap();
-        });
+        set_plugin_value(cx, &id, "board", &old);
         run(cx, reload.clone()).unwrap();
         assert_eq!(
             run(cx, get.clone()).unwrap(),
             OpResult::Setting(Value::Null)
         );
     }
-    cx.update(|cx| {
-        let data = Workspace::global(cx).read(cx).data_dir().to_owned();
-        let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-        store
-            .set_plugin_value(&id, "board", &json!("prj_gone"))
-            .unwrap();
-    });
+    set_plugin_value(cx, &id, "board", &json!("prj_gone"));
     run(cx, reload).unwrap();
     assert_eq!(run(cx, get).unwrap(), OpResult::Setting(json!("prj_gone")));
 }
@@ -270,13 +237,7 @@ fn a_stored_number_coerces_or_falls_back_on_load(cx: &mut TestAppContext) {
         id: id.clone(),
         thread_id: None,
     });
-    cx.update(|cx| {
-        let data = Workspace::global(cx).read(cx).data_dir().to_owned();
-        let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-        store
-            .set_plugin_value(&id, "retries", &json!("30"))
-            .unwrap();
-    });
+    set_plugin_value(cx, &id, "retries", &json!("30"));
     run(cx, reload.clone()).unwrap();
     assert_eq!(run(cx, get.clone()).unwrap(), OpResult::Setting(json!(30)));
     cx.update(|cx| {
@@ -565,29 +526,17 @@ fn keymap_sets_removes_and_reads_plugin_keys_and_they_survive_reload(cx: &mut Te
         run(cx, set("ping", "ctrl-alt-o")).unwrap(),
         OpResult::Setting(json!({ "ok": true }))
     );
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
-    let OpResult::Setting(disabled) = run(cx, Op::Keymap(KeymapOp::Get)).unwrap() else {
-        panic!("the keymap")
+    let keymap = |cx: &mut TestAppContext| {
+        let OpResult::Setting(keys) = run(cx, Op::Keymap(KeymapOp::Get)).unwrap() else {
+            panic!("the keymap")
+        };
+        keys
     };
-    assert_eq!(disabled["plugins"], json!({}));
-    run(
-        cx,
-        Op::Plugin(PluginOp::Enable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
-    let OpResult::Setting(keys) = run(cx, Op::Keymap(KeymapOp::Get)).unwrap() else {
-        panic!("the keymap")
-    };
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
+    assert_eq!(keymap(cx)["plugins"], json!({}));
+    run(cx, Op::Plugin(plugin_enable(ID))).unwrap();
     assert_eq!(
-        keys["plugins"],
+        keymap(cx)["plugins"],
         json!({
             format!("{ID}:ping"): "ctrl-alt-o",
             format!("{ID}:other"): null,
@@ -604,10 +553,7 @@ fn keymap_sets_removes_and_reads_plugin_keys_and_they_survive_reload(cx: &mut Te
         }),
     )
     .unwrap();
-    let OpResult::Setting(keys) = run(cx, Op::Keymap(KeymapOp::Get)).unwrap() else {
-        panic!("the keymap")
-    };
-    assert_eq!(keys["plugins"][format!("{ID}:other")], "ctrl-alt-o");
+    assert_eq!(keymap(cx)["plugins"][format!("{ID}:other")], "ctrl-alt-o");
 }
 
 #[test]
@@ -646,6 +592,7 @@ fn database_refuses_external_files_and_transaction_control_in_statements() {
         )
         .is_err()
     );
+    let notes = || call("query", vec![json!("SELECT * FROM notes"), json!([])]).unwrap();
     assert!(
         call(
             "transaction",
@@ -656,10 +603,7 @@ fn database_refuses_external_files_and_transaction_control_in_statements() {
         )
         .is_err()
     );
-    assert_eq!(
-        call("query", vec![json!("SELECT * FROM notes"), json!([])]).unwrap(),
-        json!([])
-    );
+    assert_eq!(notes(), json!([]));
     assert!(
         call(
             "transaction",
@@ -671,10 +615,7 @@ fn database_refuses_external_files_and_transaction_control_in_statements() {
         )
         .is_err()
     );
-    assert_eq!(
-        call("query", vec![json!("SELECT * FROM notes"), json!([])]).unwrap(),
-        json!([])
-    );
+    assert_eq!(notes(), json!([]));
     assert!(
         call(
             "migrate",
@@ -701,10 +642,7 @@ fn database_refuses_external_files_and_transaction_control_in_statements() {
         vec![json!([{ "sql": "INSERT INTO notes VALUES (?)", "params": ["kept"] }])],
     )
     .unwrap();
-    assert_eq!(
-        call("query", vec![json!("SELECT * FROM notes"), json!([])]).unwrap(),
-        json!([{ "text": "kept" }])
-    );
+    assert_eq!(notes(), json!([{ "text": "kept" }]));
 }
 
 #[gpui::test]
@@ -713,30 +651,16 @@ fn a_plugin_can_mkdir_under_process_data_dir(cx: &mut TestAppContext) {
     open(cx, &[installed(plugin.path())]);
     // mkdir runs off the test executor, so wait on real time instead of the
     // test clock, which would fire the tool timeout first.
-    let task = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "echo".into(),
-                input: json!({"text":"data-dir"}),
-            }),
-            cx,
-        )
-    });
-    let (sender, reply) = async_channel::bounded(1);
-    cx.foreground_executor()
-        .spawn(async move { sender.send(task.await).await })
-        .detach();
-    let result = (|| {
-        for _ in 0..2000 {
-            cx.run_until_parked();
-            if let Ok(result) = reply.try_recv() {
-                return result.unwrap();
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        panic!("data-dir did not answer")
-    })();
+    let result = await_op(
+        cx,
+        "data-dir",
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "echo".into(),
+            input: json!({"text":"data-dir"}),
+        }),
+    )
+    .unwrap();
     let OpResult::ToolReply {
         text,
         is_error: false,
@@ -801,16 +725,7 @@ fn a_plugin_with_no_powers_sees_none_of_the_environment(cx: &mut TestAppContext)
 fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
-    let watch = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "echo".into(),
-                input: json!({"text":"watch"}),
-            }),
-            cx,
-        )
-    });
+    let watch = watch_echo(cx);
     cx.run_until_parked();
     let window = cx.add_window(|_, _| gpui::EmptyView);
     cx.update(|cx| {
@@ -833,24 +748,9 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
     let context: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(context["threadId"], THREAD);
     assert_eq!(context["focused"], true);
-    let watch = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "echo".into(),
-                input: json!({"text":"watch"}),
-            }),
-            cx,
-        )
-    });
+    let watch = watch_echo(cx);
     cx.run_until_parked();
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
     assert!(cx.foreground_executor().block_test(watch).is_err());
 }
 
@@ -951,9 +851,7 @@ fn open_panel_props_stay_on_the_plugin_that_sent_them(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn process_run_answers_inside_a_script_call(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (name, args) = shell();
-    let _plugin = forwarding(cx, json!({ "run": [{ "program": name }] }));
+    let (name, args, _plugin) = run_plugin(cx);
     let output = forward(cx, "process", "run", &json!([name, args])).unwrap();
     assert_eq!(output["exitCode"], 0);
     assert_eq!(output["stdout"].as_str().unwrap().trim(), "hello");
@@ -965,17 +863,7 @@ fn process_run_answers_inside_a_script_call(cx: &mut TestAppContext) {
 #[gpui::test]
 fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let plugin = probe_plugin(&["threads"], THREADS_FORWARD);
-    let mut value = sample_manifest();
-    value["powers"] = json!({ "areas": ["threads"] });
-    value["tools"].as_array_mut().unwrap().push(json!({
-        "name": "probe",
-        "description": "Forward a host call",
-        "input": "schemas/any.json",
-        "scope": "all"
-    }));
-    write_plugin(plugin.path(), &value);
-    std::fs::write(plugin.path().join("main.js"), THREADS_FORWARD).unwrap();
+    let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
     open(cx, &[installed(plugin.path())]);
 
     let program = if cfg!(windows) {
@@ -983,25 +871,8 @@ fn threads_output_reads_scrollback_plain_text(cx: &mut TestAppContext) {
     } else {
         "/bin/sh".into()
     };
-    let OpResult::Thread(started) = run(
-        cx,
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: ProjectId("prj_test".into()),
-            program,
-            title: Some("Output".into()),
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
-    )
-    .unwrap() else {
+    let OpResult::Thread(started) = run(cx, super::run_op(program, Some("Output".into()))).unwrap()
+    else {
         panic!("run")
     };
     for _ in 0..200 {
@@ -1097,7 +968,7 @@ fn spawn_refusal_matches_cli(
 #[gpui::test]
 fn spawn_and_start_again_match_the_command_line(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let plugin = probe_plugin(&["threads"], THREADS_FORWARD);
+    let plugin = probe_plugin(&["threads"], &threads_forward());
     open(cx, &[installed(plugin.path())]);
 
     let program = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
@@ -1169,9 +1040,7 @@ fn spawn_and_start_again_match_the_command_line(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_granted_program_runs_in_a_project_folder_and_not_outside(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (name, args) = shell();
-    let _plugin = forwarding(cx, json!({ "run": [{ "program": name }] }));
+    let (name, args, _plugin) = run_plugin(cx);
     let project = cx.update(|cx| {
         Workspace::global(cx)
             .read(cx)
@@ -1199,9 +1068,7 @@ fn a_granted_program_runs_in_a_project_folder_and_not_outside(cx: &mut TestAppCo
 
 #[gpui::test]
 fn process_run_times_out(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (name, _) = shell();
-    let _plugin = forwarding(cx, json!({ "run": [{ "program": name }] }));
+    let (name, _, _plugin) = run_plugin(cx);
     let receive = dispatched(
         cx,
         forwarded(
@@ -1214,55 +1081,8 @@ fn process_run_times_out(cx: &mut TestAppContext) {
     assert!(error.contains("timed out"), "{error}");
 }
 
-const HOST_FORWARD: &str = r#"
-import { next, reply } from "kagan/jobs";
-import { pasteIntoThread } from "kagan/host";
-
-
-const modules = { host: { pasteIntoThread } };
-    (async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          const { module, call, args } = job.input;
-          const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    })();
-
-"#;
-
-const HOST_THREADS_FORWARD: &str = r#"
-import { next, reply } from "kagan/jobs";
-import { pasteIntoThread } from "kagan/host";
-import * as threads from "kagan/threads";
-
-
-const modules = { host: { pasteIntoThread }, threads };
-    (async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          const { module, call, args } = job.input;
-          const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    })();
-
-"#;
-
 fn host_forwarding(cx: &mut TestAppContext, areas: &[&str], script: &str) -> tempfile::TempDir {
-    let plugin = probe_plugin(areas, script);
-    let mut value = sample_manifest();
-    value["powers"] = json!({ "areas": areas });
-    value["tools"].as_array_mut().unwrap().push(json!({
-        "name": "probe", "description": "Forward a host call",
-        "input": "schemas/any.json", "scope": "all"
-    }));
-    write_plugin(plugin.path(), &value);
-    std::fs::write(plugin.path().join("main.js"), script).unwrap();
+    let plugin = forward_plugin(script, json!({ "areas": areas }));
     open(cx, &[installed(plugin.path())]);
     plugin
 }
@@ -1270,7 +1090,14 @@ fn host_forwarding(cx: &mut TestAppContext, areas: &[&str], script: &str) -> tem
 #[gpui::test]
 fn paste_into_thread_needs_the_threads_area(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let _plugin = host_forwarding(cx, &[], HOST_FORWARD);
+    let _plugin = host_forwarding(
+        cx,
+        &[],
+        &forward_script(
+            "import { pasteIntoThread } from \"kagan/host\";",
+            "host: { pasteIntoThread }",
+        ),
+    );
     let refused = forward(cx, "host", "pasteIntoThread", &json!([THREAD, "hello"])).unwrap_err();
     assert!(refused.contains("threads area"), "{refused}");
 }
@@ -1278,7 +1105,14 @@ fn paste_into_thread_needs_the_threads_area(cx: &mut TestAppContext) {
 #[gpui::test]
 fn paste_into_thread_takes_one_line_on_a_shown_thread(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let _plugin = host_forwarding(cx, &["threads"], HOST_THREADS_FORWARD);
+    let _plugin = host_forwarding(
+        cx,
+        &["threads"],
+        &forward_script(
+            "import { pasteIntoThread } from \"kagan/host\";\nimport * as threads from \"kagan/threads\";",
+            "host: { pasteIntoThread }, threads",
+        ),
+    );
     let multiline =
         forward(cx, "host", "pasteIntoThread", &json!([THREAD, "one\ntwo"])).unwrap_err();
     assert!(multiline.contains("one line"), "{multiline}");
@@ -1329,9 +1163,7 @@ fn paste_into_thread_takes_one_line_on_a_shown_thread(cx: &mut TestAppContext) {
 #[cfg(unix)]
 #[gpui::test]
 fn unloading_a_plugin_ends_its_running_command_and_kills_the_process_tree(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (name, _) = shell();
-    let _plugin = forwarding(cx, json!({ "run": [{ "program": name }] }));
+    let (name, _, _plugin) = run_plugin(cx);
     let (pids, receive) = start_tree(cx, name);
     run(
         cx,
@@ -1354,9 +1186,7 @@ fn unloading_a_plugin_ends_its_running_command_and_kills_the_process_tree(cx: &m
 #[cfg(unix)]
 #[gpui::test]
 fn quitting_the_app_ends_a_running_command_and_kills_the_process_tree(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (name, _) = shell();
-    let _plugin = forwarding(cx, json!({ "run": [{ "program": name }] }));
+    let (name, _, _plugin) = run_plugin(cx);
     let (pids, _receive) = start_tree(cx, name);
     cx.quit();
     for _ in 0..2000 {
@@ -1370,18 +1200,10 @@ fn quitting_the_app_ends_a_running_command_and_kills_the_process_tree(cx: &mut T
 
 #[gpui::test]
 fn unloading_a_plugin_ends_a_running_command_with_an_unloaded_error(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (name, _) = shell();
-    let _plugin = forwarding(cx, json!({ "run": [{ "program": name }] }));
+    let (name, _, _plugin) = run_plugin(cx);
     let receive = dispatched(cx, forwarded("process", "run", &json!([name, sleeping()])));
     cx.run_until_parked();
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
     let error = settled(cx, &receive, Duration::ZERO).unwrap_err();
     assert!(error.to_string().contains("unloaded"), "{error}");
 }
@@ -1390,7 +1212,7 @@ fn unloading_a_plugin_ends_a_running_command_with_an_unloaded_error(cx: &mut Tes
 fn bundled_examples_run_through_the_host(cx: &mut TestAppContext) {
     let plugins: Vec<_> = example_roots()
         .iter()
-        .map(|root| installed_example(root))
+        .map(|root| installed_at(root))
         .collect();
     assert!(plugins.len() >= 2, "{}", plugins.len());
     open(cx, &plugins);
@@ -1439,65 +1261,29 @@ fn a_disabled_plugin_keeps_its_name_and_version_from_its_manifest(cx: &mut TestA
 fn a_project_setting_takes_a_live_project_id(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
-    let config = |op| {
-        Op::Plugin(PluginOp::Config {
-            id: PluginId(ID.into()),
-            op,
-            thread_id: None,
-        })
-    };
     assert_eq!(
-        run(
-            cx,
-            config(ConfigOp::Get {
-                key: "board".into()
-            })
-        )
-        .unwrap(),
+        run(cx, config_get("board")).unwrap(),
         OpResult::Setting(Value::Null)
     );
-    let gone = run(
-        cx,
-        config(ConfigOp::Set {
-            key: "board".into(),
-            value: Some(json!("prj_gone")),
-        }),
-    )
-    .unwrap_err();
+    let gone = run(cx, config_set_op("board", json!("prj_gone"), None)).unwrap_err();
     assert!(gone.to_string().contains("no project prj_gone"), "{gone}");
-    run(
-        cx,
-        config(ConfigOp::Set {
-            key: "board".into(),
-            value: Some(json!("prj_test")),
-        }),
-    )
-    .unwrap();
+    run(cx, config_set_op("board", json!("prj_test"), None)).unwrap();
     assert_eq!(
-        run(
-            cx,
-            config(ConfigOp::Get {
-                key: "board".into()
-            })
-        )
-        .unwrap(),
+        run(cx, config_get("board")).unwrap(),
         OpResult::Setting(json!("prj_test"))
     );
     run(
         cx,
-        config(ConfigOp::Clear {
-            key: "board".into(),
-        }),
+        config_op(
+            ConfigOp::Clear {
+                key: "board".into(),
+            },
+            None,
+        ),
     )
     .unwrap();
     assert_eq!(
-        run(
-            cx,
-            config(ConfigOp::Get {
-                key: "board".into()
-            })
-        )
-        .unwrap(),
+        run(cx, config_get("board")).unwrap(),
         OpResult::Setting(Value::Null)
     );
 }

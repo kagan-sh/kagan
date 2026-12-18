@@ -10,6 +10,16 @@ use super::{
     request_page,
 };
 
+fn wait_seen(cx: &mut TestAppContext, run: &super::PageRun) {
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if run.seen.is_file() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[test]
 fn a_file_inside_the_plugin_is_read() {
     let root = tempfile::tempdir().unwrap();
@@ -195,13 +205,7 @@ fn a_page_message_over_the_cap_is_refused(cx: &mut TestAppContext) {
     let over = deliver_page(cx, &run, &format!("\"{}\"", "y".repeat(crate::MESSAGE_CAP)));
     assert!(over.unwrap_err().to_string().contains("over the"));
     deliver_page(cx, &run, r#"{"big":true}"#).unwrap();
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if run.seen.is_file() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_seen(cx, &run);
     let error = std::fs::read_to_string(&run.seen).unwrap();
     assert!(error.starts_with("error:"), "{error}");
     assert!(error.contains("over the"), "{error}");
@@ -211,13 +215,7 @@ fn a_page_message_over_the_cap_is_refused(cx: &mut TestAppContext) {
 fn a_page_request_gets_the_jobs_reply(cx: &mut TestAppContext) {
     let run = open_page(cx);
     let reply = request_page(cx, &run, r#"{"from":"page"}"#);
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if run.seen.is_file() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_seen(cx, &run);
     let value = cx.foreground_executor().block_test(reply).unwrap();
     assert_eq!(value, serde_json::json!({"echo":{"from":"page"}}));
 }
@@ -226,13 +224,7 @@ fn a_page_request_gets_the_jobs_reply(cx: &mut TestAppContext) {
 fn a_page_request_that_fails_gets_the_fail_message(cx: &mut TestAppContext) {
     let run = open_page(cx);
     let reply = request_page(cx, &run, r#"{"big":true}"#);
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if run.seen.is_file() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_seen(cx, &run);
     let error = cx.foreground_executor().block_test(reply).unwrap_err();
     assert!(error.contains("over the"), "{error}");
 }
@@ -256,13 +248,7 @@ fn a_page_request_that_is_not_answered_times_out(cx: &mut TestAppContext) {
 fn a_page_request_reply_over_the_cap_is_refused(cx: &mut TestAppContext) {
     let run = open_page(cx);
     let reply = request_page(cx, &run, r#"{"huge":true}"#);
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if run.seen.is_file() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_seen(cx, &run);
     let error = cx.foreground_executor().block_test(reply).unwrap_err();
     assert!(
         error.contains("page reply") && error.contains("over the"),

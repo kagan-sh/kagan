@@ -629,3 +629,183 @@ fn a_resize_under_a_full_screen_program_keeps_the_cell_budget() {
         "{history} lines of 1000 cells"
     );
 }
+
+#[test]
+fn a_combining_mark_on_the_previous_cell_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    assert!(screen.feed_changed(b"e").1);
+    let (_, changed) = screen.feed_changed("\u{301}".as_bytes());
+    assert!(changed);
+    assert_eq!(screen.grid().lines[0][0].zerowidth, ['\u{301}']);
+}
+
+#[test]
+fn a_combining_mark_on_a_wide_base_cell_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    assert!(screen.feed_changed("日".as_bytes()).1);
+    let (_, changed) = screen.feed_changed("\u{301}".as_bytes());
+    assert!(changed);
+    assert_eq!(screen.grid().lines[0][0].zerowidth, ['\u{301}']);
+}
+
+#[test]
+fn a_scrolled_back_clear_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n");
+    screen.apply(Edit::Scroll(2));
+    assert_eq!(rows(&screen), ["1", "2", "3", "4"]);
+    let (_, changed) = screen.feed_changed(b"\x1b7\x1b[2;1H\x1b[1K\x1b8");
+    assert!(changed);
+    assert_eq!(rows(&screen), ["1", "2", "3", ""]);
+}
+
+#[test]
+fn output_that_clears_the_selection_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.apply(Edit::Select {
+        mode: SelectMode::Simple,
+        column: 0,
+        row: 0,
+        right: false,
+    });
+    screen.apply(Edit::Select {
+        mode: SelectMode::Extend,
+        column: 5,
+        row: 0,
+        right: true,
+    });
+    assert_eq!(screen.grid().selection, [(0, 0..6)]);
+    let (_, changed) = screen.feed_changed(b"\x1b[1K");
+    assert!(changed);
+    assert!(screen.term.selection.is_none());
+    assert!(screen.grid().selection.is_empty());
+}
+
+#[test]
+fn a_spinner_frame_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    assert!(screen.feed_changed(b"|").1);
+    assert!(screen.feed_changed(b"\r/").1);
+    assert!(screen.feed_changed(b"\r-").1);
+    assert_eq!(rows(&screen)[0], "-");
+}
+
+#[test]
+fn a_colour_only_rewrite_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"x");
+    let (_, changed) = screen.feed_changed(b"\r\x1b[31mx");
+    assert!(changed);
+    let cell = &screen.grid().lines[0][0];
+    assert_eq!(cell.c, 'x');
+    assert_eq!(cell.fg, crate::Color::Ansi(crate::Ansi::Red));
+    let (_, same) = screen.feed_changed(b"\r\x1b[31mx");
+    assert!(!same);
+}
+
+#[test]
+fn an_identical_rewrite_after_scrolling_marks_no_change() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n");
+    let (_, changed) = screen.feed_changed(b"\x1b[3;1H5\x1b[4;1H");
+    assert!(!changed);
+}
+
+#[test]
+fn a_style_only_rewrite_at_the_right_edge_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"\x1b[?7l\x1b[1;12Hx");
+    let (_, changed) = screen.feed_changed(b"\x1b[1;12H\x1b[1mx");
+    assert!(changed);
+    let cell = &screen.grid().lines[0][11];
+    assert_eq!(cell.c, 'x');
+    assert_eq!(cell.weight, crate::Weight::Bold);
+}
+
+#[test]
+fn a_mode_only_change_marks_the_screen_changed() {
+    for bytes in [
+        b"\x1b[?1004h".as_slice(),
+        b"\x1b[?1005h".as_slice(),
+        b"\x1b=".as_slice(),
+    ] {
+        let mut screen = Screen::new(12, 4);
+        let (_, changed) = screen.feed_changed(bytes);
+        assert!(changed, "{bytes:?}");
+    }
+}
+
+fn throughput_stream(seq: bool) -> Vec<u8> {
+    const SIZE: usize = 10 * 1024 * 1024;
+    let mut out = Vec::with_capacity(SIZE);
+    if seq {
+        let mut n = 1_u64;
+        while out.len() < SIZE {
+            let line = format!("{n}\n");
+            out.extend_from_slice(line.as_bytes());
+            n += 1;
+        }
+    } else {
+        let line = [&[b'y'; 79][..], b"\n"].concat();
+        while out.len() < SIZE {
+            out.extend_from_slice(&line);
+        }
+    }
+    out.truncate(SIZE);
+    out
+}
+
+#[cfg(unix)]
+fn process_cpu_seconds() -> f64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    // SAFETY: getrusage fills the rusage struct for RUSAGE_SELF and returns 0.
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) } != 0 {
+        return 0.0;
+    }
+    // SAFETY: getrusage succeeded, so usage was initialized.
+    let usage = unsafe { usage.assume_init() };
+    let seconds = u64::try_from(usage.ru_utime.tv_sec).unwrap_or_default()
+        + u64::try_from(usage.ru_stime.tv_sec).unwrap_or_default();
+    let micros = u64::try_from(usage.ru_utime.tv_usec).unwrap_or_default()
+        + u64::try_from(usage.ru_stime.tv_usec).unwrap_or_default();
+    (std::time::Duration::from_secs(seconds) + std::time::Duration::from_micros(micros))
+        .as_secs_f64()
+}
+#[cfg(not(unix))]
+fn process_cpu_seconds() -> f64 {
+    0.0
+}
+
+#[test]
+#[ignore = "throughput bench; run with --release --ignored"]
+fn feed_throughput_matches_the_old_feed() {
+    for seq in [false, true] {
+        let data = throughput_stream(seq);
+        let name = if seq { "seq" } else { "yes" };
+        for chunk in [1024_usize, 8192, 65536] {
+            let mut best = f64::INFINITY;
+            let mut best_cpu = 0.0;
+            for _ in 0..3 {
+                let mut screen = Screen::new(200, 60);
+                let cpu = process_cpu_seconds();
+                let started = std::time::Instant::now();
+                for part in data.chunks(chunk) {
+                    screen.feed(part);
+                }
+                let elapsed = started.elapsed().as_secs_f64();
+                let used = process_cpu_seconds() - cpu;
+                if elapsed < best {
+                    best = elapsed;
+                    best_cpu = used;
+                }
+            }
+            let mib = f64::from(u32::try_from(data.len() / (1024 * 1024)).unwrap_or_default());
+            eprintln!(
+                "{name} {chunk:6}: {:.2} ms, {:.1} MB/s, cpu {:.2} ms",
+                best * 1000.0,
+                mib / best,
+                best_cpu * 1000.0
+            );
+        }
+    }
+}

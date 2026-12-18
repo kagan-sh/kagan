@@ -1,7 +1,7 @@
 use super::super::languages::Spec;
 use super::super::{
-    Expect, Token, byte, classify, comment_end, emit, ident_end, is_ident_start,
-    next_nonspace_byte, number_end, punctuation, quoted_end, step,
+    Expect, Token, byte, classify, emit, ident_end, is_ident_start, next_nonspace_byte, number_end,
+    punctuation_or_step, skip_trivia, string_token,
 };
 use super::prev_nonspace;
 
@@ -68,20 +68,13 @@ pub(crate) fn scan_css(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token
     let mut i = 0;
     let mut in_value = false;
     while i < bytes.len() {
+        i = skip_trivia(spec, text, i, base, out);
+        if i >= bytes.len() {
+            break;
+        }
         let b = bytes[i];
-        if b.is_ascii_whitespace() {
-            i += 1;
-            continue;
-        }
-        if let Some(end) = comment_end(spec, text, i) {
-            emit(out, base, i, end, "comment");
-            i = end;
-            continue;
-        }
         if b == b'"' || b == b'\'' {
-            let end = quoted_end(text, i, b, false);
-            emit(out, base, i, end, "string");
-            i = end;
+            i = string_token(text, i, b, base, out);
             continue;
         }
         if b == b'@' && byte(text, i + 1).is_some_and(is_ident_start) {
@@ -128,11 +121,6 @@ pub(crate) fn scan_css(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token
             i += 1;
             continue;
         }
-        if let Some((name, end)) = punctuation(text, i, b) {
-            emit(out, base, i, end, name);
-            i = end;
-            continue;
-        }
-        i = step(text, i);
+        i = punctuation_or_step(text, i, b, base, out);
     }
 }

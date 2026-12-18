@@ -62,19 +62,7 @@ fn scheduled_plugin_with(schedules: &Value, main: &str) -> TempDir {
 }
 
 fn scheduled(dir: &Path) -> Plugin {
-    let root = dunce::canonicalize(dir).unwrap();
-    Plugin {
-        id: PluginId(SCHEDULED.into()),
-        source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap())).unwrap(),
-        root,
-        commit: None,
-        enabled: true,
-        skills: Vec::new(),
-        error: None,
-        note: None,
-        state: None,
-    }
+    super::installed_at(dir)
 }
 
 fn scheduled_loaded(cx: &mut TestAppContext) -> bool {
