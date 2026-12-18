@@ -17,10 +17,12 @@ use crate::module::HostArguments;
 use crate::sidecar::{Restart, StartOptions, bind_port, plan_start, restart_policy};
 
 #[cfg(unix)]
+use super::loaded_plugin;
+#[cfg(unix)]
 use super::run;
 use super::{
-    Port, dispatched, free_port, installed_at, listen, loaded_plugin, open, sample_manifest,
-    settled, thread, write_plugin,
+    Port, dispatched, free_port, installed_at, listen, open, sample_manifest, settled, thread,
+    write_plugin,
 };
 
 const ID: &str = "dev.test.echo";

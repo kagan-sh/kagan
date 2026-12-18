@@ -19,7 +19,6 @@ fn dest_stays_inside_the_data_folder() {
     assert_eq!(dest("a/b.bin").unwrap(), PathBuf::from("a/b.bin"));
 }
 
-#[cfg(unix)]
 fn download_grants(hosts: &[(&str, u64)]) -> Vec<Download> {
     hosts
         .iter()
