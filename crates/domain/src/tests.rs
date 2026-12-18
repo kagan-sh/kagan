@@ -2522,9 +2522,8 @@ fn edit_sent_and_continue_round_trip() {
     );
 }
 
-#[test]
-fn thread_indicator_precedence_matches_the_built_in_sidebar() {
-    let mut base = Thread {
+fn indicator_thread() -> Thread {
+    Thread {
         id: ThreadId("thr_1".into()),
         project_id: crate::ProjectId("prj_1".into()),
         environment_id: None,
@@ -2546,7 +2545,12 @@ fn thread_indicator_precedence_matches_the_built_in_sidebar() {
         archived_at: None,
         created_at: Timestamp(0),
         updated_at: Timestamp(0),
-    };
+    }
+}
+
+#[test]
+fn thread_indicator_precedence_matches_the_built_in_sidebar() {
+    let mut base = indicator_thread();
     let cases = [
         (
             (true, true, true),
@@ -2587,6 +2591,34 @@ fn thread_indicator_precedence_matches_the_built_in_sidebar() {
             (false, false, false),
             ThreadStatus::Idle,
             crate::ThreadMark::None,
+            None,
+            crate::ThreadIndicator::Unread,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Stopping,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Working,
+        ),
+        (
+            (true, false, false),
+            ThreadStatus::Starting,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Working,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Active,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Idle,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Idle,
+            crate::ThreadMark::None,
             Some(1),
             crate::ThreadIndicator::Idle,
         ),
@@ -2601,6 +2633,10 @@ fn thread_indicator_precedence_matches_the_built_in_sidebar() {
             expected
         );
     }
+}
+
+#[test]
+fn thread_indicator_labels_match_the_built_in_sidebar() {
     let labels = [
         (crate::ThreadIndicator::Needs, "needs you"),
         (crate::ThreadIndicator::Failed, "failed"),

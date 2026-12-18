@@ -5,7 +5,7 @@ use gpui::{
     AnimationExt as _, App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
     Transformation, div, percentage, rgb,
 };
-use kg_domain::{Color, ThemeFile, Thread, ThreadStatus};
+use kg_domain::{Color, ThemeFile};
 use kg_kit::component::highlighter::{HighlightTheme, HighlightThemeStyle};
 use kg_kit::component::{ActiveTheme as _, Icon, Theme, ThemeConfig, ThemeConfigColors, ThemeMode};
 use kg_kit::icons::IconName;
@@ -33,37 +33,6 @@ pub(crate) enum Tone {
 }
 
 impl Tone {
-    pub(crate) fn of(thread: &Thread, busy: bool, ended: bool, asked: bool) -> Self {
-        let needs = thread.unread() || asked;
-        match thread.status {
-            // A turn held on a permission request is not working, even while its turn stays open.
-            ThreadStatus::Starting | ThreadStatus::Active if asked => Self::Needs,
-            ThreadStatus::Stopping => Self::Busy,
-            ThreadStatus::Starting | ThreadStatus::Active if busy => Self::Busy,
-            ThreadStatus::Error => Self::Failed,
-            ThreadStatus::Starting
-            | ThreadStatus::Active
-            | ThreadStatus::Pending
-            | ThreadStatus::Idle
-                if needs =>
-            {
-                Self::Needs
-            }
-            ThreadStatus::Starting
-            | ThreadStatus::Active
-            | ThreadStatus::Pending
-            | ThreadStatus::Idle
-                if thread.mark == kg_domain::ThreadMark::Done =>
-            {
-                Self::Done
-            }
-            ThreadStatus::Idle if ended => Self::Ended,
-            ThreadStatus::Starting
-            | ThreadStatus::Active
-            | ThreadStatus::Pending
-            | ThreadStatus::Idle => Self::Idle,
-        }
-    }
     pub(crate) fn word(self) -> &'static str {
         match self {
             Self::Busy => "busy",

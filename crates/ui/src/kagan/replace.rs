@@ -195,7 +195,6 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        self.start.clear_ask();
         let project = match project {
             Some(project) => {
                 let listed = self
@@ -214,6 +213,7 @@ impl Kagan {
                 .default_new_thread_project(cx)
                 .ok_or("Add a project first.")?,
         };
+        self.start.clear_ask();
         self.show_start(project, window, cx);
         Ok(())
     }

@@ -541,9 +541,14 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
         "setStatus",
         "setStatusHide",
         "call",
+        "openNewThreadMissing",
     ] {
         assert_error(&host, key);
     }
+    let missing = host["openNewThreadMissing"]["error"]
+        .as_str()
+        .expect("missing project error");
+    assert!(missing.contains("project does not exist"), "{missing}");
     assert_eq!(host["pluginId"], CONTRACT);
     assert_eq!(host["settings"], json!({ "greeting": "hello" }));
     assert_eq!(host["threadOnScreen"], false);

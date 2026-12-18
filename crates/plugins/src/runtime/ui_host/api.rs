@@ -103,21 +103,18 @@ struct NewThreadOptions {
 fn open_new_thread(
     arguments: &HostArguments,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
-    let options = match arguments.get(0) {
-        None => NewThreadOptions::default(),
-        Some(value) if from_host(value) == Value::Null => NewThreadOptions::default(),
-        Some(_) => serde_json::from_value(from_host(arguments.value(0)?))
-            .map_err(|error| HostError::new(error.to_string()))?,
+    let options = match arguments.get(0).map(from_host) {
+        None | Some(Value::Null) => NewThreadOptions::default(),
+        Some(value) => {
+            serde_json::from_value(value).map_err(|error| HostError::new(error.to_string()))?
+        }
     };
-    if let Some(project) = &options.project_id {
-        with_app(|cx| {
-            if Workspace::global(cx).read(cx).project(project).is_none() {
-                return Err(HostError::new("project does not exist"));
-            }
-            Ok(())
-        })??;
-    }
-    let replied = emit_ui(|reply, _| {
+    let replied = emit_ui(|reply, cx| {
+        if let Some(project) = &options.project_id
+            && Workspace::global(cx).read(cx).project(project).is_none()
+        {
+            return Err(HostError::new("project does not exist"));
+        }
         Ok(HostUiEvent::OpenNewThread {
             project: options.project_id,
             reply,

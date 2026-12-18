@@ -311,6 +311,7 @@ async function hostProbe(job) {
     log: await attempt(() => host.log("info", "contract log")),
     openThread: await attempt(() => host.openThread(job.threadId)),
     openNewThread: await attempt(() => host.openNewThread()),
+    openNewThreadMissing: await attempt(() => host.openNewThread({ projectId: "prj_missing" })),
     openPanel: await attempt(() => host.openPanel("board", { contract: true })),
     openUrl: await attempt(() => host.openUrl("https://example.test/contract")),
     toast: await attempt(() => host.toast("contract toast")),
