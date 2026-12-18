@@ -1,9 +1,9 @@
 use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
-use gpui_kit::component::input::InputEvent;
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp, WindowOp};
 #[cfg(unix)]
 use kg_domain::{SettingsOp, ThreadOp};
+use kg_kit::component::input::InputEvent;
 
 use crate::kagan::Kagan;
 use crate::kagan::commands::search as commands_search;

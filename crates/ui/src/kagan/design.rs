@@ -4,11 +4,11 @@ use gpui::{
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, actions, div, px, relative,
 };
-use gpui_kit::component::FocusableExt as _;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{ActiveTheme as _, IconName, StyledExt as _, h_flex, v_flex};
 use kg_domain::{Color, Palette};
+use kg_kit::component::FocusableExt as _;
+use kg_kit::component::input::{Input, InputState};
+use kg_kit::component::menu::PopupMenuItem;
+use kg_kit::component::{ActiveTheme as _, IconName, StyledExt as _, h_flex, v_flex};
 
 use super::Kagan;
 use super::activity::{Entry, Subject, What};
@@ -510,7 +510,7 @@ impl Page {
             "design-empty",
             "Nothing here yet.",
             "One line says why, and what to do about it.",
-            gpui_kit::assets::IconName::FileDiff,
+            kg_kit::icons::IconName::FileDiff,
         )
         .action(design::Button::secondary("design-empty-action", "Action"));
         let pad = |child: AnyElement| {

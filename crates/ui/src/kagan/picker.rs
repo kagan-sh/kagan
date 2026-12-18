@@ -2,9 +2,9 @@ use gpui::{
     AnyElement, Context, Entity, EventEmitter, FocusHandle, Focusable as _, IntoElement,
     ScrollHandle, SharedString, Styled as _, Subscription, Task, Window, px,
 };
-use gpui_kit::component::FocusableExt as _;
-use gpui_kit::component::input::{Input, InputState};
 use kg_domain::{Program, split_program};
+use kg_kit::component::FocusableExt as _;
+use kg_kit::component::input::{Input, InputState};
 
 use super::{CloseCustomCommand, RetryPrograms};
 use crate::design::fixed::FORM_CONTROL_HEIGHT;
@@ -20,7 +20,7 @@ pub(crate) const CUSTOM_CONTEXT: &str = "ProgramCustom";
 
 pub(crate) fn bindings() -> [gpui::KeyBinding; 7] {
     use gpui::KeyBinding;
-    use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
+    use kg_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
     [
         KeyBinding::new("up", SelectUp, Some(CONTEXT)),
         KeyBinding::new("down", SelectDown, Some(CONTEXT)),

@@ -2,11 +2,11 @@ use gpui::{
     App, Context, ElementId, Entity, IntoElement, ParentElement as _, PathPromptOptions, Role,
     SharedString, Styled as _, Window, div, px,
 };
-use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
-use gpui_kit::component::select::{Select, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use kg_core::Workspace;
 use kg_domain::{KeyContext, KeymapOp, Op};
+use kg_kit::component::searchable_list::{SearchableListItem, SearchableVec};
+use kg_kit::component::select::{Select, SelectState};
+use kg_kit::component::{ActiveTheme as _, Sizable as _};
 
 use super::Kagan;
 use super::keyboard::button;

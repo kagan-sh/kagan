@@ -4,9 +4,9 @@ use gpui::{
     ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use kg_kit::component::button::{Button, ButtonVariants as _};
+use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;

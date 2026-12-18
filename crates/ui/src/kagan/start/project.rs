@@ -3,11 +3,11 @@ use gpui::{
     Anchor, AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
 use kg_domain::ProjectId;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::InputEvent;
+use kg_kit::component::popover::Popover;
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex};
 
 use crate::design::{self, popover::PopoverTrigger};
 use crate::kagan::controls::reported;

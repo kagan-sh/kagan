@@ -9,10 +9,10 @@ use gpui::{
     Keystroke, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, px,
 };
-use gpui_kit::component::h_flex;
-use gpui_kit::component::menu::ContextMenuExt as _;
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, Keymap, KeymapAction, PluginId, SHORTCUTS, ShortcutGroup};
+use kg_kit::component::h_flex;
+use kg_kit::component::menu::ContextMenuExt as _;
 use kg_plugins::{CommandContribution, KeySource, PluginHost};
 use std::collections::BTreeMap;
 
@@ -388,7 +388,7 @@ fn keys_control(
             .map(|(at, stroke)| {
                 Keycap::waiting_for(
                     format!("shortcut-{id}-{at}"),
-                    gpui_kit::component::kbd::Kbd::format(stroke),
+                    kg_kit::component::kbd::Kbd::format(stroke),
                 )
             })
             .collect(),

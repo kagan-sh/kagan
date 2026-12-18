@@ -7,10 +7,10 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem, ShowContextMenu};
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
 use kg_domain::{AutomationOp, Op, Project, ProjectId, ProjectKind, SettingsOp};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem, ShowContextMenu};
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex};
 
 use super::rows::icon_command;
 use crate::design::{Glyph as SealGlyph, Seal};
@@ -346,7 +346,7 @@ pub(super) fn row_marks(
                     .children(pinned.then(|| {
                         state_mark(
                             format!("thread-pinned-{id}"),
-                            gpui_kit::assets::IconName::Pin,
+                            kg_kit::icons::IconName::Pin,
                             "Pinned",
                             cx,
                         )
@@ -354,7 +354,7 @@ pub(super) fn row_marks(
                     .children(muted.then(|| {
                         state_mark(
                             format!("thread-muted-{id}"),
-                            gpui_kit::assets::IconName::BellMinus,
+                            kg_kit::icons::IconName::BellMinus,
                             "Notifications muted",
                             cx,
                         )

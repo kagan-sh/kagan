@@ -3,8 +3,8 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use gpui::{Animation, App, Font, Hsla, Styled, ease_in_out, px, rgb};
-use gpui_kit::component::ActiveTheme as _;
 use kg_domain::Color;
+use kg_kit::component::ActiveTheme as _;
 
 mod terminal;
 
@@ -175,7 +175,7 @@ pub(crate) fn sky(cx: &App) -> Hsla {
 pub(crate) fn theme_summary(cx: &App) -> (String, &'static str, &'static str) {
     let state = ThemeState::global(cx);
     let state = state.read(cx);
-    let mode = if state.mode == gpui_kit::component::ThemeMode::Dark {
+    let mode = if state.mode == kg_kit::component::ThemeMode::Dark {
         "dark"
     } else {
         "light"
@@ -249,9 +249,9 @@ pub(crate) use colors::{
     terminal_selection,
 };
 #[cfg(test)]
-use gpui_kit::component::ThemeMode;
-#[cfg(test)]
 use kg_domain::ThemeFile;
+#[cfg(test)]
+use kg_kit::component::ThemeMode;
 #[cfg(test)]
 use palette::{FJORD_DARK, FJORD_LIGHT, builtins, default_theme, fjord, palette};
 #[cfg(test)]

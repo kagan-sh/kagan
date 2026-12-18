@@ -7,8 +7,8 @@ use gpui::{
     Action, AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Task, WeakEntity,
     Window, WindowBounds, WindowOptions, px, size,
 };
-use gpui_kit::component::TitleBar;
 use kg_domain::{Op, ProjectId, ThreadId, WindowOp};
+use kg_kit::component::TitleBar;
 use kg_plugins::HostUi;
 
 type Pending = Box<dyn FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>)>;
@@ -27,7 +27,7 @@ impl Global for MainWindow {}
 
 #[cfg(test)]
 pub(crate) fn open(cx: &mut App) -> Task<gpui::Result<Entity<Kagan>>> {
-    let opening = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+    let opening = crate::open_root_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| Kagan::new(window, cx))
     });
     cx.spawn(async move |cx| {
@@ -105,7 +105,7 @@ fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui::Result<()>> {
         };
         waiters.push(starter);
     }
-    let opening = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+    let opening = crate::open_root_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| Kagan::new(window, cx))
     });
     cx.spawn(async move |cx| {

@@ -48,7 +48,7 @@ pub(in crate::tests) fn app_then(
     });
     cx.foreground_executor().block_test(opened).unwrap();
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        kg_kit::init(cx);
         crate::init(cx);
     });
     data
@@ -154,7 +154,7 @@ pub(in crate::tests) fn setup_then(
         });
     });
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        kg_kit::init(cx);
         keys(cx);
         crate::init(cx);
     });

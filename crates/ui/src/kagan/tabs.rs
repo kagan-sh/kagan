@@ -7,9 +7,9 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div, px,
 };
-use gpui_kit::component::{ActiveTheme as _, IconName, h_flex};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, SurfaceOp, TerminalOp, ThreadId, ThreadOp, WindowOp};
+use kg_kit::component::{ActiveTheme as _, IconName, h_flex};
 
 use super::controls::{control, dispatch, tip};
 use super::right::{ActivatePanelHeader, Tab};

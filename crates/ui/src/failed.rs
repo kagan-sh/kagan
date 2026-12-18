@@ -3,14 +3,14 @@ use gpui::{
     ParentElement as _, Render, Role, SharedString, Styled as _, Subscription, Task,
     TitlebarOptions, Window, WindowBounds, WindowOptions, div, px, size,
 };
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use kg_kit::component::{ActiveTheme as _, v_flex};
 
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 pub(crate) fn show(message: SharedString, cx: &mut App) -> Task<gpui::Result<()>> {
-    let opening = gpui_kit::open_window(options(cx), cx, |_, cx| {
+    let opening = crate::open_root_window(options(cx), cx, |_, cx| {
         cx.new(|cx| StartFailed {
             message,
             _quit: cx.on_release(|_, cx| cx.quit()),

@@ -3,13 +3,13 @@ use crate::kagan::screen_read;
 use crate::tests::kagan::open_settings;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, point, px, size};
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentSpec, InteractionOption, Op, OpResult, ProjectId, Run, Thread, ThreadId, ThreadOp,
     Timestamp, Visibility,
 };
+use kg_kit::component::kbd::Kbd;
+use kg_kit::component::{ActiveTheme as _, WindowExt as _};
 use std::time::Duration;
 
 use crate::kagan::{ArchiveThread, FocusLatestToast, FocusSidebar, TogglePinned};

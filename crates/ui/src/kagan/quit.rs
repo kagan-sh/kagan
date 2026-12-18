@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{App, AppContext as _, Global};
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
+use kg_kit::component::{ActiveTheme as _, WindowExt as _};
 
 use super::controls::confirm_footer;
 use super::show;

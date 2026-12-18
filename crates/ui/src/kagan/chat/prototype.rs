@@ -5,10 +5,10 @@ use gpui::{
     AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, Styled as _, Window, div, px,
 };
-use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{h_flex, v_flex};
 use kg_domain::ThreadId;
+use kg_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{h_flex, v_flex};
 
 use crate::design::Button;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space, type_mono};

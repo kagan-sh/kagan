@@ -4,9 +4,9 @@ use gpui::{
     AnyElement, App, Context, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, ScrollHandle, SharedString, Styled as _, Subscription, Window,
 };
-use gpui_kit::component::v_flex;
 use kg_core::{Updater, Workspace};
 use kg_domain::{Event, EventKind, PluginId, ThreadId, Timestamp, TurnOutcome, UpdateState};
+use kg_kit::component::v_flex;
 use kg_plugins::{PluginStrip, StatusItem};
 
 use super::Kagan;

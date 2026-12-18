@@ -1,5 +1,5 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement as _, Styled as _, div, px, svg};
-use gpui_kit::component::ActiveTheme as _;
+use kg_kit::component::ActiveTheme as _;
 
 /// What one diamond says about a run, as a shape so it reads without the colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

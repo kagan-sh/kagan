@@ -274,10 +274,10 @@ fn stylesheet(tokens: &[(&'static str, String)], scheme: &str) -> String {
     format!(":root{{{declarations};color-scheme:{scheme}}}\n{BASE}")
 }
 
-fn scheme(mode: gpui_kit::component::ThemeMode) -> &'static str {
+fn scheme(mode: kg_kit::component::ThemeMode) -> &'static str {
     match mode {
-        gpui_kit::component::ThemeMode::Light => "light",
-        gpui_kit::component::ThemeMode::Dark => "dark",
+        kg_kit::component::ThemeMode::Light => "light",
+        kg_kit::component::ThemeMode::Dark => "dark",
     }
 }
 

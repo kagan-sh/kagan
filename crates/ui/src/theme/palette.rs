@@ -1,5 +1,5 @@
-use gpui_kit::component::ThemeMode;
 use kg_domain::{Color, DEFAULT_THEME, Look, Palette, TerminalColors, ThemeFile};
+use kg_kit::component::ThemeMode;
 
 use super::catalog::{CatalogEntry, Source};
 

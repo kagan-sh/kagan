@@ -19,8 +19,8 @@ use text::renamed_from;
 use std::collections::BTreeSet;
 
 use gpui::{AnyWindowHandle, Entity, FocusHandle, ScrollHandle, Subscription, Task, actions};
-use gpui_kit::component::input::InputState;
 use kg_domain::{DiffScope, ThreadId};
+use kg_kit::component::input::InputState;
 
 use super::Kagan;
 

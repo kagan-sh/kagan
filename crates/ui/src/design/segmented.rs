@@ -4,8 +4,8 @@ use gpui::{
     AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
+use kg_kit::component::button::{Button, ButtonVariants as _};
+use kg_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
 
 use super::choice::ChoiceExt as _;
 use super::{SpaceStep, TypeScale as _, space};
@@ -26,7 +26,7 @@ pub(crate) struct Segment {
     id: SharedString,
     label: SharedString,
     detail: Option<SharedString>,
-    icon: Option<gpui_kit::assets::IconName>,
+    icon: Option<kg_kit::icons::IconName>,
     selected: bool,
     disabled: bool,
     click: Rc<Click>,
@@ -61,7 +61,7 @@ impl Segment {
         self
     }
 
-    pub(crate) fn icon(mut self, icon: gpui_kit::assets::IconName) -> Self {
+    pub(crate) fn icon(mut self, icon: kg_kit::icons::IconName) -> Self {
         self.icon = Some(icon);
         self
     }
@@ -258,7 +258,7 @@ fn segment(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
         });
     if selected {
         button
-            .with_variant(gpui_kit::component::button::ButtonVariant::Secondary)
+            .with_variant(kg_kit::component::button::ButtonVariant::Secondary)
             .font_weight(FontWeight::SEMIBOLD)
             .chosen(cx)
     } else {

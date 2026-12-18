@@ -3,10 +3,10 @@ use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::h_flex;
-use gpui_kit::component::tooltip::Tooltip;
 use kg_domain::Program;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::h_flex;
+use kg_kit::component::tooltip::Tooltip;
 
 use super::Picker;
 use super::mark::program_mark;

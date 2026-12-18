@@ -7,11 +7,11 @@ use gpui::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
     px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use kg_domain::{DiffNote, DiffScope, DiffSide, ThreadId, format_notes};
+use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::Kagan;
 use crate::design::{IconButton, SpaceScale as _, SpaceStep, geometry::review, space};

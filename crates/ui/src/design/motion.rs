@@ -5,7 +5,7 @@ use gpui::{
     Animation, AnimationExt as _, AnyElement, App, BoxShadow, Div, ElementId, HighlightStyle, Hsla,
     IntoElement, ParentElement as _, Styled as _, StyledText, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
+use kg_kit::component::ActiveTheme as _;
 
 use super::seal::SEAL_TURN;
 use crate::design::geometry::chat as geo;

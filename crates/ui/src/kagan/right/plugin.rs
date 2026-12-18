@@ -3,8 +3,8 @@ use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, Styled as _, Window, div, px,
 };
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_domain::PluginOp;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::ToggleDetails;
 use crate::kagan::Kagan;

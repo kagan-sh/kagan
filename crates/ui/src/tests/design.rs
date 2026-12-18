@@ -1,7 +1,7 @@
 use gpui::{AnyWindowHandle, AppContext as _, Bounds, ElementId, Pixels, TestAppContext, px, size};
-use gpui_kit::component::ActiveTheme as _;
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, UiOp};
+use kg_kit::component::ActiveTheme as _;
 
 use crate::tests::kagan::{focused_name, focused_of, hint_of, label, open_empty, shows, value_of};
 use crate::ui_registry;

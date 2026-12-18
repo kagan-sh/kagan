@@ -3,10 +3,10 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription, Window,
     px,
 };
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{Sizable as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::{EnvironmentSpec, Op, OpResult, ProgramOp, ProjectId, Run, ThreadOp};
+use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
+use kg_kit::component::{Sizable as _, h_flex};
 
 use super::{NO_AGENT, follow_prompt};
 use crate::design::{self, SpaceStep, fixed::FORM_CONTROL_HEIGHT, space};

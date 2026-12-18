@@ -5,10 +5,10 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, Role, Styled as _, Subscription, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::v_flex;
 use kg_domain::ThreadId;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{InputEvent, InputState};
+use kg_kit::component::v_flex;
 
 use super::Kagan;
 use crate::ui_observe::UiObserveExt as _;
@@ -21,7 +21,7 @@ use gpui::Task;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 
-use gpui_kit::component::h_flex;
+use kg_kit::component::h_flex;
 
 use crate::web_page::WebPage;
 

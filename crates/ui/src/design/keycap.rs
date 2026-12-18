@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     RenderOnce, SharedString, Styled as _, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
+use kg_kit::component::ActiveTheme as _;
 
 use super::{FOCUS_WIDTH, SpaceStep, TypeScale as _, radius, space};
 use crate::ui_observe::UiObserveExt as _;

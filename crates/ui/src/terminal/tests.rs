@@ -147,7 +147,7 @@ fn init_theme(cx: &mut TestAppContext) -> tempfile::TempDir {
     });
     cx.foreground_executor().block_test(workspace).unwrap();
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        kg_kit::init(cx);
         crate::theme::init_in(dir.path().join("themes"), cx);
     });
     dir

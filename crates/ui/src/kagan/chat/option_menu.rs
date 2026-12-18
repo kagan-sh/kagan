@@ -4,14 +4,14 @@ use gpui::{
     IntoElement, KeyDownEvent, ParentElement as _, Pixels, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, point, px, size,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputEvent};
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramOp, ProviderCatalog, ThreadOption, ThreadOptionValue};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Input, InputEvent};
+use kg_kit::component::popover::Popover;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 
 use super::composer::interactive_chip;
 use super::handoff::Handoff;
@@ -371,7 +371,7 @@ fn no_model_label(shown: &str, cx: &App) -> AnyElement {
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
         .child(
-            Icon::new(gpui_kit::assets::IconName::Cpu)
+            Icon::new(kg_kit::icons::IconName::Cpu)
                 .xsmall()
                 .text_color(cx.theme().muted_foreground),
         )
@@ -423,7 +423,7 @@ pub(super) fn model_chip(
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .child(label)
         .child(
-            Icon::new(gpui_kit::assets::IconName::ChevronDown)
+            Icon::new(kg_kit::icons::IconName::ChevronDown)
                 .xsmall()
                 .text_color(muted),
         );

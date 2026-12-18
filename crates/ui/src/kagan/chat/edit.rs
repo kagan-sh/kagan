@@ -4,10 +4,10 @@ use gpui::{
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, WeakEntity, Window,
     div, px,
 };
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{Attachment, EventKind, Link, Op, OpResult, Role, ThreadOp};
+use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
+use kg_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 
 use super::ChatView;
 use crate::design::note::ComposerNote;

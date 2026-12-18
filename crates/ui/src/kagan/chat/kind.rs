@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
 use kg_domain::{Timestamp, ToolCall, ToolKind, ToolStatus, WorkKind};
+use kg_kit::icons::IconName;
 
 use crate::kagan::chat::part::{ToolRow, ToolStage};
 

@@ -1,7 +1,7 @@
 use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
-use gpui_kit::component::ActiveTheme as _;
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PreferenceOp};
+use kg_kit::component::ActiveTheme as _;
 use serde_json::Value;
 
 use crate::kagan::Kagan;

@@ -1,10 +1,10 @@
 use gpui::{AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use kg_core::Workspace;
 use kg_domain::{
     Automation, AutomationId, AutomationTime, Clock, EnvironmentId, INTERVAL_MAX, Link,
     OptionChoice, Project, ProjectId, Timestamp,
 };
+use kg_kit::component::input::{InputEvent, InputState, TextareaState};
 
 use super::Page;
 use super::words::{Folder, Kind, Missing};

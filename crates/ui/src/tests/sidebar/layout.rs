@@ -830,7 +830,7 @@ fn a_chosen_tab_is_raised_and_the_waiting_count_keeps_the_needs_colour(cx: &mut 
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "needs-you-header-face"));
     let raised = cx.update(|cx| {
-        use gpui_kit::component::ActiveTheme as _;
+        use kg_kit::component::ActiveTheme as _;
         cx.theme().secondary
     });
     assert!(filled_with(cx, window, "needs-you-header-face", raised));
@@ -1130,7 +1130,7 @@ fn the_center_keeps_its_room_while_a_sidebar_is_dragged(cx: &mut TestAppContext)
     cx.run_until_parked();
     let (left_x, left_width) = span(cx, window, "sidebar-pane").unwrap();
     let edge = left_x + left_width;
-    // The same steps gpui-kit's own drag test takes. The pointer is still down when the center
+    // The same steps kg-kit's own drag test takes. The pointer is still down when the center
     // is measured, so the limit has to hold during the drag, not only at release.
     press(
         cx,
@@ -2816,7 +2816,7 @@ fn each_project_header_after_the_first_sits_eight_points_below_the_one_before(
 // so it never reads as two pills glued together.
 #[gpui::test]
 fn a_selected_project_row_is_one_fill_across_the_row(cx: &mut TestAppContext) {
-    use gpui_kit::component::ActiveTheme as _;
+    use kg_kit::component::ActiveTheme as _;
     let (_kagan, window, data) = open(cx);
     let (_repo, project) = crate::tests::kagan::committed_repo(cx, data.path());
     hover_row(cx, window, &format!("project-{}", project.id.0));
@@ -2971,7 +2971,7 @@ fn the_list_rows_end_before_the_scroll_gutter(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_thread_row_at_rest_keeps_the_sky(cx: &mut TestAppContext) {
-    use gpui_kit::component::ActiveTheme as _;
+    use kg_kit::component::ActiveTheme as _;
     let (_kagan, window, _data) = open(cx);
     let id = run_program(cx, "true");
     cx.run_until_parked();
