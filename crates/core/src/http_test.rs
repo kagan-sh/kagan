@@ -177,7 +177,30 @@ fn request<'a>(headers: &'a [(&'a str, &'a str)]) -> Request<'a> {
         redirects: Redirects::None,
         cancel: None,
         proxy: Proxy::Refuse,
+        resolve: None,
     }
+}
+
+#[cfg(unix)]
+fn https_get_fake(
+    program: &std::path::Path,
+    url: &Url,
+    method: &str,
+    body: &[u8],
+    headers: &[(String, String)],
+    options: &Request<'_>,
+) -> Result<Response, HttpError> {
+    with_test_curl(program, || {
+        super::curl::https_get(
+            url,
+            method,
+            body,
+            headers,
+            options,
+            std::time::Instant::now() + Duration::from_secs(5),
+            None,
+        )
+    })
 }
 
 fn following<'a>(headers: &'a [(&'a str, &'a str)]) -> Request<'a> {
@@ -585,17 +608,10 @@ fn curl_size_exceeded_is_too_big_not_a_truncated_reply() {
     let program = fake_curl(dir.path(), "exit_code=63").unwrap();
     let url = Url::parse("https://example.test/a?x=1").unwrap();
     let options = request(&[]);
-    let error = super::curl::https_get_with(
-        program.to_str().unwrap(),
-        &url,
-        "GET",
-        &[],
-        &[("User-Agent".to_owned(), USER_AGENT.to_owned())],
-        &options,
-        std::time::Instant::now() + Duration::from_secs(5),
-    )
-    .err()
-    .unwrap();
+    let headers = [("User-Agent".to_owned(), USER_AGENT.to_owned())];
+    let error = https_get_fake(&program, &url, "GET", &[], &headers, &options)
+        .err()
+        .unwrap();
     assert!(matches!(error, HttpError::TooBig(_)));
     let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
     let args: Vec<&str> = args.lines().collect();
@@ -617,16 +633,7 @@ fn curl_transport_keeps_its_proxy_protocol_redirect_and_upload_guards() {
         ("User-Agent".to_owned(), USER_AGENT.to_owned()),
         ("X-Test".to_owned(), "value".to_owned()),
     ];
-    let response = super::curl::https_get_with(
-        program.to_str().unwrap(),
-        &url,
-        "POST",
-        b"payload",
-        &headers,
-        &options,
-        std::time::Instant::now() + Duration::from_secs(5),
-    )
-    .unwrap();
+    let response = https_get_fake(&program, &url, "POST", b"payload", &headers, &options).unwrap();
     assert_eq!(response.body, b"ok");
     let text = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
     let args: Vec<&str> = text.lines().collect();
@@ -660,22 +667,38 @@ fn curl_transport_keeps_its_proxy_protocol_redirect_and_upload_guards() {
 
 #[cfg(unix)]
 #[test]
+fn curl_connects_to_the_vetted_address_with_a_bracketed_ipv6_literal() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = fake_curl(dir.path(), "reply_body='ok'").unwrap();
+    let url = Url::parse("https://example.test/a").unwrap();
+    let mut options = request(&[]);
+    let address = std::net::SocketAddr::new(
+        std::net::IpAddr::V6("2606:2800:220:1:248:1893:25c8:1946".parse().unwrap()),
+        443,
+    );
+    let resolve = move |_: &Url| Ok(address);
+    options.resolve = Some(&resolve);
+    let response = with_test_curl(&program, || get(&url, &options)).unwrap();
+    assert_eq!(response.body, b"ok");
+    let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    let args: Vec<&str> = args.lines().collect();
+    assert_eq!(
+        flag_value(&args, "--resolve"),
+        Some("example.test:443:[2606:2800:220:1:248:1893:25c8:1946]"),
+        "{args:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_system_proxy_request_leaves_curl_proxy_environment_alone() {
     let dir = tempfile::tempdir().unwrap();
     let program = fake_curl(dir.path(), "reply_body='ok'").unwrap();
     let url = Url::parse("https://example.test/plain").unwrap();
     let mut options = request(&[]);
     options.proxy = Proxy::System;
-    let response = super::curl::https_get_with(
-        program.to_str().unwrap(),
-        &url,
-        "GET",
-        &[],
-        &[("User-Agent".to_owned(), USER_AGENT.to_owned())],
-        &options,
-        std::time::Instant::now() + Duration::from_secs(5),
-    )
-    .unwrap();
+    let headers = [("User-Agent".to_owned(), USER_AGENT.to_owned())];
+    let response = https_get_fake(&program, &url, "GET", &[], &headers, &options).unwrap();
     assert_eq!(response.body, b"ok");
     let text = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
     let args: Vec<&str> = text.lines().collect();

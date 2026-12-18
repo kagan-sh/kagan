@@ -7,6 +7,7 @@ mod curl;
 mod loopback;
 
 use std::io::{self, Read as _, Seek as _};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,7 @@ const MAX_CHUNK_LINE: usize = 1024;
 
 pub type RedirectCheck = dyn Fn(&Url, &str) -> bool;
 pub type RedirectLimit = dyn Fn(&Url) -> Result<u64, String>;
+pub type Resolver<'a> = dyn Fn(&Url) -> Result<SocketAddr, String> + Sync + 'a;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Proxy {
@@ -75,6 +77,7 @@ pub struct Request<'a> {
     pub redirects: Redirects,
     pub cancel: Option<&'a AtomicBool>,
     pub proxy: Proxy,
+    pub resolve: Option<&'a Resolver<'a>>,
 }
 
 pub struct Response {
@@ -105,6 +108,8 @@ pub enum HttpError {
     TooBig(u64),
     #[error("{0}")]
     Curl(String),
+    #[error("{0}")]
+    Resolve(String),
     #[error("kagan needs curl to reach HTTPS; install curl")]
     MissingCurl,
     #[error("download cancelled")]
@@ -143,7 +148,13 @@ pub fn get(initial: &Url, request: &Request<'_>) -> Result<Response, HttpError> 
         if cancelled(request.cancel) {
             return Err(HttpError::Cancelled);
         }
-        let response = perform(&url, &method, &body, &headers, request, deadline)?;
+        let response = match perform(&url, &method, &body, &headers, request, deadline) {
+            Ok(response) => response,
+            Err(HttpError::Resolve(_)) if hops > 0 => {
+                return Err(HttpError::Redirect(RedirectRefused::NotAllowed));
+            }
+            Err(error) => return Err(error),
+        };
         let Some(next) = redirect_target(&url, &response, &request.redirects, hops)? else {
             let mut response = response;
             response.url = url.to_string();
@@ -239,6 +250,13 @@ fn valid_method(method: &str) -> bool {
     matches!(method, "GET" | "POST")
 }
 
+fn resolve(url: &Url, request: &Request<'_>) -> Result<Option<SocketAddr>, HttpError> {
+    request
+        .resolve
+        .map(|resolve| resolve(url).map_err(HttpError::Resolve))
+        .transpose()
+}
+
 fn perform(
     url: &Url,
     method: &str,
@@ -247,8 +265,9 @@ fn perform(
     request: &Request<'_>,
     deadline: Instant,
 ) -> Result<Response, HttpError> {
+    let address = resolve(url, request)?;
     match url.scheme() {
-        "https" => curl::https_get(url, method, body, headers, request, deadline),
+        "https" => curl::https_get(url, method, body, headers, request, deadline, address),
         "http" => loopback::request(url, method, body, headers, request, deadline, request.limit),
         _ => Err(HttpError::UnsupportedUrl),
     }
@@ -414,11 +433,19 @@ fn download_hop(
     deadline: Instant,
     limit: u64,
 ) -> Result<DownloadHop, HttpError> {
+    let address = resolve(url, request)?;
     match url.scheme() {
         "https" => {
             let body_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
-            let (status, headers, content_length) =
-                curl::https_download_to(url, headers, request, deadline, body_file.path(), limit)?;
+            let (status, headers, content_length) = curl::https_download_to(
+                url,
+                headers,
+                request,
+                deadline,
+                body_file.path(),
+                limit,
+                address,
+            )?;
             Ok(DownloadHop {
                 status,
                 headers,
@@ -501,7 +528,13 @@ pub fn download(
         if cancelled(request.cancel) {
             return Err(HttpError::Cancelled);
         }
-        let hop = download_hop(&url, &headers, request, deadline, limit)?;
+        let hop = match download_hop(&url, &headers, request, deadline, limit) {
+            Ok(hop) => hop,
+            Err(HttpError::Resolve(_)) if hops > 0 => {
+                return Err(HttpError::Redirect(RedirectRefused::NotAllowed));
+            }
+            Err(error) => return Err(error),
+        };
         if matches!(hop.status, 301 | 302 | 303 | 307 | 308) {
             let response = Response {
                 status: hop.status,

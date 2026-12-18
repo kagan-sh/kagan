@@ -192,7 +192,8 @@ fn a_verified_download_lands_atomically_without_leaving_a_temp() {
 fn download_passes_its_options_to_the_http_client() {
     let grants = download_grants(&[("cdn.example.test", 1024)]);
     let cancel = AtomicBool::new(false);
-    let request = request(&grants, 1024, &cancel);
+    let resolve = |url: &Url| net::check(url, net::Policy::Public);
+    let request = request(&grants, 1024, &cancel, &resolve);
     assert_eq!(request.method, "GET");
     assert!(request.headers.is_empty());
     assert!(request.body.is_empty());
@@ -269,6 +270,19 @@ esac"#;
 }
 
 #[cfg(unix)]
+fn assert_redirect_refused(fixture: &Fixture, error: &HostError) {
+    assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(fixture.root.path().join("urls.txt"))
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        ["https://a.example.test/start"]
+    );
+    assert_eq!(names(fixture.data.path()), Vec::<String>::new());
+}
+
+#[cfg(unix)]
 #[test]
 fn a_redirect_to_an_ungranted_host_is_refused_without_contacting_it() {
     let script = r#"if [ "$url" = 'https://a.example.test/start' ]; then status='302 Found'; location='https://other.example.test/file'; reply_body=''; fi"#;
@@ -281,15 +295,7 @@ fn a_redirect_to_an_ungranted_host_is_refused_without_contacting_it() {
             1024,
         )
         .unwrap_err();
-    assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
-    assert_eq!(
-        std::fs::read_to_string(fixture.root.path().join("urls.txt"))
-            .unwrap()
-            .lines()
-            .collect::<Vec<_>>(),
-        ["https://a.example.test/start"]
-    );
-    assert_eq!(names(fixture.data.path()), Vec::<String>::new());
+    assert_redirect_refused(&fixture, &error);
 }
 
 #[cfg(unix)]
@@ -376,4 +382,44 @@ fn a_download_host_that_resolves_private_is_refused_before_curl() {
         "fake curl ran for a refused destination"
     );
     assert_eq!(names(fixture.data.path()), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_redirect_to_a_granted_host_that_resolves_private_is_refused_without_contacting_it() {
+    let script = r#"if [ "$url" = 'https://a.example.test/start' ]; then status='302 Found'; location='https://b.example.test/file'; reply_body=''; fi"#;
+    let fixture = Fixture::new(
+        script,
+        &[("a.example.test", 1024), ("b.example.test", 1024)],
+    );
+    let cancel = Arc::new(AtomicBool::new(false));
+    let root = files::hold(fixture.data.path()).unwrap();
+    let url = Url::parse("https://a.example.test/start").unwrap();
+    let public = IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34));
+    let metadata = IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254));
+    let error = with_lookup(
+        move |host, _| {
+            Ok(vec![if host == "a.example.test" {
+                public
+            } else {
+                metadata
+            }])
+        },
+        || {
+            kg_core::http::with_test_curl(&fixture.program, || {
+                execute(
+                    &root,
+                    &fixture.grants,
+                    &url,
+                    Path::new("tool.tgz"),
+                    digest("0000000000000000000000000000000000000000000000000000000000000000")
+                        .unwrap(),
+                    1024,
+                    &cancel,
+                )
+            })
+        },
+    )
+    .unwrap_err();
+    assert_redirect_refused(&fixture, &error);
 }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use kg_core::http::{self, HttpError, RedirectLimit, Redirects, Request as HttpRequest};
+use kg_core::http::{self, HttpError, RedirectLimit, Redirects, Request as HttpRequest, Resolver};
 use kg_domain::PluginId;
 use serde::Deserialize;
 use serde_json::json;
@@ -145,26 +145,30 @@ pub(crate) fn http_error(
     too_big: impl FnOnce(u64) -> String,
 ) -> HostError {
     let kind = match &error {
-        HttpError::Cancelled => "cancelled",
-        HttpError::Redirect(_) => "redirect-refused",
-        HttpError::Status(_) => "status",
-        HttpError::Timeout => "timeout",
-        HttpError::TooBig(_) => "too-big",
+        HttpError::Cancelled => Some("cancelled"),
+        HttpError::Redirect(_) => Some("redirect-refused"),
+        HttpError::Status(_) => Some("status"),
+        HttpError::Timeout => Some("timeout"),
+        HttpError::TooBig(_) => Some("too-big"),
         HttpError::InvalidHeader | HttpError::InvalidMethod | HttpError::UnsupportedUrl => {
-            "invalid"
+            Some("invalid")
         }
-        HttpError::Curl(_) => "curl",
-        HttpError::MissingCurl => "curl-missing",
-        HttpError::Io(_) | HttpError::NotListening(_) => "io",
-        HttpError::Malformed(_) | HttpError::Body(_) => "malformed",
-        HttpError::Sink(_) => "sink",
+        HttpError::Curl(_) => Some("curl"),
+        HttpError::MissingCurl => Some("curl-missing"),
+        HttpError::Io(_) | HttpError::NotListening(_) => Some("io"),
+        HttpError::Malformed(_) | HttpError::Body(_) => Some("malformed"),
+        HttpError::Sink(_) => Some("sink"),
+        HttpError::Resolve(_) => None,
     };
     let message = match error {
         HttpError::Cancelled => format!("{action} cancelled"),
         HttpError::TooBig(limit) => too_big(limit),
         other => other.to_string(),
     };
-    HostError::new(message).with_kind(kind)
+    match kind {
+        Some(kind) => HostError::new(message).with_kind(kind),
+        None => HostError::new(message),
+    }
 }
 
 pub(crate) const DECLARATIONS: &str = "export function download(url: string, dest: string, options: { sha256: string; maxBytes?: number }): Promise<{ bytes: number; sha256: string; url: string }>;";
@@ -280,7 +284,12 @@ fn authorize(url: &Url, grants: &[Download]) -> Result<u64, HostError> {
     Ok(grant.max_bytes)
 }
 
-fn request<'a>(grants: &[Download], limit: u64, cancel: &'a AtomicBool) -> HttpRequest<'a> {
+fn request<'a>(
+    grants: &[Download],
+    limit: u64,
+    cancel: &'a AtomicBool,
+    resolve: &'a Resolver<'a>,
+) -> HttpRequest<'a> {
     let allowed = grants.to_vec();
     HttpRequest {
         headers: &[],
@@ -296,6 +305,7 @@ fn request<'a>(grants: &[Download], limit: u64, cancel: &'a AtomicBool) -> HttpR
         },
         cancel: Some(cancel),
         proxy: http::Proxy::Refuse,
+        resolve: Some(resolve),
     }
 }
 
@@ -308,7 +318,6 @@ fn execute(
     limit: u64,
     cancel: &AtomicBool,
 ) -> Result<HostValue, HostError> {
-    net::check_url(url).map_err(HostError::new)?;
     let parent = relative
         .parent()
         .unwrap_or_else(|| Path::new(""))
@@ -324,7 +333,6 @@ fn execute(
     let cap_grants = grants.to_vec();
     let cap = move |url: &Url| {
         let limit = authorize(url, &cap_grants).map_err(|error| error.to_string())?;
-        net::check_url(url)?;
         Ok(limit)
     };
     let outcome = write_atomic(
@@ -335,7 +343,8 @@ fn execute(
                 use std::io::Write as _;
                 file.write_all(chunk).map_err(|cause| cause.to_string())
             };
-            let request = request(grants, limit, cancel);
+            let resolve = |url: &Url| net::check(url, net::Policy::Public);
+            let request = request(grants, limit, cancel, &resolve);
             let outcome = http::download(url, &request, Some(&cap as &RedirectLimit), &mut sink)
                 .map_err(|error| {
                     http_error(error, "download", |limit| {

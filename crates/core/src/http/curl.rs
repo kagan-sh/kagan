@@ -1,6 +1,7 @@
 #[cfg(any(test, feature = "test"))]
 use std::cell::RefCell;
 use std::io::{Read as _, Write as _};
+use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 #[cfg(any(test, feature = "test"))]
 use std::path::PathBuf;
@@ -128,23 +129,12 @@ pub(super) fn https_get(
     headers: &[(String, String)],
     request: &Request<'_>,
     deadline: Instant,
+    address: Option<SocketAddr>,
 ) -> Result<Response, HttpError> {
     let program = active_program();
-    https_get_with(&program, url, method, body, headers, request, deadline)
-}
-
-pub(super) fn https_get_with(
-    program: &str,
-    url: &Url,
-    method: &str,
-    body: &[u8],
-    headers: &[(String, String)],
-    request: &Request<'_>,
-    deadline: Instant,
-) -> Result<Response, HttpError> {
     let body_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
     let (status, response_headers, content_length) = run_curl(
-        program,
+        &program,
         url,
         method,
         body,
@@ -155,6 +145,7 @@ pub(super) fn https_get_with(
         request.cancel,
         HttpErrors::ReturnStatus,
         request.limit,
+        address,
     )?;
     let mut file = std::fs::File::open(body_file.path()).map_err(HttpError::Io)?;
     let mut body = Vec::new();
@@ -181,6 +172,7 @@ pub(super) fn https_download_to(
     deadline: Instant,
     output: &Path,
     limit: u64,
+    address: Option<SocketAddr>,
 ) -> Result<CurlHead, HttpError> {
     let program = active_program();
     run_curl(
@@ -195,6 +187,7 @@ pub(super) fn https_download_to(
         request.cancel,
         HttpErrors::Fail,
         limit,
+        address,
     )
 }
 
@@ -216,17 +209,11 @@ fn run_curl(
     cancel: Option<&AtomicBool>,
     http_errors: HttpErrors,
     limit: u64,
+    address: Option<SocketAddr>,
 ) -> Result<CurlHead, HttpError> {
     let config = curl_config(url, headers)?;
     let head_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
-    let upload = if body.is_empty() {
-        None
-    } else {
-        let mut file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
-        file.write_all(body).map_err(HttpError::Io)?;
-        file.flush().map_err(HttpError::Io)?;
-        Some(file)
-    };
+    let upload = upload_body(body)?;
     let connect_timeout = curl_seconds(request.connect_timeout.min(remaining(deadline)?));
     let max_time = curl_seconds(remaining(deadline)?);
     let max_filesize = limit.saturating_add(1);
@@ -274,6 +261,9 @@ fn run_curl(
     if matches!(request.proxy, Proxy::Refuse) {
         command.args(["--noproxy", "*"]);
     }
+    if let Some(address) = address {
+        command.args(["--resolve", &resolve_arg(url, address)?]);
+    }
     if let Some(upload) = &upload {
         command
             .arg("--data-binary")
@@ -315,6 +305,28 @@ fn run_curl(
     let (status, response_headers) = parse_head(&head)?;
     let content_length = parse_content_length(&response_headers)?;
     Ok((status, response_headers, content_length))
+}
+
+fn upload_body(body: &[u8]) -> Result<Option<tempfile::NamedTempFile>, HttpError> {
+    if body.is_empty() {
+        return Ok(None);
+    }
+    let mut file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
+    file.write_all(body).map_err(HttpError::Io)?;
+    file.flush().map_err(HttpError::Io)?;
+    Ok(Some(file))
+}
+
+fn resolve_arg(url: &Url, address: SocketAddr) -> Result<String, HttpError> {
+    let host = url.host_str().ok_or(HttpError::UnsupportedUrl)?;
+    let port = url
+        .port_or_known_default()
+        .ok_or(HttpError::UnsupportedUrl)?;
+    let ip = match address.ip() {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => format!("[{ip}]"),
+    };
+    Ok(format!("{host}:{port}:{ip}"))
 }
 
 fn wait_for_curl(

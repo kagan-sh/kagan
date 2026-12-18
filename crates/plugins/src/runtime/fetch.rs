@@ -10,8 +10,8 @@ use super::net;
 use crate::area::bytes_from_items;
 use crate::downloads::{Network, http_error};
 use crate::host::Bridge;
-use crate::manifest::Fetch;
 use crate::manifest::fetch::{LocalHost, local_host};
+use crate::manifest::{Fetch, FetchKind};
 use crate::module::{HostArguments, HostError, HostValue};
 
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
@@ -210,7 +210,17 @@ fn execute(
         return Err(HostError::new("fetch cancelled").with_kind("cancelled"));
     }
     authorize(grants, &request.url, &request.method).map_err(HostError::new)?;
-    net::check_url(&request.url).map_err(HostError::new)?;
+    let resolve = |url: &Url| {
+        let kind = grants
+            .iter()
+            .find_map(|grant| grant.target(url))
+            .ok_or_else(|| format!("fetch URL {url} is not granted"))?;
+        let policy = match kind {
+            FetchKind::Loopback { .. } => net::Policy::Loopback,
+            FetchKind::Remote => net::Policy::Public,
+        };
+        net::check(url, policy)
+    };
     let header_refs: Vec<(&str, &str)> = request
         .headers
         .iter()
@@ -230,11 +240,12 @@ fn execute(
             redirects: Redirects::Follow {
                 max: MAX_REDIRECTS,
                 allowed: Box::new(move |url, method| {
-                    authorize(&redirect_grants, url, method).is_ok() && net::check_url(url).is_ok()
+                    authorize(&redirect_grants, url, method).is_ok()
                 }),
             },
             cancel: Some(cancel),
             proxy: http::Proxy::Refuse,
+            resolve: Some(&resolve),
         },
     )
     .map_err(|error| {

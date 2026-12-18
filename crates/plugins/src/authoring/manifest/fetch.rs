@@ -201,35 +201,32 @@ impl Fetch {
         }
     }
 
-    pub(crate) fn allows(&self, url: &url::Url, method: &str) -> bool {
-        let Ok(kind) = self.kind() else {
-            return false;
-        };
-        if !self
-            .methods
-            .iter()
-            .any(|allowed| allowed.name().eq_ignore_ascii_case(method))
-        {
-            return false;
-        }
-        let Some(host) = url.host_str() else {
-            return false;
-        };
-        match kind {
-            FetchKind::Remote => {
-                url.scheme() == "https"
-                    && host.eq_ignore_ascii_case(&self.host)
-                    && url.port_or_known_default() == Some(443)
-            }
+    pub(crate) fn target(&self, url: &url::Url) -> Option<FetchKind> {
+        let host = url.host_str()?;
+        match self.kind().ok()? {
+            FetchKind::Remote => (url.scheme() == "https"
+                && host.eq_ignore_ascii_case(&self.host)
+                && url.port_or_known_default() == Some(443))
+            .then_some(FetchKind::Remote),
             FetchKind::Loopback {
                 host: granted,
                 port,
-            } => {
-                url.scheme() == "http"
-                    && host.eq_ignore_ascii_case(&granted)
-                    && url.port_or_known_default() == Some(port)
-            }
+            } => (url.scheme() == "http"
+                && host.eq_ignore_ascii_case(&granted)
+                && url.port_or_known_default() == Some(port))
+            .then_some(FetchKind::Loopback {
+                host: granted,
+                port,
+            }),
         }
+    }
+
+    pub(crate) fn allows(&self, url: &url::Url, method: &str) -> bool {
+        self.target(url).is_some()
+            && self
+                .methods
+                .iter()
+                .any(|allowed| allowed.name().eq_ignore_ascii_case(method))
     }
 }
 

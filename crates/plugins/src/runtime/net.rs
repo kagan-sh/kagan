@@ -1,23 +1,40 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 
 use url::Url;
 
 #[cfg(test)]
 use std::cell::RefCell;
 
-pub(crate) fn check_url(url: &Url) -> Result<(), String> {
-    if url.scheme() != "https" {
-        return Ok(());
-    }
-    let host = url.host_str().ok_or_else(|| "URL has no host".to_owned())?;
-    check_public(host, url.port_or_known_default().unwrap_or(443))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Policy {
+    Loopback,
+    Public,
 }
 
-pub(crate) fn check_public(host: &str, port: u16) -> Result<(), String> {
-    let addresses = resolve(host, port)?;
-    if addresses.is_empty() {
-        return Err(format!("{host} did not resolve to an address"));
+pub(crate) fn check(url: &Url, policy: Policy) -> Result<SocketAddr, String> {
+    let host = url.host_str().ok_or_else(|| "URL has no host".to_owned())?;
+    match policy {
+        Policy::Loopback => {
+            if !host.eq_ignore_ascii_case("127.0.0.1") {
+                return Err(format!("loopback fetch {host} must use 127.0.0.1"));
+            }
+            let port = url
+                .port_or_known_default()
+                .ok_or_else(|| format!("loopback URL {url} has no port"))?;
+            Ok(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port))
+        }
+        Policy::Public => {
+            let port = url.port_or_known_default().unwrap_or(443);
+            check_public(host, port)
+        }
     }
+}
+
+fn check_public(host: &str, port: u16) -> Result<SocketAddr, String> {
+    let addresses = resolve(host, port)?;
+    let Some(first) = addresses.first().copied() else {
+        return Err(format!("{host} did not resolve to an address"));
+    };
     if let Some((address, reason)) = addresses
         .into_iter()
         .find_map(|address| blocked(address).map(|reason| (address, reason)))
@@ -26,7 +43,7 @@ pub(crate) fn check_public(host: &str, port: u16) -> Result<(), String> {
             "{host} resolves to {address}, a {reason} address, and may not be contacted"
         ));
     }
-    Ok(())
+    Ok(SocketAddr::new(first, port))
 }
 
 fn resolve(host: &str, port: u16) -> Result<Vec<IpAddr>, String> {
@@ -50,7 +67,7 @@ fn blocked(ip: IpAddr) -> Option<&'static str> {
 }
 
 fn blocked_v4(ip: Ipv4Addr) -> Option<&'static str> {
-    let [first, second, _, _] = ip.octets();
+    let [first, second, third, _] = ip.octets();
     if ip.is_loopback() {
         Some("loopback")
     } else if ip.is_private() {
@@ -63,8 +80,17 @@ fn blocked_v4(ip: Ipv4Addr) -> Option<&'static str> {
         Some("non-unicast")
     } else if first == 100 && (64..=127).contains(&second) {
         Some("shared")
+    } else if first == 192 && second == 0 && third == 0 {
+        Some("reserved")
+    } else if (first == 192 && second == 0 && third == 2)
+        || (first == 198 && second == 51 && third == 100)
+        || (first == 203 && second == 0 && third == 113)
+    {
+        Some("documentation")
     } else if first == 198 && matches!(second, 18 | 19) {
         Some("benchmark")
+    } else if first >= 240 {
+        Some("reserved")
     } else {
         None
     }
@@ -74,6 +100,7 @@ fn blocked_v6(ip: Ipv6Addr) -> Option<&'static str> {
     if let Some(mapped) = ip.to_ipv4_mapped() {
         return blocked_v4(mapped);
     }
+    let seg = ip.segments();
     if ip.is_loopback() {
         Some("loopback")
     } else if ip.is_unspecified() {
@@ -84,6 +111,10 @@ fn blocked_v6(ip: Ipv6Addr) -> Option<&'static str> {
         Some("link-local")
     } else if ip.is_multicast() {
         Some("non-unicast")
+    } else if seg[..6] == [0x64, 0xff9b, 0, 0, 0, 0] || seg[0] == 0x2002 || seg[..6] == [0; 6] {
+        Some("non-public")
+    } else if (seg[0] & 0xffc0) == 0xfec0 {
+        Some("private")
     } else {
         None
     }

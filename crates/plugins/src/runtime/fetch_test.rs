@@ -156,3 +156,50 @@ fn a_remote_fetch_that_resolves_to_a_private_address_is_refused() {
     );
     assert_eq!(error.kind(), None);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_redirect_to_a_granted_host_that_resolves_private_is_refused_without_contacting_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = kg_core::http::fake_curl(
+        dir.path(),
+        r#"if [ "$url" = 'https://a.example.test/start' ]; then status='302 Found'; location='https://b.example.test/file'; reply_body=''; else reply_body='secret'; fi"#,
+    )
+    .unwrap();
+    let grants = vec![
+        Fetch {
+            host: "a.example.test".into(),
+            methods: BTreeSet::from([Method::Get]),
+        },
+        Fetch {
+            host: "b.example.test".into(),
+            methods: BTreeSet::from([Method::Get]),
+        },
+    ];
+    let request = Request {
+        url: Url::parse("https://a.example.test/start").unwrap(),
+        method: "GET".into(),
+        headers: Vec::new(),
+        body: Vec::new(),
+    };
+    let cancel = AtomicBool::new(false);
+    let error = with_lookup(
+        |host, _| {
+            let address = match host {
+                "a.example.test" => Ipv4Addr::new(93, 184, 216, 34),
+                _ => Ipv4Addr::new(169, 254, 169, 254),
+            };
+            Ok(vec![IpAddr::V4(address)])
+        },
+        || kg_core::http::with_test_curl(&program, || execute(&grants, &request, &cancel)),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("urls.txt"))
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        ["https://a.example.test/start"]
+    );
+}

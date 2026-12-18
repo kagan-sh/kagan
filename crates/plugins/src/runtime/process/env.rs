@@ -37,7 +37,7 @@ fn leaks_token(key: &OsStr) -> bool {
     key == "SSH_AUTH_SOCK" || key.starts_with("GH_")
 }
 
-pub(crate) fn filtered_env(
+fn filtered_env(
     vars: impl Iterator<Item = (OsString, OsString)>,
     inherit: bool,
     from_data: bool,
