@@ -840,6 +840,7 @@ def cmd_crate_boundaries(root, out, err):
                 )
     for crate, want in sorted(expected.items()):
         if crate not in by_name:
+            errors.append(f"missing {crate} package in cargo metadata")
             continue
         have = normal_dep_names(crate)
         if have != want:
@@ -985,7 +986,7 @@ def cmd_view_colors(root, out, err, arg_root=".", write_baseline=False):
     counts = {}
     ui = scan_root / "crates" / "ui" / "src"
     for path in view_product_rs(ui):
-        rel = str(path.relative_to(scan_root))
+        rel = path.relative_to(scan_root).as_posix()
         text = path.read_text(encoding="utf-8")
         for i, line in enumerate(text.splitlines(), 1):
             if HEX.search(line) or CTOR.search(line) or INT.search(line):
@@ -1259,22 +1260,30 @@ def jscpd_selftest(root, out, err):
         (probe / ".config" / "jscpd-baseline.txt").write_text(
             "clones 1\nduplicated_lines 10\n", encoding="utf-8"
         )
-        fake = probe / "jscpd"
+        fake = probe / "fake_jscpd.py"
         fake.write_text(
-            """#!/bin/sh
-out=
-while [ $# -gt 0 ]; do
-  if [ "$1" = --output ]; then out=$2; shift 2; continue; fi
-  shift
-done
-printf '{"statistics":{"total":{"clones":%s,"duplicatedLines":%s}},"duplicates":[{"firstFile":{"name":"a.rs","start":1,"end":10},"secondFile":{"name":"b.rs","start":1,"end":10},"lines":10}]}\\n' "$PROBE_CLONES" "$PROBE_LINES" > "$out/jscpd-report.json"
-""",
+            "import json, os, pathlib, sys\n"
+            "args = sys.argv[1:]\n"
+            "out = pathlib.Path(args[args.index('--output') + 1])\n"
+            "report = {\n"
+            "    'statistics': {'total': {\n"
+            "        'clones': int(os.environ['PROBE_CLONES']),\n"
+            "        'duplicatedLines': int(os.environ['PROBE_LINES']),\n"
+            "    }},\n"
+            "    'duplicates': [{\n"
+            "        'firstFile': {'name': 'a.rs', 'start': 1, 'end': 10},\n"
+            "        'secondFile': {'name': 'b.rs', 'start': 1, 'end': 10},\n"
+            "        'lines': 10,\n"
+            "    }],\n"
+            "}\n"
+            "(out / 'jscpd-report.json').write_text(json.dumps(report), encoding='utf-8')\n",
             encoding="utf-8",
         )
-        fake.chmod(0o755)
         env1 = os.environ.copy()
         env1.update({"PROBE_CLONES": "1", "PROBE_LINES": "10"})
-        rc = run_jscpd(probe, io.StringIO(), io.StringIO(), False, [str(fake)], env1)
+        rc = run_jscpd(
+            probe, io.StringIO(), io.StringIO(), False, [sys.executable, str(fake)], env1
+        )
         if rc != 0:
             err.write("jscpd-check: selftest baseline run failed\n")
             return 1
@@ -1282,7 +1291,9 @@ printf '{"statistics":{"total":{"clones":%s,"duplicatedLines":%s}},"duplicates":
         env2.update({"PROBE_CLONES": "2", "PROBE_LINES": "20"})
         o2 = io.StringIO()
         e2 = io.StringIO()
-        rc = run_jscpd(probe, o2, e2, False, [str(fake)], env2)
+        rc = run_jscpd(
+            probe, o2, e2, False, [sys.executable, str(fake)], env2
+        )
         combined = o2.getvalue() + e2.getvalue()
         if rc == 0:
             err.write("jscpd-check: a raised count passed in the selftest\n")
@@ -1378,6 +1389,11 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
         capture_output=True,
         text=True,
     )
+    if scope.returncode != 0:
+        if scope.stderr:
+            err.write(scope.stderr)
+        err.write("ready: scripts/ci-changes.sh failed\n")
+        return 1
     skip_rust = "skip" in scope.stdout.splitlines()
     checks = []
 
@@ -1652,8 +1668,6 @@ def main(argv=None):
     ):
         argv = ["all"] + argv
     args = parser.parse_args(argv)
-    for key in UNSET_ENV:
-        os.environ.pop(key, None)
     root = ROOT
     os.chdir(root)
     out = sys.stdout
@@ -1662,6 +1676,8 @@ def main(argv=None):
         return cmd_selftest(root, out, err)
     command = args.command
     if command == "all":
+        for key in UNSET_ENV:
+            os.environ.pop(key, None)
         return cmd_all(root, out, err, args.no_jscpd, args.base, args.body)
     if command == "typos":
         return cmd_typos(root, out, err)

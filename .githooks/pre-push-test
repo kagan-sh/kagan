@@ -114,6 +114,17 @@ if [ "$1" = --version ]; then
   echo "ast-grep ${AST_GREP_VERSION:-0.51.3}"
   exit 0
 fi
+if [ "$1" = scan ]; then
+  src=
+  for arg in "$@"; do
+    src=$arg
+  done
+  find "$src" -type f -name '*.rs' -exec awk '
+    index($0, "//") > 0 {
+      printf "{\"file\":\"%s\",\"ruleId\":\"comment\",\"message\":\"comment\",\"range\":{\"start\":{\"line\":%d}}}\n", FILENAME, NR - 1
+    }
+  ' {} +
+fi
 exit 0
 EOF
 cat > "$bindir/jscpd" << 'EOF'
@@ -520,5 +531,23 @@ if ! python3 -I "$root/scripts/wincheck.py" "$repo" origin/main > "$LOG.out" 2>&
 fi
 grep -q '0 findings' "$LOG.out" || fail "clean summary: $(cat "$LOG.out")"
 python3 -I "$root/scripts/wincheck.py" --selftest > "$LOG.out" 2>&1 || fail "wincheck selftest: $(cat "$LOG.out")"
+
+new_repo
+printf '%s\n' '// forbidden comment' 'fn main() {}' > "$repo/crates/ui/src/lib.rs"
+: > "$LOG"
+set +e
+(
+  cd "$repo" || exit 1
+  HOME="$tmp/home" LOG="$LOG" PATH="$bindir:$PATH" TYPOS_VERSION="$TYPOS_VERSION" \
+    AST_GREP_VERSION="$AST_GREP_VERSION" JSCPD_VERSION="$JSCPD_VERSION" \
+    git -c core.hooksPath=.githooks commit -q -a -m 'fix: comment' > "$LOG.out" 2> "$LOG.err"
+)
+commit_rc=$?
+set -e
+[ "$commit_rc" -ne 0 ] || fail "git commit -a with a forbidden comment passed"
+grep -q 'crates/ui/src/lib.rs: 1 comments, above its baseline of 0' "$LOG.err" ||
+  fail "the comment check did not reject git commit -a: $(cat "$LOG.err")"
+[ "$(git -C "$repo" rev-parse HEAD)" = "$(git -C "$repo" rev-parse origin/main)" ] ||
+  fail "the rejected git commit -a still created a commit"
 
 echo "pre-push hook ok"
