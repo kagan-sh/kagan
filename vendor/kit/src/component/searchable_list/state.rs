@@ -40,12 +40,6 @@ impl MenuSide {
         self.items_max_h.set(None);
     }
 
-    /// Where the menu was placed, before its enter motion.
-    #[cfg(test)]
-    pub(crate) fn placed(&self) -> Option<Bounds<Pixels>> {
-        self.placed.get()
-    }
-
     /// `max_h`, or less where the menu would not fit beside its trigger.
     pub(crate) fn items_max_h(&self, max_h: Length) -> Length {
         self.items_max_h.get().map_or(max_h, Length::from)

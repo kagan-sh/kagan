@@ -4,7 +4,7 @@
 //! platform can draw there; its input, focus and accessibility stay the
 //! window's. The default engine cannot, and the layer stays in the window.
 
-use gpui::{App, Bounds, Deferred, Pixels, Window};
+use gpui::{App, Deferred};
 
 /// Lets a popup layer extend past its window.
 pub(crate) trait ExtendBeyondWindow {
@@ -27,18 +27,4 @@ impl ExtendBeyondWindow for Deferred {
     fn extend_beyond_window(self, _: &App) -> Self {
         self
     }
-}
-
-/// While a layer shown beyond its window prepaints: the area it may be placed
-/// in, in window coordinates. `None` for a layer in the window.
-#[cfg(feature = "gpui-fast")]
-pub(crate) fn beyond_window_area(window: &Window) -> Option<Bounds<Pixels>> {
-    window.beyond_window_area()
-}
-
-/// While a layer shown beyond its window prepaints: the area it may be placed
-/// in, in window coordinates. `None` for a layer in the window.
-#[cfg(not(feature = "gpui-fast"))]
-pub(crate) fn beyond_window_area(_: &Window) -> Option<Bounds<Pixels>> {
-    None
 }

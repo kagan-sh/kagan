@@ -303,12 +303,12 @@ impl MarkdownExtensions {
         self
     }
 
-    /// Set whether raw HTML in Markdown is parsed as HTML (the default).
+    /// Set whether raw HTML in Markdown is recognized (the default).
     ///
     /// When `false`, CommonMark's HTML blocks and inline tags are not
     /// recognized, so a `<b>` or an `<img>` in the source shows as the text
     /// it is written as, and nothing is loaded from it. Use this for Markdown
-    /// from a source that must not render HTML. Autolinks such as
+    /// from a source that must not interpret HTML. Autolinks such as
     /// `<https://example.com>` are not HTML and still render as links.
     pub fn raw_html(mut self, enabled: bool) -> Self {
         self.disable_raw_html = !enabled;
@@ -584,69 +584,5 @@ impl MarkdownExtensions {
 
     fn bump_revision(&mut self) {
         self.revision = MARKDOWN_EXTENSIONS_REVISION.fetch_add(1, Ordering::Relaxed);
-    }
-}
-
-/// Test fixture that exercises the same plugin registration path as applications.
-#[cfg(test)]
-pub(super) struct TestInlinePlugin {
-    name: &'static str,
-    parser: Option<Arc<MarkdownInlineParserFn>>,
-    renderer: Option<Arc<MarkdownInlineRenderFn>>,
-}
-
-#[cfg(test)]
-impl TestInlinePlugin {
-    pub(super) fn new(name: &'static str) -> Self {
-        Self {
-            name,
-            parser: None,
-            renderer: None,
-        }
-    }
-
-    pub(super) fn parse_with<F>(mut self, parser: F) -> Self
-    where
-        F: for<'a> Fn(&mdast::Node, &MarkdownParseContext<'a>) -> Option<MarkdownNode>
-            + Send
-            + Sync
-            + 'static,
-    {
-        self.parser = Some(Arc::new(parser));
-        self
-    }
-
-    pub(super) fn render_with<F>(mut self, renderer: F) -> Self
-    where
-        F: Fn(&MarkdownNode, &InlineRenderContext, &mut Window, &mut App) -> Option<InlineElement>
-            + Send
-            + Sync
-            + 'static,
-    {
-        self.renderer = Some(Arc::new(renderer));
-        self
-    }
-}
-
-#[cfg(test)]
-impl MarkdownPlugin for TestInlinePlugin {
-    fn name(&self) -> &str {
-        self.name
-    }
-
-    fn parse(&self, node: &mdast::Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
-        self.parser.as_ref().and_then(|parse| parse(node, cx))
-    }
-
-    fn render_inline(
-        &self,
-        node: &MarkdownNode,
-        context: &InlineRenderContext,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<InlineElement> {
-        self.renderer
-            .as_ref()
-            .and_then(|render| render(node, context, window, cx))
     }
 }

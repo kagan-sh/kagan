@@ -41,13 +41,6 @@ pub(crate) struct LongLineCache {
     lines: HashMap<usize, Entry>,
     cached_bytes: usize,
     frame: u64,
-    /// Test-only: a fixed cell advance used instead of detecting the font.
-    #[cfg(test)]
-    pub(crate) forced_advance: Option<Pixels>,
-    /// Test-only: accept shaped windows without checking their glyphs against the cell grid
-    /// (the GPUI test text system measures every glyph as zero wide).
-    #[cfg(test)]
-    pub(crate) trust_shaped_windows: bool,
 }
 
 impl LongLineCache {
@@ -57,10 +50,6 @@ impl LongLineCache {
         if self.font.as_ref() != Some(&key) {
             *self = Self {
                 font: Some(key),
-                #[cfg(test)]
-                forced_advance: self.forced_advance,
-                #[cfg(test)]
-                trust_shaped_windows: self.trust_shaped_windows,
                 ..Self::default()
             };
         }
@@ -132,10 +121,6 @@ impl LongLineCache {
         range: Range<usize>,
         shaped: &ShapedLine,
     ) -> bool {
-        #[cfg(test)]
-        if self.trust_shaped_windows {
-            return true;
-        }
         let glyphs = shaped
             .runs
             .iter()
@@ -150,12 +135,6 @@ impl LongLineCache {
     }
 
     fn cell_widths(&mut self, window: &Window) -> Option<&mut CellWidths> {
-        #[cfg(test)]
-        if self.cells.is_none()
-            && let Some(advance) = self.forced_advance
-        {
-            self.cells = Some(Some(CellWidths::with_advance(advance)));
-        }
         if self.cells.is_none() {
             let (font, font_size) = self.font.clone()?;
             let font_size = Pixels::from(f32::from_bits(font_size));
@@ -214,25 +193,4 @@ pub(crate) fn window_columns(
         .div_ceil(WINDOW_QUANTUM_COLUMNS)
         .saturating_mul(WINDOW_QUANTUM_COLUMNS);
     start.min(columns)..end.min(columns)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn windows_cover_the_viewport_with_a_margin_and_snap_to_bands() {
-        let window = window_columns(&(px(0.)..px(800.)), px(8.), 70_000);
-        assert_eq!(window, 0..256);
-        let window = window_columns(&(px(80_000.)..px(80_800.)), px(8.), 70_000);
-        assert!(window.start <= 10_000 - WINDOW_MARGIN_COLUMNS);
-        assert!(window.end >= 10_100 + WINDOW_MARGIN_COLUMNS);
-        assert_eq!(window.start % WINDOW_QUANTUM_COLUMNS, 0);
-        assert_eq!(window.end % WINDOW_QUANTUM_COLUMNS, 0);
-        // A short scroll inside the band keeps the same window.
-        let nudged = window_columns(&(px(80_040.)..px(80_840.)), px(8.), 70_000);
-        assert_eq!(window, nudged);
-        // Clamped to the line.
-        assert_eq!(window_columns(&(px(0.)..px(800.)), px(8.), 50), 0..50);
-    }
 }

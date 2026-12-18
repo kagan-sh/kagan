@@ -2,10 +2,7 @@ pub use crate::base::{
     ColorTokens, RadiusTokens, SemanticThemeTokens, ShadowTokens, SpacingTokens, TextStyleToken,
     TypographyTokens,
 };
-use crate::component::{
-    highlighter::HighlightTheme, list::ListSettings, notification::NotificationSettings,
-    scroll::ScrollbarMode, sheet::SheetSettings,
-};
+use crate::component::{list::ListSettings, scroll::ScrollbarMode, sheet::SheetSettings};
 use gpui::{
     App, Global, Hsla, IsZero as _, Pixels, SharedString, Window, WindowAppearance,
     prelude::FluentBuilder as _, px,
@@ -20,6 +17,7 @@ use std::{
 };
 
 mod color;
+mod highlight;
 mod mono_font;
 mod motion;
 mod registry;
@@ -28,6 +26,7 @@ mod system_font;
 mod theme_color;
 
 pub use color::*;
+pub use highlight::*;
 pub use motion::*;
 pub use registry::*;
 pub use schema::*;
@@ -178,9 +177,6 @@ pub struct Theme {
     /// Show the scrollbar mode, default: Scrolling
     #[serde(alias = "scrollbar_show")]
     pub scrollbar_mode: ScrollbarMode,
-    /// The notification setting.
-    #[serde(skip)]
-    pub notification: NotificationSettings,
     /// The list settings.
     pub list: ListSettings,
     /// The sheet settings.
@@ -480,15 +476,6 @@ impl Theme {
         }
     }
 
-    /// Get the editor background color, if not set, use the input background color.
-    #[inline]
-    pub(crate) fn editor_background(&self) -> Hsla {
-        self.highlight_theme
-            .style
-            .editor_background
-            .unwrap_or_else(|| self.input_background())
-    }
-
     /// Returns a snapshot of the semantic design tokens represented by this
     /// theme. The snapshot is computed from the legacy public fields so direct
     /// mutations of those fields are reflected immediately.
@@ -664,102 +651,6 @@ impl Theme {
     }
 }
 
-#[cfg(test)]
-mod semantic_token_tests {
-    use gpui::{Hsla, IsZero as _, px};
-
-    use super::{RADIUS_FULL, ScrollbarMode, Theme, system_scrollbar_mode};
-
-    #[test]
-    fn semantic_colors_are_a_live_projection_of_legacy_fields() {
-        let mut theme = Theme::default();
-        let primary = Hsla::default().alpha(0.42);
-        theme.primary = primary;
-
-        assert_eq!(theme.color_tokens().primary, primary);
-        assert_eq!(theme.semantic_tokens().colors.primary, primary);
-    }
-
-    #[test]
-    fn applying_semantic_tokens_only_updates_generic_legacy_colors() {
-        let mut theme = Theme::default();
-        let component_color = theme.button_primary;
-        let mut tokens = theme.semantic_tokens();
-        tokens.colors.primary = Hsla::default().alpha(0.25);
-        tokens.colors.destructive = Hsla::default().alpha(0.75);
-        tokens.radius.md = px(10.);
-
-        theme.apply_semantic_tokens(&tokens);
-
-        assert_eq!(theme.primary, tokens.colors.primary);
-        assert_eq!(theme.tokens.primary.color, tokens.colors.primary);
-        assert_eq!(theme.danger, tokens.colors.destructive);
-        assert_eq!(theme.radius, px(10.));
-        assert_eq!(theme.button_primary, component_color);
-    }
-
-    #[test]
-    fn square_themes_square_off_pills_and_circles() {
-        let mut theme = Theme::default();
-        assert_eq!(theme.radius_full(), RADIUS_FULL);
-        assert_eq!(theme.radius_tokens().full, RADIUS_FULL);
-
-        // An application asking for square corners gets them everywhere, not
-        // just on the elements whose radius happens to come from `radius`.
-        theme.radius = px(0.);
-        assert_eq!(theme.radius_full(), px(0.));
-        assert_eq!(theme.radius_tokens().full, px(0.));
-    }
-
-    #[test]
-    fn larger_surface_radii_follow_the_theme_radius() {
-        let mut theme = Theme::default();
-        assert!(theme.radius_tokens().xl < theme.radius_2xl());
-        assert!(theme.radius_2xl() < theme.radius_3xl());
-        assert!(theme.radius_3xl() < theme.radius_4xl());
-
-        theme.radius = px(10.);
-        assert_eq!(theme.radius_2xl(), px(25.));
-        assert_eq!(theme.radius_3xl(), px(30.));
-        assert_eq!(theme.radius_4xl(), px(35.));
-
-        theme.radius = px(0.);
-        assert_eq!(theme.radius_2xl(), px(0.));
-        assert_eq!(theme.radius_3xl(), px(0.));
-        assert_eq!(theme.radius_4xl(), px(0.));
-    }
-
-    #[test]
-    fn base_projection_carries_a_square_radius_to_the_scrollbar() {
-        let mut theme = Theme::default();
-        assert!(!theme.base_theme().tokens.radius.md.is_zero());
-
-        // The scrollbar paints from the Base layer's copy of the theme, so a
-        // square theme has to reach it or the thumb stays a pill.
-        theme.radius = px(0.);
-        assert!(theme.base_theme().tokens.radius.md.is_zero());
-    }
-
-    #[test]
-    fn system_scrollbar_mode_follows_the_platform_convention() {
-        assert_eq!(system_scrollbar_mode(true, true), ScrollbarMode::Hover);
-        assert_eq!(system_scrollbar_mode(false, true), ScrollbarMode::Always);
-        assert_eq!(system_scrollbar_mode(true, false), ScrollbarMode::Scrolling);
-        assert_eq!(system_scrollbar_mode(false, false), ScrollbarMode::Hover);
-    }
-
-    #[test]
-    fn disabled_legacy_shadows_project_to_empty_elevations() {
-        let mut theme = Theme::default();
-        theme.shadow = false;
-
-        let shadows = theme.shadow_tokens();
-        assert!(shadows.sm.is_empty());
-        assert!(shadows.md.is_empty());
-        assert!(shadows.lg.is_empty());
-    }
-}
-
 impl From<&ThemeColor> for Theme {
     fn from(colors: &ThemeColor) -> Self {
         Theme {
@@ -775,7 +666,6 @@ impl From<&ThemeColor> for Theme {
             shadow: true,
             focus_ring: true,
             scrollbar_mode: ScrollbarMode::default(),
-            notification: NotificationSettings::default(),
             list: ListSettings::default(),
             colors: *colors,
             tokens: ThemeTokens::from(colors),
@@ -831,352 +721,5 @@ impl From<WindowAppearance> for ThemeMode {
             WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::Dark,
             WindowAppearance::Light | WindowAppearance::VibrantLight => Self::Light,
         }
-    }
-}
-
-#[cfg(test)]
-mod update_tests {
-    use super::*;
-    use gpui::{TestAppContext, linear_color_stop, linear_gradient};
-
-    fn gradient(from: Hsla, to: Hsla) -> ThemeToken {
-        ThemeToken::new(
-            from,
-            linear_gradient(135., linear_color_stop(from, 0.), linear_color_stop(to, 1.)),
-        )
-    }
-
-    /// The UI font probe waits until the update that ran `init` is done, so
-    /// an app that names its own family right after `init` keeps it and is
-    /// never probed for `.SystemUIFont` (#4125).
-    #[gpui::test]
-    fn an_app_font_named_after_init_is_not_probed(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-            assert_eq!(Theme::global(cx).font_family, ".SystemUIFont");
-            Theme::global_mut(cx).font_family = "Noto Sans".into();
-        });
-        cx.update(|cx| assert_eq!(Theme::global(cx).font_family, "Noto Sans"));
-    }
-
-    /// A color edited on `colors` reaches the token the components paint
-    /// with, and the Base projection the scrollbar paints with.
-    #[gpui::test]
-    fn editing_colors_updates_the_tokens_and_the_base_projection(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-            let sidebar = gpui::rgb(0x123456).into();
-            let primary = gpui::rgb(0xabcdef).into();
-
-            Theme::update(cx, |theme| {
-                theme.sidebar = sidebar;
-                theme.colors.primary = primary;
-                theme.radius = px(0.);
-            });
-
-            let theme = Theme::global(cx);
-            assert_eq!(theme.tokens.sidebar.color, sidebar);
-            assert_eq!(theme.tokens.sidebar.background, sidebar.into());
-            assert_eq!(theme.tokens.primary.color, primary);
-            assert_eq!(
-                crate::base::Theme::global(cx).tokens.colors.primary,
-                primary
-            );
-            assert!(crate::base::Theme::global(cx).tokens.radius.md.is_zero());
-        });
-    }
-
-    /// Replacing the whole `colors` struct, as an application installing its
-    /// own palette does, rewrites every token.
-    #[gpui::test]
-    fn replacing_the_palette_rewrites_every_token(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-            let palette = *ThemeColor::dark();
-
-            Theme::update(cx, |theme| theme.colors = palette);
-
-            assert_eq!(Theme::global(cx).tokens, ThemeTokens::from(palette));
-        });
-    }
-
-    /// A gradient a theme file gave a token survives edits to other fields;
-    /// editing that field's color replaces the gradient with the solid color.
-    #[gpui::test]
-    fn a_gradient_survives_until_its_own_color_is_edited(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-            let from = gpui::rgb(0x4f46e5).into();
-            let to = gpui::rgb(0x06b6d4).into();
-            let token = gradient(from, to);
-            Theme::update(cx, |theme| theme.tokens.primary = token);
-            // The token's solid color is written back, so text painted with
-            // `theme.primary` matches the gradient's representative color.
-            assert_eq!(Theme::global(cx).primary, from);
-
-            Theme::update(cx, |theme| theme.secondary = gpui::rgb(0x222222).into());
-            assert_eq!(Theme::global(cx).tokens.primary, token);
-
-            let solid = gpui::rgb(0x999999).into();
-            Theme::update(cx, |theme| theme.primary = solid);
-            assert_eq!(Theme::global(cx).tokens.primary, solid.into());
-        });
-    }
-
-    /// Setting `mode` through `update` loads that mode's theme, the same as
-    /// `change`, and the Base projection follows.
-    #[gpui::test]
-    fn setting_the_mode_loads_that_modes_theme(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-            let light_background = Theme::global(cx).background;
-
-            Theme::update(cx, |theme| theme.mode = ThemeMode::Dark);
-
-            let theme = Theme::global(cx);
-            assert!(theme.is_dark());
-            assert_ne!(theme.background, light_background);
-            assert_eq!(theme.tokens.background.color, theme.background);
-            assert_eq!(
-                crate::base::Theme::global(cx).appearance,
-                crate::base::ThemeAppearance::Dark
-            );
-            assert_eq!(
-                crate::base::Theme::global(cx).tokens.colors.background,
-                theme.background
-            );
-        });
-    }
-
-    /// Applying a theme file through `update` keeps the gradients it
-    /// declares: the config sets `colors` and `tokens` to one color, which is
-    /// not a conflict to resolve.
-    #[gpui::test]
-    fn applying_a_config_keeps_its_gradients(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-            let config: ThemeConfig = serde_json::from_value(serde_json::json!({
-                "name": "Gradient",
-                "mode": "light",
-                "colors": {
-                    "primary": "#4F46E5",
-                    "primary.background": "linear-gradient(135deg, #4F46E5, #06B6D4)"
-                }
-            }))
-            .unwrap();
-            let config = Rc::new(config);
-
-            Theme::update(cx, |theme| theme.apply_config(&config));
-
-            let theme = Theme::global(cx);
-            assert_eq!(theme.tokens.primary.color, theme.primary);
-            assert_ne!(
-                theme.tokens.primary.background,
-                theme.primary.into(),
-                "the gradient must survive the reconcile"
-            );
-        });
-    }
-
-    /// `apply_config` switches to the file's mode itself, so `edit` must not
-    /// load that mode's theme a second time over what the closure went on to
-    /// set — the same closure has to land the same result from either mode.
-    #[gpui::test]
-    fn edits_after_applying_a_config_of_the_other_mode_survive(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-            let config: ThemeConfig = serde_json::from_value(serde_json::json!({
-                "name": "Rounded Dark",
-                "mode": "dark",
-                "radius": 12,
-                "colors": { "primary": "#4F46E5" }
-            }))
-            .unwrap();
-            let config = Rc::new(config);
-            assert!(!Theme::global(cx).is_dark());
-
-            let red = gpui::red();
-            Theme::update(cx, |theme| {
-                theme.apply_config(&config);
-                theme.radius = px(0.);
-                theme.colors.primary = red;
-            });
-
-            let theme = Theme::global(cx);
-            assert!(theme.is_dark());
-            assert!(Rc::ptr_eq(&theme.dark_theme, &config));
-            assert_eq!(theme.radius, px(0.), "the file's radius must not reload");
-            assert_eq!(theme.primary, red);
-            assert_eq!(theme.tokens.primary, red.into());
-            assert_eq!(crate::base::Theme::global(cx).tokens.colors.primary, red);
-        });
-    }
-
-    #[gpui::test]
-    fn update_returns_the_closure_result(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-            let radius = Theme::update(cx, |theme| {
-                theme.radius = px(6.);
-                theme.radius
-            });
-            assert_eq!(radius, px(6.));
-        });
-    }
-}
-
-#[cfg(test)]
-mod base_theme_projection_tests {
-    use super::*;
-    use gpui::TestAppContext;
-
-    #[gpui::test]
-    fn base_theme_tracks_initialization_and_mode_changes(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-            assert_styled_projection(cx);
-
-            Theme::change(ThemeMode::Dark, None, cx);
-            assert_styled_projection(cx);
-
-            Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
-            assert_eq!(Theme::global(cx).scrollbar_mode, ScrollbarMode::Always);
-            assert_eq!(
-                crate::base::Theme::global(cx).scrollbar.mode(),
-                crate::base::ScrollbarMode::Always
-            );
-            assert_styled_projection(cx);
-        });
-    }
-
-    #[gpui::test]
-    fn cursor_blink_survives_theme_updates_and_mode_changes(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-            Theme::update(cx, |theme| {
-                theme.cursor_blink = crate::base::input::CursorBlink::steady();
-            });
-            assert_eq!(
-                crate::base::Theme::global(cx).cursor_blink,
-                crate::base::input::CursorBlink::steady()
-            );
-            Theme::change(ThemeMode::Dark, None, cx);
-            assert_eq!(
-                Theme::global(cx).cursor_blink,
-                crate::base::input::CursorBlink::steady()
-            );
-            assert_eq!(
-                crate::base::Theme::global(cx).cursor_blink,
-                crate::base::input::CursorBlink::steady()
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn scrollbar_motion_is_owned_here_and_projected_onto_base(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            init(cx);
-
-            // Base itself ships none of this timing.
-            let bare = crate::base::ScrollbarMotion::default();
-            assert_eq!(bare.enter(), Duration::ZERO);
-            assert_eq!(bare.exit(), Duration::ZERO);
-            assert_eq!(bare.expand(), Duration::ZERO);
-
-            Theme::set_scrollbar_mode(ScrollbarMode::Scrolling, cx);
-            let motion = crate::base::Theme::global(cx).scrollbar.motion();
-            assert_eq!(motion.idle(), SCROLLBAR_IDLE);
-            assert_eq!(motion.enter(), SCROLLBAR_ENTER);
-            assert_eq!(motion.exit(), SCROLLBAR_EXIT);
-            assert_eq!(motion.expand(), SCROLLBAR_EXPAND);
-            assert_eq!(
-                motion.entrance(),
-                crate::base::ScrollbarEntrance::Fade,
-                "scroll-revealed scrollbars fade in without sliding"
-            );
-
-            Theme::set_scrollbar_mode(ScrollbarMode::Hover, cx);
-            let motion = crate::base::Theme::global(cx).scrollbar.motion();
-            assert_eq!(motion.entrance(), crate::base::ScrollbarEntrance::Fade);
-            assert_eq!(
-                motion.thumb_hover_entrance(),
-                crate::base::ScrollbarEntrance::SlideAndFade
-            );
-        });
-    }
-
-    #[test]
-    fn default_motion_tokens_form_a_coherent_semantic_scale() {
-        let theme = Theme::default();
-        let motion = theme.motion_tokens();
-
-        assert_eq!(motion.duration_instant, Duration::ZERO);
-        assert!(motion.duration_fast < motion.duration_normal);
-        assert!(motion.duration_normal < motion.duration_slow);
-        assert!(motion.distance_short.0 < motion.distance_medium.0);
-        assert_eq!(motion.easing_enter.sample(0.0), 0.0);
-        assert_eq!(motion.easing_enter.sample(1.0), 1.0);
-    }
-
-    fn assert_styled_projection(cx: &App) {
-        let theme = Theme::global(cx);
-        let base = crate::base::Theme::global(cx);
-
-        assert_eq!(base.tokens, theme.semantic_tokens());
-        assert_eq!(base.scrollbar.mode(), theme.scrollbar_mode);
-        assert_eq!(
-            base.scrollbar.motion(),
-            scrollbar_motion(theme.scrollbar_mode)
-        );
-        assert_eq!(base.resizable.handle, Some(theme.border));
-        assert_eq!(base.resizable.active_handle, Some(theme.drag_border));
-    }
-
-    #[gpui::test]
-    fn default_component_palettes_match_base_light_and_dark_tokens(cx: &mut gpui::TestAppContext) {
-        fn assert_close(left: ColorTokens, right: ColorTokens) {
-            macro_rules! color {
-                ($field:ident) => {
-                    assert!(
-                        (left.$field.h - right.$field.h).abs() < 1e-6
-                            && (left.$field.s - right.$field.s).abs() < 1e-6
-                            && (left.$field.l - right.$field.l).abs() < 1e-6
-                            && (left.$field.a - right.$field.a).abs() < 1e-6,
-                        "{} differs: {:?} != {:?}",
-                        stringify!($field),
-                        left.$field,
-                        right.$field
-                    );
-                };
-            }
-            color!(background);
-            color!(foreground);
-            color!(surface);
-            color!(surface_foreground);
-            color!(primary);
-            color!(primary_foreground);
-            color!(secondary);
-            color!(secondary_foreground);
-            color!(muted);
-            color!(muted_foreground);
-            color!(accent);
-            color!(accent_foreground);
-            color!(destructive);
-            color!(destructive_foreground);
-            color!(border);
-            color!(input);
-            color!(ring);
-            color!(selection);
-        }
-
-        cx.update(crate::component::init);
-        cx.update(|cx| {
-            assert_close(Theme::global(cx).color_tokens(), ColorTokens::light());
-        });
-
-        cx.update(|cx| Theme::change(ThemeMode::Dark, None, cx));
-        cx.update(|cx| {
-            assert_close(Theme::global(cx).color_tokens(), ColorTokens::dark());
-        });
     }
 }

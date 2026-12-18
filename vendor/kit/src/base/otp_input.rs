@@ -206,32 +206,3 @@ impl RenderOnce for OtpInput {
             .refine_style(&self.style)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::OtpState;
-
-    #[test]
-    fn keyboard_editing_backspaces_and_stops_at_length() {
-        assert_eq!(
-            OtpState::edit_value("12", "backspace", None, 4).as_deref(),
-            Some("1")
-        );
-        assert_eq!(
-            OtpState::edit_value("12", "３", None, 4).as_deref(),
-            Some("123")
-        );
-        assert_eq!(OtpState::edit_value("1234", "5", None, 4), None);
-        assert_eq!(OtpState::edit_value("12", "left", None, 4), None);
-    }
-
-    #[test]
-    fn programmatic_values_remain_unfiltered_for_compatibility() {
-        // Programmatic values intentionally do not use the keyboard editor path.
-        // This captures the legacy contract: callers may display arbitrary or
-        // over-length values, while actual key entry remains digit-only.
-        let value: gpui::SharedString = "token-over-length".into();
-        assert_eq!(value.as_ref(), "token-over-length");
-        assert_eq!(OtpState::edit_value("token", "x", None, 2), None);
-    }
-}

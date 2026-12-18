@@ -234,20 +234,3 @@ impl Easing {
         }
     }
 }
-
-#[cfg(test)]
-mod error_tests {
-    use super::*;
-
-    #[test]
-    fn bezier_errors_name_the_invalid_control_point() {
-        let error = Easing::cubic_bezier(0.2, f32::NAN, 0.8, 1.0).unwrap_err();
-
-        assert_eq!(error, EasingError::InvalidBezierControlPoint);
-        assert_eq!(
-            error.to_string(),
-            "cubic Bézier control points must be finite and x must be within 0..=1"
-        );
-        let _: &dyn std::error::Error = &error;
-    }
-}

@@ -4,7 +4,7 @@ use kg_domain::{
     Appearance, Link, Op, ProjectId, ThemeOp, Thread, ThreadId, ThreadMark, ThreadNotify,
     ThreadStatus, Timestamp, Visibility,
 };
-use kg_kit::component::highlighter::HighlightTheme;
+use kg_kit::component::theme::HighlightTheme;
 use kg_plugins::HostUi;
 
 use super::colors::{Families, highlight};

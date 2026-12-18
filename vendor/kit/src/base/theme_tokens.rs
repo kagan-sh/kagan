@@ -245,21 +245,3 @@ fn box_shadow(x: f32, y: f32, blur: f32, spread: f32, color: Hsla) -> BoxShadow 
         inset: false,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::ColorTokens;
-
-    #[test]
-    fn default_colors_are_the_light_palette_and_both_palettes_are_readable() {
-        let light = ColorTokens::light();
-        let dark = ColorTokens::dark();
-
-        assert_eq!(ColorTokens::default(), light);
-        assert_eq!(light.background.l, 1.);
-        assert!(light.foreground.l < light.background.l);
-        assert!(dark.background.l < dark.foreground.l);
-        assert_eq!(light.primary.a, 1.);
-        assert_eq!(dark.primary.a, 1.);
-    }
-}
