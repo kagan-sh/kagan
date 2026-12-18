@@ -38,10 +38,21 @@ local changes:
   `cargo nextest list -p kg-kit --locked`. Dropped 151 upstream test functions: 61 from kept module
   files and 90 from the trimmed modules above. Every dropped test is listed below by
   `module::test_name` with its reason.
-- Removed dead helpers and test-only methods left unused by the dropped modules, and marked the
+- Remove dead helpers and test-only methods left unused by the dropped modules, and mark the
   remaining test-only helpers #[cfg(test)].
-- Added build.rs and resources/windows to embed the Common Controls v6 test manifest when the
-  workspace host opts out; trimmed five blank lines to keep the vendor ceiling.
+- Dropped the unreferenced component/table, component/native_menu, component/notification,
+  component/title_bar, component/element_ext, base/table, base/toast, base/value_mapping and
+  base/measure modules with their unused deps and test manifest build script.
+- Input and Textarea show their right-click and spelling context menus through a GPUI popup
+  overlay (component/menu/context_menu.rs) after component/native_menu was dropped.
+- Dropped the unused LSP/code-editor machinery from base/input, component/input and
+  component/highlighter: the Editor element/state, LSP completions, hover, diagnostics,
+  go-to-definition, code actions, folding, line-number gutters, overview ruler, code-editor
+  decorations, indent guides, language configs, syntax context and syntax highlighters. The
+  highlighter theme types now live in component/theme/highlight.rs, and lsp-types is gone.
+- Dropped the HTML parser and HTML view path: format/html, format/html5minify, html5ever,
+  markup5ever_rcdom and data-url. TextView renders Markdown only; Markdown keeps inline HTML
+  tags, block alignment and common named entity decoding without a DOM parser.
 
 dropped upstream tests (151):
 

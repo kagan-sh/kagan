@@ -358,3 +358,31 @@ fn idle_sixteen_watches_stay_asleep() {
     }
     assert_eq!(watcher.wake_count(), 0);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_watch_with_a_fifo_still_reports_file_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = canonical(dir.path());
+    let pipe = root.join("pipe.json");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let watcher = Watcher::new();
+    let (id, events) = watch_folder(&watcher, dir.path());
+    let theme = root.join("theme.json");
+    std::fs::write(&theme, "one").unwrap();
+    assert_eq!(
+        wait_folder_event(&events, Duration::from_secs(5)),
+        FolderEvent {
+            path: theme,
+            kind: FolderEventKind::Created,
+        }
+    );
+    watcher.unwatch(id).unwrap();
+    assert_eq!(watcher.folder_count(), 0);
+}

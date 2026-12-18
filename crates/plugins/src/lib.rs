@@ -7,7 +7,7 @@ mod runtime;
 mod schedule;
 mod schema;
 
-pub(crate) use authoring::{contributions, development, manifest, share};
+pub(crate) use authoring::{contributions, development, icon, manifest, share};
 pub(crate) use install::{index, source};
 pub use runtime::keys;
 pub(crate) use runtime::log;

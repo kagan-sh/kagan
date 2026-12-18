@@ -163,90 +163,12 @@ pub(super) fn sync_native_content_type(
         return;
     }
 
-    #[cfg(all(target_os = "macos", not(test)))]
+    #[cfg(target_os = "macos")]
     crate::base::input::set_text_content_type(
         window,
         content_type.and_then(InputContentType::ns_text_content_type),
     );
 
-    #[cfg(any(not(target_os = "macos"), test))]
+    #[cfg(not(target_os = "macos"))]
     let _ = (window, content_type);
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn content_type_maps_to_ns_text_content_type_values() {
-        let content_types = [
-            (InputContentType::Name, Some("name")),
-            (InputContentType::NamePrefix, Some("honorific-prefix")),
-            (InputContentType::GivenName, Some("given-name")),
-            (InputContentType::MiddleName, Some("additional-name")),
-            (InputContentType::FamilyName, Some("family-name")),
-            (InputContentType::NameSuffix, Some("honorific-suffix")),
-            (InputContentType::Nickname, Some("nickname")),
-            (InputContentType::JobTitle, Some("organization-title")),
-            (InputContentType::OrganizationName, Some("organization")),
-            (InputContentType::Location, Some("location")),
-            (InputContentType::FullStreetAddress, Some("street-address")),
-            (InputContentType::StreetAddressLine1, Some("address-line1")),
-            (InputContentType::StreetAddressLine2, Some("address-line2")),
-            (InputContentType::AddressCity, Some("address-level2")),
-            (InputContentType::AddressState, Some("address-level1")),
-            (
-                InputContentType::AddressCityAndState,
-                Some("address-level1+2"),
-            ),
-            (InputContentType::Sublocality, Some("address-level3")),
-            (InputContentType::CountryName, Some("country-name")),
-            (InputContentType::PostalCode, Some("postal-code")),
-            (InputContentType::TelephoneNumber, Some("tel")),
-            (InputContentType::EmailAddress, Some("email")),
-            (InputContentType::Url, Some("url")),
-            (InputContentType::CreditCardNumber, Some("cc-number")),
-            (InputContentType::CreditCardName, Some("cc-name")),
-            (InputContentType::CreditCardGivenName, Some("cc-given-name")),
-            (
-                InputContentType::CreditCardMiddleName,
-                Some("cc-additional-name"),
-            ),
-            (
-                InputContentType::CreditCardFamilyName,
-                Some("cc-family-name"),
-            ),
-            (InputContentType::CreditCardSecurityCode, Some("cc-csc")),
-            (InputContentType::CreditCardExpiration, Some("cc-exp")),
-            (
-                InputContentType::CreditCardExpirationMonth,
-                Some("cc-exp-month"),
-            ),
-            (
-                InputContentType::CreditCardExpirationYear,
-                Some("cc-exp-year"),
-            ),
-            (InputContentType::CreditCardType, Some("cc-type")),
-            (InputContentType::Username, Some("username")),
-            (InputContentType::Password, Some("password")),
-            (InputContentType::NewPassword, Some("new-password")),
-            (InputContentType::OneTimeCode, Some("one-time-code")),
-            (
-                InputContentType::ShipmentTrackingNumber,
-                Some("shipment-tracking-number"),
-            ),
-            (InputContentType::FlightNumber, Some("flight-number")),
-            (InputContentType::DateTime, Some("date-time")),
-            (InputContentType::Birthdate, Some("bday")),
-            (InputContentType::BirthdateDay, Some("bday-day")),
-            (InputContentType::BirthdateMonth, Some("bday-month")),
-            (InputContentType::BirthdateYear, Some("bday-year")),
-            (InputContentType::CellularEid, None),
-            (InputContentType::CellularImei, None),
-        ];
-
-        for (content_type, native_value) in content_types {
-            assert_eq!(content_type.ns_text_content_type(), native_value);
-        }
-    }
 }

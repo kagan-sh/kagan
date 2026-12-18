@@ -118,23 +118,3 @@ pub struct ResizableTheme {
     pub handle: Option<gpui::Hsla>,
     pub active_handle: Option<gpui::Hsla>,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scrollbar_theme_supports_builder_construction() {
-        let mode = ScrollbarMode::Hover;
-        let motion = ScrollbarMotion::default().with_enter(std::time::Duration::from_millis(120));
-        let styles = ScrollbarStyles::default();
-        let theme = ScrollbarTheme::new()
-            .with_mode(mode)
-            .with_motion(motion)
-            .with_styles(styles);
-
-        assert_eq!(theme.mode(), mode);
-        assert_eq!(theme.motion(), motion);
-        let _ = theme.styles();
-    }
-}

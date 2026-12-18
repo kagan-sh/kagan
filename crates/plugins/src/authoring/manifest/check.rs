@@ -44,6 +44,7 @@ impl Manifest {
         self.check_entry(root)?;
         self.check_skills(root)?;
         self.check_commands()?;
+        self.check_icons(root)?;
         cli::check(&self.cli)?;
         self.check_status_command()?;
         self.check_hotkeys()?;
@@ -194,6 +195,30 @@ impl Manifest {
             return Err(Error::Invalid(
                 "at most 4 prompt commands; give the others a key".into(),
             ));
+        }
+        Ok(())
+    }
+
+    fn check_icons(&self, root: &Path) -> Result<(), Error> {
+        for command in &self.commands {
+            if let Some(rel) = &command.icon {
+                crate::icon::load(root, rel).map_err(|error| {
+                    Error::Invalid(format!("command {:?} icon: {error}", command.id))
+                })?;
+            }
+        }
+        for panel in &self.ui.panels {
+            if let Some(rel) = &panel.icon {
+                crate::icon::load(root, rel).map_err(|error| {
+                    Error::Invalid(format!("panel {:?} icon: {error}", panel.id))
+                })?;
+            }
+        }
+        if let Some(status) = &self.ui.status
+            && let Some(rel) = &status.icon
+        {
+            crate::icon::load(root, rel)
+                .map_err(|error| Error::Invalid(format!("ui.status icon: {error}")))?;
         }
         Ok(())
     }

@@ -63,26 +63,3 @@ fn substitute(requested: &str, resolved: Option<&str>) -> Option<SharedString> {
         .filter(|resolved| *resolved != requested)
         .map(|resolved| resolved.to_string().into())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keeps_the_system_font_when_it_resolves_to_itself() {
-        assert_eq!(substitute(".SystemUIFont", Some(".SystemUIFont")), None);
-    }
-
-    #[test]
-    fn names_the_installed_family_the_system_font_fell_back_to() {
-        assert_eq!(
-            substitute(".SystemUIFont", Some("Noto Sans")),
-            Some(SharedString::from("Noto Sans"))
-        );
-    }
-
-    #[test]
-    fn keeps_the_system_font_when_nothing_resolves() {
-        assert_eq!(substitute(".SystemUIFont", None), None);
-    }
-}

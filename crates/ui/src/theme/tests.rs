@@ -1,12 +1,15 @@
-use kg_core::Ansi;
+use gpui::TestAppContext;
+use kg_core::{Ansi, Workspace};
 use kg_domain::{
-    Link, ProjectId, Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp,
-    Visibility,
+    Appearance, Link, Op, ProjectId, ThemeOp, Thread, ThreadId, ThreadMark, ThreadNotify,
+    ThreadStatus, Timestamp, Visibility,
 };
-use kg_kit::component::highlighter::HighlightTheme;
+use kg_kit::component::theme::HighlightTheme;
+use kg_plugins::HostUi;
 
 use super::colors::{Families, highlight};
 use super::*;
+use crate::tests::kagan::{host_then, wait_until};
 
 const NAMES: [Ansi; 16] = [
     Ansi::Black,
@@ -567,22 +570,151 @@ fn each_thread_state_draws_its_own_shape() {
     }
 }
 
-#[test]
-fn the_watcher_sees_a_new_or_changed_theme_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let empty = super::catalog::signature(dir.path());
-    std::fs::write(dir.path().join("ocean.json"), "{}").unwrap();
-    let added = super::catalog::signature(dir.path());
-    assert_ne!(empty, added, "a new theme file is a change");
-    std::fs::write(dir.path().join("ocean.json"), "{\"name\":\"x\"}").unwrap();
-    assert_ne!(
-        added,
-        super::catalog::signature(dir.path()),
-        "a longer theme file is a change"
+const LIVE_THEME: &str = r##"{
+  "name": "Tide",
+  "light": {
+    "bg": "#f2f2f2", "sky": "#f0f0f0", "surface": "#e7eaf2", "raised": "#dae0ef", "ink": "#0f1c57",
+    "muted": "#4c5775", "line": "#b4bdd3", "accent": "#1b2f86", "primaryForeground": "#ffffff",
+    "working": "#1b2f86", "needs": "#755200", "failed": "#a32938", "idle": "#4c5775"
+  },
+  "dark": {
+    "bg": "#0a1238", "sky": "#060c28", "surface": "#0f1c57", "raised": "#1b2f86", "ink": "#c5cde3",
+    "muted": "#a4b2d6", "line": "#384b82", "accent": "#9bb5ff", "primaryForeground": "#ffffff",
+    "working": "#9bb5ff", "needs": "#e8cf80", "failed": "#ffa1ad", "idle": "#a4b2d6"
+  }
+}"##;
+
+fn user_theme_state(cx: &mut TestAppContext, id: &str) -> Option<bool> {
+    cx.update(|cx| {
+        let state = ThemeState::global(cx);
+        let state = state.read(cx);
+        state
+            .catalog
+            .iter()
+            .find(|entry| entry.id == id && entry.source == Source::User)
+            .map(|entry| entry.file.is_ok())
+    })
+}
+
+fn set_theme_op(cx: &mut TestAppContext, id: &str, mode: Appearance) {
+    let task = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Theme(ThemeOp::Set {
+                theme: id.into(),
+                mode,
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(task).unwrap();
+}
+
+fn applied(cx: &mut TestAppContext, id: &str, bg: u32) -> bool {
+    cx.update(|cx| {
+        let state = ThemeState::global(cx);
+        let state = state.read(cx);
+        state.theme_id() == id && state.palette.bg == Color::new(bg)
+    })
+}
+
+fn unloaded(cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| {
+        let state = ThemeState::global(cx);
+        let state = state.read(cx);
+        state
+            .catalog
+            .iter()
+            .all(|entry| !(entry.id == "tide" && entry.source == Source::User))
+    })
+}
+
+#[gpui::test]
+fn a_theme_created_after_start_reloads_gpui_css_and_host_theme(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let data = host_then(cx, |_| {});
+    let path = data.path().join("themes");
+    assert!(!path.exists());
+    set_theme_op(cx, "tide", Appearance::Dark);
+    wait_until(cx, |cx| {
+        cx.update(|cx| {
+            ThemeState::global(cx)
+                .read(cx)
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("tide"))
+        })
+    });
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("tide.json"), LIVE_THEME).unwrap();
+    wait_until(cx, |cx| applied(cx, "tide", 0x0a_1238));
+    let theme = cx.update(|cx| crate::web::workbench_theme(cx));
+    assert_eq!(theme.id, "tide");
+    assert_eq!(theme.mode, "dark");
+    assert_eq!(theme.colors.bg, "#0a1238");
+    assert_eq!(theme.colors.sky, "#060c28");
+    assert_eq!(theme.colors.idle, "#a4b2d6");
+    assert_eq!(theme.colors.action_ink, "#ffffff");
+    let css = cx.update(|cx| crate::web::theme_css(cx));
+    for declaration in [
+        "--bg:#0a1238;",
+        "--sky:#060c28;",
+        "--idle:#a4b2d6;",
+        "--action-ink:#ffffff;",
+    ] {
+        assert!(
+            css.contains(declaration),
+            "{declaration} missing from {css}"
+        );
+    }
+    let host =
+        cx.update(|cx| HostUi::global(cx).and_then(|ui| ui.read(cx).workbench_theme().cloned()));
+    assert_eq!(host.as_ref(), Some(&theme));
+}
+
+#[gpui::test]
+fn editing_and_removing_a_theme_file_reloads_live_and_rearms_when_the_folder_returns(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let data = host_then(cx, |_| {});
+    let path = data.path().join("themes");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("tide.json"), LIVE_THEME).unwrap();
+    wait_until(cx, |cx| user_theme_state(cx, "tide") == Some(true));
+    set_theme_op(cx, "tide", Appearance::Dark);
+    wait_until(cx, |cx| applied(cx, "tide", 0x0a_1238));
+    let edited = LIVE_THEME.replace("\"bg\": \"#0a1238\"", "\"bg\": \"#010203\"");
+    std::fs::write(path.join("tide.json"), &edited).unwrap();
+    wait_until(cx, |cx| applied(cx, "tide", 0x01_02_03));
+    assert!(
+        cx.update(|cx| crate::web::theme_css(cx))
+            .contains("--bg:#010203;")
     );
     assert_eq!(
-        super::catalog::signature(dir.path()),
-        super::catalog::signature(dir.path()),
-        "an untouched folder reads the same"
+        cx.update(|cx| crate::web::workbench_theme(cx)).colors.bg,
+        "#010203"
     );
+    std::fs::remove_file(path.join("tide.json")).unwrap();
+    wait_until(cx, |cx| {
+        unloaded(cx)
+            && cx.update(|cx| {
+                let state = ThemeState::global(cx);
+                let state = state.read(cx);
+                state.theme_id() == "night"
+                    && state
+                        .error
+                        .as_deref()
+                        .is_some_and(|error| error.contains("tide"))
+            })
+    });
+    assert_eq!(cx.update(|cx| crate::web::workbench_theme(cx)).id, "night");
+    std::fs::write(path.join("tide.json"), &edited).unwrap();
+    wait_until(cx, |cx| applied(cx, "tide", 0x01_02_03));
+    std::fs::remove_dir_all(&path).unwrap();
+    wait_until(cx, |cx| {
+        unloaded(cx) && cx.update(|cx| ThemeState::global(cx).read(cx).theme_id() == "night")
+    });
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("tide.json"), LIVE_THEME).unwrap();
+    wait_until(cx, |cx| applied(cx, "tide", 0x0a_1238));
 }

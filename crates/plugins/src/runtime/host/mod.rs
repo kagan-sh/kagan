@@ -319,6 +319,7 @@ pub(crate) struct Active {
     pub(crate) root: PathBuf,
     pub(crate) manifest: Manifest,
     pub(crate) icon: Vec<u8>,
+    pub(crate) icons: BTreeMap<String, Vec<u8>>,
     pub(crate) themes: Vec<(String, ThemeFile)>,
     pub(crate) grant: Grant,
     pub(crate) schemas: Vec<Schema>,
@@ -347,6 +348,7 @@ pub(crate) struct Discovered {
     pub(crate) manifest: Manifest,
     pub(crate) schemas: Vec<Schema>,
     pub(crate) icon: Vec<u8>,
+    pub(crate) icons: BTreeMap<String, Vec<u8>>,
     pub(crate) themes: Vec<(String, ThemeFile)>,
 }
 

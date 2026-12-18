@@ -242,37 +242,3 @@ impl<E: InteractiveElement + ParentElement + Styled + Element + 'static> Element
 pub fn active_focus_trap(window: &Window, cx: &App) -> Option<FocusHandle> {
     FocusTrapManager::find_active_trap(window, cx)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::base::TestSupportExt as _;
-    use gpui::{Role, TestAppContext, accesskit, div};
-
-    #[gpui::test]
-    fn trap_exports_inner_semantics_through_the_outer_native_hooks(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            for (role, name) in [
-                (Role::Dialog, "Edit server"),
-                (Role::AlertDialog, "Delete server?"),
-            ] {
-                let trap = div()
-                    .id("inner-host")
-                    .test_support()
-                    .role(role)
-                    .aria_label(name)
-                    .aria_description("Server settings")
-                    .focus_trap("outer-trap", &cx.focus_handle());
-                // GPUI calls hooks on the outer Element. An observed inner
-                // div alone can claim these semantics while the real element
-                // silently drops them. Check the exact native boundary.
-                assert_eq!(Element::id(&trap), Some("outer-trap".into()));
-                assert_eq!(trap.a11y_role(), Some(role));
-                let mut node = accesskit::Node::new(role);
-                trap.write_a11y_info(&mut node);
-                assert_eq!(node.label(), Some(name));
-                assert_eq!(node.description(), Some("Server settings"));
-            }
-        });
-    }
-}

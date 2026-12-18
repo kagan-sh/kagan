@@ -9,7 +9,6 @@ use std::ops::Range;
 use gpui::{App, Font, Pixels};
 use ropey::Rope;
 
-use super::fold_map::FoldMap;
 use super::text_wrapper::{FontSpan, LineItem, TextWrapper, WrapDisplayPoint, WrappingIndent};
 use super::{BufferPoint, WrapPoint};
 use crate::base::input::RopeExt;
@@ -162,11 +161,6 @@ impl WrapMap {
         self.wrapper.set_tab_size(tab_size, cx)
     }
 
-    /// See [`super::DisplayMap::prepare_wrap_width`].
-    pub(super) fn prepare_wrap_width(&mut self, wrap_width: Pixels) {
-        self.wrapper.prepare_wrap_width(wrap_width);
-    }
-
     /// Set font parameters
     pub(super) fn set_font(&mut self, font: Font, font_size: Pixels, cx: &mut App) {
         self.wrapper.set_font(font, font_size, cx);
@@ -197,13 +191,5 @@ impl WrapMap {
     /// Get the rope text
     pub(super) fn text(&self) -> &Rope {
         self.wrapper.text()
-    }
-
-    /// Calculate how many wrap rows of a buffer line are visible (not folded)
-    pub(super) fn visible_wrap_row_count_for_line(&self, line: usize, fold_map: &FoldMap) -> usize {
-        let wrap_range = self.buffer_line_to_wrap_row_range(line);
-        wrap_range
-            .filter(|&wr| fold_map.wrap_row_to_display_row(wr).is_some())
-            .count()
     }
 }
