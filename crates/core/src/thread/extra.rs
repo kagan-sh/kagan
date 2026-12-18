@@ -114,9 +114,7 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
     )
     .map_err(|error| OpError::Failed(error.to_string()))?;
     if let Some(wake) = wake {
-        terminal.view().on_wake(move || {
-            let _ = wake.try_send(());
-        });
+        super::terminal::wake_on(terminal.view(), wake);
     }
     this.update(cx, |workspace, cx| {
         let extras = &mut workspace.run_mut(&id).extras;

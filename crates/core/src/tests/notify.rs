@@ -369,9 +369,7 @@ async fn a_title_that_lands_before_its_wake_is_set_still_opens_a_turn(cx: &mut T
         else {
             panic!("the child terminal is running");
         };
-        terminal.view().on_wake(move || {
-            let _ = wake.try_send(());
-        });
+        crate::thread::terminal::wake_on(terminal.view(), wake);
         crate::thread::terminal::follow_terminals(workspace, cx);
     });
     wait_until_busy(&fixture, &child_id, cx);
