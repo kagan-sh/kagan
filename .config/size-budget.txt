@@ -58,11 +58,7 @@ crates/ui/src/kagan/controls.rs 641
 crates/ui/src/kagan/settings/installed.rs 553
 crates/ui/src/kagan/automations/mod.rs 719
 crates/ui/src/kagan/automations/draft.rs 430
-crates/core/src/thread/acp/client.rs 817
 crates/core/src/thread/agent.rs 431
-crates/core/src/thread/interaction.rs 705
-crates/core/src/thread/acp/mod.rs 1535
-crates/core/src/thread/archive.rs 731
 crates/core/src/thread/run.rs 637
 crates/core/src/workspace/mod.rs 652
 crates/ui/src/web_page.rs 611

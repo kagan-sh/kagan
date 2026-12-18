@@ -232,6 +232,27 @@ fn write_frames(
 }
 
 #[cfg(unix)]
+macro_rules! wrap_pipes {
+    ($input:expr, $output:expr, $errors:expr) => {
+        Ok((
+            pipe($input)?,
+            std::io::BufReader::new(pipe($output)?),
+            std::io::BufReader::new(pipe($errors)?),
+        ))
+    };
+}
+
+#[cfg(windows)]
+macro_rules! wrap_pipes {
+    ($input:expr, $output:expr, $errors:expr) => {
+        Ok((
+            Write($input),
+            Read(futures::io::BufReader::new($output)),
+            Read(futures::io::BufReader::new($errors)),
+        ))
+    };
+}
+
 fn pipes(
     process: &mut Process,
 ) -> Result<
@@ -248,11 +269,7 @@ fn pipes(
     else {
         return Err(AcpError::NoPipes);
     };
-    Ok((
-        pipe(input)?,
-        std::io::BufReader::new(pipe(output)?),
-        std::io::BufReader::new(pipe(errors)?),
-    ))
+    wrap_pipes!(input, output, errors)
 }
 
 #[cfg(unix)]
@@ -273,30 +290,6 @@ fn blocking(fd: std::os::fd::OwnedFd) -> Result<File, AcpError> {
     let flags = fcntl_getfl(&fd).map_err(|error| AcpError::Pipes(error.into()))?;
     fcntl_setfl(&fd, flags & !OFlags::NONBLOCK).map_err(|error| AcpError::Pipes(error.into()))?;
     Ok(File::from(fd))
-}
-
-#[cfg(windows)]
-fn pipes(
-    process: &mut Process,
-) -> Result<
-    (
-        impl Input + 'static,
-        impl Output + 'static,
-        impl Output + 'static,
-    ),
-    AcpError,
-> {
-    let child = process.child();
-    let (Some(input), Some(output), Some(errors)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
-    else {
-        return Err(AcpError::NoPipes);
-    };
-    Ok((
-        Write(input),
-        Read(futures::io::BufReader::new(output)),
-        Read(futures::io::BufReader::new(errors)),
-    ))
 }
 
 pub(super) async fn pump(
