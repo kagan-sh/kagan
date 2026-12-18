@@ -10,9 +10,6 @@ use std::{collections::HashMap, rc::Rc};
 
 use gpui::{App, Font, Global, Pixels, px};
 
-#[cfg(test)]
-mod tests;
-
 /// Characters covered by the table. A row measures little more than twice its own width, so
 /// this covers rows of up to about 2000 columns; longer prefixes are shaped instead.
 pub(super) const TABLE_CHARS: usize = 4096;

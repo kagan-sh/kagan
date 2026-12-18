@@ -529,32 +529,4 @@ impl TextViewSelectionAdapter {
     pub(super) fn has_selection_snapshot(&self, cx: &App) -> bool {
         self.selection.snapshot(cx).is_some()
     }
-
-    #[cfg(test)]
-    pub(super) fn text_bounds(&self) -> Vec<Bounds<Pixels>> {
-        self.frame.borrow().text_bounds.clone()
-    }
-
-    /// Just inside the character at `index` of the text run painted this
-    /// frame with `text`, in the middle of its row.
-    #[cfg(test)]
-    pub(super) fn text_position(&self, text: &str, index: usize) -> Point<Pixels> {
-        let frame = self.frame.borrow();
-        let layout = frame
-            .text_runs
-            .iter()
-            .find(|run| run.text().as_ref() == text)
-            .unwrap()
-            .layout();
-        layout.position_for_index(index).unwrap()
-            + gpui::point(gpui::px(1.), layout.line_height() / 2.)
-    }
-
-    #[cfg(test)]
-    pub(super) fn first_text_position(&self, index: usize) -> Point<Pixels> {
-        let frame = self.frame.borrow();
-        let layout = frame.text_runs.first().unwrap().layout();
-        layout.position_for_index(index).unwrap()
-            + gpui::point(Pixels::ZERO, layout.line_height() / 2.)
-    }
 }

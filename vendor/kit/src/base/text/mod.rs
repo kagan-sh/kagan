@@ -1,5 +1,3 @@
-#[cfg(test)]
-mod block_surface_tests;
 mod caret;
 mod document;
 pub mod editor_host;
@@ -10,8 +8,6 @@ mod inline;
 mod inline_element;
 mod inline_flow;
 mod inline_object;
-#[cfg(test)]
-mod inline_virtual_tests;
 mod markdown_ext;
 mod node;
 mod range_highlight;

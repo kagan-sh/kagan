@@ -198,11 +198,6 @@ impl LastLayout {
             })
     }
 
-    #[cfg(test)]
-    pub(super) fn local_row_y(&self, row_offset: isize) -> Pixels {
-        self.visible_top + self.line_height * (row_offset as f32)
-    }
-
     pub(super) fn display_row_y(&self, display_row: usize) -> Pixels {
         let delta = display_row as f64 - self.anchor_display_row as f64;
         self.visible_top + px((f64::from(f32::from(self.line_height)) * delta) as f32)

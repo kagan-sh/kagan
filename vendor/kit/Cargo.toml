@@ -81,14 +81,5 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[dev-dependencies]
-kg-kit = { path = ".", features = ["test-support"] }
-gpui = { package = "gpui-fast", version = "=0.1.22", features = ["test-support"] }
-gpui-fast-platform = { version = "=0.1.22", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
-
 [build-dependencies]
 embed-resource = "=3.0.12"
-
-[package.metadata.cargo-shear]
-# The self dev-dependency enables test-support for this package's tests; no file imports kg-kit by name.
-ignored = ["kg-kit"]

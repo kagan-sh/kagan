@@ -25,7 +25,7 @@ mod index_path;
 pub mod input;
 mod layout_direction;
 mod list_settings;
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(target_os = "macos")]
 mod macos_accessibility;
 mod measure;
 pub mod motion;
@@ -96,7 +96,7 @@ pub use index_path::IndexPath;
 pub use input::{Editor, Input, InputBase, InputStyles, Textarea};
 pub use layout_direction::{LayoutDirection, LogicalStyledExt};
 pub use list_settings::ListSettings;
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(target_os = "macos")]
 #[doc(hidden)]
 pub use macos_accessibility::install_window_hit_test_forwarder;
 #[doc(hidden)]
@@ -208,5 +208,5 @@ pub fn init(cx: &mut App) {
     root::init(cx);
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(feature = "test-support")]
 pub mod test_support;

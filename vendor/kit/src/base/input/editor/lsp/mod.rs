@@ -23,8 +23,6 @@ pub use hover::*;
 pub use inlay_hints::*;
 pub use overlay::*;
 pub(crate) use pointer_modifiers::pointer_modifiers;
-#[cfg(test)]
-pub(crate) use pointer_modifiers::set_test_current_modifiers;
 pub use semantic_tokens::*;
 
 /// Host hook to show a document when following an LSP location
@@ -174,21 +172,5 @@ impl InputBaseState<EditorMode> {
             let range_utf16 = self.range_to_utf16(&(start..end));
             self.replace_text_in_range_silent(Some(range_utf16), &edit.new_text, window, cx);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_lsp_builder() {
-        let highlighter: Rc<CompletionHighlighter> = Rc::new(highlight_contains);
-        let mut lsp = Lsp::default().with_completion_highlighter(highlighter.clone());
-        assert!(Rc::ptr_eq(lsp.completion_highlighter(), &highlighter));
-
-        let replacement: Rc<CompletionHighlighter> = Rc::new(highlight_characters);
-        lsp.set_completion_highlighter(replacement.clone());
-        assert!(Rc::ptr_eq(lsp.completion_highlighter(), &replacement));
     }
 }

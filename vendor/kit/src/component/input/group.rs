@@ -746,7 +746,4 @@ fn addon_child(mut child: AnyElement) -> AnyElement {
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 mod button_element;

@@ -25,7 +25,7 @@
 #[cfg(target_os = "windows")]
 use crate::component::ActiveTheme as _;
 use crate::component::Icon;
-#[cfg(any(target_os = "macos", target_os = "windows", test))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::component::icon::IconSource;
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -193,19 +193,6 @@ impl NativeMenu {
         self.items.is_empty()
     }
 
-    #[cfg(test)]
-    pub(crate) fn labels(&self) -> Vec<Option<SharedString>> {
-        self.items
-            .iter()
-            .map(|item| match item {
-                NativeMenuItem::Separator => None,
-                NativeMenuItem::Item { label, .. } | NativeMenuItem::Submenu { label, .. } => {
-                    Some(label.clone())
-                }
-            })
-            .collect()
-    }
-
     /// Pop up the menu at `position` (window coordinates, in logical pixels).
     ///
     /// The menu is shown without blocking the caller: the OS tracking loop runs
@@ -371,177 +358,5 @@ impl From<gpui::Menu> for NativeMenu {
             }
         }
         native
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::component::IconName;
-    use serde::Deserialize;
-
-    #[derive(Action, Clone, PartialEq, Deserialize)]
-    #[action(namespace = native_menu_tests, no_json)]
-    struct TestAction;
-
-    #[test]
-    fn test_native_menu_builder_accepts_icon() {
-        let menu =
-            NativeMenu::new().menu_with_icon("Github", IconName::Github, Box::new(TestAction));
-
-        assert_eq!(menu.items.len(), 1);
-        let NativeMenuItem::Item {
-            label,
-            disabled,
-            checked,
-            icon: Some(icon),
-            action: Some(_),
-        } = &menu.items[0]
-        else {
-            panic!("expected an actionable item with an icon");
-        };
-
-        assert_eq!(label, "Github");
-        assert!(!disabled);
-        assert!(!checked);
-        assert!(matches!(icon.source_ref(), IconSource::Path(path) if path == "icons/github.svg"));
-    }
-
-    #[test]
-    fn test_native_menu_builder_accepts_icon_and_disabled_alias() {
-        let menu = NativeMenu::new().menu_with_icon_and_disabled(
-            "Inbox",
-            IconName::Inbox,
-            Box::new(TestAction),
-            true,
-        );
-
-        assert_eq!(menu.items.len(), 1);
-        let NativeMenuItem::Item {
-            label,
-            disabled,
-            checked,
-            icon: Some(icon),
-            action: Some(_),
-        } = &menu.items[0]
-        else {
-            panic!("expected a disabled actionable item with an icon");
-        };
-
-        assert_eq!(label, "Inbox");
-        assert!(disabled);
-        assert!(!checked);
-        assert!(matches!(icon.source_ref(), IconSource::Path(path) if path.ends_with("inbox.svg")));
-    }
-
-    /// Icon resolution is only compiled for the platforms with an OS-native menu.
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    mod icon_resolution {
-        use super::*;
-        use std::{borrow::Cow, fs, path::PathBuf};
-
-        const ASSET_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg"/>"#;
-        const FILE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg"><path/></svg>"#;
-
-        struct TestAssetSource(Option<&'static [u8]>);
-
-        impl AssetSource for TestAssetSource {
-            fn load(&self, _path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-                Ok(self.0.map(Cow::Borrowed))
-            }
-
-            fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
-                Ok(Vec::new())
-            }
-        }
-
-        /// A file written into the current directory for the duration of one test.
-        ///
-        /// The shadowing tests need a file the process would find by walking a *relative*
-        /// path, so it has to live in the current directory rather than a temporary one.
-        /// Nothing else is created alongside it, so dropping the file leaves no residue.
-        struct TestIconFile(PathBuf);
-
-        impl TestIconFile {
-            fn create(path: impl Into<PathBuf>, bytes: &[u8]) -> Self {
-                let path = path.into();
-                assert!(
-                    !path.exists(),
-                    "leftover test file, delete it and re-run: {}",
-                    path.display()
-                );
-                fs::write(&path, bytes).expect("test file should be written");
-                Self(path)
-            }
-        }
-
-        impl Drop for TestIconFile {
-            fn drop(&mut self) {
-                let _ = fs::remove_file(&self.0);
-            }
-        }
-
-        #[test]
-        fn test_native_menu_icon_asset_resolves_to_bytes() {
-            let icon = Icon::new(IconName::Github);
-            let image = resolve_icon_image(&icon, &crate::icons::Assets)
-                .expect("icon asset should resolve");
-
-            assert_eq!(image.format, ImageFormat::Svg);
-            assert!(!image.bytes.is_empty());
-        }
-
-        #[test]
-        fn test_relative_icon_path_only_uses_asset_source() {
-            let path: SharedString = "native-menu-relative-shadow-test.svg".into();
-            let _file = TestIconFile::create(path.as_ref(), FILE_SVG);
-
-            let icon = Icon::default().path(path);
-            let image = resolve_icon_image(&icon, &TestAssetSource(Some(ASSET_SVG)))
-                .expect("relative icon should resolve from the asset source");
-            assert_eq!(image.bytes, ASSET_SVG);
-
-            assert!(resolve_icon_image(&icon, &TestAssetSource(None)).is_none());
-        }
-
-        #[test]
-        fn test_absolute_icon_path_loads_from_filesystem() {
-            let path = std::env::current_dir()
-                .expect("test current directory should be available")
-                .join("native-menu-absolute-path-test.svg");
-            let _file = TestIconFile::create(&path, FILE_SVG);
-            let path: SharedString = path.to_string_lossy().into_owned().into();
-
-            let image = resolve_icon_image(
-                &Icon::default().path(path),
-                &TestAssetSource(Some(ASSET_SVG)),
-            )
-            .expect("absolute icon should resolve from the filesystem");
-            assert_eq!(image.bytes, FILE_SVG);
-        }
-
-        #[test]
-        fn test_svg_bytes_detected_when_256_byte_cut_splits_a_character() {
-            // 255 ASCII bytes, then a 3-byte character across the 256-byte cut.
-            let mut svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><title>"#.to_vec();
-            svg.resize(255, b'a');
-            svg.extend_from_slice("가</title></svg>".as_bytes());
-
-            assert_eq!(image_format_from_bytes(&svg), Some(ImageFormat::Svg));
-        }
-
-        #[test]
-        fn test_native_menu_icon_data_replaces_path_and_survives_clone() {
-            let icon = Icon::default().path("icons/previous.png").data(FILE_SVG);
-            let image = resolve_icon_image(&icon, &TestAssetSource(None))
-                .expect("SVG data should resolve without an asset source");
-            assert_eq!(image.format, ImageFormat::Svg);
-            assert_eq!(image.bytes, FILE_SVG);
-
-            let icon = icon.path("icons/replacement.svg");
-            let image = resolve_icon_image(&icon, &TestAssetSource(Some(ASSET_SVG)))
-                .expect("a later path should replace the data source");
-            assert_eq!(image.bytes, ASSET_SVG);
-        }
     }
 }

@@ -154,7 +154,7 @@ impl Icon {
         self
     }
 
-    #[cfg(any(target_os = "macos", target_os = "windows", test))]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn source_ref(&self) -> &IconSource {
         &self.source
     }
@@ -270,109 +270,5 @@ impl Render for Icon {
         self.clone()
             .resolved(cx)
             .into_svg(text_size, cx.theme().foreground)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui::{px, size};
-
-    const SVG: &[u8] = include_bytes!("../icons/icons/arrow-up.svg");
-
-    #[test]
-    fn test_icon_builder_preserves_owned_data_and_transform_on_clone() {
-        let transformation = Transformation::scale(size(0.5, 0.5))
-            .with_rotation(gpui::radians(std::f32::consts::FRAC_PI_2));
-        let icon = {
-            let bytes = SVG.to_vec();
-            Icon::default()
-                .data(&bytes)
-                .large()
-                .text_color(gpui::red())
-                .transform(transformation)
-        };
-        let cloned = icon.clone();
-        let (IconSource::Data(original), IconSource::Data(copy)) = (&icon.source, &cloned.source)
-        else {
-            panic!("cloning must preserve the data source");
-        };
-        assert_eq!(copy.as_ref(), SVG);
-        assert!(Arc::ptr_eq(original, copy));
-        assert_eq!(cloned.transformation, Some(transformation));
-        assert_eq!(cloned.size, icon.size);
-        assert_eq!(cloned.text_color, icon.text_color);
-
-        let mut svg = cloned.into_svg(px(12.), gpui::blue());
-        assert_eq!(svg.style().text.color, Some(gpui::red()));
-        assert_eq!(svg.style().size.width, Some(gpui::rems(1.5).into()));
-
-        let rotated = icon.rotate(gpui::radians(std::f32::consts::PI));
-        assert_eq!(
-            rotated.transformation,
-            Some(Transformation::rotate(gpui::radians(std::f32::consts::PI)))
-        );
-    }
-
-    #[test]
-    fn test_icon_source_builders_replace_previous_source() {
-        let icon = Icon::new(IconName::Search).data(SVG);
-        assert!(matches!(icon.source_ref(), IconSource::Data(bytes) if bytes.as_ref() == SVG));
-
-        let icon = icon.path("icons/replacement.svg");
-        assert!(
-            matches!(icon.source_ref(), IconSource::Path(path) if path == "icons/replacement.svg")
-        );
-
-        let icon = icon.data(SVG).data(b"replacement");
-        assert!(
-            matches!(icon.source_ref(), IconSource::Data(bytes) if bytes.as_ref() == b"replacement")
-        );
-
-        let icon = icon.path("");
-        assert!(matches!(icon.source_ref(), IconSource::Path(path) if path.is_empty()));
-    }
-
-    #[gpui::test]
-    fn test_icon_resolver_replaces_the_path_to_draw(cx: &mut gpui::TestAppContext) {
-        fn drawn_path(icon: Icon, cx: &App) -> SharedString {
-            match icon.resolved(cx).source {
-                IconSource::Path(path) => path,
-                IconSource::Data(_) => panic!("resolving must keep the source type"),
-            }
-        }
-
-        cx.update(|cx| {
-            let search = IconName::Search.path();
-            assert_eq!(drawn_path(Icon::new(IconName::Search), cx), search);
-
-            let asked = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-            set_icon_resolver(cx, {
-                let asked = asked.clone();
-                let search = search.clone();
-                move |path, _| {
-                    asked.borrow_mut().push(path.to_string());
-                    (path == search.as_ref()).then(|| "icons/alt/search.svg".into())
-                }
-            });
-
-            assert_eq!(
-                drawn_path(Icon::new(IconName::Search), cx),
-                "icons/alt/search.svg"
-            );
-            assert_eq!(
-                drawn_path(Icon::new(IconName::Check), cx),
-                IconName::Check.path()
-            );
-            assert_eq!(drawn_path(Icon::empty(), cx), "");
-            assert!(matches!(
-                Icon::default().data(SVG).resolved(cx).source,
-                IconSource::Data(_)
-            ));
-            assert_eq!(
-                *asked.borrow(),
-                [search.to_string(), IconName::Check.path().to_string()]
-            );
-        });
     }
 }

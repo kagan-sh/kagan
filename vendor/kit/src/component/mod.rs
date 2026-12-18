@@ -96,9 +96,3 @@ pub(crate) fn measure_enable() -> bool {
     static MEASURE_ENABLED: LazyLock<bool> = LazyLock::new(crate::base::measurement_enabled);
     *MEASURE_ENABLED
 }
-
-#[cfg(test)]
-pub(crate) fn test_redraw(window: &mut gpui::Window, cx: &mut gpui::App) {
-    window.refresh();
-    window.draw(cx).clear(cx);
-}
