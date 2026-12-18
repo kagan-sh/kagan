@@ -148,7 +148,7 @@ fn holder_text(data_dir: &Path) -> String {
         .map_or_else(|| "another kagan app".into(), |pid| format!("pid {pid}"))
 }
 
-pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
+pub(crate) fn run(presentation: kg_ui::Presentation, safe_mode: bool) -> Result<()> {
     let data_dir = data_dir_from_env()?;
     let _data_folder = lock_data_dir(&data_dir)?;
     let location = socket::location()?;
@@ -199,8 +199,10 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
         kg_ui::set_presentation(cx, presentation);
         #[cfg(target_os = "macos")]
         crate::icon::install();
-        cx.spawn(async move |cx| run_session(data_dir, cli, location, incoming, cx).await)
-            .detach();
+        cx.spawn(async move |cx| {
+            run_session(data_dir, cli, location, incoming, safe_mode, cx).await;
+        })
+        .detach();
     });
     Ok(())
 }
@@ -210,6 +212,7 @@ async fn run_session(
     cli: PathBuf,
     location: OsString,
     incoming: Receiver<Request>,
+    safe_mode: bool,
     cx: &mut gpui::AsyncApp,
 ) {
     let open = cx.update(|cx| kg_core::Workspace::open(data_dir, cli, Some(location), cx));
@@ -251,7 +254,7 @@ async fn run_session(
                 .detach();
             }
         });
-        let plugins = kg_plugins::init(cx);
+        let plugins = kg_plugins::init_with_safe_mode(cx, safe_mode);
         kg_ui::plugins_ready(cx);
         (open_window, plugins)
     });

@@ -19,6 +19,7 @@ mod preview;
 mod programs;
 mod rail;
 mod runtime;
+mod safe_mode;
 mod schedule;
 mod script;
 mod secret;
@@ -178,6 +179,16 @@ fn open(cx: &mut TestAppContext, plugins: &[Plugin]) {
 }
 
 fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plugin]) {
+    open_kept_mode(cx, data, keep, plugins, false);
+}
+
+fn open_kept_mode(
+    cx: &mut TestAppContext,
+    data: &Path,
+    keep: TempDir,
+    plugins: &[Plugin],
+    safe_mode: bool,
+) {
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     let project = Project {
         id: ProjectId("prj_test".into()),
@@ -215,7 +226,7 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
     cx.foreground_executor().block_test(opened).unwrap();
     let started = cx.update(|cx| {
         kg_kit::init(cx);
-        crate::init(cx)
+        crate::init_with_safe_mode(cx, safe_mode)
     });
     cx.foreground_executor().block_test(started).unwrap();
     // Previews start a kagan from `kg`; a test has none, so a start fails at once instead.

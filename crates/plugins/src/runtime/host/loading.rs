@@ -214,6 +214,16 @@ fn start_script(
 }
 
 impl PluginHost {
+    fn load_blocker(&self, id: &PluginId) -> Option<OpError> {
+        if self.safe_mode() {
+            return Some(OpError::Failed(format!(
+                "plugin {id} is paused because safe mode is on"
+            )));
+        }
+        self.runtime_failure(id)
+            .map(|reason| OpError::Failed(failed_earlier(id, &reason)))
+    }
+
     fn join_loading(
         &mut self,
         id: &PluginId,
@@ -240,8 +250,8 @@ impl PluginHost {
     }
 
     pub(crate) fn load(&mut self, id: &PluginId, cx: &mut Context<Self>) -> Task<Result<Rc<Jobs>>> {
-        if let Some(reason) = self.runtime_failure(id) {
-            return Task::ready(Err(OpError::Failed(failed_earlier(id, &reason))));
+        if let Some(error) = self.load_blocker(id) {
+            return Task::ready(Err(error));
         }
         if let Some(jobs) = self
             .active

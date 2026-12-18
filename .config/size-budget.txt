@@ -4,6 +4,7 @@
 # Cost: the workspace refresh generation gate adds one touch per local mutation in thread/mod.rs (ceiling 631), thread/archive.rs (731) and thread/interaction.rs (705), plus the Refresh state and test hold signal in workspace/mod.rs (652).
 # Cost: H2 review fixes wake the watcher on turn changes (acp/mod.rs ceiling 1535) and throttle Screen link reads with a trailing timer (tabs.rs ceiling 628).
 target 35000
+# Cost: safe mode pauses plugins without touching grants or data: host/mod.rs carries safe-mode boot, preference sync and resume (ceiling 693), host/activation.rs guards activation (282), ui/kagan/settings/installed.rs carries the safe-mode banner (589), core/workspace/mod.rs adds PluginRequest::SafeMode (653), and kg/src/socket.rs passes --safe-mode to a spawned app (322).
 # Cost: vendor Rust went from epic/decouple-deps's 0 to 200198 (+200198), tests included: the vendored GPUI Kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress. The vendor ceiling only shrinks.
 # Cost: plugin file watches added 66 lines to host/activation.rs and 10 to host/mod.rs (ceilings 746 and 615 after H1): per-plugin Watches held in Loaded and closed on unload.
 # Cost: the Windows watch backend added crates/watch/src/windows.rs (ceiling 526) and removed the cfg(unix) watch gates (ceilings activation.rs 732 and host/mod.rs 617 at their new counts).
@@ -20,8 +21,8 @@ allow_expect 26
 crates/plugins/src/runtime/ui_host.rs 315
 crates/plugins/src/runtime/process.rs 430
 crates/plugins/src/runtime/threads.rs 341
-crates/plugins/src/runtime/host/activation.rs 276
-crates/plugins/src/runtime/host/mod.rs 617
+crates/plugins/src/runtime/host/activation.rs 282
+crates/plugins/src/runtime/host/mod.rs 693
 crates/ui/src/kagan/sidebar/list.rs 536
 crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 1569
@@ -37,7 +38,7 @@ crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 717
 crates/core/src/thread/mod.rs 631
 crates/ui/src/kagan/picker/render.rs 563
-crates/kg/src/socket.rs 319
+crates/kg/src/socket.rs 322
 crates/plugins/src/authoring/manifest/mod.rs 270
 crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 628
@@ -55,12 +56,12 @@ crates/ui/src/terminal.rs 612
 crates/ui/src/kagan/chat/composer.rs 745
 crates/ui/src/kagan/chat/message.rs 741
 crates/ui/src/kagan/controls.rs 641
-crates/ui/src/kagan/settings/installed.rs 553
+crates/ui/src/kagan/settings/installed.rs 589
 crates/ui/src/kagan/automations/mod.rs 719
 crates/ui/src/kagan/automations/draft.rs 430
 crates/core/src/thread/agent.rs 431
 crates/core/src/thread/run.rs 637
-crates/core/src/workspace/mod.rs 652
+crates/core/src/workspace/mod.rs 653
 crates/ui/src/web_page.rs 611
 crates/terminal/src/pty.rs 268
 crates/ui/src/kagan/web_panel/native.rs 937

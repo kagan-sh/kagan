@@ -70,6 +70,9 @@ pub(crate) async fn activate(
     discovered: Option<Discovered>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
+    if host.read_with(cx, |host, _| host.safe_mode()) {
+        return Ok(());
+    }
     let discovered = if let Some(discovered) = discovered {
         discovered
     } else {
@@ -124,6 +127,9 @@ pub(crate) async fn activate(
         .transpose()
         .map_err(|error| OpError::Failed(error.to_string()))?
         .unwrap_or_default();
+    if host.read_with(cx, |host, _| host.safe_mode()) {
+        return Ok(());
+    }
     host.update(cx, |host, cx| {
         host.unload(&record.id, cx);
         let generation = host

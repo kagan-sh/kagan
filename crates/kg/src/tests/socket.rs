@@ -314,7 +314,7 @@ fn connect_or_start_uses_the_socket_that_is_already_listening() {
     let listener = socket::bind(name).unwrap().unwrap();
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
     let _guard = socket_var(&location);
-    let mut client = Client::connect_or_start().unwrap_or_else(|error| panic!("{error}"));
+    let mut client = Client::connect_or_start(false).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(client.call(&Op::Sidebar), Ok(OpResult::Done));
 }
 
@@ -349,7 +349,7 @@ fn no_start_refuses_to_spawn_an_app() {
     let _socket = socket_var(&location);
     let _no_start = set_env("KG_NO_START", std::ffi::OsStr::new("1"));
     let started = std::time::Instant::now();
-    let Err(error) = Client::connect_or_start() else {
+    let Err(error) = Client::connect_or_start(false) else {
         panic!("a missing app answered");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
@@ -577,7 +577,7 @@ fn an_untrusted_fallback_directory_is_refused() {
     let error = socket::before_connect(located.as_os_str()).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
     let started = std::time::Instant::now();
-    let Err(error) = Client::connect_or_start() else {
+    let Err(error) = Client::connect_or_start(false) else {
         panic!("connected through an untrusted folder");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
@@ -697,7 +697,7 @@ fn a_turn_hook_never_starts_an_app_and_never_fails() {
     let op = kg_domain::Op::Thread(kg_domain::ThreadOp::Turn(kg_domain::TurnOp::Start {
         id: kg_domain::ThreadId("thr_hook".into()),
     }));
-    crate::cli::run(op, false).expect("a turn hook must not fail the agent's turn");
+    crate::cli::run(op, false, false).expect("a turn hook must not fail the agent's turn");
     assert!(
         !std::path::Path::new(&location).exists(),
         "a turn hook started an app"

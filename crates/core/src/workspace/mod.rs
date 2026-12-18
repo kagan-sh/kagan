@@ -139,6 +139,7 @@ pub enum PluginRequest {
     Plugin(PluginOp, Option<Requester>),
     /// A shortcut of a plugin's command, named `<plugin-id>:<command>`
     Keymap(PluginKeymap),
+    SafeMode(bool),
 }
 
 /// Lets the plugin host serve its operations without core depending on it.

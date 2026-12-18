@@ -92,6 +92,7 @@ const PREFERENCES: &[(&str, Kind)] = &[
     (prefs::DEFAULT_ACP_MODE, Kind::SafeAcpMode),
     (prefs::NOTIFY, Kind::Notify),
     (prefs::PLUGIN_STATUS, Kind::Flag),
+    (prefs::PLUGIN_SAFE_MODE, Kind::Flag),
     (prefs::UPDATE_CHECK, Kind::Flag),
     (prefs::USAGE_LIMITS, Kind::Flag),
     (prefs::SETUP_GUIDE, Kind::Flag),
@@ -266,6 +267,8 @@ pub(crate) async fn preference(
         PreferenceOp::Set { key, value } => {
             preference_value(&key, &value)?;
             let usage_off = key == prefs::USAGE_LIMITS && value == serde_json::Value::Bool(false);
+            let safe_mode =
+                (key == prefs::PLUGIN_SAFE_MODE).then(|| value.as_bool().unwrap_or(false));
             let key = key.clone();
             let saved = value.clone();
             database
@@ -274,6 +277,9 @@ pub(crate) async fn preference(
             if usage_off {
                 this.update(cx, |workspace, _| workspace.usage.clear())
                     .map_err(crate::workspace::closed)?;
+            }
+            if let Some(on) = safe_mode {
+                crate::dispatch::forward(this, crate::PluginRequest::SafeMode(on), cx).await?;
             }
             crate::workspace::changed(this, cx)?;
             Ok(OpResult::Setting(value))
