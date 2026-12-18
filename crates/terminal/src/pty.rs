@@ -852,6 +852,16 @@ mod tests {
         String::from_utf16(&line[..line.len() - 1]).unwrap()
     }
 
+    #[cfg(unix)]
+    fn bare_agent(dir: &std::path::Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let program = dir.join("kg-test-agent.cmd");
+        std::fs::write(&program, b"echo\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program
+    }
+
     #[test]
     fn command_line_quotes_like_the_msvc_runtime() {
         let line = command_line(
@@ -936,12 +946,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_bare_program_resolves_on_the_child_path_with_pathext() {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let dir = tempfile::tempdir().unwrap();
-        let program = dir.path().join("kg-test-agent.cmd");
-        std::fs::write(&program, b"echo\n").unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let program = bare_agent(dir.path());
         let resolved = resolve_application(
             OsStr::new("kg-test-agent"),
             Some(dir.path().as_os_str()),
@@ -968,12 +974,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_bare_batch_name_launches_with_its_resolved_path() {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let dir = tempfile::tempdir().unwrap();
-        let program = dir.path().join("kg-test-agent.cmd");
-        std::fs::write(&program, b"echo\n").unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bare_agent(dir.path());
         let resolved = resolve_application(
             OsStr::new("kg-test-agent"),
             Some(dir.path().as_os_str()),

@@ -8,7 +8,9 @@ use serde_json::json;
 
 use super::Fixture;
 #[cfg(unix)]
-use super::{claude_line, events, fake_agent, op, open_at, ran, started, wait_for_status};
+use super::{
+    claude_line, events, fake_agent, op, open_at, ran, started, stop_and_wait, wait_for_status,
+};
 use crate::workspace::recovery::{remember_resume, resume_threads, set_resume_threads};
 
 #[cfg(unix)]
@@ -28,14 +30,6 @@ fn said(config: &Path, conversation: &str) {
 fn after(args: &[String], flag: &str) -> Option<String> {
     let at = args.iter().position(|arg| arg == flag)?;
     args.get(at + 1).cloned()
-}
-
-#[cfg(unix)]
-async fn stop(id: &ThreadId, cx: &mut TestAppContext) {
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(id, ThreadStatus::Idle, cx).await;
 }
 
 #[cfg(unix)]
@@ -86,7 +80,7 @@ async fn start_again_resumes_the_conversation_the_first_start_named(cx: &mut Tes
     let conversation = after(&first, "--session-id").expect("a conversation id");
     assert!(after(&first, "--resume").is_none(), "{first:?}");
     said(&config, &conversation);
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let again = start_again(&id, &run, cx).await;
     assert_eq!(after(&again, "--resume"), Some(conversation), "{again:?}");
     assert!(after(&again, "--session-id").is_none(), "{again:?}");
@@ -102,7 +96,7 @@ async fn start_again_begins_a_new_conversation_when_the_last_one_is_gone(cx: &mu
     let run = fixture.dir.path().join("claude-run");
     let (id, _reap) = started(&fixture, &claude_line(&run), cx).await;
     let lost = after(&ran(&run).0, "--session-id").unwrap();
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let again = start_again(&id, &run, cx).await;
     assert!(after(&again, "--resume").is_none(), "{again:?}");
     let fresh = after(&again, "--session-id").unwrap();
@@ -114,7 +108,7 @@ async fn start_again_begins_a_new_conversation_when_the_last_one_is_gone(cx: &mu
             .any(|text| text.contains("could not find the agent's last conversation")),
     );
     said(&config, &fresh);
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let third = start_again(&id, &run, cx).await;
     assert_eq!(after(&third, "--resume"), Some(fresh));
 }
@@ -130,7 +124,7 @@ async fn a_thread_without_a_saved_conversation_starts_a_new_one_and_says_so(
     let run = fixture.dir.path().join("claude-run");
     let (id, _reap) = started(&fixture, &claude_line(&run), cx).await;
     assert_eq!(ran(&run).0, vec!["--person-arg"]);
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     integration(true, cx).await;
     let again = start_again(&id, &run, cx).await;
     assert!(after(&again, "--session-id").is_some(), "{again:?}");
@@ -162,8 +156,8 @@ async fn threads_in_one_folder_resume_their_own_conversations(cx: &mut TestAppCo
     assert_ne!(first_conversation, second_conversation);
     said(&config, &first_conversation);
     said(&config, &second_conversation);
-    stop(&first, cx).await;
-    stop(&second, cx).await;
+    stop_and_wait(&first, cx).await;
+    stop_and_wait(&second, cx).await;
     assert_eq!(
         after(&start_again(&second, &two, cx).await, "--resume"),
         Some(second_conversation)
@@ -182,7 +176,7 @@ async fn agent_integration_off_adds_no_conversation_on_start_again(cx: &mut Test
     let run = fixture.dir.path().join("claude-run");
     let (id, _reap) = started(&fixture, &claude_line(&run), cx).await;
     said(&config, &after(&ran(&run).0, "--session-id").unwrap());
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     integration(false, cx).await;
     assert_eq!(start_again(&id, &run, cx).await, vec!["--person-arg"]);
 }
@@ -253,10 +247,7 @@ async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut 
     });
     wait_for_status(&first, ThreadStatus::Active, cx).await;
     wait_for_status(&second, ThreadStatus::Starting, cx).await;
-    super::op(Op::Thread(ThreadOp::Stop { id: first.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&first, ThreadStatus::Idle, cx).await;
+    super::stop_and_wait(&first, cx).await;
     // The app is killed mid-pass: the pass is dropped before it finishes.
     drop(pass);
     cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
@@ -293,7 +284,7 @@ async fn a_line_that_picks_its_conversation_gets_none_from_kagan(cx: &mut TestAp
         let program = fake_agent(&run, agent);
         let (id, _reap) = started(&fixture, &format!("{} {rest}", program.display()), cx).await;
         let (first, _) = ran(&run);
-        stop(&id, cx).await;
+        stop_and_wait(&id, cx).await;
         let again = start_again(&id, &run, cx).await;
         for args in [&first, &again] {
             assert!(after(args, "--session-id").is_none(), "{rest}: {args:?}");
@@ -363,7 +354,7 @@ async fn codex_thread(
     let program = fake_agent(&run, "codex");
     let (id, reap) = started(fixture, &program.display().to_string(), cx).await;
     ran(&run);
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     (id, run, reap)
 }
 
@@ -390,14 +381,14 @@ async fn start_again_resumes_the_one_codex_conversation_begun_in_its_folder(
     );
     assert!(notices(&id, cx).await.is_empty());
     let next = began(&home, fixture.dir.path(), later());
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let third = start_again(&id, &run, cx).await;
     assert!(
         third.ends_with(&["resume".to_owned(), conversation.clone()]),
         "{third:?}"
     );
     forget(&home, &conversation);
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let fourth = start_again(&id, &run, cx).await;
     assert!(!fourth.contains(&conversation), "{fourth:?}");
     assert!(fourth.ends_with(&["resume".to_owned(), next]), "{fourth:?}");
@@ -432,7 +423,7 @@ async fn start_again_on_codex_starts_a_new_conversation_when_none_or_two_match(
     for _ in 0..2 {
         let again = start_again(&id, &run, cx).await;
         assert!(!again.iter().any(|arg| arg == "resume"), "{again:?}");
-        stop(&id, cx).await;
+        stop_and_wait(&id, cx).await;
         began(&home, fixture.dir.path(), later());
         began(&home, fixture.dir.path(), later());
     }
@@ -485,7 +476,7 @@ async fn an_opencode_session_passes_the_ses_prefix_on_every_start(cx: &mut TestA
         .expect("the ses_ prefix")
         .to_owned();
     assert_eq!(remembered(&fixture, &id), Some(stored));
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let again = start_again(&id, &run, cx).await;
     assert_eq!(after(&again, "--session"), Some(session));
     assert!(notices(&id, cx).await.is_empty());
@@ -499,7 +490,7 @@ async fn start_again_keeps_the_opencode_and_pi_session_it_named(cx: &mut TestApp
     let program = fake_agent(&open, "opencode");
     let (open_id, _reap) = started(&fixture, &program.display().to_string(), cx).await;
     let open_session = after(&ran(&open).0, "--session").unwrap();
-    stop(&open_id, cx).await;
+    stop_and_wait(&open_id, cx).await;
     assert_eq!(
         after(&start_again(&open_id, &open, cx).await, "--session"),
         Some(open_session.clone())
@@ -509,7 +500,7 @@ async fn start_again_keeps_the_opencode_and_pi_session_it_named(cx: &mut TestApp
     let program = fake_agent(&pi, "pi");
     let (pi_id, _reap) = started(&fixture, &program.display().to_string(), cx).await;
     let pi_session = after(&ran(&pi).0, "--session-id").unwrap();
-    stop(&pi_id, cx).await;
+    stop_and_wait(&pi_id, cx).await;
     assert_eq!(
         after(&start_again(&pi_id, &pi, cx).await, "--session-id"),
         Some(pi_session.clone())
@@ -534,7 +525,7 @@ async fn start_again_resumes_the_one_kimi_conversation_in_its_folder(cx: &mut Te
     let (id, _reap) = started(&fixture, &program.display().to_string(), cx).await;
     ran(&run);
     let conversation = kimi_session(&home, fixture.dir.path());
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let again = start_again(&id, &run, cx).await;
     assert!(
         again.ends_with(&["--session".to_owned(), format!("session_{conversation}")]),
@@ -565,7 +556,7 @@ async fn start_again_on_kimi_starts_a_new_conversation_when_two_match(cx: &mut T
     ran(&run);
     kimi_session(&home, fixture.dir.path());
     kimi_session(&home, fixture.dir.path());
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let again = start_again(&id, &run, cx).await;
     assert!(after(&again, "--session").is_none(), "{again:?}");
     assert!(
@@ -598,7 +589,7 @@ async fn a_kimi_conversation_is_kept_once_its_file_appears(cx: &mut TestAppConte
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let again = start_again(&id, &run, cx).await;
     assert!(
         again.ends_with(&["--session".to_owned(), format!("session_{conversation}")]),
@@ -629,7 +620,7 @@ async fn a_codex_conversation_is_kept_once_its_file_appears(cx: &mut TestAppCont
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let again = start_again(&id, &run, cx).await;
     assert!(
         again.ends_with(&["resume".to_owned(), conversation]),
@@ -728,7 +719,7 @@ async fn a_lost_kimi_file_is_replaced_by_the_run_that_follows(cx: &mut TestAppCo
     let conversation = kimi_session(&home, fixture.dir.path());
     tick(cx);
     assert_eq!(remembered(&fixture, &id), Some(conversation.clone()));
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     std::fs::remove_dir_all(
         home.join("sessions")
             .join("wd")
@@ -788,7 +779,7 @@ async fn a_lost_codex_file_is_replaced_by_the_run_that_follows(cx: &mut TestAppC
     let conversation = began(&home, fixture.dir.path(), later());
     tick(cx);
     assert_eq!(remembered(&fixture, &id), Some(conversation.clone()));
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     forget(&home, &conversation);
     let again = start_again(&id, &run, cx).await;
     assert!(!again.contains(&conversation), "{again:?}");
@@ -844,7 +835,7 @@ async fn an_idle_thread_whose_folder_is_gone_stays_idle_when_it_cannot_resume(
 ) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let environment = super::thread(&id, cx).await.environment_id.unwrap();
     let fixture = fixture
         .restart(cx, |store| {
@@ -913,7 +904,7 @@ async fn start_again_on_kimi_ignores_a_conversation_begun_in_another_folder(
     let elsewhere = fixture.dir.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     kimi_session(&home, &elsewhere);
-    stop(&id, cx).await;
+    stop_and_wait(&id, cx).await;
     let again = start_again(&id, &run, cx).await;
     assert!(after(&again, "--session").is_none(), "{again:?}");
 }

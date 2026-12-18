@@ -4,20 +4,16 @@ use kg_domain::*;
 use crate::Workspace;
 
 use super::{
-    Fixture, dispatch_delete, environment_of, hold_delete, hold_removal, hold_run, op,
-    pending_delete, personal_run, started_personal,
+    Fixture, answer_approve, archive, dispatch_delete, environment_of, hold_delete, hold_removal,
+    hold_run, op, pending_delete, personal_run, started_personal, started_personal_note,
+    thread_list, unarchive,
 };
 
 #[gpui::test]
 async fn archived_personal_files_survive_the_grace_and_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
-    let (thread, environment_id) = started_personal(&fixture, cx).await;
-    let folder = environment_of(&environment_id, cx).await.path;
-    let note = folder.join("valuable-note.txt");
-    std::fs::write(&note, "keep me").unwrap();
-    op(Op::Thread(ThreadOp::Archive { id: thread.clone() }), cx)
-        .await
-        .unwrap();
+    let (thread, environment_id, _folder, note) = started_personal_note(&fixture, cx).await;
+    archive(&thread, cx).await;
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(12));
     cx.run_until_parked();
@@ -29,9 +25,7 @@ async fn archived_personal_files_survive_the_grace_and_a_restart(cx: &mut TestAp
     assert_eq!(kept.status, EnvironmentStatus::Ready, "{kept:?}");
     assert!(kept.retire_at.is_none(), "{kept:?}");
     assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep me");
-    op(Op::Thread(ThreadOp::Unarchive { id: thread }), cx)
-        .await
-        .unwrap();
+    unarchive(&thread, cx).await;
     assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep me");
     drop(fixture);
 }
@@ -41,13 +35,8 @@ async fn an_old_destroyed_personal_folder_stays_while_its_thread_is_archived(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::personal(cx).await;
-    let (thread, environment_id) = started_personal(&fixture, cx).await;
-    let folder = environment_of(&environment_id, cx).await.path;
-    let note = folder.join("valuable-note.txt");
-    std::fs::write(&note, "keep me").unwrap();
-    op(Op::Thread(ThreadOp::Archive { id: thread.clone() }), cx)
-        .await
-        .unwrap();
+    let (thread, environment_id, _folder, note) = started_personal_note(&fixture, cx).await;
+    archive(&thread, cx).await;
     let fixture = fixture
         .restart(cx, |store| {
             let mut environment = store.environment(&environment_id).unwrap().unwrap();
@@ -60,9 +49,7 @@ async fn an_old_destroyed_personal_folder_stays_while_its_thread_is_archived(
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
     assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep me");
-    op(Op::Thread(ThreadOp::Unarchive { id: thread }), cx)
-        .await
-        .unwrap();
+    unarchive(&thread, cx).await;
     assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep me");
     drop(fixture);
 }
@@ -72,10 +59,7 @@ async fn deleting_a_personal_thread_names_its_folder_and_removes_it_on_approval(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::personal(cx).await;
-    let (thread, environment_id) = started_personal(&fixture, cx).await;
-    let folder = environment_of(&environment_id, cx).await.path;
-    let note = folder.join("valuable-note.txt");
-    std::fs::write(&note, "keep me").unwrap();
+    let (thread, _environment_id, folder, _note) = started_personal_note(&fixture, cx).await;
     let deleting = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Delete {
@@ -101,9 +85,7 @@ async fn deleting_a_personal_thread_names_its_folder_and_removes_it_on_approval(
         .update(|cx| Workspace::answer_standalone(approval.clone(), "maybe".into(), cx))
         .await;
     assert!(matches!(refused, Err(OpError::Invalid(_))), "{refused:?}");
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(!folder.exists());
     assert!(
@@ -116,10 +98,7 @@ async fn deleting_a_personal_thread_names_its_folder_and_removes_it_on_approval(
 #[gpui::test]
 async fn declining_a_personal_delete_keeps_the_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
-    let (thread, environment_id) = started_personal(&fixture, cx).await;
-    let folder = environment_of(&environment_id, cx).await.path;
-    let note = folder.join("valuable-note.txt");
-    std::fs::write(&note, "keep me").unwrap();
+    let (thread, _environment_id, _folder, note) = started_personal_note(&fixture, cx).await;
     let deleting = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Delete {
@@ -147,10 +126,7 @@ async fn declining_a_personal_delete_keeps_the_folder(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn deleting_a_thread_keeps_a_personal_folder_another_thread_uses(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
-    let (thread, environment_id) = started_personal(&fixture, cx).await;
-    let folder = environment_of(&environment_id, cx).await.path;
-    let note = folder.join("valuable-note.txt");
-    std::fs::write(&note, "keep me").unwrap();
+    let (thread, environment_id, _folder, note) = started_personal_note(&fixture, cx).await;
     op(
         personal_run(
             &fixture,
@@ -175,9 +151,7 @@ async fn deleting_a_thread_keeps_a_personal_folder_another_thread_uses(cx: &mut 
     cx.run_until_parked();
     let (approval, question) = pending_delete(cx);
     assert!(!question.contains("permanently"), "{question}");
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep me");
 }
@@ -193,9 +167,7 @@ async fn a_run_that_read_a_folder_before_its_delete_cannot_attach_to_it(cx: &mut
     let deleting = dispatch_delete(&thread, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     let release_run = hold_run(&fixture, cx);
     let running = cx.update(|cx| {
         Workspace::dispatch(
@@ -231,29 +203,14 @@ async fn a_run_that_read_a_folder_before_its_delete_cannot_attach_to_it(cx: &mut
     release_removal.try_send(()).unwrap();
     cx.run_until_parked();
     assert!(!folder.exists());
-    let OpResult::Threads(threads) = op(
-        Op::Thread(ThreadOp::List {
-            project_id: None,
-            archived: None,
-            limit: None,
-            before: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("threads")
-    };
+    let threads = thread_list(cx).await;
     assert!(threads.iter().all(|thread| thread.title != "late"));
 }
 
 #[gpui::test]
 async fn a_thread_that_reuses_the_folder_during_the_approval_keeps_it(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
-    let (thread, environment_id) = started_personal(&fixture, cx).await;
-    let folder = environment_of(&environment_id, cx).await.path;
-    let note = folder.join("valuable-note.txt");
-    std::fs::write(&note, "keep me").unwrap();
+    let (thread, environment_id, _folder, note) = started_personal_note(&fixture, cx).await;
     let deleting = dispatch_delete(&thread, cx);
     cx.run_until_parked();
     op(
@@ -269,9 +226,7 @@ async fn a_thread_that_reuses_the_folder_during_the_approval_keeps_it(cx: &mut T
     .await
     .unwrap();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     let error = deleting.await.unwrap_err();
     assert!(error.to_string().contains("delete again"), "{error}");
     assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep me");
@@ -294,9 +249,7 @@ async fn a_delete_interrupted_before_its_folder_is_removed_finishes_at_restart(
     let deleting = dispatch_delete(&thread, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(folder.exists());
     let fixture = fixture.restart(cx, |_| {}).await;

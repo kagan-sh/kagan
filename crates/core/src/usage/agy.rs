@@ -36,14 +36,16 @@ pub(super) struct Source {
 }
 
 impl Source {
-    pub(super) fn initial() -> Self {
-        let search = if cfg!(any(test, feature = "test")) {
-            Search::Off
-        } else {
-            Search::Login
-        };
+    pub(super) fn live() -> Self {
         Self {
-            search,
+            search: Search::Login,
+            timeout: TIMEOUT,
+        }
+    }
+
+    pub(super) fn off() -> Self {
+        Self {
+            search: Search::Off,
             timeout: TIMEOUT,
         }
     }

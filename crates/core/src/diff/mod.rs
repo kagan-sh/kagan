@@ -15,12 +15,15 @@ mod patch;
 mod repos;
 mod snapshot;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use repos::Discovery as RepoDiscovery;
 pub(crate) use snapshot::resolve_base;
 
 use git::{git, git_text};
+pub(crate) use patch::parse_commits;
 use patch::{commits, diff_file, diff_list};
 use snapshot::{DiffError, Snapshot, ends, snapshot_key};
 

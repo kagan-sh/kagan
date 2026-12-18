@@ -75,6 +75,23 @@ async fn kg_preference_refuses_the_preview_marker(cx: &mut TestAppContext) {
     }
 }
 
+fn preview_ask() -> Op {
+    let option = |id: &str| InteractionOption {
+        id: id.into(),
+        label: id.into(),
+        description: None,
+        role: None,
+    };
+    Op::Thread(ThreadOp::Ask {
+        id: ThreadId("thr_preview".into()),
+        title: "Which way?".into(),
+        options: vec![option("left"), option("right")],
+        describe: Vec::new(),
+        other: false,
+        fields: None,
+    })
+}
+
 // A preview with one thread in it, which a question would be about.
 async fn preview_with_a_thread(cx: &mut TestAppContext) -> Fixture {
     let fixture = Fixture::new(cx).await;
@@ -140,25 +157,7 @@ async fn a_delete_archived_in_a_preview_is_refused_at_once(cx: &mut TestAppConte
 #[gpui::test]
 async fn a_thread_ask_in_a_preview_is_refused_at_once(cx: &mut TestAppContext) {
     let _fixture = preview_with_a_thread(cx).await;
-    let option = |id: &str| InteractionOption {
-        id: id.into(),
-        label: id.into(),
-        description: None,
-        role: None,
-    };
-    let asked = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: ThreadId("thr_preview".into()),
-                title: "Which way?".into(),
-                options: vec![option("left"), option("right")],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let asked = cx.update(|cx| Workspace::dispatch(preview_ask(), cx));
     let outcome = at_once(cx, asked).await;
     let Some(Err(OpError::Invalid(message))) = outcome else {
         panic!("an ask in a preview did not refuse at once: {outcome:?}");
@@ -180,25 +179,7 @@ async fn interactive_approvals_preview_allows_thread_ask(cx: &mut TestAppContext
                 .unwrap();
         })
         .await;
-    let option = |id: &str| InteractionOption {
-        id: id.into(),
-        label: id.into(),
-        description: None,
-        role: None,
-    };
-    let asked = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: ThreadId("thr_preview".into()),
-                title: "Which way?".into(),
-                options: vec![option("left"), option("right")],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let asked = cx.update(|cx| Workspace::dispatch(preview_ask(), cx));
     cx.run_until_parked();
     let interactions = crate::tests::op(
         Op::Thread(ThreadOp::Interactions {

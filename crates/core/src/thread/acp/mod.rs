@@ -682,11 +682,7 @@ async fn align(
         }
     }
     let points: Vec<(u64, Cursor)> = by_seq.into_iter().collect();
-    let lookup = id.clone();
-    let conversation = database
-        .call(move |store| store.conversation(&lookup))
-        .await?;
-    let Some(conversation) = conversation else {
+    let Some(conversation) = database.conversation(id).await? else {
         return Ok(());
     };
     let lookup = id.clone();
@@ -763,11 +759,7 @@ async fn place_cursor(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let database = crate::workspace::database(this, cx)?;
-    let lookup = id.clone();
-    let conversation = database
-        .call(move |store| store.conversation(&lookup))
-        .await?;
-    let Some(conversation) = conversation else {
+    let Some(conversation) = database.conversation(id).await? else {
         return Ok(());
     };
     let lookup = id.clone();
@@ -1210,16 +1202,7 @@ pub(super) async fn prompt(
     }
     // The session's open names what the agent takes. Before it, a prompt with files says so
     // rather than claiming a capability the agent has not spoken about yet.
-    let support = files(this, id, cx)?;
-    let needs_files = attachments
-        .iter()
-        .any(|attachment| !matches!(attachment, kg_domain::Attachment::Mention { .. }));
-    if needs_files {
-        let support = support.ok_or_else(|| {
-            OpError::Invalid("the agent is still starting; try again in a moment".into())
-        })?;
-        attach::check(&attachments, support).map_err(OpError::Invalid)?;
-    }
+    checked_files(this, id, &attachments, cx)?;
     if thread.read_with(cx, |thread, _| thread.turn.open()) || super::queue::draining(this, id, cx)
     {
         // One prompt runs at a time: a message sent while it does waits its turn.
@@ -1246,16 +1229,7 @@ async fn send_turn(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let thread = crate::thread::thread(this, id, cx)?;
-    let support = files(this, id, cx)?;
-    let needs_files = attachments
-        .iter()
-        .any(|attachment| !matches!(attachment, kg_domain::Attachment::Mention { .. }));
-    if needs_files {
-        let support = support.ok_or_else(|| {
-            OpError::Invalid("the agent is still starting; try again in a moment".into())
-        })?;
-        attach::check(&attachments, support).map_err(OpError::Invalid)?;
-    }
+    let support = checked_files(this, id, &attachments, cx)?;
     let attached: Vec<String> = attachments
         .iter()
         .filter_map(|attachment| match attachment {
@@ -1273,8 +1247,8 @@ async fn send_turn(
         .cloned()
         .collect();
     let prepared = match support {
-        Some(support) if needs_files => prepare(this, id, text, attachments, support, cx).await?,
-        _ => attach::text_only(text.to_owned()),
+        Some(support) => prepare(this, id, text, attachments, support, cx).await?,
+        None => attach::text_only(text.to_owned()),
     };
     // A turn that opened while the files were read takes this one as a waiting message too.
     if !held
@@ -1464,19 +1438,32 @@ async fn prepare(
     .map_err(OpError::Invalid)
 }
 
-fn files(
+fn checked_files(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
+    attachments: &[kg_domain::Attachment],
     cx: &mut AsyncApp,
 ) -> Result<Option<FileSupport>> {
-    this.update(cx, |workspace, _| {
-        workspace
-            .runs
-            .get(id)
-            .and_then(|run| run.acp.as_ref())
-            .and_then(|acp| acp.files)
-    })
-    .map_err(closed)
+    if attachments
+        .iter()
+        .all(|attachment| matches!(attachment, kg_domain::Attachment::Mention { .. }))
+    {
+        return Ok(None);
+    }
+    let support = this
+        .update(cx, |workspace, _| {
+            workspace
+                .runs
+                .get(id)
+                .and_then(|run| run.acp.as_ref())
+                .and_then(|acp| acp.files)
+        })
+        .map_err(closed)?
+        .ok_or_else(|| {
+            OpError::Invalid("the agent is still starting; try again in a moment".into())
+        })?;
+    attach::check(attachments, support).map_err(OpError::Invalid)?;
+    Ok(Some(support))
 }
 
 pub(super) async fn cancel(

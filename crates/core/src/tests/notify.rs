@@ -7,8 +7,9 @@ use crate::Workspace;
 use crate::thread::Shown;
 
 use super::{
-    Fixture, Reap, ask_options, begin_wait, busy_of, events, finish_wait, op, outcome, screen_with,
-    script, sent_text, started, wait_for_status, wait_for_waiting, wait_until_busy, waiting_count,
+    Fixture, Reap, ask_options, begin_wait, busy_of, events, expect_thread, finish_wait, op,
+    outcome, screen_with, script, sent_text, started, stop_and_wait, wait_for_status,
+    wait_for_waiting, wait_until_busy, waiting_count,
 };
 
 const SLEEP: &str = r#"/bin/sh -c "sleep 30""#;
@@ -54,9 +55,7 @@ async fn titled_child(
         prompt_file: None,
         metadata: None,
     })));
-    let OpResult::Thread(started) = op(request, cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(request, cx).await;
     let reap = Reap::of(&started.id, cx);
     (started.id, reap)
 }
@@ -151,15 +150,7 @@ async fn a_stop_sends_nothing_and_a_sibling_finish_still_does(cx: &mut TestAppCo
     );
     let (stopped_id, _stopped_run) = child(&fixture, &spinning, &parent, false, cx).await;
     wait_until_busy(&fixture, &stopped_id, cx);
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: stopped_id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&stopped_id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&stopped_id, cx).await;
     assert!(!busy_of(&fixture, &stopped_id, cx));
     let program = finishing(fixture.dir.path(), "finish");
     let (done_id, _done_run) = child(&fixture, &program, &parent, false, cx).await;
@@ -173,10 +164,7 @@ async fn a_stop_sends_nothing_and_a_sibling_finish_still_does(cx: &mut TestAppCo
 #[gpui::test]
 async fn a_parent_that_has_ended_gets_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(ended) = op(fixture.run(r#"/bin/sh -c "exit 0""#), cx).await.unwrap()
-    else {
-        panic!("thread")
-    };
+    let ended = expect_thread(fixture.run(r#"/bin/sh -c "exit 0""#), cx).await;
     wait_for_status(&ended.id, ThreadStatus::Idle, cx).await;
     let (running, _running_run) = started(&fixture, SLEEP, cx).await;
     let program = finishing(fixture.dir.path(), "finish");

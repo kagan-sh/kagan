@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use kg_domain::*;
 
-use super::{Fixture, op, wait_for_status};
+use super::{Fixture, answer_approve, approve_pending, first_approval, op, stop, wait_for_status};
 #[cfg(unix)]
 use super::{events, screen_with, sent_text, started};
 
@@ -71,7 +71,7 @@ async fn add_search_star_and_delete_round_trip(cx: &mut TestAppContext) {
         )
     });
     cx.run_until_parked();
-    approve_delete(cx).await;
+    approve_pending(cx).await;
     deleting.await.unwrap();
     let missing = op(
         Op::SavedPrompt(SavedPromptOp::Delete {
@@ -160,7 +160,7 @@ async fn send_reaches_a_chat_threads_agent(cx: &mut TestAppContext) {
         kinds.iter().any(|kind| matches!(kind, EventKind::Message { role: Role::User, text, .. } if text == "hello")),
         "the prompt is the person's message: {kinds:?}"
     );
-    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    stop(&id, cx).await;
 }
 
 // The person sees why a chat thread takes no prompt, not that an existing thread is missing.
@@ -311,35 +311,10 @@ async fn deleting_a_saved_prompt_waits_for_the_person(cx: &mut TestAppContext) {
         prompt_listed(&notes.id, cx).await,
         "nothing is deleted before the person answers"
     );
-    let approval = cx.read(|cx| {
-        crate::Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| crate::Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    let approval = first_approval(cx);
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(!prompt_listed(&notes.id, cx).await);
-}
-
-async fn approve_delete(cx: &mut TestAppContext) {
-    let approval = cx.read(|cx| {
-        crate::Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| crate::Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
 }
 
 #[cfg(unix)]

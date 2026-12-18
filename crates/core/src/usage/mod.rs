@@ -36,6 +36,24 @@ pub(super) struct Sources {
     agy: agy::Source,
 }
 
+impl Sources {
+    fn initial() -> Self {
+        if cfg!(any(test, feature = "test")) {
+            Self {
+                claude: claude::Source::dead(),
+                codex: codex::Source::dead(),
+                agy: agy::Source::off(),
+            }
+        } else {
+            Self {
+                claude: claude::Source::live(),
+                codex: codex::Source::live(),
+                agy: agy::Source::live(),
+            }
+        }
+    }
+}
+
 pub(crate) struct Cache {
     entries: BTreeMap<UsageProvider, Entry>,
     waiting: BTreeMap<UsageProvider, Instant>,
@@ -48,11 +66,7 @@ impl Cache {
         Self {
             entries: BTreeMap::new(),
             waiting: BTreeMap::new(),
-            sources: Sources {
-                claude: claude::Source::initial(),
-                codex: codex::Source::initial(),
-                agy: agy::Source::initial(),
-            },
+            sources: Sources::initial(),
             skew: Duration::ZERO,
         }
     }

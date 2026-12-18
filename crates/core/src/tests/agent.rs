@@ -9,11 +9,15 @@ use serde_json::json;
 #[cfg(unix)]
 use crate::Workspace;
 
-use super::{Fixture, op};
+use super::{
+    Fixture, answer_approve, expect_project, expect_thread, first_approval, git_in, op, run_in,
+};
+#[cfg(unix)]
+use super::{
+    archive, events, screen_with, started, stop_and_wait, thread, type_in, wait_for_status,
+};
 #[cfg(unix)]
 use super::{claude_line, fake_agent, install_plugin, ran};
-#[cfg(unix)]
-use super::{events, screen_with, started, thread, type_in, wait_for_status};
 
 #[cfg(unix)]
 #[gpui::test]
@@ -130,16 +134,13 @@ fn has_pair(args: &[String], left: &str, right: &str) -> bool {
 async fn other_project(fixture: &Fixture, cx: &mut TestAppContext) -> (ProjectId, PathBuf) {
     let checkout = fixture.dir.path().join("checkout");
     std::fs::create_dir_all(&checkout).unwrap();
-    let OpResult::Project(project) = op(
+    let project = expect_project(
         Op::Project(ProjectOp::Add {
             path: checkout.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("project")
-    };
+    .await;
     (project.id, dunce::canonicalize(&checkout).unwrap())
 }
 
@@ -149,30 +150,25 @@ async fn started_on(
     program: &str,
     cx: &mut TestAppContext,
 ) -> (ThreadId, super::Reap) {
-    let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: project.clone(),
-            program: program.into(),
-            title: None,
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
+    let started = expect_thread(
+        Op::Thread(ThreadOp::Run(Box::new(run_in(project.clone(), program)))),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
+    .await;
     let reap = super::Reap::of(&started.id, cx);
     (started.id, reap)
+}
+
+fn instruct(id: &ThreadId, cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .thread(id)
+            .expect("thread")
+            .read(cx)
+            .instruct
+            .clone()
+    })
 }
 
 #[cfg(unix)]
@@ -580,14 +576,7 @@ async fn a_broken_agent_folder_starts_the_program_without_plugin_flags(cx: &mut 
 #[gpui::test]
 async fn a_codex_thread_gets_the_server_and_note_as_overrides(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    assert!(
-        std::process::Command::new("git")
-            .args(["init"])
-            .current_dir(fixture.dir.path())
-            .status()
-            .unwrap()
-            .success()
-    );
+    git_in(fixture.dir.path(), &["init"]);
     let run = fixture.dir.path().join("codex");
     let program = fake_agent(&run, "codex");
     let (id, _reap) = started(&fixture, &format!("{} --person-arg", program.display()), cx).await;
@@ -649,23 +638,12 @@ async fn a_non_agent_start_clears_prior_instruct(cx: &mut TestAppContext) {
     )
     .await
     .unwrap();
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
         .await
         .unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
-    let instruct = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&id)
-            .expect("thread")
-            .read(cx)
-            .instruct
-            .clone()
-    });
+    let instruct = instruct(&id, cx);
     assert_eq!(instruct, None);
 }
 
@@ -725,14 +703,7 @@ async fn archive_and_delete_remove_the_thread_agent_files(cx: &mut TestAppContex
         started(&fixture, &claude_line(&fixture.dir.path().join("a")), cx).await;
     ran(&fixture.dir.path().join("a"));
     assert!(agent.join("threads").join(&archived.0).exists());
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: archived.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    archive(&archived, cx).await;
     assert!(!agent.join("threads").join(&archived.0).exists());
 
     let (deleted, _reap) = started(&fixture, &claude_line(&fixture.dir.path().join("b")), cx).await;
@@ -748,18 +719,8 @@ async fn archive_and_delete_remove_the_thread_agent_files(cx: &mut TestAppContex
         )
     });
     cx.run_until_parked();
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    let approval = first_approval(cx);
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(!agent.join("threads").join(&deleted.0).exists());
 }
@@ -786,14 +747,7 @@ async fn codex_and_kimi_share_workspace_links_without_touching_person_entries(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
-    assert!(
-        std::process::Command::new("git")
-            .args(["init"])
-            .current_dir(fixture.dir.path())
-            .status()
-            .unwrap()
-            .success()
-    );
+    git_in(fixture.dir.path(), &["init"]);
     write_skill(
         &fixture.dir.path().join("skills"),
         "user-skill",
@@ -946,14 +900,7 @@ async fn a_new_program_subcommand_line_gets_no_skill_integration(cx: &mut TestAp
 #[gpui::test]
 async fn start_again_refreshes_workspace_links_and_removes_stale_ones(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    assert!(
-        std::process::Command::new("git")
-            .args(["init"])
-            .current_dir(fixture.dir.path())
-            .status()
-            .unwrap()
-            .success()
-    );
+    git_in(fixture.dir.path(), &["init"]);
     write_skill(&fixture.dir.path().join("skills"), "first", "first body");
     let run = fixture.dir.path().join("codex-restart");
     let program = fake_agent(&run, "codex");
@@ -961,10 +908,7 @@ async fn start_again_refreshes_workspace_links_and_removes_stale_ones(cx: &mut T
     ran(&run);
     let root = dunce::canonicalize(fixture.dir.path()).unwrap();
     assert!(root.join(".agents/skills/first/SKILL.md").exists());
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     std::fs::remove_dir_all(fixture.dir.path().join("skills/first")).unwrap();
     write_skill(&fixture.dir.path().join("skills"), "second", "second body");
     std::fs::remove_file(run.join("out/env")).unwrap();
@@ -1036,40 +980,23 @@ async fn a_second_project_keeps_the_first_catalog_and_its_links(cx: &mut TestApp
         "---\nname: second-skill\ndescription: second-skill skill.\n---\n\nsecond body\n",
     )
     .unwrap();
-    let OpResult::Project(second) = op(
+    let second = expect_project(
         Op::Project(ProjectOp::Add {
             path: second_dir.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("project");
-    };
+    .await;
     let second_run = second_dir.join("codex-second");
     let second_program = fake_agent(&second_run, "codex");
-    let OpResult::Thread(second_thread) = op(
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: second.id.clone(),
-            program: second_program.display().to_string(),
-            title: None,
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
+    let second_thread = expect_thread(
+        Op::Thread(ThreadOp::Run(Box::new(run_in(
+            second.id.clone(),
+            &second_program.display().to_string(),
+        )))),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread");
-    };
+    .await;
     ran(&second_run);
     assert!(
         second_dir
@@ -1232,15 +1159,7 @@ async fn a_plugin_persona_and_its_tools_reach_the_thread(cx: &mut TestAppContext
     let run = fixture.dir.path().join("persona-run");
     let program = fake_agent(&run, "claude");
     let (id, _reap) = started(&fixture, program.to_str().unwrap(), cx).await;
-    let instruct = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&id)
-            .expect("thread")
-            .read(cx)
-            .instruct
-            .clone()
-    });
+    let instruct = instruct(&id, cx);
     assert_eq!(instruct.as_deref(), Some("PLUGIN_PERSONA"));
     let OpResult::Tools { tools, .. } = op(Op::Thread(ThreadOp::Tools { id: id.clone() }), cx)
         .await

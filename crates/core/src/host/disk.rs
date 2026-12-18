@@ -7,6 +7,15 @@ pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
     platform(path)
 }
 
+pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    let temp = path.with_extension("tmp");
+    let written = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        _ = std::fs::remove_file(&temp);
+    }
+    written
+}
+
 #[cfg(unix)]
 fn platform(path: &Path) -> Option<u64> {
     let stats = rustix::fs::statvfs(path).ok()?;

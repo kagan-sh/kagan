@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use gpui::TestAppContext;
 use kg_domain::*;
 
-use super::{Fixture, op, started, thread, wait_for_status};
+use super::{Fixture, archive, op, started, thread, wait_for_status};
 use crate::Workspace;
 
 async fn shell_fixture(cx: &mut TestAppContext) -> Fixture {
@@ -210,9 +210,7 @@ async fn archiving_ends_extra_terminals_and_refuses_new_ones(cx: &mut TestAppCon
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
     open(&id, cx).await;
-    op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    archive(&id, cx).await;
     assert_eq!(
         numbers(&id, cx).await,
         vec![1],
@@ -282,9 +280,7 @@ async fn archive_ends_extra_terminals_of_a_program_that_already_stopped(cx: &mut
     type_into(&id, None, "exit 0\n", cx).await;
     wait_for_status(&id, ThreadStatus::Idle, cx).await;
     open(&id, cx).await;
-    op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    archive(&id, cx).await;
     cx.executor().advance_clock(Duration::from_secs(12));
     cx.run_until_parked();
     until(cx, async |cx| numbers(&id, cx).await.is_empty()).await;
