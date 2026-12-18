@@ -303,12 +303,12 @@ impl MarkdownExtensions {
         self
     }
 
-    /// Set whether raw HTML in Markdown is parsed as HTML (the default).
+    /// Set whether raw HTML in Markdown is recognized (the default).
     ///
     /// When `false`, CommonMark's HTML blocks and inline tags are not
     /// recognized, so a `<b>` or an `<img>` in the source shows as the text
     /// it is written as, and nothing is loaded from it. Use this for Markdown
-    /// from a source that must not render HTML. Autolinks such as
+    /// from a source that must not interpret HTML. Autolinks such as
     /// `<https://example.com>` are not HTML and still render as links.
     pub fn raw_html(mut self, enabled: bool) -> Self {
         self.disable_raw_html = !enabled;

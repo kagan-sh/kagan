@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use gpui::{SharedString, TextAlign};
+use gpui::{Hsla, SharedString, TextAlign};
 use markdown::{
     ParseOptions,
     mdast::{self, Node},
@@ -250,7 +250,7 @@ fn parse_quoted(
     cx: &mut NodeContext,
 ) -> String {
     let depth = QUOTE_DEPTH.with(|d| d.get());
-    let (open_mark, close_mark) = super::html::quote_marks(depth);
+    let (open_mark, close_mark) = quote_marks(depth);
     let mut text = String::from(open_mark);
     paragraph.push(mapped_inline(source, open_mark, open, cx));
     QUOTE_DEPTH.with(|d| d.set(depth + 1));
@@ -349,11 +349,11 @@ fn inline_html_mark(name: &str, attrs: &str) -> Option<TextMark> {
         "sup" => TextMark::default().superscript(),
         "sub" => TextMark::default().subscript(),
         "mark" => {
-            let color = super::html::mark_color_from_values(
+            let color = mark_color_from_values(
                 inline_html_attr(attrs, "color"),
                 inline_html_attr(attrs, "style"),
             )
-            .unwrap_or_else(super::html::default_mark_color);
+            .unwrap_or_else(default_mark_color);
             TextMark::default().highlight(color)
         }
         _ => return None,
@@ -375,6 +375,58 @@ fn matching_close_tag(children: &[Node], open: usize, name: &str) -> Option<usiz
         }
     }
     None
+}
+
+/// The quotation marks of a `<q>` nested in `depth` others: double outside,
+/// single inside, alternating as the English quote pairs of CSS `quotes`.
+fn quote_marks(depth: usize) -> (&'static str, &'static str) {
+    if depth % 2 == 0 {
+        ("\u{201C}", "\u{201D}")
+    } else {
+        ("\u{2018}", "\u{2019}")
+    }
+}
+
+/// Default `<mark>` background when the tag has no usable color.
+fn default_mark_color() -> Hsla {
+    gpui::rgb(0xfef08a).into()
+}
+
+/// Resolve a `<mark>` color from raw `color` / `style` attribute values.
+///
+/// `color` wins, then `style="background-color: …"`.
+fn mark_color_from_values(color: Option<&str>, style: Option<&str>) -> Option<Hsla> {
+    if let Some(value) = color
+        && let Some(color) = parse_mark_color(value.trim())
+    {
+        return Some(color);
+    }
+
+    style.and_then(|css_text| parse_mark_color(style_attrs(css_text).get("background-color")?))
+}
+
+fn parse_mark_color(value: &str) -> Option<Hsla> {
+    if value.starts_with('#') {
+        return gpui::Rgba::try_from(value).ok().map(Into::into);
+    }
+    match value.to_ascii_lowercase().as_str() {
+        "black" => Some(gpui::rgb(0x000000).into()),
+        "white" => Some(gpui::rgb(0xffffff).into()),
+        "blue" => Some(gpui::rgb(0x3b82f6).into()),
+        "yellow" => Some(gpui::rgb(0xfacc15).into()),
+        _ => None,
+    }
+}
+
+fn style_attrs(css_text: &str) -> HashMap<String, String> {
+    let mut styles = HashMap::new();
+    for decl in css_text.split(';') {
+        let mut parts = decl.splitn(2, ':');
+        if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
+            styles.insert(key.trim().to_lowercase(), value.trim().to_string());
+        }
+    }
+    styles
 }
 
 fn parse_inline_children(
@@ -992,15 +1044,76 @@ fn decoded_entity(source: &str) -> Option<(String, usize)> {
         char::from_u32(u32::from_str_radix(number.strip_suffix(';')?, 16).ok()?)?.to_string()
     } else if let Some(number) = name.strip_prefix('#') {
         char::from_u32(number.strip_suffix(';')?.parse().ok()?)?.to_string()
+    } else if let Some(decoded) = named_entity(name) {
+        decoded.to_string()
     } else {
-        let &(first, second) = html5ever::data::NAMED_ENTITIES.get(name)?;
-        let mut decoded = char::from_u32(first)?.to_string();
-        if second != 0 {
-            decoded.push(char::from_u32(second)?);
-        }
-        decoded
+        return None;
     };
     Some((decoded, semicolon + 1))
+}
+
+fn named_entity(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "amp" => "&",
+        "lt" => "<",
+        "gt" => ">",
+        "quot" => "\"",
+        "apos" => "'",
+        "nbsp" => "\u{a0}",
+        "copy" => "©",
+        "reg" => "®",
+        "trade" => "™",
+        "mdash" => "—",
+        "ndash" => "–",
+        "hellip" => "…",
+        "lsquo" => "‘",
+        "rsquo" => "’",
+        "ldquo" => "“",
+        "rdquo" => "”",
+        "laquo" => "«",
+        "raquo" => "»",
+        "middot" => "·",
+        "bull" => "•",
+        "times" => "×",
+        "divide" => "÷",
+        "plusmn" => "±",
+        "deg" => "°",
+        "micro" => "µ",
+        "para" => "¶",
+        "sect" => "§",
+        "cent" => "¢",
+        "pound" => "£",
+        "euro" => "€",
+        "yen" => "¥",
+        "larr" => "←",
+        "rarr" => "→",
+        "uarr" => "↑",
+        "darr" => "↓",
+        "harr" => "↔",
+        "le" => "≤",
+        "ge" => "≥",
+        "ne" => "≠",
+        "infin" => "∞",
+        "sum" => "∑",
+        "prod" => "∏",
+        "radic" => "√",
+        "asymp" => "≈",
+        "equiv" => "≡",
+        "frac12" => "½",
+        "frac14" => "¼",
+        "frac34" => "¾",
+        "sup2" => "²",
+        "sup3" => "³",
+        "iexcl" => "¡",
+        "iquest" => "¿",
+        "shy" => "\u{ad}",
+        "ensp" => "\u{2002}",
+        "emsp" => "\u{2003}",
+        "thinsp" => "\u{2009}",
+        "zwnj" => "\u{200c}",
+        "zwj" => "\u{200d}",
+        _ => return None,
+    })
 }
 
 fn code_source_segments(
@@ -1069,31 +1182,6 @@ fn mapped_inline(
         matches!(node, Node::Text(_)),
     );
     InlineNode::new(text).source_segments(segments)
-}
-
-fn append_inline_html_blocks(paragraph: &mut Paragraph, blocks: Vec<BlockNode>) -> Option<String> {
-    let mut text = String::new();
-
-    for block in blocks {
-        match block {
-            BlockNode::Root { children, .. } => {
-                text.push_str(&append_inline_html_blocks(paragraph, children)?);
-            }
-            BlockNode::Paragraph(html_paragraph) => {
-                text.push_str(&html_paragraph.text());
-                for child in html_paragraph.children {
-                    paragraph.push(child);
-                }
-            }
-            BlockNode::Break { .. } => {
-                text.push('\n');
-                paragraph.push(InlineNode::new("\n"));
-            }
-            _ => return None,
-        }
-    }
-
-    Some(text)
 }
 
 fn parse_paragraph(
@@ -1273,26 +1361,16 @@ fn parse_paragraph(
                     .marks(vec![(0..text.len(), TextMark::default())]),
             );
         }
-        Node::Html(val) => match super::html::parse(&val.value, cx) {
-            Ok(el) => {
-                if let Some(inline_text) =
-                    append_inline_html_blocks(paragraph, Arc::unwrap_or_clone(el.blocks))
-                {
-                    text = inline_text;
-                } else {
-                    if cfg!(debug_assertions) {
-                        tracing::warn!("unsupported inline html tag: {:#?}", val.value);
-                    }
-                }
+        Node::Html(val) => {
+            let tag = val.value.trim();
+            if tag.eq_ignore_ascii_case("<br>")
+                || tag.eq_ignore_ascii_case("<br/>")
+                || tag.eq_ignore_ascii_case("<br />")
+            {
+                text = "\n".to_string();
+                paragraph.push(mapped_inline(source, text.clone(), node, cx));
             }
-            Err(err) => {
-                if cfg!(debug_assertions) {
-                    tracing::warn!("failed parsing html: {:#?}", err);
-                }
-
-                text.push_str(&val.value);
-            }
-        },
+        }
         Node::FootnoteReference(reference) => {
             match cx.footnotes.reference(&reference.identifier, span) {
                 // Its number, raised and linked to the footnote, standing for
@@ -1615,7 +1693,11 @@ fn html_block_div(node: &Node) -> Option<HtmlBlockDiv> {
     let Node::Html(html) = node else {
         return None;
     };
-    let value = html.value.trim();
+    html_block_div_value(&html.value)
+}
+
+fn html_block_div_value(value: &str) -> Option<HtmlBlockDiv> {
+    let value = value.trim();
     let lower = value.to_ascii_lowercase();
     if lower == "</div>" {
         return Some(HtmlBlockDiv::Close);
@@ -1894,7 +1976,6 @@ fn ast_to_node(source: &str, value: mdast::Node, cx: &mut NodeContext) -> BlockN
             }
         }
         Node::Break(val) => BlockNode::Break {
-            html: false,
             span: new_span(val.position, cx),
         },
         Node::Code(raw) => {
@@ -1923,21 +2004,18 @@ fn ast_to_node(source: &str, value: mdast::Node, cx: &mut NodeContext) -> BlockN
                 CodeBlock::new(val.value.into(), None, span).source_segments(segments),
             )
         }
-        Node::Html(val) => match super::html::parse(&val.value, cx) {
-            Ok(el) => BlockNode::Root {
-                children: Arc::unwrap_or_clone(el.blocks),
-                align: None,
-                indent: false,
-                span: new_span(val.position, cx),
-            },
-            Err(err) => {
-                if cfg!(debug_assertions) {
-                    tracing::warn!("error parsing html: {:#?}", err);
+        Node::Html(val) => {
+            if html_block_div_value(&val.value).is_some() {
+                BlockNode::Root {
+                    children: Vec::new(),
+                    align: None,
+                    indent: false,
+                    span: new_span(val.position, cx),
                 }
-
+            } else {
                 BlockNode::Paragraph(Paragraph::new(val.value))
             }
-        },
+        }
         Node::MdxFlowExpression(val) => {
             let span = new_span(val.position, cx);
             let segments = code_source_segments(source, &val.value, span, cx.offset);

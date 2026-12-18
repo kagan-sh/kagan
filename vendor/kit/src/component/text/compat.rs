@@ -64,10 +64,6 @@ impl TextView {
     pub fn markdown(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
         Self::from_inner(crate::base::TextView::markdown(id, text))
     }
-    /// Creates a text view that parses `text` as HTML.
-    pub fn html(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
-        Self::from_inner(crate::base::TextView::html(id, text))
-    }
 
     fn from_inner(inner: crate::base::TextView) -> Self {
         Self {
@@ -514,14 +510,6 @@ impl RenderOnce for Text {
 #[track_caller]
 pub fn markdown(source: impl Into<SharedString>) -> TextView {
     TextView::markdown(
-        ElementId::CodeLocation(*std::panic::Location::caller()),
-        source,
-    )
-}
-/// Creates an HTML text view identified by the caller's code location.
-#[track_caller]
-pub fn html(source: impl Into<SharedString>) -> TextView {
-    TextView::html(
         ElementId::CodeLocation(*std::panic::Location::caller()),
         source,
     )

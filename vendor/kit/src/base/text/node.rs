@@ -2,7 +2,7 @@ use std::{
     borrow::Cow,
     collections::HashMap,
     ops::Range,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
 };
 
 use gpui::{
@@ -38,7 +38,7 @@ use crate::base::{
 
 use super::{
     SelectionFormat, TextViewStyle,
-    utils::{data_url_image, list_item_prefix, ordered_list_ordinal},
+    utils::{list_item_prefix, ordered_list_ordinal},
 };
 
 const CHECK_SVG_LIGHT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><path d="m3.25 8.25 3 3 6.5-7" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
@@ -56,7 +56,7 @@ pub enum BlockNode {
     /// Something like a Div container in HTML.
     Root {
         children: Vec<BlockNode>,
-        /// The `align` of an HTML block (`<p align="center">`), which lines
+        /// The `align` of a block root (`<div align="center">`), which lines
         /// up the text inside it. `None` keeps the surrounding alignment.
         align: Option<TextAlign>,
         /// Whether its children are indented, as an HTML `<dd>` is.
@@ -90,7 +90,7 @@ pub enum BlockNode {
         /// Only contains ListItem, others will be ignored
         children: Vec<BlockNode>,
         ordered: bool,
-        /// The first ordinal for an ordered list. HTML lists leave this unset.
+        /// The first ordinal for an ordered list. Unset means one.
         start: Option<u32>,
         span: Option<Span>,
     },
@@ -111,7 +111,6 @@ pub enum BlockNode {
     },
     Table(Table),
     Break {
-        html: bool,
         span: Option<Span>,
     },
     HorizontalRule {
@@ -475,19 +474,6 @@ impl BlockNode {
                     && inline.text().trim().is_empty()
             }),
             _ => false,
-        }
-    }
-
-    /// Combine all children, omitting the empt parent nodes.
-    pub(super) fn compact(self) -> BlockNode {
-        match self {
-            Self::Root {
-                mut children,
-                align: None,
-                indent: false,
-                ..
-            } if children.len() == 1 => children.remove(0).compact(),
-            _ => self,
         }
     }
 
@@ -956,21 +942,6 @@ pub enum VerticalAlign {
     Bottom,
 }
 
-impl VerticalAlign {
-    /// Parses the legacy HTML `<img align>` attribute, mapped as the HTML
-    /// standard's rendering section does. Horizontal values return `None`.
-    pub fn from_html_align(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "baseline" | "bottom" => Some(Self::Baseline),
-            "middle" | "absmiddle" | "center" | "abscenter" => Some(Self::Middle),
-            "texttop" => Some(Self::TextTop),
-            "top" => Some(Self::Top),
-            "absbottom" => Some(Self::Bottom),
-            _ => None,
-        }
-    }
-}
-
 #[allow(unused)]
 #[derive(Default, Clone)]
 pub struct ImageNode {
@@ -983,9 +954,6 @@ pub struct ImageNode {
     /// How the image sits against the text line, like CSS `vertical-align`.
     pub vertical_align: VerticalAlign,
     pub(crate) span: Option<Span>,
-    /// The image a `data:` URL carries, decoded on first render and kept for
-    /// the node's lifetime so it is not decoded again every frame.
-    pub(super) embedded: OnceLock<Option<Arc<Image>>>,
 }
 
 impl ImageNode {
@@ -997,17 +965,10 @@ impl ImageNode {
     }
 
     /// The [`ImageSource`] to render, without granting implicit filesystem
-    /// access.
-    ///
-    /// A `data:` URL carries its image inline, so it is decoded here rather
-    /// than handed to GPUI's resource loader, which only fetches over HTTP.
-    /// Every other document-provided value remains URI-backed, including
+    /// access. Every document-provided value remains URI-backed, including
     /// `file://` and scheme-less strings.
     pub(super) fn source(&self) -> ImageSource {
-        match self.embedded.get_or_init(|| data_url_image(&self.url)) {
-            Some(image) => ImageSource::Image(image.clone()),
-            None => self.url.clone().into(),
-        }
+        self.url.clone().into()
     }
 }
 
@@ -2541,32 +2502,8 @@ pub(crate) struct TableCell {
 }
 
 impl Paragraph {
-    pub(crate) fn take(&mut self) -> Paragraph {
-        std::mem::replace(
-            self,
-            Paragraph {
-                span: None,
-                children: vec![],
-                link_refs: Default::default(),
-                state: Arc::new(Mutex::new(InlineState::default())),
-                render_cache: ParagraphRenderCache::default(),
-            },
-        )
-    }
-
-    pub(crate) fn is_image(&self) -> bool {
-        false
-    }
-
     pub(crate) fn set_span(&mut self, span: Span) {
         self.span = Some(span);
-    }
-
-    pub(crate) fn push_str(&mut self, text: &str) {
-        self.children.push(
-            InlineNode::new(text.to_string()).marks(vec![(0..text.len(), TextMark::default())]),
-        );
-        self.invalidate_render_cache();
     }
 
     /// Appends an inline run.
@@ -2597,27 +2534,6 @@ impl Paragraph {
     /// The children changed, so what was derived from them is stale.
     fn invalidate_render_cache(&mut self) {
         self.render_cache = ParagraphRenderCache::default();
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.children.is_empty()
-            || self
-                .children
-                .iter()
-                .all(|node| node.text.is_empty() && node.image.is_none())
-    }
-
-    /// Return length of children text.
-    pub(crate) fn text_len(&self) -> usize {
-        self.children
-            .iter()
-            .map(|node| node.text.len())
-            .sum::<usize>()
-    }
-
-    pub(crate) fn merge(&mut self, other: Self) {
-        self.children.extend(other.children);
-        self.invalidate_render_cache();
     }
 }
 
@@ -3372,10 +3288,9 @@ impl Paragraph {
     /// The element id of this paragraph when it needs one: an inline flow,
     /// whose objects are accessibility nodes, or an image, whose element
     /// state is its animation. The leaf key is unique per paragraph in a
-    /// parsed Markdown document. The HTML parser records no spans, so its
-    /// paragraphs fall back to an id derived from their own render state:
-    /// sharing one name mounted every span-less flow under the same id, and
-    /// the flows read each other's cached layout.
+    /// parsed Markdown document. Span-less paragraphs fall back to an id
+    /// derived from their own render state so distinct flows never share a
+    /// mounted id.
     fn element_id(&self, fade_key: Option<TextLeafKey>) -> ElementId {
         match fade_key {
             Some(key) => ElementId::from(key),
@@ -3626,9 +3541,8 @@ impl Paragraph {
 }
 
 /// The element id of a block that needs one, from `kind` and the block's
-/// source start, which is unique across a parsed Markdown document. The HTML
-/// parser records no spans, so its blocks fall back to their index among
-/// their siblings: unique among them, though not across nesting levels.
+/// source start, which is unique across a parsed Markdown document. Blocks
+/// without a span fall back to their index among their siblings.
 fn block_element_id(kind: &'static str, span: Option<Span>, ix: usize) -> ElementId {
     (kind, span.map_or(ix, |span| span.start)).into()
 }
@@ -4055,13 +3969,7 @@ impl BlockNode {
                 )
             }
             BlockNode::Table(table) => table.to_markdown(),
-            BlockNode::Break { html, .. } => {
-                if *html {
-                    "<br>".to_string()
-                } else {
-                    "\n".to_string()
-                }
-            }
+            BlockNode::Break { .. } => "\n".to_string(),
             BlockNode::HorizontalRule { .. } => "---".to_string(),
             BlockNode::Custom { node, .. } => node.to_markdown(),
             BlockNode::Definition {

@@ -10,7 +10,7 @@ pub use crate::base::text::{
     TaskToggleEvent, TextViewMotion, TextViewState, markdown_ast,
 };
 pub use compat::{
-    Text, TextView, TextViewLayoutState, TextViewPlugin, TextViewPrepaintState, html, markdown,
+    Text, TextView, TextViewLayoutState, TextViewPlugin, TextViewPrepaintState, markdown,
 };
 pub use style::TextViewStyle;
 

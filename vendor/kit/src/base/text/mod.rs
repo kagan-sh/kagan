@@ -43,13 +43,6 @@ pub fn markdown(source: impl Into<SharedString>) -> TextView {
     TextView::markdown(id, source)
 }
 
-/// Create a new html text view with code location as id.
-#[track_caller]
-pub fn html(source: impl Into<SharedString>) -> TextView {
-    let id: ElementId = ElementId::CodeLocation(*std::panic::Location::caller());
-    TextView::html(id, source)
-}
-
 #[derive(IntoElement, Clone)]
 pub enum Text {
     String(SharedString),

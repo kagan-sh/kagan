@@ -48,6 +48,9 @@ local changes:
   go-to-definition, code actions, folding, line-number gutters, overview ruler, code-editor
   decorations, indent guides, language configs, syntax context and syntax highlighters. The
   highlighter theme types now live in component/theme/highlight.rs, and lsp-types is gone.
+- Dropped the HTML parser and HTML view path: format/html, format/html5minify, html5ever,
+  markup5ever_rcdom and data-url. TextView renders Markdown only; Markdown keeps inline HTML
+  tags, block alignment and common named entity decoding without a DOM parser.
 
 dropped upstream tests (151):
 

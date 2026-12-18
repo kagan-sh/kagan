@@ -10,7 +10,6 @@ use gpui::{
 
 use crate::base::StyledExt;
 use crate::base::input::a11y_text::A11yTextRuns;
-use crate::base::text::TextViewFormat;
 use crate::base::text::hit_test::PaintedMarker;
 use crate::base::text::markdown_ext::{MarkdownExtensions, MarkdownNode, MarkdownPlugin};
 use crate::base::text::node::{CodeBlock, TableData};
@@ -257,26 +256,24 @@ pub(crate) fn handle_link_click(
     }
 }
 
-/// A text view that can render Markdown or HTML.
+/// A text view that renders Markdown.
 ///
 /// ## Goals
 ///
-/// - Provide a rich text rendering component for such as Markdown or HTML,
-/// used to display rich text in GPUI application (e.g., Help messages, Release notes)
-/// - Support Markdown GFM and HTML (Simple HTML like Safari Reader Mode) for showing most common used markups.
+/// - Provide a rich text rendering component for Markdown, used to display
+/// rich text in GPUI applications (e.g., Help messages, Release notes).
+/// - Support Markdown GFM for showing most common used markups.
 /// - Support Heading, Paragraph, Bold, Italic, StrikeThrough, Code, Link, Image, Blockquote, List, Table, HorizontalRule, CodeBlock ...
 ///
 /// ## Not Goals
 ///
 /// - Customization of the complex style (some simple styles will be supported)
 /// - As a Markdown editor or viewer (If you want to like this, you must fork your version).
-/// - As a HTML viewer, we not support CSS, we only support basic HTML tags for used to as a content reader.
 ///
-/// See also [`MarkdownElement`], [`HtmlElement`]
+/// See also [`MarkdownElement`]
 #[derive(Clone)]
 pub struct TextView {
     id: ElementId,
-    format: Option<TextViewFormat>,
     text: Option<SharedString>,
     pub(crate) state: Option<Entity<TextViewState>>,
     text_view_style: Option<TextViewStyle>,
@@ -332,7 +329,6 @@ impl TextView {
         Self {
             id: ElementId::Name(state.entity_id().to_string().into()),
             state: Some(state.clone()),
-            format: None,
             text: None,
             text_view_style: None,
             inline_code_style: None,
@@ -363,7 +359,6 @@ impl TextView {
     pub fn markdown(id: impl Into<ElementId>, markdown: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
-            format: Some(TextViewFormat::Markdown),
             text: Some(markdown.into()),
             text_view_style: None,
             inline_code_style: None,
@@ -391,43 +386,11 @@ impl TextView {
         }
     }
 
-    /// Create a new html text view.
-    pub fn html(id: impl Into<ElementId>, html: impl Into<SharedString>) -> Self {
-        Self {
-            id: id.into(),
-            format: Some(TextViewFormat::Html),
-            text: Some(html.into()),
-            text_view_style: None,
-            inline_code_style: None,
-            list_style: None,
-            blockquote_style: None,
-            style: StyleRefinement::default(),
-            state: None,
-            selectable: true,
-            selection_format: SelectionFormat::default(),
-            selection_order: None,
-            scrollable: false,
-            max_lines: None,
-            code_block_actions: None,
-            code_block_highlighter: None,
-            table_actions: None,
-            link_click_handler: None,
-            link_hook: None,
-            link_tooltip: None,
-            task_toggle_handler: None,
-            image_source: None,
-            reveal_handler: None,
-            markdown_extensions: Arc::default(),
-            motion: None,
-            selection_change_handler: None,
-        }
-    }
-
-    /// Overrides the source of every document image, including embedded data URLs.
+    /// Overrides the source of every document image.
     ///
     /// Used for both rendering and intrinsic-size measurement. The returned source
     /// is authoritative: pending or failed loads never fall back to the document URL.
-    /// Without this override, images use Base's default URI and data URL handling.
+    /// Without this override, images use the document URL directly.
     pub fn image_source<F>(mut self, resolver: F) -> Self
     where
         F: Fn(&gpui::SharedUri) -> gpui::ImageSource + Send + Sync + 'static,
@@ -721,7 +684,7 @@ impl TextView {
         self
     }
 
-    /// Set whether raw HTML in Markdown renders as HTML (the default) or
+    /// Set whether raw HTML in Markdown is recognized (the default) or
     /// shows as the text it is written as. See [`MarkdownExtensions::raw_html`].
     pub fn markdown_raw_html(mut self, enabled: bool) -> Self {
         let extensions = Arc::make_mut(&mut self.markdown_extensions);
@@ -909,19 +872,12 @@ impl Element for TextView {
         let state = if let Some(state) = self.state.clone() {
             state
         } else {
-            let default_format = self.format.unwrap_or(TextViewFormat::Markdown);
             let default_text = self.text.clone().unwrap_or_default();
 
             let state = window.use_keyed_state(
                 SharedString::from(format!("{}/state", self.id)),
                 cx,
-                move |_, cx| {
-                    if default_format == TextViewFormat::Markdown {
-                        TextViewState::markdown(default_text.as_str(), cx)
-                    } else {
-                        TextViewState::html(default_text.as_str(), cx)
-                    }
-                },
+                move |_, cx| TextViewState::markdown(default_text.as_str(), cx),
             );
             self.state = Some(state.clone());
             state

@@ -20,12 +20,9 @@ test-support = ["gpui/test-support", "dep:image"]
 gpui = { package = "gpui-fast", version = "=0.1.22" }
 anyhow = "1"
 aho-corasick = "1.1.3"
-data-url = "0.3"
 futures = "0.3"
-html5ever = "0.27"
 image = { version = "0.25", default-features = false, optional = true }
 markdown = { version = "1.0.0", features = ["serde"] }
-markup5ever_rcdom = "0.3.0"
 ropey = { version = "=2.0.0-beta.1", features = ["metric_chars", "metric_lines_lf", "metric_utf16"] }
 regex = "1"
 schemars = "1"

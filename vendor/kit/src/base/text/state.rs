@@ -62,15 +62,6 @@ pub(crate) fn init(cx: &mut App) {
     ]);
 }
 
-/// The content format of the text view.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum TextViewFormat {
-    /// Markdown view
-    Markdown,
-    /// HTML view
-    Html,
-}
-
 /// The format of the text returned by
 /// [`TextViewState::selected_text`], which is also what copy writes to the
 /// clipboard.
@@ -170,9 +161,6 @@ pub struct TextViewState {
     pub(super) parsed_content: ParsedContent,
     pub(super) stream_fade: StreamFadeTracker,
     fade_tick: Option<Task<()>>,
-    /// Content format (markdown / html), used for bounded synchronous parsing
-    /// of small full-replace updates.
-    format: TextViewFormat,
     text: String,
     /// The text a `TextView` element last handed over, to recognize the same
     /// string next frame without comparing its bytes.
@@ -199,16 +187,11 @@ pub struct TextViewState {
 impl TextViewState {
     /// Create a Markdown TextViewState.
     pub fn markdown(text: &str, cx: &mut Context<Self>) -> Self {
-        Self::new(TextViewFormat::Markdown, text, cx)
-    }
-
-    /// Create a HTML TextViewState.
-    pub fn html(text: &str, cx: &mut Context<Self>) -> Self {
-        Self::new(TextViewFormat::Html, text, cx)
+        Self::new(text, cx)
     }
 
     /// Create a new TextViewState.
-    fn new(format: TextViewFormat, text: &str, cx: &mut Context<Self>) -> Self {
+    fn new(text: &str, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         let selection_adapter = TextViewSelectionAdapter::new(cx.entity().downgrade(), cx);
 
@@ -236,7 +219,7 @@ impl TextViewState {
             }
         });
 
-        let _parse_task = cx.background_spawn(UpdateFuture::new(format, rx, tx_result));
+        let _parse_task = cx.background_spawn(UpdateFuture::new(rx, tx_result));
 
         let mut this = Self {
             entity_id: cx.entity_id(),
@@ -281,7 +264,6 @@ impl TextViewState {
             parsed_content: Default::default(),
             stream_fade: StreamFadeTracker::default(),
             fade_tick: None,
-            format,
             parsed_error: None,
             text: text.to_string(),
             element_text: None,
@@ -388,11 +370,9 @@ impl TextViewState {
         if self.text.as_str() == text {
             return;
         }
-        // HTML blocks carry no spans, so an append would parse the delta as a
-        // standalone document. After a failed parse the background parser's
-        // document lacks that text, so only a full parse resynchronizes it.
-        if self.format == TextViewFormat::Markdown
-            && self.parsed_error.is_none()
+        // After a failed parse the background parser's document lacks that
+        // text, so only a full parse resynchronizes it.
+        if self.parsed_error.is_none()
             && !self.text.is_empty()
             && let Some(delta) = text.strip_prefix(self.text.as_str())
         {
@@ -456,7 +436,7 @@ impl TextViewState {
             .markdown_extensions
             .has_same_parser_configuration(&markdown_extensions);
         self.markdown_extensions = markdown_extensions;
-        if parser_configuration_changed && self.format == TextViewFormat::Markdown {
+        if parser_configuration_changed {
             let text = self.text.clone();
             self.increment_update(&text, false, cx);
         }
@@ -474,33 +454,14 @@ impl TextViewState {
     /// derived from parser positions retained by the rendered inline nodes, so
     /// identical rendered text maps to the occurrence that was actually
     /// selected. The result is one contiguous source range, so it includes any
-    /// Markdown delimiters between the selected rendered endpoints. HTML views
-    /// and selections without an exact source mapping return `None`. Select-all
-    /// in a Markdown view returns the full source range.
+    /// Markdown delimiters between the selected rendered endpoints. Selections
+    /// without an exact source mapping return `None`. Select-all returns the
+    /// full source range.
     pub fn selected_source_range(&self) -> Option<Range<usize>> {
-        if self.format != TextViewFormat::Markdown {
-            return None;
-        }
         if self.select_all {
             return Some(0..self.source().len());
         }
         self.parsed_content.document.selected_source_range()
-    }
-
-    /// The format to copy in, which is [`SelectionFormat::Plain`] whenever the
-    /// requested one cannot be produced.
-    ///
-    /// Only a Markdown view can return source. Reconstructing HTML would mean
-    /// spelling every attribute back out — a mark's color, an image's
-    /// dimensions, a cell's alignment — with a new way to lose one at each
-    /// step, and html5ever records no source offsets to fall back on (it
-    /// reports only line numbers), so there is no original text to copy from
-    /// either.
-    fn effective_format(&self) -> SelectionFormat {
-        match self.format {
-            TextViewFormat::Markdown => self.selection_format,
-            TextViewFormat::Html => SelectionFormat::Plain,
-        }
     }
 
     /// A pending full replacement leaves the previous document on screen, but
@@ -516,7 +477,7 @@ impl TextViewState {
     /// even after it scrolls out of view; see
     /// [`ParsedDocument::selected_text`](crate::base::text::document::ParsedDocument).
     pub(super) fn selected_text_in(&self, blocks: Option<RangeInclusive<usize>>) -> String {
-        let format = self.effective_format();
+        let format = self.selection_format;
 
         if self.select_all {
             if format != SelectionFormat::Plain {
@@ -606,7 +567,7 @@ impl TextViewState {
         // the exact content height. Larger replacements use the existing
         // background parser, bounding synchronous parser input on the UI thread.
         if parse_synchronously {
-            match parse_content(self.format, ParsedContent::default(), &update_options) {
+            match parse_content(ParsedContent::default(), &update_options) {
                 Ok(content) => {
                     self.reconcile_range_highlights(&content.document, self.revision, false);
                     self.stream_fade.record(
@@ -748,8 +709,8 @@ impl TextViewState {
     /// Ranges of the Markdown source, such as [`Self::selected_source_range`]
     /// returns, convert with [`RenderedText::range_for_source`].
     /// A range crossing blocks paints in both, skipping their separator.
-    /// Text outside every block (separators, custom blocks, HTML blocks, and
-    /// inline objects) is left unpainted. Any invalid range rejects the set.
+    /// Text outside every block (separators, custom blocks, and inline
+    /// objects) is left unpainted. Any invalid range rejects the set.
     ///
     /// Highlights follow unchanged text through updates. Text appended while
     /// streaming keeps earlier highlights; after a table edit, cells in and
@@ -761,9 +722,6 @@ impl TextViewState {
         highlights: impl IntoIterator<Item = RangeHighlight>,
         cx: &mut Context<Self>,
     ) -> Result<(), RangeHighlightError> {
-        if self.format != TextViewFormat::Markdown {
-            return Err(RangeHighlightError::Unsupported);
-        }
         let text = self.rendered_text();
         self.range_highlights = RangeHighlightFrame::new(&text, highlights)?.map(Arc::new);
         cx.notify();
@@ -797,9 +755,6 @@ impl TextViewState {
         range: Range<usize>,
         cx: &mut Context<Self>,
     ) -> Result<(), RangeHighlightError> {
-        if self.format != TextViewFormat::Markdown {
-            return Err(RangeHighlightError::Unsupported);
-        }
         let text = self.rendered_text();
         if text.is_empty() && range == (0..0) {
             // Nothing to reveal in an empty view.
@@ -844,9 +799,9 @@ impl TextViewState {
     /// the view leaves the window or was not painted, as a row of a
     /// virtualized list that scrolled away, and until new content is painted.
     /// It is also `None` for a point outside the part of the view that
-    /// showed, and for an HTML view, which records no source positions.
+    /// showed.
     pub fn source_offset_for_point(&self, point: Point<Pixels>) -> Option<SourceHit> {
-        if !self.hit_testable || self.format != TextViewFormat::Markdown {
+        if !self.hit_testable {
             return None;
         }
         let text = self.rendered_text();
@@ -877,7 +832,7 @@ impl TextViewState {
         offset: usize,
         affinity: CaretAffinity,
     ) -> Option<Bounds<Pixels>> {
-        if !self.hit_testable || self.format != TextViewFormat::Markdown {
+        if !self.hit_testable {
             return None;
         }
         let text = self.rendered_text();
@@ -1515,20 +1470,14 @@ pub(crate) struct ParsedContent {
 }
 
 struct UpdateFuture {
-    format: TextViewFormat,
     content: ParsedContent,
     rx: Pin<Box<Receiver<UpdateOptions>>>,
     tx_result: Sender<ParsedUpdate>,
 }
 
 impl UpdateFuture {
-    fn new(
-        format: TextViewFormat,
-        rx: Receiver<UpdateOptions>,
-        tx_result: Sender<ParsedUpdate>,
-    ) -> Self {
+    fn new(rx: Receiver<UpdateOptions>, tx_result: Sender<ParsedUpdate>) -> Self {
         Self {
-            format,
             content: Default::default(),
             rx: Box::pin(rx),
             tx_result,
@@ -1546,7 +1495,7 @@ impl Future for UpdateFuture {
                     let hit_coalesce_budget =
                         merge_pending_options(&mut options, self.rx.as_ref().get_ref());
 
-                    let res = parse_content(self.format, self.content.clone(), &options);
+                    let res = parse_content(self.content.clone(), &options);
                     if let Ok(content) = &res {
                         self.content = content.clone();
                     }
@@ -1641,7 +1590,6 @@ fn merge_pending_options(options: &mut UpdateOptions, rx: &Receiver<UpdateOption
 }
 
 fn parse_content(
-    format: TextViewFormat,
     mut content: ParsedContent,
     options: &UpdateOptions,
 ) -> Result<ParsedContent, SharedString> {
@@ -1656,9 +1604,9 @@ fn parse_content(
 
     // Re-parse the last block together with the appended text, so a block the
     // new text continues (an unclosed list, a fenced code block) is not split
-    // in two. A block without a span cannot be located in `source` — the HTML
-    // parser never records spans — so it is left in place and only the
-    // appended text is parsed, positioned at the end of the current source.
+    // in two. A block without a span cannot be located in `source`, so it is
+    // left in place and only the appended text is parsed, positioned at the
+    // end of the current source.
     let last_span = options
         .append
         .then(|| {
@@ -1682,10 +1630,7 @@ fn parse_content(
         source.push_str(&options.pending_text);
     }
 
-    let new_document = match format {
-        TextViewFormat::Markdown => format::markdown::parse(&source, &mut node_cx),
-        TextViewFormat::Html => format::html::parse(&source, &mut node_cx),
-    }?;
+    let new_document = format::markdown::parse(&source, &mut node_cx)?;
 
     if options.append {
         // The appended text defines a footnote, whose references may come

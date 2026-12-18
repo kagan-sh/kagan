@@ -142,8 +142,7 @@ impl RenderedText {
     /// break after the last block.
     ///
     /// Returns `None` when `source` is empty, reversed, out of bounds, or not on
-    /// a character boundary, or when nothing is rendered from it. HTML views
-    /// record no source positions, so they always return `None`.
+    /// a character boundary, or when nothing is rendered from it.
     ///
     /// [`selected_source_range`]: super::TextViewState::selected_source_range
     pub fn range_for_source(&self, source: Range<usize>) -> Option<Range<usize>> {
@@ -205,9 +204,6 @@ impl RangeHighlight {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum RangeHighlightError {
-    /// The view renders HTML, which records no source positions to address
-    /// its text by.
-    Unsupported,
     /// The range at this index, the highlight's or the one revealed, is
     /// reversed, out of bounds, or not on a character boundary.
     InvalidRange(usize),
@@ -216,7 +212,6 @@ pub enum RangeHighlightError {
 impl std::fmt::Display for RangeHighlightError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unsupported => f.write_str("HTML views do not support ranges of their text"),
             Self::InvalidRange(ix) => write!(f, "range {ix} is not a range of the text"),
         }
     }
