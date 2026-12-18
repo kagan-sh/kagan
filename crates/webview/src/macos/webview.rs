@@ -33,6 +33,7 @@ pub(super) struct RawWebView {
     pub(super) webview: Retained<KaganWebView>,
     manager: Retained<WKUserContentController>,
     window_view: *mut NSView,
+    transparent: bool,
     pending_scripts: Pending,
     ipc_delegate: Option<Retained<KaganScriptMessageHandler>>,
     _navigation_delegate: Retained<KaganNavigationDelegate>,
@@ -128,6 +129,7 @@ impl RawWebView {
             webview,
             manager,
             window_view: ns_view,
+            transparent,
             pending_scripts,
             ipc_delegate,
             _navigation_delegate: navigation_delegate,
@@ -202,6 +204,16 @@ impl RawWebView {
         let appearance = NSAppearance::appearanceNamed(name)
             .ok_or_else(|| Error::io("the appearance is unavailable"))?;
         self.webview.setAppearance(Some(&appearance));
+        Ok(())
+    }
+
+    pub(super) fn set_background_color(&self, color: [u8; 4]) -> Result<(), Error> {
+        self.require_window()?;
+        paint_background(
+            &self.webview,
+            NSProcessInfo::processInfo().operatingSystemVersion(),
+            crate::painted_background(self.transparent, Some(color)),
+        );
         Ok(())
     }
 
@@ -328,6 +340,10 @@ fn paint_background(
     }
 }
 
+pub(crate) fn disables_draws_background(background: Option<[u8; 4]>) -> bool {
+    background.is_some()
+}
+
 struct ConfigOptions {
     background: Option<[u8; 4]>,
     incognito: bool,
@@ -365,7 +381,7 @@ fn create_configuration(
             ns_string!("allowsPictureInPictureMediaPlayback"),
         );
         preferences.setValue_forKey(Some(&yes), ns_string!("tabFocusesLinks"));
-        if options.background.is_some() {
+        if disables_draws_background(options.background) {
             let no = NSNumber::numberWithBool(false);
             config.setValue_forKey(Some(&no), ns_string!("drawsBackground"));
         }

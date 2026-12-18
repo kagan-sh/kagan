@@ -256,7 +256,10 @@ fn open_view_with_loads(
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let builder = with_loads(configure(private(kg_webview::WebViewBuilder::new())), loads);
+        let builder = with_loads(
+            configure(panel_builder(kg_webview::WebViewBuilder::new(), cx)),
+            loads,
+        );
         let view = new_view(build_view(builder, window, cx)?, cx);
         #[cfg(target_os = "linux")]
         restrain(&view, cx);
@@ -332,8 +335,7 @@ fn open_browser_view(
     let storage = browser_profile_dir(&data);
     #[cfg(not(target_os = "macos"))]
     std::fs::create_dir_all(&storage).map_err(|error| failure(&error.to_string()))?;
-    let builder =
-        configure(shared(kg_webview::WebViewBuilder::new()).with_data_directory(&storage));
+    let builder = configure(browser_builder(kg_webview::WebViewBuilder::new(), &storage));
     let view = new_view(
         build_view(with_loads(builder, Some(loads)), window, cx)?,
         cx,
@@ -355,8 +357,9 @@ fn open_windows(
         .data_dir()
         .to_owned();
     let storage = page_dir(&data).map_err(|error| failure(&error.to_string()))?;
-    let builder = configure(private(
+    let builder = configure(panel_builder(
         kg_webview::WebViewBuilder::new().with_data_directory(&storage),
+        cx,
     ));
     let mut view = match build_view(with_loads(builder, loads), window, cx) {
         Ok(view) => view,
@@ -369,7 +372,18 @@ fn open_windows(
     Ok(new_view(view, cx))
 }
 
-fn page_background(cx: &App) -> [u8; 4] {
+fn panel_builder(builder: kg_webview::WebViewBuilder, cx: &App) -> kg_webview::WebViewBuilder {
+    private(builder).with_background_color(page_background(cx))
+}
+
+fn browser_builder(
+    builder: kg_webview::WebViewBuilder,
+    storage: &std::path::Path,
+) -> kg_webview::WebViewBuilder {
+    shared(builder).with_data_directory(storage)
+}
+
+pub(crate) fn page_background(cx: &App) -> [u8; 4] {
     let [_, red, green, blue] = crate::theme::ThemeState::global(cx)
         .read(cx)
         .palette
@@ -386,19 +400,17 @@ fn build_view(
 ) -> Result<kg_webview::WebView, String> {
     let handle = window.window_handle();
     let async_cx = std::cell::RefCell::new(cx.to_async());
-    let builder = builder
-        .with_background_color(page_background(cx))
-        .with_host_key_handler(move |keystroke| {
-            if gpui::app_is_borrowed() {
-                return false;
-            }
-            let mut async_cx = async_cx.borrow_mut();
-            handle
-                .update(&mut *async_cx, |_, window, cx| {
-                    crate::kagan::page_host_key(keystroke, window, cx)
-                })
-                .unwrap_or(false)
-        });
+    let builder = builder.with_host_key_handler(move |keystroke| {
+        if gpui::app_is_borrowed() {
+            return false;
+        }
+        let mut async_cx = async_cx.borrow_mut();
+        handle
+            .update(&mut *async_cx, |_, window, cx| {
+                crate::kagan::page_host_key(keystroke, window, cx)
+            })
+            .unwrap_or(false)
+    });
     kg_webview::WebView::build(builder, window, cx).map_err(|error| failure(&error.to_string()))
 }
 

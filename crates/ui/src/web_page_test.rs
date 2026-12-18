@@ -4,12 +4,40 @@ use super::*;
 fn a_page_paints_the_theme_ground_until_its_content_arrives(cx: &mut gpui::TestAppContext) {
     let _data = crate::tests::kagan::theme_only(cx);
     cx.update(|cx| {
-        let palette = crate::theme::ThemeState::global(cx)
+        crate::theme::follow_system(kg_kit::component::ThemeMode::Dark, cx);
+        let dark = page_background(cx);
+        let dark_palette = crate::theme::ThemeState::global(cx)
             .read(cx)
             .palette
             .clone();
-        let [_, red, green, blue] = palette.bg.rgb().to_be_bytes();
-        assert_eq!(page_background(cx), [red, green, blue, u8::MAX]);
+        let [_, red, green, blue] = dark_palette.bg.rgb().to_be_bytes();
+        assert_eq!(dark, [red, green, blue, u8::MAX]);
+        assert_eq!(
+            panel_builder(kg_webview::WebViewBuilder::new(), cx).configured_background(),
+            Some(dark)
+        );
+        assert_eq!(
+            panel_builder(kg_webview::WebViewBuilder::new(), cx)
+                .with_transparent(true)
+                .configured_background(),
+            Some([0, 0, 0, 0])
+        );
+        assert_eq!(
+            browser_builder(
+                kg_webview::WebViewBuilder::new(),
+                std::path::Path::new("/tmp/browser-profile")
+            )
+            .configured_background(),
+            None
+        );
+
+        crate::theme::follow_system(kg_kit::component::ThemeMode::Light, cx);
+        let light = page_background(cx);
+        assert_ne!(light, dark);
+        assert_eq!(
+            panel_builder(kg_webview::WebViewBuilder::new(), cx).configured_background(),
+            Some(light)
+        );
     });
 }
 

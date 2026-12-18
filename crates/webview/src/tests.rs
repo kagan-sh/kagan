@@ -12,11 +12,15 @@ use crate::{WebViewBuilder, painted_background};
 #[test]
 fn a_page_paints_its_background_until_its_content_arrives() {
     let builder = WebViewBuilder::new().with_background_color([0x22, 0x26, 0x2f, 0xff]);
-    assert_eq!(builder.background_color, Some([0x22, 0x26, 0x2f, 0xff]));
     assert_eq!(
-        painted_background(builder.transparent, builder.background_color),
+        builder.configured_background(),
         Some([0x22, 0x26, 0x2f, 0xff])
     );
+    assert_eq!(
+        builder.with_transparent(true).configured_background(),
+        Some([0, 0, 0, 0])
+    );
+    assert_eq!(WebViewBuilder::new().configured_background(), None);
     assert_eq!(
         painted_background(true, Some([0x22, 0x26, 0x2f, 0xff])),
         Some([0, 0, 0, 0])
@@ -613,4 +617,14 @@ fn a_mac_command_chord_becomes_a_gpui_keystroke() {
     assert_eq!(bracket.key, "]");
     let escape = crate::macos::delegates::key_from_parts("\u{1b}", Modifiers::default(), 0x1b);
     assert_eq!(escape.key, "escape");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_draws_background_turns_off_only_for_painted_views() {
+    use crate::macos::webview::disables_draws_background;
+
+    assert!(!disables_draws_background(None));
+    assert!(disables_draws_background(Some([0x12, 0x1a, 0x28, 0xff])));
+    assert!(disables_draws_background(Some([0, 0, 0, 0])));
 }

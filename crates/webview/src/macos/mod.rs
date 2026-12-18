@@ -6,7 +6,7 @@ use objc2::runtime::Sel;
 mod capture;
 pub(crate) mod composition;
 pub(crate) mod delegates;
-mod webview;
+pub(crate) mod webview;
 
 pub(crate) use webview::remove_data_store;
 

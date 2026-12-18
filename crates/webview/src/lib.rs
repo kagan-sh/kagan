@@ -29,6 +29,10 @@ macro_rules! forward_raw_methods {
         pub(crate) fn clear_all_browsing_data(&self) -> Result<(), Error> {
             self.raw.clear_all_browsing_data()
         }
+
+        pub(crate) fn set_background_color(&self, color: [u8; 4]) -> Result<(), Error> {
+            self.raw.set_background_color(color)
+        }
     };
 }
 
@@ -431,6 +435,11 @@ impl WebViewBuilder {
     pub fn with_background_color(mut self, color: [u8; 4]) -> Self {
         self.background_color = Some(color);
         self
+    }
+
+    #[must_use]
+    pub fn configured_background(&self) -> Option<[u8; 4]> {
+        painted_background(self.transparent, self.background_color)
     }
 
     #[must_use]
