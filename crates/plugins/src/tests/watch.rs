@@ -10,6 +10,47 @@ use super::{
     settled, thread, unique, write_plugin,
 };
 
+struct WatchDir {
+    _sweep: Sweep,
+    root: std::path::PathBuf,
+    allowed: std::path::PathBuf,
+    _plugin: tempfile::TempDir,
+}
+
+fn watch_dir(cx: &mut TestAppContext, label: &str) -> WatchDir {
+    cx.executor().allow_parking();
+    let name = unique(label);
+    let root = home().join(&name);
+    let allowed = root.join("allowed");
+    std::fs::create_dir_all(&allowed).unwrap();
+    let sweep = Sweep(root.clone());
+    let plugin = plugin_dir();
+    watch_plugin(plugin.path(), Some(&format!("~/{name}/allowed")));
+    open(cx, &[installed(plugin.path())]);
+    WatchDir {
+        _sweep: sweep,
+        root,
+        allowed,
+        _plugin: plugin,
+    }
+}
+
+fn watch_folders(root: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let allowed = root.join("allowed");
+    let sibling = root.join("sibling");
+    std::fs::create_dir_all(&allowed).unwrap();
+    std::fs::create_dir_all(&sibling).unwrap();
+    std::fs::write(sibling.join("secret.txt"), "secret").unwrap();
+    for index in 0..17 {
+        std::fs::write(
+            allowed.join(format!("file-{index}.txt")),
+            format!("{index}"),
+        )
+        .unwrap();
+    }
+    (allowed, sibling)
+}
+
 const WATCH_MAIN: &str = r#"
 import { next, reply } from "kagan/jobs";
 import { watch, unwatch, changed } from "kagan/files";
@@ -119,19 +160,10 @@ fn settle_waiter(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-#[gpui::test]
-fn watch_changed_resolves_after_a_write_and_an_atomic_rename(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let name = unique("watch");
-    let root = home().join(&name);
-    let allowed = root.join("allowed");
-    std::fs::create_dir_all(&allowed).unwrap();
-    let _sweep = Sweep(root);
-    let file = allowed.join("note.txt");
+fn watched_note(cx: &mut TestAppContext, label: &str) -> (WatchDir, std::path::PathBuf, String) {
+    let dir = watch_dir(cx, label);
+    let file = dir.allowed.join("note.txt");
     std::fs::write(&file, "one").unwrap();
-    let plugin = plugin_dir();
-    watch_plugin(plugin.path(), Some(&format!("~/{name}/allowed")));
-    open(cx, &[installed(plugin.path())]);
     let path = file.display().to_string();
     let (text, failed) = call(cx, json!({ "op": "watch", "path": path }));
     assert!(!failed, "{text}");
@@ -140,10 +172,15 @@ fn watch_changed_resolves_after_a_write_and_an_atomic_rename(cx: &mut TestAppCon
     settle_waiter(cx);
     std::fs::write(&file, "two").unwrap();
     assert_eq!(changed_paths(cx, &pending), vec![path.clone()]);
+    (dir, file, path)
+}
 
+#[gpui::test]
+fn watch_changed_resolves_after_a_write_and_an_atomic_rename(cx: &mut TestAppContext) {
+    let (dir, file, path) = watched_note(cx, "watch");
     let pending = watch_call(cx, json!({ "op": "changed" }));
     settle_waiter(cx);
-    let temp = allowed.join(".note.txt.tmp");
+    let temp = dir.allowed.join(".note.txt.tmp");
     std::fs::write(&temp, "three").unwrap();
     std::fs::rename(&temp, &file).unwrap();
     assert_eq!(changed_paths(cx, &pending), vec![path]);
@@ -151,26 +188,7 @@ fn watch_changed_resolves_after_a_write_and_an_atomic_rename(cx: &mut TestAppCon
 
 #[gpui::test]
 fn a_change_between_two_changed_calls_is_not_lost(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let name = unique("watch-gap");
-    let root = home().join(&name);
-    let allowed = root.join("allowed");
-    std::fs::create_dir_all(&allowed).unwrap();
-    let _sweep = Sweep(root);
-    let file = allowed.join("note.txt");
-    std::fs::write(&file, "one").unwrap();
-    let plugin = plugin_dir();
-    watch_plugin(plugin.path(), Some(&format!("~/{name}/allowed")));
-    open(cx, &[installed(plugin.path())]);
-    let path = file.display().to_string();
-    let (text, failed) = call(cx, json!({ "op": "watch", "path": path }));
-    assert!(!failed, "{text}");
-
-    let pending = watch_call(cx, json!({ "op": "changed" }));
-    settle_waiter(cx);
-    std::fs::write(&file, "two").unwrap();
-    assert_eq!(changed_paths(cx, &pending), vec![path.clone()]);
-
+    let (_dir, file, path) = watched_note(cx, "watch-gap");
     std::fs::write(&file, "three").unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let started = Instant::now();
@@ -187,18 +205,7 @@ fn watch_refusals_are_typed() {
     use kg_watch::Watcher;
 
     let base = tempfile::tempdir().unwrap();
-    let allowed = base.path().join("allowed");
-    let sibling = base.path().join("sibling");
-    std::fs::create_dir_all(&allowed).unwrap();
-    std::fs::create_dir_all(&sibling).unwrap();
-    std::fs::write(sibling.join("secret.txt"), "secret").unwrap();
-    for index in 0..17 {
-        std::fs::write(
-            allowed.join(format!("file-{index}.txt")),
-            format!("{index}"),
-        )
-        .unwrap();
-    }
+    let (allowed, sibling) = watch_folders(base.path());
     let roots = open_roots(std::slice::from_ref(&allowed), |_| {});
     let watcher = Watcher::new();
     let registry = Watches::new();
@@ -249,25 +256,8 @@ fn watch_refusals_are_typed() {
 
 #[gpui::test]
 fn script_watch_refusals_reject(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let name = unique("watch-refuse");
-    let root = home().join(&name);
-    let allowed = root.join("allowed");
-    let sibling = root.join("sibling");
-    std::fs::create_dir_all(&allowed).unwrap();
-    std::fs::create_dir_all(&sibling).unwrap();
-    let _sweep = Sweep(root);
-    std::fs::write(sibling.join("secret.txt"), "secret").unwrap();
-    for index in 0..17 {
-        std::fs::write(
-            allowed.join(format!("file-{index}.txt")),
-            format!("{index}"),
-        )
-        .unwrap();
-    }
-    let plugin = plugin_dir();
-    watch_plugin(plugin.path(), Some(&format!("~/{name}/allowed")));
-    open(cx, &[installed(plugin.path())]);
+    let dir = watch_dir(cx, "watch-refuse");
+    let (allowed, sibling) = watch_folders(&dir.root);
 
     let (text, failed) = call(
         cx,
@@ -354,23 +344,15 @@ fn concurrent_watch_calls_never_arm_more_than_the_cap() {
 
 #[gpui::test]
 fn concurrent_watches_from_promise_all_stop_at_the_cap(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let name = unique("watch-cap");
-    let root = home().join(&name);
-    let allowed = root.join("allowed");
-    std::fs::create_dir_all(&allowed).unwrap();
-    let _sweep = Sweep(root);
+    let dir = watch_dir(cx, "watch-cap");
     let mut paths = Vec::new();
     for index in 0..32 {
-        let folder = allowed.join(format!("dir-{index}"));
+        let folder = dir.allowed.join(format!("dir-{index}"));
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join(format!("file-{index}.txt"));
         std::fs::write(&path, format!("{index}")).unwrap();
         paths.push(path.display().to_string());
     }
-    let plugin = plugin_dir();
-    watch_plugin(plugin.path(), Some(&format!("~/{name}/allowed")));
-    open(cx, &[installed(plugin.path())]);
     let (text, failed) = call(cx, json!({ "op": "watch-all", "paths": paths }));
     assert!(!failed, "{text}");
     let results: Vec<bool> = serde_json::from_str(&text).unwrap();
@@ -389,17 +371,9 @@ fn concurrent_watches_from_promise_all_stop_at_the_cap(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn disable_and_reload_reject_changed_and_drop_watches(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let name = unique("watch-clean");
-    let root = home().join(&name);
-    let allowed = root.join("allowed");
-    std::fs::create_dir_all(&allowed).unwrap();
-    let _sweep = Sweep(root);
-    let file = allowed.join("note.txt");
+    let dir = watch_dir(cx, "watch-clean");
+    let file = dir.allowed.join("note.txt");
     std::fs::write(&file, "one").unwrap();
-    let plugin = plugin_dir();
-    watch_plugin(plugin.path(), Some(&format!("~/{name}/allowed")));
-    open(cx, &[installed(plugin.path())]);
     let path = file.display().to_string();
     let id = PluginId(ID.into());
 
@@ -455,19 +429,11 @@ fn a_folder_setting_change_rejects_changed_and_drops_watches(cx: &mut TestAppCon
 
 #[gpui::test]
 fn unwatching_one_path_leaves_the_other_watched(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let name = unique("watch-unwatch");
-    let root = home().join(&name);
-    let allowed = root.join("allowed");
-    std::fs::create_dir_all(&allowed).unwrap();
-    let _sweep = Sweep(root);
-    let first = allowed.join("first.txt");
-    let second = allowed.join("second.txt");
+    let dir = watch_dir(cx, "watch-unwatch");
+    let first = dir.allowed.join("first.txt");
+    let second = dir.allowed.join("second.txt");
     std::fs::write(&first, "one").unwrap();
     std::fs::write(&second, "two").unwrap();
-    let plugin = plugin_dir();
-    watch_plugin(plugin.path(), Some(&format!("~/{name}/allowed")));
-    open(cx, &[installed(plugin.path())]);
     let first_path = first.display().to_string();
     let second_path = second.display().to_string();
     let (text, failed) = call(cx, json!({ "op": "watch", "path": first_path }));

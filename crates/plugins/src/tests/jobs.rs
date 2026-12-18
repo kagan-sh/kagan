@@ -1,18 +1,16 @@
 use std::time::Duration;
 
 use gpui::TestAppContext;
-use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, PluginOp, ProjectId, ThreadOp};
+use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, ProjectId, ThreadOp};
 use serde_json::json;
 
 use crate::PluginHostGlobal;
 use crate::ask::{INSTRUCT_TIMEOUT, TOOL_TIMEOUT};
-use crate::manifest::Grant;
 
 use super::{
     CLI_PROBE, COMMAND_PROBE, ID, THREAD, answered, ask_instruct, call, cli_plugin, hanging_calls,
     installed, installed_at, instruct_plugin, instruct_plugin_id, loaded, open, plugin_dir,
-    probe_plugin, read_manifest, records, run, sample_manifest, thread, tool_names, write_plugin,
+    probe_plugin, records, run, sample_manifest, thread, tool_names, write_plugin,
 };
 
 #[gpui::test]
@@ -110,16 +108,7 @@ fn unloading_fails_open_jobs_and_makes_tools_unavailable(cx: &mut TestAppContext
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
 
-    let pending = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "hang".into(),
-                input: json!({}),
-            }),
-            cx,
-        )
-    });
+    let pending = super::pending_tool(cx, "hang", json!({}));
     cx.run_until_parked();
     assert!(loaded(cx));
 
@@ -314,21 +303,7 @@ fn a_cli_command_two_plugins_declare_is_refused(cx: &mut TestAppContext) {
     for dir in [&first, &second] {
         std::fs::write(dir.path().join("main.js"), CLI_PROBE).unwrap();
     }
-    let other = {
-        let root = dunce::canonicalize(second.path()).unwrap();
-        Plugin {
-            id: PluginId("dev.test.other".into()),
-            source: root.display().to_string(),
-            approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap())).unwrap(),
-            root,
-            commit: None,
-            enabled: true,
-            skills: Vec::new(),
-            error: None,
-            note: None,
-            state: None,
-        }
-    };
+    let other = installed_at(second.path());
     open(cx, &[installed(first.path()), other]);
     let error = answered(
         cx,
@@ -348,22 +323,28 @@ fn a_cli_command_two_plugins_declare_is_refused(cx: &mut TestAppContext) {
     );
 }
 
+fn instruct_script(reply: &str) -> String {
+    format!(
+        r#"
+import {{ next, reply }} from "kagan/jobs";
+    (async () => {{
+      for (;;) {{
+        const job = await next();
+        if (job.kind === "instruct") {{
+          reply(job.id, {reply});
+        }}
+      }}
+    }})();
+
+"#
+    )
+}
+
 #[gpui::test]
 fn an_instruct_plugin_appends_text_for_a_start(cx: &mut TestAppContext) {
-    let plugin = instruct_plugin(
-        r#"
-import { next, reply } from "kagan/jobs";
-    (async () => {
-      for (;;) {
-        const job = await next();
-        if (job.kind === "instruct") {
-          reply(job.id, { text: `persona for ${job.threadId} in ${job.projectId}` });
-        }
-      }
-    })();
-
-"#,
-    );
+    let plugin = instruct_plugin(&instruct_script(
+        "`persona for ${job.threadId} in ${job.projectId}`",
+    ));
     open(cx, &[installed_at(plugin.path())]);
     let text = ask_instruct(cx);
     assert_eq!(
@@ -404,20 +385,7 @@ import { next } from "kagan/jobs";
 
 #[gpui::test]
 fn instruct_text_is_capped_in_bytes(cx: &mut TestAppContext) {
-    let plugin = instruct_plugin(
-        r#"
-import { next, reply } from "kagan/jobs";
-    (async () => {
-      for (;;) {
-        const job = await next();
-        if (job.kind === "instruct") {
-          reply(job.id, "é".repeat(3000));
-        }
-      }
-    })();
-
-"#,
-    );
+    let plugin = instruct_plugin(&instruct_script("\"é\".repeat(3000)"));
     open(cx, &[installed_at(plugin.path())]);
     let text = ask_instruct(cx);
     let prefix = "Plugin dev.test.instruct:\n";
@@ -429,25 +397,14 @@ import { next, reply } from "kagan/jobs";
 
 #[gpui::test]
 fn instruct_joined_text_is_capped_across_plugins(cx: &mut TestAppContext) {
-    let script = |fill: &str| {
-        format!(
-            r#"
-import {{ next, reply }} from "kagan/jobs";
-    (async () => {{
-      for (;;) {{
-        const job = await next();
-        if (job.kind === "instruct") {{
-          reply(job.id, "{fill}".repeat(5000));
-        }}
-      }}
-    }})();
-
-"#
-        )
-    };
     let plugins: Vec<_> = ["a", "b", "c", "d"]
         .into_iter()
-        .map(|suffix| instruct_plugin_id(&format!("dev.test.instruct.{suffix}"), &script(suffix)))
+        .map(|suffix| {
+            instruct_plugin_id(
+                &format!("dev.test.instruct.{suffix}"),
+                &instruct_script(&format!("\"{suffix}\".repeat(5000)")),
+            )
+        })
         .collect();
     let installed: Vec<_> = plugins
         .iter()

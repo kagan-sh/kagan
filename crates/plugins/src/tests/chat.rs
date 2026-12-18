@@ -3,37 +3,17 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
-    EventKind, Link, NoticeSeverity, Op, Plugin, Thread, ThreadId, ThreadOp, ThreadStatus,
-    Timestamp, TurnOutcome, Visibility,
+    EventKind, Link, NoticeSeverity, Op, Plugin, ThreadId, ThreadOp, Timestamp, TurnOutcome,
+    Visibility,
 };
 use serde_json::{Value, json};
 
 use super::{
-    dispatched, forward, installed, open_kept, probe_plugin, run, sample_manifest, settled, thread,
-    write_plugin,
+    dispatched, forward, forward_plugin, forward_script, installed, open_kept, run, settled, thread,
 };
 
 const CHAT: &str = "thr_chat";
 const HIDDEN: &str = "thr_hidden";
-
-const CHAT_FORWARD: &str = r#"
-import { next, reply } from "kagan/jobs";
-import * as chat from "kagan/chat";
-import * as threads from "kagan/threads";
-
-const modules = { chat, threads };
-    (async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          const { module, call, args } = job.input;
-          const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    })();
-
-"#;
 
 fn message(text: &str) -> EventKind {
     EventKind::Message {
@@ -45,17 +25,11 @@ fn message(text: &str) -> EventKind {
 }
 
 fn chat_plugin() -> (tempfile::TempDir, Plugin) {
-    let plugin = probe_plugin(&["chat", "threads"], CHAT_FORWARD);
-    let mut value = sample_manifest();
-    value["powers"] = json!({ "areas": ["chat", "threads"] });
-    value["tools"].as_array_mut().unwrap().push(json!({
-        "name": "probe",
-        "description": "Forward a host call",
-        "input": "schemas/any.json",
-        "scope": "all"
-    }));
-    write_plugin(plugin.path(), &value);
-    std::fs::write(plugin.path().join("main.js"), CHAT_FORWARD).unwrap();
+    let script = forward_script(
+        "import * as chat from \"kagan/chat\";\nimport * as threads from \"kagan/threads\";",
+        "chat, threads",
+    );
+    let plugin = forward_plugin(&script, json!({ "areas": ["chat", "threads"] }));
     let installed = installed(plugin.path());
     (plugin, installed)
 }
@@ -79,29 +53,8 @@ fn open_seeded(cx: &mut TestAppContext, plugin: Plugin, extra: impl FnOnce(&mut 
             program: None,
         })
         .unwrap();
-    let record = |id: &str, visibility| Thread {
-        id: ThreadId(id.into()),
-        project_id: kg_domain::ProjectId("prj_test".into()),
-        environment_id: None,
-        title: "Chat".into(),
-        title_locked: false,
-        provider: "opencode".into(),
-        link: Link::Acp,
-        status: ThreadStatus::Idle,
-        visibility,
-        parent_thread_id: None,
-        quiet: false,
-        notify: kg_domain::ThreadNotify::Default,
-        lifecycle_owner_thread_id: None,
-        section_id: None,
-        pinned: false,
-        last_read_at: None,
-        latest_attention_at: Timestamp(0),
-        mark: kg_domain::ThreadMark::None,
-        archived_at: None,
-        created_at: Timestamp(0),
-        updated_at: Timestamp(0),
-    };
+    let record =
+        |id: &str, visibility| super::stored_thread(id, "Chat", Link::Acp, "opencode", visibility);
     store
         .put_thread(&record(CHAT, Visibility::Visible))
         .unwrap();

@@ -349,14 +349,7 @@ globalThis.__kg_calls = { "1": [() => record("tampered-table"), () => {}] };
 globalThis.__kg_async_start = () => record("tampered-start");
 globalThis.Promise = function () { return { then() { record("tampered-promise"); } }; };
 "#;
-    let (_root, mut script) = load(
-        &[("main.js", source)],
-        probe
-            .modules()
-            .module(super::support::job_module(calls.clone())),
-        limits(),
-    )
-    .expect("load");
+    let (_root, mut script) = super::support::load_job(&probe, &calls, source);
     let ids = calls.take();
     assert_eq!(ids.len(), 1);
     script

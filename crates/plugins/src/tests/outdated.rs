@@ -89,14 +89,7 @@ fn each_outdated_reason_marks_its_plugin_outdated(cx: &mut TestAppContext) {
         write_plugin(dir.path(), &outdated_case(name));
         let record = installed_at(dir.path());
         open(cx, &[record]);
-        let status = cx.update(|cx| {
-            crate::PluginHost::global(cx)
-                .read(cx)
-                .status()
-                .into_iter()
-                .find(|status| status.id == PluginId(ID.into()))
-                .expect("status")
-        });
+        let status = status(cx);
         assert_eq!(
             status.state,
             crate::PluginState::Outdated {
@@ -110,16 +103,7 @@ fn each_outdated_reason_marks_its_plugin_outdated(cx: &mut TestAppContext) {
         };
         assert_eq!(list[0].state.as_deref(), Some("outdated"), "{name}");
         assert_eq!(list[0].error.as_deref(), Some(OLD_UI_SENTENCE), "{name}");
-        let logs = cx.update(|cx| {
-            let host = crate::PluginHost::global(cx);
-            let path = host
-                .read(cx)
-                .data_dir
-                .join("plugins")
-                .join(ID)
-                .join("logs.jsonl");
-            std::fs::read_to_string(path).unwrap_or_default()
-        });
+        let logs = logs(cx);
         assert!(logs.contains(OLD_UI_SENTENCE), "{name}: {logs}");
     }
 }
@@ -153,14 +137,7 @@ fn an_outdated_plugin_stays_installed_without_contributions(cx: &mut TestAppCont
         cx.update(|cx| crate::contributions(cx).unwrap().is_empty()),
         "no panel or status contribution"
     );
-    let status = cx.update(|cx| {
-        crate::PluginHost::global(cx)
-            .read(cx)
-            .status()
-            .into_iter()
-            .find(|status| status.id == PluginId(ID.into()))
-            .expect("status")
-    });
+    let status = status(cx);
     assert_eq!(
         status.state,
         crate::PluginState::Outdated {
@@ -173,34 +150,14 @@ fn an_outdated_plugin_stays_installed_without_contributions(cx: &mut TestAppCont
     };
     assert_eq!(list[0].state.as_deref(), Some("outdated"));
     assert_eq!(list[0].error.as_deref(), Some(OLD_UI_SENTENCE));
-    let status = super::run(
-        cx,
-        Op::Status {
-            thread_id: None,
-            project_id: None,
-            environment_id: None,
-        },
-    )
-    .unwrap();
-    let OpResult::Status { warnings, .. } = status else {
-        panic!("status")
-    };
+    let warnings = super::status_warnings(cx);
     assert!(
         warnings
             .iter()
             .any(|line| line.contains("outdated") && line.contains(OLD_UI_SENTENCE)),
         "{warnings:?}"
     );
-    let logs = cx.update(|cx| {
-        let host = crate::PluginHost::global(cx);
-        let path = host
-            .read(cx)
-            .data_dir
-            .join("plugins")
-            .join(ID)
-            .join("logs.jsonl");
-        std::fs::read_to_string(path).unwrap_or_default()
-    });
+    let logs = logs(cx);
     assert!(logs.contains(OLD_UI_SENTENCE), "{logs}");
     assert!(
         !super::loaded(cx),
@@ -304,30 +261,13 @@ fn updating_a_current_tag_pinned_plugin_returns_done_untouched(cx: &mut TestAppC
     let (repo, tagged, _head, manifest) = current_git_repo();
     let data = tempfile::tempdir().unwrap();
     let record = record_with(data.path(), repo.path(), &manifest, "v0.2.0", &tagged);
-    let source = record.source.clone();
-    let path = data.path().to_path_buf();
-    open_kept(cx, &path, data, &[record]);
-
-    let updating = plugin_op(
+    update_current_is_done(
         cx,
-        PluginOp::Update {
-            target: UpdateTarget::One(PluginId(ID.into())),
-            thread_id: Some(thread()),
-        },
+        data,
+        record,
+        "a current tag-pinned plugin returns Done without a card",
+        "a current tag-pinned plugin asks for no approval",
     );
-    assert_eq!(
-        within(cx, updating, Duration::from_secs(2)).map(Result::unwrap),
-        Some(OpResult::Done),
-        "a current tag-pinned plugin returns Done without a card"
-    );
-    assert_eq!(
-        cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()),
-        0,
-        "a current tag-pinned plugin asks for no approval"
-    );
-    let [record] = records(cx).try_into().unwrap();
-    assert_eq!(record.source, source);
-    assert_eq!(record.commit.as_deref(), Some(tagged.as_str()));
 }
 
 #[gpui::test]
@@ -341,30 +281,13 @@ fn updating_a_current_commit_pinned_plugin_returns_done_untouched(cx: &mut TestA
         &head,
         &head,
     );
-    let source = record.source.clone();
-    let path = data.path().to_path_buf();
-    open_kept(cx, &path, data, &[record]);
-
-    let updating = plugin_op(
+    update_current_is_done(
         cx,
-        PluginOp::Update {
-            target: UpdateTarget::One(PluginId(ID.into())),
-            thread_id: Some(thread()),
-        },
+        data,
+        record,
+        "a current commit-pinned plugin returns Done without a card",
+        "a current commit-pinned plugin asks for no approval",
     );
-    assert_eq!(
-        within(cx, updating, Duration::from_secs(2)).map(Result::unwrap),
-        Some(OpResult::Done),
-        "a current commit-pinned plugin returns Done without a card"
-    );
-    assert_eq!(
-        cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()),
-        0,
-        "a current commit-pinned plugin asks for no approval"
-    );
-    let [record] = records(cx).try_into().unwrap();
-    assert_eq!(record.source, source);
-    assert_eq!(record.commit.as_deref(), Some(head.as_str()));
 }
 
 fn sample_manifest_version(version: &str) -> serde_json::Value {
@@ -397,16 +320,9 @@ fn updating_an_outdated_git_plugin_finds_the_newest_matching_tag(cx: &mut TestAp
 
     let data = tempfile::tempdir().unwrap();
     let record = old_record(data.path(), repo.path(), "v0.1.0", &old_commit);
-    let path = data.path().to_path_buf();
-    open_kept(cx, &path, data, &[record]);
+    open_record(cx, data, record);
 
-    let updating = plugin_op(
-        cx,
-        PluginOp::Update {
-            target: UpdateTarget::One(PluginId(ID.into())),
-            thread_id: Some(thread()),
-        },
-    );
+    let updating = update_one(cx, Some(thread()));
     cx.run_until_parked();
     assert_eq!(
         answer(cx, "approve").title,
@@ -420,19 +336,80 @@ fn updating_an_outdated_git_plugin_finds_the_newest_matching_tag(cx: &mut TestAp
         record.commit.as_deref(),
         Some(git(repo.path(), &["rev-parse", "v0.3.0"]).as_str())
     );
-    let status = cx.update(|cx| {
-        crate::PluginHost::global(cx)
-            .read(cx)
-            .status()
-            .into_iter()
-            .find(|status| status.id == PluginId(ID.into()))
-            .unwrap()
-    });
+    let status = status(cx);
     assert_eq!(status.state, crate::PluginState::Ready);
 }
 
 fn old_tag_file(repo: &Path, manifest: &serde_json::Value) {
     write_plugin(&repo.join("echo"), manifest);
+}
+
+fn status(cx: &mut TestAppContext) -> crate::PluginStatus {
+    cx.update(|cx| {
+        crate::PluginHost::global(cx)
+            .read(cx)
+            .status()
+            .into_iter()
+            .find(|status| status.id == PluginId(ID.into()))
+            .expect("status")
+    })
+}
+
+fn logs(cx: &mut TestAppContext) -> String {
+    cx.update(|cx| {
+        let host = crate::PluginHost::global(cx);
+        let path = host
+            .read(cx)
+            .data_dir
+            .join("plugins")
+            .join(ID)
+            .join("logs.jsonl");
+        std::fs::read_to_string(path).unwrap_or_default()
+    })
+}
+
+fn open_record(cx: &mut TestAppContext, data: tempfile::TempDir, record: Plugin) {
+    let path = data.path().to_path_buf();
+    open_kept(cx, &path, data, &[record]);
+}
+
+fn update_one(
+    cx: &mut TestAppContext,
+    thread_id: Option<kg_domain::ThreadId>,
+) -> gpui::Task<Result<OpResult, OpError>> {
+    plugin_op(
+        cx,
+        PluginOp::Update {
+            target: UpdateTarget::One(PluginId(ID.into())),
+            thread_id,
+        },
+    )
+}
+
+fn update_current_is_done(
+    cx: &mut TestAppContext,
+    data: tempfile::TempDir,
+    record: Plugin,
+    done: &str,
+    quiet: &str,
+) {
+    let source = record.source.clone();
+    let commit = record.commit.clone();
+    open_record(cx, data, record);
+    let updating = update_one(cx, Some(thread()));
+    assert_eq!(
+        within(cx, updating, Duration::from_secs(2)).map(Result::unwrap),
+        Some(OpResult::Done),
+        "{done}"
+    );
+    assert_eq!(
+        cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()),
+        0,
+        "{quiet}"
+    );
+    let [record] = records(cx).try_into().unwrap();
+    assert_eq!(record.source, source);
+    assert_eq!(record.commit, commit);
 }
 
 #[gpui::test]
@@ -453,16 +430,9 @@ fn updating_an_outdated_subfolder_plugin_finds_its_prefixed_tag(cx: &mut TestApp
 
     let data = tempfile::tempdir().unwrap();
     let record = old_record(data.path(), repo.path(), "echo/v0.1.0", &old_commit);
-    let path = data.path().to_path_buf();
-    open_kept(cx, &path, data, &[record]);
+    open_record(cx, data, record);
 
-    let updating = plugin_op(
-        cx,
-        PluginOp::Update {
-            target: UpdateTarget::One(PluginId(ID.into())),
-            thread_id: Some(thread()),
-        },
-    );
+    let updating = update_one(cx, Some(thread()));
     cx.run_until_parked();
     assert_eq!(
         answer(cx, "approve").title,
@@ -494,17 +464,9 @@ fn an_outdated_plugin_with_no_matching_tag_says_there_is_no_version_yet(cx: &mut
 
     let data = tempfile::tempdir().unwrap();
     let record = old_record(data.path(), repo.path(), "v0.1.0", &old_commit);
-    let path = data.path().to_path_buf();
-    open_kept(cx, &path, data, &[record]);
+    open_record(cx, data, record);
 
-    let error = plugin_op(
-        cx,
-        PluginOp::Update {
-            target: UpdateTarget::One(PluginId(ID.into())),
-            thread_id: Some(thread()),
-        },
-    )
-    .wait_err(cx);
+    let error = update_one(cx, Some(thread())).wait_err(cx);
     assert_eq!(error, "no version for kagan 0.27 yet");
     let list = super::run(cx, Op::Plugin(PluginOp::List)).unwrap();
     let OpResult::Plugins(list) = list else {
@@ -519,13 +481,7 @@ fn updating_an_outdated_plugin_from_a_folder_with_old_ui_is_refused(cx: &mut Tes
     let dir = plugin_dir();
     write_plugin(dir.path(), &old_ui_manifest());
     open(cx, &[installed_at(dir.path())]);
-    let updating = plugin_op(
-        cx,
-        PluginOp::Update {
-            target: UpdateTarget::One(PluginId(ID.into())),
-            thread_id: None,
-        },
-    );
+    let updating = update_one(cx, None);
     let error = updating.wait_err(cx);
     assert!(error.contains(OLD_UI_SENTENCE), "{error}");
 }
@@ -535,8 +491,7 @@ fn reload_refuses_a_git_installed_plugin(cx: &mut TestAppContext) {
     let (repo, tagged, _head, manifest) = current_git_repo();
     let data = tempfile::tempdir().unwrap();
     let record = record_with(data.path(), repo.path(), &manifest, "v0.2.0", &tagged);
-    let path = data.path().to_path_buf();
-    open_kept(cx, &path, data, &[record]);
+    open_record(cx, data, record);
     let error = plugin_op(
         cx,
         PluginOp::Reload {

@@ -79,6 +79,22 @@ pub(super) fn write_root(files: &[(&str, &str)]) -> TempDir {
     root
 }
 
+pub(super) fn load_job(probe: &Probe, calls: &CallLog, source: &str) -> (TempDir, Script) {
+    load(
+        &[("main.js", source)],
+        probe.modules().module(job_module(calls.clone())),
+        limits(),
+    )
+    .expect("load")
+}
+
+pub(super) fn loading_job(source: &str) -> (TempDir, Script, CallLog, Rc<RefCell<Vec<String>>>) {
+    let (probe, records) = Probe::new();
+    let calls = CallLog::default();
+    let (root, script) = load_job(&probe, &calls, source);
+    (root, script, calls, records)
+}
+
 pub(super) fn load(
     files: &[(&str, &str)],
     modules: HostModules,

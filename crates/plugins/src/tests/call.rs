@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp, ThreadOp};
+use kg_domain::{ConfigOp, Op, OpError, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -116,14 +116,39 @@ fn ask_result(cx: &mut TestAppContext, input: Value) -> (String, bool) {
     }
 }
 
-#[gpui::test]
-fn a_plugin_gets_the_reply_of_an_export_it_may_call(cx: &mut TestAppContext) {
-    let target = job_plugin(CALLEE, exporting(&["lookup"]), CALLEE_MAIN);
-    let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
+fn open_call_pair(
+    cx: &mut TestAppContext,
+    extra: Value,
+    target_script: &str,
+    caller_script: &str,
+) -> (TempDir, TempDir) {
+    let target = job_plugin(CALLEE, extra, target_script);
+    let asker = job_plugin(CALLER, asking(CALLEE), caller_script);
     open(
         cx,
         &[installed_at(asker.path()), installed_at(target.path())],
     );
+    (target, asker)
+}
+
+fn ask_pending(cx: &mut TestAppContext, name: &str) -> gpui::Task<Result<OpResult, OpError>> {
+    let pending = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: "ask".into(),
+                input: json!({ "plugin": CALLEE, "name": name, "input": {} }),
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    pending
+}
+
+#[gpui::test]
+fn a_plugin_gets_the_reply_of_an_export_it_may_call(cx: &mut TestAppContext) {
+    let _pair = open_call_pair(cx, exporting(&["lookup"]), CALLEE_MAIN, CALLER_MAIN);
     let (text, is_error) = ask_result(
         cx,
         json!({ "plugin": CALLEE, "name": "lookup", "input": { "word": "hi" } }),
@@ -137,12 +162,7 @@ fn a_plugin_gets_the_reply_of_an_export_it_may_call(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_call_to_a_name_the_callee_does_not_export_is_refused(cx: &mut TestAppContext) {
-    let target = job_plugin(CALLEE, exporting(&["lookup"]), CALLEE_MAIN);
-    let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
-    open(
-        cx,
-        &[installed_at(asker.path()), installed_at(target.path())],
-    );
+    let _pair = open_call_pair(cx, exporting(&["lookup"]), CALLEE_MAIN, CALLER_MAIN);
     let (text, is_error) = ask_result(
         cx,
         json!({ "plugin": CALLEE, "name": "missing", "input": {} }),
@@ -240,12 +260,7 @@ fn a_call_to_a_disabled_plugin_is_refused(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_failed_export_rejects_the_call_with_its_message(cx: &mut TestAppContext) {
-    let target = job_plugin(CALLEE, exporting(&["broken"]), CALLEE_MAIN);
-    let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
-    open(
-        cx,
-        &[installed_at(asker.path()), installed_at(target.path())],
-    );
+    let _pair = open_call_pair(cx, exporting(&["broken"]), CALLEE_MAIN, CALLER_MAIN);
     let (text, is_error) = ask_result(
         cx,
         json!({ "plugin": CALLEE, "name": "broken", "input": {} }),
@@ -256,23 +271,8 @@ fn a_failed_export_rejects_the_call_with_its_message(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_call_that_is_never_answered_times_out(cx: &mut TestAppContext) {
-    let target = job_plugin(CALLEE, exporting(&["hang"]), CALLEE_MAIN);
-    let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
-    open(
-        cx,
-        &[installed_at(asker.path()), installed_at(target.path())],
-    );
-    let pending = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "ask".into(),
-                input: json!({ "plugin": CALLEE, "name": "hang", "input": {} }),
-            }),
-            cx,
-        )
-    });
-    cx.run_until_parked();
+    let _pair = open_call_pair(cx, exporting(&["hang"]), CALLEE_MAIN, CALLER_MAIN);
+    let pending = ask_pending(cx, "hang");
     cx.executor()
         .advance_clock(crate::ask::CALL_TIMEOUT + Duration::from_secs(1));
     cx.run_until_parked();
@@ -420,23 +420,8 @@ fn a_call_reply_is_capped_at_64_kib(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_call_to_a_plugin_unloaded_before_it_answers_ends_unloaded(cx: &mut TestAppContext) {
-    let target = job_plugin(CALLEE, exporting(&["hang"]), CALLEE_MAIN);
-    let asker = job_plugin(CALLER, asking(CALLEE), CALLER_MAIN);
-    open(
-        cx,
-        &[installed_at(asker.path()), installed_at(target.path())],
-    );
-    let pending = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "ask".into(),
-                input: json!({ "plugin": CALLEE, "name": "hang", "input": {} }),
-            }),
-            cx,
-        )
-    });
-    cx.run_until_parked();
+    let _pair = open_call_pair(cx, exporting(&["hang"]), CALLEE_MAIN, CALLER_MAIN);
+    let pending = ask_pending(cx, "hang");
     run(
         cx,
         Op::Plugin(PluginOp::Disable {

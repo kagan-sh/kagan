@@ -126,6 +126,14 @@ impl FunctionTable {
     fn async_declarations(&self) -> impl Iterator<Item = &str> {
         self.async_functions.keys().map(String::as_str)
     }
+
+    fn sync_fn(&self, name: &str) -> Option<SyncFn> {
+        self.functions.get(name).cloned()
+    }
+
+    fn async_fn(&self, name: &str) -> Option<AsyncFn> {
+        self.async_functions.get(name).cloned()
+    }
 }
 
 /// One named set of host functions a script may import.
@@ -199,53 +207,53 @@ impl HostModule {
 /// One named global object, such as `localStorage`, whose methods are host functions.
 #[derive(Clone)]
 pub struct HostGlobal {
-    name: String,
-    functions: FunctionTable,
+    module: HostModule,
 }
 
 impl HostGlobal {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
-            name: name.into(),
-            functions: FunctionTable::default(),
+            module: HostModule::new(name),
         }
     }
 
     #[must_use]
     pub fn name(&self) -> &str {
-        &self.name
+        self.module.name()
     }
 
     #[must_use]
     pub fn function(
-        mut self,
+        self,
         name: impl Into<String>,
         body: impl Fn(Args) -> Result<Value, HostError> + 'static,
     ) -> Self {
-        self.functions.function(name.into(), Rc::new(body));
-        self
+        Self {
+            module: self.module.function(name, body),
+        }
     }
 
     #[must_use]
     pub fn async_function(
-        mut self,
+        self,
         name: impl Into<String>,
         body: impl Fn(Args, CallId) -> Result<(), HostError> + 'static,
     ) -> Self {
-        self.functions.async_function(name.into(), Rc::new(body));
-        self
+        Self {
+            module: self.module.async_function(name, body),
+        }
     }
 
     pub(crate) fn function_names(&self) -> Vec<&str> {
-        self.functions.names()
+        self.module.function_names()
     }
 
     pub(crate) fn methods(&self) -> Vec<(&str, bool)> {
         let mut methods: Vec<(&str, bool)> = self
-            .functions
+            .module
             .sync_declarations()
             .map(|name| (name, false))
-            .chain(self.functions.async_declarations().map(|name| (name, true)))
+            .chain(self.module.async_declarations().map(|name| (name, true)))
             .collect();
         methods.sort_unstable_by_key(|(name, _)| *name);
         methods
@@ -308,7 +316,7 @@ impl HostModules {
     #[must_use]
     pub fn global_object(mut self, global: HostGlobal) -> Self {
         self.globals
-            .insert(global.name.clone(), GlobalBinding::Object(global));
+            .insert(global.name().to_owned(), GlobalBinding::Object(global));
         self
     }
 
@@ -472,23 +480,23 @@ impl HostState {
         CallId(next)
     }
 
+    fn module(&self, name: &str) -> Result<&HostModule, HostError> {
+        self.hosts
+            .modules
+            .get(name)
+            .ok_or_else(|| HostError::new(format!("HostModule `{name}` is not registered")))
+    }
+
     fn sync_body(&self, target: &HostTarget) -> Result<SyncFn, HostError> {
         match target {
             HostTarget::Module { module, function } => {
-                let found = self.hosts.modules.get(module).ok_or_else(|| {
-                    HostError::new(format!("HostModule `{module}` is not registered"))
-                })?;
-                found
-                    .functions
-                    .functions
-                    .get(function)
-                    .cloned()
-                    .ok_or_else(|| {
-                        HostError::new(format!(
-                            "HostModule `{}` has no function `{function}`",
-                            found.name
-                        ))
-                    })
+                let found = self.module(module)?;
+                found.functions.sync_fn(function).ok_or_else(|| {
+                    HostError::new(format!(
+                        "HostModule `{}` has no function `{function}`",
+                        found.name
+                    ))
+                })
             }
             HostTarget::Global { name } => match self.hosts.globals.get(name) {
                 Some(GlobalBinding::Function(body)) => Ok(body.clone()),
@@ -496,14 +504,11 @@ impl HostState {
                 None => Err(HostError::new(format!("global `{name}` is not registered"))),
             },
             HostTarget::GlobalMethod { object, method } => match self.hosts.globals.get(object) {
-                Some(GlobalBinding::Object(global)) => global
-                    .functions
-                    .functions
-                    .get(method)
-                    .cloned()
-                    .ok_or_else(|| {
+                Some(GlobalBinding::Object(global)) => {
+                    global.module.functions.sync_fn(method).ok_or_else(|| {
                         HostError::new(format!("global `{object}` has no function `{method}`"))
-                    }),
+                    })
+                }
                 _ => Err(HostError::new(format!(
                     "global `{object}` is not an object"
                 ))),
@@ -514,20 +519,13 @@ impl HostState {
     fn async_body(&self, target: &HostTarget) -> Result<AsyncFn, HostError> {
         match target {
             HostTarget::Module { module, function } => {
-                let found = self.hosts.modules.get(module).ok_or_else(|| {
-                    HostError::new(format!("HostModule `{module}` is not registered"))
-                })?;
-                found
-                    .functions
-                    .async_functions
-                    .get(function)
-                    .cloned()
-                    .ok_or_else(|| {
-                        HostError::new(format!(
-                            "HostModule `{}` has no async function `{function}`",
-                            found.name
-                        ))
-                    })
+                let found = self.module(module)?;
+                found.functions.async_fn(function).ok_or_else(|| {
+                    HostError::new(format!(
+                        "HostModule `{}` has no async function `{function}`",
+                        found.name
+                    ))
+                })
             }
             HostTarget::Global { name } => match self.hosts.globals.get(name) {
                 Some(GlobalBinding::AsyncFunction(body)) => Ok(body.clone()),
@@ -537,16 +535,13 @@ impl HostState {
                 None => Err(HostError::new(format!("global `{name}` is not registered"))),
             },
             HostTarget::GlobalMethod { object, method } => match self.hosts.globals.get(object) {
-                Some(GlobalBinding::Object(global)) => global
-                    .functions
-                    .async_functions
-                    .get(method)
-                    .cloned()
-                    .ok_or_else(|| {
+                Some(GlobalBinding::Object(global)) => {
+                    global.module.functions.async_fn(method).ok_or_else(|| {
                         HostError::new(format!(
                             "global `{object}` has no async function `{method}`"
                         ))
-                    }),
+                    })
+                }
                 _ => Err(HostError::new(format!(
                     "global `{object}` is not an object"
                 ))),

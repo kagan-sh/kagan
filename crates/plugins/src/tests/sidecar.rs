@@ -19,8 +19,8 @@ use crate::sidecar::{Restart, StartOptions, bind_port, plan_start, restart_polic
 #[cfg(unix)]
 use super::run;
 use super::{
-    Port, dispatched, free_port, installed_at, listen, open, sample_manifest, settled, thread,
-    write_plugin,
+    Port, dispatched, free_port, installed_at, listen, loaded_plugin, open, sample_manifest,
+    settled, thread, write_plugin,
 };
 
 const ID: &str = "dev.test.echo";
@@ -200,16 +200,36 @@ fn close_processes(cx: &mut TestAppContext) -> Vec<async_channel::Receiver<()>> 
 
 #[cfg(unix)]
 fn loaded_sidecar(cx: &mut TestAppContext) -> crate::sidecar::Sidecar {
-    cx.read(|cx| {
-        cx.global::<PluginHostGlobal>()
-            .0
-            .read(cx)
-            .active
-            .get(&PluginId(ID.into()))
-            .and_then(|active| active.loaded.as_ref())
-            .map(|loaded| loaded.sidecar.clone())
-            .expect("the sidecar plugin is loaded")
-    })
+    loaded_plugin(cx, |loaded| loaded.sidecar.clone()).expect("the sidecar plugin is loaded")
+}
+
+#[cfg(unix)]
+fn backoff_deadline(cx: &mut TestAppContext) -> Option<Instant> {
+    loaded_plugin(cx, |loaded| loaded.sidecar.backoff_deadline()).flatten()
+}
+
+#[cfg(unix)]
+fn wait_closed(cx: &mut TestAppContext, finished: &[async_channel::Receiver<()>]) {
+    for _ in 0..2000 {
+        if finished.iter().all(async_channel::Receiver::is_closed) {
+            break;
+        }
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(finished.iter().all(async_channel::Receiver::is_closed));
+}
+
+#[cfg(unix)]
+fn running_server(cx: &mut TestAppContext) -> (TempDir, Port, Value) {
+    cx.executor().allow_parking();
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("server.sh", number, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(cx, "server.sh", "#!/bin/sh\necho run >> runs\nsleep 30\n");
+    let started = start(cx, &mut port, "server.sh");
+    (plugin, port, started)
 }
 
 #[cfg(unix)]
@@ -330,13 +350,8 @@ fn bind_port_refuses_a_squatter_on_ipv6_loopback() {
 #[cfg(unix)]
 #[gpui::test]
 fn sidecar_start_reports_running_and_stop_kills_the_tree(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let mut port = free_port();
+    let (_plugin, mut port, started) = running_server(cx);
     let number = port.number();
-    let plugin = sidecar_plugin(&[("server.sh", number, &[])]);
-    open(cx, &[installed_at(plugin.path())]);
-    install_script(cx, "server.sh", "#!/bin/sh\necho run >> runs\nsleep 30\n");
-    let started = start(cx, &mut port, "server.sh");
     assert_eq!(started["state"], "running");
     assert_eq!(started["reason"], Value::Null);
     assert_eq!(started["program"], "server.sh");
@@ -386,13 +401,8 @@ fn sidecar_start_reports_running_and_stop_kills_the_tree(cx: &mut TestAppContext
 #[cfg(unix)]
 #[gpui::test]
 fn a_listening_sidecar_returns_its_status_on_a_repeated_start(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let mut port = free_port();
+    let (_plugin, mut port, started) = running_server(cx);
     let number = port.number();
-    let plugin = sidecar_plugin(&[("server.sh", number, &[])]);
-    open(cx, &[installed_at(plugin.path())]);
-    install_script(cx, "server.sh", "#!/bin/sh\necho run >> runs\nsleep 30\n");
-    let started = start(cx, &mut port, "server.sh");
     assert_eq!(started["state"], "running");
     let pid = started["pid"].as_u64().expect("pid");
     assert!(super::alive(&pid.to_string()));
@@ -431,15 +441,8 @@ fn closing_processes_before_the_first_poll_spawns_nothing(cx: &mut TestAppContex
     );
     let mut launched = false;
     for _ in 0..2000 {
-        if let Some(sidecar) = cx.read(|cx| {
-            cx.global::<PluginHostGlobal>()
-                .0
-                .read(cx)
-                .active
-                .get(&PluginId(ID.into()))
-                .and_then(|active| active.loaded.as_ref())
-                .map(|loaded| loaded.sidecar.clone())
-        }) && sidecar.kept().is_some()
+        if let Some(sidecar) = loaded_plugin(cx, |loaded| loaded.sidecar.clone())
+            && sidecar.kept().is_some()
         {
             launched = true;
             break;
@@ -454,14 +457,7 @@ fn closing_processes_before_the_first_poll_spawns_nothing(cx: &mut TestAppContex
         .expect_err("start is refused after processes close");
     assert_eq!(refused["kind"], "unloaded", "{refused}");
     assert!(!data_dir(cx).join("spawned").exists());
-    for _ in 0..2000 {
-        if finished.iter().all(async_channel::Receiver::is_closed) {
-            break;
-        }
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(finished.iter().all(async_channel::Receiver::is_closed));
+    wait_closed(cx, &finished);
 }
 
 #[cfg(unix)]
@@ -480,15 +476,7 @@ fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppCont
     let started = start(cx, &mut port, "crash.sh");
     assert_eq!(started["state"], "running");
     assert_eq!(
-        cx.read(|cx| {
-            cx.global::<PluginHostGlobal>()
-                .0
-                .read(cx)
-                .active
-                .get(&PluginId(ID.into()))
-                .and_then(|active| active.loaded.as_ref())
-                .and_then(|loaded| loaded.sidecar.backoff_deadline())
-        }),
+        backoff_deadline(cx),
         None,
         "a running sidecar holds no backoff timer"
     );
@@ -509,16 +497,7 @@ fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppCont
     );
     assert_eq!(restarting["pid"], Value::Null);
     assert!(
-        cx.read(|cx| {
-            cx.global::<PluginHostGlobal>()
-                .0
-                .read(cx)
-                .active
-                .get(&PluginId(ID.into()))
-                .and_then(|active| active.loaded.as_ref())
-                .and_then(|loaded| loaded.sidecar.backoff_deadline())
-        })
-        .is_some(),
+        backoff_deadline(cx).is_some(),
         "restarting holds the backoff timer"
     );
     let restart_seq = restarting["seq"].as_u64().expect("restart seq");
@@ -529,15 +508,7 @@ fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppCont
     assert_ne!(second_pid, first_pid);
     assert!(super::alive(&second_pid.to_string()));
     assert_eq!(
-        cx.read(|cx| {
-            cx.global::<PluginHostGlobal>()
-                .0
-                .read(cx)
-                .active
-                .get(&PluginId(ID.into()))
-                .and_then(|active| active.loaded.as_ref())
-                .and_then(|loaded| loaded.sidecar.backoff_deadline())
-        }),
+        backoff_deadline(cx),
         None,
         "the backoff timer clears once running"
     );
@@ -705,14 +676,7 @@ fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestApp
     assert!(super::alive(&grandchild));
     let finished = close_processes(cx);
     assert!(!finished.is_empty());
-    for _ in 0..2000 {
-        if finished.iter().all(async_channel::Receiver::is_closed) {
-            break;
-        }
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(finished.iter().all(async_channel::Receiver::is_closed));
+    wait_closed(cx, &finished);
     assert!(super::gone(&parent));
     assert!(super::gone(&grandchild));
 }
@@ -752,14 +716,7 @@ fn closing_processes_while_restarting_spawns_nothing_after(cx: &mut TestAppConte
     assert_eq!(restarting["state"], "restarting");
     let finished = close_processes(cx);
     let closed_at = Instant::now();
-    for _ in 0..2000 {
-        if finished.iter().all(async_channel::Receiver::is_closed) {
-            break;
-        }
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(finished.iter().all(async_channel::Receiver::is_closed));
+    wait_closed(cx, &finished);
     assert!(closed_at.elapsed() < Duration::from_secs(2));
     cx.executor().advance_clock(Duration::from_secs(10));
     cx.run_until_parked();
@@ -913,27 +870,12 @@ fn changed_rejects_when_the_plugin_unloads(cx: &mut TestAppContext) {
     install_script(cx, "wait.sh", "#!/bin/sh\nsleep 30\n");
     let started = start(cx, &mut port, "wait.sh");
     let seq = started["seq"].as_u64().expect("seq");
-    let sidecar = cx.read(|cx| {
-        cx.global::<PluginHostGlobal>()
-            .0
-            .read(cx)
-            .active
-            .get(&PluginId(ID.into()))
-            .and_then(|active| active.loaded.as_ref())
-            .map(|loaded| loaded.sidecar.clone())
-            .expect("the sidecar plugin is loaded")
-    });
+    let sidecar = loaded_sidecar(cx);
     let task = cx
         .foreground_executor()
         .spawn(async move { sidecar.changed_after(seq).await });
     cx.run_until_parked();
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
+    run(cx, Op::Plugin(super::plugin_disable(ID))).unwrap();
     let error = cx.foreground_executor().block_test(task).unwrap_err();
     assert_eq!(error.kind(), Some("unloaded"));
     assert!(error.to_string().contains("the plugin was unloaded"));

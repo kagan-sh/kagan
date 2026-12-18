@@ -376,14 +376,8 @@ fn spawn_child(
             HostErrorKind::Invalid.error(format!("cannot start {}: {error}", resolved.display()))
         })?;
     let child = process.child();
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| HostError::new("missing stdout"))?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or_else(|| HostError::new("missing stderr"))?;
+    let stdout = crate::process::take_pipe(child.stdout.take(), "stdout")?;
+    let stderr = crate::process::take_pipe(child.stderr.take(), "stderr")?;
     let pid = child.id();
     let tail: Tail = Arc::new(Mutex::new(VecDeque::new()));
     let readers = vec![

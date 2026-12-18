@@ -91,23 +91,13 @@ call(0).then((value) => record(`answer:${value}`), (error) => record(`refused:${
 
 #[test]
 fn resolving_a_call_twice_ignores_the_second_result() {
-    let (probe, records) = Probe::new();
-    let calls = CallLog::default();
-    let (_root, mut script) = load(
-        &[(
-            "main.js",
-            r#"
+    let (_root, mut script, calls, records) = super::support::loading_job(
+        r#"
 import { next } from "jobs";
 import { record } from "probe";
 next().then((value) => record(`settled:${value}`));
 "#,
-        )],
-        probe
-            .modules()
-            .module(super::support::job_module(calls.clone())),
-        limits(),
-    )
-    .expect("load");
+    );
     let ids = calls.take();
     assert_eq!(ids.len(), 1);
     script
@@ -122,12 +112,8 @@ next().then((value) => record(`settled:${value}`));
 
 #[test]
 fn resolving_after_a_rejection_is_ignored() {
-    let (probe, records) = Probe::new();
-    let calls = CallLog::default();
-    let (_root, mut script) = load(
-        &[(
-            "main.js",
-            r#"
+    let (_root, mut script, calls, records) = super::support::loading_job(
+        r#"
 import { next } from "jobs";
 import { record } from "probe";
 next().then(
@@ -135,13 +121,7 @@ next().then(
   (error) => record(`rejected:${error.message}`),
 );
 "#,
-        )],
-        probe
-            .modules()
-            .module(super::support::job_module(calls.clone())),
-        limits(),
-    )
-    .expect("load");
+    );
     let ids = calls.take();
     script
         .resolve(ids[0], Err("first refused".into()))

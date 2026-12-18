@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use kg_domain::{OpError, PluginId};
+use kg_domain::OpError;
 use tree_sitter::Node;
 
 use crate::Result;
@@ -26,20 +26,8 @@ pub(crate) fn check(root: &Path) -> Result<()> {
 }
 
 fn host_exports(root: &Path) -> Result<BTreeMap<String, BTreeSet<String>>> {
-    let jobs = crate::jobs::Jobs::new();
-    let modules = crate::area::modules(
-        &PluginId("dev.kagan.types".into()),
-        crate::area::Values {
-            settings: std::rc::Rc::default(),
-            secrets: crate::secret::Store::new(None, root.to_path_buf()),
-            status: None,
-        },
-        &jobs,
-        None,
-        root,
-    );
     let mut exports = BTreeMap::new();
-    for (_, module) in modules {
+    for module in super::type_modules(root) {
         let body = module
             .declared()
             .ok_or_else(|| OpError::Failed(format!("{} has no declarations", module.name())))?;

@@ -4,39 +4,31 @@ use gpui::TestAppContext;
 use kg_domain::{Op, OpResult, ProgramOp};
 use serde_json::json;
 
-use super::{answer_standalone, installed, open, probe_plugin, run, sample_manifest, write_plugin};
+use super::{
+    answer_standalone, forward_plugin, forward_script, installed, open, run, sample_manifest,
+};
 
 fn programs_plugin(areas: &[&str], script: &str) -> tempfile::TempDir {
-    let plugin = probe_plugin(&["process"], script);
-    let mut value = sample_manifest();
-    value["powers"]["areas"] = json!(areas);
-    value["tools"].as_array_mut().unwrap().push(json!({
-        "name": "probe",
-        "description": "Forward a host call",
-        "input": "schemas/any.json",
-        "scope": "all"
-    }));
-    write_plugin(plugin.path(), &value);
-    std::fs::write(plugin.path().join("main.js"), script).unwrap();
-    plugin
+    let mut powers = sample_manifest()["powers"].clone();
+    powers["areas"] = json!(areas);
+    forward_plugin(script, powers)
 }
 
-const FORWARD: &str = r#"
-import { next, reply } from "kagan/jobs";
-import * as programs from "kagan/programs";
-const modules = { programs };
-    (async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          const { module, call, args } = job.input;
-          const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    })();
+fn forward_script_for_programs() -> String {
+    forward_script("import * as programs from \"kagan/programs\";", "programs")
+}
 
-"#;
+fn save_and_find(cx: &mut TestAppContext, entry: &serde_json::Value) -> serde_json::Value {
+    forward(cx, "save", &json!([entry])).unwrap();
+    let listed = forward(cx, "list", &json!([])).unwrap();
+    listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["label"] == "Agent")
+        .unwrap()
+        .clone()
+}
 
 fn forward(
     cx: &mut TestAppContext,
@@ -85,7 +77,7 @@ fn forward_remove(cx: &mut TestAppContext, name: &str) -> Result<serde_json::Val
 
 #[gpui::test]
 fn a_plugin_without_the_programs_area_cannot_import_it(cx: &mut TestAppContext) {
-    let plugin = programs_plugin(&["threads"], FORWARD);
+    let plugin = programs_plugin(&["threads"], &forward_script_for_programs());
     open(cx, &[installed(plugin.path())]);
     let reply = super::answered(
         cx,
@@ -107,24 +99,15 @@ fn a_plugin_without_the_programs_area_cannot_import_it(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn a_plugin_with_the_programs_area_lists_saves_and_removes(cx: &mut TestAppContext) {
-    let plugin = programs_plugin(&["programs"], FORWARD);
+    let plugin = programs_plugin(&["programs"], &forward_script_for_programs());
     open(cx, &[installed(plugin.path())]);
     let listed = forward(cx, "list", &json!([])).unwrap();
     assert!(listed.is_array(), "{listed}");
 
-    forward(
+    let agent = save_and_find(
         cx,
-        "save",
-        &json!([{ "name": "Agent", "line": "tool --acp", "acp": true }]),
-    )
-    .unwrap();
-    let listed = forward(cx, "list", &json!([])).unwrap();
-    let agent = listed
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|entry| entry["label"] == "Agent")
-        .unwrap();
+        &json!({ "name": "Agent", "line": "tool --acp", "acp": true }),
+    );
     assert_eq!(agent["command"], "tool --acp");
     assert_eq!(agent["acp"], true);
     assert!(agent.get("path").is_none(), "raw host paths stay hidden");
@@ -196,7 +179,7 @@ fn the_programs_module_is_named_and_declared() {
 
 #[gpui::test]
 fn a_saved_icon_inside_the_data_dir_lists_without_its_path(cx: &mut TestAppContext) {
-    let plugin = programs_plugin(&["programs"], FORWARD);
+    let plugin = programs_plugin(&["programs"], &forward_script_for_programs());
     open(cx, &[installed(plugin.path())]);
     let data = cx.read(|cx| {
         kg_core::Workspace::global(cx)
@@ -208,19 +191,10 @@ fn a_saved_icon_inside_the_data_dir_lists_without_its_path(cx: &mut TestAppConte
     let icons = plugin_data.join("icons");
     std::fs::create_dir_all(&icons).unwrap();
     std::fs::write(icons.join("agent.svg"), "<svg></svg>").unwrap();
-    forward(
+    let agent = save_and_find(
         cx,
-        "save",
-        &json!([{ "name": "Agent", "line": "tool --acp", "acp": true, "icon": "icons/agent.svg" }]),
-    )
-    .unwrap();
-    let listed = forward(cx, "list", &json!([])).unwrap();
-    let agent = listed
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|entry| entry["label"] == "Agent")
-        .unwrap();
+        &json!({ "name": "Agent", "line": "tool --acp", "acp": true, "icon": "icons/agent.svg" }),
+    );
     assert_eq!(agent["acp"], true);
     assert!(agent.get("icon").is_none());
 
