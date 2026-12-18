@@ -17,9 +17,9 @@ fn preset_menu(menu: PopupMenu, presets: Vec<PresetEntry>, selected: Option<&str
         .into_iter()
         .fold(menu.scrollable(true), |menu, entry| {
             let picked = selected == Some(entry.id.as_str());
-            let id = entry.id.clone();
-            let preset = entry.preset.clone();
-            let item = choice_item(format!("layout-preset-{}", entry.id), entry.title(), picked);
+            let title = entry.title();
+            let item = choice_item(format!("layout-preset-{}", entry.id), title, picked);
+            let PresetEntry { id, preset } = entry;
             menu.item(item.on_click(move |_, _, cx| {
                 presets::apply(&preset, cx);
                 presets::select(Some(id.clone()), cx);

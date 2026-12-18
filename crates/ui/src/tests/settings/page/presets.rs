@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::path::Path;
+use std::rc::Rc;
 
 use gpui::{AnyWindowHandle, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
@@ -25,6 +27,7 @@ fn write_layout_files(data: &Path) {
     )
     .unwrap();
     std::fs::write(dir.join("broken.json"), "{ not json").unwrap();
+    std::fs::write(dir.join("quiet.json"), "{}").unwrap();
 }
 
 fn wait_for_saved(cx: &mut TestAppContext, expected: &[(&str, Value)]) {
@@ -97,6 +100,12 @@ fn choosing_a_layout_preset_applies_widths_visibility_density_and_slots(cx: &mut
         shows(cx, window, "sidebar-pane") && shows(cx, window, "right-sidebar")
     });
     assert_preset_chrome(cx, window, &kagan);
+    crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
+    assert!(
+        !shows(cx, window, "activity-strip"),
+        "activityStrip.visible false hides the strip even with the log open"
+    );
+    crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
     click(cx, window, "settings-door");
     click(cx, window, "settings-section-appearance");
     assert_eq!(preset_label(cx, window).as_deref(), Some("Focus"));
@@ -122,6 +131,43 @@ fn choosing_a_layout_preset_applies_widths_visibility_density_and_slots(cx: &mut
     wait_until(cx, |cx| {
         shows(cx, window, "sidebar-pane") && (pane_width(cx, window) - 256.).abs() < 1.
     });
+    assert_eq!(
+        cx.update(|cx| Kagan::thread_row_height(cx)),
+        cx.update(|cx| crate::theme::row_height(cx)),
+        "reset turns compact rows off"
+    );
+    crate::tests::kagan::press_key(cx, window, "secondary-shift-y");
+    wait_until(cx, |cx| {
+        shows(cx, window, "activity-strip") && shows(cx, window, "activity-log")
+    });
+}
+
+#[gpui::test]
+fn selecting_an_empty_preset_repaints_the_picker_label(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    write_layout_files(data.path());
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    assert_eq!(preset_label(cx, window).as_deref(), Some("Built-in"));
+    let notified = Rc::new(Cell::new(0));
+    let seen = notified.clone();
+    let _repaint = cx.update(|cx| cx.observe(&kagan, move |_, _| seen.set(seen.get() + 1)));
+    cx.update(|cx| Kagan::select_layout_preset_for_test(Some("quiet"), cx));
+    cx.run_until_parked();
+    assert!(notified.get() > 0, "selecting a preset repaints Kagan");
+    wait_until(cx, |cx| {
+        preset_label(cx, window).as_deref() == Some("quiet")
+    });
+    click(cx, window, "layout-preset");
+    click(cx, window, "layout-preset-quiet");
+    cx.update(|cx| Kagan::select_layout_preset_for_test(None, cx));
+    wait_until(cx, |cx| {
+        preset_label(cx, window).as_deref() == Some("Built-in")
+    });
+    click(cx, window, "layout-reset");
+    wait_until(cx, |cx| {
+        preset_label(cx, window).as_deref() == Some("Built-in")
+    });
 }
 
 fn assert_preset_chrome(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
@@ -143,5 +189,10 @@ fn assert_preset_chrome(cx: &mut TestAppContext, window: AnyWindowHandle, kagan:
         cx.update(|cx| crate::theme::row_height(cx)),
         21.,
         "the compact density scales the row height"
+    );
+    assert_eq!(
+        cx.update(|cx| Kagan::thread_row_height(cx)),
+        cx.update(|cx| crate::theme::control_height(cx)),
+        "compactRows shrinks thread rows to the control height"
     );
 }

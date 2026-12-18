@@ -26,7 +26,7 @@ impl LayoutDensity {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct SidebarLayout {
     pub default_open: bool,
@@ -44,7 +44,7 @@ impl Default for SidebarLayout {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct DrawerLayout {
     pub default_open: bool,
@@ -60,7 +60,7 @@ impl Default for DrawerLayout {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct ActivityStripLayout {
     pub visible: bool,
@@ -115,28 +115,16 @@ pub struct LayoutPreset {
 struct RawPreset {
     #[serde(default)]
     name: Option<String>,
-    #[serde(default = "default_sidebar")]
+    #[serde(default)]
     sidebar: SidebarLayout,
-    #[serde(default = "default_drawer")]
+    #[serde(default)]
     drawer: DrawerLayout,
-    #[serde(default = "default_activity_strip")]
+    #[serde(default)]
     activity_strip: ActivityStripLayout,
     #[serde(default)]
     density: LayoutDensity,
     #[serde(default)]
     slots: LayoutSlots,
-}
-
-fn default_sidebar() -> SidebarLayout {
-    SidebarLayout::default()
-}
-
-fn default_drawer() -> DrawerLayout {
-    DrawerLayout::default()
-}
-
-fn default_activity_strip() -> ActivityStripLayout {
-    ActivityStripLayout::default()
 }
 
 impl<'de> Deserialize<'de> for LayoutPreset {
@@ -204,14 +192,18 @@ impl LayoutPreset {
     /// # Errors
     /// When the path is not a regular file, is too big, or is not a layout preset.
     pub fn read(path: &Path) -> Result<Self, LayoutPresetError> {
-        let meta = std::fs::metadata(path)?;
+        use std::io::Read as _;
+
+        let file = std::fs::File::open(path)?;
+        let meta = file.metadata()?;
         if !meta.is_file() {
             return Err(LayoutPresetError::NotAFile);
         }
         if meta.len() > MAX_LAYOUT_BYTES {
             return Err(LayoutPresetError::TooBig);
         }
-        let bytes = std::fs::read(path)?;
+        let mut bytes = Vec::new();
+        file.take(MAX_LAYOUT_BYTES + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_LAYOUT_BYTES {
             return Err(LayoutPresetError::TooBig);
         }

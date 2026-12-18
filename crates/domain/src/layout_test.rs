@@ -1,4 +1,4 @@
-use super::{LayoutDensity, LayoutPreset, LayoutPresetError};
+use super::{LayoutDensity, LayoutPreset, LayoutPresetError, MAX_LAYOUT_BYTES};
 use crate::{PluginId, Slot, SlotChoice, prefs};
 
 #[test]
@@ -133,4 +133,38 @@ fn missing_slot_plugins_fall_back_to_the_built_in() {
     );
     let display = LayoutPreset::parse(br#"{"name": "  "}"#).unwrap();
     assert_eq!(display.display_name("quiet"), "quiet");
+}
+
+#[test]
+fn reading_a_layout_preset_file_parses_its_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("focus.json");
+    std::fs::write(&path, br#"{"name": "Focus", "density": "compact"}"#).unwrap();
+    let preset = LayoutPreset::read(&path).unwrap();
+    assert_eq!(preset.display_name("focus"), "Focus");
+    assert_eq!(preset.density, LayoutDensity::Compact);
+}
+
+#[test]
+fn reading_a_layout_preset_rejects_a_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(matches!(
+        LayoutPreset::read(dir.path()),
+        Err(LayoutPresetError::NotAFile)
+    ));
+}
+
+#[test]
+fn reading_a_layout_preset_rejects_an_oversized_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.json");
+    std::fs::write(
+        &path,
+        vec![b' '; usize::try_from(MAX_LAYOUT_BYTES).unwrap() + 1],
+    )
+    .unwrap();
+    assert!(matches!(
+        LayoutPreset::read(&path),
+        Err(LayoutPresetError::TooBig)
+    ));
 }

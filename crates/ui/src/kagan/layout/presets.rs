@@ -84,6 +84,11 @@ pub(crate) fn init(cx: &mut App) {
     cx.set_global(LayoutOwner(state));
 }
 
+pub(crate) fn entity(cx: &mut App) -> Entity<LayoutState> {
+    init(cx);
+    cx.global::<LayoutOwner>().0.clone()
+}
+
 fn owner(cx: &App) -> Option<Entity<LayoutState>> {
     cx.try_global::<LayoutOwner>().map(|owner| owner.0.clone())
 }

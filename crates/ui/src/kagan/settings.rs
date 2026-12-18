@@ -272,11 +272,13 @@ pub(super) fn state(cx: &mut App) -> Entity<Prefs> {
     })
 }
 
-pub(super) fn watch(prefs: &Entity<Prefs>, cx: &mut Context<Kagan>) -> [Subscription; 3] {
+pub(super) fn watch(prefs: &Entity<Prefs>, cx: &mut Context<Kagan>) -> [Subscription; 4] {
+    let presets = super::layout::presets::entity(cx);
     [
         cx.observe(&kg_core::Updater::global(cx), |_, _, cx| cx.notify()),
         cx.observe(prefs, |_, _, cx| cx.notify()),
         cx.observe(&ThemeState::global(cx), |_, _, cx| cx.notify()),
+        cx.observe(&presets, |_, _, cx| cx.notify()),
     ]
 }
 
