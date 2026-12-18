@@ -4,7 +4,7 @@ use gpui::{Background, BoxShadow, FontWeight, Hsla, SharedString, px};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::component::highlighter::{HighlightTheme, HighlightThemeStyle};
+use super::highlight::{HighlightTheme, HighlightThemeStyle};
 
 use super::color::{
     try_parse_background, try_parse_background_clamped, try_parse_color, try_parse_theme_color,

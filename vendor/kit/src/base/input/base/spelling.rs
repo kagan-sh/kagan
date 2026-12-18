@@ -133,16 +133,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         })
     }
 
-    /// The misspelled word the context menu was last opened on, if it was
-    /// opened on one.
-    pub fn context_menu_misspelling(&self, cx: &App) -> Option<Misspelling> {
-        self.misspelling_at(self.context_menu_offset()?, cx)
-    }
-
-    /// The misspelled word an action acts on: the one the context menu was
-    /// opened on, else the one at the cursor.
+    /// The misspelled word an action acts on: the one at the cursor.
     fn misspelling_acted_on(&self, cx: &App) -> Option<Misspelling> {
-        self.misspelling_at(self.context_menu_offset().unwrap_or(self.cursor()), cx)
+        self.misspelling_at(self.cursor(), cx)
     }
 
     pub(super) fn correct_spelling(

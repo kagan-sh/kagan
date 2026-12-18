@@ -8,12 +8,11 @@ use gpui::{
 };
 
 use super::state::{TextInputState, sync_focused_input_registry};
-use super::{GutterStyle, InputContentType, InputState, sync_native_content_type};
+use super::{InputContentType, InputState, sync_native_content_type};
 use crate::base::InputBase as BaseInput;
-use crate::base::input::Editor as BaseEditor;
 use crate::base::{LayoutDirection, LogicalStyledExt as _};
 use crate::component::ThemeStyled as _;
-use crate::component::button::{Button, ButtonRounded, ButtonVariants as _};
+use crate::component::button::{Button, ButtonVariants as _};
 use crate::component::input::clear_button;
 use crate::component::list::{ListDelegate, ListState};
 use crate::component::spinner::Spinner;
@@ -130,7 +129,6 @@ pub(crate) fn input_style(disabled: bool, cx: &App) -> (Hsla, Hsla) {
 /// A text input element bind to an [`InputState`].
 #[derive(IntoElement)]
 pub struct Input {
-    gutter_style: GutterStyle,
     token_renderer: Option<crate::base::input::InlineTokenRenderer>,
     token_click_listener: Option<crate::base::input::InlineTokenClickListener>,
     token_hover_listener: Option<crate::base::input::InlineTokenHoverListener>,
@@ -236,15 +234,14 @@ impl Input {
 
     /// Builds an input renderer around a state of any kind.
     ///
-    /// `Textarea` and `Editor` render through this. Application code uses
-    /// [`Input::new`], [`super::Textarea`], or [`super::Editor`].
+    /// `Textarea` renders through this. Application code uses
+    /// [`Input::new`] or [`super::Textarea`].
     pub(crate) fn from_state(state: impl Into<TextInputState>) -> Self {
         Self::with_state(state.into())
     }
 
     fn with_state(state: TextInputState) -> Self {
         Self {
-            gutter_style: GutterStyle::default(),
             id: None,
             state,
             size: Size::default(),
@@ -271,11 +268,6 @@ impl Input {
             token_hover_listener: None,
             list: None,
         }
-    }
-
-    pub(crate) fn gutter_style(mut self, style: GutterStyle) -> Self {
-        self.gutter_style = style;
-        self
     }
 
     /// Set the developer-assigned identifier exposed to accessibility clients.
@@ -532,19 +524,16 @@ impl Input {
     }
 
     /// This method must after the refine_style.
-    fn render_editor(
+    fn render_text(
         input_state: TextInputState,
-        gutter_style: GutterStyle,
         search_panel: Option<AnyElement>,
         _: &Window,
     ) -> impl IntoElement {
         v_flex().size_full().children(search_panel).child(
-            div().relative().flex_1().child(match input_state {
-                TextInputState::Editor(state) => BaseEditor::new(&state)
-                    .with_line_number_renderer(gutter_style)
-                    .into_any_element(),
-                state => state.into_any_element(),
-            }),
+            div()
+                .relative()
+                .flex_1()
+                .child(input_state.into_any_element()),
         )
     }
 }
@@ -589,63 +578,24 @@ impl RenderOnce for Input {
         // Which kind of input this registers as follows from the state itself.
         sync_focused_input_registry(&state, window, cx);
 
-        state.ensure_highlighter_factory(
-            crate::component::highlighter::input_highlighter_factory(),
-            cx,
-        );
-        state.set_editor_style(
-            crate::base::input::InputEditorStyle {
-                foreground: cx.theme().foreground,
+        state.set_style(
+            crate::base::input::InputStyle {
                 muted_foreground: cx.theme().muted_foreground,
-                background: cx.theme().editor_background(),
-                border: cx.theme().border,
                 selection: cx.theme().selection,
                 caret: cx.theme().caret,
-                diagnostics: crate::base::input::DiagnosticColors {
-                    error: cx.theme().highlight_theme.style.status.error(cx),
-                    warning: cx.theme().highlight_theme.style.status.warning(cx),
-                    info: cx.theme().highlight_theme.style.status.info(cx),
-                    hint: cx.theme().highlight_theme.style.status.hint(cx),
-                },
-                highlight_styles: cx.theme().highlight_theme.clone(),
-                editor_invisible: cx.theme().highlight_theme.style.editor_invisible,
-                editor_active_line: cx.theme().highlight_theme.style.editor_active_line,
-                editor_gutter_background: cx.theme().highlight_theme.style.editor_gutter_background,
-                fold_icon_renderer: Some(Rc::new(|ix, is_folded| {
-                    Button::new(("fold-icon", ix))
-                        .ghost()
-                        .icon(if is_folded {
-                            IconName::ChevronRight
-                        } else {
-                            IconName::ChevronDown
-                        })
-                        .xsmall()
-                        .rounded(ButtonRounded::Small)
-                        .size(px(14.))
-                        .selected(is_folded)
-                        .into_any_element()
-                })),
+                error: cx.theme().danger,
+                invisible: None,
             },
             cx,
         );
         let presentation = state.presentation(cx);
-        state.set_editor_paddings(
+        state.set_paddings(
             if presentation.is_multi_line() {
-                let gutter_padding = if presentation.is_code_editor() {
-                    self.size.input_px().min(px(6.))
-                } else {
-                    self.size.input_px()
-                };
-                let (left, right) = if presentation.gutter_side().is_left() {
-                    (gutter_padding, self.size.input_px())
-                } else {
-                    (self.size.input_px(), gutter_padding)
-                };
                 Edges {
                     top: self.size.input_py(),
-                    right,
+                    right: self.size.input_px(),
                     bottom: self.size.input_py(),
-                    left,
+                    left: self.size.input_px(),
                 }
             } else {
                 Edges::default()
@@ -720,11 +670,6 @@ impl RenderOnce for Input {
         };
 
         let (bg, _) = input_style(presentation.is_disabled(), cx);
-        let bg = if presentation.is_code_editor() {
-            cx.theme().editor_background()
-        } else {
-            bg
-        };
         let bg = if presentation.is_disabled() {
             bg.opacity(0.5)
         } else {
@@ -841,12 +786,7 @@ impl RenderOnce for Input {
                     .child(p)
             }))
             .when(presentation.is_multi_line(), |this| {
-                this.child(Self::render_editor(
-                    state.clone(),
-                    self.gutter_style,
-                    overlays.search,
-                    window,
-                ))
+                this.child(Self::render_text(state.clone(), overlays.search, window))
             })
             .when(!presentation.is_multi_line(), |this| {
                 this.child(state.clone().into_any_element())

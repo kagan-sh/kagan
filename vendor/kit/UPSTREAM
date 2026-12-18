@@ -43,6 +43,11 @@ local changes:
 - Dropped the unreferenced component/table, component/native_menu, component/notification,
   component/title_bar, component/element_ext, base/table, base/toast, base/value_mapping and
   base/measure modules with their unused deps and test manifest build script.
+- Dropped the unused LSP/code-editor machinery from base/input, component/input and
+  component/highlighter: the Editor element/state, LSP completions, hover, diagnostics,
+  go-to-definition, code actions, folding, line-number gutters, overview ruler, code-editor
+  decorations, indent guides, language configs, syntax context and syntax highlighters. The
+  highlighter theme types now live in component/theme/highlight.rs, and lsp-types is gone.
 
 dropped upstream tests (151):
 

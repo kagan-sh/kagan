@@ -2,9 +2,7 @@ pub use crate::base::{
     ColorTokens, RadiusTokens, SemanticThemeTokens, ShadowTokens, SpacingTokens, TextStyleToken,
     TypographyTokens,
 };
-use crate::component::{
-    highlighter::HighlightTheme, list::ListSettings, scroll::ScrollbarMode, sheet::SheetSettings,
-};
+use crate::component::{list::ListSettings, scroll::ScrollbarMode, sheet::SheetSettings};
 use gpui::{
     App, Global, Hsla, IsZero as _, Pixels, SharedString, Window, WindowAppearance,
     prelude::FluentBuilder as _, px,
@@ -19,6 +17,7 @@ use std::{
 };
 
 mod color;
+mod highlight;
 mod mono_font;
 mod motion;
 mod registry;
@@ -27,6 +26,7 @@ mod system_font;
 mod theme_color;
 
 pub use color::*;
+pub use highlight::*;
 pub use motion::*;
 pub use registry::*;
 pub use schema::*;
@@ -474,15 +474,6 @@ impl Theme {
         } else {
             self.background
         }
-    }
-
-    /// Get the editor background color, if not set, use the input background color.
-    #[inline]
-    pub(crate) fn editor_background(&self) -> Hsla {
-        self.highlight_theme
-            .style
-            .editor_background
-            .unwrap_or_else(|| self.input_background())
     }
 
     /// Returns a snapshot of the semantic design tokens represented by this

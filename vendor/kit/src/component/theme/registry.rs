@@ -1,6 +1,5 @@
-use crate::component::{
-    Theme, ThemeColor, ThemeConfig, ThemeMode, ThemeSet, highlighter::HighlightTheme,
-};
+use super::HighlightTheme;
+use crate::component::{Theme, ThemeColor, ThemeConfig, ThemeMode, ThemeSet};
 #[allow(unused)]
 use anyhow::Result;
 use gpui::{App, Global, SharedString};

@@ -863,7 +863,6 @@ pub struct Scrollbar {
     viewport_bounds: Option<Bounds<Pixels>>,
     // Scroll range may use a smaller viewport than the padded track bounds.
     scroll_viewport_size: Option<Size<Pixels>>,
-    horizontal_viewport_bounds: Option<Bounds<Pixels>>,
     use_layout_bounds: bool,
     /// Maximum frames per second for scrolling by drag. Default is 120 FPS.
     ///
@@ -890,7 +889,6 @@ impl Scrollbar {
             scroll_size: None,
             viewport_bounds: None,
             scroll_viewport_size: None,
-            horizontal_viewport_bounds: None,
             use_layout_bounds: false,
             styles: ScrollbarStyles::default(),
         }
@@ -913,13 +911,6 @@ impl Scrollbar {
     /// NOTE: In most cases, you don't need to set a specific id for scrollbar.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
-        self
-    }
-
-    /// Editors can exclude a fixed gutter from horizontal scrolling while the
-    /// vertical track stays at the outside edge of the full viewport.
-    pub(crate) fn horizontal_viewport_bounds(mut self, bounds: Bounds<Pixels>) -> Self {
-        self.horizontal_viewport_bounds = Some(bounds);
         self
     }
 
@@ -1010,11 +1001,6 @@ impl Scrollbar {
     #[doc(hidden)]
     pub const fn width() -> Pixels {
         WIDTH
-    }
-
-    /// The width of a track this theme gives scrollbars without styles of their own.
-    pub(crate) fn themed_track_width(cx: &App) -> Pixels {
-        cx.theme().scrollbar.styles().track.width.unwrap_or(WIDTH)
     }
 
     fn track_width(&self, cx: &App) -> Pixels {
@@ -1461,11 +1447,7 @@ impl Element for Scrollbar {
 
         for axis in self.axis.all().into_iter() {
             let is_vertical = axis.is_vertical();
-            let viewport = if is_vertical {
-                hitbox.bounds
-            } else {
-                self.horizontal_viewport_bounds.unwrap_or(hitbox.bounds)
-            };
+            let viewport = hitbox.bounds;
             let track_width = self.track_width(cx);
             let (scroll_area_size, container_size, scroll_viewport_size, scroll_position) =
                 if is_vertical {

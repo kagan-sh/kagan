@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use gpui::{HighlightStyle, Hsla, StyledText};
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffSide};
-use kg_kit::component::highlighter::HighlightTheme;
+use kg_kit::component::theme::HighlightTheme;
 
 mod languages;
 mod tokenizer;

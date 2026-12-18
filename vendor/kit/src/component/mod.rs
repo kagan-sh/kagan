@@ -21,7 +21,6 @@ pub mod button;
 pub mod checkbox;
 pub mod command;
 pub mod dialog;
-pub mod highlighter;
 pub mod input;
 pub mod kbd;
 pub mod label;
@@ -73,7 +72,6 @@ pub fn init(cx: &mut App) {
     global_state::init(cx);
     root::init(cx);
     crate::base::init(cx);
-    input::init(cx);
     sheet::init(cx);
     list::init(cx);
     command::init(cx);

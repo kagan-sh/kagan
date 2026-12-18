@@ -32,7 +32,7 @@ actions!(
     ]
 );
 
-pub(super) struct SearchPanel<M: crate::component::input::overlay::OverlayMode> {
+pub(super) struct SearchPanel<M: crate::base::input::InputModeKind> {
     editor: WeakEntity<InputBaseState<M>>,
     search_input: Entity<InputState>,
     replace_input: Entity<InputState>,
@@ -42,7 +42,7 @@ pub(super) struct SearchPanel<M: crate::component::input::overlay::OverlayMode> 
     _subscriptions: Vec<Subscription>,
 }
 
-impl<M: crate::component::input::overlay::OverlayMode> SearchPanel<M> {
+impl<M: crate::base::input::InputModeKind> SearchPanel<M> {
     pub(super) fn replace_mode(&self) -> bool {
         self.session.replace_mode
     }
@@ -274,13 +274,13 @@ impl<M: crate::component::input::overlay::OverlayMode> SearchPanel<M> {
     }
 }
 
-impl<M: crate::component::input::overlay::OverlayMode> Focusable for SearchPanel<M> {
+impl<M: crate::base::input::InputModeKind> Focusable for SearchPanel<M> {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.search_input.read(cx).focus_handle(cx)
     }
 }
 
-impl<M: crate::component::input::overlay::OverlayMode> Render for SearchPanel<M> {
+impl<M: crate::base::input::InputModeKind> Render for SearchPanel<M> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.session.open {
             return Empty.into_any_element();

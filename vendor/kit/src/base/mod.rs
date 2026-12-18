@@ -89,7 +89,7 @@ pub use focus_trap::active_focus_trap;
 pub use geometry::*;
 pub use global_state::{DeferredPopover, GlobalState};
 pub use index_path::IndexPath;
-pub use input::{Editor, Input, InputBase, InputStyles, Textarea};
+pub use input::{Input, InputBase, InputStyles, Textarea};
 pub use layout_direction::{LayoutDirection, LogicalStyledExt};
 pub use list_settings::ListSettings;
 #[cfg(target_os = "macos")]

@@ -28,7 +28,24 @@ pub struct InputEdit {
     pub new_end_position: Point,
 }
 
-use lsp_types::Position;
+/// A zero-based line and character position.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Position {
+    pub line: u32,
+    pub character: u32,
+}
+
+impl Position {
+    pub fn new(line: u32, character: u32) -> Self {
+        Self { line, character }
+    }
+}
+
+impl From<(u32, u32)> for Position {
+    fn from((line, character): (u32, u32)) -> Self {
+        Self { line, character }
+    }
+}
 
 /// An iterator over the lines of a `Rope`.
 pub struct RopeLines<'a> {

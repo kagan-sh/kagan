@@ -24,7 +24,6 @@ data-url = "0.3"
 futures = "0.3"
 html5ever = "0.27"
 image = { version = "0.25", default-features = false, optional = true }
-lsp-types = { version = "0.97.0", features = ["proposed"] }
 markdown = { version = "1.0.0", features = ["serde"] }
 markup5ever_rcdom = "0.3.0"
 ropey = { version = "=2.0.0-beta.1", features = ["metric_chars", "metric_lines_lf", "metric_utf16"] }

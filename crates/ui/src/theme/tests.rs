@@ -3,7 +3,7 @@ use kg_domain::{
     Link, ProjectId, Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp,
     Visibility,
 };
-use kg_kit::component::highlighter::HighlightTheme;
+use kg_kit::component::theme::HighlightTheme;
 
 use super::colors::{Families, highlight};
 use super::*;

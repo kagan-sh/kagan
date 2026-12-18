@@ -591,14 +591,6 @@ impl TextWrapper {
         (&self.font, self.font_size)
     }
 
-    /// Wrap the next whole-text update at `wrap_width`, leaving the current rows as they are.
-    /// Ignored when the text is not wrapped.
-    pub(crate) fn prepare_wrap_width(&mut self, wrap_width: Pixels) {
-        if self.wrap_width.is_some() {
-            self.wrap_width = Some(wrap_width);
-        }
-    }
-
     pub(crate) fn set_wrap_width(&mut self, wrap_width: Option<Pixels>, cx: &mut App) {
         if wrap_width == self.wrap_width {
             return;
