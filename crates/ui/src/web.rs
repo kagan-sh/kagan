@@ -99,8 +99,8 @@ code{padding:0 var(--space-xs);background:var(--surface);border-radius:var(--rad
 .kagan-select{box-sizing:border-box;min-height:var(--control);padding:0 var(--space-sm);background:var(--bg);color:var(--ink);border:1px solid var(--input);border-radius:var(--radius-md);font-family:var(--font-ui);font-size:var(--text-small);cursor:pointer}
 .kagan-status{display:inline-flex;align-items:center;gap:var(--space-xs);color:var(--muted);font-size:var(--text-small);white-space:nowrap;vertical-align:middle}
 .kagan-status::before{content:"";flex:none;display:inline-block;width:calc(var(--space-md) + var(--space-xs));height:calc(var(--space-md) + var(--space-xs));background-color:currentColor}
-.kagan-status[data-status="idle"],.kagan-status[data-status="pending"]{color:var(--muted)}
-.kagan-status[data-status="idle"]::before,.kagan-status[data-status="pending"]::before{background:radial-gradient(circle,var(--muted) 0,var(--muted) calc(var(--space-xs) / 2),transparent calc(var(--space-xs) / 2))}
+.kagan-status[data-status="idle"],.kagan-status[data-status="pending"]{color:var(--idle)}
+.kagan-status[data-status="idle"]::before,.kagan-status[data-status="pending"]::before{background:radial-gradient(circle,var(--idle) 0,var(--idle) calc(var(--space-xs) / 2),transparent calc(var(--space-xs) / 2))}
 .kagan-status[data-status="starting"],.kagan-status[data-status="active"],.kagan-status[data-status="stopping"]{color:var(--working)}
 .kagan-status[data-status="starting"]::before,.kagan-status[data-status="active"]::before,.kagan-status[data-status="stopping"]::before{background-color:var(--working);-webkit-mask:url("/__kagan/marks/seal-working.svg") center/contain no-repeat;mask:url("/__kagan/marks/seal-working.svg") center/contain no-repeat;animation:kagan-spin .8s linear infinite}
 .kagan-status[data-status="error"]{color:var(--failed)}
@@ -245,6 +245,7 @@ pub(crate) fn workbench_theme_of(state: &ThemeState) -> kg_plugins::WorkbenchThe
 fn workbench_colors(palette: &kg_domain::Palette) -> kg_plugins::WorkbenchColors {
     kg_plugins::WorkbenchColors {
         bg: palette.bg.hex(),
+        sky: palette.sky().hex(),
         surface: palette.surface.hex(),
         sidebar: palette.surface.hex(),
         raised: palette.raised.hex(),
@@ -254,11 +255,12 @@ fn workbench_colors(palette: &kg_domain::Palette) -> kg_plugins::WorkbenchColors
         line: palette.line.hex(),
         accent: palette.accent.hex(),
         action: palette.action.unwrap_or(palette.ink).hex(),
-        action_ink: palette.bg.hex(),
+        action_ink: palette.primary_foreground.hex(),
         focus: palette.ink.hex(),
         needs: palette.needs.hex(),
         working: palette.working.hex(),
         failed: palette.failed.hex(),
+        idle: palette.idle.hex(),
         added: palette.added().hex(),
         selection: palette.selection().hex(),
         input: palette.input().hex(),
@@ -299,6 +301,7 @@ fn tokens(
     let px = |value: u16| format!("{value}px");
     let mut tokens: Vec<(&'static str, String)> = [
         ("--bg", colors.bg),
+        ("--sky", colors.sky),
         ("--surface", colors.surface),
         ("--raised", colors.raised),
         ("--hover", colors.hover),
@@ -311,6 +314,7 @@ fn tokens(
         ("--focus", colors.focus),
         ("--needs", colors.needs),
         ("--failed", colors.failed),
+        ("--idle", colors.idle),
         ("--added", colors.added),
         ("--working", colors.working),
         ("--selection", colors.selection),

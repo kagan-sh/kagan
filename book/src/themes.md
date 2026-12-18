@@ -26,7 +26,7 @@ kg theme set night dark
 1. Click **Copy <theme>** in Settings → Appearance.
 2. Change the colors in the file that opens, and save.
 
-kagan copies the current theme to `<id>-copy.json`. The window changes about one second after you save.
+kagan copies the current theme to `<id>-copy.json`. The window changes as soon as you save.
 
 From a terminal, you pick the name:
 

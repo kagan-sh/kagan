@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use gpui::SharedString;
 use gpui::{
@@ -144,38 +143,6 @@ impl ThemeState {
             .then(|| self.dir.join(format!("{id}.json")))
     }
 
-    // Reads the user folder only when its files change, so an idle window does no theme work
-    // between edits.
-    fn watch(folder: PathBuf, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| {
-            if this.update(cx, Self::load_settings).is_err() {
-                return;
-            }
-            let mut seen = None;
-            loop {
-                let probe = folder.clone();
-                let signature = cx.background_spawn(async move { signature(&probe) }).await;
-                if seen.as_ref() != Some(&signature) {
-                    seen = Some(signature);
-                    let read = folder.clone();
-                    let user = cx.background_spawn(async move { read_user(&read) }).await;
-                    if this
-                        .update(cx, |this, cx| {
-                            this.user = user;
-                            this.refresh(this.settings.clone(), cx);
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-                cx.background_executor()
-                    .timer(Duration::from_millis(500))
-                    .await;
-            }
-        })
-    }
-
     fn new(dir: PathBuf, cx: &mut Context<Self>) -> Self {
         let settings = ThemeSettings::default();
         let file = default_theme();
@@ -184,7 +151,7 @@ impl ThemeState {
         let mode = resolve(settings.mode, system);
         let palette = palette(&file, mode).clone();
         apply(&file, mode, &Families::default(), cx);
-        let watch = Self::watch(dir.clone(), cx);
+        let watch = super::watch::spawn(dir.clone(), cx);
         let changed = cx.subscribe(&Workspace::global(cx), |this, _, event, cx| {
             if matches!(event, WorkspaceEvent::Changed) {
                 this.load_settings(cx);
@@ -291,7 +258,7 @@ impl ThemeState {
         self.icon_fonts = (!icons.is_empty()).then(|| FontFallbacks::from_fonts(icons));
     }
 
-    fn load_settings(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
         let task = Workspace::dispatch(Op::Theme(ThemeOp::Get), cx);
         let [ui, terminal] = [prefs::FONT_UI, prefs::FONT_TERMINAL].map(|key| {
             Workspace::dispatch(Op::Preference(PreferenceOp::Get { key: key.into() }), cx)
@@ -342,6 +309,11 @@ impl ThemeState {
             self.plugins = plugins;
             self.refresh(self.settings.clone(), cx);
         }
+    }
+
+    pub(super) fn set_user(&mut self, user: Vec<CatalogEntry>, cx: &mut Context<Self>) {
+        self.user = user;
+        self.refresh(self.settings.clone(), cx);
     }
 
     fn refresh(&mut self, settings: ThemeSettings, cx: &mut Context<Self>) {
@@ -662,26 +634,6 @@ pub(crate) fn copy_id(cx: &App) -> String {
 pub(crate) fn init_in(dir: PathBuf, cx: &mut App) {
     let state = cx.new(|cx| ThemeState::new(dir, cx));
     cx.set_global(ThemeOwner(state));
-}
-
-// What the folder held last time: names, sizes and times. A stat is far cheaper than reading and
-// parsing every file on the half-second timer, and one changed file is enough to read them again.
-pub(super) fn signature(
-    dir: &Path,
-) -> Vec<(std::ffi::OsString, Option<std::time::SystemTime>, u64)> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut files: Vec<_> = entries
-        .flatten()
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|entry| {
-            let meta = entry.metadata().ok()?;
-            Some((entry.file_name(), meta.modified().ok(), meta.len()))
-        })
-        .collect();
-    files.sort();
-    files
 }
 
 pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {

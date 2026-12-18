@@ -350,10 +350,7 @@ pub(in crate::tests) fn use_fake_providers(cx: &mut TestAppContext, data: &Path,
     use_environment(cx, &bin, Path::new("/bin/sh"));
 }
 
-pub(in crate::tests) fn host_then(
-    cx: &mut TestAppContext,
-    install: impl FnOnce(&Path),
-) -> tempfile::TempDir {
+pub(crate) fn host_then(cx: &mut TestAppContext, install: impl FnOnce(&Path)) -> tempfile::TempDir {
     let data = app_then(cx, install);
     let started = cx.update(kg_plugins::init);
     cx.foreground_executor().block_test(started).unwrap();
@@ -698,10 +695,7 @@ pub(in crate::tests) fn thread_status(cx: &mut TestAppContext, id: &ThreadId) ->
 }
 
 #[track_caller]
-pub(in crate::tests) fn wait_until(
-    cx: &mut TestAppContext,
-    done: impl FnMut(&mut TestAppContext) -> bool,
-) {
+pub(crate) fn wait_until(cx: &mut TestAppContext, done: impl FnMut(&mut TestAppContext) -> bool) {
     wait_or_report(cx, WAIT_LIMIT, done, |_| String::new());
 }
 

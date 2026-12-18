@@ -13,6 +13,7 @@ kg-plugins.workspace = true
 gpui-fast = { workspace = true, features = ["offscreen"] }
 kg-kit = { workspace = true, features = ["offscreen"] }
 kg-webview.workspace = true
+kg-watch.workspace = true
 async-channel.workspace = true
 serde_json.workspace = true
 serde.workspace = true
