@@ -79,7 +79,7 @@ impl super::Store {
     /// Screens whose run is still the latest `Started`, without their replay. A row outside the
     /// bound comes back with `screen_kept` clear, so a reader never builds a terminal from it.
     pub fn screens(&self) -> Result<Vec<ScreenRow>> {
-        let mut statement = self.conn.prepare(&format!(
+        let mut statement = self.conn.prepare_cached(&format!(
             "SELECT thread_id, started_seq, cols, rows, length(replay) AS replay_len, \
                 history_dropped, screen_kept \
              FROM terminal_screens WHERE started_seq = {}",
@@ -93,14 +93,11 @@ impl super::Store {
     pub fn screen_replay(&self, id: &ThreadId) -> Result<Option<Vec<u8>>> {
         Ok(self
             .conn
-            .query_row(
-                &format!(
-                    "SELECT replay FROM terminal_screens WHERE thread_id = ?1 AND started_seq = {}",
-                    super::latest_start("terminal_screens.thread_id")
-                ),
-                [Text(id)],
-                |row| row.get(0),
-            )
+            .prepare_cached(&format!(
+                "SELECT replay FROM terminal_screens WHERE thread_id = ?1 AND started_seq = {}",
+                super::latest_start("terminal_screens.thread_id")
+            ))?
+            .query_row([Text(id)], |row| row.get(0))
             .optional()?)
     }
 }
