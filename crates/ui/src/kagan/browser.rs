@@ -184,10 +184,7 @@ impl Browser {
                 self.asks = None;
             }
         }
-        self.note = None;
-        self.address.update(cx, |address, cx| {
-            address.set_value(String::new(), window, cx);
-        });
+        self.clear_state(window, cx);
     }
 
     pub(super) fn leave_thread(&mut self, window: &mut Window, cx: &mut App) {
@@ -202,6 +199,10 @@ impl Browser {
                 self.asks = None;
             }
         }
+        self.clear_state(window, cx);
+    }
+
+    fn clear_state(&mut self, window: &mut Window, cx: &mut App) {
         self.note = None;
         self.address.update(cx, |address, cx| {
             address.set_value(String::new(), window, cx);

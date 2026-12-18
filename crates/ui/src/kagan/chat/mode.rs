@@ -109,6 +109,17 @@ pub(super) fn describe(option: &ThreadOption, current: &ThreadOptionValue) -> St
     }
 }
 
+fn mode_chip(chip: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::Div> {
+    chip.h(px(control_height(cx)))
+        .min_w_0()
+        .flex_shrink(0.)
+        .max_w(px(geo::MODE_MAX))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .rounded(px(radius(cx)))
+        .type_caption(cx)
+}
+
 fn value_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
@@ -125,7 +136,6 @@ fn value_chip(
     let tooltip = describe(option, current);
     let id = format!("chat-option-{}", option.id);
     let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
-    let button_id = format!("{id}-button");
     let muted = cx.theme().muted_foreground;
     let ink = if risky {
         cx.theme().warning
@@ -134,31 +144,26 @@ fn value_chip(
     };
     // A mode takes no ceiling from its text, so without MODE_MAX it pushes the chip and Send out;
     // 220 leaves the chip and the 24pt Send room in the narrowest bar.
-    let button = interactive_chip(SharedString::from(button_id), &focus, cx)
-        .h(px(control_height(cx)))
-        .min_w_0()
-        .flex_shrink(0.)
-        .max_w(px(geo::MODE_MAX))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .rounded(px(radius(cx)))
-        .type_caption(cx)
-        .text_color(ink)
-        .hover(|chip| chip.bg(cx.theme().list_hover))
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-        .when(risky, |chip| {
-            chip.child(Icon::new(IconName::TriangleAlert).xsmall().text_color(ink))
-        })
-        .child(Icon::new(icon(option)).xsmall().text_color(muted))
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .child(value.clone()),
-        )
-        .child(Icon::new(IconName::ChevronDown).xsmall().text_color(muted));
+    let button = mode_chip(
+        interactive_chip(SharedString::from(format!("{id}-button")), &focus, cx),
+        cx,
+    )
+    .text_color(ink)
+    .hover(|chip| chip.bg(cx.theme().list_hover))
+    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+    .when(risky, |chip| {
+        chip.child(Icon::new(IconName::TriangleAlert).xsmall().text_color(ink))
+    })
+    .child(Icon::new(icon(option)).xsmall().text_color(muted))
+    .child(
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .child(value.clone()),
+    )
+    .child(Icon::new(IconName::ChevronDown).xsmall().text_color(muted));
     let handles: Vec<FocusHandle> = option
         .values
         .iter()
@@ -508,32 +513,27 @@ fn switch_chip(
             .xsmall()
             .text_color(if live { ink } else { cx.theme().warning })
     });
-    let toggle = interactive_chip(ElementId::Name(format!("{id}-button").into()), &focus, cx)
-        .h(px(control_height(cx)))
-        .min_w_0()
-        .flex_shrink(0.)
-        .max_w(px(geo::MODE_MAX))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .rounded(px(radius(cx)))
-        .type_caption(cx)
-        .when(live, |chip| chip.bg(fill).text_color(ink))
-        .when(!live, |chip| {
-            chip.text_color(cx.theme().foreground)
-                .hover(|chip| chip.bg(cx.theme().list_hover))
-        })
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-        .on_click(flip)
-        .child(Icon::new(icon(option)).xsmall().text_color(icon_color))
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .child(option.name.clone()),
-        )
-        .children(mark);
+    let toggle = mode_chip(
+        interactive_chip(ElementId::Name(format!("{id}-button").into()), &focus, cx),
+        cx,
+    )
+    .when(live, |chip| chip.bg(fill).text_color(ink))
+    .when(!live, |chip| {
+        chip.text_color(cx.theme().foreground)
+            .hover(|chip| chip.bg(cx.theme().list_hover))
+    })
+    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+    .on_click(flip)
+    .child(Icon::new(icon(option)).xsmall().text_color(icon_color))
+    .child(
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .child(option.name.clone()),
+    )
+    .children(mark);
     reported(
         ElementId::Name(id.into()),
         Facts {

@@ -1,5 +1,5 @@
 use gpui::{
-    Anchor, AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    Anchor, AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
@@ -60,6 +60,29 @@ pub(super) fn chip(
     Some(open_chip(view, &name, &tip, icon, label, window, cx))
 }
 
+fn chip_contents(icon: IconName, name: &str, cx: &App) -> [AnyElement; 3] {
+    let muted = cx.theme().muted_foreground;
+    [
+        Icon::new(icon)
+            .xsmall()
+            .text_color(muted)
+            .into_any_element(),
+        div()
+            .min_w_0()
+            .max_w(px(geo::PROJECT_CHIP_MAX))
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .type_caption(cx)
+            .child(name.to_owned())
+            .into_any_element(),
+        Icon::new(IconName::ChevronDown)
+            .xsmall()
+            .text_color(muted)
+            .into_any_element(),
+    ]
+}
+
 fn archived_chip(
     name: &str,
     tip: &str,
@@ -75,26 +98,7 @@ fn archived_chip(
         .gap(px(space(SpaceStep::Xs, cx)))
         .rounded(px(crate::theme::radius(cx)))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .child(
-            Icon::new(icon)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .max_w(px(geo::PROJECT_CHIP_MAX))
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .type_caption(cx)
-                .child(name.to_owned()),
-        )
-        .child(
-            Icon::new(IconName::ChevronDown)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        );
+        .children(chip_contents(icon, name, cx));
     reported(
         "chat-project",
         Facts {
@@ -119,7 +123,6 @@ fn open_chip(
         return div().into_any_element();
     };
     let tip = tip.to_owned();
-    let name = name.to_owned();
     let button = interactive_chip("chat-project-chip-button", &focus, cx)
         .h(px(crate::theme::control_height(cx)))
         .px(px(space(SpaceStep::Sm, cx)))
@@ -134,26 +137,7 @@ fn open_chip(
                 cx.stop_propagation();
             }
         }))
-        .child(
-            Icon::new(icon)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .max_w(px(geo::PROJECT_CHIP_MAX))
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .type_caption(cx)
-                .child(name),
-        )
-        .child(
-            Icon::new(IconName::ChevronDown)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        );
+        .children(chip_contents(icon, name, cx));
     let opened = cx.weak_entity();
     let closed = cx.weak_entity();
     let escaped = cx.weak_entity();

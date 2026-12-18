@@ -1,24 +1,29 @@
 use std::collections::HashMap;
 
 use super::super::{
-    Token, byte, count_work, emit, is_ident_start, line_end, punctuation, quoted_end, scan_nested,
-    starts, step,
+    Token, byte, count_work, emit, is_ident_start, line_end, punctuation_or_step, quoted_end,
+    scan_nested, starts, step,
 };
 use super::{next_nonspace_pos_within, trim_end_range};
 
-fn fence_start(text: &str, start: usize, end: usize) -> Option<(usize, u8, usize, usize)> {
-    let bytes = text.as_bytes();
+fn fence_indent(bytes: &[u8], start: usize, end: usize) -> Option<usize> {
     let mut i = start;
     let mut spaces = 0;
     while i < end && bytes[i] == b' ' && spaces < 4 {
         i += 1;
         spaces += 1;
     }
-    if spaces >= 4 || i >= end || !matches!(bytes[i], b'`' | b'~') {
+    (spaces < 4 && i < end).then_some(i)
+}
+
+fn fence_start(text: &str, start: usize, end: usize) -> Option<(usize, u8, usize, usize)> {
+    let bytes = text.as_bytes();
+    let begin = fence_indent(bytes, start, end)?;
+    if !matches!(bytes[begin], b'`' | b'~') {
         return None;
     }
-    let marker = bytes[i];
-    let begin = i;
+    let marker = bytes[begin];
+    let mut i = begin;
     while i < end && bytes[i] == marker {
         i += 1;
     }
@@ -28,15 +33,9 @@ fn fence_start(text: &str, start: usize, end: usize) -> Option<(usize, u8, usize
 
 fn fence_close(text: &str, start: usize, end: usize, marker: u8, count: usize) -> bool {
     let bytes = text.as_bytes();
-    let mut i = start;
-    let mut spaces = 0;
-    while i < end && bytes[i] == b' ' && spaces < 4 {
-        i += 1;
-        spaces += 1;
-    }
-    if spaces >= 4 {
+    let Some(mut i) = fence_indent(bytes, start, end) else {
         return false;
-    }
+    };
     let begin = i;
     while i < end && bytes[i] == marker {
         i += 1;
@@ -440,12 +439,7 @@ fn html_attrs(text: &str, start: usize, base: usize, out: &mut Vec<Token>) -> (u
             emit(out, base, begin, i, "attribute");
             continue;
         }
-        if let Some((name, end)) = punctuation(text, i, bytes[i]) {
-            emit(out, base, i, end, name);
-            i = end;
-            continue;
-        }
-        i = step(text, i);
+        i = punctuation_or_step(text, i, bytes[i], base, out);
     }
     (bytes.len(), false)
 }

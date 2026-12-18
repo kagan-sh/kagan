@@ -286,10 +286,7 @@ impl ChatView {
         let focus = text.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         let watch = cx.subscribe_in(&text, window, |this, _, event, window, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.notice = None;
-                cx.notify();
-            }
+            this.edited(event, cx);
             if let InputEvent::PressEnter {
                 shift: false,
                 secondary: false,
@@ -348,12 +345,11 @@ impl ChatView {
         let focus = text.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         let watch = cx.subscribe_in(&text, window, |this, _, event, window, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.notice = None;
-                if let Some(open) = this.editing_sent_seq() {
-                    this.remeasure_row(open, cx);
-                }
-                cx.notify();
+            this.edited(event, cx);
+            if matches!(event, InputEvent::Change)
+                && let Some(open) = this.editing_sent_seq()
+            {
+                this.remeasure_row(open, cx);
             }
             if let InputEvent::PressEnter {
                 shift: false,
@@ -683,12 +679,20 @@ impl ChatView {
         tail && !self.thread_busy(cx) && self.queue_empty(cx)
     }
 
-    fn focused_message(&self, candidates: &[u64], window: &Window) -> Option<u64> {
-        candidates.iter().copied().find(|seq| {
+    fn edited(&mut self, event: &InputEvent, cx: &mut Context<Self>) {
+        if matches!(event, InputEvent::Change) {
+            self.notice = None;
+            cx.notify();
+        }
+    }
+
+    fn pick_target(&self, candidates: Vec<u64>, window: &Window) -> Option<u64> {
+        let focused = candidates.iter().copied().find(|seq| {
             self.message_focus
                 .get(seq)
                 .is_some_and(|focus| focus.is_focused(window))
-        })
+        });
+        focused.or(candidates.into_iter().max())
     }
 
     pub(super) fn edit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -702,10 +706,7 @@ impl ChatView {
             })
             .map(|message| message.key)
             .collect();
-        let Some(target) = self
-            .focused_message(&candidates, window)
-            .or(candidates.into_iter().max())
-        else {
+        let Some(target) = self.pick_target(candidates, window) else {
             self.notice = Some(ComposerNote::hint(
                 "This agent cannot fork this conversation.",
             ));
@@ -725,10 +726,7 @@ impl ChatView {
             })
             .map(|message| message.key)
             .collect();
-        let Some(target) = self
-            .focused_message(&candidates, window)
-            .or(candidates.into_iter().max())
-        else {
+        let Some(target) = self.pick_target(candidates, window) else {
             self.notice = Some(ComposerNote::hint("Nothing to continue yet."));
             cx.notify();
             return;

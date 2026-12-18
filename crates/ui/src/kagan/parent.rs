@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
 use gpui::{
-    Anchor, AnyElement, App, Context, Edges, ElementId, FocusHandle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _,
-    Window, anchored, deferred, div, px,
+    AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{MAX_THREAD_HIERARCHY_DEPTH, Op, Thread, ThreadId, ThreadOp, Visibility};
 use kg_kit::component::input::InputEvent;
@@ -11,7 +10,7 @@ use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_kit::component::{ActiveTheme as _, h_flex};
 
 use super::Kagan;
-use super::controls::{control, menu_item};
+use super::controls::{action_row, anchored_card, control, menu_item};
 use super::search::{CardAction, SearchCard};
 use super::shown::ThreadPick;
 use crate::design::fixed;
@@ -42,47 +41,32 @@ pub(crate) fn eligible_parents(current: &Thread, threads: &[Thread]) -> Vec<Thre
     eligible
 }
 
-fn is_descendant(threads: &[Thread], id: &ThreadId, ancestor: &ThreadId) -> bool {
+fn ancestors<'a>(threads: &'a [Thread], id: &ThreadId) -> impl Iterator<Item = &'a ThreadId> {
     let mut next = threads
         .iter()
         .find(|thread| &thread.id == id)
         .and_then(|thread| thread.parent_thread_id.as_ref());
     let mut guard = threads.len();
-    while let Some(parent) = next {
-        if parent == ancestor {
-            return true;
+    std::iter::from_fn(move || {
+        let parent = next?;
+        if guard == 0 {
+            return None;
         }
         next = threads
             .iter()
             .find(|thread| &thread.id == parent)
             .and_then(|thread| thread.parent_thread_id.as_ref());
         guard = guard.saturating_sub(1);
-        if guard == 0 {
-            break;
-        }
-    }
-    false
+        Some(parent)
+    })
+}
+
+fn is_descendant(threads: &[Thread], id: &ThreadId, ancestor: &ThreadId) -> bool {
+    ancestors(threads, id).any(|parent| parent == ancestor)
 }
 
 fn chain_depth(threads: &[Thread], id: &ThreadId) -> usize {
-    let mut depth = 1;
-    let mut next = threads
-        .iter()
-        .find(|thread| &thread.id == id)
-        .and_then(|thread| thread.parent_thread_id.as_ref());
-    let mut guard = threads.len();
-    while let Some(parent) = next {
-        depth += 1;
-        next = threads
-            .iter()
-            .find(|thread| &thread.id == parent)
-            .and_then(|thread| thread.parent_thread_id.as_ref());
-        guard = guard.saturating_sub(1);
-        if guard == 0 {
-            break;
-        }
-    }
-    depth
+    1 + ancestors(threads, id).count()
 }
 
 fn subtree_depth(threads: &[Thread], id: &ThreadId) -> usize {
@@ -191,8 +175,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let back = self.card_return(thread, window, cx);
-        self.dismiss_thread_menus(cx);
+        let back = self.open_card(thread, window, cx);
         self.title.move_card = None;
         let mut card =
             SearchCard::new(
@@ -258,11 +241,7 @@ impl Kagan {
         let Some(card) = self.title.parent_card.take() else {
             return;
         };
-        match card.back {
-            Some(back) => window.focus(&back, cx),
-            None => self.focus_work(window, cx),
-        }
-        cx.notify();
+        self.restore_card(card.back, window, cx);
     }
 
     pub(super) fn set_thread_parent(
@@ -346,37 +325,15 @@ impl Kagan {
             cx,
         ))
         .child(rows)
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .type_caption(cx)
-                        .text_color(muted)
-                        .child("Only threads in this project are listed."),
-                )
-                .child(crate::design::Keycap::new("thread-parent-esc", "esc")),
-        );
-        div()
-            .absolute()
-            .bottom_0()
-            .right_0()
-            .w_0()
-            .h_0()
-            .child(deferred(
-                anchored()
-                    .anchor(Anchor::TopRight)
-                    .snap_to_window_with_margin(Edges::all(px(crate::theme::space(
-                        crate::theme::SpaceStep::Sm,
-                        cx,
-                    ))))
-                    .child(card),
-            ))
-            .into_any_element()
+        .child(action_row(
+            div()
+                .type_caption(cx)
+                .text_color(muted)
+                .child("Only threads in this project are listed."),
+            [crate::design::Keycap::new("thread-parent-esc", "esc").into_any_element()],
+            cx,
+        ));
+        anchored_card(card, cx)
     }
 
     fn parent_card_rows(card: &ParentCard, cx: &mut Context<Self>) -> AnyElement {

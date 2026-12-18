@@ -7,10 +7,9 @@ use crate::design::{IconButton, SpaceScale as _, SpaceStep, fixed, space};
 use crate::ui_registry::Facts;
 use gpui::{
     Action, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Keystroke,
-    ParentElement as _, Role, Styled as _, Window, div, px,
+    ParentElement as _, Styled as _, Window, div, px,
 };
 use kg_kit::component::checkbox::Checkbox;
-use kg_kit::component::kbd::Kbd;
 use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::{ActiveTheme as _, Disableable as _, h_flex};
 use kg_kit::icons::IconName;
@@ -167,19 +166,11 @@ fn more_item(
     run: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> PopupMenuItem {
     let item = PopupMenuItem::element(move |_, cx| {
-        control(
+        crate::kagan::controls::menu_item_kbd(
             ElementId::Name(id.into()),
-            Facts {
-                role: Role::MenuItem,
-                ..Facts::button(label)
-            },
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .justify_between()
-                .gap(px(space(SpaceStep::Md, cx)))
-                .child(label)
-                .children(keys.iter().cloned().map(Kbd::new)),
+            label,
+            keys.clone(),
+            px(space(SpaceStep::Md, cx)),
         )
     })
     .on_click(move |event, window, cx| run(event, window, cx));

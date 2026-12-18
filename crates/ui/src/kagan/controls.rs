@@ -1,9 +1,12 @@
+use std::path::PathBuf;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, FocusHandle,
-    Font, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement, Keystroke,
-    LayoutId, ParentElement as _, Pixels, Point, Position, Role, SharedString, Size,
-    StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window, deferred, div, point, px,
+    Action, Anchor, AnyElement, App, Bounds, ClickEvent, Context, Edges, Element, ElementId,
+    Entity, FocusHandle, Font, GlobalElementId, Hsla, InspectorElementId, InteractiveElement,
+    IntoElement, Keystroke, LayoutId, ParentElement as _, Pixels, Point, Position, Role,
+    SharedString, Size, StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window,
+    anchored, deferred, div, point, px,
 };
 use kg_domain::{PluginId, Program, ProgramSource};
 use kg_kit::base::actions::{Cancel, Confirm};
@@ -15,7 +18,7 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{ActiveTheme as _, Sizable as _};
 
 use super::Kagan;
-use crate::design::{self, SpaceScale as _, control_height, geometry::forms};
+use crate::design::{self, SpaceScale as _, SpaceStep, control_height, geometry::forms, space};
 use crate::theme::{TypeScale as _, fixed};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -41,12 +44,55 @@ pub(super) fn state_mark(
         .into_any_element()
 }
 
-pub(super) fn menu_item(id: &'static str, label: &'static str) -> impl IntoElement {
+pub(super) fn anchored_card(card: impl IntoElement + 'static, cx: &App) -> AnyElement {
+    div()
+        .absolute()
+        .bottom_0()
+        .right_0()
+        .w_0()
+        .h_0()
+        .child(deferred(
+            anchored()
+                .anchor(Anchor::TopRight)
+                .snap_to_window_with_margin(Edges::all(px(space(SpaceStep::Sm, cx))))
+                .child(card),
+        ))
+        .into_any_element()
+}
+
+pub(super) fn action_row(
+    lead: impl IntoElement,
+    actions: impl IntoIterator<Item = AnyElement>,
+    cx: &App,
+) -> impl IntoElement {
+    h_flex()
+        .w_full()
+        .items_center()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .child(div().flex_1().min_w_0().child(lead))
+        .children(actions)
+}
+
+pub(super) async fn picked_path<F, E1, E2>(picked: F) -> Option<PathBuf>
+where
+    F: std::future::Future<Output = Result<Result<Option<Vec<PathBuf>>, E2>, E1>>,
+{
+    let Ok(Ok(Some(paths))) = picked.await else {
+        return None;
+    };
+    paths.into_iter().next()
+}
+
+pub(super) fn menu_item(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString> + Clone,
+) -> impl IntoElement {
+    let label = label.into();
     control(
         id,
         Facts {
             role: Role::MenuItem,
-            ..Facts::button(label)
+            ..Facts::button(label.clone())
         },
         label,
     )
@@ -71,6 +117,28 @@ impl MenuKey {
     fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
+}
+
+pub(super) fn menu_item_kbd(
+    id: ElementId,
+    label: &'static str,
+    keys: Vec<Keystroke>,
+    gap: gpui::Pixels,
+) -> impl IntoElement {
+    control(
+        id,
+        Facts {
+            role: Role::MenuItem,
+            ..Facts::button(label)
+        },
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .justify_between()
+            .gap(gap)
+            .child(label)
+            .children(keys.into_iter().map(Kbd::new)),
+    )
 }
 
 pub(super) fn menu_item_with_keys(

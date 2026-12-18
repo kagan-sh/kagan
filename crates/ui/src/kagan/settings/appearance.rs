@@ -260,6 +260,17 @@ fn tile_text(id: &str, name: SharedString, source: String, muted: Hsla, cx: &App
         .into_any_element()
 }
 
+fn card_frame<T: gpui::Styled>(card: T, look: CardLook, cx: &App) -> T {
+    card.w_full()
+        .h(px(forms::THEME_CARD_HEIGHT))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .py(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .rounded(look.radius)
+        .border_1()
+        .border_color(look.line)
+}
+
 pub(super) fn theme_card(
     card: Card,
     mode: ThemeMode,
@@ -285,39 +296,34 @@ pub(super) fn theme_card(
     } else {
         format!("{} theme", file.name)
     };
-    let card = v_flex()
-        .id(ElementId::Name(format!("theme-card-{id}").into()))
-        .w_full()
-        .h(px(forms::THEME_CARD_HEIGHT))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .py(px(space(SpaceStep::Sm, cx)))
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .rounded(look.radius)
-        .border_1()
-        .border_color(look.line)
-        .when(selected, |card| card.chosen(cx))
-        .cursor_pointer()
-        .child(
-            h_flex()
-                .justify_between()
-                .items_center()
-                .child(
-                    h_flex()
-                        .gap(px(space(SpaceStep::Xs, cx)))
-                        .children(swatches(file, mode).map(|color| swatch(color, look.line))),
-                )
-                .child(crate::design::choice::slot(selected.then(|| {
-                    crate::design::choice::check(format!("theme-check-{id}"), cx)
-                }))),
-        )
-        .child(tile_text(
-            &id,
-            file.name.clone().into(),
-            source,
-            look.muted,
-            cx,
-        ))
-        .on_click(move |_, _, cx| save_theme(clicked.clone(), cx));
+    let card = card_frame(
+        v_flex().id(ElementId::Name(format!("theme-card-{id}").into())),
+        look,
+        cx,
+    )
+    .when(selected, |card| card.chosen(cx))
+    .cursor_pointer()
+    .child(
+        h_flex()
+            .justify_between()
+            .items_center()
+            .child(
+                h_flex()
+                    .gap(px(space(SpaceStep::Xs, cx)))
+                    .children(swatches(file, mode).map(|color| swatch(color, look.line))),
+            )
+            .child(crate::design::choice::slot(selected.then(|| {
+                crate::design::choice::check(format!("theme-check-{id}"), cx)
+            }))),
+    )
+    .child(tile_text(
+        &id,
+        file.name.clone().into(),
+        source,
+        look.muted,
+        cx,
+    ))
+    .on_click(move |_, _, cx| save_theme(clicked.clone(), cx));
     let focused = focus.is_focused(window);
     let hover_id = id.clone();
     div()
@@ -374,15 +380,7 @@ pub(super) fn broken_card(id: &str, problem: &str, look: CardLook, cx: &App) -> 
         })
         .aria_label(label)
         .child(
-            v_flex()
-                .w_full()
-                .h(px(forms::THEME_CARD_HEIGHT))
-                .px(px(space(SpaceStep::Sm, cx)))
-                .py(px(space(SpaceStep::Sm, cx)))
-                .gap(px(space(SpaceStep::Xs, cx)))
-                .rounded(look.radius)
-                .border_1()
-                .border_color(look.line)
+            card_frame(v_flex(), look, cx)
                 .child(div().type_body(cx).child(id.to_owned()))
                 .child(
                     div()

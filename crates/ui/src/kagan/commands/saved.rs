@@ -6,7 +6,7 @@ use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div, px,
     relative,
 };
@@ -17,7 +17,6 @@ use kg_domain::{
 };
 use kg_kit::component::command::{Command, CommandGroup, CommandItem};
 use kg_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use kg_kit::component::kbd::Kbd;
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_kit::component::{
     ActiveTheme as _, Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -432,19 +431,11 @@ impl Kagan {
 
 fn menu_item(id: String, label: &'static str, keys: Vec<gpui::Keystroke>) -> PopupMenuItem {
     PopupMenuItem::element(move |_, cx| {
-        controls::control(
+        controls::menu_item_kbd(
             ElementId::Name(id.clone().into()),
-            Facts {
-                role: Role::MenuItem,
-                ..Facts::button(label)
-            },
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .justify_between()
-                .gap(px(space(SpaceStep::Md, cx)))
-                .child(label)
-                .children(keys.iter().cloned().map(Kbd::new)),
+            label,
+            keys.clone(),
+            px(space(SpaceStep::Md, cx)),
         )
     })
 }

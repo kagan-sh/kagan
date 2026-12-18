@@ -133,6 +133,30 @@ fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
         .into_any_element()
 }
 
+fn choose_program(
+    page: gpui::WeakEntity<Page>,
+    chosen: String,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    _ = page.update(cx, |page, cx| {
+        if let Some(open) = &mut page.open {
+            let state = open.edit.program.clone();
+            state.update(cx, |state, cx| {
+                state.set_value(chosen.clone(), window, cx);
+            });
+            let run_as = if crate::kagan::picker::mark::is_acp_program(&chosen, cx) {
+                open.edit.link
+            } else {
+                kg_domain::Link::Terminal
+            };
+            open.edit.link = run_as;
+            open.edit.custom = false;
+            cx.notify();
+        }
+    });
+}
+
 // The program: its label at rest, or its own line when the person types one.
 fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> AnyElement {
     let state = &edit.program;
@@ -166,21 +190,7 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
                 selected,
             )
             .on_click(move |_, window, cx| {
-                _ = page.update(cx, |page, cx| {
-                    if let Some(open) = &mut page.open {
-                        let state = open.edit.program.clone();
-                        state.update(cx, |state, cx| {
-                            state.set_value(chosen.clone(), window, cx);
-                        });
-                        let run_as = if crate::kagan::picker::mark::is_acp_program(&chosen, cx) {
-                            open.edit.link
-                        } else {
-                            kg_domain::Link::Terminal
-                        };
-                        open.edit.link = run_as;
-                    }
-                    cx.notify();
-                });
+                choose_program(page.clone(), chosen.clone(), window, cx);
             })
         };
         let mut menu = menu.scrollable(true);
@@ -255,23 +265,7 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
                         false,
                     )
                     .on_click(move |_, window, cx| {
-                        _ = page.update(cx, |page, cx| {
-                            if let Some(open) = &mut page.open {
-                                let state = open.edit.program.clone();
-                                state.update(cx, |state, cx| {
-                                    state.set_value(chosen.clone(), window, cx);
-                                });
-                                let run_as =
-                                    if crate::kagan::picker::mark::is_acp_program(&chosen, cx) {
-                                        open.edit.link
-                                    } else {
-                                        kg_domain::Link::Terminal
-                                    };
-                                open.edit.link = run_as;
-                                open.edit.custom = false;
-                            }
-                            cx.notify();
-                        });
+                        choose_program(page.clone(), chosen.clone(), window, cx);
                     }),
                 )
             })

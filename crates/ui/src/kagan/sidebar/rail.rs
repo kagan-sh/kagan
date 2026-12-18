@@ -215,6 +215,18 @@ fn shortcut_hint(keys: &str, group: &'static str, cx: &App) -> Option<AnyElement
     )
 }
 
+fn row_frame(id: &'static str, focus: &gpui::FocusHandle, cx: &App) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .key_context("SidebarRow")
+        .track_focus(focus)
+        .rounded(px(radius(cx)))
+        .border(px(crate::theme::FOCUS_WIDTH))
+        .border_color(cx.theme().transparent)
+        .focus_visible(|el| el.border_color(cx.theme().ring))
+}
+
 fn room_row(
     sidebar: &mut Sidebar,
     spec: RoomSpec,
@@ -239,16 +251,8 @@ fn room_row(
         spec.trailing,
         cx,
     );
-    let mut container = div()
-        .id(spec.id)
-        .flex_shrink_0()
+    let mut container = row_frame(spec.id, &focus, cx)
         .w_full()
-        .key_context("SidebarRow")
-        .track_focus(&focus)
-        .rounded(px(radius(cx)))
-        .border(px(crate::theme::FOCUS_WIDTH))
-        .border_color(cx.theme().transparent)
-        .focus_visible(|el| el.border_color(cx.theme().ring))
         .ui_observe_as(Facts {
             value: spec.value,
             focus: Some(focus),
@@ -462,15 +466,7 @@ fn settings_door(
                 .child(div().type_body(cx).child("Settings")),
         );
     let button = if selected { button.selected() } else { button };
-    div()
-        .id(id)
-        .flex_shrink_0()
-        .key_context("SidebarRow")
-        .track_focus(&focus)
-        .rounded(px(radius(cx)))
-        .border(px(crate::theme::FOCUS_WIDTH))
-        .border_color(cx.theme().transparent)
-        .focus_visible(|el| el.border_color(cx.theme().ring))
+    row_frame(id, &focus, cx)
         .ui_observe_as(Facts {
             value: selected.then(|| "shown".into()),
             focus: Some(focus),

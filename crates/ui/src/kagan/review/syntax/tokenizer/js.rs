@@ -1,5 +1,7 @@
 use super::code::attribute_end;
-use super::{Token, byte, emit, ident_end, is_ident_start, punctuation, quoted_end, starts, step};
+use super::{
+    Token, byte, emit, ident_end, is_ident_start, punctuation_or_step, quoted_end, starts,
+};
 
 pub(super) fn looks_like_jsx(text: &str, i: usize) -> bool {
     let bytes = text.as_bytes();
@@ -75,12 +77,7 @@ pub(super) fn jsx_tag(text: &str, start: usize, base: usize, out: &mut Vec<Token
             i = end;
             continue;
         }
-        if let Some((name, end)) = punctuation(text, i, bytes[i]) {
-            emit(out, base, i, end, name);
-            i = end;
-            continue;
-        }
-        i = step(text, i);
+        i = punctuation_or_step(text, i, bytes[i], base, out);
     }
     len
 }
