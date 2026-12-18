@@ -7,6 +7,22 @@ use gpui::{Bounds, point, px, size};
 
 use crate::pending::{Eval, Pending, Queued};
 use crate::view::visible_bounds;
+use crate::{WebViewBuilder, painted_background};
+
+#[test]
+fn a_page_paints_its_background_until_its_content_arrives() {
+    let builder = WebViewBuilder::new().with_background_color([0x22, 0x26, 0x2f, 0xff]);
+    assert_eq!(builder.background_color, Some([0x22, 0x26, 0x2f, 0xff]));
+    assert_eq!(
+        painted_background(builder.transparent, builder.background_color),
+        Some([0x22, 0x26, 0x2f, 0xff])
+    );
+    assert_eq!(
+        painted_background(true, Some([0x22, 0x26, 0x2f, 0xff])),
+        Some([0, 0, 0, 0])
+    );
+    assert_eq!(painted_background(false, None), None);
+}
 
 #[test]
 fn a_server_error_response_fails_the_page_load() {

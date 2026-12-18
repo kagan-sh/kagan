@@ -1,5 +1,18 @@
 use super::*;
 
+#[gpui::test]
+fn a_page_paints_the_theme_ground_until_its_content_arrives(cx: &mut gpui::TestAppContext) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    cx.update(|cx| {
+        let palette = crate::theme::ThemeState::global(cx)
+            .read(cx)
+            .palette
+            .clone();
+        let [_, red, green, blue] = palette.bg.rgb().to_be_bytes();
+        assert_eq!(page_background(cx), [red, green, blue, u8::MAX]);
+    });
+}
+
 #[test]
 fn a_finished_load_reports_the_committed_epoch() {
     let mark = LoadMark::opening();

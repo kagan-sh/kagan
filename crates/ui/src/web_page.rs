@@ -369,6 +369,16 @@ fn open_windows(
     Ok(new_view(view, cx))
 }
 
+fn page_background(cx: &App) -> [u8; 4] {
+    let [_, red, green, blue] = crate::theme::ThemeState::global(cx)
+        .read(cx)
+        .palette
+        .bg
+        .rgb()
+        .to_be_bytes();
+    [red, green, blue, u8::MAX]
+}
+
 fn build_view(
     builder: kg_webview::WebViewBuilder,
     window: &mut Window,
@@ -376,17 +386,19 @@ fn build_view(
 ) -> Result<kg_webview::WebView, String> {
     let handle = window.window_handle();
     let async_cx = std::cell::RefCell::new(cx.to_async());
-    let builder = builder.with_host_key_handler(move |keystroke| {
-        if gpui::app_is_borrowed() {
-            return false;
-        }
-        let mut async_cx = async_cx.borrow_mut();
-        handle
-            .update(&mut *async_cx, |_, window, cx| {
-                crate::kagan::page_host_key(keystroke, window, cx)
-            })
-            .unwrap_or(false)
-    });
+    let builder = builder
+        .with_background_color(page_background(cx))
+        .with_host_key_handler(move |keystroke| {
+            if gpui::app_is_borrowed() {
+                return false;
+            }
+            let mut async_cx = async_cx.borrow_mut();
+            handle
+                .update(&mut *async_cx, |_, window, cx| {
+                    crate::kagan::page_host_key(keystroke, window, cx)
+                })
+                .unwrap_or(false)
+        });
     kg_webview::WebView::build(builder, window, cx).map_err(|error| failure(&error.to_string()))
 }
 

@@ -65,6 +65,7 @@ impl RawWebView {
             url,
             html,
             transparent,
+            background_color,
             drag_drop: _,
             incognito,
             data_directory,
@@ -80,8 +81,9 @@ impl RawWebView {
         } = builder;
         let protocol = custom_protocol.as_ref().map(|(name, _)| name.clone());
         let env = create_environment(data_directory.as_deref())?;
+        let background = crate::painted_background(transparent, background_color);
         let controller =
-            create_composition_controller(parent, &env, incognito, transparent, root_visual)?;
+            create_composition_controller(parent, &env, incognito, background, root_visual)?;
         // SAFETY: the controller is live on this UI thread.
         let webview = unsafe { controller.CoreWebView2() }.map_err(Error::io)?;
         configure_settings(&webview)?;
@@ -773,11 +775,20 @@ fn create_environment(data_directory: Option<&Path>) -> Result<ICoreWebView2Envi
     webview2_com::wait_with_pump(rx).map_err(Error::io)?
 }
 
+fn background_rgba([red, green, blue, alpha]: [u8; 4]) -> COREWEBVIEW2_COLOR {
+    COREWEBVIEW2_COLOR {
+        R: red,
+        G: green,
+        B: blue,
+        A: if alpha == 0 { 0 } else { 255 },
+    }
+}
+
 fn create_composition_controller(
     parent: HWND,
     env: &ICoreWebView2Environment,
     incognito: bool,
-    transparent: bool,
+    background: Option<[u8; 4]>,
     root_visual: &IUnknown,
 ) -> Result<ICoreWebView2Controller, Error> {
     let (tx, rx) = mpsc::channel();
@@ -800,14 +811,11 @@ fn create_composition_controller(
         let options = env10
             .CreateCoreWebView2ControllerOptions()
             .map_err(Error::io)?;
-        if transparent && let Ok(options3) = options.cast::<ICoreWebView2ControllerOptions3>() {
+        if let Some(color) = background
+            && let Ok(options3) = options.cast::<ICoreWebView2ControllerOptions3>()
+        {
             options3
-                .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
-                    R: 0,
-                    G: 0,
-                    B: 0,
-                    A: 0,
-                })
+                .SetDefaultBackgroundColor(background_rgba(color))
                 .map_err(Error::io)?;
         }
         options
@@ -823,17 +831,12 @@ fn create_composition_controller(
     let controller = composition
         .cast::<ICoreWebView2Controller>()
         .map_err(Error::io)?;
-    if transparent {
+    if let Some(color) = background {
         // SAFETY: the controller is live and background color is a controller property.
         unsafe {
             if let Ok(controller2) = controller.cast::<ICoreWebView2Controller2>() {
                 controller2
-                    .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
-                        R: 0,
-                        G: 0,
-                        B: 0,
-                        A: 0,
-                    })
+                    .SetDefaultBackgroundColor(background_rgba(color))
                     .map_err(Error::io)?;
             }
         }

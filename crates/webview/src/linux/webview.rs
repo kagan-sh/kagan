@@ -94,6 +94,7 @@ impl RawWebView {
             url,
             html,
             transparent,
+            background_color,
             drag_drop,
             incognito,
             data_directory,
@@ -127,8 +128,15 @@ impl RawWebView {
             .web_context(&context)
             .website_policies(&policies)
             .build();
-        if transparent {
-            webview.set_background_color(&gdk::RGBA::new(0., 0., 0., 0.));
+        if let Some([red, green, blue, alpha]) =
+            crate::painted_background(transparent, background_color)
+        {
+            webview.set_background_color(&gdk::RGBA::new(
+                f64::from(red) / 255.0,
+                f64::from(green) / 255.0,
+                f64::from(blue) / 255.0,
+                f64::from(alpha) / 255.0,
+            ));
         }
         configure_settings(&webview);
         if let Some(input_context) = webview.input_method_context() {

@@ -174,6 +174,17 @@ pub(crate) fn failed_response(status: u16) -> bool {
     (500..600).contains(&status)
 }
 
+pub(crate) fn painted_background(
+    transparent: bool,
+    background_color: Option<[u8; 4]>,
+) -> Option<[u8; 4]> {
+    if transparent {
+        Some([0, 0, 0, 0])
+    } else {
+        background_color
+    }
+}
+
 #[cfg(any(target_os = "macos", test))]
 mod macos_load {
     #[cfg(target_os = "macos")]
@@ -350,6 +361,7 @@ pub struct WebViewBuilder {
     url: Option<String>,
     html: Option<String>,
     transparent: bool,
+    background_color: Option<[u8; 4]>,
     drag_drop: Allowed,
     incognito: bool,
     data_directory: Option<PathBuf>,
@@ -379,6 +391,7 @@ impl WebViewBuilder {
             url: None,
             html: None,
             transparent: false,
+            background_color: None,
             drag_drop: Allowed::Yes,
             incognito: false,
             data_directory: None,
@@ -411,6 +424,12 @@ impl WebViewBuilder {
     #[must_use]
     pub fn with_transparent(mut self, transparent: bool) -> Self {
         self.transparent = transparent;
+        self
+    }
+
+    #[must_use]
+    pub fn with_background_color(mut self, color: [u8; 4]) -> Self {
+        self.background_color = Some(color);
         self
     }
 
