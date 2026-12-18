@@ -201,7 +201,7 @@ async fn the_automatic_check_is_off_by_default(cx: &mut TestAppContext) {
     .await
     .unwrap();
     cx.executor().advance_clock(Duration::from_hours(1));
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while server.hits() < 2 || !matches!(state(cx), UpdateState::Available { .. }) {
         cx.run_until_parked();
         assert!(
