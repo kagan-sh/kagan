@@ -326,6 +326,7 @@ impl Terminal {
     /// The title the program set, if any. A program that never sets one has none.
     #[must_use]
     pub fn title(&self) -> Option<String> {
+        let _screen = lock(&self.view.shared.screen);
         lock(&self.view.shared.title).clone()
     }
 
