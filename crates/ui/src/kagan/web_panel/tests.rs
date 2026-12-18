@@ -176,7 +176,7 @@ impl FakePage {
             return false;
         };
         super::native::accept_ipc(&self.plugin, &sender, &uri, body, |script| {
-            replies.borrow_mut().push(script);
+            super::native::defer_busy(&replies, script);
         });
         true
     }

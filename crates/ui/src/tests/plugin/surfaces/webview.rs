@@ -227,6 +227,25 @@ fn a_busy_reply_reaches_a_page_after_a_full_queue(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn busy_replies_beyond_the_cap_are_dropped(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let flood = crate::web::MAX_PAGE_REQUESTS * 3;
+    let accepted = cx.update(|cx| {
+        for _ in 0..crate::web::PAGE_IPC_QUEUE {
+            assert!(page.accept(r#"["unknown"]"#, cx));
+        }
+        (0..flood).all(|id| page.accept(&format!(r#"["request","{id}",{{"ask":true}}]"#), cx))
+    });
+    assert!(accepted);
+    draw_page(cx, window);
+    assert_eq!(
+        page.scripts().len(),
+        crate::web::MAX_PAGE_REQUESTS,
+        "deferred busy replies were not capped and drained"
+    );
+}
+
+#[gpui::test]
 fn a_stopped_page_logs_once_and_ignores_queued_messages(cx: &mut TestAppContext) {
     let (page, _kagan, window, _data) = open_stage_page(cx);
     let plugin = PluginId(WEB_PANEL.into());

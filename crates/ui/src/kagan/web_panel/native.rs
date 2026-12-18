@@ -117,6 +117,13 @@ pub(super) fn accept_ipc(
 
 pub(super) type BusyReplies = Rc<RefCell<Vec<String>>>;
 
+pub(super) fn defer_busy(replies: &BusyReplies, script: String) {
+    let mut replies = replies.borrow_mut();
+    if replies.len() < web::MAX_PAGE_REQUESTS {
+        replies.push(script);
+    }
+}
+
 pub(super) struct SlotMeta {
     pub(super) plugin: PluginId,
     pub(super) panel: String,
@@ -734,7 +741,7 @@ fn build(
                 let uri = request.uri().to_owned();
                 let body = request.into_body();
                 accept_ipc(&ipc_plugin, &sender, &uri, &body, |script| {
-                    ipc_replies.borrow_mut().push(script);
+                    defer_busy(&ipc_replies, script);
                 });
             })
             .with_custom_protocol(SCHEME.to_owned(), move |request| {
