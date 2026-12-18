@@ -60,15 +60,7 @@ async fn deleting_a_personal_thread_names_its_folder_and_removes_it_on_approval(
 ) {
     let fixture = Fixture::personal(cx).await;
     let (thread, _environment_id, folder, _note) = started_personal_note(&fixture, cx).await;
-    let deleting = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Delete {
-                id: thread.clone(),
-                approval_thread_id: None,
-            }),
-            cx,
-        )
-    });
+    let deleting = dispatch_delete(&thread, cx);
     cx.run_until_parked();
     let (approval, question) = pending_delete(cx);
     assert!(
@@ -99,15 +91,7 @@ async fn deleting_a_personal_thread_names_its_folder_and_removes_it_on_approval(
 async fn declining_a_personal_delete_keeps_the_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (thread, _environment_id, _folder, note) = started_personal_note(&fixture, cx).await;
-    let deleting = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Delete {
-                id: thread.clone(),
-                approval_thread_id: None,
-            }),
-            cx,
-        )
-    });
+    let deleting = dispatch_delete(&thread, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
     cx.update(|cx| Workspace::answer_standalone(approval, "decline".into(), cx))

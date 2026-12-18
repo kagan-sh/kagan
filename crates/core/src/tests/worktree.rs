@@ -8,8 +8,9 @@ use crate::Workspace;
 #[cfg(unix)]
 use super::git_in;
 use super::{
-    Fixture, answer_approve, commit_file, empty_repo, environment_of, expect_thread, op,
-    pending_delete, personal_run, pid_of, program, repo_dir, run_in, started_personal,
+    Fixture, answer_approve, commit_file, dispatch_delete, empty_repo, environment_of,
+    expect_thread, op, pending_delete, personal_run, pid_of, program, repo_dir, run_in,
+    started_personal,
 };
 #[cfg(unix)]
 use super::{
@@ -810,15 +811,7 @@ async fn a_personal_folder_does_not_run_teardown(cx: &mut TestAppContext) {
     let script = folder.join(".kagan/teardown");
     std::fs::create_dir_all(script.parent().unwrap()).unwrap();
     std::fs::write(&script, format!("touch '{}'\nexit 1\n", marker.display())).unwrap();
-    let deleting = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Delete {
-                id: thread.clone(),
-                approval_thread_id: None,
-            }),
-            cx,
-        )
-    });
+    let deleting = dispatch_delete(&thread, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
     answer_approve(approval, cx).await;
