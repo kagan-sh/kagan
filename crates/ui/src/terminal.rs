@@ -202,16 +202,8 @@ impl TerminalView {
             }),
             cx,
         );
-        cx.spawn(async move |_, cx| {
-            if let Ok(OpResult::Text(text)) = copied.await
-                && !text.is_empty()
-            {
-                cx.update(|cx| {
-                    crate::kagan::with_front(cx, |kagan, _, cx| kagan.copy(text, None, cx));
-                });
-            }
-        })
-        .detach();
+        cx.spawn(async move |_, cx| share_copy(copied.await, cx))
+            .detach();
     }
 
     fn page_up(&mut self, _: &ScrollPageUp, _: &mut Window, cx: &mut Context<Self>) {
@@ -421,6 +413,14 @@ impl Render for TerminalView {
                     .text_color(cx.theme().muted_foreground)
                     .child(format!("Not sent: {notice}."))
             }))
+    }
+}
+
+pub(super) fn share_copy(result: Result<OpResult, kg_domain::OpError>, cx: &mut gpui::AsyncApp) {
+    if let Ok(OpResult::Text(text)) = result
+        && !text.is_empty()
+    {
+        cx.update(|cx| crate::kagan::with_front(cx, |k, _, cx| k.copy(text, None, cx)));
     }
 }
 

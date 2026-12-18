@@ -18,6 +18,38 @@ use crate::terminal::TerminalView;
 
 use super::paint::shows;
 
+#[cfg(unix)]
+pub(in crate::tests) fn use_environment(cx: &mut TestAppContext, bin: &Path, shell: &Path) {
+    let (bin, shell) = (bin.to_path_buf(), shell.to_path_buf());
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.use_program_environment(&bin, &shell);
+        });
+    });
+}
+
+/// Writes fake ACP providers named `agents` under a new folder in `data` and points the workspace
+/// at them. Each answers `--version` and otherwise stays up with stdout open, reading its input
+/// until the test closes the pipes, so a thread outlives its first prompt.
+#[cfg(unix)]
+pub(in crate::tests) fn use_fake_providers(cx: &mut TestAppContext, data: &Path, agents: &[&str]) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = data.join("fake-providers");
+    std::fs::create_dir_all(&bin).unwrap();
+    for agent in agents {
+        let path = bin.join(agent);
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"{agent} 1.0.0\"; exit 0; fi\nwhile IFS= read -r _; do :; done\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    use_environment(cx, &bin, Path::new("/bin/sh"));
+}
+
 pub(in crate::tests) fn host_then(
     cx: &mut TestAppContext,
     install: impl FnOnce(&Path),

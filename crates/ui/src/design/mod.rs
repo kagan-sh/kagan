@@ -48,6 +48,10 @@ pub(crate) use row::Row;
 pub(crate) use seal::{Glyph, Seal};
 pub(crate) use segmented::{Segment, Segmented};
 
+pub(crate) fn activation_key(stroke: &gpui::Keystroke) -> bool {
+    !stroke.modifiers.modified() && matches!(stroke.key.as_str(), "enter" | "space")
+}
+
 /// The brand's own colour: the ember a theme names, never the kit's `accent` role, which is the
 /// `raised` swatch.
 pub(crate) fn brand(cx: &gpui::App) -> gpui::Hsla {

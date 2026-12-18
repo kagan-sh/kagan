@@ -1,7 +1,8 @@
 use super::super::languages::Spec;
 use super::super::{
-    Expect, Token, byte, classify, comment_end, emit, ident_end, is_ident_start, line_end,
-    next_nonspace_byte, number_end, punctuation, quoted_end, starts, step, triple_quoted_end,
+    Expect, Token, byte, classify, emit, ident_end, is_ident_start, line_end, next_nonspace_byte,
+    number_end, punctuation_or_step, quoted_end, skip_trivia, starts, string_token,
+    triple_quoted_end,
 };
 use super::{next_nonspace_pos_within, trim_end_range};
 
@@ -9,16 +10,11 @@ pub(crate) fn scan_json(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
+        i = skip_trivia(spec, text, i, base, out);
+        if i >= bytes.len() {
+            break;
+        }
         let b = bytes[i];
-        if b.is_ascii_whitespace() {
-            i += 1;
-            continue;
-        }
-        if let Some(end) = comment_end(spec, text, i) {
-            emit(out, base, i, end, "comment");
-            i = end;
-            continue;
-        }
         if b == b'"' {
             let end = quoted_end(text, i, b, false);
             let name = if next_nonspace_byte(text, end) == Some(b':') {
@@ -54,12 +50,7 @@ pub(crate) fn scan_json(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
             i = end;
             continue;
         }
-        if let Some((name, end)) = punctuation(text, i, b) {
-            emit(out, base, i, end, name);
-            i = end;
-            continue;
-        }
-        i = step(text, i);
+        i = punctuation_or_step(text, i, b, base, out);
     }
 }
 
@@ -358,9 +349,7 @@ pub(crate) fn scan_toml(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
             continue;
         }
         if b == b'"' || b == b'\'' {
-            let end = quoted_end(text, i, b, false);
-            emit(out, base, i, end, "string");
-            i = end;
+            i = string_token(text, i, b, base, out);
             continue;
         }
         if b == b'=' {
@@ -382,11 +371,6 @@ pub(crate) fn scan_toml(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
             i = end;
             continue;
         }
-        if let Some((name, end)) = punctuation(text, i, b) {
-            emit(out, base, i, end, name);
-            i = end;
-            continue;
-        }
-        i = step(text, i);
+        i = punctuation_or_step(text, i, b, base, out);
     }
 }

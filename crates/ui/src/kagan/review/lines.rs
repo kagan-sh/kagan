@@ -24,6 +24,15 @@ pub(super) fn gutter() -> gpui::Pixels {
 }
 
 impl Kagan {
+    pub(super) fn collapsed_fold(&self, lines: &[kg_domain::DiffLine]) -> Option<u32> {
+        let key = fold_key(lines)?;
+        let open = self
+            .screen
+            .review()
+            .is_some_and(|review| review.expanded.contains(&key));
+        (!open).then_some(key)
+    }
+
     pub(super) fn review_row(
         &self,
         index: usize,
@@ -31,16 +40,9 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match row {
-            ReviewRow::Fold { lines } => match fold_key(lines) {
-                Some(key)
-                    if !self
-                        .screen
-                        .review()
-                        .is_some_and(|review| review.expanded.contains(&key)) =>
-                {
-                    Self::review_fold_closed(key, lines, cx)
-                }
-                _ => self.review_fold_open(index, lines, cx),
+            ReviewRow::Fold { lines } => match self.collapsed_fold(lines) {
+                Some(key) => Self::review_fold_closed(key, lines, cx),
+                None => self.review_fold_open(index, lines, cx),
             },
             ReviewRow::Line { line, changed } => self.review_line(
                 line,

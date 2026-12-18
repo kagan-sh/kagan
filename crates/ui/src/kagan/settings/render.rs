@@ -116,6 +116,18 @@ fn row_text(
 
 // A key row: one fixed line at 36 points, its note under it, and its menu at the right end, drawn
 // while the pointer is on the row or its keys hold the keyboard.
+fn row_facts(title: &gpui::SharedString, selected: Option<bool>) -> Facts {
+    Facts {
+        role: gpui::Role::Group,
+        name: title.clone(),
+        value: None,
+        disabled: false,
+        selected,
+        focus: None,
+        hint: None,
+    }
+}
+
 fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let note = row.note_content.take().or_else(|| {
@@ -149,15 +161,7 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
             h_flex()
                 .id(row.id.clone())
                 .group("shortcut-row")
-                .ui_observe_as(Facts {
-                    role: gpui::Role::Group,
-                    name: row.title.clone(),
-                    value: None,
-                    disabled: false,
-                    selected: marked.then_some(true),
-                    focus: None,
-                    hint: None,
-                })
+                .ui_observe_as(row_facts(&row.title, marked.then_some(true)))
                 .aria_label(row.title.clone())
                 .h(px(crate::theme::fixed::KEY_ROW))
                 .items_center()
@@ -247,15 +251,7 @@ pub(super) fn row_element(
     let marked = row.marked;
     let item = div()
         .id(row.id)
-        .ui_observe_as(Facts {
-            role: gpui::Role::Group,
-            name: row.title.clone(),
-            value: None,
-            disabled: false,
-            selected: marked.then_some(true),
-            focus: None,
-            hint: None,
-        })
+        .ui_observe_as(row_facts(&row.title, marked.then_some(true)))
         .aria_label(row.title)
         .px(px(space(SpaceStep::Lg, cx)))
         .py(px(space(SpaceStep::Md, cx)))
