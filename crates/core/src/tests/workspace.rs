@@ -163,3 +163,145 @@ async fn a_thread_created_and_deleted_during_a_load_is_not_resurrected(cx: &mut 
         "a stale refresh must not resurrect a thread deleted during its load"
     );
 }
+
+#[gpui::test]
+async fn a_local_only_run_change_leaves_the_refresh_snapshot_valid(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let (release, entered) = hold_refresh(&fixture, cx);
+    let this = fixture.workspace.downgrade();
+    let refresh = cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await));
+    entered.recv().await.unwrap();
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.run_mut(&id).size = Some((80, 24));
+    });
+    release.try_send(()).unwrap();
+    let mut answered = false;
+    for _ in 0..5 {
+        cx.run_until_parked();
+        if refresh.is_ready() {
+            answered = true;
+            break;
+        }
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(10));
+    }
+    release_refresh(&fixture, &release, cx);
+    refresh.await.unwrap();
+    assert!(
+        answered,
+        "a local-only run change must not make the refresh load again"
+    );
+}
+
+#[gpui::test]
+async fn applying_a_refresh_leaves_the_generation_alone(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let id = ThreadId("thr_ended".into());
+    let record = idle_thread("thr_ended", fixture.project.clone());
+    let mut store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    store.put_thread(&record).unwrap();
+    let started = store
+        .append_events(&id, Timestamp(1), [EventKind::Started])
+        .unwrap();
+    store
+        .append_events(
+            &id,
+            Timestamp(2),
+            [EventKind::Exited {
+                code: Some(3),
+                signal: None,
+            }],
+        )
+        .unwrap();
+    store
+        .put_screen(&kg_store::ScreenRow {
+            thread_id: id.clone(),
+            started_seq: started[0].seq,
+            cols: 80,
+            rows: 24,
+            replay: Vec::new(),
+            history_dropped: 0,
+            screen_kept: false,
+        })
+        .unwrap();
+    drop(store);
+    let before = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.refresh_generation());
+    let this = fixture.workspace.downgrade();
+    let refresh = cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await));
+    refresh.await.unwrap();
+    let after = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.refresh_generation());
+    assert_eq!(
+        before, after,
+        "applying a loaded snapshot must not move the generation"
+    );
+    let ending = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.end_line(&id));
+    assert!(ending.is_some(), "the loaded ending was applied");
+}
+
+#[gpui::test]
+async fn a_refresh_answers_under_constant_activity_and_converges_when_it_stops(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let (release, entered) = hold_refresh(&fixture, cx);
+    let this = fixture.workspace.downgrade();
+    let refresh = cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await));
+
+    let mut bumps = 0;
+    loop {
+        cx.run_until_parked();
+        if refresh.is_ready() {
+            break;
+        }
+        assert!(
+            bumps < 4,
+            "a refresh kept retrying while local state kept changing"
+        );
+        if entered.try_recv().is_ok() {
+            cx.update(|cx| {
+                fixture
+                    .workspace
+                    .update(cx, |workspace, _| workspace.touch());
+            });
+            bumps += 1;
+            release.try_send(()).unwrap();
+        }
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(
+        bumps, 2,
+        "one immediate retry at most before the caller is answered"
+    );
+    refresh.await.unwrap();
+    release_refresh(&fixture, &release, cx);
+
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    store.set_title(&id, "Fresh").unwrap();
+    drop(store);
+    let mut applied = false;
+    for _ in 0..20 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        let title = fixture.workspace.read_with(cx, |workspace, cx| {
+            workspace.thread(&id).unwrap().read(cx).record.title.clone()
+        });
+        if title == "Fresh" {
+            applied = true;
+            break;
+        }
+    }
+    assert!(
+        applied,
+        "the follow-up refresh did not apply once activity stopped"
+    );
+}

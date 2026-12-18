@@ -699,7 +699,7 @@ fn release_refresh(
                 .remove(&crate::workspace::Hold::Refresh);
         });
     });
-    release.try_send(()).unwrap();
+    release.try_send(()).ok();
 }
 
 fn alive(pid: u32) -> bool {

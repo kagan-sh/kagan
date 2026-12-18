@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, WeakEntity};
 use kg_domain::{EnvironmentId, ProjectId, SavedProgram, ThreadId};
@@ -12,6 +13,8 @@ use crate::workspace::screens::{remember, restore_unshown};
 use crate::{Environment, Project, Thread};
 
 use super::{Workspace, WorkspaceEvent};
+
+const STALE_SETTLE: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(crate) struct Refresh {
@@ -116,6 +119,10 @@ impl Workspace {
     pub(crate) fn touch(&mut self) {
         self.refresh.generation += 1;
     }
+    #[cfg(test)]
+    pub(crate) fn refresh_generation(&self) -> u64 {
+        self.refresh.generation
+    }
     pub(crate) async fn refresh(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
         let (reply, wait) = async_channel::bounded(1);
         this.update(cx, |workspace, cx| {
@@ -144,6 +151,7 @@ impl Workspace {
         }
     }
     async fn run_refreshes(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
+        let mut retried = false;
         loop {
             let (target, generation) = this
                 .update(cx, |workspace, _| {
@@ -161,20 +169,20 @@ impl Workspace {
                 })
                 .map_err(closed)?;
             let Some(unshown) = applied else {
+                if !retried {
+                    retried = true;
+                    continue;
+                }
+                this.update(cx, |workspace, _| reply(workspace, target))
+                    .map_err(closed)?;
+                cx.background_executor().timer(STALE_SETTLE).await;
                 continue;
             };
+            retried = false;
             restore_unshown(this, unshown, cx).await?;
             let done = this
                 .update(cx, |workspace, _| {
-                    let mut pending = Vec::new();
-                    for (call, waiter) in workspace.refresh.waiters.drain(..) {
-                        if call <= target {
-                            let _ = waiter.try_send(Ok(()));
-                        } else {
-                            pending.push((call, waiter));
-                        }
-                    }
-                    workspace.refresh.waiters = pending;
+                    reply(workspace, target);
                     if workspace.refresh.waiters.is_empty() {
                         workspace.refresh.running = false;
                         true
@@ -315,6 +323,18 @@ async fn load(
     })
 }
 
+fn reply(workspace: &mut Workspace, target: u64) {
+    let mut pending = Vec::new();
+    for (call, waiter) in workspace.refresh.waiters.drain(..) {
+        if call <= target {
+            let _ = waiter.try_send(Ok(()));
+        } else {
+            pending.push((call, waiter));
+        }
+    }
+    workspace.refresh.waiters = pending;
+}
+
 fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>) -> Vec<ScreenRow> {
     let Loaded {
         projects,
@@ -369,7 +389,7 @@ fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>)
     }
     for (id, kinds) in endings {
         if let Some(end) = crate::end::End::from_newest(&kinds) {
-            workspace.run_mut(&id).end = Some(end);
+            workspace.runs.entry(id).or_default().end = Some(end);
         }
     }
     let unshown = remember(workspace, screens);

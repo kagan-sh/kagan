@@ -487,7 +487,7 @@ async fn runs_with_status(
             .into_iter()
             .find(|row| &row.id == automation);
         if let Some(row) = row
-            && row.runs.len() >= count
+            && row.runs.len() == count
             && super::thread(&row.runs[count - 1].thread_id, cx)
                 .await
                 .status
