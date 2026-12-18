@@ -194,7 +194,7 @@ pub(super) fn short_label(text: &str, max: usize) -> String {
     format!("{}…", text[..cut].trim_end())
 }
 
-pub(super) fn set_pick(
+fn set_pick(
     weak: WeakEntity<Kagan>,
     scope: String,
     plugin: PluginId,

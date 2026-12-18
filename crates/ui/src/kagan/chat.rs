@@ -888,7 +888,7 @@ impl ChatView {
         draft::clear(&self.thread, cx);
     }
 
-    fn compose(
+    fn take_submission(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -901,7 +901,7 @@ impl ChatView {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((text, attachments)) = self.compose(window, cx) else {
+        let Some((text, attachments)) = self.take_submission(window, cx) else {
             return;
         };
         let op = Op::Thread(ThreadOp::Input {

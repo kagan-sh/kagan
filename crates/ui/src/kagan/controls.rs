@@ -85,7 +85,7 @@ where
 
 pub(super) fn menu_item(
     id: impl Into<ElementId>,
-    label: impl Into<SharedString> + Clone,
+    label: impl Into<SharedString>,
 ) -> impl IntoElement {
     let label = label.into();
     control(
@@ -123,8 +123,8 @@ pub(super) fn menu_item_kbd(
     id: ElementId,
     label: &'static str,
     keys: Vec<Keystroke>,
-    gap: gpui::Pixels,
-) -> impl IntoElement {
+    cx: &App,
+) -> impl IntoElement + use<> {
     control(
         id,
         Facts {
@@ -135,7 +135,7 @@ pub(super) fn menu_item_kbd(
             .w_full()
             .min_w_0()
             .justify_between()
-            .gap(gap)
+            .gap(px(space(SpaceStep::Md, cx)))
             .child(label)
             .children(keys.into_iter().map(Kbd::new)),
     )

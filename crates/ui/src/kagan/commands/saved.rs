@@ -431,12 +431,7 @@ impl Kagan {
 
 fn menu_item(id: String, label: &'static str, keys: Vec<gpui::Keystroke>) -> PopupMenuItem {
     PopupMenuItem::element(move |_, cx| {
-        controls::menu_item_kbd(
-            ElementId::Name(id.clone().into()),
-            label,
-            keys.clone(),
-            px(space(SpaceStep::Md, cx)),
-        )
+        controls::menu_item_kbd(ElementId::Name(id.clone().into()), label, keys.clone(), cx)
     })
 }
 

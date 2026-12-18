@@ -3,7 +3,7 @@ use super::{
     FindInDiff, Kagan, NextChange, NextFile, PrevChange, PrevFile, Review, ToggleSplit, ToggleWrap,
 };
 
-use crate::design::{IconButton, SpaceScale as _, SpaceStep, fixed, space};
+use crate::design::{IconButton, SpaceScale as _, fixed};
 use crate::ui_registry::Facts;
 use gpui::{
     Action, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Keystroke,
@@ -166,12 +166,7 @@ fn more_item(
     run: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> PopupMenuItem {
     let item = PopupMenuItem::element(move |_, cx| {
-        crate::kagan::controls::menu_item_kbd(
-            ElementId::Name(id.into()),
-            label,
-            keys.clone(),
-            px(space(SpaceStep::Md, cx)),
-        )
+        crate::kagan::controls::menu_item_kbd(ElementId::Name(id.into()), label, keys.clone(), cx)
     })
     .on_click(move |event, window, cx| run(event, window, cx));
     match checked {
