@@ -13,7 +13,7 @@ vendor_ceiling 200198
 # Cost: DD2 dedup moved shared anchored-card, action-row, picked-path, and menu-item helpers into crates/ui/src/kagan/controls.rs (ceiling 641).
 # Cost: kg ui page-ref drag shares the page script path with click and rigs a page drag (ceiling ui_driver.rs 811).
 # Cost: page drags share the held-drag refusal and drop-side fraction (ceiling ui_driver.rs 816).
-# Cost: H6 failed-load and dead-server notes route through the FX5 page-failure path in web_panel/native.rs (ceiling 933); kg-webview reports failed loads on macOS (delegates.rs ceiling 958), Linux (webview.rs ceiling 652) and Windows (webview.rs ceiling 933), with the supervisor drain readers at 559 lines.
+# Cost: H6 failed-load and dead-server notes route through the FX5 page-failure path in web_panel/native.rs (ceiling 933); kg-webview reports failed loads on macOS (delegates.rs ceiling 970), Linux (webview.rs ceiling 652) and Windows (webview.rs ceiling 933), with the supervisor drain readers at 595 lines.
 allow_expect 26
 crates/plugins/src/runtime/ui_host.rs 670
 crates/plugins/src/runtime/process.rs 716

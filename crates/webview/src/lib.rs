@@ -113,16 +113,17 @@ mod linux_load {
 #[cfg(any(target_os = "windows", test))]
 mod windows_load {
     #[cfg(target_os = "windows")]
-    const OPERATION_CANCELED: i32 =
-        webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
-            .0;
+    const CANCELLED: [i32; 2] = [
+        webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED.0,
+        webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED.0,
+    ];
     #[cfg(not(target_os = "windows"))]
-    const OPERATION_CANCELED: i32 = 14;
+    const CANCELLED: [i32; 2] = [14, 9];
 
     pub(crate) fn failure(success: bool, status: Option<u16>, error_status: i32) -> bool {
         match status.filter(|&status| status != 0) {
             Some(status) => crate::failed_response(status),
-            None => !success && error_status != OPERATION_CANCELED,
+            None => !success && !CANCELLED.contains(&error_status),
         }
     }
 }

@@ -445,18 +445,26 @@ fn drain(
     Reader { _task: task, drain }
 }
 
+const DRAIN_BUDGET: usize = 64 * 1024;
+
 async fn drain_ready(
     pipe: &mut (impl AsyncRead + Unpin),
     tail: &Tail,
     buffer: &mut [u8; 4096],
 ) -> bool {
-    loop {
-        match futures::poll!(std::pin::pin!(pipe.read(&mut buffer[..]))) {
+    let mut remaining = DRAIN_BUDGET;
+    while remaining > 0 {
+        let want = buffer.len().min(remaining);
+        match futures::poll!(std::pin::pin!(pipe.read(&mut buffer[..want]))) {
             Poll::Pending => return false,
             Poll::Ready(Ok(0) | Err(_)) => return true,
-            Poll::Ready(Ok(read)) => append_tail(tail, &buffer[..read]),
+            Poll::Ready(Ok(read)) => {
+                append_tail(tail, &buffer[..read]);
+                remaining -= read;
+            }
         }
     }
+    false
 }
 
 fn append_tail(tail: &Tail, bytes: &[u8]) {
@@ -537,6 +545,21 @@ mod tests {
         }
     }
 
+    struct EndlessPipe(usize);
+
+    impl AsyncRead for EndlessPipe {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buffer: &mut [u8],
+        ) -> Poll<std::io::Result<usize>> {
+            assert!(self.0 < super::DRAIN_BUDGET, "drain read past its budget");
+            let read = buffer.len().min(super::DRAIN_BUDGET - self.0);
+            self.0 += read;
+            Poll::Ready(Ok(read))
+        }
+    }
+
     #[gpui::test]
     fn a_drain_reads_buffered_bytes_until_the_held_open_pipe_pends(cx: &mut TestAppContext) {
         let tail: super::Tail = Arc::new(Mutex::new(VecDeque::new()));
@@ -554,5 +577,19 @@ mod tests {
         });
         assert!(!eof);
         assert_eq!(tail, "ready\n");
+    }
+
+    #[gpui::test]
+    fn a_drain_stops_at_its_byte_budget_when_the_writer_never_stops(cx: &mut TestAppContext) {
+        let tail: super::Tail = Arc::new(Mutex::new(VecDeque::new()));
+        let mut pipe = EndlessPipe(0);
+        let (eof, len) = cx.foreground_executor().block_test(async move {
+            let mut buffer = [0_u8; 4096];
+            let eof = super::drain_ready(&mut pipe, &tail, &mut buffer).await;
+            let ring = tail.lock().unwrap();
+            (eof, ring.len())
+        });
+        assert!(!eof);
+        assert_eq!(len, super::OUTPUT_TAIL);
     }
 }

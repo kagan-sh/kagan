@@ -37,6 +37,7 @@ fn linux_cancelled_errors_do_not_fail_the_page_load() {
 #[test]
 fn windows_cancelled_navigations_do_not_fail_the_page_load() {
     assert!(!crate::windows_failure(false, None, 14));
+    assert!(!crate::windows_failure(false, None, 9));
     assert!(!crate::windows_failure(false, Some(404), 0));
     assert!(!crate::windows_failure(false, Some(204), 0));
     assert!(!crate::windows_failure(false, Some(200), 0));
@@ -46,7 +47,8 @@ fn windows_cancelled_navigations_do_not_fail_the_page_load() {
 fn windows_server_errors_fail_and_connection_failures_still_fail() {
     assert!(crate::windows_failure(false, Some(500), 0));
     assert!(crate::windows_failure(true, Some(503), 0));
-    assert!(crate::windows_failure(false, None, 9));
+    assert!(crate::windows_failure(false, None, 12));
+    assert!(crate::windows_failure(false, None, 13));
     assert!(!crate::windows_failure(true, Some(404), 0));
     assert!(!crate::windows_failure(false, Some(204), 0));
     assert!(!crate::windows_failure(true, None, 0));
