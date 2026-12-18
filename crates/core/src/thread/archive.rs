@@ -28,7 +28,8 @@ fn refused(store: &kg_store::Store, root: &ThreadId) -> kg_store::Result<bool> {
     Ok(false)
 }
 
-pub(crate) use purge::{delete_archived, delete_archived_many, sweep_archived};
+pub(crate) use purge::sweep_archived;
+pub(super) use purge::{delete_archived, delete_archived_many};
 
 pub(super) async fn archive(
     this: &WeakEntity<Workspace>,

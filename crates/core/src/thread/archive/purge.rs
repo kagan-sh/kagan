@@ -15,7 +15,7 @@ use crate::{Requester, Workspace, WorkspaceEvent};
 
 const DAY_MILLIS: i64 = 86_400_000;
 
-pub(crate) async fn delete_archived(
+pub(in crate::thread) async fn delete_archived(
     this: &WeakEntity<Workspace>,
     database: Database,
     requester: Option<Requester>,
@@ -24,7 +24,7 @@ pub(crate) async fn delete_archived(
     delete_archived_in(this, &database, None, requester, cx).await
 }
 
-pub(crate) async fn delete_archived_many(
+pub(in crate::thread) async fn delete_archived_many(
     this: &WeakEntity<Workspace>,
     database: Database,
     ids: Vec<ThreadId>,

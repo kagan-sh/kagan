@@ -9,6 +9,10 @@ use super::super::proto::{RpcError, SessionEvent};
 use super::send;
 use super::{AcpCommand, AcpError, AcpEvent, Active};
 
+#[cfg(test)]
+#[path = "serve_test.rs"]
+mod tests;
+
 #[derive(Default)]
 struct Unread(HashSet<String>);
 
@@ -22,10 +26,10 @@ impl Unread {
 
 // ACP re-sends the whole output on every update; one the log already holds is not written again.
 #[derive(Default)]
-pub(super) struct Repeats(pub(super) HashMap<String, String>);
+struct Repeats(HashMap<String, String>);
 
 impl Repeats {
-    pub(super) fn repeats(&mut self, tool: &kg_domain::ToolCall) -> bool {
+    fn repeats(&mut self, tool: &kg_domain::ToolCall) -> bool {
         let last = self.0.remove(&tool.id);
         let Some(output) = &tool.output else {
             return false;
@@ -139,7 +143,7 @@ async fn heard(
     }
 }
 
-pub(super) fn emit_commands(last: Option<&[ThreadCommand]>, next: &[ThreadCommand]) -> bool {
+fn emit_commands(last: Option<&[ThreadCommand]>, next: &[ThreadCommand]) -> bool {
     last.is_none_or(|last| last != next)
 }
 

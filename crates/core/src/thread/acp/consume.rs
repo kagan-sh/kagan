@@ -15,6 +15,10 @@ use crate::thread::finish;
 use crate::thread::terminal::exit_end;
 use crate::workspace::closed;
 
+#[cfg(test)]
+#[path = "consume_test.rs"]
+mod tests;
+
 pub(super) async fn consume(
     this: &WeakEntity<Workspace>,
     id: ThreadId,
@@ -86,10 +90,10 @@ pub(super) async fn consume(
     flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
 }
 
-pub(super) const THOUGHT_FLUSH_AFTER: Duration = Duration::from_millis(1500);
+const THOUGHT_FLUSH_AFTER: Duration = Duration::from_millis(1500);
 const THOUGHT_FLUSH_BYTES: usize = 4096;
 
-pub(super) struct ThoughtBatcher {
+struct ThoughtBatcher {
     active: Option<ActiveThought>,
 }
 
@@ -100,11 +104,11 @@ struct ActiveThought {
 }
 
 impl ThoughtBatcher {
-    pub(super) fn new() -> Self {
+    fn new() -> Self {
         Self { active: None }
     }
 
-    pub(super) fn push(
+    fn push(
         &mut self,
         message_id: Option<String>,
         text: String,
@@ -134,7 +138,7 @@ impl ThoughtBatcher {
         writes
     }
 
-    pub(super) fn waits(&self, now: Instant) -> Option<Duration> {
+    fn waits(&self, now: Instant) -> Option<Duration> {
         let held = self.active.as_ref()?;
         if held.buffered.is_empty() {
             return None;
@@ -144,7 +148,7 @@ impl ThoughtBatcher {
         Some(THOUGHT_FLUSH_AFTER.saturating_sub(held_for))
     }
 
-    pub(super) fn take_buffered(&mut self) -> Vec<(Option<String>, String)> {
+    fn take_buffered(&mut self) -> Vec<(Option<String>, String)> {
         match self.active.as_mut() {
             Some(held) if !held.buffered.is_empty() => {
                 let buffered = std::mem::take(&mut held.buffered);
@@ -155,7 +159,7 @@ impl ThoughtBatcher {
         }
     }
 
-    pub(super) fn end(&mut self) -> Vec<(Option<String>, String)> {
+    fn end(&mut self) -> Vec<(Option<String>, String)> {
         let writes = self.take_buffered();
         self.active = None;
         writes
@@ -290,7 +294,7 @@ async fn record(
 }
 
 // A burst for one message is one write and one event row; anything else stays queued.
-pub(super) fn joined(
+fn joined(
     mut text: String,
     message_id: Option<&str>,
     events: &async_channel::Receiver<AcpEvent>,
@@ -406,10 +410,7 @@ async fn permission(
     tool_event(this, id, call, cx).await
 }
 
-pub(super) fn unattended_read_allowed(
-    call: &kg_domain::ToolCall,
-    folder: &std::path::Path,
-) -> bool {
+fn unattended_read_allowed(call: &kg_domain::ToolCall, folder: &std::path::Path) -> bool {
     if !matches!(
         call.kind,
         Some(kg_domain::ToolKind::Read | kg_domain::ToolKind::Search)

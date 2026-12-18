@@ -273,7 +273,7 @@ pub(crate) async fn ask(
     })
 }
 
-pub(super) fn take_reply(workspace: &mut Workspace, id: &PendingInteractionId) -> Option<Waiting> {
+fn take_reply(workspace: &mut Workspace, id: &PendingInteractionId) -> Option<Waiting> {
     workspace.pending.remove(id)
 }
 
