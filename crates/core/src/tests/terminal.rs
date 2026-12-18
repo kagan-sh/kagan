@@ -4,13 +4,13 @@ use kg_domain::*;
 use crate::Workspace;
 
 use super::{
-    Fixture, alive, events, gone, op, pid_of, program, screen, screen_with, started, thread,
+    Fixture, Reap, alive, events, gone, op, pid_of, program, screen, screen_with, started, thread,
     type_in, wait_for_status,
 };
 #[cfg(unix)]
 use super::{
-    Reap, dispatch_delete, dispatch_send, job_pid, kinds_of, pending_delete, screen_lines,
-    screen_of, script, sent_text, wait_until_busy,
+    dispatch_delete, dispatch_send, job_pid, kinds_of, pending_delete, screen_lines, screen_of,
+    script, sent_text, wait_until_busy,
 };
 
 #[gpui::test]
@@ -160,28 +160,19 @@ async fn a_program_that_exits_leaves_the_thread_idle(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_program_that_exits_with_seven_fails_and_asks_for_attention(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let line = if cfg!(windows) {
-        "cmd.exe /c \"echo REVIEW_FAILURE & exit 7\""
-    } else {
-        "/bin/sh -c \"echo REVIEW_FAILURE; exit 7\""
-    };
-    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
-        panic!("thread")
-    };
-    let created = started.latest_attention_at;
-    for _ in 0..200 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        if thread(&started.id, cx).await.status == ThreadStatus::Error {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let failed = thread(&started.id, cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let created = thread(&id, cx).await.latest_attention_at;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(50));
+    #[cfg(windows)]
+    type_in(&id, "echo REVIEW_FAILURE & exit 7\r\n", cx).await;
+    #[cfg(unix)]
+    type_in(&id, "echo REVIEW_FAILURE; exit 7\n", cx).await;
+    wait_for_status(&id, ThreadStatus::Error, cx).await;
+    let failed = thread(&id, cx).await;
     assert_eq!(failed.status, ThreadStatus::Error);
     assert!(failed.latest_attention_at.0 > created.0, "{failed:?}");
-    let kinds: Vec<EventKind> = events(&started.id, cx)
+    let kinds: Vec<EventKind> = events(&id, cx)
         .await
         .into_iter()
         .map(|event| event.kind)
@@ -195,7 +186,7 @@ async fn a_program_that_exits_with_seven_fails_and_asks_for_attention(cx: &mut T
         EventKind::Failed { error: Some(text) } if text == "the program exited with code 7"
     )));
     assert!(!kinds.iter().any(|kind| matches!(kind, EventKind::Idle)));
-    assert!(pid_of(&started.id, cx).is_none());
+    assert!(pid_of(&id, cx).is_none());
 }
 
 #[cfg(unix)]
@@ -1107,16 +1098,27 @@ async fn stop_ends_the_background_jobs_a_shell_started(cx: &mut TestAppContext) 
     }
 }
 
+// A terminal whose program printed its marker and then stays silent. ConPTY writes startup
+// control bytes before the program's output, so waiting for the marker and advancing past the
+// stream hold leaves the watcher parked on an idle program.
+async fn quiet_started(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, Reap) {
+    let line = if cfg!(windows) {
+        "cmd.exe /c echo kagan-quiet & ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "/bin/sh -c \"printf 'kagan-quiet\\n'; sleep 30\""
+    };
+    let (id, reap) = started(fixture, line, cx).await;
+    screen_with(&id, "kagan-quiet", cx).await;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(50));
+    cx.run_until_parked();
+    (id, reap)
+}
+
 #[gpui::test]
 async fn an_idle_terminal_does_not_wake_the_watcher(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let line = if cfg!(windows) {
-        "cmd.exe /c ping -n 30 127.0.0.1 >NUL"
-    } else {
-        "/bin/sh -c \"sleep 30\""
-    };
-    let (id, _reap) = started(&fixture, line, cx).await;
-    cx.run_until_parked();
+    let (id, _reap) = quiet_started(&fixture, cx).await;
     let ticks =
         |cx: &mut TestAppContext| cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks);
     let before = ticks(cx);
@@ -1165,13 +1167,7 @@ async fn the_watch_runs_only_while_a_program_does(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_deadline_outside_a_running_terminal_does_not_wake_the_watcher(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let line = if cfg!(windows) {
-        "cmd.exe /c ping -n 30 127.0.0.1 >NUL"
-    } else {
-        "/bin/sh -c \"sleep 30\""
-    };
-    let (running, _reap) = started(&fixture, line, cx).await;
-    cx.run_until_parked();
+    let (running, _reap) = quiet_started(&fixture, cx).await;
     let id = ThreadId("thr_unfollowed".into());
     let project = fixture.project.clone();
     let now = cx.executor().now();

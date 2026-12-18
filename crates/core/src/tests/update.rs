@@ -41,6 +41,12 @@ struct Server {
     url: String,
     hits: Arc<AtomicUsize>,
     files: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    stall: Arc<Mutex<Option<Stall>>>,
+}
+
+struct Stall {
+    started: async_channel::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
 }
 
 impl Server {
@@ -50,6 +56,7 @@ impl Server {
             url: format!("http://{}", listener.local_addr().unwrap()),
             hits: Arc::default(),
             files: Arc::default(),
+            stall: Arc::default(),
         };
         let shared = server.clone();
         std::thread::spawn(move || {
@@ -65,6 +72,10 @@ impl Server {
                         break;
                     }
                 }
+                if let Some(stall) = shared.stall.lock().unwrap().take() {
+                    let _ = stall.started.send_blocking(());
+                    let _ = stall.release.recv_timeout(Duration::from_secs(5));
+                }
                 shared.hits.fetch_add(1, Ordering::SeqCst);
                 let body = shared.files.lock().unwrap().get(&path).cloned();
                 let (status, body) =
@@ -78,6 +89,16 @@ impl Server {
             }
         });
         server
+    }
+
+    fn stall_next(&self) -> (async_channel::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (started, started_rx) = async_channel::bounded(1);
+        let (release, release_rx) = std::sync::mpsc::channel();
+        *self.stall.lock().unwrap() = Some(Stall {
+            started,
+            release: release_rx,
+        });
+        (started_rx, release)
     }
 
     fn put(&self, path: &str, body: impl Into<Vec<u8>>) {
@@ -180,9 +201,48 @@ async fn the_automatic_check_is_off_by_default(cx: &mut TestAppContext) {
     .await
     .unwrap();
     cx.executor().advance_clock(Duration::from_hours(1));
-    cx.run_until_parked();
-    assert_eq!(server.hits(), 2);
-    assert!(matches!(state(cx), UpdateState::Available { .. }));
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while server.hits() < 2 || !matches!(state(cx), UpdateState::Available { .. }) {
+        cx.run_until_parked();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the automatic check never finished"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[gpui::test]
+async fn a_stuck_download_does_not_delay_an_unrelated_background_task(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let server = Server::start();
+    let signer = Signer::new();
+    let (target, _) = appimage(fixture.dir.path());
+    server.put("/payload", PAYLOAD);
+    server.offer(
+        &signer,
+        "99.0.0",
+        &server.file("payload"),
+        &signer.sign(PAYLOAD),
+    );
+    source(cx, &server, &signer.key, target);
+    check(cx).await.unwrap();
+
+    let (started, release) = server.stall_next();
+    let work =
+        cx.update(|cx| Updater::global(cx).update(cx, |updater, cx| updater.download(false, cx)));
+    let unrelated = cx.executor().spawn(async move {
+        if started.recv().await.is_err() {
+            return false;
+        }
+        release.send(()).is_ok()
+    });
+    let (downloaded, unrelated_ran) = futures::future::join(work, unrelated).await;
+    assert!(downloaded.is_ok(), "the download finishes");
+    assert!(
+        unrelated_ran,
+        "the unrelated background task ran while the download waited"
+    );
 }
 
 #[gpui::test]

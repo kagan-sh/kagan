@@ -17,6 +17,34 @@ use gpui::InputEvent as _;
 #[cfg(unix)]
 use gpui::px;
 
+// The rendered label for `resets_at` must match one of the countdowns any instant in the
+// rendering window could have shown, so a minute rollover during the test changes nothing.
+#[cfg(unix)]
+#[track_caller]
+fn assert_left(got: &str, prefix: &str, resets_at: i64, before: i64, after: i64) {
+    let mut expected = Vec::new();
+    for now in before.min(after)..=before.max(after) {
+        let label = format!("{prefix}, {} left", kg_domain::resets_in(resets_at, now));
+        if !expected.contains(&label) {
+            expected.push(label);
+        }
+    }
+    assert!(
+        expected.iter().any(|label| label == got),
+        "reading {got:?} was rendered between {before} and {after}, so it must be one of {expected:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reading_window_that_steps_backwards_still_accepts_a_second_in_between() {
+    let resets_at = 1_000;
+    let before = 130;
+    let after = 70;
+    let got = format!("Resets, {} left", kg_domain::resets_in(resets_at, 100));
+    assert_left(&got, "Resets", resets_at, before, after);
+}
+
 /// Nothing listens on port 1, so the usage request is refused at once and reaches no provider.
 const REFUSED: &str = "http://127.0.0.1:1/wham/usage";
 
@@ -47,7 +75,7 @@ fn the_popup_says_when_no_provider_is_signed_in(cx: &mut TestAppContext) {
     set_preference(cx, "usage-limits", json!(true));
     wait_until(cx, |cx| present(cx, window, "usage"));
     click(cx, window, "usage");
-    wait_until(cx, |cx| present(cx, window, "usage-panel"));
+    wait_until(cx, |cx| present(cx, window, "usage-empty"));
     assert!(present(cx, window, "usage-refresh"));
     assert!(!present(cx, window, "usage-retry"));
     assert_eq!(
@@ -104,27 +132,17 @@ fn ten_limits_read_in_words_and_stop_at_eight_rows(cx: &mut TestAppContext) {
     point_at(cx, data.path().join("no-codex"));
     set_preference(cx, "usage-limits", json!(true));
     wait_until(cx, |cx| present(cx, window, "usage"));
+    let before = kg_domain::unix_now();
     click(cx, window, "usage");
     wait_until(cx, |cx| present(cx, window, "usage-limit-claude-0"));
-    let now = kg_domain::unix_now();
-    assert_eq!(
-        label(cx, window, "usage-limit-claude-0"),
-        format!(
-            "5 hours 82%, {} left",
-            kg_domain::resets_in(fixture.five_hour, now)
-        )
-    );
-    assert_eq!(
-        label(cx, window, "usage-limit-claude-1"),
-        format!("Week 40%, {} left", kg_domain::resets_in(fixture.week, now))
-    );
-    assert_eq!(
-        label(cx, window, "usage-limit-claude-2"),
-        format!(
-            "Week · Fable 10%, {} left",
-            kg_domain::resets_in(fixture.scoped, now)
-        )
-    );
+    let after = kg_domain::unix_now();
+    for (id, prefix, resets_at) in [
+        ("usage-limit-claude-0", "5 hours 82%", fixture.five_hour),
+        ("usage-limit-claude-1", "Week 40%", fixture.week),
+        ("usage-limit-claude-2", "Week · Fable 10%", fixture.scoped),
+    ] {
+        assert_left(&label(cx, window, id), prefix, resets_at, before, after);
+    }
     assert_eq!(label(cx, window, "usage-when"), "updated just now");
     // The ninth limit starts under the list's bottom edge, so eight rows are in view.
     let list = bounds_of(cx, window, "usage-list");
@@ -207,20 +225,22 @@ fn the_percent_and_the_time_keep_their_gap_at_the_widest_values(cx: &mut TestApp
     point_at(cx, data.path().join("no-codex"));
     set_preference(cx, "usage-limits", json!(true));
     wait_until(cx, |cx| present(cx, window, "usage"));
+    let before = kg_domain::unix_now();
     click(cx, window, "usage");
     wait_until(cx, |cx| present(cx, window, "usage-left-text-claude-0"));
+    let after = kg_domain::unix_now();
     let time = bounds_of(cx, window, "usage-left-text-claude-0");
     let percent = bounds_of(cx, window, "usage-percent-text-claude-0");
     assert!(
         f32::from(time.left() - percent.right()) >= 4.,
         "the time ({time:?}) keeps 4 points after the percent ({percent:?})"
     );
-    assert_eq!(
-        label(cx, window, "usage-limit-claude-0"),
-        format!(
-            "5 hours 100%, {} left",
-            kg_domain::resets_in(resets_at, kg_domain::unix_now())
-        )
+    assert_left(
+        &label(cx, window, "usage-limit-claude-0"),
+        "5 hours 100%",
+        resets_at,
+        before,
+        after,
     );
 }
 
@@ -418,6 +438,7 @@ fn the_keyboard_walks_the_usage_popover_and_escape_returns_to_the_pie(cx: &mut T
         focused_of(cx, window, "usage-refresh") == Some(true)
     });
     assert!(shows(cx, window, "usage-panel"));
+    wait_until(cx, |cx| shows(cx, window, "usage-signed-out-codex"));
     press_key(cx, window, "tab");
     assert_eq!(
         focused_of(cx, window, "usage-sign-in-codex"),
@@ -473,14 +494,16 @@ fn antigravity_limits_and_signed_out_door_render_in_the_popover(cx: &mut TestApp
     cx.update(|cx| kg_core::use_agy_path(cx, Some(folder.clone().into_os_string()), None));
     set_preference(cx, "usage-limits", json!(true));
     wait_until(cx, |cx| present(cx, window, "usage"));
+    let before = kg_domain::unix_now();
     click(cx, window, "usage");
     wait_until(cx, |cx| present(cx, window, "usage-limit-antigravity-0"));
-    assert_eq!(
-        label(cx, window, "usage-limit-antigravity-0"),
-        format!(
-            "5 hours · Gemini 25%, {} left",
-            kg_domain::resets_in(five_hour, kg_domain::unix_now())
-        )
+    let after = kg_domain::unix_now();
+    assert_left(
+        &label(cx, window, "usage-limit-antigravity-0"),
+        "5 hours · Gemini 25%",
+        five_hour,
+        before,
+        after,
     );
     assert_eq!(
         label(cx, window, "usage-limit-antigravity-1"),

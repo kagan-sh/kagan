@@ -1,6 +1,7 @@
 //! The workspace: projects, threads, environments, and the `Op` dispatch that drives them.
 
 mod automation;
+mod blocking;
 mod diff;
 mod dispatch;
 mod end;

@@ -32,13 +32,14 @@ fn a_line_longer_than_kagan_keeps_is_cut_and_the_next_one_still_arrives() {
 
 #[gpui::test]
 async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut gpui::TestAppContext) {
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, mpsc};
 
-    let (lines, read) = mpsc::sync_channel(2);
+    cx.executor().allow_parking();
+    let (lines, read) = async_channel::bounded(2);
     let (frames, mut inbound) = futures::channel::mpsc::unbounded();
-    lines.send(spoke("one")).unwrap();
-    lines.send(spoke("two")).unwrap();
+    lines.try_send(spoke("one")).unwrap();
+    lines.try_send(spoke("two")).unwrap();
     drop(lines);
     let seen = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&seen);
@@ -64,14 +65,17 @@ async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut gpui::Te
 // one is a write to a closed pipe, and the failed write came back as the agent's failure.
 #[gpui::test]
 async fn a_line_the_agent_prints_for_itself_is_not_a_frame(cx: &mut gpui::TestAppContext) {
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, mpsc};
 
-    let (lines, read) = mpsc::sync_channel(4);
+    cx.executor().allow_parking();
+    let (lines, read) = async_channel::bounded(4);
     let (frames, mut inbound) = futures::channel::mpsc::unbounded();
-    lines.send(spoke("hi")).unwrap();
-    lines.send("running 1 test".to_owned()).unwrap();
-    lines.send("test result: ok. 1 passed".to_owned()).unwrap();
+    lines.try_send(spoke("hi")).unwrap();
+    lines.try_send("running 1 test".to_owned()).unwrap();
+    lines
+        .try_send("test result: ok. 1 passed".to_owned())
+        .unwrap();
     drop(lines);
     let seen = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&seen);
@@ -90,6 +94,54 @@ async fn a_line_the_agent_prints_for_itself_is_not_a_frame(cx: &mut gpui::TestAp
         1,
         "only the agent's messages are frames"
     );
+}
+
+#[gpui::test]
+fn an_idle_pump_wakes_nothing(cx: &mut gpui::TestAppContext) {
+    use std::future::Future as _;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Context, Poll, Wake, Waker};
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct Wakes(AtomicUsize);
+
+    impl Wake for Wakes {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let executor = cx.executor();
+    let (lines, read) = async_channel::bounded(1);
+    let (frames, _inbound) = futures::channel::mpsc::unbounded();
+    let mut pumping = Box::pin(pump(
+        read,
+        frames,
+        std::future::pending::<Result<(), super::AcpError>>(),
+        &executor,
+    ));
+    let counter = Arc::new(Wakes::default());
+    let waker = Waker::from(Arc::clone(&counter));
+    let mut context = Context::from_waker(&waker);
+    assert!(matches!(pumping.as_mut().poll(&mut context), Poll::Pending));
+    for _ in 0..40 {
+        executor.advance_clock(Duration::from_millis(250));
+        if counter.0.load(Ordering::SeqCst) > 0 {
+            assert!(matches!(pumping.as_mut().poll(&mut context), Poll::Pending));
+        }
+    }
+    assert_eq!(
+        counter.0.load(Ordering::SeqCst),
+        0,
+        "an idle pump wakes nothing over ten seconds"
+    );
+    drop(lines);
 }
 
 fn spoke(text: &str) -> String {

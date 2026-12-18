@@ -130,6 +130,7 @@ pub(in crate::tests) fn setup_then(
     seeded: bool,
     keys: impl FnOnce(&mut gpui::App),
 ) -> tempfile::TempDir {
+    cx.executor().allow_parking();
     let data = tempfile::tempdir().unwrap();
     if seeded {
         seed(data.path());
