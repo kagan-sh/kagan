@@ -209,9 +209,6 @@ pub(crate) struct ChatView {
     children: Vec<(ThreadId, SharedString)>,
     asking: bool,
     load_task: Option<gpui::Task<()>>,
-    // A seeded thread never takes the agent's connection, so a test stands in for a live turn.
-    #[cfg(test)]
-    pretend_answering: Option<()>,
     _events: Subscription,
     _prompt: Subscription,
     _scroller: Subscription,
@@ -461,8 +458,6 @@ impl ChatView {
             children: Vec::new(),
             asking: false,
             load_task: None,
-            #[cfg(test)]
-            pretend_answering: None,
             _events: events,
             _prompt: prompt_watch,
             _scroller: scroller_watch,
@@ -740,10 +735,10 @@ impl ChatView {
         cx.notify();
     }
 
-    // Starts the one ticker when a row begins counting and lets it stop with the last one, so a
-    // running step's time moves every second without an event and an idle chat wakes for nothing.
+    // Starts the one ticker when a busy row begins counting and lets it stop with the last one,
+    // so a running step's time moves every second without an event and an idle chat wakes for nothing.
     fn tick(&mut self, cx: &mut Context<Self>) {
-        self.ticker.live = self.running(cx) && self.transcript.ticking();
+        self.ticker.live = self.transcript.ticking(self.busy(cx));
         if !self.ticker.live || self.ticker.running {
             return;
         }
@@ -946,19 +941,11 @@ impl ChatView {
     }
 
     fn answering(&self, cx: &App) -> bool {
-        #[cfg(test)]
-        if self.pretend_answering.is_some() {
-            return true;
-        }
-        self.thread_state(cx)
-            .is_some_and(|(status, busy)| status.running() && busy)
+        self.running(cx) && self.busy(cx)
     }
 
-    // A test stands in for the live turn a seeded thread cannot have.
-    #[cfg(test)]
-    pub(crate) fn pretend_answering(&mut self, cx: &mut Context<Self>) {
-        self.pretend_answering = Some(());
-        self.sync(cx);
+    fn busy(&self, cx: &App) -> bool {
+        self.thread_state(cx).is_some_and(|(_, busy)| busy)
     }
 
     fn running(&self, cx: &App) -> bool {

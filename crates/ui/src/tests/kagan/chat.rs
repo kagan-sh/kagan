@@ -386,6 +386,19 @@ fn show_running_chat(
     (kagan, window, data)
 }
 
+fn show_busy_chat(
+    cx: &mut TestAppContext,
+    events: Vec<EventKind>,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let shown = show_running_chat(cx, events);
+    answering(&ThreadId("thr_chat".into()), cx);
+    shown
+}
+
 fn show_chat(
     cx: &mut TestAppContext,
 ) -> (
@@ -5918,15 +5931,12 @@ fn a_permission_takes_an_open_popover_with_the_box(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_permission_leaves_the_transcript_no_working_line(cx: &mut TestAppContext) {
-    let (window, _data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
-    let kagan = cx
-        .update(|cx| crate::kagan::front(cx).map(|(_, kagan)| kagan))
-        .expect("a window");
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("a chat is shown");
-    // A seeded thread never takes the agent's connection, so the test stands in for its turn.
-    cx.update(|cx| chat.update(cx, crate::kagan::chat::ChatView::pretend_answering));
+    let (window, data) = show_approval(cx, ToolKind::Execute, permission_options(), None);
+    let id = ThreadId("thr_chat".into());
+    set_status(data.path(), &id, ThreadStatus::Active);
+    refresh(cx, &id);
+    answering(&id, cx);
+    refresh(cx, &id);
     cx.run_until_parked();
     assert!(shows(cx, window, "chat-approval-pn_1"));
     assert!(
@@ -6645,6 +6655,7 @@ fn chat_window(
     let (kagan, _window, data) = open(cx);
     let id = seed_running_thread(data.path(), events);
     refresh(cx, &id);
+    answering(&id, cx);
     let handle = cx.add_window(|window, cx| {
         crate::kagan::chat::ChatView::new(
             id.clone(),
@@ -6673,7 +6684,7 @@ fn call_again(id: &str, command: &str, status: ToolStatus) -> EventKind {
 
 #[gpui::test]
 fn a_running_turn_reads_as_one_live_row(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 1_000;
     emit(
         cx,
@@ -6798,7 +6809,7 @@ fn edit_rewrites_the_waiting_message_and_cancel_leaves_it(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = show_running_chat(
+    let (_kagan, window, _data) = show_running_chat(
         cx,
         vec![
             EventKind::TurnStarted,
@@ -6806,17 +6817,15 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
             message("m1", "one moment"),
         ],
     );
-    let chat = cx
-        .update(|cx| kagan.read(cx).chat_view())
-        .expect("the chat on screen");
-    // A seeded thread never takes the agent's connection, so the test stands in for its turn.
-    cx.update(|cx| chat.update(cx, crate::kagan::chat::ChatView::pretend_answering));
+    answering(&ThreadId("thr_chat".into()), cx);
+    refresh(cx, &ThreadId("thr_chat".into()));
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
     assert_eq!(
         label(cx, window, "chat-turn-2"),
         "Worked for 1 s · 1 step",
         "a group a message closed on a running thread is done, not stopped"
     );
+    wait_until(cx, |cx| shows(cx, window, "chat-working"));
     assert!(
         shows(cx, window, "chat-working"),
         "nothing live is last, so the line is the transcript's one working mark"
@@ -6848,7 +6857,7 @@ fn a_group_a_mid_turn_message_closed_does_not_read_stopped(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_groups_span_is_the_turn_it_belongs_to(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 40_000;
     emit(
         cx,
@@ -6898,7 +6907,7 @@ fn a_groups_span_is_the_turn_it_belongs_to(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_running_steps_time_counts_while_no_event_arrives(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 32_000;
     emit(
         cx,
@@ -6942,7 +6951,7 @@ fn a_running_steps_time_counts_while_no_event_arrives(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_running_groups_time_counts_while_no_event_arrives(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 5_000;
     emit(
         cx,
@@ -7195,7 +7204,7 @@ fn an_expanded_command_shows_the_whole_command(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_group_and_its_first_step_name_their_own_nodes(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let start = now(cx).0 - 28_000;
     emit(
         cx,
@@ -12063,4 +12072,164 @@ fn an_idle_child_card_asks_for_no_more_frames(cx: &mut TestAppContext) {
         shows(cx, window, &format!("chat-card-child-{}", child.0))
     });
     assert_idle(cx, window, "an idle child card");
+}
+
+#[gpui::test]
+fn a_busy_child_card_animates(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let parent = seed_thread(data.path(), Vec::new());
+    let child = seed_child(
+        data.path(),
+        &parent,
+        "thr_child_busy",
+        "A busy child",
+        ThreadStatus::Active,
+    );
+    reveal(cx, window, &parent);
+    wait_until(cx, |cx| shows(cx, window, "chat-card-children"));
+    click(cx, window, "chat-card-children");
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("chat-card-child-{}", child.0))
+    });
+    answering(&child, cx);
+    cx.run_until_parked();
+    for _ in 0..3 {
+        frames_requested_by_a_draw(cx, window);
+        cx.run_until_parked();
+    }
+    assert!(
+        frames_requested_by_a_draw(cx, window) > 0,
+        "a busy child card asked for no more frames"
+    );
+}
+
+#[gpui::test]
+fn an_active_idle_chat_with_an_open_turn_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            EventKind::TurnStarted,
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                "cargo t",
+                None,
+                None,
+            ),
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    assert_eq!(
+        label(cx, window, "chat-turn-2"),
+        "Worked for 1 s · stopped",
+        "an active but idle session has no turn still working"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-turn-2").as_deref(),
+        Some("collapsed · done"),
+        "the open turn of an idle session carries no busy mark"
+    );
+    assert_idle(cx, window, "an active idle chat with an open turn");
+}
+
+#[gpui::test]
+fn an_active_between_turns_chat_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![
+            EventKind::Message {
+                role: Role::User,
+                text: "run it".into(),
+                message_id: None,
+                attachments: Vec::new(),
+            },
+            EventKind::TurnStarted,
+            tool(
+                "t1",
+                ToolKind::Execute,
+                ToolStatus::InProgress,
+                "cargo t",
+                None,
+                None,
+            ),
+            EventKind::TurnEnded {
+                outcome: kg_domain::TurnOutcome::Interrupted,
+                error: None,
+            },
+        ],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-3"));
+    assert_idle(cx, window, "an active chat between turns");
+}
+
+#[gpui::test]
+fn a_late_step_after_turn_end_does_not_restart_the_ticker(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let at = now(cx);
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 1,
+            at,
+            kind: EventKind::TurnStarted,
+        },
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 2,
+            at,
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
+    );
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 3,
+            at,
+            kind: EventKind::TurnEnded {
+                outcome: kg_domain::TurnOutcome::Interrupted,
+                error: None,
+            },
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    emit(
+        cx,
+        Event {
+            thread_id: ThreadId("thr_chat".into()),
+            seq: 4,
+            at,
+            kind: call_again("t1", "cargo t", ToolStatus::InProgress),
+        },
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        label(cx, window, "chat-turn-2"),
+        "Worked for 1 s · stopped",
+        "the late step does not revive the finished turn"
+    );
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("the chat on screen");
+    let repaints = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let seen = repaints.clone();
+    let _watch = cx.update(|cx| {
+        cx.observe(&chat, move |_, _| {
+            seen.set(seen.get() + 1);
+        })
+    });
+    assert_idle(cx, window, "an active idle chat with a late step");
+    let before = repaints.get();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(
+        repaints.get(),
+        before,
+        "the late step restarted the one second ticker"
+    );
 }

@@ -768,8 +768,12 @@ fn a_running_step_in_a_closed_group_still_counts() {
     transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::InProgress));
     transcript.absorb(&said(3, Role::Agent, "one moment"));
     assert!(
-        transcript.ticking(),
+        transcript.ticking(true),
         "the step is still running, though a message closed its group"
+    );
+    assert!(
+        !transcript.ticking(false),
+        "a thread that is not busy has no running step to count"
     );
 }
 
