@@ -120,7 +120,7 @@ candidate for a pull request upstream, and every one upstream takes brings the s
 
 Open it as a draft, the way your setup requires (ask for sign-off before it goes out, if your setup has one). Title:
 `chore(deps): merge upstream into the forks (<date>)`. The body follows
-`.github/PULL_REQUEST_TEMPLATE.md`, which `scripts/pr-body-check.sh` checks in CI (1200 characters at most):
+`.github/PULL_REQUEST_TEMPLATE.md`, which `python3 -I scripts/check.py pr-body` checks in CI (1200 characters at most):
 
 ```
 ## What

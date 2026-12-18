@@ -141,11 +141,10 @@ impl super::Store {
     pub fn thread(&self, id: &ThreadId) -> Result<Option<Thread>> {
         Ok(self
             .conn
-            .query_row(
-                &format!("SELECT {THREAD_COLUMNS} FROM threads WHERE id = ?1"),
-                [Text(id)],
-                thread_row,
-            )
+            .prepare_cached(&format!(
+                "SELECT {THREAD_COLUMNS} FROM threads WHERE id = ?1"
+            ))?
+            .query_row([Text(id)], thread_row)
             .optional()?)
     }
 
@@ -161,7 +160,7 @@ impl super::Store {
         limit: Option<u32>,
         before: Option<Timestamp>,
     ) -> Result<Vec<Thread>> {
-        let mut statement = self.conn.prepare(&format!(
+        let mut statement = self.conn.prepare_cached(&format!(
             "SELECT {THREAD_COLUMNS} FROM threads
              WHERE (?1 IS NULL OR project_id = ?1)
                AND (?2 IS NULL OR (archived_at IS NOT NULL) = ?2)
@@ -232,7 +231,7 @@ impl super::Store {
     pub fn conversation_ids(&self) -> Result<Vec<Conversation>> {
         let mut statement = self
             .conn
-            .prepare("SELECT conversation FROM threads WHERE conversation IS NOT NULL")?;
+            .prepare_cached("SELECT conversation FROM threads WHERE conversation IS NOT NULL")?;
         let ids = statement
             .query_map([], |row| Ok(row.get::<_, Text<_>>(0)?.0))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -651,7 +650,7 @@ fn set_thread_metadata(
 }
 
 pub(super) fn owned_threads(conn: &Connection, id: &ThreadId) -> Result<Vec<ThreadId>> {
-    let mut statement = conn.prepare(&format!("{OWNED_THREADS} SELECT id FROM owned"))?;
+    let mut statement = conn.prepare_cached(&format!("{OWNED_THREADS} SELECT id FROM owned"))?;
     let owned = statement
         .query_map([Text(id)], |row| Ok(row.get::<_, Text<_>>(0)?.0))?
         .collect::<Result<_, _>>()?;

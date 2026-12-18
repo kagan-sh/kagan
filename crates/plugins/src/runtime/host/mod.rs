@@ -22,6 +22,7 @@ use crate::{
 
 mod activation;
 pub(crate) mod engine;
+mod loading;
 mod plugin_commands;
 mod status;
 mod tools;

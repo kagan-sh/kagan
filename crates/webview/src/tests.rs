@@ -7,6 +7,26 @@ use gpui::{Bounds, point, px, size};
 
 use crate::pending::{Eval, Pending, Queued};
 use crate::view::visible_bounds;
+use crate::{WebViewBuilder, painted_background};
+
+#[test]
+fn a_page_paints_its_background_until_its_content_arrives() {
+    let builder = WebViewBuilder::new().with_background_color([0x22, 0x26, 0x2f, 0xff]);
+    assert_eq!(
+        builder.configured_background(),
+        Some([0x22, 0x26, 0x2f, 0xff])
+    );
+    assert_eq!(
+        builder.with_transparent(true).configured_background(),
+        Some([0, 0, 0, 0])
+    );
+    assert_eq!(WebViewBuilder::new().configured_background(), None);
+    assert_eq!(
+        painted_background(true, Some([0x22, 0x26, 0x2f, 0xff])),
+        Some([0, 0, 0, 0])
+    );
+    assert_eq!(painted_background(false, None), None);
+}
 
 #[test]
 fn a_server_error_response_fails_the_page_load() {
@@ -159,7 +179,7 @@ mod macos {
     use crate::Response;
     use crate::composition::visible_device_bounds;
     use crate::macos::composition::{document_frame, document_rect};
-    use crate::macos::delegates::response_headers;
+    use crate::macos::scheme::response_headers;
 
     #[test]
     fn fractional_document_covers_the_clip_without_moving_its_top_edge() {
@@ -272,7 +292,7 @@ mod macos {
         assert!(request.URL().is_none());
         let handler = |_request: Request| Response::new(200, Vec::new(), Vec::new());
         let failed = Cell::new(false);
-        crate::macos::delegates::start_scheme_task(
+        crate::macos::scheme::start_scheme_task(
             &handler,
             &request,
             |_, _| panic!("a task with no URL got a response"),
@@ -322,7 +342,7 @@ mod linux {
 
     #[test]
     fn linux_ipc_accepts_only_shim_messages() {
-        use crate::linux::webview::ipc_body;
+        use crate::linux::protocol::ipc_body;
         let token = "abc-1";
         assert_eq!(
             ipc_body("abc-1\n[\"post\",1]", token).as_deref(),
@@ -339,7 +359,9 @@ mod windows {
 
     use crate::view::visible_bounds;
     use crate::windows::placed_bounds;
-    use crate::windows::webview::{is_workaround_uri, reason, revert_uri, workaround_for_protocol};
+    use crate::windows::protocol::{
+        is_workaround_uri, reason, revert_uri, workaround_for_protocol,
+    };
 
     #[test]
     fn fractional_dpi_keeps_the_document_size_and_fully_visible_edge() {
@@ -565,7 +587,7 @@ fn shifted_symbols_keep_the_key_a_binding_names() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_host_key_is_routed_only_while_the_page_has_the_keyboard() {
-    use crate::macos::delegates::route_host_key;
+    use crate::macos::input::route_host_key;
 
     let keystroke = || gpui::Keystroke {
         modifiers: gpui::Modifiers::default(),
@@ -590,11 +612,11 @@ fn a_mac_command_chord_becomes_a_gpui_keystroke() {
         platform: true,
         function: false,
     };
-    let key = crate::macos::delegates::key_from_parts("B", modifiers, u32::from('B'));
+    let key = crate::macos::input::key_from_parts("B", modifiers, u32::from('B'));
     assert_eq!(key.key, "b");
     assert_eq!(key.modifiers, modifiers);
-    let bracket = crate::macos::delegates::key_from_parts("}", modifiers, u32::from('}'));
+    let bracket = crate::macos::input::key_from_parts("}", modifiers, u32::from('}'));
     assert_eq!(bracket.key, "]");
-    let escape = crate::macos::delegates::key_from_parts("\u{1b}", Modifiers::default(), 0x1b);
+    let escape = crate::macos::input::key_from_parts("\u{1b}", Modifiers::default(), 0x1b);
     assert_eq!(escape.key, "escape");
 }

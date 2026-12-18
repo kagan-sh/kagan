@@ -68,7 +68,7 @@ fn a_thread_may_list_but_not_change_variables() {
     let remove = Op::Env(EnvOp::Remove {
         name: "TOKEN".into(),
         project_id: None,
-        thread_id: thread.clone(),
+        thread_id: thread,
     });
     let list = Op::Env(EnvOp::List { project_id: None });
     assert!(check(&set).is_err());

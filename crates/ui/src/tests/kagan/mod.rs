@@ -86,7 +86,7 @@ pub(in crate::tests) use support::{
     thread_record, thread_status, type_command_search, ui, wait_for_output, wait_for_screen,
     wait_until, wait_until_reporting, yes_no_options, yes_option,
 };
-pub(crate) use support::{open, open_empty, open_then, run_shell, start_plugin};
+pub(crate) use support::{open, open_empty, open_then, run_shell, start_plugin, theme_only};
 pub(crate) use support::{option_values, with_sh};
 #[cfg(unix)]
 pub(in crate::tests) use support::{use_environment, use_fake_providers};

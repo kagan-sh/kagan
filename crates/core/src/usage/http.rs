@@ -66,6 +66,7 @@ pub(super) fn get(
             redirects: crate::http::Redirects::None,
             cancel: None,
             proxy: crate::http::Proxy::System,
+            resolve: None,
         },
     )
     .map_err(|failure| match failure {

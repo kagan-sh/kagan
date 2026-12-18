@@ -38,12 +38,12 @@ impl Response {
         response.set("url", self.url)?;
         response.set("headers", headers_object(ctx, self.headers)?)?;
         let body = Rc::new(self.body);
-        let text = String::from_utf8_lossy(&body).into_owned();
-        let text_body = text.clone();
+        let text = Rc::new(String::from_utf8_lossy(&body).into_owned());
+        let text_body = Rc::clone(&text);
         response.set(
             "text",
             Func::from(move |ctx: Ctx<'js>| -> JsResult<Promise<'js>> {
-                resolved(&ctx, text_body.clone())
+                resolved(&ctx, text_body.as_str())
             }),
         )?;
         let json_text = text;
@@ -51,7 +51,7 @@ impl Response {
             "json",
             Func::from(move |ctx: Ctx<'js>| -> JsResult<Promise<'js>> {
                 let (promise, resolve, reject) = Promise::new(&ctx)?;
-                match ctx.json_parse(json_text.clone()) {
+                match ctx.json_parse(json_text.as_str()) {
                     Ok(value) => resolve.call::<_, ()>((value,))?,
                     Err(rquickjs::Error::Exception) => {
                         reject.call::<_, ()>((ctx.catch(),))?;

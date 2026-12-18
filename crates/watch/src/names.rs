@@ -1,4 +1,5 @@
 pub(crate) struct Names {
+    all: bool,
     exact: Vec<Vec<u16>>,
     folded: Vec<String>,
 }
@@ -10,10 +11,25 @@ impl Names {
             .iter()
             .map(|units| fold(units.iter().copied()).collect())
             .collect();
-        Self { exact, folded }
+        Self {
+            all: false,
+            exact,
+            folded,
+        }
+    }
+
+    pub(crate) fn all() -> Self {
+        Self {
+            all: true,
+            exact: Vec::new(),
+            folded: Vec::new(),
+        }
     }
 
     pub(crate) fn matches(&self, raw: &[u8]) -> bool {
+        if self.all {
+            return true;
+        }
         let units = || {
             raw.as_chunks::<2>()
                 .0

@@ -5,13 +5,15 @@ use objc2::runtime::Sel;
 
 mod capture;
 pub(crate) mod composition;
-pub(crate) mod delegates;
+mod delegates;
+pub(crate) mod input;
+pub(crate) mod scheme;
 mod webview;
 
 pub(crate) use webview::remove_data_store;
 
 use composition::NativeWebViewSurface;
-use delegates::PageClicks;
+use input::PageClicks;
 use webview::RawWebView;
 
 use crate::{CaptureError, Error, Image, Theme, WebViewBuilder};
@@ -50,7 +52,7 @@ impl Platform {
         };
         let forward_input = composition.is_none();
         let release_focus = focus_handle.clone();
-        let clicks = delegates::forward_mouse_down(
+        let clicks = input::forward_mouse_down(
             raw.page_for_clicks(),
             focus_handle,
             forward_input,
@@ -82,7 +84,7 @@ impl Platform {
     }
 
     pub(crate) fn perform_edit_command(&self, command: Sel) {
-        delegates::perform_edit_command(&self.raw.webview, command);
+        input::perform_edit_command(&self.raw.webview, command);
     }
 
     pub(crate) fn prepare(&self, _document: Bounds<Pixels>, scale: f32, _window: &mut Window) {

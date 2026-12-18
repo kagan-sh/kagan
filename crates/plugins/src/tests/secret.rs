@@ -386,6 +386,56 @@ fn a_secret_that_starts_another_is_hidden_whole() {
 }
 
 #[test]
+fn log_hides_url_tokens_while_redact_keeps_non_secret_queries() {
+    let data = tempfile::tempdir().unwrap();
+    let store = Store::new(None, data.path().to_owned());
+    let id = PluginId(ID.into());
+    store.set(&id, "a", "lin_api_secret").unwrap();
+    assert_eq!(
+        store.redact(
+            &id,
+            "https://example.test/search?q=kagan&key=lin_api_secret"
+        ),
+        "https://example.test/search?q=kagan&key=[secret]"
+    );
+    store
+        .log(
+            &id,
+            crate::Level::Info,
+            "open http://127.0.0.1:47321?tkn=abc123 and http://127.0.0.1:47321#tkn=xyz",
+        )
+        .unwrap();
+    let written = std::fs::read_to_string(kg_core::plugin_log_file(data.path(), &id)).unwrap();
+    assert!(!written.contains("abc123"), "{written}");
+    assert!(!written.contains("xyz"), "{written}");
+    assert!(written.contains("?tkn=***"), "{written}");
+    assert!(written.contains("#tkn=***"), "{written}");
+}
+
+#[test]
+fn a_credential_in_a_git_error_is_hidden_and_the_host_stays() {
+    let text = "fatal: unable to access 'https://user:secret@git.example.test/x.git/': 401";
+    let shown = crate::source::redact(text);
+    assert!(!shown.contains("secret"), "{shown}");
+    assert!(!shown.contains("user:"), "{shown}");
+    assert!(shown.contains("***@git.example.test/x.git/"), "{shown}");
+    assert_eq!(crate::source::redact("no link here"), "no link here");
+}
+
+#[test]
+fn url_query_and_fragment_values_are_hidden() {
+    let text = "Web UI at http://127.0.0.1:47321?tkn=abc123, http://127.0.0.1:47321#tkn=secret and https://example.test/a?x=1&token=secret#a=1&top";
+    assert_eq!(
+        crate::source::redact(text),
+        "Web UI at http://127.0.0.1:47321?tkn=***, http://127.0.0.1:47321#tkn=*** and https://example.test/a?x=***&token=***#a=***&top"
+    );
+    assert_eq!(
+        crate::source::redact("https://example.test/a#top"),
+        "https://example.test/a#top"
+    );
+}
+
+#[test]
 fn a_secret_key_fits_the_keychain() {
     let plugin = secret_plugin();
     let path = plugin.path().join(crate::manifest::FILE);
