@@ -28,10 +28,11 @@ use windows_sys::Win32::System::IO::{
 };
 use windows_sys::Win32::System::Threading::INFINITE;
 
-use crate::{Fingerprint, Folder, SourceEvent};
+use crate::names::Names;
+use crate::{Fingerprint, Folder, SourceEvent, retry_arm};
 
 const BUFFER_BYTES: usize = 16 * 1024;
-const BUFFER_BYTES_U32: u32 = 16 * 1024;
+const REARM_ATTEMPTS: usize = 4;
 const NOTIFY_FILTER: u32 = FILE_NOTIFY_CHANGE_FILE_NAME
     | FILE_NOTIFY_CHANGE_LAST_WRITE
     | FILE_NOTIFY_CHANGE_SIZE
@@ -49,7 +50,7 @@ pub(crate) struct Wake {
 }
 
 struct FolderWatch {
-    names: BTreeSet<OsString>,
+    names: Names,
     handle: File,
     request: Box<Request>,
     pending: bool,
@@ -116,7 +117,7 @@ impl Platform {
             if watch.removed || watch.gone {
                 return Err(io::Error::other("the watch folder is gone"));
             }
-            watch.names.clone_from(names);
+            watch.names = watch_names(names);
             return Ok(());
         }
         let key = usize::try_from(id)
@@ -132,7 +133,7 @@ impl Platform {
             return Err(io::Error::last_os_error());
         }
         let mut watch = FolderWatch {
-            names: names.clone(),
+            names: watch_names(names),
             handle,
             request: Box::new(Request::default()),
             pending: false,
@@ -163,32 +164,14 @@ impl Platform {
     }
 
     pub(crate) fn wait(&mut self, timeout: Option<Duration>) -> io::Result<Vec<SourceEvent>> {
-        let mut transferred = 0_u32;
-        let mut key = 0_usize;
-        let mut overlapped: *mut OVERLAPPED = ptr::null_mut();
-        // SAFETY: the port is open and the out pointers are valid for the call.
-        let completed = unsafe {
-            GetQueuedCompletionStatus(
-                self.port.as_raw_handle(),
-                &raw mut transferred,
-                &raw mut key,
-                &raw mut overlapped,
-                wait_millis(timeout),
-            )
-        };
-        if completed == 0 && overlapped.is_null() {
-            let error = io::Error::last_os_error();
-            if is_error(&error, WAIT_TIMEOUT) {
-                return Ok(Vec::new());
-            }
-            return Err(error);
-        }
-        if key == WAKE_KEY {
+        let Some(completion) = dequeue(&self.port, wait_millis(timeout))? else {
             return Ok(Vec::new());
-        }
-        let failed = (completed == 0).then(io::Error::last_os_error);
+        };
         let mut events = Vec::new();
-        let Ok(id) = u64::try_from(key) else {
+        if completion.key == WAKE_KEY {
+            return Ok(events);
+        }
+        let Ok(id) = u64::try_from(completion.key) else {
             return Ok(events);
         };
         let mut remove = false;
@@ -197,7 +180,7 @@ impl Platform {
             if watch.removed {
                 remove = true;
             } else if !watch.gone {
-                watch.complete(id, failed, transferred, &mut events);
+                watch.complete(id, completion.failed, completion.transferred, &mut events);
             }
         }
         if remove {
@@ -205,6 +188,42 @@ impl Platform {
         }
         Ok(events)
     }
+}
+
+struct Completion {
+    transferred: u32,
+    key: usize,
+    failed: Option<io::Error>,
+}
+
+fn dequeue(port: &OwnedHandle, timeout: u32) -> io::Result<Option<Completion>> {
+    let mut transferred = 0_u32;
+    let mut key = 0_usize;
+    let mut overlapped: *mut OVERLAPPED = ptr::null_mut();
+    // SAFETY: the port is open and the out pointers are valid for the call.
+    let completed = unsafe {
+        GetQueuedCompletionStatus(
+            port.as_raw_handle(),
+            &raw mut transferred,
+            &raw mut key,
+            &raw mut overlapped,
+            timeout,
+        )
+    };
+    if completed == 0 && overlapped.is_null() {
+        let error = io::Error::last_os_error();
+        return if is_error(&error, WAIT_TIMEOUT) {
+            Ok(None)
+        } else {
+            Err(error)
+        };
+    }
+    let failed = (completed == 0).then(io::Error::last_os_error);
+    Ok(Some(Completion {
+        transferred,
+        key,
+        failed,
+    }))
 }
 
 impl Drop for Platform {
@@ -223,23 +242,10 @@ impl Drop for Platform {
             }
         }
         while pending > 0 {
-            let mut transferred = 0_u32;
-            let mut key = 0_usize;
-            let mut overlapped: *mut OVERLAPPED = ptr::null_mut();
-            // SAFETY: the port is open and the out pointers are valid for the call.
-            let completed = unsafe {
-                GetQueuedCompletionStatus(
-                    self.port.as_raw_handle(),
-                    &raw mut transferred,
-                    &raw mut key,
-                    &raw mut overlapped,
-                    INFINITE,
-                )
-            };
-            if completed == 0 && overlapped.is_null() {
+            let Ok(Some(completion)) = dequeue(&self.port, INFINITE) else {
                 break;
-            }
-            if key != WAKE_KEY {
+            };
+            if completion.key != WAKE_KEY {
                 pending = pending.saturating_sub(1);
             }
         }
@@ -256,7 +262,7 @@ impl FolderWatch {
             ReadDirectoryChangesW(
                 self.handle.as_raw_handle(),
                 request.buffer.as_mut_ptr().cast(),
-                BUFFER_BYTES_U32,
+                u32::try_from(BUFFER_BYTES).unwrap_or(u32::MAX),
                 FALSE,
                 NOTIFY_FILTER,
                 ptr::null_mut(),
@@ -296,7 +302,13 @@ impl FolderWatch {
     fn read_failed(&mut self, id: u64, error: &io::Error, events: &mut Vec<SourceEvent>) {
         if is_error(error, ERROR_NOTIFY_ENUM_DIR) {
             events.push(SourceEvent::Activity(id));
-            if self.start_read().is_ok() {
+            if retry_arm(
+                REARM_ATTEMPTS,
+                || self.start_read(),
+                |error| is_error(error, ERROR_NOTIFY_ENUM_DIR),
+            )
+            .is_ok()
+            {
                 return;
             }
         }
@@ -337,13 +349,7 @@ impl FolderWatch {
             let Some(raw) = bytes.get(name_start..name_end) else {
                 break;
             };
-            let units: Vec<u16> = raw
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| u16::from_le_bytes(*pair))
-                .collect();
-            if self.matches(&OsString::from_wide(&units)) {
+            if self.names.matches(raw) {
                 return true;
             }
             let Ok(next) = usize::try_from(next) else {
@@ -362,16 +368,10 @@ impl FolderWatch {
         }
         false
     }
+}
 
-    fn matches(&self, name: &OsStr) -> bool {
-        if self.names.contains(name) {
-            return true;
-        }
-        let name = name.to_string_lossy().to_lowercase();
-        self.names
-            .iter()
-            .any(|watched| watched.to_string_lossy().to_lowercase() == name)
-    }
+fn watch_names(names: &BTreeSet<OsString>) -> Names {
+    Names::new(names.iter().map(|name| name.encode_wide().collect()))
 }
 
 pub(crate) fn open_folder(_root: &File, relative: &Path, absolute: &Path) -> io::Result<Folder> {
