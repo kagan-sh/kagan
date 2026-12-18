@@ -514,6 +514,25 @@ pub(in crate::tests) fn scroll_form_to_start(cx: &mut TestAppContext, window: An
     cx.run_until_parked();
 }
 
+// One wheel scroll over the transcript: a positive delta scrolls up, towards the older rows.
+pub(in crate::tests) fn scroll_transcript(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    by: f32,
+) {
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::scroll_within(
+            window,
+            &ElementId::Name("chat-transcript".into()),
+            None,
+            gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(by))),
+            cx,
+        )
+        .expect("the transcript scrolls");
+    })
+    .unwrap();
+}
+
 // The form's door opens the controls it holds: the sentence's own door, whether the fold holds
 // only `Run as` or the folder's controls too.
 pub(in crate::tests) fn open_change(cx: &mut TestAppContext, window: AnyWindowHandle) {

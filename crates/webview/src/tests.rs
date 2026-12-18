@@ -22,6 +22,29 @@ fn visible_bounds_clip_at_fractional_scale() {
 }
 
 #[test]
+fn visible_bounds_meet_the_document_with_every_clipping_ancestor() {
+    let transcript = Bounds::new(point(px(265.0), px(45.0)), size(px(878.0), px(716.0)));
+    let page = Bounds::new(point(px(325.0), px(75.0)), size(px(758.0), px(360.0)));
+    assert_eq!(visible_bounds(page, transcript), page);
+    let wider_than_column = Bounds::new(point(px(265.0), px(80.0)), size(px(2600.0), px(360.0)));
+    assert_eq!(
+        visible_bounds(wider_than_column, transcript),
+        Bounds::new(point(px(265.0), px(80.0)), size(px(878.0), px(360.0)))
+    );
+    let above_top = Bounds::new(point(px(325.0), px(35.0)), size(px(758.0), px(360.0)));
+    assert_eq!(
+        visible_bounds(above_top, transcript),
+        Bounds::new(point(px(325.0), px(45.0)), size(px(758.0), px(350.0)))
+    );
+    let page_clip = Bounds::new(point(px(325.0), px(411.0)), size(px(758.0), px(350.0)));
+    let below_bottom = Bounds::new(point(px(325.0), px(435.0)), size(px(758.0), px(360.0)));
+    assert_eq!(
+        visible_bounds(below_bottom, page_clip),
+        Bounds::new(point(px(325.0), px(435.0)), size(px(758.0), px(326.0)))
+    );
+}
+
+#[test]
 fn a_script_queued_before_navigation_keeps_its_callback() {
     let pending = Pending::new();
     let ran = Arc::new(AtomicBool::new(false));
