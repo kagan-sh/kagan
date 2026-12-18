@@ -89,6 +89,7 @@ crates/domain/src/diff.rs 17
 crates/domain/src/event.rs 64
 crates/domain/src/hex.rs 6
 crates/domain/src/id.rs 7
+crates/domain/src/layout.rs 8
 crates/domain/src/lib.rs 1
 crates/domain/src/notify.rs 6
 crates/domain/src/op/automation.rs 65

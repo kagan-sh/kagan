@@ -224,7 +224,7 @@ impl Layout {
                     projects += 1;
                     (gap, control_height(cx))
                 }
-                Kind::Thread { .. } => (0., row_height(cx)),
+                Kind::Thread { .. } => (0., crate::kagan::layout::presets::thread_row_height(cx)),
             };
             laid.push((row_identity(&row.kind), Span { top, gap, height }));
             top += gap + height;

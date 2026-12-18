@@ -46,6 +46,10 @@ impl Kagan {
         self.layout.left_open
     }
 
+    pub(crate) fn left_width_now(&self) -> f32 {
+        f32::from(self.layout.left_width)
+    }
+
     pub(crate) fn settings_text(cx: &App, plugin: &kg_domain::PluginId, key: &str) -> String {
         settings::text_for_test(plugin, key, cx)
     }

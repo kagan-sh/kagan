@@ -27,6 +27,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     appearance.title = "Appearance".into();
     appearance.rows.extend(mode_group(window, cx).rows);
     appearance.rows.push(density_row(window, cx));
+    appearance.rows.push(super::layout::preset_row(window, cx));
     appearance.rows.push(font_row(
         "ui-font",
         "UI font",

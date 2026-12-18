@@ -22,9 +22,10 @@ pub(super) const WIDTH_RANGE: (f32, f32) = kg_domain::prefs::RIGHT_WIDTH_RANGE;
 pub(super) struct Sidebar {
     pub(super) slots: Vec<super::surface::Slot>,
     pub(super) tab: Option<Tab>,
-    // Whether the column is drawn for the shown thread. A thread starts closed, and the toggle
-    // opens it for that thread alone.
+    // Whether the column is drawn for the shown thread. A thread starts at `default_open`, and the
+    // toggle opens or closes it for that thread alone.
     pub(super) open: bool,
+    pub(super) default_open: bool,
     pub(super) worktrees: BTreeMap<String, std::path::PathBuf>,
     // The thread the live record belongs to, and the records of the threads left behind.
     thread: Option<ThreadId>,
@@ -74,6 +75,7 @@ impl Sidebar {
             slots: Vec::new(),
             tab: None,
             open: false,
+            default_open: false,
             worktrees: BTreeMap::new(),
             thread: None,
             parked: BTreeMap::new(),
@@ -262,7 +264,10 @@ impl Kagan {
             .right
             .parked
             .remove(&self.right.thread)
-            .unwrap_or_default();
+            .unwrap_or_else(|| Panel {
+                open: self.right.default_open,
+                ..Panel::default()
+            });
         self.right.open = next.open;
         self.right.tab = next.tab;
         self.right.worktrees = next.worktrees;

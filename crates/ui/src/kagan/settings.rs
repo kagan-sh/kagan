@@ -11,6 +11,7 @@ mod render;
 pub(in crate::kagan) use installed::update_outcome;
 mod keyboard;
 mod keymap_file;
+mod layout;
 mod nav;
 mod open;
 pub(in crate::kagan) use open::{next_control, previous_control};
