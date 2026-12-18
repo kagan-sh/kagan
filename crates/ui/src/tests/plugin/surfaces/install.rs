@@ -5,6 +5,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PluginId, SurfaceItem, SurfaceOp};
 use serde_json::json;
 
+use crate::tests::kagan::shows;
 use crate::tests::plugin::write_plugin;
 
 pub(in crate::tests) const ALPHA: &str = "dev.test.alpha";
@@ -183,6 +184,16 @@ pub(in crate::tests) fn item<'a>(
 
 pub(in crate::tests) fn body(plugin: &str, id: &str) -> String {
     format!("panel-{plugin}-{id}-body")
+}
+
+pub(in crate::tests) fn web_panel_shown(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    plugin: &str,
+    id: &str,
+) -> bool {
+    shows(cx, window, &body(plugin, id))
+        && shows(cx, window, &super::webview::web_panel_id(plugin, id))
 }
 
 pub(in crate::tests) fn width_of(

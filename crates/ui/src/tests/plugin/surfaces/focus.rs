@@ -8,7 +8,7 @@ use kg_domain::{Op, PluginId, PluginOp};
 use super::{
     ALPHA, BETA, BLANK, assert_replaced, body, close_surface, emit_open, install_blank,
     install_pair, item, open_surface, run, set_plugin, show_thread, surfaces, terminal_focused,
-    wide,
+    web_panel_shown, wide,
 };
 use crate::tests::kagan::{
     click, focused_of, open_with_plugins_then, present, press_key, repo_thread, run_shell, shows,
@@ -28,7 +28,7 @@ fn disable_beta(cx: &mut TestAppContext) {
 
 fn focus_tool_button(cx: &mut TestAppContext, window: AnyWindowHandle) {
     open_surface(cx, ALPHA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
     click(cx, window, &body(ALPHA, "tool"));
     assert_eq!(focused_of(cx, window, &body(ALPHA, "tool")), Some(true));
 }
@@ -126,6 +126,7 @@ fn a_page_and_a_review_take_turns_in_the_center(cx: &mut TestAppContext) {
 
     open_surface(cx, ALPHA, "page").unwrap();
     assert!(shows(cx, window, "surface-page"));
+    assert!(web_panel_shown(cx, window, ALPHA, "page"));
     assert!(item(&surfaces(cx), ALPHA, "page").visible);
     assert!(!shows(cx, window, "review"));
 
@@ -199,10 +200,10 @@ fn a_tool_and_a_side_leave_the_review_open(cx: &mut TestAppContext) {
     open_changed_file(cx, window, data.path());
     open_surface(cx, ALPHA, "tool").unwrap();
     open_surface(cx, ALPHA, "side").unwrap();
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "side")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "side"));
     assert!(shows(cx, window, "right-overlay-panel"));
     assert!(shows(cx, window, "review"));
-    assert!(shows(cx, window, &body(ALPHA, "tool")));
+    assert!(web_panel_shown(cx, window, ALPHA, "tool"));
 }
 
 #[gpui::test]

@@ -7,7 +7,7 @@ use kg_domain::{Op, PluginId, PluginOp};
 
 use super::{
     ALPHA, BLANK, body, focus_page_input, install_blank, install_pair, item, open_surface, run,
-    set_plugin, show_thread, surfaces, terminal_focused, wide,
+    set_plugin, show_thread, surfaces, terminal_focused, web_panel_shown, wide,
 };
 use crate::tests::kagan::{click, focused_of, open_with_plugins_then, shows, value_of, wait_until};
 
@@ -16,7 +16,7 @@ fn a_right_panel_opens_as_a_tab_and_the_tool_still_opens(cx: &mut TestAppContext
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_blank);
     wide(cx, window);
     open_surface(cx, BLANK, "side").unwrap();
-    wait_until(cx, |cx| shows(cx, window, &body(BLANK, "side")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, BLANK, "side"));
     assert!(item(&surfaces(cx), BLANK, "side").visible);
     assert_eq!(
         value_of(cx, window, "plugins-door").as_deref(),
@@ -30,9 +30,9 @@ fn a_right_panel_and_a_tool_open_together(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     open_surface(cx, ALPHA, "side").unwrap();
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "side")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "side"));
     open_surface(cx, ALPHA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
     assert!(item(&surfaces(cx), ALPHA, "side").visible);
     assert!(item(&surfaces(cx), ALPHA, "tool").visible);
 }
@@ -110,7 +110,7 @@ pub(in crate::tests) fn disable_moves_tool_focus_to_the_door(
 ) {
     set_plugin(cx, true);
     open_surface(cx, ALPHA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
     click(cx, window, &body(ALPHA, "tool"));
     assert_eq!(focused_of(cx, window, &body(ALPHA, "tool")), Some(true));
     set_plugin(cx, false);
