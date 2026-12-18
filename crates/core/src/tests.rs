@@ -598,6 +598,10 @@ async fn screen_with(id: &ThreadId, needle: &str, cx: &mut TestAppContext) -> St
     }
 }
 
+fn watch_ticks(cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks)
+}
+
 async fn type_in(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Input {
