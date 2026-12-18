@@ -46,32 +46,19 @@ record([
 #[test]
 fn the_crypto_global_exposes_every_documented_function() {
     let (probe, records) = Probe::new();
-    let source = r#"
-import { record } from "probe";
-const bytes = crypto.randomBytes(8);
-const uuid = crypto.randomUUID();
-const filled = new Uint8Array(4);
-const same = crypto.getRandomValues(filled) === filled;
-const empty = crypto.createHash("sha256").update("").digest("hex");
-const base64 = crypto.createHash("sha256").update("").digest("base64");
-record([
-  typeof crypto.randomUUID,
-  typeof crypto.getRandomValues,
-  typeof crypto.randomBytes,
-  typeof crypto.createHash,
-  bytes instanceof Uint8Array,
-  bytes.length,
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(uuid),
-  same,
-  filled.length,
-  empty,
-  base64,
-].join("|"));
-"#;
-    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let expected = "function|function|function|function|true|8|true|true|4|\
-        e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855|\
-        47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+    let source = super::support::crypto_probe(
+        "",
+        "  typeof crypto.randomUUID,\n  \
+         typeof crypto.getRandomValues,\n  \
+         typeof crypto.randomBytes,\n  \
+         typeof crypto.createHash,\n",
+    );
+    let (_root, _script) = load(&[("main.js", &source)], probe.modules(), limits()).expect("load");
+    let expected = format!(
+        "function|function|function|function|true|8|true|true|4|{}|{}",
+        super::support::EMPTY_SHA256_HEX,
+        super::support::EMPTY_SHA256_BASE64
+    );
     assert_eq!(&*records.borrow(), &[expected]);
 }
 

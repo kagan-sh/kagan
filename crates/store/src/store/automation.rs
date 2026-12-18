@@ -59,7 +59,7 @@ impl super::Store {
     }
 
     pub fn automations(&self, project: Option<&ProjectId>) -> Result<Vec<Automation>> {
-        let mut statement = self.conn.prepare(&format!(
+        let mut statement = self.conn.prepare_cached(&format!(
             "{SELECT} WHERE project_id = coalesce(?1, project_id) ORDER BY name, id"
         ))?;
         let mut automations = statement
@@ -72,7 +72,7 @@ impl super::Store {
     }
 
     pub fn due_automations(&self, now: Timestamp) -> Result<Vec<Automation>> {
-        let mut statement = self.conn.prepare(&format!(
+        let mut statement = self.conn.prepare_cached(&format!(
             "{SELECT} WHERE paused = 0 AND next_at <= ?1 ORDER BY next_at, id"
         ))?;
         let mut automations = statement
@@ -87,11 +87,8 @@ impl super::Store {
     pub fn automation(&self, id: &AutomationId) -> Result<Option<Automation>> {
         let mut automation = self
             .conn
-            .query_row(
-                &format!("{SELECT} WHERE id = ?1"),
-                [Text(id)],
-                automation_row,
-            )
+            .prepare_cached(&format!("{SELECT} WHERE id = ?1"))?
+            .query_row([Text(id)], automation_row)
             .optional()?;
         if let Some(automation) = &mut automation {
             self.fill_runs(automation)?;
@@ -184,7 +181,7 @@ impl super::Store {
     }
 
     fn failing(&self, id: &AutomationId) -> Result<bool> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT threads.status FROM automation_runs
              JOIN automations ON automations.id = automation_runs.automation_id
              JOIN threads ON threads.id = automation_runs.thread_id
@@ -211,7 +208,7 @@ impl super::Store {
     // The page draws the last ten runs and the last result, so a long-lived automation never
     // reads its whole history on every status change.
     fn runs(&self, id: &AutomationId) -> Result<Vec<AutomationRun>> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT thread_id, started_at, manual FROM (
                  SELECT thread_id, started_at, manual FROM automation_runs
                  WHERE automation_id = ?1 ORDER BY started_at DESC, thread_id DESC LIMIT 10
@@ -232,7 +229,7 @@ impl super::Store {
     pub fn is_automation_thread(&self, thread_id: &ThreadId) -> Result<bool> {
         let mut statement = self
             .conn
-            .prepare("SELECT 1 FROM automation_runs WHERE thread_id = ?1 LIMIT 1")?;
+            .prepare_cached("SELECT 1 FROM automation_runs WHERE thread_id = ?1 LIMIT 1")?;
         Ok(statement.exists([Text(thread_id)])?)
     }
 }

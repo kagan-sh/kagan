@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::OwnedFd;
@@ -11,7 +11,7 @@ use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use rustix::io::Errno;
 use std::mem::MaybeUninit;
 
-use crate::{Folder, SourceEvent};
+use crate::{Filter, Folder, SourceEvent};
 
 pub(crate) struct Platform {
     inotify: OwnedFd,
@@ -32,7 +32,7 @@ struct FolderWatch {
     path: PathBuf,
     parent_wd: i32,
     parent_name: OsString,
-    names: BTreeSet<OsString>,
+    filter: Filter,
 }
 
 #[derive(Default)]
@@ -73,10 +73,10 @@ impl Platform {
         &mut self,
         id: u64,
         folder: &Folder,
-        names: &BTreeSet<OsString>,
+        filter: &Filter,
     ) -> io::Result<()> {
         if let Some(watch) = self.folders.get_mut(&id) {
-            watch.names.clone_from(names);
+            watch.filter = filter.clone();
             return Ok(());
         }
         let flags = WatchFlags::CLOSE_WRITE
@@ -138,7 +138,7 @@ impl Platform {
                 path: folder.path.clone(),
                 parent_wd,
                 parent_name,
-                names: names.clone(),
+                filter: filter.clone(),
             },
         );
         Ok(())
@@ -214,11 +214,14 @@ impl Platform {
                     .intersects(ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF | ReadFlags::IGNORED)
                 {
                     out.push(SourceEvent::Gone(id));
-                } else if let Some(name) = entry.file_name()
-                    && self.folders.get(&id).is_some_and(|folder| {
-                        folder
-                            .names
-                            .contains(std::ffi::OsStr::from_bytes(name.to_bytes()))
+                } else if self
+                    .folders
+                    .get(&id)
+                    .is_some_and(|folder| match &folder.filter {
+                        Filter::All => true,
+                        Filter::Names(names) => entry.file_name().is_some_and(|name| {
+                            names.contains(std::ffi::OsStr::from_bytes(name.to_bytes()))
+                        }),
                     })
                 {
                     out.push(SourceEvent::Activity(id));

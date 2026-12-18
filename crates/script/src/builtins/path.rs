@@ -71,8 +71,8 @@ fn join(args: Rest<String>) -> String {
     let joined = args
         .0
         .iter()
+        .map(String::as_str)
         .filter(|part| !part.is_empty())
-        .cloned()
         .collect::<Vec<_>>()
         .join(sep_str());
     normalize_path(&joined)

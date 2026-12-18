@@ -71,7 +71,7 @@ crates/webview/src/linux/webview.rs 666
 crates/webview/src/linux/mod.rs 398
 crates/webview/src/windows/mod.rs 629
 crates/webview/src/windows/webview.rs 953
-crates/watch/src/windows.rs 526
+crates/watch/src/windows.rs 532
 # Cost: product Rust went from epic/decouple-deps's 159918 to 160064 (+146), tests not counted: `powers.sidecar` manifest parsing and refusals, grant within/intersect/lines, one install card line per entry, and the docs and skill sentences. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 744 for the sidecar check and shown programs.
 # Cost: FX7 raises manifest/mod.rs to 755 for the grant agent-text hash field and its call; the hash itself and the exec-program list live in new manifest/agent_text.rs and manifest/programs.rs.
 # Cost: old non-`>=` kagan floors reach the outdated sentence: manifest/mod.rs is 757 for the shared old-floor check.

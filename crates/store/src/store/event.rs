@@ -61,14 +61,11 @@ impl super::Store {
     pub fn last_started(&self, id: &ThreadId) -> Result<Option<Timestamp>> {
         Ok(self
             .conn
-            .query_row(
-                &format!(
-                    "SELECT at FROM events WHERE thread_id = ?1 AND seq = {}",
-                    super::latest_start("?1")
-                ),
-                [Text(id)],
-                |row| row.get(0).map(Timestamp),
-            )
+            .prepare_cached(&format!(
+                "SELECT at FROM events WHERE thread_id = ?1 AND seq = {}",
+                super::latest_start("?1")
+            ))?
+            .query_row([Text(id)], |row| row.get(0).map(Timestamp))
             .optional()?)
     }
 
@@ -76,17 +73,14 @@ impl super::Store {
     pub fn last_options(&self, id: &ThreadId) -> Result<Option<Vec<ThreadOption>>> {
         let kind: Option<Json<EventKind>> = self
             .conn
-            .query_row(
-                &format!(
-                    "SELECT kind FROM events INDEXED BY events_options
-                     WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'options'
-                       AND {}
-                     ORDER BY seq DESC LIMIT 1",
-                    super::not_rewound("events")
-                ),
-                [Text(id)],
-                |row| row.get("kind"),
-            )
+            .prepare_cached(&format!(
+                "SELECT kind FROM events INDEXED BY events_options
+                 WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'options'
+                   AND {}
+                 ORDER BY seq DESC LIMIT 1",
+                super::not_rewound("events")
+            ))?
+            .query_row([Text(id)], |row| row.get("kind"))
             .optional()?;
         Ok(options(kind))
     }
@@ -96,18 +90,15 @@ impl super::Store {
     pub fn latest_options(&self, provider: &str) -> Result<Option<Vec<ThreadOption>>> {
         let kind: Option<Json<EventKind>> = self
             .conn
-            .query_row(
-                &format!(
-                    "SELECT kind FROM events INDEXED BY events_options
-                     WHERE json_extract(kind, '$.type') = 'options'
-                       AND thread_id IN (SELECT id FROM threads WHERE provider = ?1)
-                       AND {}
-                     ORDER BY at DESC, seq DESC LIMIT 1",
-                    super::not_rewound("events")
-                ),
-                [provider],
-                |row| row.get("kind"),
-            )
+            .prepare_cached(&format!(
+                "SELECT kind FROM events INDEXED BY events_options
+                 WHERE json_extract(kind, '$.type') = 'options'
+                   AND thread_id IN (SELECT id FROM threads WHERE provider = ?1)
+                   AND {}
+                 ORDER BY at DESC, seq DESC LIMIT 1",
+                super::not_rewound("events")
+            ))?
+            .query_row([provider], |row| row.get("kind"))
             .optional()?;
         Ok(options(kind))
     }
@@ -164,7 +155,7 @@ impl super::Store {
         // event for every event.
         let events = self
             .conn
-            .prepare(&format!(
+            .prepare_cached(&format!(
                 "WITH rewinds AS MATERIALIZED (
                      SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until
                      FROM events
@@ -246,7 +237,7 @@ impl super::Store {
         // Every thread's latest start is gathered once. Asked per ending row, as a correlated
         // `MAX`, it walks that thread's log for every ending and no index answers it; the
         // `MATERIALIZED` CTE is what makes the planner reach `events_started`.
-        let mut statement = self.conn.prepare(&format!(
+        let mut statement = self.conn.prepare_cached(&format!(
             "WITH starts AS MATERIALIZED ( \
                  SELECT thread_id, MAX(seq) AS seq FROM events INDEXED BY events_started \
                  WHERE json_extract(kind, '$.type') = 'started' AND {} \
@@ -341,8 +332,8 @@ pub(super) fn append_events(
         [Text(thread_id)],
         |row| row.get(0),
     )?;
-    let mut insert =
-        conn.prepare("INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)")?;
+    let mut insert = conn
+        .prepare_cached("INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)")?;
     let events = (last + 1..)
         .zip(kinds)
         .map(|(seq, kind)| {
