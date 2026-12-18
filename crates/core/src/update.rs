@@ -148,9 +148,8 @@ impl Updater {
         self.checked = Some(cx.background_executor().now());
         let endpoint = self.endpoint.clone();
         let key = self.key.clone();
-        let executor = cx.background_executor().clone();
         let fetch = cx.background_spawn(async move {
-            crate::blocking::off_thread(&executor, move || manifest(&endpoint, &key)).await
+            crate::blocking::off_thread(move || manifest(&endpoint, &key)).await
         });
         cx.spawn(async move |this, cx| {
             let found = fetch.await;
@@ -220,9 +219,8 @@ impl Updater {
         );
         let key = self.key.clone();
         let mut target = self.target.clone();
-        let executor = cx.background_executor().clone();
         let work = cx.background_spawn(async move {
-            crate::blocking::off_thread(&executor, move || {
+            crate::blocking::off_thread(move || {
                 target
                     .prepare()
                     .map_err(|error| UpdateError::Step(error.to_string()))?;

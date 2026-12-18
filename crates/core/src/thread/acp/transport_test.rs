@@ -35,6 +35,7 @@ async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut gpui::Te
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    cx.executor().allow_parking();
     let (lines, read) = async_channel::bounded(2);
     let (frames, mut inbound) = futures::channel::mpsc::unbounded();
     lines.try_send(spoke("one")).unwrap();
@@ -67,6 +68,7 @@ async fn a_line_the_agent_prints_for_itself_is_not_a_frame(cx: &mut gpui::TestAp
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    cx.executor().allow_parking();
     let (lines, read) = async_channel::bounded(4);
     let (frames, mut inbound) = futures::channel::mpsc::unbounded();
     lines.try_send(spoke("hi")).unwrap();

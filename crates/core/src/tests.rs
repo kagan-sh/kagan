@@ -80,6 +80,7 @@ impl Fixture {
         kind: ProjectKind,
         seed: impl FnOnce(&kg_store::Store),
     ) -> Self {
+        cx.executor().allow_parking();
         let dir = tempfile::tempdir().unwrap();
         let project = ProjectId("project".into());
         let store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();

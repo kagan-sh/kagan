@@ -305,10 +305,6 @@ pub(super) async fn pump(
     connection: impl Future<Output = Result<(), AcpError>>,
     executor: &BackgroundExecutor,
 ) -> Result<(), AcpError> {
-    #[cfg(any(test, feature = "test"))]
-    if executor.is_test() {
-        executor.allow_parking();
-    }
     let mut connection = Box::pin(connection);
     loop {
         let next = std::pin::pin!(lines.recv());
