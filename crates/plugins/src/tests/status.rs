@@ -80,6 +80,18 @@ fn items(cx: &mut TestAppContext) -> Vec<crate::StatusItem> {
     })
 }
 
+fn open_busy(cx: &mut TestAppContext) -> tempfile::TempDir {
+    let plugin = tempfile::tempdir().unwrap();
+    status_plugin(
+        plugin.path(),
+        STATUS,
+        Some("Usage"),
+        r#"setStatus("42%", { tone: "busy" });"#,
+    );
+    open(cx, &[installed_at(plugin.path())]);
+    plugin
+}
+
 fn call(cx: &mut TestAppContext, input: Value) -> String {
     let task = cx.update(|cx| {
         Workspace::dispatch(
@@ -99,14 +111,7 @@ fn call(cx: &mut TestAppContext, input: Value) -> String {
 
 #[gpui::test]
 fn a_declared_status_line_appears_after_boot_without_a_panel(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
 
     let [item] = items(cx).try_into().unwrap();
     assert_eq!(item.id.0, STATUS);
@@ -117,14 +122,7 @@ fn a_declared_status_line_appears_after_boot_without_a_panel(cx: &mut TestAppCon
 
 #[gpui::test]
 fn set_status_null_clears_the_item(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
     assert_eq!(items(cx).len(), 1);
 
     assert_eq!(call(cx, json!({ "op": "hide" })), "ok");
@@ -133,14 +131,7 @@ fn set_status_null_clears_the_item(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn unloading_disabling_and_removing_clear_the_item(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
     let id = PluginId(STATUS.into());
 
     cx.update(|cx| {
@@ -170,14 +161,7 @@ fn unloading_disabling_and_removing_clear_the_item(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_reload_replaces_the_item(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let plugin = open_busy(cx);
     assert_eq!(items(cx)[0].text, "42%");
 
     std::fs::write(
@@ -215,14 +199,7 @@ fn a_plugin_without_the_manifest_key_is_refused_by_name(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_refused_value_names_its_limit(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
 
     let errors: std::collections::BTreeMap<String, String> =
         serde_json::from_str(&call(cx, json!({ "op": "refusals" }))).unwrap();
@@ -266,14 +243,7 @@ fn a_refused_value_names_its_limit(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_same_value_does_not_notify(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
 
     let strip = cx.read(|cx| crate::PluginStrip::global(cx).unwrap());
     let seen = Rc::new(std::cell::Cell::new(0));
@@ -337,14 +307,7 @@ fn a_crashed_load_clears_the_line(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_secret_redaction_runs_before_the_line_is_shown(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
     let id = PluginId(STATUS.into());
     let secrets = cx.read(|cx| crate::PluginHost::global(cx).read(cx).secrets.clone());
     secrets.set(&id, "token", "hunter2").unwrap();

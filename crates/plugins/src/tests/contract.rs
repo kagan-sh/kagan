@@ -7,15 +7,13 @@ use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{
-    EventKind, Op, OpError, OpResult, PluginId, PluginOp, ProjectId, ThreadOp, Timestamp,
-};
+use kg_domain::{EventKind, Op, OpError, OpResult, PluginId, PluginOp, ThreadOp, Timestamp};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{
-    Port, Sweep, dispatched, free_port, home, installed_at, open_kept, point_at, read_manifest,
-    run, thread, unique,
+    Port, Sweep, dispatched, emit_events, free_port, home, installed_at, open_kept, point_at,
+    read_manifest, run, thread, unique,
 };
 
 const CONTRACT: &str = "dev.test.contract";
@@ -671,18 +669,36 @@ fn the_threads_surface_answers_every_function(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
-fn the_ask_function_raises_a_question_and_returns_the_answer(cx: &mut TestAppContext) {
+fn probed_contract(
+    cx: &mut TestAppContext,
+    probe: &str,
+) -> (Opened, async_channel::Receiver<Result<OpResult, OpError>>) {
     let fixture = materialize_free();
-    let _opened = open_contract(cx, fixture, false);
+    let opened = open_contract(cx, fixture, false);
     let receive = dispatched(
         cx,
         Op::Thread(ThreadOp::CallTool {
             id: thread(),
             name: "contract".into(),
-            input: json!({ "probe": "ask" }),
+            input: json!({ "probe": probe }),
         }),
     );
+    (opened, receive)
+}
+
+fn assert_budget_not_caught(cx: &mut TestAppContext, opened: &Opened, marker: &str) {
+    assert!(
+        !opened.marker(marker).exists(),
+        "the slice budget interruption was catchable in script"
+    );
+    reload_contract(cx);
+    tool(cx, "runtime", Value::Null);
+    assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
+}
+
+#[gpui::test]
+fn the_ask_function_raises_a_question_and_returns_the_answer(cx: &mut TestAppContext) {
+    let (_opened, receive) = probed_contract(cx, "ask");
     let mut answered = false;
     for _ in 0..4000 {
         cx.run_until_parked();
@@ -848,16 +864,7 @@ fn filesystem_access_is_confined_to_the_grants(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_programs_surface_lists_saves_and_removes(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let _opened = open_contract(cx, fixture, false);
-    let receive = dispatched(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "contract".into(),
-            input: json!({ "probe": "programs" }),
-        }),
-    );
+    let (_opened, receive) = probed_contract(cx, "programs");
     for _ in 0..4000 {
         cx.run_until_parked();
         if cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()) {
@@ -1029,16 +1036,7 @@ fn event_page_schedule_and_call_jobs_are_handled(cx: &mut TestAppContext) {
         .append_events(&thread(), Timestamp(2), [EventKind::Idle])
         .unwrap();
     drop(store);
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |_, cx| {
-            for event in persisted {
-                cx.emit(kg_core::WorkspaceEvent::Event {
-                    event: Box::new(event),
-                    project_id: ProjectId("prj_test".into()),
-                });
-            }
-        });
-    });
+    emit_events(cx, persisted);
     let marker = wait_for_file(cx, &opened.marker("event"));
     let seen: Value = serde_json::from_str(&marker).unwrap();
     assert_eq!(seen["type"], "idle");
@@ -1154,13 +1152,7 @@ fn a_runaway_loop_in_a_job_fails_and_the_host_serves_the_next_job(cx: &mut TestA
         opened.marker("loop-started").is_file(),
         "the loop job never ran"
     );
-    assert!(
-        !opened.marker("loop-caught").exists(),
-        "the slice budget interruption was catchable in script"
-    );
-    reload_contract(cx);
-    tool(cx, "runtime", Value::Null);
-    assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
+    assert_budget_not_caught(cx, &opened, "loop-caught");
 }
 
 #[gpui::test]
@@ -1174,13 +1166,7 @@ fn a_runaway_loop_in_a_timer_fails_and_the_host_serves_the_next_job(cx: &mut Tes
         opened.marker("timer-started").is_file(),
         "the timer callback never ran"
     );
-    assert!(
-        !opened.marker("timer-caught").exists(),
-        "the slice budget interruption was catchable in script"
-    );
-    reload_contract(cx);
-    tool(cx, "runtime", Value::Null);
-    assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
+    assert_budget_not_caught(cx, &opened, "timer-caught");
 }
 
 #[gpui::test]

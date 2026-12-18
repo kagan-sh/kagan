@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::io::{Read as _, Seek as _};
 use std::path::{Path, PathBuf};
 
-use kg_domain::{OpError, OpResult, PluginId};
+use kg_domain::{OpError, OpResult};
 use tree_sitter::Node;
 
 use crate::{Result, discover};
@@ -85,20 +85,8 @@ pub(crate) fn types(root: &Path) -> Result<Vec<PathBuf>> {
         )));
     }
     let mut files = Vec::new();
-    let jobs = crate::jobs::Jobs::new();
-    let modules = crate::area::modules(
-        &PluginId("dev.kagan.types".into()),
-        crate::area::Values {
-            settings: std::rc::Rc::default(),
-            secrets: crate::secret::Store::new(None, root.to_path_buf()),
-            status: None,
-        },
-        &jobs,
-        None,
-        root,
-    );
     let mut declarations = String::new();
-    for (_, module) in modules {
+    for module in super::type_modules(root) {
         let body = module
             .declared()
             .ok_or_else(|| OpError::Failed(format!("{} has no declarations", module.name())))?;

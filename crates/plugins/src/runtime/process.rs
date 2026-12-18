@@ -81,6 +81,10 @@ fn error(error: impl std::fmt::Display) -> HostError {
     HostError::new(error.to_string())
 }
 
+pub(crate) fn take_pipe<T>(pipe: Option<T>, name: &str) -> Result<T, HostError> {
+    pipe.ok_or_else(|| HostError::new(format!("missing {name}")))
+}
+
 fn capped_timeout(timeout_ms: Option<f64>) -> Result<Duration, HostError> {
     let timeout = timeout_ms.map_or_else(
         || Ok(Duration::from_mins(1)),
@@ -174,6 +178,19 @@ fn with_path(
     env
 }
 
+async fn bounded(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>, HostError> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_OUTPUT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(error)?;
+    if bytes.len() > MAX_OUTPUT_BYTES {
+        return Err(HostError::new("process output is over 8 MiB"));
+    }
+    Ok(bytes)
+}
+
 async fn pipes(
     mut stdin: impl AsyncWrite + Unpin,
     stdout: impl AsyncRead + Unpin,
@@ -188,30 +205,8 @@ async fn pipes(
         drop(stdin);
         Ok::<_, HostError>(())
     };
-    let out = async {
-        let mut bytes = Vec::new();
-        stdout
-            .take(MAX_OUTPUT_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(error)?;
-        if bytes.len() > MAX_OUTPUT_BYTES {
-            return Err(HostError::new("process output is over 8 MiB"));
-        }
-        Ok::<_, HostError>(bytes)
-    };
-    let err = async {
-        let mut bytes = Vec::new();
-        stderr
-            .take(MAX_OUTPUT_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(error)?;
-        if bytes.len() > MAX_OUTPUT_BYTES {
-            return Err(HostError::new("process output is over 8 MiB"));
-        }
-        Ok::<_, HostError>(bytes)
-    };
+    let out = bounded(stdout);
+    let err = bounded(stderr);
     let ((), stdout, stderr, status) = futures::try_join!(input, out, err, status)?;
     Ok(json!({
         "exitCode": status.code(),
@@ -428,18 +423,9 @@ fn run(
                 )
                 .map_err(error)?;
                 let child = process.child();
-                let stdin = child
-                    .stdin
-                    .take()
-                    .ok_or_else(|| HostError::new("missing stdin"))?;
-                let stdout = child
-                    .stdout
-                    .take()
-                    .ok_or_else(|| HostError::new("missing stdout"))?;
-                let stderr = child
-                    .stderr
-                    .take()
-                    .ok_or_else(|| HostError::new("missing stderr"))?;
+                let stdin = take_pipe(child.stdin.take(), "stdin")?;
+                let stdout = take_pipe(child.stdout.take(), "stdout")?;
+                let stderr = take_pipe(child.stderr.take(), "stderr")?;
                 let status = async {
                     let status = process.child().status().await.map_err(error)?;
                     process.kill();

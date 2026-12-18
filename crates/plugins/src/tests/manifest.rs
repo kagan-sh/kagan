@@ -274,12 +274,7 @@ fn store_true_on_something_other_than_a_webview_asks_for_nothing() {
 #[test]
 fn a_grant_grows_only_when_it_asks_for_more() {
     let dir = plugin_dir();
-    let grant = |edit: &dyn Fn(&mut Value)| {
-        let mut value = sample_manifest();
-        edit(&mut value);
-        std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
-        Grant::of(&read_manifest(dir.path()).unwrap())
-    };
+    let grant = |edit: &dyn Fn(&mut Value)| grant_with(dir.path(), edit);
     let base = grant(&|value| {
         value["powers"]["fetch"] =
             json!([{ "host": "api.github.com", "methods": ["GET", "POST"] }]);
@@ -925,13 +920,25 @@ fn rejected_sidecar(dir: &std::path::Path, edit: &dyn Fn(&mut Value), expected: 
     assert!(error.contains(expected), "{error}");
 }
 
+fn grant_with(dir: &std::path::Path, edit: &dyn Fn(&mut Value)) -> Grant {
+    let mut value = sample_manifest();
+    edit(&mut value);
+    std::fs::write(dir.join(crate::manifest::FILE), value.to_string()).unwrap();
+    Grant::of(&read_manifest(dir).unwrap())
+}
+
+fn local_fetches(ports: &[u16]) -> Value {
+    json!(
+        ports
+            .iter()
+            .map(|port| json!({ "host": format!("http://127.0.0.1:{port}"), "methods": ["GET"] }))
+            .collect::<Vec<_>>()
+    )
+}
+
 fn sidecar_grant(dir: &std::path::Path, edit: &dyn Fn(&mut Value)) -> Grant {
     let mut value = sample_manifest();
-    value["powers"]["fetch"] = json!([
-        { "host": "http://127.0.0.1:47321", "methods": ["GET"] },
-        { "host": "http://127.0.0.1:47322", "methods": ["GET"] },
-        { "host": "http://127.0.0.1:47323", "methods": ["GET"] }
-    ]);
+    value["powers"]["fetch"] = local_fetches(&[47321, 47322, 47323]);
     value["powers"]["sidecar"] = json!([{
         "program": "codium/bin/codium",
         "ports": [47321, 47322, 47323]
@@ -1102,12 +1109,7 @@ fn sidecar_changes_ask_again_only_when_they_grow() {
     assert!(!base.within(&removed_port));
 
     let added_port = sidecar_grant(dir.path(), &|value| {
-        value["powers"]["fetch"] = json!([
-            { "host": "http://127.0.0.1:47321", "methods": ["GET"] },
-            { "host": "http://127.0.0.1:47322", "methods": ["GET"] },
-            { "host": "http://127.0.0.1:47323", "methods": ["GET"] },
-            { "host": "http://127.0.0.1:47324", "methods": ["GET"] }
-        ]);
+        value["powers"]["fetch"] = local_fetches(&[47321, 47322, 47323, 47324]);
         value["powers"]["sidecar"] = json!([{
             "program": "codium/bin/codium",
             "ports": [47321, 47322, 47323, 47324]
@@ -1193,12 +1195,7 @@ fn sidecar_intersect_keeps_only_approved_ports_and_env() {
         }]);
     });
     let asked = sidecar_grant(dir.path(), &|value| {
-        value["powers"]["fetch"] = json!([
-            { "host": "http://127.0.0.1:47321", "methods": ["GET"] },
-            { "host": "http://127.0.0.1:47322", "methods": ["GET"] },
-            { "host": "http://127.0.0.1:47323", "methods": ["GET"] },
-            { "host": "http://127.0.0.1:47324", "methods": ["GET"] }
-        ]);
+        value["powers"]["fetch"] = local_fetches(&[47321, 47322, 47323, 47324]);
         value["powers"]["sidecar"] = json!([{
             "program": "codium/bin/codium",
             "ports": [47321, 47322, 47324],
@@ -1300,12 +1297,7 @@ fn execution_tool_variables_are_forbidden_for_run() {
 #[test]
 fn downloads_and_data_and_env_ask_again() {
     let dir = plugin_dir();
-    let grant = |edit: &dyn Fn(&mut Value)| {
-        let mut value = sample_manifest();
-        edit(&mut value);
-        std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
-        Grant::of(&read_manifest(dir.path()).unwrap())
-    };
+    let grant = |edit: &dyn Fn(&mut Value)| grant_with(dir.path(), edit);
     let base = grant(&|value| {
         value["powers"]["downloads"] = json!([{ "host": "api.github.com", "maxBytes": 1024 }]);
         value["powers"]["run"] = json!([{ "program": "tar" }]);

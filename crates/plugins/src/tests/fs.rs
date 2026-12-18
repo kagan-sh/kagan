@@ -1,9 +1,9 @@
 use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{Op, OpResult, PluginId, ThreadOp};
+use kg_domain::{OpResult, PluginId};
 use serde_json::{Value, json};
 
-use super::{ID, answered, installed, open, probe_plugin, thread};
+use super::{ID, installed, open, probe_plugin};
 
 #[cfg(unix)]
 use super::point_at;
@@ -74,15 +74,7 @@ import * as fs from "fs/promises";
 "#;
 
 fn probe(cx: &mut TestAppContext, input: Value) -> Result<Value, String> {
-    let result = answered(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "probe".into(),
-            input,
-        }),
-    )
-    .unwrap();
+    let result = super::probe_call(cx, input).unwrap();
     let OpResult::ToolReply { text, is_error } = result else {
         panic!("not a tool reply")
     };
