@@ -91,6 +91,7 @@ pub(crate) async fn raise(
             thread.record.latest_attention_at = created_at;
             cx.notify();
         });
+        workspace.touch();
         cx.emit(crate::WorkspaceEvent::Changed);
         cx.notify();
     })

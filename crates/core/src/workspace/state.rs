@@ -1,16 +1,30 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, WeakEntity};
 use kg_domain::{EnvironmentId, ProjectId, SavedProgram, ThreadId};
+use kg_store::ScreenRow;
 
-use crate::host::database::Result;
+use crate::host::database::{Database, Result};
 use crate::workspace::clock::{closed, time};
 use crate::workspace::screens::{remember, restore_unshown};
 use crate::{Environment, Project, Thread};
 
 use super::{Workspace, WorkspaceEvent};
+
+const STALE_SETTLE: Duration = Duration::from_millis(100);
+
+#[derive(Default)]
+pub(crate) struct Refresh {
+    generation: u64,
+    running: bool,
+    calls: u64,
+    waiters: Vec<(u64, async_channel::Sender<Result<()>>)>,
+    #[cfg(any(test, feature = "test"))]
+    pub(crate) hold_reached: BTreeMap<super::Hold, async_channel::Sender<()>>,
+}
 
 impl Workspace {
     #[must_use]
@@ -53,6 +67,7 @@ impl Workspace {
     }
     #[cfg(any(test, feature = "test"))]
     pub fn pretend_forks(&mut self, id: &ThreadId, forks: kg_domain::Forks, cx: &mut App) {
+        self.touch();
         if let Some(thread) = self.threads.get(id) {
             thread.update(cx, |thread, cx| {
                 thread.forks = forks;
@@ -101,97 +116,85 @@ impl Workspace {
             )
             .collect()
     }
+    pub(crate) fn touch(&mut self) {
+        self.refresh.generation += 1;
+    }
+    #[cfg(test)]
+    pub(crate) fn refresh_generation(&self) -> u64 {
+        self.refresh.generation
+    }
     pub(crate) async fn refresh(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
-        let database = crate::workspace::database(this, cx)?;
-        let (projects, environments, threads, sections, endings, screens, forks) = database
-            .call(|store| {
-                Ok((
-                    store.projects()?,
-                    store.all_environments()?,
-                    store.all_threads()?,
-                    store.sections()?,
-                    store.endings()?,
-                    store.screens()?,
-                    store.forks_all()?,
-                ))
-            })
-            .await?;
-        let saved = database.call(|store| store.saved_programs()).await?;
-        let icon_paths: Vec<PathBuf> = saved
-            .iter()
-            .filter_map(|program| program.icon.clone())
-            .collect();
-        let icons: BTreeMap<PathBuf, Arc<[u8]>> = cx
-            .background_executor()
-            .spawn(async move {
-                let mut map = BTreeMap::new();
-                for path in icon_paths {
-                    if let Ok((canonical, bytes)) =
-                        crate::host::saved_program::read_validated_icon(&path)
-                    {
-                        let bytes: Arc<[u8]> = Arc::from(bytes.into_boxed_slice());
-                        map.insert(canonical.clone(), bytes.clone());
-                        map.insert(path, bytes);
+        let (reply, wait) = async_channel::bounded(1);
+        this.update(cx, |workspace, cx| {
+            workspace.refresh.calls += 1;
+            let call = workspace.refresh.calls;
+            workspace.refresh.waiters.push((call, reply));
+            if !workspace.refresh.running {
+                workspace.refresh.running = true;
+                cx.spawn(async move |this, cx| {
+                    Self::refresh_loop(&this, cx).await;
+                })
+                .detach();
+            }
+        })
+        .map_err(closed)?;
+        wait.recv().await.map_err(|_| closed("workspace closed"))?
+    }
+    async fn refresh_loop(this: &WeakEntity<Self>, cx: &mut AsyncApp) {
+        if let Err(error) = Self::run_refreshes(this, cx).await {
+            let _ = this.update(cx, |workspace, _| {
+                workspace.refresh.running = false;
+                for (_, waiter) in workspace.refresh.waiters.drain(..) {
+                    let _ = waiter.try_send(Err(error.clone()));
+                }
+            });
+        }
+    }
+    async fn run_refreshes(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
+        let mut retried = false;
+        loop {
+            let (target, generation) = this
+                .update(cx, |workspace, _| {
+                    (workspace.refresh.calls, workspace.refresh.generation)
+                })
+                .map_err(closed)?;
+            let database = crate::workspace::database(this, cx)?;
+            let loaded = load(&database, this, cx).await?;
+            let applied = this
+                .update(cx, |workspace, cx| {
+                    if workspace.refresh.generation != generation {
+                        return None;
                     }
+                    Some(apply(workspace, loaded, cx))
+                })
+                .map_err(closed)?;
+            let Some(unshown) = applied else {
+                if !retried {
+                    retried = true;
+                    continue;
                 }
-                map
-            })
-            .await;
-        let unshown = this
-            .update(cx, |workspace, cx| {
-                workspace.sections = sections;
-                workspace.saved_programs = saved;
-                workspace.saved_icons = icons;
-                sync_entities(
-                    &mut workspace.projects,
-                    projects,
-                    |record| &record.id,
-                    |project, record, _| project.record = record,
-                    |record| Project { record },
-                    cx,
-                );
-                sync_entities(
-                    &mut workspace.environments,
-                    environments,
-                    |record| &record.id,
-                    |environment, record, _| environment.record = record,
-                    |record| Environment { record },
-                    cx,
-                );
-                sync_entities(
-                    &mut workspace.threads,
-                    threads,
-                    |record| &record.id,
-                    |thread, record, _| thread.record = record,
-                    Thread::new,
-                    cx,
-                );
-                for (id, fork) in &forks {
-                    if let Some(thread) = workspace.threads.get(id)
-                        && thread.read(cx).forks != *fork
-                    {
-                        thread.update(cx, |thread, cx| {
-                            thread.forks = fork.clone();
-                            cx.notify();
-                        });
+                this.update(cx, |workspace, _| reply(workspace, target))
+                    .map_err(closed)?;
+                cx.background_executor().timer(STALE_SETTLE).await;
+                continue;
+            };
+            retried = false;
+            restore_unshown(this, unshown, cx).await?;
+            let done = this
+                .update(cx, |workspace, _| {
+                    reply(workspace, target);
+                    if workspace.refresh.waiters.is_empty() {
+                        workspace.refresh.running = false;
+                        true
+                    } else {
+                        false
                     }
-                }
-                for run in workspace.runs.values_mut() {
-                    run.end = None;
-                    run.loss = None;
-                }
-                for (id, kinds) in endings {
-                    if let Some(end) = crate::end::End::from_newest(&kinds) {
-                        workspace.run_mut(&id).end = Some(end);
-                    }
-                }
-                let unshown = remember(workspace, screens);
-                cx.emit(WorkspaceEvent::Changed);
-                cx.notify();
-                unshown
-            })
-            .map_err(closed)?;
-        restore_unshown(this, unshown, cx).await
+                })
+                .map_err(closed)?;
+            if done {
+                return Ok(());
+            }
+        }
     }
     pub(crate) async fn events(
         this: &WeakEntity<Self>,
@@ -232,6 +235,7 @@ impl Workspace {
             .await?;
         let seqs: Vec<u64> = events.iter().map(|event| event.seq).collect();
         this.update(cx, |workspace, cx| {
+            workspace.touch();
             // A thread's own clock is its log's, so a watcher reading `updatedAt` sees a stall.
             if let Some(thread) = workspace.threads.get(&thread_id) {
                 thread.update(cx, |thread, _| {
@@ -274,11 +278,159 @@ impl Workspace {
     }
 }
 
+struct Loaded {
+    projects: Vec<kg_domain::Project>,
+    environments: Vec<kg_domain::Environment>,
+    threads: Vec<kg_domain::Thread>,
+    sections: Vec<kg_domain::Section>,
+    endings: Vec<(ThreadId, Vec<kg_domain::EventKind>)>,
+    screens: Vec<ScreenRow>,
+    forks: std::collections::HashMap<ThreadId, kg_domain::Forks>,
+    saved: Vec<SavedProgram>,
+    icons: BTreeMap<PathBuf, Arc<[u8]>>,
+}
+
+async fn load(
+    database: &Database,
+    this: &WeakEntity<Workspace>,
+    cx: &mut AsyncApp,
+) -> Result<Loaded> {
+    let (projects, environments, threads, sections, endings, screens, forks) = database
+        .call(|store| {
+            Ok((
+                store.projects()?,
+                store.all_environments()?,
+                store.all_threads()?,
+                store.sections()?,
+                store.endings()?,
+                store.screens()?,
+                store.forks_all()?,
+            ))
+        })
+        .await?;
+    crate::workspace::hold(this, crate::workspace::Hold::Refresh, cx).await;
+    let (saved, icons) = saved_icons(database, cx).await?;
+    Ok(Loaded {
+        projects,
+        environments,
+        threads,
+        sections,
+        endings,
+        screens,
+        forks,
+        saved,
+        icons,
+    })
+}
+
+fn reply(workspace: &mut Workspace, target: u64) {
+    let mut pending = Vec::new();
+    for (call, waiter) in workspace.refresh.waiters.drain(..) {
+        if call <= target {
+            let _ = waiter.try_send(Ok(()));
+        } else {
+            pending.push((call, waiter));
+        }
+    }
+    workspace.refresh.waiters = pending;
+}
+
+fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>) -> Vec<ScreenRow> {
+    let Loaded {
+        projects,
+        environments,
+        threads,
+        sections,
+        endings,
+        screens,
+        forks,
+        saved,
+        icons,
+    } = loaded;
+    workspace.sections = sections;
+    workspace.saved_programs = saved;
+    workspace.saved_icons = icons;
+    sync_entities(
+        &mut workspace.projects,
+        projects,
+        |record: &kg_domain::Project| &record.id,
+        |project, record| project.record = record,
+        |record| Project { record },
+        cx,
+    );
+    sync_entities(
+        &mut workspace.environments,
+        environments,
+        |record: &kg_domain::Environment| &record.id,
+        |environment, record| environment.record = record,
+        |record| Environment { record },
+        cx,
+    );
+    sync_entities(
+        &mut workspace.threads,
+        threads,
+        |record: &kg_domain::Thread| &record.id,
+        |thread, record| thread.record = record,
+        Thread::new,
+        cx,
+    );
+    for (id, thread) in &workspace.threads {
+        let forks = forks.get(id).cloned().unwrap_or_default();
+        if thread.read(cx).forks != forks {
+            thread.update(cx, |thread, cx| {
+                thread.forks = forks;
+                cx.notify();
+            });
+        }
+    }
+    for run in workspace.runs.values_mut() {
+        run.end = None;
+        run.loss = None;
+    }
+    for (id, kinds) in endings {
+        if let Some(end) = crate::end::End::from_newest(&kinds) {
+            workspace.runs.entry(id).or_default().end = Some(end);
+        }
+    }
+    let unshown = remember(workspace, screens);
+    cx.emit(WorkspaceEvent::Changed);
+    cx.notify();
+    unshown
+}
+
+async fn saved_icons(
+    database: &Database,
+    cx: &mut AsyncApp,
+) -> Result<(Vec<SavedProgram>, BTreeMap<PathBuf, Arc<[u8]>>)> {
+    let saved = database.call(|store| store.saved_programs()).await?;
+    let icon_paths: Vec<PathBuf> = saved
+        .iter()
+        .filter_map(|program| program.icon.clone())
+        .collect();
+    let icons = cx
+        .background_executor()
+        .spawn(async move {
+            let mut map = BTreeMap::new();
+            for path in icon_paths {
+                if let Ok((canonical, bytes)) =
+                    crate::host::saved_program::read_validated_icon(&path)
+                {
+                    let bytes: Arc<[u8]> = Arc::from(bytes.into_boxed_slice());
+                    map.insert(canonical.clone(), bytes.clone());
+                    map.insert(path, bytes);
+                }
+            }
+            map
+        })
+        .await;
+    Ok((saved, icons))
+}
+
 fn sync_entities<K, R, E: 'static>(
     map: &mut BTreeMap<K, Entity<E>>,
     records: Vec<R>,
     id_of: impl Fn(&R) -> &K,
-    update: impl Fn(&mut E, R, &mut Context<E>),
+    update: impl Fn(&mut E, R),
     create: impl Fn(R) -> E,
     cx: &mut App,
 ) where
@@ -287,14 +439,13 @@ fn sync_entities<K, R, E: 'static>(
     let ids: BTreeSet<K> = records.iter().map(|record| id_of(record).clone()).collect();
     map.retain(|id, _| ids.contains(id));
     for record in records {
-        let id = id_of(&record);
-        if let Some(entity) = map.get(id) {
+        let id = id_of(&record).clone();
+        if let Some(entity) = map.get(&id) {
             entity.update(cx, |entity, cx| {
-                update(entity, record, cx);
+                update(entity, record);
                 cx.notify();
             });
         } else {
-            let id = id.clone();
             map.insert(id, cx.new(|_| create(record)));
         }
     }

@@ -63,7 +63,7 @@ impl Workspace {
 pub(super) fn remember(workspace: &mut Workspace, screens: Vec<ScreenRow>) -> Vec<ScreenRow> {
     let mut unshown = Vec::new();
     for screen in screens {
-        let run = workspace.run_mut(&screen.thread_id);
+        let run = workspace.runs.entry(screen.thread_id.clone()).or_default();
         run.started_seq = Some(screen.started_seq);
         run.saved = true;
         run.loss = crate::end::Loss::from_kept(screen.screen_kept, screen.history_dropped);

@@ -534,6 +534,7 @@ impl Workspace {
 
 pub(crate) fn kill(workspace: &mut Workspace, id: &ThreadId) {
     workspace.runs.remove(id);
+    workspace.touch();
 }
 
 #[cfg(test)]

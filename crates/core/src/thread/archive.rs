@@ -56,6 +56,7 @@ fn set_archived(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     this.update(cx, |workspace, cx| {
+        workspace.touch();
         for event in events {
             if let Some(thread) = workspace.threads.get(&event.thread_id) {
                 let project_id = thread.update(cx, |thread, cx| {
@@ -690,6 +691,7 @@ pub(crate) fn forget_deleted(
     deleted: Vec<(kg_domain::Event, kg_domain::ProjectId)>,
     cx: &mut gpui::Context<Workspace>,
 ) {
+    workspace.touch();
     for (event, project_id) in deleted {
         take_thread_replies(workspace, &event.thread_id);
         super::terminal::kill(workspace, &event.thread_id);

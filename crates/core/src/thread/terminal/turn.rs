@@ -209,7 +209,8 @@ pub(crate) async fn done(
         thread.record.mark = kg_domain::ThreadMark::Done;
         cx.notify();
     });
-    this.update(cx, |_, cx| {
+    this.update(cx, |workspace, cx| {
+        workspace.touch();
         cx.emit(WorkspaceEvent::Finished(id));
         cx.emit(WorkspaceEvent::Changed);
     })

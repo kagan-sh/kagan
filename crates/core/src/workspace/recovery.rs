@@ -259,6 +259,7 @@ async fn note_unresumed(
         cx.notify();
     });
     this.update(cx, |workspace, cx| {
+        workspace.touch();
         workspace.run_mut(id).end = Some(end);
         cx.emit(crate::WorkspaceEvent::Changed);
         cx.notify();

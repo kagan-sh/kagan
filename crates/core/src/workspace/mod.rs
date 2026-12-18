@@ -10,7 +10,7 @@ use gpui::{
 };
 use kg_domain::{
     AutomationOp, EnvironmentId, Event, Op, OpError, OpResult, PendingInteractionId, PluginKeymap,
-    PluginOp, ProjectId, Run, ThreadId,
+    PluginOp, ProjectId, Run, ThreadId, prefs,
 };
 use serde_json::Value;
 
@@ -52,10 +52,16 @@ pub(crate) enum Hold {
     Archive,
     Read,
     Vacuum,
+    Refresh,
 }
 
 #[cfg(any(test, feature = "test"))]
 pub(crate) async fn hold(this: &WeakEntity<Workspace>, which: Hold, cx: &mut AsyncApp) {
+    if let Ok(Some(entered)) = this.update(cx, |workspace, _| {
+        workspace.refresh.hold_reached.get(&which).cloned()
+    }) {
+        let _ = entered.try_send(());
+    }
     if let Ok(Some(held)) = this.update(cx, |workspace, _| workspace.holds.get(&which).cloned()) {
         // A dropped sender also releases the hold.
         let _ = held.recv().await;
@@ -189,6 +195,7 @@ pub struct Workspace {
     requests: Sender<Envelope>,
     // Wall time at open plus executor time, so grace deadlines follow GPUI's test clock.
     clock: (kg_domain::Timestamp, Instant),
+    pub(crate) refresh: state::Refresh,
     #[cfg(any(test, feature = "test"))]
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
     _database_task: Task<()>,
@@ -268,9 +275,7 @@ impl Workspace {
             let (store, data_dir) = opened.await?;
             let (database, database_task) = Database::new(store, &executor);
             database.call(interrupted).await?;
-            let preview_setting = database
-                .call(|store| store.setting(kg_domain::prefs::PREVIEW))
-                .await?;
+            let preview_setting = database.call(|store| store.setting(prefs::PREVIEW)).await?;
             let preview = match preview_setting {
                 None => PreviewMode::Off,
                 Some(value)
@@ -346,6 +351,7 @@ impl Workspace {
                         ui: None,
                         requests,
                         clock: (now(), cx.background_executor().now()),
+                        refresh: state::Refresh::default(),
                         #[cfg(any(test, feature = "test"))]
                         holds: BTreeMap::new(),
                         _database_task: database_task,
