@@ -4,9 +4,9 @@ pub(crate) mod ui;
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
-    AutomationOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PluginKeymap,
-    PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp,
-    order_sidebar_projects,
+    AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpError, OpResult,
+    PluginKeymap, PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp,
+    ThreadOp, order_sidebar_projects,
 };
 
 use crate::host::database::{Database, Result};
@@ -33,6 +33,7 @@ pub(crate) async fn execute(
     this: &WeakEntity<Workspace>,
     op: Op,
     requester: Option<Requester>,
+    origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let database = crate::workspace::database(this, cx)?;
@@ -98,7 +99,7 @@ pub(crate) async fn execute(
         Op::Diagnostics(op) => crate::dispatch::diagnostics::export(this, op, cx).await,
         Op::Update(op) => crate::update::run(&database, op, cx).await,
         Op::Usage(op) => crate::usage::run(this, &database, op, cx).await,
-        Op::Thread(op) => dispatch_thread(this, database, op, requester, cx).await,
+        Op::Thread(op) => dispatch_thread(this, database, op, requester, origin, cx).await,
         Op::Automation(op) => crate::automation::run(this, database, op, requester, cx).await,
         Op::Section(op) => section(this, database, op, cx).await,
         Op::SavedPrompt(op) => crate::saved_prompt::run(this, database, op, requester, cx).await,

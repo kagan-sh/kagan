@@ -104,8 +104,8 @@ pub(super) async fn session_opened(
         id,
         &edit.text,
         edit.attachments,
-        Some(&lead),
-        true,
+        super::prompt::Opening::Edit(&lead),
+        None,
         cx,
     )
     .await;

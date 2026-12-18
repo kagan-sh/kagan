@@ -8,8 +8,8 @@ use serde_json::json;
 
 use crate::tests::kagan::{
     PAGE, PAGE_FRAME, approval_answer, approvals_waiting, ask_delete_plugin, click,
-    install_navigator, install_page, open, open_manage_plugins, open_settings,
-    open_with_plugins_then, present, press_key, shows, ui, value_of, wait_until,
+    install_navigator, install_page, open, open_manage_plugins, open_preview_with_plugins_then,
+    open_settings, open_with_plugins_then, present, press_key, shows, ui, value_of, wait_until,
 };
 use crate::tests::plugin::install_plugin;
 use crate::tests::plugin::surfaces::{manifest, web_panel_shown, write_plugin};
@@ -104,7 +104,7 @@ fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f3
 
 #[gpui::test]
 fn a_plugin_panel_sits_below_the_threads_and_its_button_works(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_frame);
+    let (_kagan, window, _data) = open_preview_with_plugins_then(cx, install_frame);
     cx.run_until_parked();
     open_tool(cx, "dev.test.frame");
     wait_until(cx, |cx| {

@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{App, AppContext, AsyncApp, Entity, WeakEntity};
-use kg_domain::{EventKind, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus};
+use kg_domain::{
+    EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
+};
 use kg_terminal::{Finished, Launch, Terminal, View};
 
 use crate::host::database::Result;
@@ -227,6 +229,7 @@ pub(crate) async fn send(
     this: &WeakEntity<Workspace>,
     id: ThreadId,
     text: &str,
+    origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let typed = submit(this, &id, text, cx).await?;
@@ -242,6 +245,7 @@ pub(crate) async fn send(
             role: kg_domain::Role::User,
             text: typed,
             message_id: None,
+            origin,
             attachments: Vec::new(),
         }],
         cx,

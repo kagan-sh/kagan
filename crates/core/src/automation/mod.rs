@@ -550,7 +550,7 @@ async fn fire(
             text: Some(automation.body.clone()),
             file: None,
         };
-        report(dispatch_thread(this, database.clone(), op, None, cx).await);
+        report(dispatch_thread(this, database.clone(), op, None, None, cx).await);
     }
     report(remember(this, database, automation, &thread, kind, cx).await);
 }

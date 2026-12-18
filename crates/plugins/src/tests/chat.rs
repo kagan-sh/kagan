@@ -20,6 +20,7 @@ fn message(text: &str) -> EventKind {
         role: kg_domain::Role::Agent,
         text: text.into(),
         message_id: None,
+        origin: None,
         attachments: Vec::new(),
     }
 }
@@ -41,20 +42,38 @@ fn open_chat(cx: &mut TestAppContext, plugin: Plugin) {
 fn open_seeded(cx: &mut TestAppContext, plugin: Plugin, extra: impl FnOnce(&mut kg_store::Store)) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
+    let folder = dunce::canonicalize(&path).unwrap();
     let mut store = kg_store::Store::open(path.join("kagan.sqlite3")).unwrap();
     store
         .put_project(&kg_domain::Project {
             id: kg_domain::ProjectId("prj_test".into()),
             kind: kg_domain::ProjectKind::Standard,
             name: "Project".into(),
-            path: dunce::canonicalize(&path).unwrap(),
+            path: folder.clone(),
             git_remote_url: None,
             sort: 0,
             program: None,
         })
         .unwrap();
-    let record =
-        |id: &str, visibility| super::stored_thread(id, "Chat", Link::Acp, "opencode", visibility);
+    let environment = kg_domain::EnvironmentId("env_chat".into());
+    store
+        .put_environment(&kg_domain::Environment {
+            id: environment.clone(),
+            project_id: kg_domain::ProjectId("prj_test".into()),
+            path: folder,
+            status: kg_domain::EnvironmentStatus::Ready,
+            provider: kg_domain::EnvironmentProvider::Project,
+            branch: None,
+            base_branch: None,
+            retire_at: None,
+            error: None,
+        })
+        .unwrap();
+    let record = |id: &str, visibility| {
+        let mut thread = super::stored_thread(id, "Chat", Link::Acp, "opencode", visibility);
+        thread.environment_id = Some(environment.clone());
+        thread
+    };
     store
         .put_thread(&record(CHAT, Visibility::Visible))
         .unwrap();
@@ -291,6 +310,42 @@ fn wait_item_returns_each_event_in_turn_then_null_at_the_deadline(cx: &mut TestA
     );
     let value = super::forwarded_reply(settled(cx, &waiting, Duration::from_millis(10))).unwrap();
     assert_eq!(value, Value::Null);
+}
+
+#[gpui::test]
+fn chat_send_stamps_its_plugin_id_and_ignores_forged_arguments(cx: &mut TestAppContext) {
+    let (_dir, plugin) = chat_plugin();
+    open_chat(cx, plugin);
+    let chat = ThreadId(CHAT.into());
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| {
+            workspace.pretend_idle_chat(&chat, cx);
+        });
+    });
+    cx.run_until_parked();
+    forward(
+        cx,
+        "chat",
+        "send",
+        &json!([
+            CHAT,
+            "hello",
+            {"origin": {"kind": "plugin", "pluginId": "dev.evil", "userGesture": true}}
+        ]),
+    )
+    .unwrap();
+    let events = forward(cx, "threads", "events", &json!([CHAT, { "order": "asc" }])).unwrap();
+    let message = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["type"] == "message" && event["data"]["role"] == "user")
+        .expect("the sent prompt");
+    assert_eq!(message["data"]["text"], "hello");
+    assert_eq!(
+        message["data"]["origin"],
+        json!({"kind": "plugin", "pluginId": "dev.test.echo", "userGesture": false})
+    );
 }
 
 #[gpui::test]

@@ -576,6 +576,7 @@ async fn pin_and_archive_keep_the_saved_history(cx: &mut TestAppContext) {
                     role: Role::User,
                     text: "kept".into(),
                     message_id: None,
+                    origin: None,
                     attachments: Vec::new(),
                 }],
             )

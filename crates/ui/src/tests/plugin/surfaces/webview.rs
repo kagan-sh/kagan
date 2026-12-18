@@ -10,8 +10,8 @@ use serde_json::json;
 use super::{close_surface, manifest, open_surface, run, tab_to, wide, write_plugin};
 use crate::tests::kagan::{
     add_project, approval_answer, approvals_waiting, ask_delete_plugin, bounds_of, chord, click,
-    draw_frame as draw_page, focused_of, label, open_with_plugins_then, plugin_log, press_key,
-    pressed, shows, ui, wait_until,
+    draw_frame as draw_page, focused_of, label, open_preview_with_plugins_then,
+    open_with_plugins_then, plugin_log, press_key, pressed, shows, ui, wait_until,
 };
 
 pub(in crate::tests) const WEB_PANEL: &str = "dev.test.web-panel";
@@ -430,7 +430,7 @@ fn open_board_and_stage(
     AnyWindowHandle,
     tempfile::TempDir,
 ) {
-    let (_kagan, window, data) = open_with_plugins_then(cx, install_web_panel);
+    let (_kagan, window, data) = open_preview_with_plugins_then(cx, install_web_panel);
     wide(cx, window);
     open_surface(cx, WEB_PANEL, "board").unwrap();
     wait_until(cx, |cx| {
@@ -497,7 +497,7 @@ fn open_board(
     AnyWindowHandle,
     tempfile::TempDir,
 ) {
-    let (kagan, window, data) = open_with_plugins_then(cx, install_web_panel);
+    let (kagan, window, data) = open_preview_with_plugins_then(cx, install_web_panel);
     let _ = kagan;
     wide(cx, window);
     open_surface(cx, WEB_PANEL, "board").unwrap();
@@ -835,6 +835,93 @@ fn a_kg_ui_fill_and_select_on_page_refs_reach_the_page(cx: &mut TestAppContext) 
         matches!(native, Err(OpError::Invalid(ref message)) if message.contains("web page ref")),
         "{native:?}"
     );
+}
+
+#[gpui::test]
+fn a_normal_window_refuses_page_actions_but_reads_the_snapshot(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
+    wide(cx, window);
+    open_surface(cx, WEB_PANEL, "board").unwrap();
+    let right = web_panel_id(WEB_PANEL, "board");
+    wait_until(cx, |cx| shows(cx, window, &right));
+    let page = crate::kagan::web_panel::fake_page(WEB_PANEL, "board");
+    page.controls(vec![FakeControl::new("button", "Send")]);
+    let plugin = PluginId(WEB_PANEL.into());
+    let slot = format!("panel-{WEB_PANEL}-board");
+    cx.update(|cx| {
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &slot, true, cx);
+    });
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    let snapshot = run(
+        cx,
+        Op::Surface(SurfaceOp::Snapshot {
+            plugin: plugin.clone(),
+            id: "board".into(),
+        }),
+    );
+    assert!(
+        matches!(snapshot, Ok(OpResult::SurfaceSnapshot(ref page)) if page.controls.len() == 1),
+        "{snapshot:?}"
+    );
+    let refused = run(
+        cx,
+        Op::Surface(SurfaceOp::Click {
+            plugin: plugin.clone(),
+            id: "board".into(),
+            ref_id: 1,
+        }),
+    );
+    assert!(
+        matches!(refused, Err(OpError::Invalid(ref message)) if message.contains("plugin preview window")),
+        "{refused:?}"
+    );
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    let ui_refused = ui(
+        cx,
+        UiOp::Click {
+            element_id: format!("{node_id}/1"),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(ui_refused, Err(OpError::Invalid(ref message)) if message.contains("plugin preview window")),
+        "{ui_refused:?}"
+    );
+    assert!(page.clicked().is_empty());
+}
+
+#[gpui::test]
+fn a_preview_window_allows_page_actions_and_snapshots(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (page, _window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
+    let plugin = PluginId(WEB_PANEL.into());
+    let snapshot = run(
+        cx,
+        Op::Surface(SurfaceOp::Snapshot {
+            plugin: plugin.clone(),
+            id: "board".into(),
+        }),
+    )
+    .unwrap();
+    assert!(matches!(snapshot, OpResult::SurfaceSnapshot(ref page) if page.controls.len() == 1));
+    click_board_send(cx, &page);
+    let clicked = run(
+        cx,
+        Op::Surface(SurfaceOp::Click {
+            plugin,
+            id: "board".into(),
+            ref_id: 1,
+        }),
+    );
+    assert_eq!(clicked, Ok(OpResult::Done));
+    assert_eq!(page.clicked(), vec![1, 1]);
 }
 
 #[gpui::test]

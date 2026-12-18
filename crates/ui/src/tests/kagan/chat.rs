@@ -358,6 +358,7 @@ fn message(message_id: &str, text: &str) -> EventKind {
         role: Role::Agent,
         text: text.into(),
         message_id: Some(message_id.into()),
+        origin: None,
         attachments: Vec::new(),
     }
 }
@@ -371,6 +372,7 @@ fn turns(count: usize) -> Vec<EventKind> {
                     role: Role::User,
                     text: format!("question {turn}"),
                     message_id: Some(format!("q{turn}")),
+                    origin: None,
                     attachments: Vec::new(),
                 },
                 message(&format!("a{turn}"), &format!("answer {turn}")),
@@ -716,6 +718,7 @@ fn an_old_failed_turn_folds_once_the_next_one_ends(cx: &mut TestAppContext) {
             role: Role::Agent,
             text: "Done.".into(),
             message_id: None,
+            origin: None,
             attachments: Vec::new(),
         },
         EventKind::TurnEnded {
@@ -2255,6 +2258,7 @@ fn a_frame_maps_the_cached_marks_without_rebuilding_them(cx: &mut TestAppContext
             role: Role::User,
             text: "one more question".into(),
             message_id: Some("q25".into()),
+            origin: None,
             attachments: Vec::new(),
         },
     );
@@ -3203,6 +3207,7 @@ fn agent_said(id: &ThreadId, seq: u64, text: &str) -> Event {
             role: Role::Agent,
             text: text.into(),
             message_id: None,
+            origin: None,
             attachments: Vec::new(),
         },
     }
@@ -4529,6 +4534,7 @@ fn a_new_row_grows_the_transcript_and_keeps_the_reading_position(cx: &mut TestAp
             role: Role::Agent,
             text: format!("answer {seq}"),
             message_id: Some(format!("m{seq}")),
+            origin: None,
             attachments: Vec::new(),
         },
     };
@@ -5328,6 +5334,7 @@ fn a_cancelled_turn_says_it_stopped(cx: &mut TestAppContext) {
                 role: Role::User,
                 text: "stop halfway".into(),
                 message_id: None,
+                origin: None,
                 attachments: Vec::new(),
             },
             EventKind::TurnStarted,
@@ -6895,6 +6902,7 @@ fn said(role: Role, text: impl Into<String>) -> EventKind {
         role,
         text: text.into(),
         message_id: None,
+        origin: None,
         attachments: Vec::new(),
     }
 }
@@ -7764,6 +7772,7 @@ fn a_sent_files_mention_reads_as_a_chip_in_the_transcript(cx: &mut TestAppContex
             role: Role::User,
             text: "summarise @notes.md and @thread:thr_child".into(),
             message_id: None,
+            origin: None,
             attachments: vec![
                 kg_domain::Attachment::File {
                     name: "notes.md".into(),
@@ -7834,6 +7843,7 @@ fn a_zero_byte_attachment_of_a_plain_path_is_a_card(cx: &mut TestAppContext) {
             role: Role::User,
             text: "see the card".into(),
             message_id: None,
+            origin: None,
             attachments: vec![empty],
         }],
     );
@@ -7936,12 +7946,14 @@ fn a_person_message_after_an_agent_reply_stays_its_own_row(cx: &mut TestAppConte
                 role: Role::Agent,
                 text: "I can see the files.".into(),
                 message_id: None,
+                origin: None,
                 attachments: Vec::new(),
             },
             EventKind::Message {
                 role: Role::User,
                 text: "here is the note".into(),
                 message_id: None,
+                origin: None,
                 attachments: vec![notes],
             },
         ],
@@ -7972,6 +7984,7 @@ fn a_sent_cards_start_on_its_words_own_spine(cx: &mut TestAppContext) {
             role: Role::User,
             text: "look at this".into(),
             message_id: None,
+            origin: None,
             attachments: vec![file],
         }],
     );
@@ -8004,6 +8017,7 @@ fn a_sent_message_draws_its_image_and_file(cx: &mut TestAppContext) {
             role: Role::User,
             text: "look".into(),
             message_id: None,
+            origin: None,
             attachments: vec![
                 Attachment::Image {
                     name: "shot.png".into(),
@@ -8183,6 +8197,7 @@ fn clicking_a_sent_file_opens_it_in_the_preview(cx: &mut TestAppContext) {
             role: Role::User,
             text: "read this".into(),
             message_id: None,
+            origin: None,
             attachments: vec![Attachment::File {
                 name: "notes.md".into(),
                 uri: file.display().to_string(),
@@ -8467,6 +8482,7 @@ fn two_attachments_of_one_name_are_two_cards(cx: &mut TestAppContext) {
             role: Role::User,
             text: "two files with the same name".into(),
             message_id: None,
+            origin: None,
             attachments: vec![one, two],
         }],
     );
@@ -8502,12 +8518,14 @@ fn two_sent_messages_stay_two_rows(cx: &mut TestAppContext) {
                 role: Role::User,
                 text: "here are the two files".into(),
                 message_id: None,
+                origin: None,
                 attachments: vec![notes],
             },
             EventKind::Message {
                 role: Role::User,
                 text: String::new(),
                 message_id: None,
+                origin: None,
                 attachments: vec![second],
             },
         ],
@@ -8733,6 +8751,7 @@ fn agent_prose_keeps_a_readable_measure_in_a_wide_transcript(cx: &mut TestAppCon
             role: Role::Agent,
             text,
             message_id: None,
+            origin: None,
             attachments: Vec::new(),
         }],
     );
@@ -8974,6 +8993,7 @@ fn a_message_that_ends_in_a_block_overlays_its_chip(cx: &mut TestAppContext) {
         role: Role::Agent,
         text: text.into(),
         message_id: Some(id.into()),
+        origin: None,
         attachments: Vec::new(),
     };
     let said_ =
@@ -9273,6 +9293,7 @@ fn tab_from_one_message_reaches_the_next(cx: &mut TestAppContext) {
         role: Role::Agent,
         text: text.into(),
         message_id: Some(id.into()),
+        origin: None,
         attachments: Vec::new(),
     };
     let (_kagan, window, _data) = show_chat_with(
@@ -9307,6 +9328,7 @@ fn enter_on_a_focused_message_copies_it(cx: &mut TestAppContext) {
             role: Role::Agent,
             text: "say hi".into(),
             message_id: None,
+            origin: None,
             attachments: Vec::new(),
         }],
     );
@@ -10751,6 +10773,7 @@ fn an_idle_chat_with_an_unfinished_step_asks_for_no_more_frames(cx: &mut TestApp
                 role: Role::User,
                 text: "run it".into(),
                 message_id: None,
+                origin: None,
                 attachments: Vec::new(),
             },
             EventKind::TurnStarted,

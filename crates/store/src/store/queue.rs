@@ -18,6 +18,7 @@ impl super::Store {
                     id: row.get("message")?,
                     text: row.get("text")?,
                     attachments: row.get::<_, Json<Vec<Attachment>>>("attachments")?.0,
+                    origin: None,
                 },
             ))
         })?;

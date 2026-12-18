@@ -8,6 +8,7 @@ fn row(id: u64, text: &str) -> QueuedMessage {
         id,
         text: text.into(),
         attachments: Vec::new(),
+        origin: None,
     }
 }
 
@@ -72,6 +73,7 @@ fn a_waiting_message_keeps_its_files_across_a_reopen() {
         id: 4,
         text: "look".into(),
         attachments: vec![file.clone()],
+        origin: None,
     };
     {
         let mut store = Store::open(&path).unwrap();

@@ -141,6 +141,7 @@ fn events_number_per_thread_and_read_back() {
                     role: Role::User,
                     text: "hi".into(),
                     message_id: None,
+                    origin: None,
                     attachments: Vec::new(),
                 },
             ],
@@ -380,6 +381,7 @@ fn a_kind_filter_keeps_one_type_newest_first_and_still_drops_a_rewind() {
         role: Role::Agent,
         text: text.into(),
         message_id: None,
+        origin: None,
         attachments: Vec::new(),
     };
     store

@@ -345,6 +345,7 @@ fn plant_old_turn(db: &Path, id: &ThreadId) {
                     role: Role::Agent,
                     text: "still here".into(),
                     message_id: None,
+                    origin: None,
                     attachments: Vec::new(),
                 },
                 EventKind::Tool(ToolCall {
@@ -1774,6 +1775,7 @@ fn sent_text(events: &[Event]) -> Vec<&str> {
                 text,
                 message_id: None,
                 attachments,
+                ..
             } if attachments.is_empty() => Some(text.as_str()),
             EventKind::Message { .. } => panic!("unexpected message {event:?}"),
             _ => None,

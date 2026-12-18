@@ -27,6 +27,7 @@ fn message(text: &str) -> EventKind {
         role: Role::Agent,
         text: text.into(),
         message_id: None,
+        origin: None,
         attachments: Vec::new(),
     }
 }

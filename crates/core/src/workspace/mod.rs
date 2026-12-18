@@ -9,8 +9,8 @@ use gpui::{
     WeakEntity,
 };
 use kg_domain::{
-    AutomationOp, EnvironmentId, Event, Op, OpError, OpResult, PendingInteractionId, PluginKeymap,
-    PluginOp, ProjectId, Run, ThreadId, prefs,
+    AutomationOp, EnvironmentId, Event, MessageOrigin, Op, OpError, OpResult, PendingInteractionId,
+    PluginKeymap, PluginOp, ProjectId, Run, ThreadId, prefs,
 };
 use serde_json::Value;
 
@@ -75,7 +75,7 @@ pub(crate) fn hold(_: &WeakEntity<Workspace>, _: Hold, _: &mut AsyncApp) -> std:
 
 const QUIT_DEADLINE: Duration = Duration::from_secs(3);
 pub(crate) enum Request {
-    Op(Op),
+    Op(Op, Option<MessageOrigin>),
     RemoveProject {
         id: ProjectId,
         threads: Vec<ThreadId>,
@@ -378,7 +378,7 @@ impl Workspace {
         cx: &mut AsyncApp,
     ) -> Result<OpResult> {
         match request {
-            Request::Op(op) => crate::dispatch::execute(this, op, None, cx).await,
+            Request::Op(op, origin) => crate::dispatch::execute(this, op, None, origin, cx).await,
             Request::RemoveProject { id, threads } => {
                 this.update(cx, |workspace, _| {
                     if workspace.preparing_projects.contains_key(&id) {
@@ -485,10 +485,25 @@ impl Workspace {
     pub fn dispatch(op: Op, cx: &mut App) -> Task<Result<OpResult>> {
         Self::dispatch_for(op, None, cx)
     }
+    pub fn dispatch_with_origin(
+        op: Op,
+        origin: MessageOrigin,
+        cx: &mut App,
+    ) -> Task<Result<OpResult>> {
+        Self::dispatch_inner(op, None, Some(origin), cx)
+    }
     /// Runs `op` for a socket client. A person-only question it raises goes when the client does.
     pub fn dispatch_for(
         op: Op,
         requester: Option<Requester>,
+        cx: &mut App,
+    ) -> Task<Result<OpResult>> {
+        Self::dispatch_inner(op, requester, None, cx)
+    }
+    fn dispatch_inner(
+        op: Op,
+        requester: Option<Requester>,
+        origin: Option<MessageOrigin>,
         cx: &mut App,
     ) -> Task<Result<OpResult>> {
         if let Err(message) = kg_domain::check(&op) {
@@ -536,15 +551,15 @@ impl Workspace {
                         || crate::automation::risky_options(&op)) =>
             {
                 detached(cx, async move |cx| {
-                    crate::dispatch::execute(&this, Op::Automation(op), requester, cx).await
+                    crate::dispatch::execute(&this, Op::Automation(op), requester, None, cx).await
                 })
             }
             op if crate::dispatch::serialized(&op) => {
-                let submitted = workspace.read(cx).submit(Request::Op(op));
+                let submitted = workspace.read(cx).submit(Request::Op(op, origin));
                 cx.spawn(async move |_| submitted.await)
             }
             op => detached(cx, async move |cx| {
-                crate::dispatch::execute(&this, op, requester, cx).await
+                crate::dispatch::execute(&this, op, requester, origin, cx).await
             }),
         }
     }
@@ -573,7 +588,8 @@ fn shown_preview(
     let this = this.clone();
     detached(cx, async move |cx| {
         let kg_domain::PreviewOp::Show { thread_id, path } = preview.clone();
-        let result = crate::dispatch::execute(&this, Op::Preview(preview), requester, cx).await?;
+        let result =
+            crate::dispatch::execute(&this, Op::Preview(preview), requester, None, cx).await?;
         // Without a window there is no tab to show; the read itself still succeeded.
         let _ = crate::dispatch::ui::drive(
             &this,

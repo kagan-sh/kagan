@@ -906,6 +906,7 @@ fn event_type_names_match_the_wire_tag() {
             role: Role::Agent,
             text: String::new(),
             message_id: None,
+            origin: None,
             attachments: Vec::new(),
         },
         EventKind::Thought {
@@ -2073,12 +2074,30 @@ fn event_kind_fields_are_camel_case_on_the_wire() {
         role: crate::Role::Agent,
         text: "hi".into(),
         message_id: Some("turn-1".into()),
+        origin: None,
         attachments: Vec::new(),
     };
     let wire = serde_json::to_value(&kind).unwrap();
     assert_eq!(wire["data"]["messageId"], "turn-1");
     assert!(wire["data"].get("message_id").is_none());
+    assert!(wire["data"].get("origin").is_none());
     assert_eq!(serde_json::from_value::<EventKind>(wire).unwrap(), kind);
+    let plugin = EventKind::Message {
+        role: crate::Role::User,
+        text: "hi".into(),
+        message_id: None,
+        origin: Some(crate::MessageOrigin::Plugin {
+            plugin_id: PluginId("dev.test.panel".into()),
+            user_gesture: false,
+        }),
+        attachments: Vec::new(),
+    };
+    let wire = serde_json::to_value(&plugin).unwrap();
+    assert_eq!(
+        wire["data"]["origin"],
+        json!({"kind": "plugin", "pluginId": "dev.test.panel", "userGesture": false})
+    );
+    assert_eq!(serde_json::from_value::<EventKind>(wire).unwrap(), plugin);
     let rewound = serde_json::to_value(EventKind::Rewound { before_seq: 7 }).unwrap();
     assert_eq!(rewound["data"]["beforeSeq"], 7);
 }

@@ -22,14 +22,14 @@ vendor_ceiling 93678
 allow_expect 26
 crates/plugins/src/runtime/ui_host.rs 317
 crates/plugins/src/runtime/process.rs 430
-crates/plugins/src/runtime/threads.rs 341
+crates/plugins/src/runtime/threads.rs 344
 crates/plugins/src/runtime/host/activation.rs 281
 crates/plugins/src/runtime/host/mod.rs 617
 crates/ui/src/kagan/sidebar/list.rs 536
 crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 1569
 crates/ui/src/kagan/chat/edit.rs 787
-crates/domain/src/event.rs 590
+crates/domain/src/event.rs 605
 crates/domain/src/op/thread.rs 508
 crates/store/src/store/thread.rs 719
 crates/ui/src/kagan/chat/part.rs 995
@@ -38,7 +38,7 @@ crates/ui/src/kagan/chat/attach.rs 954
 crates/ui/src/kagan/chat/mode.rs 671
 crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 717
-crates/core/src/thread/mod.rs 631
+crates/core/src/thread/mod.rs 634
 crates/ui/src/kagan/picker/render.rs 563
 crates/kg/src/socket.rs 319
 crates/plugins/src/authoring/manifest/mod.rs 270
@@ -63,7 +63,7 @@ crates/ui/src/kagan/automations/mod.rs 719
 crates/ui/src/kagan/automations/draft.rs 430
 crates/core/src/thread/agent.rs 431
 crates/core/src/thread/run.rs 637
-crates/core/src/workspace/mod.rs 652
+crates/core/src/workspace/mod.rs 668
 crates/ui/src/web_page.rs 611
 crates/terminal/src/pty.rs 268
 crates/ui/src/kagan/web_panel/native.rs 937
@@ -79,3 +79,4 @@ crates/watch/src/windows.rs 532
 # Cost: FX7 raises manifest/mod.rs to 755 for the grant agent-text hash field and its call; the hash itself and the exec-program list live in new manifest/agent_text.rs and manifest/programs.rs.
 # Cost: old non-`>=` kagan floors reach the outdated sentence: manifest/mod.rs is 757 for the shared old-floor check.
 # Cost: product Rust went from epic/decouple-deps's 160055 to 161125 (+1070), tests not counted: the sidecar supervisor and `kagan/sidecar` module and declarations, shared run env helper and helper visibility in `process.rs`, `PluginStatus.kept` and the `Plugin` list note, and the sidecar docs and skill sections. `process.rs` is listed at 712, `host/activation.rs` at 699, `host/mod.rs` at 610 and `ui/kagan/settings/installed.rs` at 553 for the runtime wiring and note.
+# Cost: S5 sender provenance adds MessageOrigin and the message origin field to crates/domain/src/event.rs (605), origin plumbing to crates/core/src/workspace/mod.rs (668) and crates/core/src/thread/mod.rs (634), and the plugin dispatch path to crates/plugins/src/runtime/threads.rs (344).

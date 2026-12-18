@@ -45,8 +45,8 @@ pub(crate) use terminal::{Run, Shown, Watch};
 
 use gpui::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
-    EnvironmentProvider, OpError, OpResult, PluginId, ProjectId, ProjectKind, Run as RunOp,
-    ThreadId, ThreadOp,
+    EnvironmentProvider, MessageOrigin, OpError, OpResult, PluginId, ProjectId, ProjectKind,
+    Run as RunOp, ThreadId, ThreadOp,
 };
 
 use crate::host::database::{Database, Result};
@@ -103,7 +103,7 @@ pub(crate) fn run_with_options(
                         choose_options(&this, id, &options, requester, cx).await?;
                     }
                     if let Some(text) = &prompt {
-                        acp::prompt(&this, id, text, Vec::new(), cx).await?;
+                        acp::prompt(&this, id, text, Vec::new(), None, cx).await?;
                     }
                 }
                 Ok(result)
@@ -194,6 +194,7 @@ pub(crate) async fn dispatch_thread(
     database: Database,
     op: ThreadOp,
     requester: Option<Requester>,
+    origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     match op {
@@ -217,7 +218,7 @@ pub(crate) async fn dispatch_thread(
         | ThreadOp::Select { .. }
         | ThreadOp::Copy { .. }
         | ThreadOp::Paste { .. }
-        | ThreadOp::Report { .. }) => terminal_op(this, op, cx).await,
+        | ThreadOp::Report { .. }) => terminal_op(this, op, origin, cx).await,
         ThreadOp::Send { id, text, file } => {
             if file.is_some() {
                 return Err(OpError::Invalid("send the text, not a path".into()));
@@ -225,7 +226,7 @@ pub(crate) async fn dispatch_thread(
             let Some(text) = text else {
                 return Err(OpError::Invalid("pass the text or --file".into()));
             };
-            type_text(this, &id, &text, cx).await
+            type_text(this, &id, &text, origin, cx).await
         }
         ThreadOp::Steer {
             id,
@@ -492,6 +493,7 @@ pub(crate) async fn type_text(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     text: &str,
+    origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     if text.is_empty() {
@@ -505,14 +507,15 @@ pub(crate) async fn type_text(
         )));
     }
     if link(this, id, cx)? == kg_domain::Link::Acp {
-        return acp::prompt(this, id, text, Vec::new(), cx).await;
+        return acp::prompt(this, id, text, Vec::new(), origin, cx).await;
     }
-    terminal::send(this, id.clone(), text, cx).await
+    terminal::send(this, id.clone(), text, origin, cx).await
 }
 
 async fn terminal_op(
     this: &WeakEntity<Workspace>,
     op: ThreadOp,
+    origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let (id, terminal) = match &op {
@@ -530,7 +533,7 @@ async fn terminal_op(
         return match &op {
             ThreadOp::Input {
                 text, attachments, ..
-            } => acp::prompt(this, &id, text, attachments.clone(), cx).await,
+            } => acp::prompt(this, &id, text, attachments.clone(), origin, cx).await,
             _ => Err(acp::not_a_terminal()),
         };
     }
