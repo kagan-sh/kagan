@@ -171,17 +171,18 @@ import { next, reply } from "kagan/jobs";
 
 #[gpui::test]
 fn a_plugin_runs_at_most_four_network_calls_at_once(cx: &mut TestAppContext) {
-    use std::sync::Mutex;
+    use std::sync::{Condvar, Mutex};
 
     #[derive(Default)]
     struct Observed {
         active: usize,
         max: usize,
+        full: bool,
     }
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let observed = Arc::new(Mutex::new(Observed::default()));
+    let observed = Arc::new((Mutex::new(Observed::default()), Condvar::new()));
     let seen = observed.clone();
     let server = std::thread::spawn(move || {
         let mut workers = Vec::new();
@@ -190,19 +191,23 @@ fn a_plugin_runs_at_most_four_network_calls_at_once(cx: &mut TestAppContext) {
             let seen = seen.clone();
             workers.push(std::thread::spawn(move || {
                 let _ = read_request(&mut stream);
-                {
-                    let mut seen = seen.lock().unwrap();
-                    seen.active += 1;
-                    seen.max = seen.max.max(seen.active);
+                let (lock, wake) = &*seen;
+                let mut seen = lock.lock().unwrap();
+                seen.active += 1;
+                seen.max = seen.max.max(seen.active);
+                if seen.active == 4 {
+                    seen.full = true;
+                    wake.notify_all();
                 }
-                std::thread::sleep(Duration::from_millis(200));
+                seen = wake.wait_while(seen, |seen| !seen.full).unwrap();
+                seen.active -= 1;
+                drop(seen);
                 let _ = stream.write_all(&response(
                     "200 OK",
                     &[("Content-Length", "2".to_owned())],
                     b"ok",
                 ));
                 let _ = stream.flush();
-                seen.lock().unwrap().active -= 1;
             }));
         }
         for worker in workers {
@@ -231,7 +236,7 @@ fn a_plugin_runs_at_most_four_network_calls_at_once(cx: &mut TestAppContext) {
         vec!["ok"; 6]
     );
     server.join().unwrap();
-    assert_eq!(observed.lock().unwrap().max, 4);
+    assert_eq!(observed.0.lock().unwrap().max, 4);
 }
 
 const CANCEL_PROBE: &str = r#"
