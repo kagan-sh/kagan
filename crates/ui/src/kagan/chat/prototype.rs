@@ -558,8 +558,13 @@ impl Prototypes {
     }
 }
 
-fn failure(error: &str) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
-    (None, Some(crate::web_page::failure(error)))
+fn built(
+    result: Result<Entity<kg_webview::WebView>, String>,
+) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
+    match result {
+        Ok(view) => (Some(view), None),
+        Err(error) => (None, Some(crate::web_page::failure(&error))),
+    }
 }
 
 // Tests record the frame's state and build no native page, as the Browser tab does.
@@ -580,17 +585,14 @@ fn build(
 ) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
     let html = document.to_owned();
     let own = html.clone();
-    match crate::web_page::open_view(window, cx, move |builder| {
+    built(crate::web_page::open_view(window, cx, move |builder| {
         builder
             .with_transparent(true)
             .with_html(html)
             .with_navigation_handler(move |target| is_own_load(&target, &own))
             .with_file_dialog(false)
             .with_drag_drop(false)
-    }) {
-        Ok(view) => (Some(view), None),
-        Err(error) => failure(&error),
-    }
+    }))
 }
 
 #[cfg(test)]

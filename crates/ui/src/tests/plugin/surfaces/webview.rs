@@ -188,6 +188,22 @@ fn tab_at_the_page_edge_leaves_the_page(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn tab_from_an_unfocused_page_leaves_host_focus_alone(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    assert_eq!(focused_of(cx, window, "surface-close"), Some(true));
+    for forward in [true, false] {
+        assert!(cx.update(|cx| page.tab(forward, cx)));
+        draw_page(cx, window);
+        assert_eq!(
+            focused_of(cx, window, "surface-close"),
+            Some(true),
+            "a background page moved host focus"
+        );
+        assert!(!page.focused(), "a background page took the keyboard");
+    }
+}
+
+#[gpui::test]
 fn a_busy_reply_reaches_a_page_after_a_full_queue(cx: &mut TestAppContext) {
     let (page, _kagan, window, _data) = open_stage_page(cx);
     let expected = crate::web::page_reply("7", &Err("busy".into())).unwrap();

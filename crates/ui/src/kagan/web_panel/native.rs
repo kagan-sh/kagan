@@ -243,6 +243,27 @@ fn focus_page(plugin: &PluginId, panel: &str, cx: &mut App) {
     }
 }
 
+pub(super) fn page_holds_keyboard(
+    kagan: &Kagan,
+    plugin: &PluginId,
+    panel: &str,
+    window: &Window,
+    cx: &App,
+) -> bool {
+    kagan
+        .slots
+        .tool
+        .iter()
+        .chain(kagan.screen.page())
+        .chain(kagan.right.slots.iter())
+        .chain(kagan.slots.replaced.mounted.values())
+        .any(|slot| {
+            slot.plugin == *plugin
+                && slot.contribution == panel
+                && slot.focus.contains_focused(window, cx)
+        })
+}
+
 pub(super) fn release_page(plugin: &PluginId, panel: &str, cx: &App) {
     #[cfg(test)]
     if super::tests::fake_known(plugin, panel) {

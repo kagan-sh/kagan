@@ -7,7 +7,7 @@ target 35000
 # Cost: the Windows PTY safety checks and ungated quoting/environment tests added crates/terminal/src/pty.rs (ceiling 912).
 # Cost: the Windows batch launch and refused-socket fixes added crates/terminal/src/pty.rs (ceiling 1034) and crates/kg/src/socket.rs (ceiling 642).
 vendor_ceiling 200198
-# Cost: the audit web panel and webview fixes added lines to crates/ui/src/kagan/web_panel/native.rs (ceiling 888), crates/ui/src/ui_driver.rs (744), web_page.rs (587), web.rs (647), kagan/chat/prototype.rs (597, via the one pool eviction rule), and crates/webview/src/macos/delegates.rs (913) plus the Linux webview (606) and GTK pump (mod.rs ceiling 398).
+# Cost: the audit web panel and webview fixes added lines to crates/ui/src/kagan/web_panel/native.rs (ceiling 908), crates/ui/src/ui_driver.rs (744), web_page.rs (587), web.rs (647), kagan/chat/prototype.rs (599, via the one pool eviction rule and one build result mapping), and crates/webview/src/macos/delegates.rs (913) plus the Linux webview (606) and GTK pump (mod.rs ceiling 398).
 allow_expect 26
 crates/plugins/src/runtime/ui_host.rs 670
 crates/plugins/src/runtime/process.rs 716
@@ -25,7 +25,7 @@ crates/ui/src/kagan/chat/part.rs 995
 crates/ui/src/kagan/chat/body.rs 739
 crates/ui/src/kagan/chat/attach.rs 954
 crates/ui/src/kagan/chat/mode.rs 671
-crates/ui/src/kagan/chat/prototype.rs 597
+crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 717
 crates/core/src/thread/mod.rs 630
 crates/ui/src/kagan/picker/render.rs 563
@@ -59,7 +59,7 @@ crates/core/src/thread/run.rs 637
 crates/core/src/workspace/mod.rs 645
 crates/ui/src/web_page.rs 587
 crates/terminal/src/pty.rs 1034
-crates/ui/src/kagan/web_panel/native.rs 888
+crates/ui/src/kagan/web_panel/native.rs 908
 crates/ui/src/ui_driver.rs 744
 crates/ui/src/web.rs 647
 crates/webview/src/macos/delegates.rs 913

@@ -305,13 +305,12 @@ fn ensure_display(window: &Window) -> Result<(), Error> {
 }
 
 fn attach_gtk(cx: &mut App) -> GtkPump {
-    let pump = match cx.try_global::<GtkMainLoop>() {
-        Some(global) => global.pump.clone(),
-        None => {
-            let pump = GtkPump::new();
-            cx.set_global(GtkMainLoop { pump: pump.clone() });
-            pump
-        }
+    let pump = if let Some(global) = cx.try_global::<GtkMainLoop>() {
+        global.pump.clone()
+    } else {
+        let pump = GtkPump::new();
+        cx.set_global(GtkMainLoop { pump: pump.clone() });
+        pump
     };
     if pump.attach() {
         let loop_pump = pump.clone();

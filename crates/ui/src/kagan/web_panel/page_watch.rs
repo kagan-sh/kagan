@@ -108,7 +108,10 @@ fn leave_page(
     advance: fn(&mut gpui::Window, &mut App),
     cx: &mut App,
 ) {
-    crate::kagan::with_front(cx, |_, window, cx| {
+    crate::kagan::with_front(cx, |kagan, window, cx| {
+        if !super::native::page_holds_keyboard(kagan, plugin, panel, window, cx) {
+            return;
+        }
         super::native::release_page(plugin, panel, cx);
         advance(window, cx);
     });
