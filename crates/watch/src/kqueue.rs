@@ -8,7 +8,7 @@ use std::time::Duration;
 use rustix::event::kqueue::{
     Event, EventFilter, EventFlags, UserDefinedFlags, UserFlags, VnodeEvents, kevent, kqueue,
 };
-use rustix::fs::{AtFlags, Mode, OFlags, fstat, openat, statat};
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, fstat, openat, statat};
 
 use crate::{Filter, Folder, SourceEvent};
 
@@ -213,6 +213,13 @@ impl Platform {
                 self.remove_file(id, name);
                 return Ok(());
             };
+            if let Ok(stat) = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+                let kind = FileType::from_raw_mode(stat.st_mode);
+                if !kind.is_file() && !kind.is_dir() {
+                    self.remove_file(id, name);
+                    return Ok(());
+                }
+            }
             let evonly =
                 OFlags::from_bits_retain(u32::try_from(libc::O_EVTONLY).unwrap_or_default());
             let flags = OFlags::NOFOLLOW | OFlags::CLOEXEC | evonly;

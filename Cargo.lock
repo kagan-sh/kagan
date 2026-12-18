@@ -4132,6 +4132,7 @@ dependencies = [
  "kg-kit",
  "kg-plugins",
  "kg-store",
+ "kg-watch",
  "kg-webview",
  "markdown",
  "objc2 0.6.5",

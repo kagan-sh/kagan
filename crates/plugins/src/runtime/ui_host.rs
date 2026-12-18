@@ -20,6 +20,7 @@ use crate::runtime::error_kind::UNLOADED;
 #[serde(rename_all = "camelCase")]
 pub struct WorkbenchColors {
     pub bg: String,
+    pub sky: String,
     pub surface: String,
     pub sidebar: String,
     pub raised: String,
@@ -34,6 +35,7 @@ pub struct WorkbenchColors {
     pub needs: String,
     pub working: String,
     pub failed: String,
+    pub idle: String,
     pub added: String,
     pub selection: String,
     pub input: String,

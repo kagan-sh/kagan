@@ -17,6 +17,33 @@ use crate::tests::kagan::{
 };
 use crate::theme::ThemeState;
 
+fn theme_entry(cx: &mut TestAppContext, id: &str) -> Option<bool> {
+    cx.update(|cx| {
+        let state = ThemeState::global(cx);
+        let state = state.read(cx);
+        state
+            .catalog
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.file.is_ok())
+    })
+}
+
+fn wait_for_theme(cx: &mut TestAppContext, id: &str, loads: bool) {
+    wait_until(cx, |cx| theme_entry(cx, id) == Some(loads));
+}
+
+fn wait_for_themes(cx: &mut TestAppContext, ids: &[&str]) {
+    wait_until(cx, |cx| {
+        cx.update(|cx| {
+            let state = ThemeState::global(cx);
+            let state = state.read(cx);
+            ids.iter()
+                .all(|id| state.catalog.iter().any(|entry| entry.id == *id))
+        })
+    });
+}
+
 #[gpui::test]
 fn a_fresh_window_paints_night_before_the_saved_theme_loads(cx: &mut TestAppContext) {
     let _data = setup(cx);
@@ -93,8 +120,7 @@ fn a_long_theme_name_keeps_one_line_inside_its_tile(cx: &mut TestAppContext) {
         TIDE.replace("\"Tide\"", &format!("\"{name}\"")),
     )
     .unwrap();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
+    wait_for_theme(cx, "long", true);
     open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     let tile = bounds_of(cx, window, "theme-long");
@@ -131,8 +157,7 @@ fn a_long_theme_name_leaves_the_folder_door_on_screen(cx: &mut TestAppContext) {
         TIDE.replace("\"Tide\"", &format!("\"{name}\"")),
     )
     .unwrap();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
+    wait_for_theme(cx, "long", true);
     set_theme(cx, "long");
     cx.simulate_window_resize(window, size(px(1120.), px(721.)));
     cx.run_until_parked();
@@ -163,8 +188,7 @@ fn the_theme_grid_wraps_at_the_fifth_tile(cx: &mut TestAppContext) {
     let path = data.path().join("themes");
     std::fs::create_dir_all(&path).unwrap();
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
+    wait_for_theme(cx, "tide", true);
     open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     let first = bounds_of(cx, window, "theme-fjord");
@@ -243,8 +267,7 @@ fn a_broken_theme_file_shows_one_notice_and_no_raw_parser_text(cx: &mut TestAppC
     let path = data.path().join("themes");
     std::fs::create_dir_all(&path).unwrap();
     std::fs::write(path.join("tide.json"), "{").unwrap();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
+    wait_for_theme(cx, "tide", false);
     open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     let notice = aria_label(cx, window, "theme-broken-notice").unwrap_or_default();
@@ -258,8 +281,7 @@ fn a_broken_theme_file_shows_one_notice_and_no_raw_parser_text(cx: &mut TestAppC
     assert!(label.starts_with("tide theme, does not load: "), "{label}");
 
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
+    wait_for_theme(cx, "tide", true);
     assert!(!shows(cx, window, "theme-broken-notice"));
     assert_eq!(
         aria_label(cx, window, "theme-tide").as_deref(),
@@ -290,8 +312,12 @@ fn an_oversized_odd_or_special_theme_file_shows_on_its_card(cx: &mut TestAppCont
             .success()
     );
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
+    let ids: Vec<&str> = if cfg!(unix) {
+        vec!["big", "long", "pipe", "tide"]
+    } else {
+        vec!["big", "long", "tide"]
+    };
+    wait_for_themes(cx, &ids);
     open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     let mut cards = vec![
@@ -324,15 +350,13 @@ fn an_invalid_edit_keeps_the_last_good_theme_and_says_so_once(cx: &mut TestAppCo
     let path = data.path().join("themes");
     std::fs::create_dir_all(&path).unwrap();
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
+    wait_for_theme(cx, "tide", true);
     set_theme(cx, "tide");
     let tide = painted_bg(cx);
     assert_eq!(tide, Color::new(0xf2_f2f2));
 
     std::fs::write(path.join("tide.json"), TIDE.replace("#f2f2f2", "nope")).unwrap();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
+    wait_for_theme(cx, "tide", false);
     assert_eq!(painted_bg(cx), tide, "the last good colors stay");
     assert!(
         !shows(cx, window, "toast"),
@@ -345,13 +369,7 @@ fn an_invalid_edit_keeps_the_last_good_theme_and_says_so_once(cx: &mut TestAppCo
     );
 
     std::fs::write(path.join("tide.json"), TIDE.replace("#f2f2f2", "#fafafa")).unwrap();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
-    assert_eq!(
-        painted_bg(cx),
-        Color::new(0xfa_fafa),
-        "a fixed file applies"
-    );
+    wait_until(cx, |cx| painted_bg(cx) == Color::new(0xfa_fafa));
 }
 
 #[gpui::test]
@@ -360,8 +378,7 @@ fn appearance_lists_built_in_user_and_plugin_themes(cx: &mut TestAppContext) {
     let path = data.path().join("themes");
     std::fs::create_dir_all(&path).unwrap();
     std::fs::write(path.join("tide.json"), TIDE).unwrap();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
+    wait_for_theme(cx, "tide", true);
     open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     for (card, label) in [
@@ -426,8 +443,7 @@ fn new_theme_copies_the_theme_in_use_and_opens_it(cx: &mut TestAppContext) {
         "{url}"
     );
 
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
+    wait_for_theme(cx, "night-copy", true);
     assert_eq!(
         aria_label(cx, window, "theme-night-copy").as_deref(),
         Some("Night Engraving copy theme")

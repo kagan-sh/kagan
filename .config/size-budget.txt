@@ -65,7 +65,7 @@ crates/ui/src/web_page.rs 611
 crates/terminal/src/pty.rs 1034
 crates/ui/src/kagan/web_panel/native.rs 937
 crates/ui/src/ui_driver.rs 816
-crates/ui/src/web.rs 647
+crates/ui/src/web.rs 651
 crates/webview/src/macos/delegates.rs 970
 crates/webview/src/linux/webview.rs 666
 crates/webview/src/linux/mod.rs 398

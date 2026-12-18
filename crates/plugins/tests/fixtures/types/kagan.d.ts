@@ -20,7 +20,7 @@ export function call(plugin: string, name: string, input?: unknown): Promise<unk
 export function context(): { threadId?: string; projectId?: string; focused: boolean; theme: 'light' | 'dark'; props?: unknown };
 export function onContextChanged(): Promise<ReturnType<typeof context>>;
 /** The Workbench color roles as `#rrggbb` strings. */
-export interface WorkbenchColors { bg: string; surface: string; sidebar: string; raised: string; hover: string; ink: string; muted: string; line: string; accent: string; action: string; actionInk: string; focus: string; needs: string; working: string; failed: string; added: string; selection: string; input: string }
+export interface WorkbenchColors { bg: string; sky: string; surface: string; sidebar: string; raised: string; hover: string; ink: string; muted: string; line: string; accent: string; action: string; actionInk: string; focus: string; needs: string; working: string; failed: string; idle: string; added: string; selection: string; input: string }
 /** The live Workbench theme. `cssVars` maps every CSS custom property served at `/__kagan/theme.css` to its exact value. */
 export interface WorkbenchTheme { id: string; mode: 'light' | 'dark'; colors: WorkbenchColors; cssVars: Record<string, string> }
 /** The live Workbench theme. On a theme change the page's `/__kagan/theme.css` updates and `onContextChanged()` resolves, so re-read it then. */
