@@ -17,9 +17,10 @@ vendor_ceiling 200198
 # Cost: page drags share the held-drag refusal and drop-side fraction (ceiling ui_driver.rs 816).
 # Cost: H6 failed-load and dead-server notes route through the FX5 page-failure path in web_panel/native.rs (ceiling 933); kg-webview reports failed loads on macOS (delegates.rs ceiling 970), Linux (webview.rs ceiling 652) and Windows (webview.rs ceiling 933), with the supervisor drain readers at 595 lines.
 allow_expect 26
-crates/plugins/src/runtime/ui_host.rs 315
+# Cost: S3 exclusive slot indicators and openNewThread add host indicator resolution and sidebar DTO fields (ui_host.rs ceiling 319, threads.rs ceiling 342).
+crates/plugins/src/runtime/ui_host.rs 319
 crates/plugins/src/runtime/process.rs 430
-crates/plugins/src/runtime/threads.rs 341
+crates/plugins/src/runtime/threads.rs 342
 crates/plugins/src/runtime/host/activation.rs 276
 crates/plugins/src/runtime/host/mod.rs 617
 crates/ui/src/kagan/sidebar/list.rs 536

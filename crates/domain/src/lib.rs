@@ -7,6 +7,7 @@ mod event;
 mod fork;
 pub mod hex;
 mod id;
+mod indicator;
 mod notify;
 mod op;
 pub mod prefs;
@@ -41,6 +42,7 @@ pub use id::{
     PendingInteractionId, PluginId, PreviewId, ProjectId, SavedPromptId, SectionId, ThreadId,
     Timestamp,
 };
+pub use indicator::ThreadIndicator;
 pub use notify::{NotifyLevel, NotifyReason, ThreadNotify};
 #[cfg(unix)]
 pub use op::SOCKET_PATH_MAX;

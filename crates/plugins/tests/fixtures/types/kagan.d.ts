@@ -27,6 +27,8 @@ export interface WorkbenchTheme { id: string; mode: 'light' | 'dark'; colors: Wo
 export function theme(): WorkbenchTheme;
 export function threadOnScreen(threadId: string): boolean;
 export function openThread(threadId: string): Promise<void>;
+/** Opens New Thread scoped to `projectId`, or the default project when omitted; rejects a project that does not exist. */
+export function openNewThread(options?: { projectId?: string }): Promise<void>;
 /** Shows a panel this plugin declares, placed left, center or right. Resolves when it is on screen. */
 export function openPanel(panelId: string, props?: unknown): Promise<void>;
 /** Opens a URL in the system browser. Needs `powers.openUrl`. */
@@ -99,9 +101,16 @@ export interface Thread {
   sectionId: string | null; pinned: boolean; lastReadAt: number | null;
   latestAttentionAt: number; archivedAt: number | null; createdAt: number; updatedAt: number;
 }
+export type Indicator = "needs" | "failed" | "working" | "ended" | "unread" | "idle";
+export interface SidebarThread extends Thread {
+  /** Host-resolved from the same precedence as the built-in sidebar: needs > failed > working > ended > unread > idle. */
+  indicator: Indicator;
+  /** The host's accessible label for `indicator`: "needs you", "failed", "busy", "ended", "done", or "idle". */
+  indicatorLabel: string;
+}
 export interface Project { id: string; kind: "standard" | "personal"; name: string; path: string; gitRemoteUrl: string | null; sort: number }
 export interface Environment { id: string; projectId: string; path: string; status: "creating" | "provisioning" | "ready" | "error" | "destroyed"; provider: "project" | "worktree" | "personal"; branch: string | null; baseBranch: string | null; retireAt: number | null; error?: string }
-export interface Sidebar { projects: Project[]; sections: { id: string; name: string }[]; threads: Thread[] }
+export interface Sidebar { projects: Project[]; sections: { id: string; name: string }[]; threads: SidebarThread[] }
 export type EnvironmentSpec = { kind: "project-default" } | { kind: "reuse"; environmentId: string } | { kind: "worktree"; baseBranch?: string; branch?: string } | { kind: "personal" };
 export interface Spawn { projectId: string; program: string; link?: "terminal" | "acp"; title?: string; environment: EnvironmentSpec; visibility?: "visible" | "hidden"; parentThreadId?: string; lifecycleOwnerThreadId?: string; quiet?: boolean; options?: Record<string, string>; prompt?: string; metadata?: unknown }
 export type DiffScope = "uncommitted" | "branch" | "commit";

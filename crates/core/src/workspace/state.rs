@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, WeakEntity};
-use kg_domain::{EnvironmentId, ProjectId, SavedProgram, ThreadId};
+use kg_domain::{EnvironmentId, ProjectId, SavedProgram, ThreadId, ThreadIndicator};
 use kg_store::ScreenRow;
 
 use crate::host::database::{Database, Result};
@@ -52,6 +52,19 @@ impl Workspace {
     #[must_use]
     pub fn thread(&self, id: &ThreadId) -> Option<&Entity<Thread>> {
         self.threads.get(id)
+    }
+    #[must_use]
+    pub fn thread_indicator(&self, thread: &kg_domain::Thread, cx: &App) -> ThreadIndicator {
+        let asked = self.pending.values().any(
+            |waiting| matches!(&waiting.kind, super::WaitingKind::Thread(id) if id == &thread.id),
+        );
+        ThreadIndicator::of(
+            thread,
+            self.thread(&thread.id)
+                .is_some_and(|thread| thread.read(cx).busy()),
+            self.program_ended(&thread.id),
+            asked,
+        )
     }
     #[must_use]
     pub fn thread_records(&self, cx: &App) -> Vec<kg_domain::Thread> {

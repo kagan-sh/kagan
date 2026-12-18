@@ -94,6 +94,10 @@ impl Kagan {
                 self.select(id.clone(), window, cx);
                 let _ = reply.try_send(Ok(())); // A caller that gave up reads no reply.
             }
+            HostUiEvent::OpenNewThread { project, reply } => {
+                let opened = self.open_new_thread(project.clone(), window, cx);
+                let _ = reply.try_send(opened);
+            }
             HostUiEvent::ChatDraft {
                 thread,
                 text,

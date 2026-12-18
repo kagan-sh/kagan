@@ -294,28 +294,8 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The shortcut asks for a thread's form, not for the plugin the ask is about.
-        self.start.clear_ask();
-        let project = self
-            .sidebar
-            .read(cx)
-            .chosen()
-            .cloned()
-            .or_else(|| {
-                self.shown_thread(cx)
-                    .and_then(|id| self.record(&id, cx).map(|thread| thread.project_id.clone()))
-            })
-            .or_else(|| {
-                self.sidebar
-                    .read(cx)
-                    .listing
-                    .projects
-                    .first()
-                    .map(|project| project.id.clone())
-            });
-        match project {
-            Some(project) => self.show_start(project, window, cx),
-            None => self.say("Add a project first.", cx),
+        if self.open_new_thread(None, window, cx).is_err() {
+            self.say("Add a project first.", cx);
         }
     }
 

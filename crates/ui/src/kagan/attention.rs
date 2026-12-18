@@ -1,7 +1,7 @@
 use crate::theme::Tone;
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
 use kg_core::{Workspace, WorkspaceEvent};
-use kg_domain::{Op, OpError, OpResult, PendingInteraction, Thread, ThreadOp};
+use kg_domain::{Op, OpError, OpResult, PendingInteraction, Thread, ThreadIndicator, ThreadOp};
 
 pub(crate) struct Attention {
     pub(crate) questions: Vec<PendingInteraction>,
@@ -110,6 +110,17 @@ impl Attention {
             .iter()
             .filter(|thread| self.tone(thread, cx) == Tone::Needs)
             .count()
+    }
+}
+
+pub(crate) fn tone(indicator: ThreadIndicator) -> Tone {
+    match indicator {
+        ThreadIndicator::Needs => Tone::Needs,
+        ThreadIndicator::Failed => Tone::Failed,
+        ThreadIndicator::Working => Tone::Busy,
+        ThreadIndicator::Ended => Tone::Ended,
+        ThreadIndicator::Unread => Tone::Done,
+        ThreadIndicator::Idle => Tone::Idle,
     }
 }
 

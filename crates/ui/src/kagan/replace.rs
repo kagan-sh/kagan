@@ -8,7 +8,7 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window, WindowId, actions, div,
 };
-use kg_domain::{DiffNote, DiffScope, Link, Op, PluginId, PluginOp, Slot, SlotChoice};
+use kg_domain::{DiffNote, DiffScope, Link, Op, PluginId, PluginOp, ProjectId, Slot, SlotChoice};
 use kg_plugins::{HostUi, PluginHost, ReviewComment};
 use serde_json::json;
 
@@ -187,6 +187,54 @@ impl Kagan {
             }
         }
         cx.notify();
+    }
+
+    pub(super) fn open_new_thread(
+        &mut self,
+        project: Option<ProjectId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.start.clear_ask();
+        let project = match project {
+            Some(project) => {
+                let listed = self
+                    .sidebar
+                    .read(cx)
+                    .listing
+                    .projects
+                    .iter()
+                    .any(|item| item.id == project);
+                if !listed {
+                    return Err(format!("project {project} does not exist"));
+                }
+                project
+            }
+            None => self
+                .default_new_thread_project(cx)
+                .ok_or("Add a project first.")?,
+        };
+        self.show_start(project, window, cx);
+        Ok(())
+    }
+
+    fn default_new_thread_project(&self, cx: &App) -> Option<ProjectId> {
+        self.sidebar
+            .read(cx)
+            .chosen()
+            .cloned()
+            .or_else(|| {
+                self.shown_thread(cx)
+                    .and_then(|id| self.record(&id, cx).map(|thread| thread.project_id.clone()))
+            })
+            .or_else(|| {
+                self.sidebar
+                    .read(cx)
+                    .listing
+                    .projects
+                    .first()
+                    .map(|project| project.id.clone())
+            })
     }
 
     pub(super) fn use_built_in_sidebar(

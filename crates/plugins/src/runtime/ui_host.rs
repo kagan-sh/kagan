@@ -69,6 +69,10 @@ pub enum HostUiEvent {
         id: ThreadId,
         reply: Sender<Result<(), String>>,
     },
+    OpenNewThread {
+        project: Option<ProjectId>,
+        reply: Sender<Result<(), String>>,
+    },
     ChatDraft {
         thread: ThreadId,
         text: Option<String>,

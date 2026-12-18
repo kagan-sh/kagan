@@ -11,8 +11,8 @@ use crate::kagan::{Kagan, replace_read};
 #[cfg(unix)]
 use crate::tests::kagan::repo_thread;
 use crate::tests::kagan::{
-    bounds_of, chord, click, label, open_with_plugins_then, pending, plugin_log, run_shell, shows,
-    wait_until,
+    add_project, bounds_of, chord, click, label, open_with_plugins_then, pending, plugin_log,
+    run_shell, shows, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
@@ -67,10 +67,10 @@ import {{ writeFile }} from "fs/promises";
     )
 }
 
-fn install_web(data: &Path, id: &str, proof: Option<&Path>) {
+fn install_web_with(data: &Path, id: &str, source: &str) {
     let root = data.join("web-swap");
     let plugin_id = PluginId(id.into());
-    write_plugin_files(&root, &web_manifest(id), &web_source(proof));
+    write_plugin_files(&root, &web_manifest(id), source);
     let ui = root.join("ui");
     std::fs::create_dir(&ui).unwrap();
     for file in ["list.html", "diff.html", "chat.html"] {
@@ -86,6 +86,10 @@ fn install_web(data: &Path, id: &str, proof: Option<&Path>) {
             json!({"powers": {"areas": ["threads", "chat"]}, "downloads": {}, "folders": {}}),
         ),
     );
+}
+
+fn install_web(data: &Path, id: &str, proof: Option<&Path>) {
+    install_web_with(data, id, &web_source(proof));
 }
 
 fn web_frame(plugin: &str, panel: &str) -> String {
@@ -457,6 +461,38 @@ fn a_web_chat_fills_only_while_a_chat_is_on_screen_and_keeps_the_prompt(cx: &mut
     wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
     assert!(!filled(cx, &kagan, Slot::Chat));
     assert_eq!(saved(cx, Slot::Chat), json!("kagan"));
+}
+
+#[gpui::test]
+fn host_open_new_thread_opens_the_new_thread_screen_for_that_project(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open_with_plugins_then(cx, |data| {
+        install_web_with(data, WEB, "// @ts-check\n");
+    });
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let folder = data.path().join("scoped-project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    cx.run_until_parked();
+    std::fs::write(
+        data.path().join("web-swap").join("main.js"),
+        format!(
+            r#"import {{ openNewThread }} from "kagan/host";
+openNewThread({{ projectId: "{}" }}).catch(() => {{}});
+"#,
+            project.id.0
+        ),
+    )
+    .unwrap();
+    preload(cx, WEB);
+    wait_until(cx, |cx| {
+        cx.update(|cx| crate::kagan::screen_read::start_project(kagan.read(cx)))
+            == Some(project.id.clone())
+    });
+    assert_eq!(
+        label(cx, window, "start-prompt"),
+        format!("New thread in {}", project.name)
+    );
 }
 
 #[gpui::test]
