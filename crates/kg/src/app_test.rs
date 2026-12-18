@@ -95,3 +95,18 @@ fn a_linked_data_folder_is_refused() {
         0o700
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn sigterm_delivers_quit_notification_via_self_pipe() {
+    let (sender, receiver) = async_channel::bounded(1);
+    crate::signal::install(move || {
+        let _ = sender.try_send(());
+    })
+    .unwrap();
+    // SAFETY: `SIGTERM` is handled by the handler installed above in this isolated test process.
+    assert_eq!(unsafe { libc::raise(libc::SIGTERM) }, 0);
+    receiver
+        .recv_blocking()
+        .expect("signal handler notified receiver");
+}

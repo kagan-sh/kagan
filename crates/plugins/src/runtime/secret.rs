@@ -129,20 +129,20 @@ impl Store {
             .get(id)
             .map_or_default(|texts| texts.values().map(String::as_str).collect());
         secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
-        let text = secrets
+        secrets
             .into_iter()
-            .fold(text.to_owned(), |text, secret| text.replace(secret, HIDDEN));
-        crate::source::redact(&text)
+            .fold(text.to_owned(), |text, secret| text.replace(secret, HIDDEN))
     }
 
-    /// The only way kagan writes a plugin's log, so no line holds a secret.
+    /// The only way kagan writes a plugin's log, so no line holds a secret or URL token.
     pub(crate) fn log(
         &self,
         id: &PluginId,
         level: crate::Level,
         message: &str,
     ) -> crate::Result<()> {
-        crate::log(&self.data_dir, id, level, &self.redact(id, message))
+        let redacted = crate::source::redact(&self.redact(id, message));
+        crate::log(&self.data_dir, id, level, &redacted)
     }
 
     /// Writes a line kagan has to say about the plugin. A line that cannot be written goes to

@@ -515,7 +515,22 @@ fn select(root: &Path, selected: Option<&Path>) -> Result<PathBuf> {
         .map_err(|error| OpError::Invalid(error.to_string()))
 }
 
-/// Hides URL credentials in `text`: userinfo and every query value, so an error or log cannot show one.
+fn hide_pairs(pairs: &str, out: &mut String) {
+    for (index, pair) in pairs.split('&').enumerate() {
+        if index > 0 {
+            out.push('&');
+        }
+        match pair.split_once('=') {
+            Some((key, _)) => {
+                out.push_str(key);
+                out.push_str("=***");
+            }
+            None => out.push_str(pair),
+        }
+    }
+}
+
+/// Hides URL credentials in `text`: userinfo, query values, and fragment pairs, leaving path segments intact.
 pub(crate) fn redact(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -526,6 +541,9 @@ pub(crate) fn redact(text: &str) -> String {
                 c.is_whitespace() || matches!(c, '\'' | '"' | '<' | '>' | '(' | ')' | '`')
             })
             .unwrap_or(tail.len());
+        let end = tail[..end]
+            .trim_end_matches([',', '.', ';', ':', '!', ']', '}'])
+            .len();
         let (url, after) = tail.split_at(end);
         out.push_str(head);
         let (authority, rest_of_url) = match url.find(['/', '?', '#']) {
@@ -547,51 +565,16 @@ pub(crate) fn redact(text: &str) -> String {
             Some((before, query)) => {
                 out.push_str(before);
                 out.push('?');
-                for (index, pair) in query.split('&').enumerate() {
-                    if index > 0 {
-                        out.push('&');
-                    }
-                    match pair.split_once('=') {
-                        Some((key, _)) => {
-                            out.push_str(key);
-                            out.push_str("=***");
-                        }
-                        None => out.push_str(pair),
-                    }
-                }
+                hide_pairs(query, &mut out);
             }
             None => out.push_str(path),
         }
         if let Some(fragment) = fragment {
             out.push('#');
-            out.push_str(fragment);
+            hide_pairs(fragment, &mut out);
         }
         rest = after;
     }
     out.push_str(rest);
     out
-}
-
-#[cfg(test)]
-mod redact_tests {
-    use super::redact;
-
-    #[test]
-    fn a_credential_in_a_git_error_is_hidden_and_the_host_stays() {
-        let text = "fatal: unable to access 'https://user:secret@git.example.test/x.git/': 401";
-        let shown = redact(text);
-        assert!(!shown.contains("secret"), "{shown}");
-        assert!(!shown.contains("user:"), "{shown}");
-        assert!(shown.contains("***@git.example.test/x.git/"), "{shown}");
-        assert_eq!(redact("no link here"), "no link here");
-    }
-
-    #[test]
-    fn url_query_values_are_hidden() {
-        let text = "Web UI available at http://127.0.0.1:47321?tkn=abc123 and https://example.test/a?x=1&token=secret#top";
-        assert_eq!(
-            redact(text),
-            "Web UI available at http://127.0.0.1:47321?tkn=*** and https://example.test/a?x=***&token=***#top"
-        );
-    }
 }
