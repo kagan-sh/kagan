@@ -1,0 +1,435 @@
+use std::time::{Duration, Instant};
+
+use gpui::{AsyncApp, WeakEntity};
+use kg_domain::{EventKind, NoticeSeverity, OpError, Role, ThreadId};
+
+use super::EditOutcome;
+use super::client::AcpEvent;
+use super::cursor::cursor_event;
+use super::end::turn_done;
+use super::map;
+use super::session::{Opened, session_opened};
+use crate::Workspace;
+use crate::host::database::Result;
+use crate::thread::finish;
+use crate::thread::terminal::exit_end;
+use crate::workspace::closed;
+
+pub(super) async fn consume(
+    this: &WeakEntity<Workspace>,
+    id: ThreadId,
+    at: kg_domain::Timestamp,
+    again: bool,
+    events: async_channel::Receiver<AcpEvent>,
+    cx: &mut AsyncApp,
+) {
+    let executor = cx.background_executor().clone();
+    let mut pending = None;
+    let mut thoughts = ThoughtBatcher::new();
+    loop {
+        let event = match pending.take() {
+            Some(event) => event,
+            None => match thoughts.waits(executor.now()) {
+                Some(wait) => {
+                    let receive = Box::pin(events.recv());
+                    let timeout = Box::pin(executor.timer(wait));
+                    match futures::future::select(receive, timeout).await {
+                        futures::future::Either::Left((received, _)) => match received {
+                            Ok(event) => event,
+                            Err(_) => break,
+                        },
+                        futures::future::Either::Right(_) => {
+                            flush_thoughts(this, &id, thoughts.take_buffered(), again, at, cx)
+                                .await;
+                            continue;
+                        }
+                    }
+                }
+                None => match events.recv().await {
+                    Ok(event) => event,
+                    Err(_) => break,
+                },
+            },
+        };
+        let event = match event {
+            AcpEvent::Chunk {
+                thought: true,
+                text,
+                message_id,
+            } => {
+                let writes = thoughts.push(message_id, text, executor.now());
+                flush_thoughts(this, &id, writes, again, at, cx).await;
+                continue;
+            }
+            AcpEvent::Chunk {
+                thought: false,
+                text,
+                message_id,
+            } => {
+                flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+                AcpEvent::Chunk {
+                    thought: false,
+                    text: joined(text, message_id.as_deref(), &events, &mut pending),
+                    message_id,
+                }
+            }
+            other => {
+                flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+                other
+            }
+        };
+        let outcome = record(this, &id, event, again, at, cx).await;
+        if let Err(error) = outcome {
+            eprintln!("kg: could not record what the agent said: {error}");
+        }
+    }
+    flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+}
+
+pub(super) const THOUGHT_FLUSH_AFTER: Duration = Duration::from_millis(1500);
+const THOUGHT_FLUSH_BYTES: usize = 4096;
+
+pub(super) struct ThoughtBatcher {
+    active: Option<ActiveThought>,
+}
+
+struct ActiveThought {
+    id: Option<String>,
+    buffered: String,
+    since: Option<Instant>,
+}
+
+impl ThoughtBatcher {
+    pub(super) fn new() -> Self {
+        Self { active: None }
+    }
+
+    pub(super) fn push(
+        &mut self,
+        message_id: Option<String>,
+        text: String,
+        now: Instant,
+    ) -> Vec<(Option<String>, String)> {
+        if let Some(held) = self.active.as_mut()
+            && held.id == message_id
+        {
+            held.buffered.push_str(&text);
+            let since = held.since.get_or_insert(now);
+            if held.buffered.len() >= THOUGHT_FLUSH_BYTES
+                || now.saturating_duration_since(*since) >= THOUGHT_FLUSH_AFTER
+            {
+                let buffered = std::mem::take(&mut held.buffered);
+                held.since = None;
+                return vec![(held.id.clone(), buffered)];
+            }
+            return Vec::new();
+        }
+        let mut writes = self.take_buffered();
+        writes.push((message_id.clone(), text));
+        self.active = Some(ActiveThought {
+            id: message_id,
+            buffered: String::new(),
+            since: None,
+        });
+        writes
+    }
+
+    pub(super) fn waits(&self, now: Instant) -> Option<Duration> {
+        let held = self.active.as_ref()?;
+        if held.buffered.is_empty() {
+            return None;
+        }
+        let since = held.since?;
+        let held_for = now.saturating_duration_since(since);
+        Some(THOUGHT_FLUSH_AFTER.saturating_sub(held_for))
+    }
+
+    pub(super) fn take_buffered(&mut self) -> Vec<(Option<String>, String)> {
+        match self.active.as_mut() {
+            Some(held) if !held.buffered.is_empty() => {
+                let buffered = std::mem::take(&mut held.buffered);
+                held.since = None;
+                vec![(held.id.clone(), buffered)]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub(super) fn end(&mut self) -> Vec<(Option<String>, String)> {
+        let writes = self.take_buffered();
+        self.active = None;
+        writes
+    }
+}
+
+async fn flush_thoughts(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    writes: Vec<(Option<String>, String)>,
+    again: bool,
+    at: kg_domain::Timestamp,
+    cx: &mut AsyncApp,
+) {
+    for (message_id, text) in writes {
+        let event = AcpEvent::Chunk {
+            thought: true,
+            text,
+            message_id,
+        };
+        if let Err(error) = record(this, id, event, again, at, cx).await {
+            eprintln!("kg: could not record what the agent said: {error}");
+        }
+    }
+}
+
+async fn record(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    event: AcpEvent,
+    again: bool,
+    at: kg_domain::Timestamp,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    match event {
+        AcpEvent::Session {
+            id: session,
+            restored,
+            options,
+            support,
+            replay,
+        } => {
+            let opened = Opened {
+                session,
+                restored,
+                options,
+                replay,
+            };
+            session_opened(this, id, at, again, opened, support, cx).await
+        }
+        AcpEvent::Log(EventKind::Tool(call)) => tool_event(this, id, call, cx).await,
+        AcpEvent::Log(kind) => Workspace::events(this, id.clone(), vec![kind], cx).await,
+        AcpEvent::Chunk {
+            thought: false,
+            text,
+            message_id,
+        } => {
+            let kinds = vec![EventKind::Message {
+                role: Role::Agent,
+                text,
+                message_id,
+                attachments: Vec::new(),
+            }];
+            Workspace::events(this, id.clone(), kinds, cx).await
+        }
+        AcpEvent::Chunk {
+            thought: true,
+            text,
+            message_id,
+        } => {
+            let kinds = vec![EventKind::Thought { text, message_id }];
+            Workspace::events(this, id.clone(), kinds, cx).await
+        }
+        AcpEvent::Permission {
+            tool,
+            options,
+            answer,
+        } => permission(this, id, tool, options, answer, cx).await,
+        AcpEvent::TurnDone { outcome, error } => turn_done(this, id, outcome, error, cx).await,
+        AcpEvent::Cursor(cursor) => cursor_event(this, id, cursor, cx).await,
+        AcpEvent::Ended { exit, error } => {
+            let edit = this
+                .update(cx, |workspace, _| {
+                    workspace
+                        .runs
+                        .get_mut(id)
+                        .and_then(|run| run.acp.as_mut())
+                        .and_then(|acp| acp.edit.take())
+                })
+                .map_err(|error| OpError::Invalid(error.to_string()))?;
+            // The agent is gone: the next prompt starts it again rather than writing to a
+            // connection that has ended.
+            let cleared = this
+                .update(cx, |workspace, _| workspace.run_mut(id).acp = None)
+                .map_err(|error| OpError::Invalid(error.to_string()));
+            if let Some(edit) = edit {
+                let reason = error
+                    .clone()
+                    .unwrap_or_else(|| "the agent ended".to_owned());
+                let _ = edit
+                    .opened
+                    .send(EditOutcome::FailedBeforeRewind(reason))
+                    .await;
+                return cleared;
+            }
+            let forked = {
+                let database = crate::workspace::database(this, cx)?;
+                let lookup = id.clone();
+                database.call(move |store| store.fork_from(&lookup)).await?
+            };
+            let mut kinds = Vec::new();
+            if let Some(_from) = forked {
+                kinds.push(EventKind::Notice {
+                    severity: NoticeSeverity::Info,
+                    text: format!(
+                        "The agent could not continue the conversation: {}.",
+                        error.as_deref().unwrap_or("the agent ended")
+                    ),
+                });
+            }
+            let recorded = if kinds.is_empty() {
+                Ok(())
+            } else {
+                Workspace::events(this, id.clone(), kinds, cx).await
+            };
+            let ended = finish::ended(this, id.clone(), exit_end(exit, error), cx)
+                .await
+                .map(|_| ());
+            cleared.and(recorded).and(ended)
+        }
+    }
+}
+
+// A burst for one message is one write and one event row; anything else stays queued.
+pub(super) fn joined(
+    mut text: String,
+    message_id: Option<&str>,
+    events: &async_channel::Receiver<AcpEvent>,
+    pending: &mut Option<AcpEvent>,
+) -> String {
+    loop {
+        match events.try_recv() {
+            Ok(AcpEvent::Chunk {
+                thought: same_kind,
+                text: more,
+                message_id: same,
+            }) => {
+                if same_kind || same.as_deref() != message_id {
+                    *pending = Some(AcpEvent::Chunk {
+                        thought: same_kind,
+                        text: more,
+                        message_id: same,
+                    });
+                    break;
+                }
+                text.push_str(&more);
+            }
+            Ok(other) => {
+                *pending = Some(other);
+                break;
+            }
+            Err(_) => break,
+        }
+    }
+    text
+}
+
+async fn tool_event(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    call: kg_domain::ToolCall,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    Workspace::events(this, id.clone(), vec![EventKind::Tool(call)], cx).await
+}
+
+async fn permission(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    mut call: kg_domain::ToolCall,
+    options: Vec<kg_domain::InteractionOption>,
+    answer: async_channel::Sender<crate::workspace::Reply>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let thread = crate::thread::thread(this, id, cx)?;
+    let (provider, record) = thread.read_with(cx, |thread, _| {
+        (
+            kg_domain::program_label(&thread.record.provider).clone(),
+            thread.record.clone(),
+        )
+    });
+    let is_automation = {
+        let database = crate::workspace::database(this, cx)?;
+        let lookup = id.clone();
+        database
+            .call(move |store| store.is_automation_thread(&lookup))
+            .await?
+    };
+    if record.visibility == kg_domain::Visibility::Hidden || is_automation {
+        let folder = crate::thread::thread_folder(this, &thread, cx).ok();
+        if let Some(folder) = folder.as_deref()
+            && unattended_read_allowed(&call, folder)
+            && let Some(allow) = options
+                .iter()
+                .find(|option| option.role == Some(kg_domain::OptionRole::Primary))
+        {
+            let _ = answer.try_send(crate::workspace::Reply {
+                option: allow.id.clone(),
+                fields: std::collections::BTreeMap::new(),
+            });
+            call.status = Some(kg_domain::ToolStatus::InProgress);
+            return tool_event(this, id, call, cx).await;
+        }
+        drop(answer);
+        call.status = Some(kg_domain::ToolStatus::Failed);
+        return tool_event(this, id, call, cx).await;
+    }
+    let title = format!("{provider} wants to {}", map::phrase(call.kind));
+    let asked = crate::thread::Question {
+        title,
+        detail: map::detail(&call),
+        options,
+        fields: None,
+        other: false,
+    };
+    let raised = crate::thread::raise(this, &thread, asked, answer, true, cx).await;
+    let approval = match raised {
+        Ok(raised) => {
+            let asked = raised.id.clone();
+            // The connection keeps what it asked, so Cancel and the end of the turn take back
+            // only its own questions. A connection that is already gone leaves the question to
+            // the end that settles the thread; when that end has already run, the card stays
+            // until the next Stop or a restart.
+            this.update(cx, |workspace, _| {
+                let acp = workspace.runs.get_mut(id)?.acp.as_mut()?;
+                acp.raised.push(raised);
+                Some(asked)
+            })
+            .map_err(closed)?
+        }
+        Err(error) => {
+            eprintln!("kg: could not ask about the agent's tool call: {error}");
+            None
+        }
+    };
+    call.status = Some(kg_domain::ToolStatus::Pending);
+    call.approval = approval;
+    tool_event(this, id, call, cx).await
+}
+
+pub(super) fn unattended_read_allowed(
+    call: &kg_domain::ToolCall,
+    folder: &std::path::Path,
+) -> bool {
+    if !matches!(
+        call.kind,
+        Some(kg_domain::ToolKind::Read | kg_domain::ToolKind::Search)
+    ) || call.locations.is_empty()
+    {
+        return false;
+    }
+    let Ok(root) = dunce::canonicalize(folder) else {
+        return false;
+    };
+    call.locations.iter().all(|location| {
+        let candidate = std::path::Path::new(&location.path);
+        let resolved = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            root.join(candidate)
+        };
+        let Ok(canonical) = dunce::canonicalize(&resolved) else {
+            return false;
+        };
+        canonical.starts_with(&root)
+    })
+}

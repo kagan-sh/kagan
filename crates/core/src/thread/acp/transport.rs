@@ -231,6 +231,18 @@ fn write_frames(
     }
 }
 
+macro_rules! child_pipes {
+    ($process:expr) => {{
+        let child = $process.child();
+        let (Some(input), Some(output), Some(errors)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            return Err(AcpError::NoPipes);
+        };
+        (input, output, errors)
+    }};
+}
+
 #[cfg(unix)]
 fn pipes(
     process: &mut Process,
@@ -242,12 +254,7 @@ fn pipes(
     ),
     AcpError,
 > {
-    let child = process.child();
-    let (Some(input), Some(output), Some(errors)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
-    else {
-        return Err(AcpError::NoPipes);
-    };
+    let (input, output, errors) = child_pipes!(process);
     Ok((
         pipe(input)?,
         std::io::BufReader::new(pipe(output)?),
@@ -286,12 +293,7 @@ fn pipes(
     ),
     AcpError,
 > {
-    let child = process.child();
-    let (Some(input), Some(output), Some(errors)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
-    else {
-        return Err(AcpError::NoPipes);
-    };
+    let (input, output, errors) = child_pipes!(process);
     Ok((
         Write(input),
         Read(futures::io::BufReader::new(output)),

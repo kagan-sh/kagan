@@ -118,6 +118,12 @@ async fn a_quit_returns_once_the_screen_is_saved(cx: &mut TestAppContext) {
     let stopping = cx.update(Workspace::stop_for_quit);
     finish_quit(cx, stopping).await;
     assert!(saved_screen(fixture.dir.path(), &id).is_some_and(|row| row.screen_kept));
+    let replay = Store::open(fixture.dir.path().join("kagan.sqlite3"))
+        .unwrap()
+        .screen_replay(&id)
+        .unwrap()
+        .unwrap_or_default();
+    assert!(String::from_utf8_lossy(&replay).contains("SAVED-MARKER"));
     drop(fixture);
 }
 
@@ -146,6 +152,10 @@ async fn a_held_screen_save_keeps_the_quit_waiting(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(saved_screen(fixture.dir.path(), &id).is_none());
+    assert!(
+        !stopping.is_ready(),
+        "quit finished while the screen save was held"
+    );
     drop(release);
     finish_quit(cx, stopping).await;
     assert!(saved_screen(fixture.dir.path(), &id).is_some_and(|row| row.screen_kept));

@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use kg_domain::{ThreadOption, ThreadOptionValue, ToolCall, ToolKind, ToolLocation};
 
-use super::{AcpEvent, THOUGHT_FLUSH_AFTER, ThoughtBatcher, joined, kept, unattended_read_allowed};
+use super::client::AcpEvent;
+use super::consume::{THOUGHT_FLUSH_AFTER, ThoughtBatcher, joined, unattended_read_allowed};
+use super::option::kept;
 
 fn option(id: &str, value: &str, values: &[&str]) -> ThreadOption {
     ThreadOption {

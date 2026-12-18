@@ -1,6 +1,7 @@
 //! What the connection keeps behind its events: the output a tool call repeats, and an exit code.
 
-use super::{Repeats, emit_commands, exit_code};
+use super::exit_code;
+use super::serve::{Repeats, emit_commands};
 use kg_terminal::Exit;
 
 fn command(name: &str) -> kg_domain::ThreadCommand {

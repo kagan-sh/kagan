@@ -997,6 +997,7 @@ fn drive(task: &gpui::Task<Result<OpResult>>, cx: &mut TestAppContext) {
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+    panic!("the task never settled");
 }
 
 #[cfg(unix)]

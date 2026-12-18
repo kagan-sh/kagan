@@ -167,10 +167,11 @@ async fn a_run_that_read_a_folder_before_its_delete_cannot_attach_to_it(cx: &mut
     });
     cx.run_until_parked();
     release_delete.try_send(()).unwrap();
+    let mut destroyed = false;
     for _ in 0..500 {
         cx.run_until_parked();
         let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
-        let destroyed = store
+        destroyed = store
             .environment(&environment_id)
             .unwrap()
             .is_some_and(|environment| environment.status == EnvironmentStatus::Destroyed);
@@ -180,6 +181,10 @@ async fn a_run_that_read_a_folder_before_its_delete_cannot_attach_to_it(cx: &mut
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    assert!(
+        destroyed,
+        "the folder was never destroyed before the reuse ran"
+    );
     release_run.try_send(()).unwrap();
     let error = running.await.unwrap_err();
     assert!(error.to_string().contains("ready"), "{error}");
