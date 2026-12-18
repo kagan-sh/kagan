@@ -161,6 +161,7 @@ async fn mark_read(
                 cx.notify();
             });
         }
+        workspace.touch();
     })
     .map_err(closed)?;
     crate::workspace::changed(this, cx)?;

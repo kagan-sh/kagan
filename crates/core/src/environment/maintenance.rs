@@ -74,6 +74,7 @@ pub(crate) async fn sweep(
                     if run.release() {
                         cx.emit(crate::WorkspaceEvent::Changed);
                     }
+                    workspace.touch();
                 }
                 if let Some(thread) = workspace.threads.get(&record.id)
                     && thread.read(cx).running()

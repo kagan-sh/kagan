@@ -24,6 +24,8 @@ pub(crate) async fn status(
         cx.notify();
         thread.record.clone()
     });
+    this.update(cx, |workspace, _| workspace.touch())
+        .map_err(closed)?;
     let database = crate::workspace::database(this, cx)?;
     database
         .call(move |store| store.set_thread_status(&record.id, record.status, record.updated_at))

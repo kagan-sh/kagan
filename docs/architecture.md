@@ -104,7 +104,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 ### Core and storage
 
 - SQLite is the truth; GPUI entities are rebuilt when the app opens. One background worker serves SQLite on the GPUI executor; the window observes entities and never polls.
-- A workspace refresh is optimistic: it applies a loaded snapshot only to entities unchanged since it began, so an in-flight refresh never overwrites a newer local thread status or resurrects a removed entity.
+- A workspace refresh reads under a generation that every local workspace change bumps, discards a snapshot whose generation moved while it loaded, and follows up with one coalesced reload, so it converges to SQLite without overwriting newer state or resurrecting a removed entity.
 - Blocking HTTP waits (update checks and downloads, usage reads) run on their own threads, never GPUI's shared background workers, so a slow reply cannot delay unrelated background work.
 - The event log is append-only. A rewind hides rows from reads but keeps them in the store.
 - A data directory from a newer kagan, or a pre-release build, is refused before any write.

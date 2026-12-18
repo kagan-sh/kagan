@@ -491,6 +491,7 @@ fn terminal_mode(mode: SelectMode) -> kg_terminal::SelectMode {
 
 impl Workspace {
     pub(crate) fn run_mut(&mut self, id: &ThreadId) -> &mut Run {
+        self.touch();
         self.runs.entry(id.clone()).or_default()
     }
 
@@ -534,6 +535,7 @@ impl Workspace {
 
 pub(crate) fn kill(workspace: &mut Workspace, id: &ThreadId) {
     workspace.runs.remove(id);
+    workspace.touch();
 }
 
 #[cfg(test)]

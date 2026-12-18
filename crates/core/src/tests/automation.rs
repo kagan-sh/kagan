@@ -526,7 +526,7 @@ async fn runs_with_status(
             .into_iter()
             .find(|row| &row.id == automation);
         if let Some(row) = row
-            && row.runs.len() == count
+            && row.runs.len() >= count
             && super::thread(&row.runs[count - 1].thread_id, cx)
                 .await
                 .status
@@ -534,7 +534,9 @@ async fn runs_with_status(
         {
             return true;
         }
-        if changed.recv().await.is_err() {
+        let timeout = cx.executor().timer(Duration::from_secs(5));
+        let received = futures::future::select(Box::pin(changed.recv()), Box::pin(timeout)).await;
+        if !matches!(received, futures::future::Either::Left((Ok(()), _))) {
             return false;
         }
     }

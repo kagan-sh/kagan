@@ -70,10 +70,14 @@ pub(super) async fn persist(
                 let _ = this.update(cx, |workspace, cx| {
                     remember(workspace, &id, seq, loss, cx);
                     mark_saved(workspace, &id, seq);
+                    workspace.touch();
                 });
             }
             Ok(false) => {
-                let _ = this.update(cx, |workspace, _| mark_saved(workspace, &id, seq));
+                let _ = this.update(cx, |workspace, _| {
+                    mark_saved(workspace, &id, seq);
+                    workspace.touch();
+                });
             }
             Err(error) => {
                 failed = true;

@@ -487,6 +487,43 @@ fn hold_run(fixture: &Fixture, cx: &mut TestAppContext) -> async_channel::Sender
     release
 }
 
+fn hold_refresh(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+) -> (async_channel::Sender<()>, async_channel::Receiver<()>) {
+    let (release, hold) = async_channel::bounded(1);
+    let (reached, entered) = async_channel::bounded(1);
+    cx.update(|cx| {
+        fixture.workspace.update(cx, |workspace, _| {
+            workspace
+                .holds
+                .insert(crate::workspace::Hold::Refresh, hold);
+            workspace
+                .refresh
+                .hold_reached
+                .insert(crate::workspace::Hold::Refresh, reached);
+        });
+    });
+    (release, entered)
+}
+
+fn release_refresh(
+    fixture: &Fixture,
+    release: &async_channel::Sender<()>,
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| {
+        fixture.workspace.update(cx, |workspace, _| {
+            workspace.holds.remove(&crate::workspace::Hold::Refresh);
+            workspace
+                .refresh
+                .hold_reached
+                .remove(&crate::workspace::Hold::Refresh);
+        });
+    });
+    release.try_send(()).unwrap();
+}
+
 fn alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
