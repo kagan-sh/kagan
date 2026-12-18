@@ -629,3 +629,100 @@ fn a_resize_under_a_full_screen_program_keeps_the_cell_budget() {
         "{history} lines of 1000 cells"
     );
 }
+
+#[test]
+fn a_combining_mark_on_the_previous_cell_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    assert!(screen.feed_changed(b"e").1);
+    let (_, changed) = screen.feed_changed("\u{301}".as_bytes());
+    assert!(changed);
+    assert_eq!(screen.grid().lines[0][0].zerowidth, ['\u{301}']);
+}
+
+#[test]
+fn a_combining_mark_on_a_wide_base_cell_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    assert!(screen.feed_changed("日".as_bytes()).1);
+    let (_, changed) = screen.feed_changed("\u{301}".as_bytes());
+    assert!(changed);
+    assert_eq!(screen.grid().lines[0][0].zerowidth, ['\u{301}']);
+}
+
+#[test]
+fn a_scrolled_back_clear_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n");
+    screen.apply(Edit::Scroll(2));
+    assert_eq!(rows(&screen), ["1", "2", "3", "4"]);
+    let (_, changed) = screen.feed_changed(b"\x1b7\x1b[2;1H\x1b[1K\x1b8");
+    assert!(changed);
+    assert_eq!(rows(&screen), ["1", "2", "3", ""]);
+}
+
+#[test]
+fn output_that_clears_the_selection_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.apply(Edit::Select {
+        mode: SelectMode::Simple,
+        column: 0,
+        row: 0,
+        right: false,
+    });
+    screen.apply(Edit::Select {
+        mode: SelectMode::Extend,
+        column: 5,
+        row: 0,
+        right: true,
+    });
+    assert_eq!(screen.grid().selection, [(0, 0..6)]);
+    let (_, changed) = screen.feed_changed(b"\x1b[1K");
+    assert!(changed);
+    assert!(screen.term.selection.is_none());
+    assert!(screen.grid().selection.is_empty());
+}
+
+#[test]
+fn a_spinner_frame_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    assert!(screen.feed_changed(b"|").1);
+    assert!(screen.feed_changed(b"\r/").1);
+    assert!(screen.feed_changed(b"\r-").1);
+    assert_eq!(rows(&screen)[0], "-");
+}
+
+#[test]
+fn a_colour_only_rewrite_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"x");
+    let (_, changed) = screen.feed_changed(b"\r\x1b[31mx");
+    assert!(changed);
+    let cell = &screen.grid().lines[0][0];
+    assert_eq!(cell.c, 'x');
+    assert_eq!(cell.fg, crate::Color::Ansi(crate::Ansi::Red));
+    let (_, same) = screen.feed_changed(b"\r\x1b[31mx");
+    assert!(!same);
+}
+
+#[test]
+fn a_style_only_rewrite_at_the_right_edge_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"\x1b[?7l\x1b[1;12Hx");
+    let (_, changed) = screen.feed_changed(b"\x1b[1;12H\x1b[1mx");
+    assert!(changed);
+    let cell = &screen.grid().lines[0][11];
+    assert_eq!(cell.c, 'x');
+    assert_eq!(cell.weight, crate::Weight::Bold);
+}
+
+#[test]
+fn a_mode_only_change_marks_the_screen_changed() {
+    for bytes in [
+        b"\x1b[?1004h".as_slice(),
+        b"\x1b[?1005h".as_slice(),
+        b"\x1b=".as_slice(),
+    ] {
+        let mut screen = Screen::new(12, 4);
+        let (_, changed) = screen.feed_changed(bytes);
+        assert!(changed, "{bytes:?}");
+    }
+}
