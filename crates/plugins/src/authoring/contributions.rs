@@ -71,6 +71,8 @@ pub struct StatusContribution {
     /// One of this plugin's commands, run when the person clicks the line. It must be `always`.
     #[serde(default)]
     pub command: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -86,6 +88,8 @@ pub struct PanelContribution {
     /// The HTML file this panel shows, when its body is a web page.
     #[serde(default)]
     pub web: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
     /// Whether the page keeps cookies and storage under this plugin's data folder.
     #[serde(default)]
     pub store: bool,

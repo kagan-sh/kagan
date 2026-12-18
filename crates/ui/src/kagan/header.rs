@@ -1,11 +1,13 @@
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::PluginId;
-use kg_kit::component::Placement;
+use kg_kit::component::h_flex;
 use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Placement, Sizable as _};
 use kg_plugins::{CommandContribution, CommandWhen, PluginHost, RunCommand};
 
 use super::controls::dispatch;
@@ -46,10 +48,13 @@ pub(super) fn menu_item(command: CommandContribution, cx: &App) -> PopupMenuItem
     );
     let hint: SharedString = tip.clone().into();
     let id = menu_id_for(&command.plugin, &command.id);
+    let icon = command_icon(&command, cx);
+    let gap = px(crate::theme::space(crate::theme::SpaceStep::Xs, cx));
     let title: SharedString = command.title.into();
     let accessibility = title.clone();
     PopupMenuItem::element(move |_, _| {
         let tip = tip.clone();
+        let icon = icon.clone();
         div()
             .id(id.clone())
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -58,7 +63,13 @@ pub(super) fn menu_item(command: CommandContribution, cx: &App) -> PopupMenuItem
                 hint: Some(hint.clone()),
                 ..Facts::button(title.clone())
             })
-            .child(title.clone())
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap(gap)
+                    .when_some(icon, gpui::ParentElement::child)
+                    .child(title.clone()),
+            )
     })
     .accessibility_label(accessibility)
     .action(Box::new(run))
@@ -86,16 +97,28 @@ fn prompt_button(command: &CommandContribution, window: &mut Window, cx: &mut Ap
         ElementId::Name(name) => name,
         other => SharedString::from(format!("{other:?}")),
     };
-    let button = crate::design::Button::quiet(name, command.title.clone())
+    let mut button = crate::design::Button::quiet(name, command.title.clone())
         .tooltip(tooltip)
         .tooltip_placement(Placement::Right)
         .focus(&focus)
         .on_click(dispatch(run));
+    if let Some(icon) = command_icon(command, cx) {
+        button = button.accessible_name(command.title.clone()).content(icon);
+    }
     div()
         .min_w_0()
         .max_w(px(crate::design::geometry::shell::HEADER_COMMAND_MAX_W))
         .child(button)
         .into_any_element()
+}
+
+fn command_icon(command: &CommandContribution, cx: &App) -> Option<Icon> {
+    let rel = command.icon.as_deref()?;
+    PluginHost::try_global(cx).and_then(|host| {
+        let host = host.read(cx);
+        let bytes = host.asset_icon(&command.plugin, rel)?;
+        Some(Icon::default().data(bytes).small())
+    })
 }
 
 // Command ids can hold any byte; %-escaping keeps the "/" separator unambiguous.

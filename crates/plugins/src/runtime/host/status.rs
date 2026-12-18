@@ -213,6 +213,27 @@ impl PluginHost {
             .map(|active| active.icon.as_slice())
             .filter(|icon| !icon.is_empty())
     }
+
+    #[must_use]
+    pub fn asset_icon(&self, id: &PluginId, rel: &str) -> Option<&[u8]> {
+        self.active
+            .get(id)
+            .and_then(|active| active.icons.get(rel))
+            .map(Vec::as_slice)
+    }
+
+    #[must_use]
+    pub fn panel_icon(&self, id: &PluginId, panel: &str) -> Option<&str> {
+        self.active
+            .get(id)?
+            .manifest
+            .ui
+            .panels
+            .iter()
+            .find(|item| item.id == panel)?
+            .icon
+            .as_deref()
+    }
 }
 impl PluginHost {
     #[must_use]

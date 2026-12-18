@@ -1,4 +1,5 @@
 mod focus;
+mod icons;
 mod install;
 mod layout;
 mod menus;

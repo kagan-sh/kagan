@@ -26,6 +26,9 @@ pub(crate) fn discover(root: &Path, data_dir: &Path) -> Result<Discovered> {
                 .and_then(|path| std::fs::read(path).ok())
         })
         .unwrap_or_default();
+    let icons = crate::icon::assets(root, &manifest).map_err(|error| {
+        OpError::Invalid(format!("{} in {}: {error}", manifest::FILE, root.display()))
+    })?;
     let schemas = manifest
         .tools
         .iter()
@@ -60,6 +63,7 @@ pub(crate) fn discover(root: &Path, data_dir: &Path) -> Result<Discovered> {
         manifest,
         schemas,
         icon,
+        icons,
         themes,
     })
 }
@@ -143,6 +147,7 @@ pub(crate) async fn activate(
                 root: record.root.clone(),
                 manifest: discovered.manifest,
                 icon: discovered.icon,
+                icons: discovered.icons,
                 themes: discovered.themes,
                 grant,
                 schemas: discovered.schemas,

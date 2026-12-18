@@ -15,6 +15,7 @@ mod program;
 mod queue;
 mod record;
 pub mod semver;
+pub mod svg;
 #[cfg(test)]
 mod tests;
 mod text;

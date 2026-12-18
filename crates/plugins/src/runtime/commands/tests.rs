@@ -74,6 +74,7 @@ fn a_command_carries_its_placement_to_its_contribution() {
         id: "notes".into(),
         title: "Notes".into(),
         description: None,
+        icon: None,
         key: None,
         when: CommandWhen::Thread,
         header,
