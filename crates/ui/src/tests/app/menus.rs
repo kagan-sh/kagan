@@ -15,10 +15,14 @@ use kg_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use crate::kagan::menus::{About, Close, Docs, Hide, HideOthers, Minimize, Quit, ShowAll, Zoom};
 
 use super::activity::install_timer_status;
+#[cfg(unix)]
+use crate::tests::kagan::run_program;
 use crate::tests::kagan::{
     chord, click, focused_of, grid_text, open, open_with_plugins_then, run_shell, shows,
     terminal_focused, wait_for_output, wait_for_screen, wait_until,
 };
+#[cfg(unix)]
+use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
 #[gpui::test]
 fn the_menu_bar_lists_the_standard_commands(cx: &mut TestAppContext) {
@@ -206,7 +210,10 @@ fn command_comma_and_quit_work_outside_the_terminal(cx: &mut TestAppContext) {
     let before = crate::kagan::quit::quit_requests();
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    assert!(!dialog(cx, window), "nothing running still asked");
+    assert!(
+        cx.update(|cx| cx.windows().is_empty()),
+        "nothing running still asked"
+    );
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
     assert!(seen.borrow().is_empty());
 }
@@ -278,7 +285,7 @@ fn quit_asks_only_when_a_program_is_running(cx: &mut TestAppContext) {
     let before = crate::kagan::quit::quit_requests();
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    assert!(!dialog(cx, window));
+    assert!(cx.update(|cx| cx.windows().is_empty()));
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
 
     let (_kagan, _first, _data) = open(cx);
@@ -321,8 +328,8 @@ fn confirming_quit_ends_the_program(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "enter");
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    assert!(!dialog(cx, window));
     wait_until(cx, |_| crate::kagan::quit::quit_requests() > before);
+    assert!(cx.update(|cx| cx.windows().is_empty()));
     assert!(pid(cx, &id).is_none());
     assert!(gone(program), "{program} survived quit");
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
@@ -414,17 +421,121 @@ fn closing_the_window_during_the_question_quits(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_socket_quit_does_not_ask(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (_kagan, _window, _data) = open(cx);
     let id = run_shell(cx);
+    let program = pid(cx, &id).expect("the shell started");
     let before = crate::kagan::quit::quit_requests();
     cx.update(|cx| Workspace::dispatch(Op::Window(WindowOp::Quit), cx).detach());
     cx.run_until_parked();
-    assert!(!dialog(cx, window), "kg window quit opened a dialog");
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
-    assert!(
-        pid(cx, &id).is_some(),
-        "kg window quit ended the program itself"
-    );
+    assert!(cx.update(|cx| cx.windows().is_empty()));
+    assert!(pid(cx, &id).is_none());
+    assert!(gone(program), "{program} survived quit");
+}
+
+#[cfg(unix)]
+fn write_tree_script(path: &std::path::Path, folder: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::write(
+        path,
+        format!(
+            "#!/bin/sh\nsleep 1000 &\necho $$ > '{}/parent.pid'\necho $! > '{}/child.pid'\nsleep 1000\n",
+            folder.display(),
+            folder.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+fn wait_pid(cx: &mut TestAppContext, path: &std::path::Path) -> u32 {
+    wait_until(cx, |_| {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+            .is_some()
+    });
+    std::fs::read_to_string(path)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_sidecar_tree_and_a_terminal_tree_end_on_socket_quit(cx: &mut TestAppContext) {
+    const ID: &str = "dev.test.quit-tree";
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (_kagan, _window, data) = open_with_plugins_then(cx, |data| {
+        let root = data.join("quit-tree");
+        write_plugin_files(
+            &root,
+            &serde_json::json!({
+                "id": ID,
+                "name": "Quit tree",
+                "version": "1.0.0",
+                "kagan": ">=0.27.0",
+                "entry": "main.js",
+                "instructions": "Runs a sidecar process tree.",
+                "powers": {
+                    "fetch": [{ "host": format!("http://127.0.0.1:{port}"), "methods": ["GET"] }],
+                    "sidecar": [{ "program": "tree.sh", "ports": [port] }]
+                },
+                "ui": { "panels": [] }
+            }),
+            &format!(
+                "import * as sidecar from \"kagan/sidecar\";\nawait sidecar.start(\"tree.sh\", [], {{ port: {port} }});\n"
+            ),
+        );
+        let folder = data.join("plugins").join(ID).join("data");
+        std::fs::create_dir_all(&folder).unwrap();
+        write_tree_script(&folder.join("tree.sh"), &folder);
+        insert_plugin(
+            data,
+            &plugin(
+                ID,
+                root,
+                serde_json::json!({
+                    "powers": {
+                        "fetch": [{ "host": format!("http://127.0.0.1:{port}"), "methods": ["GET"] }],
+                        "sidecar": [{ "program": "tree.sh", "ports": [port] }]
+                    }
+                }),
+            ),
+        );
+    });
+    let load = cx.update(|cx| {
+        kg_plugins::PluginHost::global(cx).update(cx, |host, cx| {
+            host.load_plugin(&kg_domain::PluginId(ID.into()), cx)
+        })
+    });
+    cx.foreground_executor().block_test(load).unwrap();
+    let sidecar_data = data.path().join("plugins").join(ID).join("data");
+    let sidecar_parent = wait_pid(cx, &sidecar_data.join("parent.pid"));
+    let sidecar_child = wait_pid(cx, &sidecar_data.join("child.pid"));
+    let terminal_folder = data.path().join("terminal");
+    std::fs::create_dir_all(&terminal_folder).unwrap();
+    let terminal_script = terminal_folder.join("tree.sh");
+    write_tree_script(&terminal_script, &terminal_folder);
+    run_program(cx, &terminal_script.display().to_string());
+    let terminal_parent = wait_pid(cx, &terminal_folder.join("parent.pid"));
+    let terminal_child = wait_pid(cx, &terminal_folder.join("child.pid"));
+    assert!(alive(sidecar_parent));
+    assert!(alive(sidecar_child));
+    assert!(alive(terminal_parent));
+    assert!(alive(terminal_child));
+    cx.update(|cx| Workspace::dispatch(Op::Window(WindowOp::Quit), cx).detach());
+    cx.run_until_parked();
+    assert!(gone(sidecar_parent), "{sidecar_parent} survived quit");
+    assert!(gone(sidecar_child), "{sidecar_child} survived quit");
+    assert!(gone(terminal_parent), "{terminal_parent} survived quit");
+    assert!(gone(terminal_child), "{terminal_child} survived quit");
 }
 
 #[cfg(target_os = "macos")]

@@ -33,37 +33,91 @@ WORD = re.compile(r"[A-Za-z_]\w*")
 CASES = "scripts/wincheck-cases/"  # its own fixtures, deliberately wrong: not code the build sees
 
 
-def strip_strings(line):
-    """Drop string literals so a word inside one is not a use."""
-    line = re.sub(r'r#*"[^"]*"#*', '""', line)
-    line = re.sub(r'"(?:\\.|[^"\\])*"', '""', line)
-    return re.sub(r"'(?:\\.|[^'\\])'", "''", line)
-
-
-def strip(line):
-    """Drop string literals and // comments so a word inside them is not a use."""
-    return strip_strings(line).split("//", 1)[0]
-
-
 def source_lines(path):
-    """The file's lines without strings or block comments, keeping the line count."""
-    out, in_block = [], False
-    for line in open(path, encoding="utf-8").read().split("\n"):
-        line = strip_strings(line)
-        if in_block:
-            end = line.find("*/")
-            if end < 0:
-                out.append("")
+    """The file's lines without strings, char literals, // comments, or /* */ blocks, keeping line count."""
+    text = open(path, encoding="utf-8").read()
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            comment_depth = 1
+            i += 2
+            while i < n and comment_depth > 0:
+                if text[i : i + 2] == "/*":
+                    comment_depth += 1
+                    i += 2
+                elif text[i : i + 2] == "*/":
+                    comment_depth -= 1
+                    i += 2
+                else:
+                    if text[i] == "\n":
+                        out.append("\n")
+                    i += 1
+            continue
+        prev_ident = i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_")
+        if not prev_ident:
+            raw_off = i + 2 if text.startswith(("br", "cr"), i) else (i + 1 if c == "r" else None)
+            if raw_off is not None:
+                p = raw_off
+                while p < n and text[p] == "#":
+                    p += 1
+                if p < n and text[p] == '"':
+                    close = '"' + "#" * (p - raw_off)
+                    out.append('""')
+                    i = p + 1
+                    while i < n:
+                        if text.startswith(close, i):
+                            i += len(close)
+                            break
+                        if text[i] == "\n":
+                            out.append("\n")
+                        i += 1
+                    continue
+            if c in ("b", "c") and i + 1 < n and text[i + 1] == '"':
+                i += 1
+                c = '"'
+            elif c == "b" and i + 1 < n and text[i + 1] == "'":
+                i += 1
+                c = "'"
+        if c == '"':
+            out.append('""')
+            i += 1
+            while i < n:
+                if text[i] == "\\" and i + 1 < n:
+                    if text[i + 1] == "\n":
+                        out.append("\n")
+                    i += 2
+                    continue
+                if text[i] == "\n":
+                    out.append("\n")
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            continue
+        if c == "'" and i + 1 < n:
+            if text[i + 1] == "\\" and i + 2 < n and text[i + 2] not in ("\n", "\r"):
+                j = i + 3
+                while j < n and text[j] not in ("\n", "\r", "'"):
+                    j += 1
+                if j < n and text[j] == "'":
+                    out.append("''")
+                    i = j + 1
+                    continue
+            elif text[i + 1] not in ("'", "\n", "\r") and i + 2 < n and text[i + 2] == "'":
+                out.append("''")
+                i += 3
                 continue
-            line, in_block = line[end + 2 :], False
-        while (start := line.find("/*")) >= 0:
-            end = line.find("*/", start + 2)
-            if end < 0:
-                line, in_block = line[:start], True
-                break
-            line = line[:start] + line[end + 2 :]
-        out.append(line)
-    return out
+        out.append(c)
+        i += 1
+    return "".join(out).split("\n")
 
 
 def cfg_of(attrs):
@@ -94,10 +148,11 @@ def use_names(body):
 
 
 def items(lines):
-    """Return items: dicts with kind (fn/use), names, cfg (unix/other/None), start, end."""
+    """Return (items, unbalanced_depth_or_None): dicts with kind (fn/use), names, cfg, start, end."""
     out = []
-    gated_until = []  # stack of (end_line, cfg) for gated mod/impl blocks
+    gated_until = []  # stack of (end_depth, cfg) for gated mod/impl blocks
     depth = 0
+    unbalanced = None
     i = 0
     n = len(lines)
     while i < n:
@@ -108,7 +163,7 @@ def items(lines):
             j += 1
         if j >= n:
             break
-        text = strip(lines[j])
+        text = lines[j]
         cfg = cfg_of(attrs)
         while gated_until and depth < gated_until[-1][0]:
             gated_until.pop()
@@ -121,14 +176,16 @@ def items(lines):
             buf = text
             while ";" not in buf and k + 1 < n:
                 k += 1
-                buf += strip(lines[k])
+                buf += lines[k]
             m = USE.match(buf)
             if m:
                 local = re.match(r"^\s*pub\((?:crate|super|in [^)]*)\)", text) is not None
                 out.append({"kind": "use", "names": use_names(m.group(1)), "cfg": cfg, "start": j, "end": k,
                             "local": local})
                 for line in lines[i : k + 1]:
-                    depth += strip(line).count("{") - strip(line).count("}")
+                    depth += line.count("{") - line.count("}")
+                    if depth < 0 and unbalanced is None:
+                        unbalanced = depth
                 i = k + 1
                 continue
         m = FN.match(text)
@@ -136,16 +193,39 @@ def items(lines):
             k = j
             started = False
             d = 0
+            sig_d = 0
             while k < n:
-                line_k = strip(lines[k])
-                if not started and ";" in line_k and "{" not in line_k.split(";")[0]:
-                    break
+                line_k = lines[k]
+                if not started:
+                    for ch in line_k:
+                        if not started and ch in "([":
+                            sig_d += 1
+                        elif not started and ch in ")]":
+                            sig_d = max(0, sig_d - 1)
+                        elif not started and ch == ";" and sig_d == 0:
+                            break
+                        elif ch == "{":
+                            started = True
+                            d += 1
+                        elif ch == "}" and started:
+                            d -= 1
+                    else:
+                        if started and d <= 0:
+                            break
+                        k += 1
+                        continue
+                    if not started:
+                        break
+                    if d <= 0:
+                        break
+                    k += 1
+                    continue
                 d += line_k.count("{") - line_k.count("}")
-                if "{" in line_k:
-                    started = True
                 if started and d <= 0:
                     break
                 k += 1
+            if started and d != 0 and unbalanced is None:
+                unbalanced = depth + d
             k = min(k, n - 1)
             test = any(re.search(r"\btest\b", a) and "cfg(test)" not in a for a in attrs)
             public = re.match(r"^\s*pub\b", text) is not None
@@ -155,9 +235,13 @@ def items(lines):
             i = k + 1
             continue
         for line in lines[i : j + 1]:
-            depth += strip(line).count("{") - strip(line).count("}")
+            depth += line.count("{") - line.count("}")
+            if depth < 0 and unbalanced is None:
+                unbalanced = depth
         i = j + 1
-    return out
+    if depth != 0 and unbalanced is None:
+        unbalanced = depth
+    return out, unbalanced
 
 
 def used(name, text):
@@ -182,7 +266,7 @@ def code_text(lines, start, end):
         if skip:
             skip = not line.rstrip().endswith((";", "}", ","))
             continue
-        out.append(strip(line))
+        out.append(line)
     return "\n".join(out)
 
 
@@ -192,7 +276,7 @@ def load(path):
         lines = source_lines(path)
     except OSError:
         return None
-    found = items(lines)
+    found, unbalanced = items(lines)
     fns = [it for it in found if it["kind"] == "fn"]
     for it in fns:
         it["text"] = code_text(lines, it["start"], it["end"])
@@ -203,6 +287,7 @@ def load(path):
     return {
         "found": found,
         "fns": fns,
+        "unbalanced": unbalanced,
         "loose": code_text([l if i not in inside else "" for i, l in enumerate(lines)], 0, len(lines) - 1),
         "has_children": any(MOD_DECL.match(l) for l in lines),
     }
@@ -222,6 +307,9 @@ def check(path, label=None):
     file = load(path)
     if file is None:
         return []
+    out = []
+    if file["unbalanced"] is not None:
+        out.append(f"{label}: unbalanced braces (depth {file['unbalanced']}) — wincheck parser desync")
     found, fns = file["found"], file["fns"]
     index = by_word(fns)
     unix_names, other_names = {}, set()
@@ -232,7 +320,6 @@ def check(path, label=None):
             else:
                 other_names.add(nm)  # a non-unix twin, or an ungated fn or import of the same name
     only_unix = {nm: v for nm, v in unix_names.items() if nm not in other_names}
-    out = []
     for it in fns:
         if it["cfg"]:
             continue
@@ -275,7 +362,7 @@ def crate_files(src):
         gates[path] = gate
         lines = source_lines(path)
         for i, line in enumerate(lines):
-            m = MOD_DECL.match(strip(line))
+            m = MOD_DECL.match(line)
             if not m:
                 continue
             attrs, j = [], i - 1
