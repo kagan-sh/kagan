@@ -4014,9 +4014,15 @@ async fn a_full_queue_refuses_the_next_message(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_restart_keeps_the_waiting_messages_in_order(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let agent = Agent::new(&["ses_kept"], &[holding(), turn(&["b"], "end_turn")]);
+    // Both runs' first prompts hold: the first run's reaches the agent before the stop, so the
+    // restarted process starts on the next holding turn.
+    let agent = Agent::new(
+        &["ses_kept"],
+        &[holding(), holding(), turn(&["b"], "end_turn")],
+    );
     let id = started(&fixture, &agent, cx).await;
     send(&id, "one", cx).await;
+    read_json(&agent.path("prompt"), cx);
     said(&id, "two", cx).await;
     said(&id, "three", cx).await;
     op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)

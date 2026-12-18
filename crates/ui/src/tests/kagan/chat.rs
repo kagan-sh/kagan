@@ -10978,8 +10978,9 @@ fn handoff_bin(data: &std::path::Path, agents: &[&str]) -> std::path::PathBuf {
     std::fs::create_dir_all(&bin).unwrap();
     for agent in agents {
         let path = bin.join(agent);
-        // Stay up until the test closes the pipes, so the thread outlives its first prompt.
-        std::fs::write(&path, "#!/bin/sh\nexec cat >/dev/null\n").unwrap();
+        // Stay up with stdout open until the test closes the pipes, so the thread outlives its
+        // first prompt.
+        std::fs::write(&path, "#!/bin/sh\nwhile IFS= read -r _; do :; done\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     bin
