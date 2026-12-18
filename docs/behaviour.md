@@ -572,7 +572,7 @@ A preview runs a local plugin in a hidden kagan of its own, so the person's wind
 
 ### `Use`
 
-- **Changes**: saves which plugin fills a slot, `threads`, `review` or `chat`, as the preference `slot.<slot>`; `kagan` is the built-in. The window switches at once [op/]. A `chat` plugin draws only the transcript body, and only while an ACP thread is on screen.
+- **Changes**: saves which plugin fills a slot, `threads`, `review` or `chat`, as the preference `slot.<slot>`; `kagan` is the built-in. The window switches at once [op/]. A `chat` plugin draws only the transcript body, and only while an ACP thread is on screen. A center web panel, a `replaces: "review"` or a `replaces: "chat"` page, keeps its pending approval or question reachable through a native GPUI approval strip docked above the web frame; the strip shrinks the webview bounds so the page cannot cover it, and clicking it, pressing Enter or Space on it, or the terminal key focuses the native card or Questions drawer without closing the panel.
 - **Refused when**: the plugin is not enabled or offers no panel that replaces that slot — `invalid` [op/].
 
 ### `Rail`

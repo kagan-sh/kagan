@@ -50,6 +50,7 @@ crates/ui/src/kagan/commands/saved.rs 933
 crates/ui/src/kagan/design.rs 1567
 crates/ui/src/kagan/settings.rs 537
 crates/ui/src/kagan/tabs.rs 628
+crates/ui/src/kagan/replace.rs 650
 crates/ui/src/kagan/sidebar.rs 616
 crates/ui/src/terminal.rs 612
 crates/ui/src/kagan/chat/composer.rs 745
@@ -76,3 +77,4 @@ crates/watch/src/windows.rs 532
 # Cost: FX7 raises manifest/mod.rs to 755 for the grant agent-text hash field and its call; the hash itself and the exec-program list live in new manifest/agent_text.rs and manifest/programs.rs.
 # Cost: old non-`>=` kagan floors reach the outdated sentence: manifest/mod.rs is 757 for the shared old-floor check.
 # Cost: product Rust went from epic/decouple-deps's 160055 to 161125 (+1070), tests not counted: the sidecar supervisor and `kagan/sidecar` module and declarations, shared run env helper and helper visibility in `process.rs`, `PluginStatus.kept` and the `Plugin` list note, and the sidecar docs and skill sections. `process.rs` is listed at 712, `host/activation.rs` at 699, `host/mod.rs` at 610 and `ui/kagan/settings/installed.rs` at 553 for the runtime wiring and note.
+# Cost: the native approval strip over center web panels adds the strip, pending summary and focus routing to crates/ui/src/kagan/replace.rs (ceiling 650).

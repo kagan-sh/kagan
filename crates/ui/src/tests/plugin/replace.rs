@@ -4,15 +4,18 @@ use std::path::PathBuf;
 
 use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, PreferenceOp, Slot, ThreadId};
+use kg_domain::{
+    InteractionOption, Op, OpError, OpResult, OptionRole, PluginId, PluginOp, PreferenceOp, Slot,
+    ThreadId,
+};
 use serde_json::json;
 
 use crate::kagan::{Kagan, replace_read};
 #[cfg(unix)]
 use crate::tests::kagan::repo_thread;
 use crate::tests::kagan::{
-    bounds_of, chord, click, label, open_with_plugins_then, pending, plugin_log, run_shell, shows,
-    wait_until,
+    ask_yes_no, bounds_of, chord, click, focused_of, label, open_with_plugins_then, pending,
+    plugin_log, run_shell, shows, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
@@ -30,7 +33,8 @@ fn web_manifest(id: &str) -> serde_json::Value {
         "ui": {"panels": [
             {"id": "list", "title": "Web list", "web": "ui/list.html", "placement": "left", "replaces": "threads"},
             {"id": "diff", "title": "Web diff", "web": "ui/diff.html", "placement": "center", "replaces": "review"},
-            {"id": "chat", "title": "Web chat", "web": "ui/chat.html", "placement": "center", "replaces": "chat", "follows": "thread"}
+            {"id": "chat", "title": "Web chat", "web": "ui/chat.html", "placement": "center", "replaces": "chat", "follows": "thread"},
+            {"id": "stage", "title": "Web stage", "web": "ui/stage.html", "placement": "center"}
         ]}
     })
 }
@@ -73,7 +77,7 @@ fn install_web(data: &Path, id: &str, proof: Option<&Path>) {
     write_plugin_files(&root, &web_manifest(id), &web_source(proof));
     let ui = root.join("ui");
     std::fs::create_dir(&ui).unwrap();
-    for file in ["list.html", "diff.html", "chat.html"] {
+    for file in ["list.html", "diff.html", "chat.html", "stage.html"] {
         std::fs::write(ui.join(file), "<p>page</p>").unwrap();
     }
     let dir = kg_core::plugin_data_dir(data, &plugin_id);
@@ -591,4 +595,147 @@ fn turning_a_web_replacement_off_gives_the_built_in_back(cx: &mut TestAppContext
         log.contains("The replaceable sidebar is back to built-in"),
         "{log}"
     );
+}
+
+fn raise_approval(cx: &mut TestAppContext, thread: &ThreadId, title: &str) -> String {
+    let options = vec![
+        InteractionOption {
+            id: "decline".into(),
+            label: "Cancel".into(),
+            description: None,
+            role: Some(OptionRole::Safe),
+        },
+        InteractionOption {
+            id: "approve".into(),
+            label: "Allow".into(),
+            description: None,
+            role: Some(OptionRole::Primary),
+        },
+    ];
+    let asked = cx.update(|cx| {
+        kg_core::Workspace::ask_for_person(Some(thread), None, title.into(), options, cx)
+    });
+    asked.detach();
+    wait_until(cx, |cx| !pending(cx, thread).is_empty());
+    pending(cx, thread).remove(0).id.0
+}
+
+fn open_center_web(cx: &mut TestAppContext) -> (AnyWindowHandle, ThreadId, tempfile::TempDir) {
+    let (_kagan, window, data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    preload(cx, WEB);
+    let thread = run_shell(cx);
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", thread.0)));
+    click(cx, window, &format!("thread-{}", thread.0));
+    run(
+        cx,
+        Op::Surface(kg_domain::SurfaceOp::Open {
+            plugin: PluginId(WEB.into()),
+            id: "stage".into(),
+        }),
+    )
+    .unwrap();
+    draw(cx, window);
+    wait_until(cx, |cx| shows(cx, window, &web_frame(WEB, "stage")));
+    (window, thread, data)
+}
+
+#[gpui::test]
+fn a_center_web_page_docks_the_approval_strip_above_its_frame(cx: &mut TestAppContext) {
+    let (window, thread, _data) = open_center_web(cx);
+    let frame = web_frame(WEB, "stage");
+    assert!(!shows(cx, window, "approval-strip"));
+
+    let id = raise_approval(cx, &thread, "Allow the command?");
+    wait_until(cx, |cx| shows(cx, window, "approval-strip"));
+    assert_eq!(label(cx, window, "approval-strip"), "Approval needed");
+    let strip = bounds_of(cx, window, "approval-strip");
+    let frame_box = bounds_of(cx, window, &frame);
+    let body = bounds_of(cx, window, &format!("panel-{WEB}-stage-body"));
+    assert!(strip.size.height.as_f32() > 0.);
+    assert!(
+        strip.origin.y.as_f32() + strip.size.height.as_f32() <= frame_box.origin.y.as_f32() + 0.5,
+        "the strip {strip:?} does not sit above the web frame {frame_box:?}"
+    );
+    assert!(!strip.intersects(&frame_box));
+    assert!(!strip.intersects(&body));
+
+    click(cx, window, "approval-strip");
+    wait_until(cx, |cx| {
+        focused_of(cx, window, &format!("answer-{id}-decline")) == Some(true)
+    });
+    assert!(shows(cx, window, "surface-page"));
+    assert!(shows(cx, window, &frame));
+
+    cx.simulate_keystrokes(window, &chord("FocusTerminal"));
+    cx.run_until_parked();
+    draw(cx, window);
+    assert!(shows(cx, window, "surface-page"));
+    assert!(shows(cx, window, &frame));
+    assert_eq!(
+        focused_of(cx, window, &format!("answer-{id}-decline")),
+        Some(true)
+    );
+}
+
+#[gpui::test]
+fn a_web_chat_docks_the_approval_strip_and_focuses_its_native_card(cx: &mut TestAppContext) {
+    use super::chat::{CHAT, seed};
+    let (kagan, window, _data) = open_with_plugins_then(cx, |data| {
+        seed(data);
+        install_web(data, WEB, None);
+    });
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    preload(cx, WEB);
+    click(cx, window, &format!("thread-{CHAT}"));
+    wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
+    choose_page(cx, &kagan, window, Slot::Chat, WEB, "chat", "ui/chat.html");
+    draw(cx, window);
+    let frame = web_frame(WEB, "chat");
+    wait_until(cx, |cx| shows(cx, window, &frame));
+    assert!(!shows(cx, window, "approval-strip"));
+
+    let chat = ThreadId(CHAT.into());
+    let id = raise_approval(cx, &chat, "Allow the command?");
+    wait_until(cx, |cx| shows(cx, window, "approval-strip"));
+    wait_until(cx, |cx| shows(cx, window, &format!("chat-approval-{id}")));
+    let strip = bounds_of(cx, window, "approval-strip");
+    let frame_box = bounds_of(cx, window, &frame);
+    assert!(
+        strip.origin.y.as_f32() + strip.size.height.as_f32() <= frame_box.origin.y.as_f32() + 0.5,
+        "the strip {strip:?} does not sit above the web frame {frame_box:?}"
+    );
+    assert!(!strip.intersects(&frame_box));
+
+    cx.simulate_keystrokes(window, &chord("FocusTerminal"));
+    cx.run_until_parked();
+    wait_until(cx, |cx| {
+        focused_of(cx, window, &format!("answer-chat-{id}-decline")) == Some(true)
+    });
+    assert!(shows(cx, window, &frame));
+    assert!(filled(cx, &kagan, Slot::Chat));
+    assert!(shows(cx, window, &format!("chat-approval-{id}")));
+}
+
+#[gpui::test]
+fn a_pending_question_over_a_center_web_page_focuses_its_drawer_card(cx: &mut TestAppContext) {
+    let (window, thread, _data) = open_center_web(cx);
+    let frame = web_frame(WEB, "stage");
+
+    let asked = ask_yes_no(cx, &thread, "Keep going?");
+    asked.detach();
+    wait_until(cx, |cx| !pending(cx, &thread).is_empty());
+    let id = pending(cx, &thread).remove(0).id.0;
+    wait_until(cx, |cx| shows(cx, window, "approval-strip"));
+    assert_eq!(label(cx, window, "approval-strip"), "Question waiting");
+
+    click(cx, window, "approval-strip");
+    wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{id}")));
+    wait_until(cx, |cx| {
+        focused_of(cx, window, &format!("ask-card-{id}")) == Some(true)
+    });
+    assert!(shows(cx, window, "surface-page"));
+    assert!(shows(cx, window, &frame));
 }
