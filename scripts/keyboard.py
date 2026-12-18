@@ -323,12 +323,15 @@ class Harness:
         self.shots.mkdir(parents=True, exist_ok=True)
         self.app.run("ui", "screenshot", str(self.shots / f"keys7-{name}.png"))
 
+    def thread_search(self, text: str) -> None:
+        self.app.key("cmd-shift-f")
+        self.app.wait(lambda snap: snap.one("command-list") is not None, "the thread search")
+        self.app.type(text)
+
     def select(self, label: str) -> None:
         if self.app.snapshot().selected_thread() == label:
             return
-        self.app.key("cmd-shift-f")
-        self.app.wait(lambda snap: snap.one("command-list") is not None, "the thread search")
-        self.app.type(label)
+        self.thread_search(label)
         self.app.wait(lambda snap: label in snap.found(), f"a result for {label!r}")
         self.app.key("enter")
         self.app.wait(lambda snap: snap.selected_thread() == label, f"thread {label!r}")
@@ -474,9 +477,7 @@ class Harness:
 
     def search(self) -> None:
         self.select("Table virtualization bug")
-        self.app.key("cmd-shift-f")
-        self.app.wait(lambda snap: snap.one("command-list") is not None, "the thread search")
-        self.app.type("Terraform")
+        self.thread_search("Terraform")
         self.app.wait(
             lambda snap: "Terraform 1.11 upgrade" in snap.found(),
             "a result for 'Terraform'",
@@ -487,9 +488,7 @@ class Harness:
             "the searched thread",
         )
         # Arrows move through the results, and Enter opens the one under the cursor.
-        self.app.key("cmd-shift-f")
-        self.app.wait(lambda snap: snap.one("command-list") is not None, "the thread search")
-        self.app.type("vi")
+        self.thread_search("vi")
         found = self.app.wait(lambda snap: len(snap.found()) >= 2, "two search results").found()
         self.app.key("down")
         self.app.key("enter")
