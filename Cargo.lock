@@ -4150,7 +4150,6 @@ dependencies = [
 name = "kg-watch"
 version = "0.27.0"
 dependencies = [
- "async-channel",
  "libc",
  "rustix",
  "tempfile",

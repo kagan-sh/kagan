@@ -59,10 +59,18 @@ struct FolderWatch {
     gone: bool,
 }
 
-#[derive(Default)]
 struct Request {
     overlapped: OVERLAPPED,
     buffer: [u8; BUFFER_BYTES],
+}
+
+impl Default for Request {
+    fn default() -> Self {
+        Self {
+            overlapped: OVERLAPPED::default(),
+            buffer: [0; BUFFER_BYTES],
+        }
+    }
 }
 
 // SAFETY: only the watch thread touches a request after it moves into the thread,
