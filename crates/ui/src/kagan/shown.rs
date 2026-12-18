@@ -322,7 +322,7 @@ impl Kagan {
             rows.extend(
                 header_commands
                     .into_iter()
-                    .map(|command| super::header::menu_item(command, cx)),
+                    .map(|command| super::header::menu_item(&command, cx)),
             );
             let has_top = stop || has_header;
             let menu = rows.into_iter().fold(menu, PopupMenu::item);
@@ -958,7 +958,9 @@ impl Kagan {
         h_flex()
             .gap_sm(cx)
             .when(!archived, |header| {
-                header.child(self.actions_trigger(window, cx))
+                header
+                    .children(super::header::pinned(&thread.id, window, cx))
+                    .child(self.actions_trigger(window, cx))
             })
             .when(self.title.move_card.is_some(), |header| {
                 header.child(self.move_card_element(window, cx))

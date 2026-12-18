@@ -1,17 +1,33 @@
 use std::future::Future;
 
 use async_channel::Sender;
-use gpui::App;
+use gpui::{App, WindowId};
 use kg_core::Workspace;
 use kg_domain::{Op, PluginId, ThreadId, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
 use serde_json::Value;
 
-use super::{HostUiEvent, ReviewComment, ToastAction, WorkbenchTheme, app};
+use super::{HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchTheme, app};
 use crate::area::{awaited, from_host, to_host, with_app};
 use crate::authoring::contributions::StatusContribution;
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::error_kind::UNLOADED;
+
+impl HostUi {
+    #[must_use]
+    pub fn thread_for_window(&self, window: WindowId) -> Option<ThreadId> {
+        self.windows
+            .get(&window)
+            .and_then(|context| context.thread_id.clone())
+    }
+
+    #[must_use]
+    pub fn front_thread(&self) -> Option<ThreadId> {
+        self.front
+            .and_then(|window| self.windows.get(&window))
+            .and_then(|context| context.thread_id.clone())
+    }
+}
 
 pub(crate) fn extend(
     module: HostModule,
@@ -32,6 +48,8 @@ pub(crate) fn extend(
     let images = plugin.clone();
     let urls = plugin.clone();
     let statuses = plugin.clone();
+    let command_states = plugin.clone();
+    let command_titles = plugin.clone();
     let status = status.cloned();
     let status_secrets = secrets.clone();
     module
@@ -50,6 +68,12 @@ pub(crate) fn extend(
         })
         .function("setStatus", move |arguments| {
             crate::strip::set_status(&statuses, status.as_ref(), &status_secrets, arguments)
+        })
+        .function("setCommandState", move |arguments| {
+            set_command_state(&command_states, arguments)
+        })
+        .function("setCommandTitle", move |arguments| {
+            set_command_title(&command_titles, arguments)
         })
 }
 
@@ -263,6 +287,86 @@ fn toast_action(arguments: &HostArguments) -> Result<Option<ToastAction>, HostEr
         .map(|value| serde_json::from_value(from_host(value)))
         .transpose()
         .map_err(|error| HostError::new(error.to_string()))
+}
+
+fn set_command_state(plugin: &PluginId, arguments: &HostArguments) -> Result<HostValue, HostError> {
+    let command = arguments.string(0)?.to_owned();
+    let HostValue::Object(fields) = arguments.value(1)? else {
+        return Err(HostError::new(
+            "setCommandState options must be an object with on and optional threadId",
+        ));
+    };
+    let mut on = None;
+    let mut thread = None;
+    for (key, value) in fields {
+        match key.as_str() {
+            "on" => {
+                let Some(flag) = value.as_bool() else {
+                    return Err(HostError::new("setCommandState on must be true or false"));
+                };
+                on = Some(flag);
+            }
+            "threadId" if !value.is_null() => {
+                let Some(id) = value.as_str() else {
+                    return Err(HostError::new("threadId must be a string"));
+                };
+                thread = Some(ThreadId(id.to_owned()));
+            }
+            "threadId" => {}
+            _ => {
+                return Err(HostError::new(
+                    "setCommandState options take only on and threadId",
+                ));
+            }
+        }
+    }
+    let on = on.ok_or_else(|| HostError::new("setCommandState needs on: true or false"))?;
+    mutate_command(move |host| host.set_command_state(plugin, &command, on, thread))
+}
+
+fn set_command_title(plugin: &PluginId, arguments: &HostArguments) -> Result<HostValue, HostError> {
+    let command = arguments.string(0)?.to_owned();
+    let text = arguments.string(1)?.to_owned();
+    let mut thread = None;
+    if let Some(options) = arguments.get(2).filter(|value| !value.is_null()) {
+        let HostValue::Object(fields) = options else {
+            return Err(HostError::new(
+                "setCommandTitle options must be an object with optional threadId",
+            ));
+        };
+        for (key, value) in fields {
+            match key.as_str() {
+                "threadId" if !value.is_null() => {
+                    let Some(id) = value.as_str() else {
+                        return Err(HostError::new("threadId must be a string"));
+                    };
+                    thread = Some(ThreadId(id.to_owned()));
+                }
+                "threadId" => {}
+                _ => {
+                    return Err(HostError::new("setCommandTitle options take only threadId"));
+                }
+            }
+        }
+    }
+    mutate_command(move |host| host.set_command_title(plugin, &command, &text, thread))
+}
+
+fn mutate_command(
+    change: impl FnOnce(&mut crate::PluginHost) -> Result<(), HostError>,
+) -> Result<HostValue, HostError> {
+    with_app(|cx| {
+        let host = crate::PluginHost::try_global(cx)
+            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        host.update(cx, |host, cx| {
+            let outcome = change(host);
+            if outcome.is_ok() {
+                cx.notify();
+            }
+            outcome
+        })
+    })??;
+    Ok(HostValue::Null)
 }
 
 fn declared_command(plugin: &PluginId, action: &ToastAction, cx: &App) -> bool {

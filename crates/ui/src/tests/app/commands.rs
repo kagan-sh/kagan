@@ -1106,7 +1106,7 @@ fn typing_a_plugin_name_shows_its_commands(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui::test]
-fn a_running_chat_title_has_no_stop_and_no_plugin_buttons(cx: &mut TestAppContext) {
+fn a_running_chat_title_has_no_stop_and_pins_plugin_header_commands(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_header);
     let id = seed_chat(data.path(), "thr_header_title", ThreadStatus::Active);
     let pinned = dispatch(
@@ -1123,12 +1123,13 @@ fn a_running_chat_title_has_no_stop_and_no_plugin_buttons(cx: &mut TestAppContex
     assert!(shows(cx, window, "thread-actions-trigger"));
     assert!(!shows(cx, window, "stop"), "the chat title bar has a Stop");
     assert!(
-        !shows(cx, window, "header/dev.kagan.header/handoff")
-            && !shows(cx, window, "header/dev.acme.menu/both"),
-        "a plugin header command drew a title-bar button"
+        shows(cx, window, "header/dev.kagan.header/handoff")
+            && shows(cx, window, "header/dev.kagan.header/ship"),
+        "the two plugin header commands pin to the title bar"
     );
     assert!(
-        !shows(cx, window, "thread-menu/dev.kagan.header/handoff"),
+        !shows(cx, window, "thread-menu/dev.kagan.header/handoff")
+            && !shows(cx, window, "thread-menu/dev.acme.menu/both"),
         "a plugin header command is only drawn in the open menu"
     );
 }

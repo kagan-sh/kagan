@@ -51,6 +51,23 @@ export function setStatus(
     tooltip?: string;
   },
 ): void;
+/**
+ * Sets whether one of this plugin's `"kind": "toggle"` commands is on for a thread,
+ * or for every thread when `threadId` is omitted. Omitted state defaults to off.
+ */
+export function setCommandState(
+  commandId: string,
+  options: { on: boolean; threadId?: string },
+): void;
+/**
+ * Sets one of this plugin's command labels for a thread, or for every thread when
+ * `threadId` is omitted. Plain text, one line, at most 40 characters.
+ */
+export function setCommandTitle(
+  commandId: string,
+  text: string,
+  options?: { threadId?: string },
+): void;
 
 }
 declare module "fs/promises" {

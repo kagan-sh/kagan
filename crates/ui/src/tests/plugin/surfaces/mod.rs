@@ -9,6 +9,7 @@ mod pages;
 mod panels;
 mod prompt;
 mod rail;
+mod toggles;
 mod webview;
 
 #[cfg(unix)]
