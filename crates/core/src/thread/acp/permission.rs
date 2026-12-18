@@ -2,7 +2,7 @@ use std::collections::{HashSet, VecDeque};
 
 use kg_domain::ToolKind;
 
-use super::AcpEvent;
+use super::client::AcpEvent;
 use super::map;
 use super::proto::Responder;
 use super::wire::{

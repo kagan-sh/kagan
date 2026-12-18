@@ -1,15 +1,14 @@
 //! One watch thread for kagan: it sleeps in the kernel and reports changed files.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
+use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[cfg(target_os = "macos")]
 mod kqueue;
@@ -27,8 +26,14 @@ use windows as platform;
 mod unsupported;
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 use unsupported as platform;
+mod folder;
 #[cfg(any(windows, test))]
 mod names;
+mod state;
+
+pub(crate) use folder::{Filter, FolderNotify};
+pub use folder::{FolderEvent, FolderEventKind};
+use state::run;
 
 #[cfg(unix)]
 mod unix;
@@ -71,9 +76,7 @@ pub struct Folder {
 
 impl Folder {
     /// Opens the folder at `relative` inside `root` without following links.
-    ///
     /// # Errors
-    ///
     /// When a folder component is missing, is a link, or cannot be opened.
     pub fn open(root: &File, relative: &Path, absolute: &Path) -> io::Result<Self> {
         host_fs::open_folder(root, relative, absolute)
@@ -109,6 +112,12 @@ pub struct Watcher {
     inner: Arc<Inner>,
 }
 
+pub(crate) struct Registration {
+    pub(crate) id: WatchId,
+    pub(crate) notify: Notify,
+    pub(crate) baseline: Option<Fingerprint>,
+}
+
 struct Inner {
     state: Mutex<Shared>,
     folders: Arc<AtomicUsize>,
@@ -129,8 +138,7 @@ struct Control {
 enum Command {
     Watch {
         folder: Folder,
-        name: OsString,
-        notify: Notify,
+        target: Target,
         reply: SyncSender<io::Result<WatchId>>,
     },
     Unwatch {
@@ -138,6 +146,11 @@ enum Command {
         reply: SyncSender<()>,
     },
     Shutdown,
+}
+
+enum Target {
+    File { name: OsString, notify: Notify },
+    Folder(FolderNotify),
 }
 
 impl Default for Watcher {
@@ -178,9 +191,7 @@ impl Watcher {
     }
 
     /// Arms a watch on `name` in `folder` and calls `notify` after changes settle.
-    ///
     /// # Errors
-    ///
     /// When the platform cannot watch the folder or its file.
     pub fn watch(
         &self,
@@ -188,7 +199,27 @@ impl Watcher {
         name: OsString,
         notify: impl Fn(Change) + Send + Sync + 'static,
     ) -> io::Result<WatchId> {
-        let notify: Notify = Arc::new(notify);
+        self.add(
+            folder,
+            Target::File {
+                name,
+                notify: Arc::new(notify),
+            },
+        )
+    }
+
+    /// Watches every entry in `folder` and calls `notify` after changes settle.
+    /// # Errors
+    /// When the platform cannot watch the folder.
+    pub fn watch_folder(
+        &self,
+        folder: Folder,
+        notify: impl Fn(FolderEvent) + Send + Sync + 'static,
+    ) -> io::Result<WatchId> {
+        self.add(folder, Target::Folder(Arc::new(notify)))
+    }
+
+    fn add(&self, folder: Folder, target: Target) -> io::Result<WatchId> {
         let (reply, answer) = std::sync::mpsc::sync_channel(1);
         {
             let mut state = self
@@ -205,8 +236,7 @@ impl Watcher {
                 .commands
                 .send(Command::Watch {
                     folder,
-                    name,
-                    notify,
+                    target,
                     reply,
                 })
                 .map_err(|_| io::Error::other("the watch thread stopped"))?;
@@ -218,9 +248,7 @@ impl Watcher {
     }
 
     /// Removes a watch and waits for the thread to drop its folder when empty.
-    ///
     /// # Errors
-    ///
     /// When the watch thread has stopped.
     pub fn unwatch(&self, id: WatchId) -> io::Result<()> {
         let (reply, answer) = std::sync::mpsc::sync_channel(1);
@@ -282,268 +310,6 @@ impl Drop for Inner {
         }
         if let Some(join) = join {
             let _ = join.join();
-        }
-    }
-}
-
-struct ThreadState {
-    platform: platform::Platform,
-    folders: BTreeMap<PathBuf, FolderState>,
-    next_folder: u64,
-    next_watch: u64,
-    shared_folders: Arc<AtomicUsize>,
-}
-
-struct FolderState {
-    id: u64,
-    folder: Folder,
-    names: BTreeMap<OsString, Vec<Registration>>,
-    deadline: Option<Instant>,
-    gone: bool,
-}
-
-struct Registration {
-    id: WatchId,
-    notify: Notify,
-    baseline: Option<Fingerprint>,
-}
-
-fn run(
-    platform: platform::Platform,
-    commands: &Receiver<Command>,
-    folders: &Arc<AtomicUsize>,
-    #[cfg(test)] wake_count: &Arc<std::sync::atomic::AtomicU64>,
-) {
-    let mut state = ThreadState {
-        platform,
-        folders: BTreeMap::new(),
-        next_folder: 0,
-        next_watch: 0,
-        shared_folders: Arc::clone(folders),
-    };
-    loop {
-        if state.process_commands(commands) {
-            break;
-        }
-        state.process_due();
-        let timeout = state.next_timeout();
-        let events = match state.platform.wait(timeout) {
-            Ok(events) => events,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => Vec::new(),
-            Err(_) => break,
-        };
-        #[cfg(test)]
-        wake_count.fetch_add(1, Ordering::SeqCst);
-        state.apply_events(events);
-    }
-}
-
-impl ThreadState {
-    fn process_commands(&mut self, commands: &Receiver<Command>) -> bool {
-        loop {
-            match commands.try_recv() {
-                Ok(Command::Watch {
-                    folder,
-                    name,
-                    notify,
-                    reply,
-                }) => {
-                    let result = self.add_watch(folder, name, notify);
-                    let _ = reply.send(result);
-                }
-                Ok(Command::Unwatch { id, reply }) => {
-                    self.remove_watch(id);
-                    let _ = reply.send(());
-                }
-                Ok(Command::Shutdown) | Err(TryRecvError::Disconnected) => return true,
-                Err(TryRecvError::Empty) => return false,
-            }
-        }
-    }
-
-    fn add_watch(&mut self, folder: Folder, name: OsString, notify: Notify) -> io::Result<WatchId> {
-        let path = folder.path.clone();
-        if let Some(existing) = self.folders.get(&path) {
-            let mut names: BTreeSet<OsString> = existing.names.keys().cloned().collect();
-            names.insert(name.clone());
-            self.platform
-                .add_folder(existing.id, &existing.folder, &names)?;
-            let current = host_fs::fingerprint(&existing.folder, &name);
-            let id = self.new_watch_id();
-            if let Some(existing) = self.folders.get_mut(&path) {
-                existing.names.entry(name).or_default().push(Registration {
-                    id,
-                    notify,
-                    baseline: current,
-                });
-            }
-            return Ok(id);
-        }
-        let folder_id = self.next_folder;
-        self.next_folder = self.next_folder.saturating_add(1);
-        let mut names = BTreeSet::new();
-        names.insert(name.clone());
-        self.platform.add_folder(folder_id, &folder, &names)?;
-        let current = host_fs::fingerprint(&folder, &name);
-        let watch_id = self.new_watch_id();
-        let mut names_map = BTreeMap::new();
-        names_map.insert(
-            name,
-            vec![Registration {
-                id: watch_id,
-                notify,
-                baseline: current,
-            }],
-        );
-        self.folders.insert(
-            path,
-            FolderState {
-                id: folder_id,
-                folder,
-                names: names_map,
-                deadline: None,
-                gone: false,
-            },
-        );
-        self.shared_folders.fetch_add(1, Ordering::SeqCst);
-        Ok(watch_id)
-    }
-
-    fn new_watch_id(&mut self) -> WatchId {
-        let id = WatchId(self.next_watch);
-        self.next_watch = self.next_watch.saturating_add(1);
-        id
-    }
-
-    fn remove_watch(&mut self, id: WatchId) {
-        let mut found = None;
-        for (path, folder) in &mut self.folders {
-            for (name, regs) in &mut folder.names {
-                if let Some(index) = regs.iter().position(|reg| reg.id == id) {
-                    regs.remove(index);
-                    let empty = regs.is_empty();
-                    found = Some((path.clone(), empty.then(|| name.clone())));
-                    break;
-                }
-            }
-            if found.is_some() {
-                break;
-            }
-        }
-        let Some((path, empty_name)) = found else {
-            return;
-        };
-        let remove_folder = {
-            let Some(folder) = self.folders.get_mut(&path) else {
-                return;
-            };
-            if let Some(name) = empty_name {
-                folder.names.remove(&name);
-            }
-            if folder.names.is_empty() {
-                self.platform.remove_folder(folder.id);
-                true
-            } else {
-                let names: BTreeSet<OsString> = folder.names.keys().cloned().collect();
-                let _ = self.platform.add_folder(folder.id, &folder.folder, &names);
-                false
-            }
-        };
-        if remove_folder {
-            self.folders.remove(&path);
-            self.shared_folders.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
-
-    fn process_due(&mut self) {
-        let now = Instant::now();
-        let due: Vec<PathBuf> = self
-            .folders
-            .iter()
-            .filter(|(_, folder)| folder.deadline.is_some_and(|at| at <= now))
-            .map(|(path, _)| path.clone())
-            .collect();
-        for path in due {
-            self.process_folder(&path);
-        }
-    }
-
-    fn process_folder(&mut self, path: &Path) {
-        let mut notices: Vec<(Notify, Change)> = Vec::new();
-        let mut remove = false;
-        if let Some(folder) = self.folders.get_mut(path) {
-            folder.deadline = None;
-            if folder.gone {
-                for (name, regs) in std::mem::take(&mut folder.names) {
-                    let full = folder.folder.path.join(&name);
-                    for reg in regs {
-                        notices.push((
-                            reg.notify,
-                            Change {
-                                path: full.clone(),
-                                ended: true,
-                            },
-                        ));
-                    }
-                }
-                self.platform.remove_folder(folder.id);
-                remove = true;
-            } else {
-                let names: BTreeSet<OsString> = folder.names.keys().cloned().collect();
-                let _ = self.platform.add_folder(folder.id, &folder.folder, &names);
-                for (name, regs) in &mut folder.names {
-                    let current = host_fs::fingerprint(&folder.folder, name);
-                    let full = folder.folder.path.join(name);
-                    for reg in regs {
-                        if reg.baseline != current {
-                            reg.baseline = current;
-                            notices.push((
-                                Arc::clone(&reg.notify),
-                                Change {
-                                    path: full.clone(),
-                                    ended: false,
-                                },
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-        if remove {
-            self.folders.remove(path);
-            self.shared_folders.fetch_sub(1, Ordering::SeqCst);
-        }
-        for (notify, change) in notices {
-            notify(change);
-        }
-    }
-
-    fn next_timeout(&self) -> Option<Duration> {
-        let now = Instant::now();
-        self.folders
-            .values()
-            .filter_map(|folder| folder.deadline)
-            .min()
-            .map(|deadline| deadline.saturating_duration_since(now))
-    }
-
-    fn apply_events(&mut self, events: Vec<SourceEvent>) {
-        for event in events {
-            match event {
-                SourceEvent::Activity(id) => {
-                    if let Some(folder) = self.folders.values_mut().find(|folder| folder.id == id)
-                        && !folder.gone
-                    {
-                        folder.deadline = Some(Instant::now() + SETTLE);
-                    }
-                }
-                SourceEvent::Gone(id) => {
-                    if let Some(folder) = self.folders.values_mut().find(|folder| folder.id == id) {
-                        folder.gone = true;
-                        folder.deadline = Some(Instant::now() + SETTLE);
-                    }
-                }
-            }
         }
     }
 }

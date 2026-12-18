@@ -18,7 +18,7 @@ mod input;
 pub(crate) mod keys;
 pub(crate) mod pointer;
 pub(crate) mod protocol;
-pub(crate) mod webview;
+mod webview;
 
 use input::deliver;
 use pointer::{PageCursor, set_cursor, style_for};

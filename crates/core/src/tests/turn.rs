@@ -10,7 +10,7 @@ use super::{
     answer_ask, answered_event, assert_quit_leaves_the_turn, begin_ask, begin_wait,
     busy_and_unread, expect_thread, expect_threads, finish_quit, finish_wait, open_ask, pending,
     row_end_after_its_event, script, set_row_status, settle, sleeping, stop, stop_and_wait,
-    wait_for_waiting, wait_until_busy, waiting_count,
+    type_in, wait_for_waiting, wait_until_busy, waiting_count,
 };
 #[cfg(unix)]
 use super::{
@@ -833,17 +833,7 @@ async fn a_quiet_agent_that_only_repaints_the_same_screen_ends_its_turn(cx: &mut
         "read line; while true; do printf '\\033[H\\033[2Jready\\n'; sleep 1; done",
     );
     let (id, _reap) = started(&fixture, &program, cx).await;
-    op(
-        Op::Thread(ThreadOp::Input {
-            id: id.clone(),
-            text: "hi\r".into(),
-            terminal: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    type_in(&id, "hi\r", cx).await;
     let opened = run_clock(cx, &id, 400, |kinds| turn_counts(kinds).0 == 1).await;
     assert_eq!(turn_counts(&opened).0, 1, "{opened:?}");
     let ended = run_clock(cx, &id, 600, |kinds| turn_counts(kinds).1 == 1).await;
@@ -863,17 +853,7 @@ async fn a_quiet_agent_turn_ends_after_its_output_stops(cx: &mut TestAppContext)
     std::fs::create_dir_all(&dir).unwrap();
     let program = script(&dir, "codex", "read line; echo answer; sleep 60");
     let (id, _reap) = started(&fixture, &program, cx).await;
-    op(
-        Op::Thread(ThreadOp::Input {
-            id: id.clone(),
-            text: "hi\r".into(),
-            terminal: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    type_in(&id, "hi\r", cx).await;
     let opened = run_clock(cx, &id, 400, |kinds| turn_counts(kinds).0 == 1).await;
     assert_eq!(turn_counts(&opened).0, 1, "{opened:?}");
     let ended = run_clock(cx, &id, 600, |kinds| turn_counts(kinds).1 == 1).await;
@@ -889,17 +869,7 @@ async fn a_shell_that_takes_a_line_opens_no_turn(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&dir).unwrap();
     let program = script(&dir, "shell", "read line; echo got; sleep 60");
     let (id, _reap) = started(&fixture, &program, cx).await;
-    op(
-        Op::Thread(ThreadOp::Input {
-            id: id.clone(),
-            text: "hi\r".into(),
-            terminal: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    type_in(&id, "hi\r", cx).await;
     let kinds = run_clock(cx, &id, 200, |_| false).await;
     assert_eq!(turn_counts(&kinds), (0, 0), "{kinds:?}");
     stop(&id, cx).await;

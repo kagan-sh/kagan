@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::PathBuf;
 
-pub(super) fn push_quoted(units: &[u16], line: &mut Vec<u16>) -> io::Result<()> {
+fn push_quoted(units: &[u16], line: &mut Vec<u16>) -> io::Result<()> {
     if units.contains(&0) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -58,11 +58,7 @@ pub(super) fn command_line(program: &[u16], args: &[Vec<u16>]) -> io::Result<Vec
     Ok(line)
 }
 
-pub(super) fn batch_command_line(
-    cmd_exe: &[u16],
-    script: &[u16],
-    args: &[Vec<u16>],
-) -> io::Result<Vec<u16>> {
+fn batch_command_line(cmd_exe: &[u16], script: &[u16], args: &[Vec<u16>]) -> io::Result<Vec<u16>> {
     if script.contains(&u16::from(b'"')) || script.last() == Some(&u16::from(b'\\')) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -142,11 +138,11 @@ pub(super) fn environment_block(
     Ok(block)
 }
 
-pub(super) fn env_key(key: &[u16]) -> String {
+fn env_key(key: &[u16]) -> String {
     String::from_utf16_lossy(key).to_uppercase()
 }
 
-pub(super) fn env_key_os(key: &OsStr) -> String {
+fn env_key_os(key: &OsStr) -> String {
     key.to_string_lossy().to_uppercase()
 }
 
@@ -209,7 +205,7 @@ pub(super) fn check_batch_arguments(program: &[u16], args: &[Vec<u16>]) -> io::R
     Ok(())
 }
 
-pub(super) fn has_ascii_suffix(units: &[u16], suffix: &str) -> bool {
+fn has_ascii_suffix(units: &[u16], suffix: &str) -> bool {
     let suffix: Vec<u16> = suffix.encode_utf16().collect();
     units.len() >= suffix.len()
         && units[units.len() - suffix.len()..]
@@ -218,7 +214,7 @@ pub(super) fn has_ascii_suffix(units: &[u16], suffix: &str) -> bool {
             .all(|(&unit, &expected)| ascii_lower(unit) == expected)
 }
 
-pub(super) fn ascii_lower(unit: u16) -> u16 {
+fn ascii_lower(unit: u16) -> u16 {
     if (u16::from(b'A')..=u16::from(b'Z')).contains(&unit) {
         unit + 32
     } else {

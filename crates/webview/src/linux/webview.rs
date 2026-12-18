@@ -46,6 +46,7 @@ pub(super) struct RawWebView {
     pub(super) webview: WebView,
     _context: WebContext,
     x11: X11Data,
+    transparent: bool,
     pending_scripts: Pending,
 }
 
@@ -63,6 +64,7 @@ impl RawWebView {
             url,
             html,
             transparent,
+            background_color,
             drag_drop,
             incognito,
             data_directory,
@@ -96,9 +98,10 @@ impl RawWebView {
             .web_context(&context)
             .website_policies(&policies)
             .build();
-        if transparent {
-            webview.set_background_color(&gdk::RGBA::new(0., 0., 0., 0.));
-        }
+        apply_background(
+            &webview,
+            crate::painted_background(transparent, background_color),
+        );
         configure_settings(&webview);
         if let Some(input_context) = webview.input_method_context() {
             input_context.set_enable_preedit(false);
@@ -127,6 +130,7 @@ impl RawWebView {
             webview,
             _context: context,
             x11,
+            transparent,
             pending_scripts,
         };
         if let Some(url) = url {
@@ -144,6 +148,15 @@ impl RawWebView {
 
     pub(super) fn load_html(&self, html: &str) {
         self.webview.load_html(html, None);
+    }
+
+    pub(super) fn set_background_color(&self, color: [u8; 4]) -> Result<(), Error> {
+        self.require_window()?;
+        apply_background(
+            &self.webview,
+            crate::painted_background(self.transparent, Some(color)),
+        );
+        Ok(())
     }
 
     raw_eval_method!();
@@ -260,6 +273,17 @@ pub(super) fn set_theme(theme: Theme) -> Result<(), Error> {
         gtk::Settings::default().ok_or_else(|| Error::io("there is no default GTK settings"))?;
     settings.set_gtk_application_prefer_dark_theme(matches!(theme, Theme::Dark));
     Ok(())
+}
+
+fn apply_background(webview: &WebView, background: Option<[u8; 4]>) {
+    if let Some([red, green, blue, alpha]) = background {
+        webview.set_background_color(&gdk::RGBA::new(
+            f64::from(red) / 255.0,
+            f64::from(green) / 255.0,
+            f64::from(blue) / 255.0,
+            f64::from(alpha) / 255.0,
+        ));
+    }
 }
 
 pub(crate) fn logical_pixels(value: gpui::DevicePixels, gdk_scale: i64) -> i32 {

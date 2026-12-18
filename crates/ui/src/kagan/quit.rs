@@ -39,7 +39,7 @@ fn quit_if_none_left(cx: &mut App) {
         && !cx.has_global::<Quitting>()
         && !CONFIRMED.load(Ordering::SeqCst)
     {
-        accept(cx);
+        stop_then(cx, finish_if_none_left);
     }
 }
 
@@ -129,6 +129,7 @@ pub(crate) fn finish(cx: &mut App) {
     CONFIRMED.store(true, Ordering::SeqCst);
     #[cfg(test)]
     REQUESTS.with(|requests| requests.set(requests.get() + 1));
+    cx.shutdown();
     cx.quit();
 }
 
@@ -138,6 +139,16 @@ pub(crate) fn quit_requests() -> usize {
 }
 
 pub(super) fn accept(cx: &mut App) {
+    stop_then(cx, finish);
+}
+
+fn finish_if_none_left(cx: &mut App) {
+    if super::kagan_windows(cx).is_empty() {
+        finish(cx);
+    }
+}
+
+fn stop_then(cx: &mut App, done: fn(&mut App)) {
     cx.set_global(Quitting);
     let stop = kg_core::Workspace::stop_for_quit(cx);
     cx.spawn(async move |cx| {
@@ -148,7 +159,7 @@ pub(super) fn accept(cx: &mut App) {
             if let Err(error) = result {
                 eprintln!("kg: could not stop programs before quitting: {error}");
             }
-            finish(cx);
+            done(cx);
         });
     })
     .detach();

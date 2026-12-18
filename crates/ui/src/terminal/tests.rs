@@ -136,21 +136,7 @@ fn style(weight: Weight, italic: bool, decorated: bool) -> Style {
 }
 
 fn init_theme(cx: &mut TestAppContext) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    let workspace = cx.update(|cx| {
-        kg_core::Workspace::open(
-            dir.path().into(),
-            std::env::current_exe().unwrap(),
-            None,
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(workspace).unwrap();
-    cx.update(|cx| {
-        kg_kit::init(cx);
-        crate::theme::init_in(dir.path().join("themes"), cx);
-    });
-    dir
+    crate::tests::kagan::theme_only(cx)
 }
 
 #[gpui::test]

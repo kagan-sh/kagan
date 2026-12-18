@@ -5,7 +5,7 @@ use objc2::runtime::Sel;
 
 mod capture;
 pub(crate) mod composition;
-pub(crate) mod delegates;
+mod delegates;
 pub(crate) mod input;
 pub(crate) mod scheme;
 mod webview;

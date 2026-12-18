@@ -127,7 +127,6 @@ fn mouse_button_script(view: &KaganWebView, event: &NSEvent, down: bool, back: b
     };
     let x = view_point.x / zoom;
     let y = top_down / zoom;
-    // SAFETY: AppKit is queried on the main thread.
     let buttons = NSEvent::pressedMouseButtons();
     format!(
         r#"(() => {{
@@ -309,11 +308,10 @@ pub(crate) fn route_host_key(
 }
 
 pub(super) fn release_keyboard(page: &WKWebView, parent_view: &NSView) {
-    if keyboard_in_page(page) {
-        // SAFETY: `page` has a window and `parent_view` is its window content view.
-        if let Some(window) = page.window() {
-            let _ = window.makeFirstResponder(Some(parent_view));
-        }
+    if keyboard_in_page(page)
+        && let Some(window) = page.window()
+    {
+        let _ = window.makeFirstResponder(Some(parent_view));
     }
 }
 

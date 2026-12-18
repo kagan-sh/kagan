@@ -1,11 +1,10 @@
-use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::{Fingerprint, Folder, SourceEvent};
+use crate::{Filter, Fingerprint, Folder, SourceEvent};
 
 pub(crate) struct Platform;
 pub(crate) struct Wake;
@@ -26,7 +25,7 @@ impl Platform {
         &mut self,
         _id: u64,
         _folder: &Folder,
-        _names: &BTreeSet<OsString>,
+        _filter: &Filter,
     ) -> io::Result<()> {
         let _ = self;
         Err(unsupported())
@@ -55,4 +54,8 @@ pub(crate) fn open_folder(_root: &File, _relative: &Path, _absolute: &Path) -> i
 
 pub(crate) fn fingerprint(_folder: &Folder, _name: &OsStr) -> Option<Fingerprint> {
     None
+}
+
+pub(crate) fn entry_names(_folder: &Folder) -> io::Result<Vec<OsString>> {
+    Err(unsupported())
 }

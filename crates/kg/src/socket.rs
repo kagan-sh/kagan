@@ -23,11 +23,15 @@ const START_TIMEOUT: Duration = Duration::from_secs(10);
 
 mod location;
 
+#[cfg(test)]
+pub(crate) use location::name;
+#[cfg(not(test))]
+use location::name;
+#[cfg(all(not(test), unix))]
+use location::{before_connect, effective_uid};
 #[cfg(all(test, unix))]
-pub(crate) use location::location_in;
-#[cfg(unix)]
-pub(crate) use location::{before_connect, effective_uid};
-pub(crate) use location::{location, name, non_empty, open};
+pub(crate) use location::{before_connect, effective_uid, location_in};
+pub(crate) use location::{location, non_empty, open};
 
 #[derive(Deserialize)]
 #[serde(untagged)]

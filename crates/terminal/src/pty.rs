@@ -71,7 +71,10 @@ mod windows_launch;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pty::windows_launch::*;
+    use crate::pty::windows_launch::{
+        check_batch_arguments, command_line, env_value, environment_block, launch_line,
+        resolve_application,
+    };
     use std::io;
 
     fn wide(text: &str) -> Vec<u16> {

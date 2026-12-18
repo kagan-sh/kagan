@@ -2,12 +2,11 @@ use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use async_channel::Receiver;
-
-use crate::{Change, Folder, Watcher};
+use crate::{Change, Folder, FolderEvent, FolderEventKind, Watcher};
 
 fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
@@ -35,35 +34,48 @@ fn root_handle(path: &Path) -> std::io::Result<File> {
         .open(path)
 }
 
-fn watch(watcher: &Watcher, folder: &Path, name: &str) -> (crate::WatchId, Receiver<Change>) {
-    let (sender, receiver) = async_channel::unbounded();
-    let id = watcher
-        .watch(fold(folder), OsString::from(name), move |change| {
-            let _ = sender.try_send(change);
-        })
-        .unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
+fn watched<T>(
+    folder: &Path,
+    register: impl FnOnce(std::sync::mpsc::Sender<T>) -> std::io::Result<crate::WatchId>,
+) -> (crate::WatchId, Receiver<T>) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let id = register(sender).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
     (id, receiver)
 }
 
+fn watch(watcher: &Watcher, folder: &Path, name: &str) -> (crate::WatchId, Receiver<Change>) {
+    watched(folder, |sender| {
+        watcher.watch(fold(folder), OsString::from(name), move |change| {
+            let _ = sender.send(change);
+        })
+    })
+}
+
+fn watch_folder(watcher: &Watcher, folder: &Path) -> (crate::WatchId, Receiver<FolderEvent>) {
+    watched(folder, |sender| {
+        watcher.watch_folder(fold(folder), move |event| {
+            let _ = sender.send(event);
+        })
+    })
+}
+
 fn wait_change(receiver: &Receiver<Change>, timeout: Duration) -> Change {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Ok(change) = receiver.try_recv() {
-            return change;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "no change arrived within {timeout:?}"
-        );
-        thread::sleep(Duration::from_millis(5));
-    }
+    receiver
+        .recv_timeout(timeout)
+        .unwrap_or_else(|error| panic!("no change arrived within {timeout:?}: {error}"))
 }
 
 fn no_change(receiver: &Receiver<Change>, wait: Duration) {
-    thread::sleep(wait);
-    if let Ok(change) = receiver.try_recv() {
-        panic!("unexpected change: {change:?}");
+    match receiver.recv_timeout(wait) {
+        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
+        Ok(change) => panic!("unexpected change: {change:?}"),
     }
+}
+
+fn wait_folder_event(receiver: &Receiver<FolderEvent>, timeout: Duration) -> FolderEvent {
+    receiver
+        .recv_timeout(timeout)
+        .unwrap_or_else(|error| panic!("no folder event arrived within {timeout:?}: {error}"))
 }
 
 #[test]
@@ -131,6 +143,60 @@ fn delete_then_recreate_fires_twice() {
     let second = wait_change(&changes, Duration::from_secs(5));
     assert!(!second.ended);
     assert_eq!(second.path, canonical(dir.path()).join("note.txt"));
+}
+
+#[test]
+fn a_folder_watch_reports_create_modify_and_remove() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = canonical(dir.path());
+    let file = root.join("theme.json");
+    let watcher = Watcher::new();
+    let (id, events) = watch_folder(&watcher, dir.path());
+    std::fs::write(&file, "one").unwrap();
+    assert_eq!(
+        wait_folder_event(&events, Duration::from_secs(5)),
+        FolderEvent {
+            path: file.clone(),
+            kind: FolderEventKind::Created,
+        }
+    );
+    std::fs::write(&file, "second version").unwrap();
+    assert_eq!(
+        wait_folder_event(&events, Duration::from_secs(5)),
+        FolderEvent {
+            path: file.clone(),
+            kind: FolderEventKind::Modified,
+        }
+    );
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        wait_folder_event(&events, Duration::from_secs(5)),
+        FolderEvent {
+            path: file,
+            kind: FolderEventKind::Removed,
+        }
+    );
+    watcher.unwatch(id).unwrap();
+    assert_eq!(watcher.folder_count(), 0);
+}
+
+#[test]
+fn a_removed_watched_folder_reports_itself_and_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let child = dir.path().join("themes");
+    std::fs::create_dir(&child).unwrap();
+    let path = canonical(&child);
+    let watcher = Watcher::new();
+    let (_id, events) = watch_folder(&watcher, &child);
+    std::fs::remove_dir(&child).unwrap();
+    assert_eq!(
+        wait_folder_event(&events, Duration::from_secs(5)),
+        FolderEvent {
+            path,
+            kind: FolderEventKind::Removed,
+        }
+    );
+    assert_eq!(watcher.folder_count(), 0);
 }
 
 #[test]
@@ -251,6 +317,20 @@ fn watched_names_match_exactly_and_ignore_case_without_allocating() {
     assert!(names.matches(&wide("ÄRGER.LOG")));
     assert!(!names.matches(&wide("other.txt")));
     assert!(!names.matches(&wide("note.txt.bak")));
+}
+
+#[test]
+fn an_all_names_match_takes_every_file_name() {
+    let all = crate::names::Names::all();
+    assert!(
+        all.matches(
+            &"anything.txt"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>()
+        )
+    );
+    assert!(all.matches(&[]));
 }
 
 #[test]

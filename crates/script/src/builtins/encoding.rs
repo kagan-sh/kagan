@@ -55,10 +55,11 @@ pub(super) fn utf8_encode_into<'js>(
     let mut written = 0;
     let mut read = 0;
     for character in text.chars() {
-        if written + character.len_utf8() > capacity {
+        let width = character.len_utf8();
+        if written + width > capacity {
             break;
         }
-        written += character.len_utf8();
+        written += width;
         read += character.len_utf16();
     }
     if written > 0 {

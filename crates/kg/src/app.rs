@@ -16,7 +16,11 @@ use crate::socket;
 const LOCK_FILE: &str = "kagan.lock";
 const PID_FILE: &str = "kagan.pid";
 
-type Request = (Op, kg_core::Requester, Sender<Result<OpResult, OpError>>);
+type Request = (
+    Op,
+    Option<kg_core::Requester>,
+    Sender<Result<OpResult, OpError>>,
+);
 
 struct Opened;
 impl gpui::Global for Opened {}
@@ -155,12 +159,21 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
         );
     };
     let (requests, incoming) = async_channel::unbounded::<Request>();
+    #[cfg(unix)]
+    {
+        let requests = requests.clone();
+        crate::signal::install(move || {
+            let (reply, _) = async_channel::bounded(1);
+            let _ = requests.send_blocking((Op::Window(kg_domain::WindowOp::Quit), None, reply));
+        })
+        .context("cannot install signal handler")?;
+    }
     socket::serve(listener, move |op, gone, waiting| {
         let (reply, replied) = async_channel::bounded(1);
         let (questions, asked) = async_channel::unbounded();
         let requester = kg_core::Requester::new(gone.clone()).waiting_on(questions);
         requests
-            .send_blocking((op, requester, reply))
+            .send_blocking((op, Some(requester), reply))
             .map_err(|_| OpError::Failed("kagan is quitting".into()))?;
         wait_for_reply(&asked, &replied, waiting)
     });
@@ -186,58 +199,70 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
         kg_ui::set_presentation(cx, presentation);
         #[cfg(target_os = "macos")]
         crate::icon::install();
-        let open = kg_core::Workspace::open(data_dir, cli, Some(location), cx);
-        cx.spawn(async move |cx| {
-            if let Err(error) = open.await {
-                eprintln!("kg: {error}");
-                cx.update(|cx| {
-                    let shown = kg_ui::show_start_failure(error.to_string(), cx);
-                    cx.spawn(async move |cx| {
-                        if let Err(shown) = shown.await {
-                            eprintln!("kg: {shown}");
-                            cx.update(|cx| cx.quit());
-                        }
-                    })
-                    .detach();
-                });
-                while let Ok((_, _, reply)) = incoming.recv().await {
-                    // The client may have hung up already.
-                    let _ = reply.send(Err(error.clone())).await;
-                }
-                return;
-            }
-            let (_open_window, plugins) = cx.update(|cx| {
-                cx.set_global(Opened);
-                kg_kit::init(cx);
-                kg_ui::init(cx);
-                let open_window = cx.subscribe(&kg_core::Workspace::global(cx), |_, event, cx| {
-                    if matches!(event, kg_core::WorkspaceEvent::Open) {
-                        let task = kg_ui::open_window(cx);
-                        cx.spawn(async move |_| {
-                            if let Err(error) = task.await {
-                                eprintln!("kg: {error}");
-                            }
-                        })
-                        .detach();
-                    }
-                });
-                let plugins = kg_plugins::init(cx);
-                kg_ui::plugins_ready(cx);
-                (open_window, plugins)
-            });
-            if let Err(error) = plugins.await {
-                eprintln!("kg: plugins: {error}");
-            }
-            while let Ok((op, requester, reply)) = incoming.recv().await {
-                let task =
-                    cx.update(|cx| kg_core::Workspace::dispatch_for(op, Some(requester), cx));
-                cx.spawn(async move |_| reply.send(task.await).await)
-                    .detach();
-            }
-        })
-        .detach();
+        cx.spawn(async move |cx| run_session(data_dir, cli, location, incoming, cx).await)
+            .detach();
     });
     Ok(())
+}
+
+async fn run_session(
+    data_dir: PathBuf,
+    cli: PathBuf,
+    location: OsString,
+    incoming: Receiver<Request>,
+    cx: &mut gpui::AsyncApp,
+) {
+    let open = cx.update(|cx| kg_core::Workspace::open(data_dir, cli, Some(location), cx));
+    if let Err(error) = open.await {
+        eprintln!("kg: {error}");
+        cx.update(|cx| {
+            let shown = kg_ui::show_start_failure(error.to_string(), cx);
+            cx.spawn(async move |cx| {
+                if let Err(shown) = shown.await {
+                    eprintln!("kg: {shown}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+        });
+        while let Ok((op, _, reply)) = incoming.recv().await {
+            if matches!(op, Op::Window(kg_domain::WindowOp::Quit)) {
+                let _ = reply.send(Ok(OpResult::Done)).await;
+                cx.update(|cx| cx.quit());
+                return;
+            }
+            // The client may have hung up already.
+            let _ = reply.send(Err(error.clone())).await;
+        }
+        return;
+    }
+    let (_open_window, plugins) = cx.update(|cx| {
+        cx.set_global(Opened);
+        kg_kit::init(cx);
+        kg_ui::init(cx);
+        let open_window = cx.subscribe(&kg_core::Workspace::global(cx), |_, event, cx| {
+            if matches!(event, kg_core::WorkspaceEvent::Open) {
+                let task = kg_ui::open_window(cx);
+                cx.spawn(async move |_| {
+                    if let Err(error) = task.await {
+                        eprintln!("kg: {error}");
+                    }
+                })
+                .detach();
+            }
+        });
+        let plugins = kg_plugins::init(cx);
+        kg_ui::plugins_ready(cx);
+        (open_window, plugins)
+    });
+    if let Err(error) = plugins.await {
+        eprintln!("kg: plugins: {error}");
+    }
+    while let Ok((op, requester, reply)) = incoming.recv().await {
+        let task = cx.update(|cx| kg_core::Workspace::dispatch_for(op, requester, cx));
+        cx.spawn(async move |_| reply.send(task.await).await)
+            .detach();
+    }
 }
 
 // Passes each question the op puts to the person to `waiting`, until the op replies.

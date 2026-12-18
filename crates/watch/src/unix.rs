@@ -1,7 +1,8 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Component, Path};
 
 use rustix::fs::{AtFlags, Mode, OFlags, openat, statat};
@@ -43,4 +44,18 @@ pub(crate) fn fingerprint(folder: &Folder, name: &OsStr) -> Option<Fingerprint> 
         size: u64::try_from(stat.st_size).unwrap_or_default(),
         mtime_ns: i128::from(stat.st_mtime) * 1_000_000_000 + i128::from(stat.st_mtime_nsec),
     })
+}
+
+pub(crate) fn entry_names(folder: &Folder) -> io::Result<Vec<OsString>> {
+    let mut dir = rustix::fs::Dir::read_from(&folder.dir)?;
+    let mut names = Vec::new();
+    while let Some(entry) = dir.read() {
+        let entry = entry?;
+        let name = entry.file_name().to_bytes();
+        if name == b"." || name == b".." {
+            continue;
+        }
+        names.push(OsString::from(OsStr::from_bytes(name)));
+    }
+    Ok(names)
 }

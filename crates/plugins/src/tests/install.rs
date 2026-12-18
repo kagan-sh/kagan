@@ -376,6 +376,24 @@ fn git_installs_lock_to_a_commit_and_updates_ask_only_for_new_powers(cx: &mut Te
     assert!(!loaded(cx), "an update drops the old load");
 }
 
+#[cfg(unix)]
+#[gpui::test]
+fn a_kept_git_checkout_folder_is_private(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let repo = git_plugin_repo("main");
+    open(cx, &[]);
+    install_approved(cx, format!("git:{}@main", repo.path().display()));
+    let [record] = records(cx).try_into().unwrap();
+    let kept = record.root.parent().expect("the kept checkout");
+    let mode = std::fs::symlink_metadata(kept)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o700, "{} is {mode:o}", kept.display());
+}
+
 #[test]
 fn git_sources_need_a_ref() {
     for text in ["git:git@github.com:o/r", "git:https://example.com/r"] {
