@@ -13,7 +13,7 @@ Make the choice that improves the experience of the person, a developer and an a
 - On macOS and Linux, `cargo t` runs every test through `scripts/test-seal.sh` (`.config/nextest.toml`), here and in CI: no git config, no installed agent, no login PATH, no kagan thread's `KG_*`, `TMPDIR=/tmp`, UTC. A test that passes on a Mac and fails on a runner is then not about the machine. A test that needs a program, a branch name or a path makes its own.
 - Before a pull request, run: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo t --workspace --locked`.
 - `too_many_lines` (over 100 lines, `clippy.toml`) fails CI. A line count is an alarm, not a goal: split only along a real seam a reader would look for; never extract a helper just to get under the count, and never add a bool or kind-flag parameter to merge things that differ. When the function is one coherent unit, keep it whole with `#[expect(clippy::too_many_lines, reason = "...")]`; the marker counts against `allow_expect` in the size budget.
-- jscpd (copy detection) runs in CI, not in the hooks: `npx --yes jscpd@$(cat scripts/jscpd-version) --config .config/jscpd.json`; `scripts/ready.sh` runs it, and pre-push passes `--no-jscpd`.
+- jscpd (copy detection, tests included) runs in CI, not in the hooks via `sh scripts/jscpd-check.sh`: it fails when clones or duplicated lines exceed `.config/jscpd-baseline.txt`, which may only go down (raise it in the same PR for a deliberate kept copy with a `Cost:` line); `scripts/ready.sh` runs it, and pre-push passes `--no-jscpd`.
 
 ## Windows
 
