@@ -6,15 +6,15 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PERMISSION_KIND,
     COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
     COREWEBVIEW2_PERMISSION_STATE_DENY, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
-    COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL, CreateCoreWebView2EnvironmentWithOptions,
-    ICoreWebView2, ICoreWebView2_4, ICoreWebView2_13, ICoreWebView2_21, ICoreWebView2_22,
-    ICoreWebView2CompositionController, ICoreWebView2Controller, ICoreWebView2Controller2,
-    ICoreWebView2Controller3, ICoreWebView2Controller4, ICoreWebView2ControllerOptions3,
-    ICoreWebView2Environment, ICoreWebView2Environment5, ICoreWebView2Environment10,
-    ICoreWebView2EnvironmentOptions, ICoreWebView2NavigationCompletedEventArgs2,
-    ICoreWebView2Profile2, ICoreWebView2Settings5, ICoreWebView2Settings6,
-    ICoreWebView2WebResourceRequestedEventArgs,
+    COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2_4, ICoreWebView2_13,
+    ICoreWebView2_21, ICoreWebView2_22, ICoreWebView2CompositionController,
+    ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Controller3,
+    ICoreWebView2Controller4, ICoreWebView2ControllerOptions3, ICoreWebView2Environment,
+    ICoreWebView2Environment5, ICoreWebView2Environment10, ICoreWebView2EnvironmentOptions,
+    ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2Profile2, ICoreWebView2Settings5,
+    ICoreWebView2Settings6, ICoreWebView2WebResourceRequestedEventArgs,
 };
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, BrowserProcessExitedEventHandler,
@@ -463,28 +463,27 @@ fn add_page_load_handlers(
             return Ok(());
         };
         let url = url_from_webview(&webview)?;
-        let (success, status) = match args.as_ref() {
+        let (success, status, error) = match args.as_ref() {
             Some(args) => {
                 let mut ok = FALSE;
                 let mut code = 0;
+                let mut error = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
                 // SAFETY: the completed event args are live on this UI thread.
                 unsafe {
                     let success = args.IsSuccess(&raw mut ok).is_ok() && ok.as_bool();
+                    let _ = args.WebErrorStatus(&raw mut error);
                     let status = args
                         .cast::<ICoreWebView2NavigationCompletedEventArgs2>()
                         .ok()
-                        .and_then(|args| args.HttpStatusCode(&raw mut code).ok().map(|()| code));
-                    (success, status)
+                        .and_then(|args| args.HttpStatusCode(&raw mut code).ok())
+                        .and_then(|()| u16::try_from(code).ok());
+                    (success, status, error.0)
                 }
             }
-            None => (true, None),
+            None => (true, None, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN.0),
         };
-        let failed = !success
-            || status
-                .and_then(|code| u16::try_from(code).ok())
-                .is_some_and(crate::failed_response);
         handler(
-            if failed {
+            if crate::windows_failure(success, status, error) {
                 PageLoadEvent::Failed
             } else {
                 PageLoadEvent::Finished

@@ -519,6 +519,16 @@ fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
+const ESCAPED_PIPE_HOLDER: &str = r#"python3 -c '
+import os, time
+os.setsid()
+open("held", "w").write(str(os.getpid()))
+while not os.path.exists("release"):
+    time.sleep(0.01)
+' &
+  while [ ! -f held ]; do sleep 0.01; done"#;
+
+#[cfg(unix)]
 #[gpui::test]
 fn stopping_around_the_third_fast_crash_resolves_stopped(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -529,23 +539,18 @@ fn stopping_around_the_third_fast_crash_resolves_stopped(cx: &mut TestAppContext
     install_script(
         cx,
         "third.sh",
-        r#"#!/bin/sh
+        &format!(
+            r#"#!/bin/sh
 n=0
 [ -f runs ] && n=$(cat runs)
 echo $((n + 1)) > runs
 if [ "$n" = "2" ]; then
-  python3 -c '
-import os, time
-os.setsid()
-open("held", "w").write(str(os.getpid()))
-while not os.path.exists("release"):
-    time.sleep(0.01)
-' &
-  while [ ! -f held ]; do sleep 0.01; done
+  {ESCAPED_PIPE_HOLDER}
 fi
 while [ ! -f "crash-$((n + 1))" ]; do sleep 0.01; done
 exit 2
-"#,
+"#
+        ),
     );
     let started = start(cx, &mut port, "third.sh");
     let seq = started["seq"].as_u64().expect("seq");
@@ -714,22 +719,17 @@ fn a_normal_exit_is_reported_even_when_a_descendant_keeps_the_pipes_open(cx: &mu
     install_script(
         cx,
         "holder.sh",
-        r#"#!/bin/sh
+        &format!(
+            r"#!/bin/sh
 if [ ! -f runs ]; then
   echo run > runs
-  python3 -c '
-import os, time
-os.setsid()
-open("held", "w").write(str(os.getpid()))
-while not os.path.exists("release"):
-    time.sleep(0.01)
-' &
-  while [ ! -f held ]; do sleep 0.01; done
+  {ESCAPED_PIPE_HOLDER}
   echo ready
   exit 0
 fi
 sleep 30
-"#,
+"
+        ),
     );
     let started = start(cx, &mut port, "holder.sh");
     assert_eq!(started["state"], "running");
@@ -745,11 +745,6 @@ sleep 30
     sidecar_call(cx, "stop", json!([])).unwrap();
     let held = wait_file(&data_dir(cx).join("held"));
     let held = held.trim().to_owned();
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while super::alive(&held) && Instant::now() < deadline {
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(5));
-    }
     assert!(super::gone(&held));
 }
 

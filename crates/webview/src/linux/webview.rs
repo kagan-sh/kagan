@@ -459,8 +459,8 @@ fn wire(
         // SAFETY: the view is valid for the duration of the signal.
         unsafe { close_view.destroy() };
     });
-    let page_load_handler = page_load_handler
-        .map(|handler| std::rc::Rc::<dyn Fn(PageLoadEvent, String)>::from(handler));
+    let page_load_handler =
+        page_load_handler.map(std::rc::Rc::<dyn Fn(PageLoadEvent, String)>::from);
     connect_loads(webview, page_load_handler, pending_scripts);
     if let Some(handler) = navigation_handler {
         webview.connect_decide_policy(move |_view, decision, decision_type| {
@@ -571,7 +571,10 @@ fn connect_loads(
         return;
     };
     let failed = handler.clone();
-    webview.connect_load_failed(move |_webview, _event, uri, _error| {
+    webview.connect_load_failed(move |_webview, _event, uri, error| {
+        if error_is_cancelled(error) {
+            return false;
+        }
         failed(PageLoadEvent::Failed, uri.to_owned());
         false
     });
@@ -586,16 +589,26 @@ fn connect_loads(
             return false;
         };
         let status = u16::try_from(response.status_code()).unwrap_or(0);
-        if !crate::failed_response(status) {
-            return false;
+        if crate::failed_response(status) {
+            handler(
+                PageLoadEvent::Failed,
+                response.uri().map_or_default(|uri| uri.to_string()),
+            );
         }
-        handler(
-            PageLoadEvent::Failed,
-            response.uri().map_or_default(|uri| uri.to_string()),
-        );
-        policy.ignore();
-        true
+        false
     });
+}
+
+fn error_is_cancelled(error: &glib::Error) -> bool {
+    use glib::error::ErrorDomain as _;
+    let code = if let Some(kind) = error.kind::<webkit2gtk::NetworkError>() {
+        kind.code()
+    } else if let Some(kind) = error.kind::<webkit2gtk::PolicyError>() {
+        kind.code()
+    } else {
+        0
+    };
+    crate::linux_error_is_cancelled(error.domain().as_str().as_str(), code)
 }
 
 fn attach_ipc(

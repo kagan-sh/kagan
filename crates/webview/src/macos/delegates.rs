@@ -350,8 +350,6 @@ define_class!(
                 let status = http.statusCode();
                 if u16::try_from(status).is_ok_and(crate::failed_response) {
                     report_failure(self.ivars().page_load_handler.as_deref(), webview);
-                    handler.call((WKNavigationResponsePolicy::Cancel,));
-                    return;
                 }
             }
             let allow = can_show && !is_attachment(&url_response);
@@ -368,9 +366,13 @@ define_class!(
             &self,
             webview: &WKWebView,
             _navigation: &WKNavigation,
-            _error: &NSError,
+            error: &NSError,
         ) {
-            report_failure(self.ivars().page_load_handler.as_deref(), webview);
+            report_failure_if_not_cancelled(
+                self.ivars().page_load_handler.as_deref(),
+                error,
+                webview,
+            );
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
@@ -378,9 +380,13 @@ define_class!(
             &self,
             webview: &WKWebView,
             _navigation: &WKNavigation,
-            _error: &NSError,
+            error: &NSError,
         ) {
-            report_failure(self.ivars().page_load_handler.as_deref(), webview);
+            report_failure_if_not_cancelled(
+                self.ivars().page_load_handler.as_deref(),
+                error,
+                webview,
+            );
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
@@ -408,6 +414,20 @@ define_class!(
         }
     }
 );
+
+fn error_is_cancelled(error: &NSError) -> bool {
+    crate::macos_error_is_cancelled(error.code(), &error.domain().to_string())
+}
+
+fn report_failure_if_not_cancelled(
+    handler: Option<&dyn Fn(PageLoadEvent, String)>,
+    error: &NSError,
+    webview: &WKWebView,
+) {
+    if !error_is_cancelled(error) {
+        report_failure(handler, webview);
+    }
+}
 
 fn report_failure(handler: Option<&dyn Fn(PageLoadEvent, String)>, webview: &WKWebView) {
     if let Some(handler) = handler {
