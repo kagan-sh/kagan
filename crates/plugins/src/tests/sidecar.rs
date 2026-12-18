@@ -885,7 +885,7 @@ fn changed_returns_the_newest_state_after_skipped_changes(cx: &mut TestAppContex
     let started = start(cx, &mut port, "skip.sh");
     let old_seq = started["seq"].as_u64().expect("seq");
     let runs = data_dir(cx).join("runs");
-    let mut latest = started.clone();
+    let mut latest = started;
     for _ in 0..2000 {
         cx.executor().advance_clock(Duration::from_millis(50));
         cx.run_until_parked();

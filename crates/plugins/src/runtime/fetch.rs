@@ -6,6 +6,7 @@ use kg_core::http::{self, Redirects, Request as HttpRequest};
 use kg_script::HostModules;
 use url::Url;
 
+use super::net;
 use crate::area::bytes_from_items;
 use crate::downloads::{Network, http_error};
 use crate::host::Bridge;
@@ -209,6 +210,7 @@ fn execute(
         return Err(HostError::new("fetch cancelled").with_kind("cancelled"));
     }
     authorize(grants, &request.url, &request.method).map_err(HostError::new)?;
+    net::check_url(&request.url).map_err(HostError::new)?;
     let header_refs: Vec<(&str, &str)> = request
         .headers
         .iter()
@@ -228,7 +230,7 @@ fn execute(
             redirects: Redirects::Follow {
                 max: MAX_REDIRECTS,
                 allowed: Box::new(move |url, method| {
-                    authorize(&redirect_grants, url, method).is_ok()
+                    authorize(&redirect_grants, url, method).is_ok() && net::check_url(url).is_ok()
                 }),
             },
             cancel: Some(cancel),

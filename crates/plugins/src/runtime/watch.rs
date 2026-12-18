@@ -72,12 +72,12 @@ impl Watches {
         };
         let opened = files::accept(roots, &joined)?;
         let Some(name) = opened.relative.file_name().map(OsStr::to_os_string) else {
-            return Err(Error::NotAFile(opened.absolute.clone()));
+            return Err(Error::NotAFile(opened.absolute));
         };
         if let Ok(meta) = opened.dir.symlink_metadata(&opened.relative)
             && meta.is_dir()
         {
-            return Err(Error::NotAFile(opened.absolute.clone()));
+            return Err(Error::NotAFile(opened.absolute));
         }
         let parent = opened
             .relative
@@ -96,7 +96,7 @@ impl Watches {
                 Error::IoMessage(error)
             }
         })?;
-        let target = opened.absolute.clone();
+        let target = opened.absolute;
         {
             let state = self.lock();
             if state.closed {

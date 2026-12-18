@@ -1,10 +1,11 @@
 use std::collections::BTreeSet;
 use std::io::{Read as _, Write as _};
-use std::net::TcpListener;
+use std::net::{IpAddr, Ipv4Addr, TcpListener};
 use std::sync::Arc;
 
 use super::*;
 use crate::manifest::Method;
+use crate::runtime::net::with_lookup;
 
 #[test]
 fn a_cancelled_fetch_does_not_start_a_request() {
@@ -110,8 +111,11 @@ cat > /dev/null
         body: Vec::new(),
     };
     let cancel = AtomicBool::new(false);
-    let error = kg_core::http::with_test_curl(&program, || execute(&grants, &request, &cancel))
-        .unwrap_err();
+    let error = with_lookup(
+        |_, _| Ok(vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))]),
+        || kg_core::http::with_test_curl(&program, || execute(&grants, &request, &cancel)),
+    )
+    .unwrap_err();
     assert_eq!(
         error.kind(),
         Some("redirect-refused"),
@@ -125,4 +129,30 @@ cat > /dev/null
         ),
         "the downgrade target was contacted"
     );
+}
+
+#[test]
+fn a_remote_fetch_that_resolves_to_a_private_address_is_refused() {
+    let grants = vec![Fetch {
+        host: "api.example.test".into(),
+        methods: BTreeSet::from([Method::Get]),
+    }];
+    let request = Request {
+        url: Url::parse("https://api.example.test/x").unwrap(),
+        method: "GET".into(),
+        headers: Vec::new(),
+        body: Vec::new(),
+    };
+    let cancel = AtomicBool::new(false);
+    let error = with_lookup(
+        |_, _| Ok(vec![IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))]),
+        || execute(&grants, &request, &cancel),
+    )
+    .unwrap_err();
+    assert!(
+        error.message().contains("169.254.169.254"),
+        "{}",
+        error.message()
+    );
+    assert_eq!(error.kind(), None);
 }

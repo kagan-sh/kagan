@@ -1,4 +1,6 @@
 #[cfg(unix)]
+use std::net::{IpAddr, Ipv4Addr};
+#[cfg(unix)]
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -10,6 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::*;
+#[cfg(unix)]
+use crate::runtime::net::with_lookup;
 
 #[test]
 fn dest_stays_inside_the_data_folder() {
@@ -110,17 +114,22 @@ impl Fixture {
 fn download(case: &Case<'_>, cancel: &Arc<AtomicBool>) -> Result<HostValue, HostError> {
     let root = files::hold(case.data).unwrap();
     let url = Url::parse(case.url).unwrap();
-    kg_core::http::with_test_curl(case.program, || {
-        execute(
-            &root,
-            case.grants,
-            &url,
-            Path::new(case.relative),
-            digest(case.expected).unwrap(),
-            case.limit,
-            cancel,
-        )
-    })
+    with_lookup(
+        |_, _| Ok(vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))]),
+        || {
+            kg_core::http::with_test_curl(case.program, || {
+                execute(
+                    &root,
+                    case.grants,
+                    &url,
+                    Path::new(case.relative),
+                    digest(case.expected).unwrap(),
+                    case.limit,
+                    cancel,
+                )
+            })
+        },
+    )
 }
 
 #[cfg(unix)]
@@ -336,4 +345,35 @@ fn cancelling_an_in_flight_download_kills_curl_and_cleans_up() {
     assert_eq!(error.kind(), Some("cancelled"), "{error}");
     assert!(resumed.elapsed() < Duration::from_secs(2));
     assert_eq!(names(data.path()), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_download_host_that_resolves_private_is_refused_before_curl() {
+    let fixture = Fixture::new("reply_body='payload'", &[("cdn.example.test", 1024)]);
+    let expected = "239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5";
+    let cancel = Arc::new(AtomicBool::new(false));
+    let root = files::hold(fixture.data.path()).unwrap();
+    let url = Url::parse("https://cdn.example.test/tool.tgz").unwrap();
+    let error = with_lookup(
+        |_, _| Ok(vec![IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))]),
+        || {
+            execute(
+                &root,
+                &fixture.grants,
+                &url,
+                Path::new("tool.tgz"),
+                digest(expected).unwrap(),
+                1024,
+                &cancel,
+            )
+        },
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("169.254.169.254"), "{error}");
+    assert!(
+        !fixture.root.path().join("urls.txt").exists(),
+        "fake curl ran for a refused destination"
+    );
+    assert_eq!(names(fixture.data.path()), Vec::<String>::new());
 }

@@ -1376,7 +1376,7 @@ fn installed_at(root: &Path) -> Plugin {
     let root = dunce::canonicalize(root).unwrap();
     let manifest = read_manifest(&root).unwrap();
     let approved = serde_json::to_value(Grant::of(&manifest)).unwrap();
-    plugin_record(&root, manifest.id.clone(), approved)
+    plugin_record(&root, manifest.id, approved)
 }
 
 const IDLE_PLUGIN: &str = "dev.test.idle";

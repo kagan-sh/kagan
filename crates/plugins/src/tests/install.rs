@@ -1051,7 +1051,7 @@ fn a_second_install_is_refused_while_one_waits_for_approval(cx: &mut TestAppCont
     open(cx, &[]);
     let source = plugin.path().display().to_string();
     let first = plugin_op(cx, install(source.clone(), None, None));
-    let second = plugin_op(cx, install(source.clone(), None, None));
+    let second = plugin_op(cx, install(source, None, None));
     let error = cx
         .foreground_executor()
         .block_test(second)

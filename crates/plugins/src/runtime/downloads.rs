@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 use url::Url;
 
+use super::net;
 use crate::area::{from_host, to_host};
 use crate::files::{self, Root};
 use crate::manifest::Download;
@@ -307,6 +308,7 @@ fn execute(
     limit: u64,
     cancel: &AtomicBool,
 ) -> Result<HostValue, HostError> {
+    net::check_url(url).map_err(HostError::new)?;
     let parent = relative
         .parent()
         .unwrap_or_else(|| Path::new(""))
@@ -320,7 +322,11 @@ fn execute(
         .file_name()
         .ok_or_else(|| HostError::new("download destination needs a file name"))?;
     let cap_grants = grants.to_vec();
-    let cap = move |url: &Url| authorize(url, &cap_grants).map_err(|error| error.to_string());
+    let cap = move |url: &Url| {
+        let limit = authorize(url, &cap_grants).map_err(|error| error.to_string())?;
+        net::check_url(url)?;
+        Ok(limit)
+    };
     let outcome = write_atomic(
         &root.dir,
         relative,
