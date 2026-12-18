@@ -165,30 +165,17 @@ record([
 #[test]
 fn crypto_supports_random_bytes_uuids_and_random_values() {
     let (probe, records) = Probe::new();
-    let source = r#"
-import { record } from "probe";
-import { randomBytes, randomUUID, getRandomValues, createHash } from "crypto";
-
-const bytes = randomBytes(8);
-const uuid = randomUUID();
-const filled = new Uint8Array(4);
-const same = getRandomValues(filled) === filled;
-const empty = createHash("sha256").update("").digest("hex");
-const base64 = createHash("sha256").update("").digest("base64");
-record([
-  bytes instanceof Uint8Array,
-  bytes.length,
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(uuid),
-  same,
-  filled.length,
-  empty,
-  base64,
-].join("|"));
-"#;
-    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let expected = "true|8|true|true|4|\
-        e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855|\
-        47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+    let source = super::support::crypto_probe(
+        "import { randomBytes, randomUUID, getRandomValues, createHash } from \"crypto\";\n\
+         const crypto = { randomBytes, randomUUID, getRandomValues, createHash };",
+        "",
+    );
+    let (_root, _script) = load(&[("main.js", &source)], probe.modules(), limits()).expect("load");
+    let expected = format!(
+        "true|8|true|true|4|{}|{}",
+        super::support::EMPTY_SHA256_HEX,
+        super::support::EMPTY_SHA256_BASE64
+    );
     assert_eq!(&*records.borrow(), &[expected]);
 }
 
