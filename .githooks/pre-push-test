@@ -139,7 +139,7 @@ new_repo() {
   cp "$root/scripts/ast-grep-version" "$repo/scripts/ast-grep-version"
   cp "$root/scripts/jscpd-version" "$repo/scripts/jscpd-version"
   cp "$root/scripts/cargo-mutants-version" "$repo/scripts/cargo-mutants-version"
-  for name in glossary-check leftover-check test-env-check size-budget crate-boundaries view-colors notices-check comment-check; do
+  for name in glossary-check leftover-check test-env-check size-budget crate-boundaries view-colors notices-check comment-check jscpd-check; do
     cat > "$repo/scripts/$name.sh" << EOF
 #!/bin/sh
 printf '%s\\n' "sh scripts/$name.sh \$*" >> "\$LOG"
@@ -386,7 +386,7 @@ printf '%s\n' 'fn ready() {}' >> "$repo/crates/ui/src/lib.rs"
 commit 'fix: ready'
 run_ready
 expect 0 "plain ready"
-logged 'jscpd --config .config/jscpd.json' "plain ready"
+logged 'sh scripts/jscpd-check.sh' "plain ready"
 grep -q '^READY ' "$LOG.out" || fail "ready did not print READY: $(cat "$LOG.out")"
 JSCPD_VERSION=5.3.0
 run_ready

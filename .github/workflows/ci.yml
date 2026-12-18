@@ -150,7 +150,35 @@ jobs:
       - if: needs.scope.outputs.skip != 'true'
         env:
           npm_config_ignore_scripts: "true"
-        run: npx --yes "jscpd@$(tr -d '[:space:]' < scripts/jscpd-version)" --config .config/jscpd.json
+        run: sh scripts/jscpd-check.sh npx --yes "jscpd@$(tr -d '[:space:]' < scripts/jscpd-version)"
+      - if: needs.scope.outputs.skip != 'true'
+        name: Copy guard probe
+        run: |
+          set -eu
+          probe=$(mktemp -d)
+          trap 'rm -rf -- "${probe:?}"' EXIT
+          mkdir -p "$probe/scripts" "$probe/.config"
+          cp scripts/jscpd-check.sh "$probe/scripts/"
+          printf '%s\n' 'clones 1' 'duplicated_lines 10' > "$probe/.config/jscpd-baseline.txt"
+          cat > "$probe/jscpd" <<'EOF'
+          #!/bin/sh
+          out=
+          while [ $# -gt 0 ]; do
+            if [ "$1" = --output ]; then out=$2; shift 2; continue; fi
+            shift
+          done
+          printf '{"statistics":{"total":{"clones":%s,"duplicatedLines":%s}},"duplicates":[{"firstFile":{"name":"a.rs","start":1,"end":10},"secondFile":{"name":"b.rs","start":1,"end":10},"lines":10}]}\n' "$PROBE_CLONES" "$PROBE_LINES" > "$out/jscpd-report.json"
+          EOF
+          chmod +x "$probe/jscpd"
+          PROBE_CLONES=1 PROBE_LINES=10 sh "$probe/scripts/jscpd-check.sh" "$probe/jscpd"
+          if PROBE_CLONES=2 PROBE_LINES=20 sh "$probe/scripts/jscpd-check.sh" "$probe/jscpd" > "$probe/out" 2>&1; then
+            echo "copy guard: a raised count passed" >&2
+            exit 1
+          fi
+          grep -q 'clones 2, above the baseline of 1' "$probe/out" ||
+            { echo "copy guard: the raised count was not reported" >&2; cat "$probe/out" >&2; exit 1; }
+          grep -q 'a.rs:1-10 <-> b.rs:1-10' "$probe/out" ||
+            { echo "copy guard: the copy was not printed" >&2; cat "$probe/out" >&2; exit 1; }
       - if: needs.scope.outputs.skip != 'true'
         name: Size budget
         env:
