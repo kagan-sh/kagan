@@ -40,12 +40,12 @@ jobs:
           BODY: ${{ github.event.pull_request.body }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          out=$(sh scripts/size-budget.sh --base "origin/$BASE_REF")
+          out=$(python3 -I scripts/check.py size-budget --base "origin/$BASE_REF")
           cost=$(printf '%s\n' "$out" | sed -n '/^Cost:/p')
           if [ -n "$(git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD" -- crates/ui)" ]; then
             export UI_CHANGED=1
           fi
-          printf '%s' "$BODY" | SIZE_COST="$cost" sh scripts/pr-body-check.sh
+          printf '%s' "$BODY" | SIZE_COST="$cost" python3 -I scripts/check.py pr-body
       - name: Say a behaviour change in docs/behaviour.md
         if: github.event.pull_request.user.login != 'dependabot[bot]'
         env:
@@ -54,4 +54,4 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -o pipefail
-          git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD" | sh scripts/behaviour-check.sh
+          git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD" | python3 -I scripts/check.py behaviour

@@ -363,12 +363,8 @@ def selftest():
     sys.exit(0 if ok else 1)
 
 
-def main():
-    if sys.argv[1:] == ["--selftest"]:
-        selftest()
-    if len(sys.argv) != 3:
-        sys.exit("usage: wincheck.py <repo> <base> | --selftest")
-    repo, base = sys.argv[1], sys.argv[2]
+def run(repo, base, out=None):
+    out = out or sys.stdout
     files = subprocess.run(
         ["git", "-C", repo, "diff", "--name-only", "--diff-filter=d", f"{base}...HEAD", "--", "*.rs"],
         capture_output=True, text=True, check=True,
@@ -387,9 +383,17 @@ def main():
     for src in sorted(srcs):
         problems += crate_check(src, repo)
     for p in problems:
-        print(p)
-    print(f"wincheck: {len(files)} files, {len(problems)} findings")
-    sys.exit(1 if problems else 0)
+        print(p, file=out)
+    print(f"wincheck: {len(files)} files, {len(problems)} findings", file=out)
+    return 1 if problems else 0
+
+
+def main():
+    if sys.argv[1:] == ["--selftest"]:
+        selftest()
+    if len(sys.argv) != 3:
+        sys.exit("usage: wincheck.py <repo> <base> | --selftest")
+    sys.exit(run(sys.argv[1], sys.argv[2]))
 
 
 if __name__ == "__main__":
