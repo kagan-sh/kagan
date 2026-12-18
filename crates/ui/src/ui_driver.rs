@@ -12,8 +12,8 @@ use gpui::{
 };
 use kg_core::{UiJob, Workspace};
 use kg_domain::{
-    BrowserOp, BrowserSnapshot, OpError, OpResult, PageAction, SurfaceOp, UI_PERSON_ONLY,
-    UI_UNAVAILABLE, UiElement, UiOp, UiSnapshot,
+    BrowserOp, BrowserSnapshot, DropSide, OpError, OpResult, PageAction, PluginId, SurfaceOp,
+    UI_PERSON_ONLY, UI_UNAVAILABLE, UiElement, UiOp, UiSnapshot,
 };
 
 use crate::kagan::browser::{act, snapshot};
@@ -99,7 +99,50 @@ fn page_ref(element_id: &str) -> Option<(&str, u32)> {
     Some((parent, ref_id.parse().ok()?))
 }
 
+fn page_target(element_id: &str, cx: &mut gpui::AsyncApp) -> Option<(PluginId, String, u32)> {
+    let (parent, ref_id) = page_ref(element_id)?;
+    cx.update(|cx| crate::kagan::web_panel::panel_for_node(parent, cx))
+        .map(|(plugin, panel)| (plugin, panel, ref_id))
+}
+
+async fn run_page_script(
+    plugin: &PluginId,
+    panel: &str,
+    parent: &str,
+    handle: AnyWindowHandle,
+    index: u32,
+    script: &str,
+    cx: &mut gpui::AsyncApp,
+) -> Result<OpResult, OpError> {
+    let shown = cx
+        .update_window(handle, |_, window, cx| {
+            crate::ui_dispatch::render_frame(window, cx);
+            crate::ui_dispatch::snapshot(window, index)
+                .elements
+                .into_iter()
+                .any(|element| element.id == parent && element.visible)
+        })
+        .map_err(|_| closed())?;
+    if !shown {
+        return Err(OpError::NotFound("the web panel is not on screen".into()));
+    }
+    let text = crate::kagan::web_panel::evaluate_action(plugin, panel, script, handle, cx).await?;
+    snapshot::parse_info(&text)?;
+    Ok(OpResult::Done)
+}
+
 async fn page_action(op: &UiOp, cx: &mut gpui::AsyncApp) -> Result<Option<OpResult>, OpError> {
+    if let UiOp::Drag {
+        from,
+        to,
+        at,
+        within,
+        hold,
+        window,
+    } = op
+    {
+        return page_drag(from, to, *at, within.as_deref(), *hold, *window, cx).await;
+    }
     let (element_id, index) = match op {
         UiOp::Click {
             element_id, window, ..
@@ -118,11 +161,7 @@ async fn page_action(op: &UiOp, cx: &mut gpui::AsyncApp) -> Result<Option<OpResu
         } => (element_id, *window),
         _ => return Ok(None),
     };
-    let target = page_ref(element_id).and_then(|(parent, ref_id)| {
-        cx.update(|cx| crate::kagan::web_panel::panel_for_node(parent, cx))
-            .map(|(plugin, panel)| (plugin, panel, ref_id))
-    });
-    let Some((plugin, panel, ref_id)) = target else {
+    let Some((plugin, panel, ref_id)) = page_target(element_id, cx) else {
         return match op {
             UiOp::Fill { .. } => Err(OpError::Invalid(
                 "fill needs a web page ref; use kg ui click and kg ui type for kagan's own fields"
@@ -137,18 +176,6 @@ async fn page_action(op: &UiOp, cx: &mut gpui::AsyncApp) -> Result<Option<OpResu
     };
     let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
     let parent = page_ref(element_id).map_or("", |(parent, _)| parent);
-    let shown = cx
-        .update_window(handle, |_, window, cx| {
-            crate::ui_dispatch::render_frame(window, cx);
-            crate::ui_dispatch::snapshot(window, index)
-                .elements
-                .into_iter()
-                .any(|element| element.id == parent && element.visible)
-        })
-        .map_err(|_| closed())?;
-    if !shown {
-        return Err(OpError::NotFound("the web panel is not on screen".into()));
-    }
     let action = match op {
         UiOp::Click { .. } => PageAction::Click { ref_id },
         UiOp::Fill { text, .. } => PageAction::Fill { ref_id, text },
@@ -158,10 +185,55 @@ async fn page_action(op: &UiOp, cx: &mut gpui::AsyncApp) -> Result<Option<OpResu
         _ => return Ok(None),
     };
     let script = act::script(&action).map_err(OpError::Invalid)?;
-    let text =
-        crate::kagan::web_panel::evaluate_action(&plugin, &panel, &script, handle, cx).await?;
-    snapshot::parse_info(&text)?;
-    Ok(Some(OpResult::Done))
+    Ok(Some(
+        run_page_script(&plugin, &panel, parent, handle, index, &script, cx).await?,
+    ))
+}
+
+async fn page_drag(
+    from: &str,
+    to: &str,
+    at: DropSide,
+    within: Option<&str>,
+    hold: bool,
+    index: u32,
+    cx: &mut gpui::AsyncApp,
+) -> Result<Option<OpResult>, OpError> {
+    let from_target = page_target(from, cx);
+    let to_target = page_target(to, cx);
+    if from_target.is_none() && to_target.is_none() {
+        return Ok(None);
+    }
+    cx.update(|cx| crate::ui_dispatch::ensure_no_active_drag(cx))?;
+    let (Some((plugin, panel, from_ref)), Some((to_plugin, to_panel, to_ref))) =
+        (from_target, to_target)
+    else {
+        return Err(OpError::Invalid(
+            "drag cannot cross between a web page and kagan's own controls".into(),
+        ));
+    };
+    if plugin != to_plugin || panel != to_panel {
+        return Err(OpError::Invalid(
+            "a web page drag needs both refs on the same panel".into(),
+        ));
+    }
+    if within.is_some() {
+        return Err(OpError::Invalid(
+            "drag --within needs kagan's own controls; a web page ref is already the control"
+                .into(),
+        ));
+    }
+    if hold {
+        return Err(OpError::Invalid(
+            "drag --hold needs kagan's own controls; a web page drag runs in one step".into(),
+        ));
+    }
+    let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
+    let parent = page_ref(from).map_or("", |(parent, _)| parent);
+    let script = act::drag(from_ref, to_ref, at);
+    Ok(Some(
+        run_page_script(&plugin, &panel, parent, handle, index, &script, cx).await?,
+    ))
 }
 
 async fn snapshot_with_pages(index: u32, cx: &mut gpui::AsyncApp) -> Result<OpResult, OpError> {
