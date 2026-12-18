@@ -116,8 +116,11 @@ fn a_csv_preview_lays_out_its_header_and_rows(cx: &mut TestAppContext) {
     let first = bounds_of(cx, window, "preview-csv-row-0");
     let second = bounds_of(cx, window, "preview-csv-row-1");
     assert!(header.size.height > gpui::px(0.));
-    assert!(first.origin.y >= header.origin.y);
-    assert!(second.origin.y > first.origin.y);
+    assert!(first.origin.y >= header.bottom());
+    assert!(second.origin.y >= first.bottom());
+    let head0 = bounds_of(cx, window, "preview-csv-head-0");
+    let head1 = bounds_of(cx, window, "preview-csv-head-1");
+    assert!(head1.origin.x >= head0.right());
 }
 
 #[gpui::test]

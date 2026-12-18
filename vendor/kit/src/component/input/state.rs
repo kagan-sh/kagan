@@ -2,6 +2,7 @@ use crate::base::OtpState;
 use crate::component::root::WindowState;
 use gpui::{App, Bounds, Entity, FocusHandle, Focusable as _, Pixels, SharedString, Window};
 use ropey::Rope;
+use std::rc::Rc;
 
 use super::{EditorState, InputState, TextareaState};
 
@@ -74,6 +75,15 @@ impl TextInputState {
     ) {
         dispatch!(self, |state| state.update(cx, |state, _| state
             .install_token_hover_presentation(hover_listener)))
+    }
+
+    pub(crate) fn context_menu_misspelling(
+        &self,
+    ) -> Rc<dyn Fn(&App) -> Option<crate::base::input::Misspelling>> {
+        dispatch!(self, |state| {
+            let state = state.downgrade();
+            Rc::new(move |cx: &App| state.upgrade()?.read(cx).context_menu_misspelling(cx))
+        })
     }
 
     pub(crate) fn entity_id(&self) -> gpui::EntityId {
@@ -150,6 +160,23 @@ impl TextInputState {
     ) {
         dispatch!(self, |state| state
             .update(cx, |state, _| state.ensure_highlighter_factory(factory)))
+    }
+
+    pub(crate) fn on_context_menu(
+        &self,
+        handler: Rc<
+            dyn Fn(
+                crate::base::input::NativeMenu,
+                crate::base::input::InputContextMenuCapabilities,
+                gpui::Point<gpui::Pixels>,
+                &mut Window,
+                &mut App,
+            ),
+        >,
+        cx: &mut App,
+    ) {
+        dispatch!(self, |state| state
+            .update(cx, |state, _| state.on_context_menu(handler)))
     }
 
     /// The selection a long press made, laid out for its handles and menu.
