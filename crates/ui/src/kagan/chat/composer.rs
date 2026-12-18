@@ -4,14 +4,14 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Paste, Textarea};
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Paste, Textarea};
+use kg_kit::component::menu::PopupMenuItem;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 use std::path::PathBuf;
 
 use super::ChatView;

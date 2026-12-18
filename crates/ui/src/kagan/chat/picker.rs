@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use gpui::{App, Context, Focusable as _, ScrollStrategy, UniformListScrollHandle, Window};
-use gpui_kit::assets::IconName;
+use kg_kit::icons::IconName;
 
 use super::draft;
 use super::{ActivePopover, ChatView};

@@ -3,10 +3,10 @@ use gpui::{
     AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_kit::component::{FocusableExt as _, h_flex};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::Input;
+use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
+use kg_kit::component::{FocusableExt as _, h_flex};
 
 use super::Page;
 use super::doors::{bracket, word};

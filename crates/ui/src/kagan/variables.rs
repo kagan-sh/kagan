@@ -5,10 +5,10 @@ use gpui::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{EnvOp, Op, OpResult, ProjectId};
+use kg_kit::component::input::{Input, InputState};
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

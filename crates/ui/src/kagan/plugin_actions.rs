@@ -4,11 +4,11 @@ use gpui::{
     AppContext as _, Context, Entity, KeyBinding, PathPromptOptions, Subscription, Task, Window,
     actions,
 };
-use gpui_kit::component::input::{InputEvent, InputState};
 use kg_core::Workspace;
 use kg_domain::{
     Listing, Op, OpError, OpResult, OutdatedPlugin, PluginId, PluginOp, RailAction, is_git_source,
 };
+use kg_kit::component::input::{InputEvent, InputState};
 use kg_plugins::PluginHost;
 
 use super::Kagan;

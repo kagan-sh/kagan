@@ -7,13 +7,13 @@ use gpui::{
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px, relative,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::Input;
+use kg_kit::component::kbd::Kbd;
+use kg_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use kg_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
@@ -336,7 +336,7 @@ impl Kagan {
                     .flex()
                     .items_center()
                     .child(if enter {
-                        Icon::new(gpui_kit::assets::IconName::CornerDownLeft)
+                        Icon::new(kg_kit::icons::IconName::CornerDownLeft)
                             .with_size(px(fixed::KIND_COLUMN))
                             .into_any_element()
                     } else {

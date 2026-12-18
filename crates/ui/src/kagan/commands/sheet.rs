@@ -2,11 +2,11 @@ use gpui::{
     Context, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity,
     div, px,
 };
-use gpui_kit::component::StyledExt as _;
-use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, v_flex};
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, KeyPlatform, SHORTCUTS, ShortcutGroup};
+use kg_kit::component::StyledExt as _;
+use kg_kit::component::command::{Command, CommandGroup, CommandItem};
+use kg_kit::component::{ActiveTheme as _, IndexPath, v_flex};
 
 use super::{CommandList, holds, key_item, strokes};
 use crate::design::geometry::pages;

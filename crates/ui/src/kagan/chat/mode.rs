@@ -4,14 +4,14 @@ use gpui::{
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::WindowExt as _;
+use kg_kit::component::popover::Popover;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
+use kg_kit::icons::IconName;
 
 use super::composer::{Shown, interactive_chip};
 use super::{ChatView, ComposerMenu, PickComposerRow};

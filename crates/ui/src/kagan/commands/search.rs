@@ -5,10 +5,10 @@ use gpui::{
     Context, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px, relative,
 };
-use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{Found, Op, OpResult, SEARCH_DEFAULT, ThreadOp};
+use kg_kit::component::command::{Command, CommandGroup, CommandItem};
+use kg_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 
 use super::CommandList;
 use crate::design::geometry::pages;

@@ -2,10 +2,10 @@ use gpui::{
     App, ClipboardItem, ElementId, Global, InteractiveElement as _, ParentElement as _, Role,
     Window, actions, div,
 };
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_core::{Updater, Workspace};
 use kg_domain::{InstallKind, Op, OpResult, UpdateOp, UpdateState};
+use kg_kit::component::WindowExt as _;
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 
 use super::Toast;
 use crate::ui_observe::UiObserveExt as _;

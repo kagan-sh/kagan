@@ -5,12 +5,12 @@ use gpui::{
     Anchor, AnyElement, App, Context, Entity, IntoElement, ParentElement as _, ScrollHandle,
     SharedString, Styled as _, Task, Window, actions, div, px, relative,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::{
     Op, OpError, OpResult, ProjectId, Run, ThreadOp, UsageOp, UsageProvider, UsageStatus, UsageView,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
 
 use super::controls::{control, tip};
 use crate::theme::{SpaceStep, Tone, TypeScale as _, fixed, radius, space};
@@ -221,7 +221,7 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
                 .items_center()
                 .gap(px(fixed::GAP_ICON))
                 .child(
-                    Icon::new(gpui_kit::assets::IconName::ChartPie)
+                    Icon::new(kg_kit::icons::IconName::ChartPie)
                         .small()
                         .text_color(muted),
                 )
@@ -246,7 +246,7 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
             hint: Some(SharedString::from(label)),
             ..Facts::button("Usage")
         },
-        gpui_kit::component::popover::Popover::new("usage-popover")
+        kg_kit::component::popover::Popover::new("usage-popover")
             .anchor(Anchor::BottomLeft)
             .trigger(trigger)
             .open(open)

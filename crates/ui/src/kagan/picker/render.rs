@@ -8,11 +8,11 @@ use gpui::{
     IntoElement, ParentElement as _, Render, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored, deferred, div, px,
 };
-use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_domain::{Program, ProgramSource};
+use kg_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::list::version_of;
 use super::mark::program_mark;

@@ -9,12 +9,10 @@ use kg_domain::{
 };
 use serde_json::json;
 
-#[cfg(target_os = "macos")]
-use super::close_surface;
-use super::{manifest, open_surface, run, tab_to, wide, write_plugin};
+use super::{close_surface, manifest, open_surface, run, tab_to, wide, write_plugin};
 use crate::tests::kagan::{
     add_project, approvals_waiting, bounds_of, chord, click, focused_of, label,
-    open_with_plugins_then, plugin_log, pressed, shows, wait_until,
+    open_with_plugins_then, plugin_log, press_key, pressed, shows, wait_until,
 };
 
 pub(in crate::tests) const WEB_PANEL: &str = "dev.test.web-panel";
@@ -161,6 +159,35 @@ fn keyboard_reaches_a_plugin_page_and_focuses_it(cx: &mut TestAppContext) {
         !page.focused(),
         "focus leaving the slot did not take the keyboard back from the page"
     );
+}
+
+#[gpui::test]
+fn enter_and_space_close_a_web_page_only_from_its_close_button(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let center = web_panel_id(WEB_PANEL, "stage");
+    let body_id = format!("panel-{WEB_PANEL}-stage-body");
+    for key in ["enter", "space"] {
+        open_surface(cx, WEB_PANEL, "stage").unwrap();
+        wait_until(cx, |cx| shows(cx, window, &center));
+        tab_to(cx, window, &body_id);
+        assert_eq!(focused_of(cx, window, &body_id), Some(true));
+        assert!(page.focused(), "the page takes the keyboard");
+        press_key(cx, window, key);
+        assert!(
+            shows(cx, window, &center),
+            "{key} inside the page closed it"
+        );
+        assert!(shows(cx, window, "surface-page"));
+
+        close_surface(cx, WEB_PANEL, "stage").unwrap();
+        cx.run_until_parked();
+        open_surface(cx, WEB_PANEL, "stage").unwrap();
+        wait_until(cx, |cx| shows(cx, window, &center));
+        assert_eq!(focused_of(cx, window, "surface-close"), Some(true));
+        press_key(cx, window, key);
+        wait_until(cx, |cx| !shows(cx, window, &center));
+        assert!(!shows(cx, window, "surface-page"));
+    }
 }
 
 #[gpui::test]

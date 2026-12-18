@@ -4,9 +4,9 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement as _,
     IntoElement, ParentElement as _, RenderOnce, Role, SharedString, Styled as _, Window, div, px,
 };
-use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_kit::component::{
+use kg_kit::component::button::{Button as KitButton, ButtonVariants as _};
+use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
+use kg_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Placement, Selectable, Sizable as _,
 };
 

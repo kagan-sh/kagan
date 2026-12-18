@@ -4,9 +4,9 @@ use gpui::{
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px,
     uniform_list,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
 
 use super::super::{ChatView, option_menu};
 use super::{Choice, Kind, Line, Picker, Trigger};

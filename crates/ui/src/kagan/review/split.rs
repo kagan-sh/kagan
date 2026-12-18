@@ -3,8 +3,8 @@ use std::ops::Range;
 use gpui::{
     AnyElement, App, Context, IntoElement, ParentElement as _, Pixels, Styled as _, div, px,
 };
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_domain::{DiffLine, DiffSide};
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::lines::{fold_key, gutter, line_fade, line_key, line_width, owns_comment, row_height};
 use super::rows::{ReviewRow, SplitRow, split_rows};

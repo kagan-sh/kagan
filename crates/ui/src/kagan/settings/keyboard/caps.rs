@@ -10,7 +10,7 @@ pub(super) fn caps(id: &str, strokes: &[Keystroke]) -> Vec<Keycap> {
         .map(|(at, stroke)| {
             Keycap::new(
                 format!("shortcut-{id}-{at}"),
-                gpui_kit::component::kbd::Kbd::format(stroke),
+                kg_kit::component::kbd::Kbd::format(stroke),
             )
         })
         .collect()

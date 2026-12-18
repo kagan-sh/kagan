@@ -5,9 +5,9 @@ use gpui::{
     AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::v_flex;
 use kg_domain::{ProjectId, SetupFile};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::v_flex;
 
 use super::{StartFolder, setup_announcement, setup_script};
 use crate::kagan::Kagan;
@@ -157,7 +157,7 @@ impl Kagan {
                     .child("It runs with your environment values. kagan asks again only when the script changes."),
             )
             .child(
-                gpui_kit::component::h_flex()
+                kg_kit::component::h_flex()
                     .gap_sm(cx)
                     .child(design::Button::quiet("setup-skip", "Skip").on_click(skip))
                     .child(design::Button::primary("setup-run", "Run setup").on_click(run)),

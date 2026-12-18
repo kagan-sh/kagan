@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext};
-use gpui_kit::component::WindowExt as _;
 use kg_core::{Target, Updater, Workspace};
 use kg_domain::{Op, OpError, OpResult, UI_PERSON_ONLY, UiOp, UpdateState};
+use kg_kit::component::WindowExt as _;
 use serde_json::json;
 
 use crate::tests::kagan::{

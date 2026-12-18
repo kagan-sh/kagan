@@ -6,12 +6,12 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::PluginId;
+use kg_kit::component::input::{Input, InputEvent, InputState};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Sizable as _, h_flex};
 use serde_json::{Value, json};
 
 use super::{Change, Secret, save_value};

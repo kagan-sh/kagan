@@ -114,11 +114,11 @@ impl AssetSource for Assets {
         if let Some(bytes) = brand_bytes(path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
-        gpui_kit::assets::AllAssets.load(path)
+        kg_kit::icons::AllAssets.load(path)
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-        let mut paths = gpui_kit::assets::AllAssets.list(path)?;
+        let mut paths = kg_kit::icons::AllAssets.list(path)?;
         for (name, _) in BRAND {
             if name.starts_with(path) {
                 paths.push((*name).into());

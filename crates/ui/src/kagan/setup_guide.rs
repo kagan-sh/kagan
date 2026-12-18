@@ -2,11 +2,11 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div,
 };
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{
     Op, OpResult, PreferenceOp, ProgramOp, ProjectId, ProjectKind, SettingsOp, ThreadId,
 };
+use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_plugins::PluginHost;
 use serde_json::json;
 

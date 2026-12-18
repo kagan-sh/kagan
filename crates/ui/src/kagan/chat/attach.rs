@@ -9,12 +9,12 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, WeakEntity, Window, div, img,
     px, relative,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::popover::Popover;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::composer::{Shown, interactive_chip};
 use super::{ChatView, ComposerMenu, PickComposerRow};

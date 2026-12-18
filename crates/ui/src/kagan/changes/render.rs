@@ -6,12 +6,12 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
     Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use kg_core::Workspace;
 use kg_domain::{DiffFile, DiffScope, RepoNote, RepoWorktree};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::{ActivateChange, FileRef, Section, counts, kind, line, note_color, row_counts};
 use crate::design::{

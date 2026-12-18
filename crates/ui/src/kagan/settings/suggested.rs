@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 
 use gpui::{AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
-use gpui_kit::component::{ActiveTheme as _, h_flex};
+use kg_kit::component::{ActiveTheme as _, h_flex};
 use kg_plugins::PluginHost;
 use serde::Deserialize;
 
@@ -85,7 +85,7 @@ pub(in crate::kagan) fn plugin_mark(cx: &App) -> AnyElement {
         .w(size)
         .h(size)
         .text_color(cx.theme().muted_foreground)
-        .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Puzzle).size(size))
+        .child(kg_kit::component::Icon::new(kg_kit::icons::IconName::Puzzle).size(size))
         .into_any_element()
 }
 

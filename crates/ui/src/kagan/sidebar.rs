@@ -6,9 +6,9 @@ use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable as _, KeyBinding,
     ScrollHandle, SharedString, Subscription, Window, actions, px,
 };
-use gpui_kit::component::menu::PopupMenu;
 use kg_core::Workspace;
 use kg_domain::{PluginId, Project, ProjectId, ProjectKind, Thread, ThreadId};
+use kg_kit::component::menu::PopupMenu;
 
 mod menu;
 mod options;

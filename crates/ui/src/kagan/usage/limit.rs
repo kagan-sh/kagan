@@ -3,8 +3,8 @@ use gpui::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, canvas, div, fill, point, px,
     relative, size,
 };
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{ActiveTheme as _, h_flex};
 
 use super::view::mono;
 use crate::theme::{SpaceStep, Tone, TypeScale as _, fixed, space};

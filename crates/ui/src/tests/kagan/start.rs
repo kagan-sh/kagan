@@ -5,12 +5,12 @@ use gpui::InputEvent as _;
 use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, WindowBounds, px, size,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::kbd::Kbd;
 use kg_core::Workspace;
 use kg_domain::{EnvironmentProvider, ProjectId, ThreadId, ThreadStatus};
 #[cfg(unix)]
 use kg_domain::{InteractionOption, Op, ProjectOp};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::kbd::Kbd;
 
 use crate::kagan::{Kagan, NewThread, StopThread};
 
@@ -1655,9 +1655,8 @@ fn the_plugin_ask_keeps_the_folder_one_door_away(cx: &mut TestAppContext) {
 /// The drawn width of a kit control, in points.
 fn drawn_width(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f32 {
     cx.update_window(window, |_, window, _| {
-        let element =
-            gpui_kit::base::test_support::find(window, &[], &ElementId::Name(name.into()))
-                .unwrap_or_else(|| panic!("{name} is not drawn"));
+        let element = kg_kit::base::test_support::find(window, &[], &ElementId::Name(name.into()))
+            .unwrap_or_else(|| panic!("{name} is not drawn"));
         f32::from(element.bounds().size.width)
     })
     .unwrap()
@@ -1670,7 +1669,7 @@ pub(in crate::tests) fn choice_focused(
     name: &str,
 ) -> Option<bool> {
     cx.update_window(window, |_, window, _| {
-        gpui_kit::base::test_support::find(window, &[], &ElementId::Name(name.to_owned().into()))
+        kg_kit::base::test_support::find(window, &[], &ElementId::Name(name.to_owned().into()))
             .and_then(|element| element.focused())
     })
     .unwrap()

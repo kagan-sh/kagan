@@ -9,17 +9,17 @@ use gpui::{
     ScrollHandle, SharedString, StyleRefinement, Styled as _, Subscription, Window, actions, div,
     px,
 };
-use gpui_kit::base::TextSelection;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{InputEvent, TextareaState};
-use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
-use gpui_kit::component::scroll::Scrollbar;
-use gpui_kit::component::v_flex;
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
     EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, ProviderCatalog,
     ThreadCommand, ThreadId, ThreadOp, ThreadOption, program_label,
 };
+use kg_kit::base::TextSelection;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{InputEvent, TextareaState};
+use kg_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
+use kg_kit::component::scroll::Scrollbar;
+use kg_kit::component::v_flex;
 
 use handoff::Handoff;
 
@@ -1286,7 +1286,7 @@ fn jump_to_latest(
             },
             IconButton::secondary(
                 "chat-jump-button",
-                gpui_kit::assets::IconName::ArrowDown,
+                kg_kit::icons::IconName::ArrowDown,
                 "Jump to latest",
             )
             .focus(&focus)

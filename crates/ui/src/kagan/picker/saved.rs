@@ -3,12 +3,12 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
     WeakEntity, Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::PopupMenuItem;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
+use kg_kit::icons::IconName;
 
 use super::list::custom_command;
 use super::{Mode, Picker};

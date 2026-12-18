@@ -5,13 +5,13 @@ use gpui::{
     Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
     WeakEntity, Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, h_flex, v_flex};
 use kg_domain::{PluginId, RailAction};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::{Event, Sidebar, surface_event};
 use crate::design::{self, TypeScale as _};

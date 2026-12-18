@@ -6,9 +6,9 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription,
     WeakEntity, Window, div, px,
 };
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use kg_domain::{OpError, OpResult, PluginId};
+use kg_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use kg_kit::component::{Sizable as _, h_flex, v_flex};
 use serde_json::{Value, json};
 
 use super::Change;

@@ -5,10 +5,10 @@ use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _};
 use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, Sizable as _};
+use kg_kit::icons::IconName;
 
 use crate::design::geometry::chat::LIVE_PREVIEW_INDENT;
 use crate::design::{SpaceStep, space};

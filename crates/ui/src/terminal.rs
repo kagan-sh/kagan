@@ -12,9 +12,9 @@ use gpui::{
     Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas,
     div, fill, outline, point, px, size,
 };
-use gpui_kit::component::ActiveTheme as _;
 use kg_core::{Cell, Color, Grid, Weight, Workspace, WorkspaceEvent};
 use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
+use kg_kit::component::ActiveTheme as _;
 
 use crate::theme::terminal_color;
 use crate::ui_observe::UiObserveExt as _;
@@ -155,7 +155,7 @@ impl TerminalView {
 
     fn paste_menu(
         &mut self,
-        _: &gpui_kit::component::input::Paste,
+        _: &kg_kit::component::input::Paste,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -187,7 +187,7 @@ impl TerminalView {
 
     fn copy_menu(
         &mut self,
-        _: &gpui_kit::component::input::Copy,
+        _: &kg_kit::component::input::Copy,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

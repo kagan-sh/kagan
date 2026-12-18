@@ -4,7 +4,7 @@ use gpui::{AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::ThreadStatus;
 
-use gpui_kit::component::ActiveTheme as _;
+use kg_kit::component::ActiveTheme as _;
 
 use super::{
     bounds_of, click, open, row_top, run_program, run_shell, shows, thread_status, value_of,

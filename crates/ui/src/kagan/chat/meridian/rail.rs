@@ -4,8 +4,8 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div,
     px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
 
 use super::super::part::MessageMark;
 use super::{ChatView, Plot, share};

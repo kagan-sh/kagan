@@ -27,13 +27,13 @@ use gpui::{
     IntoElement, KeyBinding, ParentElement as _, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
 };
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::searchable_list::SearchableVec;
-use gpui_kit::component::select::{SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_core::{Approval, Workspace};
 use kg_domain::{NotifyLevel, PluginId};
+use kg_kit::component::input::{InputEvent, InputState};
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::searchable_list::SearchableVec;
+use kg_kit::component::select::{SelectEvent, SelectState};
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::Kagan;
 use super::question;

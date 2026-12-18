@@ -2,9 +2,9 @@ use gpui::{
     AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
+use kg_kit::icons::IconName;
 
 use super::ChatView;
 use crate::design::{IconButton, SpaceStep, control_height, space};

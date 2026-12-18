@@ -2,10 +2,10 @@ use gpui::{
     AnyElement, App, Context, ElementId, Focusable as _, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{h_flex, v_flex};
 use kg_domain::{Automation, AutomationTime, Clock, Link, Project, ProjectKind, program_label};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use kg_kit::component::{h_flex, v_flex};
 
 use super::Page;
 use super::doors::{bracket, word};
@@ -284,7 +284,7 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
             },
             crate::design::IconButton::new(
                 "automation-program-pick-button",
-                gpui_kit::assets::IconName::Ellipsis,
+                kg_kit::icons::IconName::Ellipsis,
                 "Pick an installed program",
             )
             .tooltip("Pick an installed program")

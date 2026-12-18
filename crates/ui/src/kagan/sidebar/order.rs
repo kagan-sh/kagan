@@ -2,8 +2,8 @@ use gpui::{
     App, AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement as _, Pixels, Point,
     Render, SharedString, Styled as _, Window, div, px,
 };
-use gpui_kit::component::ActiveTheme as _;
 use kg_domain::{Project, ProjectId, ProjectKind};
+use kg_kit::component::ActiveTheme as _;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Place {

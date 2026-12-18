@@ -3,9 +3,9 @@ use super::text::{layout, notice, renamed_from};
 use std::collections::BTreeSet;
 
 use gpui::{AppContext as _, Context, ScrollHandle, Task, Window};
-use gpui_kit::component::input::InputState;
 use kg_core::Workspace;
 use kg_domain::{DiffOp, Op, OpError, OpResult};
+use kg_kit::component::input::InputState;
 
 use super::rows::{ReviewRow, review_rows};
 

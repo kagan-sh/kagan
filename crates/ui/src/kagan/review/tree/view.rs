@@ -5,11 +5,11 @@ use gpui::{
     Action, AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
-use gpui_kit::assets::IconName;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use kg_domain::{DiffFile, DiffStatus};
+use kg_kit::component::input::Input;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use crate::design::{ROW_ONE_LINE, SpaceScale as _, SpaceStep, fixed, geometry::review, space};
 use crate::theme::{self, TypeScale as _};
@@ -201,9 +201,9 @@ impl Kagan {
                             let label = if target { "Tree" } else { "Path" };
                             let id = if target { "review-tree" } else { "review-path" };
                             let icon = if target {
-                                gpui_kit::assets::IconName::ListTree
+                                kg_kit::icons::IconName::ListTree
                             } else {
-                                gpui_kit::assets::IconName::List
+                                kg_kit::icons::IconName::List
                             };
                             let kagan = kagan.clone();
                             group = group.segment(

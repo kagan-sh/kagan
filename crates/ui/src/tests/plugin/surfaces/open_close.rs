@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::{
     BLANK, body, install_blank, install_pair, item, open_surface, replied, saved, show_thread,
-    surfaces, terminal_focused, wide,
+    surfaces, terminal_focused, web_panel_id, web_panel_shown, wide,
 };
 use crate::tests::kagan::{
     click, focused_of, label, open_with_plugins_then, press_key, run_shell, shows, thread_record,
@@ -96,6 +96,7 @@ fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "right-overlay-panel"));
     open_surface(cx, ALPHA, "page").unwrap();
     wait_until(cx, |cx| shows(cx, window, "surface-page"));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "page"));
     let left = saved(cx, "main.left-sidebar");
     let right = kagan.read_with(cx, |kagan, _| kagan.right_open());
 
@@ -124,6 +125,8 @@ fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
     );
     assert!(!shows(cx, window, "surface-page"));
     assert!(!shows(cx, window, &body(ALPHA, "side")));
+    assert!(!shows(cx, window, &web_panel_id(ALPHA, "side")));
+    assert!(!shows(cx, window, &web_panel_id(ALPHA, "page")));
     assert_eq!(saved(cx, "main.left-sidebar"), left);
     assert_eq!(kagan.read_with(cx, |kagan, _| kagan.right_open()), right);
 }
@@ -191,11 +194,13 @@ fn a_pending_close_yields_to_settings(cx: &mut TestAppContext) {
     show_thread(cx, window);
     open_surface(cx, ALPHA, "page").unwrap();
     wait_until(cx, |cx| shows(cx, window, "surface-page"));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "page"));
     tap_then_settings(cx, window, &kagan);
     cx.run_until_parked();
     assert!(shows(cx, window, "settings-page"));
     assert!(!terminal_focused(cx, window, &kagan));
     assert!(!shows(cx, window, "surface-page"));
+    assert!(!shows(cx, window, &web_panel_id(ALPHA, "page")));
 }
 
 #[gpui::test]

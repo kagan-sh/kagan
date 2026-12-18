@@ -3,7 +3,7 @@ use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
     Role, SharedString, Styled as _, Window, div,
 };
-use gpui_kit::component::ActiveTheme as _;
+use kg_kit::component::ActiveTheme as _;
 
 use super::surface::Slot;
 pub(crate) mod agent;

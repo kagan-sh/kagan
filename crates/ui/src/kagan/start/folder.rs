@@ -6,9 +6,9 @@ use gpui::{
     div, px,
 };
 use gpui::{InteractiveElement as _, StatefulInteractiveElement as _};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{h_flex, v_flex};
 
 use super::{BranchPick, Branches, StartFolder, base_label};
 use crate::kagan::controls::{dispatch, note};

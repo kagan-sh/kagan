@@ -5,9 +5,9 @@ use gpui::{
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Styled as _,
     Subscription, Task, Window, actions, div,
 };
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, Skill, SkillOp, SkillSource, SkillTemplate};
+use kg_kit::component::input::{InputEvent, InputState, TextareaState};
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};

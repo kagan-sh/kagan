@@ -9,14 +9,14 @@ use crate::kagan::commands::search as commands_search;
 use crate::kagan::commands::state as commands_state;
 use crate::kagan::{Kagan, screen_read};
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::kbd::Kbd;
 use kg_core::Workspace;
 #[cfg(unix)]
 use kg_domain::UiOp;
 use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, WindowOp};
 #[cfg(unix)]
 use kg_domain::{Link, PluginId, Thread, ThreadId, ThreadOp, ThreadStatus, Timestamp};
+use kg_kit::component::input::InputEvent;
+use kg_kit::component::kbd::Kbd;
 
 use crate::tests::kagan::{
     chord, click, focused_name, install_navigator, label, open, open_with_plugins_then, press_key,

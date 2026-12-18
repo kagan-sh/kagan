@@ -888,8 +888,8 @@ pub(super) fn failure(slot: &str, cx: &App) -> Option<String> {
 
 fn paint_theme(view: &Entity<kg_webview::WebView>, cx: &mut App) {
     let native = match crate::theme::ThemeState::global(cx).read(cx).mode {
-        gpui_kit::component::ThemeMode::Light => kg_webview::Theme::Light,
-        gpui_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
+        kg_kit::component::ThemeMode::Light => kg_webview::Theme::Light,
+        kg_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
     };
     let script = web::theme_refresh(cx);
     view.update(cx, |view, _| {

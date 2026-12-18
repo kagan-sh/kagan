@@ -83,8 +83,8 @@ fn left_edge(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f3
     f32::from(bounds_of(cx, window, name).origin.x)
 }
 
-// The divider's band reaches 4 px into the panel it edges (gpui-base keeps that private, so the
-// number is repeated here on purpose). The page's box must start past it.
+// The divider's band reaches 4 px into the panel it edges (kg-kit::base keeps that private, so
+// the number is repeated here on purpose). The page's box must start past it.
 #[gpui::test]
 fn the_page_starts_clear_of_the_divider_band(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);

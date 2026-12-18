@@ -4,9 +4,9 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     px,
 };
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, Size, h_flex, v_flex};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use kg_kit::component::{FocusableExt as _, Icon, Sizable as _, Size, h_flex, v_flex};
 
 use super::{SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -188,7 +188,7 @@ pub(crate) fn search_field(
         .text_size(px(crate::theme::type_body(cx)))
         .min_h(px(fixed::FORM_CONTROL_HEIGHT))
         .prefix(
-            Icon::new(gpui_kit::assets::IconName::Search)
+            Icon::new(kg_kit::icons::IconName::Search)
                 .with_size(px(16.))
                 .text_color(muted),
         );
@@ -216,7 +216,7 @@ fn clear_control(id: &str, state: &Entity<InputState>, muted: gpui::Hsla, cx: &A
         .cursor_pointer()
         .hover(|clear| clear.bg(cx.theme().muted))
         .child(
-            Icon::new(gpui_kit::assets::IconName::X)
+            Icon::new(kg_kit::icons::IconName::X)
                 .with_size(px(16.))
                 .text_color(muted),
         )

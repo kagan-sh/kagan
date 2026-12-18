@@ -7,9 +7,9 @@ use gpui::{
     ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px,
 };
-use gpui_kit::component::ThemeMode;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_domain::{Appearance, DEFAULT_THEME, Op, PreferenceOp, ThemeFile, ThemeOp};
+use kg_kit::component::ThemeMode;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use serde_json::json;
 
 use super::row::{Group, Row, group, row, save};
@@ -166,7 +166,7 @@ fn broken_notice(
         .ui_container()
         .aria_label(title.clone())
         .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+            kg_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
         .w_full()
         .items_center()
@@ -245,7 +245,7 @@ fn tile_text(id: &str, name: SharedString, source: String, muted: Hsla, cx: &App
                 .text_ellipsis()
                 .type_caption(cx)
                 .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    kg_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })
                 .child(name),
         )
@@ -370,7 +370,7 @@ pub(super) fn broken_card(id: &str, problem: &str, look: CardLook, cx: &App) -> 
             ..Facts::button(label.clone())
         })
         .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+            kg_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
         .aria_label(label)
         .child(

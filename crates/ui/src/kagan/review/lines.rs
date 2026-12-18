@@ -7,8 +7,8 @@ use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use kg_domain::DiffLineKind;
+use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 
 use super::Kagan;
 use super::rows::ReviewRow;
@@ -70,7 +70,7 @@ impl Kagan {
             .text_color(cx.theme().muted_foreground)
             .child(
                 h_flex().w(gutter()).flex_none().justify_center().child(
-                    Icon::new(gpui_kit::assets::IconName::ChevronsUpDown)
+                    Icon::new(kg_kit::icons::IconName::ChevronsUpDown)
                         .xsmall()
                         .text_color(cx.theme().muted_foreground),
                 ),
@@ -277,7 +277,7 @@ impl Kagan {
                     .invisible()
                     .group_hover("review-line", gpui::Styled::visible)
                     .child(
-                        Icon::new(gpui_kit::assets::IconName::Plus)
+                        Icon::new(kg_kit::icons::IconName::Plus)
                             .xsmall()
                             .text_color(cx.theme().primary_foreground),
                     ),

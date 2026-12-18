@@ -856,7 +856,7 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
 
 #[gpui::test]
 fn the_workbench_theme_reaches_scripts_and_only_wakes_on_change(cx: &mut TestAppContext) {
-    use gpui_kit::component::ActiveTheme as _;
+    use kg_kit::component::ActiveTheme as _;
 
     let _plugin = forwarding(cx, json!({}));
     let fallback = forward(cx, "host", "theme", &json!([])).unwrap();

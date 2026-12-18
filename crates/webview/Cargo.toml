@@ -6,7 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-gpui-kit.workspace = true
+gpui-fast.workspace = true
+kg-kit.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 async-channel.workspace = true
 thiserror.workspace = true
