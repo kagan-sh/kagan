@@ -270,6 +270,7 @@ pub(in crate::kagan) fn page(
                         }),
                 ),
         )
+        .children(kagan.approval_strip(window, cx))
         .child(
             div().flex_1().min_h_0().child(
                 div()

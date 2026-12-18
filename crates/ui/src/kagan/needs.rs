@@ -268,8 +268,10 @@ impl Kagan {
 
     // A question's chat draws the card in the composer, so that card is the one place to answer it.
     fn drawn_in_a_chat(&self, asked: &PendingInteraction, cx: &App) -> bool {
-        let center = match self.screen.shown() {
-            Shown::Chat(view) => Some(view.read(cx).thread().clone()),
+        let center = match self.screen.current() {
+            crate::kagan::screen::Center::Work(Shown::Chat(view)) => {
+                Some(view.read(cx).thread().clone())
+            }
             _ => None,
         };
         crate::kagan::chat::shown_threads(center.as_ref(), cx).contains(&asked.thread_id)
