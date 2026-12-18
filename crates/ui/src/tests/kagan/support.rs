@@ -361,30 +361,25 @@ pub(crate) fn preview_host_then(
     cx: &mut TestAppContext,
     install: impl FnOnce(&Path),
 ) -> tempfile::TempDir {
-    let data = app_preview_then(cx, install);
-    let started = cx.update(kg_plugins::init);
-    cx.foreground_executor().block_test(started).unwrap();
-    data
+    host_then(cx, |path| {
+        install(path);
+        let store = kg_store::Store::open(path.join("kagan.sqlite3")).unwrap();
+        store
+            .set_setting(
+                kg_domain::prefs::PREVIEW,
+                &serde_json::json!({"interactiveApprovals": true}),
+            )
+            .unwrap();
+    })
 }
 
-fn app_preview_then(cx: &mut TestAppContext, install: impl FnOnce(&Path)) -> tempfile::TempDir {
-    let data = tempfile::tempdir().unwrap();
-    seed(data.path());
-    install(data.path());
-    let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
-    store
-        .set_setting(
-            kg_domain::prefs::PREVIEW,
-            &serde_json::json!({"interactiveApprovals": true}),
-        )
-        .unwrap();
-    drop(store);
-    cx.executor().allow_parking();
-    open_workspace(cx, data.path());
-    cx.update(|cx| {
-        kg_kit::init(cx);
-        crate::init(cx);
-    });
+pub(crate) fn host_safe_mode_then(
+    cx: &mut TestAppContext,
+    install: impl FnOnce(&Path),
+) -> tempfile::TempDir {
+    let data = app_then(cx, install);
+    let started = cx.update(kg_plugins::init_safe_mode);
+    cx.foreground_executor().block_test(started).unwrap();
     data
 }
 

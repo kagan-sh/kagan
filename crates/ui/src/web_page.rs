@@ -25,6 +25,13 @@ const RUNTIME: &str = "This page needs the Microsoft Edge WebView2 Runtime. Down
 
 pub(crate) const MAX_LIVE_PAGES: usize = 4;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WebSurfaceKind {
+    PluginPanel,
+    Prototype,
+    Browser,
+}
+
 fn hresult(code: &str) -> String {
     // `0x` and the digits stay apart in source so check.py view-colors does not treat the HRESULT as a color.
     format!("0x{code}")
@@ -237,14 +244,31 @@ pub(crate) fn eval_script(
 
 // The native view alone, for a caller that drives the page itself, such as a plugin web panel.
 pub(crate) fn open_view(
+    kind: WebSurfaceKind,
     window: &mut Window,
     cx: &mut App,
     configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
 ) -> Result<Entity<kg_webview::WebView>, String> {
-    open_view_with_loads(window, cx, configure, None)
+    open_surface(kind, window, cx, configure, None)
 }
 
-fn open_view_with_loads(
+fn open_surface(
+    kind: WebSurfaceKind,
+    window: &mut Window,
+    cx: &mut App,
+    configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
+    loads: Option<LoadSignal>,
+) -> Result<Entity<kg_webview::WebView>, String> {
+    match kind {
+        WebSurfaceKind::PluginPanel | WebSurfaceKind::Prototype => {
+            open_private(kind, window, cx, configure, loads)
+        }
+        WebSurfaceKind::Browser => open_browser_surface(window, cx, configure, loads),
+    }
+}
+
+fn open_private(
+    kind: WebSurfaceKind,
     window: &mut Window,
     cx: &mut App,
     configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
@@ -252,12 +276,12 @@ fn open_view_with_loads(
 ) -> Result<Entity<kg_webview::WebView>, String> {
     #[cfg(target_os = "windows")]
     {
-        open_windows(window, cx, configure, loads)
+        open_windows(kind, window, cx, configure, loads)
     }
     #[cfg(not(target_os = "windows"))]
     {
         let builder = with_loads(
-            configure(panel_builder(kg_webview::WebViewBuilder::new(), cx)),
+            configure(private_builder(kind, kg_webview::WebViewBuilder::new(), cx)),
             loads,
         );
         let view = new_view(build_view(builder, window, cx)?, cx);
@@ -313,7 +337,13 @@ pub(crate) fn open_browser(
 ) -> Result<Entity<WebPage>, String> {
     let (loads, finished) = async_channel::unbounded();
     let mark = Arc::new(LoadMark::opening());
-    let view = open_browser_view(window, cx, configure, (loads.clone(), Arc::clone(&mark)))?;
+    let view = open_surface(
+        WebSurfaceKind::Browser,
+        window,
+        cx,
+        configure,
+        Some((loads.clone(), Arc::clone(&mark))),
+    )?;
     Ok(cx.new(|_| WebPage {
         view,
         loads,
@@ -322,11 +352,11 @@ pub(crate) fn open_browser(
     }))
 }
 
-fn open_browser_view(
+fn open_browser_surface(
     window: &mut Window,
     cx: &mut App,
     configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
-    loads: LoadSignal,
+    loads: Option<LoadSignal>,
 ) -> Result<Entity<kg_webview::WebView>, String> {
     let data = kg_core::Workspace::global(cx)
         .read(cx)
@@ -336,10 +366,7 @@ fn open_browser_view(
     #[cfg(not(target_os = "macos"))]
     std::fs::create_dir_all(&storage).map_err(|error| failure(&error.to_string()))?;
     let builder = configure(browser_builder(kg_webview::WebViewBuilder::new(), &storage));
-    let view = new_view(
-        build_view(with_loads(builder, Some(loads)), window, cx)?,
-        cx,
-    );
+    let view = new_view(build_view(with_loads(builder, loads), window, cx)?, cx);
     #[cfg(target_os = "linux")]
     restrain(&view, cx);
     Ok(view)
@@ -347,6 +374,7 @@ fn open_browser_view(
 
 #[cfg(target_os = "windows")]
 fn open_windows(
+    kind: WebSurfaceKind,
     window: &mut Window,
     cx: &mut App,
     configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
@@ -357,7 +385,8 @@ fn open_windows(
         .data_dir()
         .to_owned();
     let storage = page_dir(&data).map_err(|error| failure(&error.to_string()))?;
-    let builder = configure(panel_builder(
+    let builder = configure(private_builder(
+        kind,
         kg_webview::WebViewBuilder::new().with_data_directory(&storage),
         cx,
     ));
@@ -372,8 +401,17 @@ fn open_windows(
     Ok(new_view(view, cx))
 }
 
-fn panel_builder(builder: kg_webview::WebViewBuilder, cx: &App) -> kg_webview::WebViewBuilder {
-    private(builder).with_background_color(page_background(cx))
+fn private_builder(
+    kind: WebSurfaceKind,
+    builder: kg_webview::WebViewBuilder,
+    cx: &App,
+) -> kg_webview::WebViewBuilder {
+    let builder = private(builder);
+    match kind {
+        WebSurfaceKind::PluginPanel => builder.with_background_color(page_background(cx)),
+        WebSurfaceKind::Prototype => builder.with_transparent(true),
+        WebSurfaceKind::Browser => builder,
+    }
 }
 
 fn browser_builder(
@@ -460,137 +498,6 @@ pub(crate) fn with_store(
     }
 }
 
-pub(crate) enum SyncAction {
-    Keep { visible: bool },
-    Evict,
-}
-
-pub(crate) struct Held<K, M> {
-    pub(crate) key: K,
-    pub(crate) view: Option<Entity<kg_webview::WebView>>,
-    pub(crate) note: Option<String>,
-    pub(crate) meta: M,
-}
-
-pub(crate) struct WebViewPool<K, M> {
-    pub(crate) pages: Vec<Held<K, M>>,
-}
-
-impl<K, M> Default for WebViewPool<K, M> {
-    fn default() -> Self {
-        Self { pages: Vec::new() }
-    }
-}
-
-impl<K: 'static, M: 'static> gpui::Global for WebViewPool<K, M> {}
-
-impl<K: Eq, M> WebViewPool<K, M> {
-    pub(crate) fn find(&self, key: &K) -> Option<usize> {
-        self.pages.iter().position(|page| &page.key == key)
-    }
-
-    pub(crate) fn save(&mut self, index: Option<usize>, slot: Held<K, M>) {
-        if let Some(index) = index {
-            self.pages[index] = slot;
-        } else {
-            self.pages.push(slot);
-        }
-    }
-
-    // Both pools drain through this one rule: while the counted pages exceed the limit, the
-    // oldest evictable page goes.
-    pub(crate) fn evict_oldest(
-        &mut self,
-        limit: usize,
-        mut order: impl FnMut(&Held<K, M>) -> u64,
-        mut counted: impl FnMut(&Held<K, M>) -> bool,
-        mut evictable: impl FnMut(&Held<K, M>) -> bool,
-        cx: &mut App,
-    ) -> Vec<Held<K, M>> {
-        let mut removed = Vec::new();
-        while self.pages.iter().filter(|page| counted(page)).count() > limit {
-            let Some(index) = self
-                .pages
-                .iter()
-                .enumerate()
-                .filter(|(_, page)| evictable(page))
-                .min_by_key(|(_, page)| order(page))
-                .map(|(index, _)| index)
-            else {
-                break;
-            };
-            let page = self.pages.remove(index);
-            if let Some(view) = &page.view {
-                conceal_view(view, cx);
-            }
-            removed.push(page);
-        }
-        removed
-    }
-
-    pub(crate) fn sync_visibility(
-        &mut self,
-        mut classify: impl FnMut(&mut Held<K, M>) -> SyncAction,
-        cx: &mut App,
-    ) {
-        let mut evict = Vec::new();
-        let mut updates = Vec::with_capacity(self.pages.len());
-        for (index, page) in self.pages.iter_mut().enumerate() {
-            let action = classify(page);
-            let want = matches!(action, SyncAction::Keep { visible: true });
-            if let Some(view) = page.view.clone() {
-                updates.push((view, want));
-            }
-            if matches!(action, SyncAction::Evict) {
-                evict.push(index);
-            }
-        }
-        for (view, want) in updates {
-            set_visible(&view, want, cx);
-        }
-        for index in evict.into_iter().rev() {
-            self.pages.remove(index);
-        }
-    }
-}
-
-fn set_visible(view: &Entity<kg_webview::WebView>, want: bool, cx: &mut App) {
-    if view.read(cx).visible() != want {
-        view.update(cx, |view, _| if want { view.show() } else { view.hide() });
-    }
-}
-
-pub(crate) fn reveal_view(view: &Entity<kg_webview::WebView>, cx: &mut App) {
-    set_visible(view, true, cx);
-}
-
-pub(crate) fn conceal_view(view: &Entity<kg_webview::WebView>, cx: &mut App) {
-    set_visible(view, false, cx);
-}
-
-pub(crate) fn conceal_global_at<K: 'static, M: 'static>(cx: &mut App, index: usize) {
-    if let Some(view) = cx.default_global::<WebViewPool<K, M>>().pages[index]
-        .view
-        .clone()
-    {
-        conceal_view(&view, cx);
-    }
-}
-
-pub(crate) fn sync_global_visibility<K: Eq + 'static, M: 'static>(
-    cx: &mut App,
-    classify: impl FnMut(&mut Held<K, M>) -> SyncAction,
-) {
-    if !cx.has_global::<WebViewPool<K, M>>() {
-        return;
-    }
-    let mut pool = WebViewPool {
-        pages: std::mem::take(&mut cx.default_global::<WebViewPool<K, M>>().pages),
-    };
-    pool.sync_visibility(classify, cx);
-    cx.default_global::<WebViewPool<K, M>>().pages = pool.pages;
-}
-
 pub(crate) fn panel_body(note: Option<AnyElement>, page: Option<AnyElement>) -> AnyElement {
     match (note, page) {
         (Some(note), None) => note,
@@ -605,6 +512,13 @@ pub(crate) fn panel_body(note: Option<AnyElement>, page: Option<AnyElement>) -> 
         (None, None) => div().into_any_element(),
     }
 }
+
+mod pool;
+
+pub(crate) use pool::{
+    Held, SyncAction, WebSurfaceState, WebViewPool, conceal_global_at, conceal_view, reveal_view,
+    sync_global_visibility,
+};
 
 #[cfg(test)]
 #[path = "web_page_test.rs"]

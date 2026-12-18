@@ -1,6 +1,7 @@
 mod browser;
 mod call;
 mod chat;
+mod commands;
 mod contract;
 mod contributions;
 mod diagnostics;
@@ -19,6 +20,7 @@ mod preview;
 mod programs;
 mod rail;
 mod runtime;
+mod safe_mode;
 mod schedule;
 mod script;
 mod secret;
@@ -178,6 +180,16 @@ fn open(cx: &mut TestAppContext, plugins: &[Plugin]) {
 }
 
 fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plugin]) {
+    open_kept_mode(cx, data, keep, plugins, false);
+}
+
+fn open_kept_mode(
+    cx: &mut TestAppContext,
+    data: &Path,
+    keep: TempDir,
+    plugins: &[Plugin],
+    safe_mode: bool,
+) {
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     let project = Project {
         id: ProjectId("prj_test".into()),
@@ -215,7 +227,11 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
     cx.foreground_executor().block_test(opened).unwrap();
     let started = cx.update(|cx| {
         kg_kit::init(cx);
-        crate::init(cx)
+        if safe_mode {
+            crate::init_safe_mode(cx)
+        } else {
+            crate::init(cx)
+        }
     });
     cx.foreground_executor().block_test(started).unwrap();
     // Previews start a kagan from `kg`; a test has none, so a start fails at once instead.
@@ -236,6 +252,18 @@ fn run(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
 
 fn thread() -> ThreadId {
     ThreadId(THREAD.into())
+}
+
+fn set_safe_mode(cx: &mut TestAppContext, on: bool) {
+    run(
+        cx,
+        Op::Preference(kg_domain::PreferenceOp::Set {
+            key: kg_domain::prefs::PLUGIN_SAFE_MODE.into(),
+            value: json!(on),
+        }),
+    )
+    .unwrap();
+    cx.run_until_parked();
 }
 
 fn tool_names(cx: &mut TestAppContext) -> (Option<String>, Vec<String>) {

@@ -220,7 +220,7 @@ impl Kagan {
     }
 
     fn needs_preferred(&self, cx: &App) -> bool {
-        if !self.panes.left {
+        if !self.panes.left || self.full_screen() {
             return false;
         }
         let want = self.layout.left_width;

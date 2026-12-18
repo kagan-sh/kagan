@@ -246,6 +246,9 @@ impl Kagan {
     // The terminal key means the program's terminal in the center; a covering page or review closes
     // first, as a window key would.
     fn focus_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_pending_over_web_panel(window, cx) {
+            return;
+        }
         if self.in_settings() {
             self.leave_settings(window, cx);
         }

@@ -15,7 +15,7 @@ use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::{Facts, Observed};
 use crate::web;
-use crate::web_page::{SyncAction, WebViewPool, conceal_view, reveal_view};
+use crate::web_page::{SyncAction, WebSurfaceState, WebViewPool, conceal_view, reveal_view};
 
 pub(super) const NAME: &str = "prototype";
 
@@ -168,8 +168,8 @@ struct Placed {
 impl Placed {
     fn of(held: &Held) -> Self {
         Self {
-            view: held.view.clone(),
-            note: held.note.clone(),
+            view: held.state.view_cloned(),
+            note: held.state.note().map(str::to_owned),
             source: held.meta.source,
             open: held.meta.open.clone(),
             reveal: held.meta.reveal.clone(),
@@ -472,13 +472,13 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
             open: cx.focus_handle(),
             reveal: cx.focus_handle(),
         };
+        let state = WebSurfaceState::built(view, note);
         let mut pool = std::mem::take(&mut cx.default_global::<Prototypes>().pool);
         pool.save(
             None,
             Held {
                 key: key.clone(),
-                view,
-                note,
+                state,
                 meta: ProtoMeta {
                     body: body.to_owned(),
                     theme,
@@ -524,8 +524,7 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
         body.clone_into(&mut page.meta.body);
         page.meta.theme = theme;
         page.meta.scripts = scripts;
-        page.view = view;
-        page.note = note;
+        page.state = WebSurfaceState::built(view, note);
         Placed::of(page)
     };
     if let Some(view) = &placed.view {
@@ -580,14 +579,18 @@ fn build(
 ) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
     let html = document.to_owned();
     let own = html.clone();
-    built(crate::web_page::open_view(window, cx, move |builder| {
-        builder
-            .with_transparent(true)
-            .with_html(html)
-            .with_navigation_handler(move |target| is_own_load(&target, &own))
-            .with_file_dialog(false)
-            .with_drag_drop(false)
-    }))
+    built(crate::web_page::open_view(
+        crate::web_page::WebSurfaceKind::Prototype,
+        window,
+        cx,
+        move |builder| {
+            builder
+                .with_html(html)
+                .with_navigation_handler(move |target| is_own_load(&target, &own))
+                .with_file_dialog(false)
+                .with_drag_drop(false)
+        },
+    ))
 }
 
 #[cfg(test)]

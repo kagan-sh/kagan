@@ -13,13 +13,31 @@ fn a_page_paints_the_theme_ground_until_its_content_arrives(cx: &mut gpui::TestA
         let [_, red, green, blue] = dark_palette.bg.rgb().to_be_bytes();
         assert_eq!(dark, [red, green, blue, u8::MAX]);
         assert_eq!(
-            panel_builder(kg_webview::WebViewBuilder::new(), cx).configured_background(),
+            private_builder(
+                WebSurfaceKind::PluginPanel,
+                kg_webview::WebViewBuilder::new(),
+                cx
+            )
+            .configured_background(),
             Some(dark)
         );
         assert_eq!(
-            panel_builder(kg_webview::WebViewBuilder::new(), cx)
-                .with_transparent(true)
-                .configured_background(),
+            private_builder(
+                WebSurfaceKind::Prototype,
+                kg_webview::WebViewBuilder::new(),
+                cx
+            )
+            .configured_background(),
+            Some([0, 0, 0, 0])
+        );
+        assert_eq!(
+            private_builder(
+                WebSurfaceKind::PluginPanel,
+                kg_webview::WebViewBuilder::new(),
+                cx
+            )
+            .with_transparent(true)
+            .configured_background(),
             Some([0, 0, 0, 0])
         );
         assert_eq!(
@@ -35,7 +53,12 @@ fn a_page_paints_the_theme_ground_until_its_content_arrives(cx: &mut gpui::TestA
         let light = page_background(cx);
         assert_ne!(light, dark);
         assert_eq!(
-            panel_builder(kg_webview::WebViewBuilder::new(), cx).configured_background(),
+            private_builder(
+                WebSurfaceKind::PluginPanel,
+                kg_webview::WebViewBuilder::new(),
+                cx
+            )
+            .configured_background(),
             Some(light)
         );
     });
@@ -180,8 +203,11 @@ fn a_full_pool_evicts_the_oldest_hidden_page_through_the_one_rule(cx: &mut gpui:
                 None,
                 Held {
                     key: key.into(),
-                    view: None,
-                    note: None,
+                    state: if live {
+                        WebSurfaceState::simulated(false)
+                    } else {
+                        WebSurfaceState::failed(String::new(), false)
+                    },
                     meta: (seen, live, shown),
                 },
             );

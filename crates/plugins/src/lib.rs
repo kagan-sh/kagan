@@ -30,7 +30,7 @@ use serde_json::Value;
 
 pub use contributions::{Contributions, Follows, PanelContribution, Placement, StatusContribution};
 pub(crate) use host::{Discovered, PluginHostGlobal, discover};
-pub use host::{MountError, PluginHost, init};
+pub use host::{MountError, PluginHost, init, init_safe_mode};
 pub use index::shown;
 pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
@@ -72,7 +72,7 @@ pub fn contributions(cx: &App) -> Result<Vec<(PluginId, Contributions)>> {
         .collect())
 }
 
-pub use commands::{CommandContribution, CommandWhen, KeySource, RunCommand};
+pub use commands::{CommandContribution, CommandKind, CommandWhen, KeySource, RunCommand};
 
 #[cfg(any(test, feature = "test"))]
 #[must_use]

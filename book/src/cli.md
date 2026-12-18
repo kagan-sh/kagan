@@ -32,7 +32,7 @@ Commands:
   window        The application menu and the window
   surface       Plugin surfaces in the window
   keymap        Keyboard shortcuts: built-in ones and plugin commands
-  preference    Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+  preference    Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
   instructions  Agent rules: the global rules, or one project's, that a thread's program is told
   ui            Native window for QA and agents
   notify        System notifications
@@ -47,6 +47,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -81,6 +84,9 @@ Options:
       --thread <THREAD>
           
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -105,6 +111,9 @@ Options:
       --environment-id <ENVIRONMENT_ID>
           [env: KG_ENVIRONMENT_ID=]
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -123,6 +132,9 @@ Arguments:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -150,6 +162,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -353,6 +368,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -417,6 +435,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -1560,6 +1581,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -1788,6 +1812,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -1909,6 +1936,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -2028,6 +2058,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -2152,6 +2185,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -2245,6 +2281,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -2828,6 +2867,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -2849,6 +2891,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -2945,6 +2990,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -3082,6 +3130,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -3168,6 +3219,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -3251,6 +3305,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -3597,6 +3654,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -3841,6 +3901,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -3982,7 +4045,7 @@ Options:
 ## `kg preference`
 
 ```text
-Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
 
 Usage: kg preference [OPTIONS] <COMMAND>
 
@@ -3994,6 +4057,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4050,6 +4116,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4134,6 +4203,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4439,6 +4511,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -4483,6 +4558,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4781,6 +4859,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -4875,6 +4956,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -4915,6 +4999,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -4949,6 +5036,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4993,6 +5083,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help

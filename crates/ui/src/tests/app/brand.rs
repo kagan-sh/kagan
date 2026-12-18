@@ -46,8 +46,8 @@ fn the_serif_style_has_its_six_callers() {
         [
             "about.rs",
             "design/page.rs",
-            "kagan/design.rs",
-            "kagan/shown.rs",
+            "kagan/design/gallery.rs",
+            "kagan/shown/view.rs",
             "kagan/start/project.rs",
             "kagan/start/render.rs"
         ],

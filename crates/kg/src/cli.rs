@@ -11,7 +11,7 @@ use kg_domain::{
 use crate::out;
 use crate::socket::Client;
 
-pub(crate) fn run(op: Op, json: bool) -> Result<(), OpError> {
+pub(crate) fn run(op: Op, json: bool, safe_mode: bool) -> Result<(), OpError> {
     if let Op::Thread(ThreadOp::Turn(_)) = &op {
         turn_hook(&op);
         return Ok(());
@@ -33,7 +33,7 @@ pub(crate) fn run(op: Op, json: bool) -> Result<(), OpError> {
         _ => None,
     };
     let op = paths(op)?;
-    let mut client = Client::connect_or_start()?;
+    let mut client = Client::connect_or_start(safe_mode)?;
     crate::preview::check_start(&mut client, &op)?;
     match op {
         Op::Plugin(PluginOp::Dev { path, thread_id }) => {

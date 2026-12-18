@@ -187,6 +187,10 @@ impl Kagan {
         self.right.fill != right::Fill::Window
     }
 
+    pub(in crate::kagan) fn full_screen(&self) -> bool {
+        self.right.fill == right::Fill::Window && self.panes.right
+    }
+
     pub(in crate::kagan) fn right_drawn(&self) -> bool {
         self.panes.right || (self.screen.drawn(Side::Right) && !self.in_settings())
     }

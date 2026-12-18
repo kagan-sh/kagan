@@ -52,7 +52,7 @@ pub(super) fn row_element(
     cx: &mut App,
 ) -> AnyElement {
     let now = weak
-        .read_with(cx, ChatView::running)
+        .read_with(cx, ChatView::busy)
         .unwrap_or(false)
         .then(|| kg_core::Workspace::global(cx).read(cx).clock_now(cx));
     let at = cx.background_executor().now();

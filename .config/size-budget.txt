@@ -4,6 +4,7 @@
 # Cost: the workspace refresh generation gate adds one touch per local mutation in thread/mod.rs (ceiling 631), thread/archive.rs (731) and thread/interaction.rs (705), plus the Refresh state and test hold signal in workspace/mod.rs (652).
 # Cost: H2 review fixes wake the watcher on turn changes (acp/mod.rs ceiling 1535) and throttle Screen link reads with a trailing timer (tabs.rs ceiling 628).
 target 35000
+# Cost: safe mode pauses plugins without touching grants or data: host/mod.rs carries safe-mode boot, preference sync and resume (ceiling 699), host/activation.rs guards activation (284), ui/kagan/settings/installed.rs carries the safe-mode banner (589), core/workspace/mod.rs adds PluginRequest::SafeMode and SafeModeActive (654), and kg/src/socket.rs passes --safe-mode to a spawned app (322).
 # Cost: vendor Rust went from epic/decouple-deps's 0 to 119185 (+119185): the vendored GPUI Kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress, then stripped all upstream #[cfg(test)] tests and test-only files. The vendor ceiling only shrinks.
 # Cost: vendor Rust fell from 119185 to 109280 (-9905) by replacing the preview table and removing the unused table, native-menu, notification, title-bar, element-ext, measure, toast and value-mapping modules, their unused deps and the test manifest build script.
 # Cost: vendor Rust grew from 109280 to 109480 (+200) to show Input and Textarea context menus through a GPUI popup overlay after deleting component/native_menu.
@@ -23,11 +24,11 @@ allow_expect 26
 crates/plugins/src/runtime/ui_host.rs 317
 crates/plugins/src/runtime/process.rs 430
 crates/plugins/src/runtime/threads.rs 344
-crates/plugins/src/runtime/host/activation.rs 281
-crates/plugins/src/runtime/host/mod.rs 617
+crates/plugins/src/runtime/host/activation.rs 284
+crates/plugins/src/runtime/host/mod.rs 702
 crates/ui/src/kagan/sidebar/list.rs 536
 crates/ui/src/theme/catalog.rs 777
-crates/ui/src/kagan/chat.rs 1569
+crates/ui/src/kagan/chat.rs 171
 crates/ui/src/kagan/chat/edit.rs 787
 crates/domain/src/event.rs 605
 crates/domain/src/op/thread.rs 508
@@ -40,33 +41,34 @@ crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 717
 crates/core/src/thread/mod.rs 634
 crates/ui/src/kagan/picker/render.rs 563
-crates/kg/src/socket.rs 319
+crates/kg/src/socket.rs 322
 crates/plugins/src/authoring/manifest/mod.rs 270
 crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 628
 crates/ui/src/kagan/archived.rs 767
 crates/ui/src/kagan/ask_card.rs 927
-crates/ui/src/kagan/shown.rs 1192
-crates/ui/src/kagan/commands.rs 1038
-crates/ui/src/kagan/chat/option_menu.rs 1305
+crates/ui/src/kagan/shown.rs 142
+crates/ui/src/kagan/commands.rs 514
+crates/ui/src/kagan/chat/option_menu.rs 478
 crates/ui/src/kagan/commands/saved.rs 933
-crates/ui/src/kagan/design.rs 1567
+crates/ui/src/kagan/design.rs 590
 crates/ui/src/kagan/settings.rs 537
 crates/ui/src/kagan/tabs.rs 628
+crates/ui/src/kagan/replace.rs 658
 crates/ui/src/kagan/sidebar.rs 616
 crates/ui/src/terminal.rs 612
 crates/ui/src/kagan/chat/composer.rs 745
 crates/ui/src/kagan/chat/message.rs 741
 crates/ui/src/kagan/controls.rs 641
-crates/ui/src/kagan/settings/installed.rs 553
+crates/ui/src/kagan/settings/installed.rs 589
 crates/ui/src/kagan/automations/mod.rs 719
 crates/ui/src/kagan/automations/draft.rs 430
 crates/core/src/thread/agent.rs 431
 crates/core/src/thread/run.rs 637
-crates/core/src/workspace/mod.rs 668
-crates/ui/src/web_page.rs 611
+crates/core/src/workspace/mod.rs 670
+crates/ui/src/web_page.rs 526
 crates/terminal/src/pty.rs 268
-crates/ui/src/kagan/web_panel/native.rs 937
+crates/ui/src/kagan/web_panel/native.rs 490
 crates/ui/src/ui_driver.rs 816
 crates/ui/src/web.rs 651
 crates/webview/src/macos/delegates.rs 499
@@ -79,4 +81,5 @@ crates/watch/src/windows.rs 532
 # Cost: FX7 raises manifest/mod.rs to 755 for the grant agent-text hash field and its call; the hash itself and the exec-program list live in new manifest/agent_text.rs and manifest/programs.rs.
 # Cost: old non-`>=` kagan floors reach the outdated sentence: manifest/mod.rs is 757 for the shared old-floor check.
 # Cost: product Rust went from epic/decouple-deps's 160055 to 161125 (+1070), tests not counted: the sidecar supervisor and `kagan/sidecar` module and declarations, shared run env helper and helper visibility in `process.rs`, `PluginStatus.kept` and the `Plugin` list note, and the sidecar docs and skill sections. `process.rs` is listed at 712, `host/activation.rs` at 699, `host/mod.rs` at 610 and `ui/kagan/settings/installed.rs` at 553 for the runtime wiring and note.
-# Cost: S5 sender provenance adds MessageOrigin and the message origin field to crates/domain/src/event.rs (605), origin plumbing to crates/core/src/workspace/mod.rs (668) and crates/core/src/thread/mod.rs (634), and the plugin dispatch path to crates/plugins/src/runtime/threads.rs (344).
+# Cost: S5 sender provenance adds MessageOrigin and the message origin field to crates/domain/src/event.rs (605), origin plumbing to crates/core/src/workspace/mod.rs (670) and crates/core/src/thread/mod.rs (634), and the plugin dispatch path to crates/plugins/src/runtime/threads.rs (344).
+# Cost: the native approval strip over center web panels adds the strip, pending summary and focus routing to crates/ui/src/kagan/replace.rs (ceiling 650).

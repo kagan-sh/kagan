@@ -406,6 +406,8 @@ pub(crate) async fn forward(
         (None, PluginRequest::Keymap(PluginKeymap::Conflict { .. })) => {
             Ok(OpResult::Text(String::new()))
         }
+        (None, PluginRequest::SafeMode(_)) => Ok(OpResult::Done),
+        (None, PluginRequest::SafeModeActive) => Ok(OpResult::Setting(serde_json::Value::Null)),
         (None, PluginRequest::Plugin(..) | PluginRequest::Keymap(_)) => {
             Err(OpError::Invalid("plugin host is not available".into()))
         }

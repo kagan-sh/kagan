@@ -11,9 +11,9 @@ use kg_domain::{
 use crate::kagan::Kagan;
 
 use super::{
-    approvals_waiting, click, focused_of, git, host_then, label, observed_label, open,
-    open_surface, plugin_log, preview_host_then, run_in_project, run_op, run_shell, run_thread,
-    shell, show_panels, shows, terminal_run, value_of, wait_until,
+    approvals_waiting, click, focused_of, git, host_safe_mode_then, host_then, label,
+    observed_label, open, open_surface, plugin_log, preview_host_then, run_in_project, run_op,
+    run_shell, run_thread, shell, show_panels, shows, terminal_run, value_of, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, install_plugin, plugin};
 
@@ -537,7 +537,7 @@ pub(in crate::tests) fn open_with_plugins_then(
     install: impl FnOnce(&Path),
 ) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let data = host_then(cx, install);
-    open_after_host(cx, data)
+    open_with_host(cx, data)
 }
 
 pub(in crate::tests) fn open_preview_with_plugins_then(
@@ -545,10 +545,19 @@ pub(in crate::tests) fn open_preview_with_plugins_then(
     install: impl FnOnce(&Path),
 ) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let data = preview_host_then(cx, install);
-    open_after_host(cx, data)
+    open_with_host(cx, data)
 }
 
-fn open_after_host(
+/// Opens the window with safe mode forced for this run, after `install` has written the plugins.
+pub(in crate::tests) fn open_with_plugins_safe_mode_then(
+    cx: &mut TestAppContext,
+    install: impl FnOnce(&Path),
+) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
+    let data = host_safe_mode_then(cx, install);
+    open_with_host(cx, data)
+}
+
+fn open_with_host(
     cx: &mut TestAppContext,
     data: tempfile::TempDir,
 ) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {

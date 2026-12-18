@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::{
     ID, answer_standalone, install, installed, open, plugin_dir, plugin_disable, plugin_op,
-    records, run, sample_manifest, write_plugin,
+    records, run, sample_manifest, set_safe_mode, write_plugin,
 };
 
 fn open_cli_skill_plugin(cx: &mut TestAppContext) -> tempfile::TempDir {
@@ -87,6 +87,24 @@ fn a_record_with_no_skill_list_gets_one_at_startup(cx: &mut TestAppContext) {
         vec![Path::new("skills/demo").to_path_buf()]
     );
     assert_eq!(names(&plugin_skills(cx)), ["demo"]);
+}
+
+#[gpui::test]
+fn safe_mode_hides_plugin_skills_and_restores_them_without_touching_the_record(
+    cx: &mut TestAppContext,
+) {
+    let plugin = plugin_dir();
+    with_skill(plugin.path(), "demo");
+    declare_skills(plugin.path(), &["demo"]);
+    open(cx, &[installed(plugin.path())]);
+    assert_eq!(names(&plugin_skills(cx)), ["demo"]);
+    let stored = records(cx).remove(0).skills;
+    set_safe_mode(cx, true);
+    assert!(plugin_skills(cx).is_empty());
+    assert_eq!(records(cx).remove(0).skills, stored);
+    set_safe_mode(cx, false);
+    assert_eq!(names(&plugin_skills(cx)), ["demo"]);
+    assert_eq!(records(cx).remove(0).skills, stored);
 }
 
 #[gpui::test]

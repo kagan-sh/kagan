@@ -184,7 +184,7 @@ impl Client {
         Self::connect(name(location)?)
     }
 
-    pub(crate) fn connect_or_start() -> io::Result<Self> {
+    pub(crate) fn connect_or_start(safe_mode: bool) -> io::Result<Self> {
         let location = location()?;
         match Self::open(&location) {
             Ok(client) => return Ok(client),
@@ -200,7 +200,7 @@ impl Client {
                 ),
             ));
         }
-        start_headless(&location)?;
+        start_headless(&location, safe_mode)?;
         wait_for_socket(&location, START_TIMEOUT).map_err(|error| start_failed(&location, error))
     }
 
@@ -277,8 +277,11 @@ fn start_failed(location: &std::ffi::OsStr, error: io::Error) -> io::Error {
     }
 }
 
-fn start_headless(location: &std::ffi::OsStr) -> io::Result<()> {
+fn start_headless(location: &std::ffi::OsStr, safe_mode: bool) -> io::Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
+    if safe_mode {
+        command.arg("--safe-mode");
+    }
     command
         .arg("--headless")
         .env("KG_SOCKET", location)

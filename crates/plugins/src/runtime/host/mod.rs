@@ -1,5 +1,3 @@
-//! The plugin host: what is active, what each plugin may do, and the operations over it.
-
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -8,7 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
 use kg_core::{PluginRequest, Workspace};
-use kg_domain::{Event, OpError, OpResult, PluginId, PluginLog, ThemeFile};
+use kg_domain::{
+    Event, Op, OpError, OpResult, PluginId, PluginLog, PreferenceOp, ThemeFile, prefs,
+};
 use serde_json::{Map, Value};
 
 use crate::ask::{Job, post};
@@ -39,12 +39,23 @@ use tools::{call_tool, tools};
 pub(crate) struct PluginHostGlobal(pub(crate) Entity<PluginHost>);
 impl Global for PluginHostGlobal {}
 
-/// Starts the plugin host: reads installed plugins without running them and serves
-/// plugin operations and agent tools for the workspace. Call after `Workspace::open`.
+/// Starts the plugin host without running installed plugins. Call after `Workspace::open`.
 ///
 /// # Errors
 /// When the installed plugin records cannot be read.
 pub fn init(cx: &mut App) -> Task<Result<()>> {
+    init_inner(cx, false)
+}
+
+/// Starts the plugin host with safe mode forced for this run.
+///
+/// # Errors
+/// When the installed plugin records cannot be read.
+pub fn init_safe_mode(cx: &mut App) -> Task<Result<()>> {
+    init_inner(cx, true)
+}
+
+fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
     // Tests keep secrets in files, so they never touch the person's keychain.
     #[cfg(not(any(test, feature = "test")))]
     crate::runtime::keychain::use_keychain();
@@ -54,6 +65,10 @@ pub fn init(cx: &mut App) -> Task<Result<()>> {
     let records = workspace.read(cx).plugins();
     let data_dir = workspace.read(cx).data_dir().to_owned();
     let host = cx.new(|cx: &mut Context<PluginHost>| PluginHost {
+        safe: SafeMode {
+            flag: safe_mode,
+            ..SafeMode::default()
+        },
         secrets: secret::Store::new(keyring_core::get_default_store(), data_dir.clone()),
         data_dir: data_dir.clone(),
         installing: Rc::default(),
@@ -64,6 +79,7 @@ pub fn init(cx: &mut App) -> Task<Result<()>> {
         outdated: BTreeMap::new(),
         records: BTreeMap::new(),
         running_commands: BTreeMap::new(),
+        command_states: BTreeMap::new(),
         started: false,
         watcher: kg_watch::Watcher::default(),
         active: BTreeMap::new(),
@@ -95,6 +111,20 @@ async fn boot(
     let plugins = kg_core::plugins_dir(&data_dir);
     cx.background_spawn(async move { source::clear_staging(&plugins) })
         .await;
+    let saved = cx
+        .update(|cx| {
+            Workspace::dispatch(
+                Op::Preference(PreferenceOp::Get {
+                    key: prefs::PLUGIN_SAFE_MODE.into(),
+                }),
+                cx,
+            )
+        })
+        .await;
+    let safe_mode = matches!(saved, Ok(OpResult::Setting(Value::Bool(true))));
+    host.update(cx, |host, cx| {
+        host.set_safe_mode_preference(safe_mode, cx);
+    });
     let records = records.await?;
     let known: BTreeSet<_> = records.iter().map(|record| record.id.clone()).collect();
     web_store::retry_orphan_stores(&data_dir, &known, cx).await;
@@ -112,7 +142,7 @@ async fn boot(
             } else {
                 manifest.skills.clone()
             };
-            if record.skills != skills {
+            if record.skills != skills && !host.read_with(cx, |host, _| host.safe_mode()) {
                 let (id, skills) = (record.id.clone(), skills.clone());
                 let workspace = cx.update(|cx| Workspace::global(cx));
                 match workspace
@@ -145,28 +175,8 @@ async fn boot(
         host.update(cx, |host, _| {
             host.records.insert(record.id.clone(), record.clone());
         });
-        if record.enabled
-            && outdated.is_none()
-            && let Err(error) = activate(&host, &record, None, cx).await
-        {
-            host.update(cx, |host, _| {
-                host.warnings.insert(record.id.clone(), error.to_string());
-            });
-        }
-        if record.enabled
-            && outdated.is_none()
-            && let Some(reason) = host.read_with(cx, |host, _| host.runtime_failure(&record.id))
-        {
-            let message = failed_earlier(&record.id, &reason);
-            host.update(cx, |host, _| {
-                host.warnings
-                    .entry(record.id.clone())
-                    .and_modify(|warning| {
-                        warning.push_str("; ");
-                        warning.push_str(&message);
-                    })
-                    .or_insert(message);
-            });
+        if record.enabled && outdated.is_none() {
+            start_record(&host, &record, cx).await;
         }
     }
     host.update(cx, |host, cx| {
@@ -186,7 +196,70 @@ async fn boot(
     Ok(())
 }
 
+async fn start_record(host: &Entity<PluginHost>, record: &kg_domain::Plugin, cx: &mut AsyncApp) {
+    if let Err(error) = activate(host, record, None, cx).await {
+        host.update(cx, |host, _| {
+            host.warnings.insert(record.id.clone(), error.to_string());
+        });
+    }
+    if let Some(reason) = host.read_with(cx, |host, _| host.runtime_failure(&record.id)) {
+        let message = failed_earlier(&record.id, &reason);
+        host.update(cx, |host, _| {
+            host.warnings
+                .entry(record.id.clone())
+                .and_modify(|warning| {
+                    warning.push_str("; ");
+                    warning.push_str(&message);
+                })
+                .or_insert(message);
+        });
+    }
+}
+
+async fn resume_enabled(host: &Entity<PluginHost>, cx: &mut AsyncApp) {
+    let records: Vec<kg_domain::Plugin> = host.read_with(cx, |host, _| {
+        host.records
+            .values()
+            .filter(|record| record.enabled && !host.outdated.contains_key(&record.id))
+            .cloned()
+            .collect()
+    });
+    for record in records {
+        if host.read_with(cx, |host, _| host.safe_mode()) {
+            break;
+        }
+        start_record(host, &record, cx).await;
+    }
+    if !host.read_with(cx, |host, _| host.safe_mode()) {
+        let with_status: Vec<PluginId> = host.read_with(cx, |host, _| {
+            host.active
+                .iter()
+                .filter(|(_, active)| active.manifest.ui.status.is_some())
+                .map(|(id, _)| id.clone())
+                .collect()
+        });
+        for id in with_status {
+            if host.read_with(cx, |host, _| host.safe_mode()) {
+                break;
+            }
+            load_status(host, &id, cx).await;
+        }
+    }
+    host.update(cx, |host, cx| {
+        host.safe.restore = None;
+        cx.notify();
+    });
+}
+
+#[derive(Default)]
+struct SafeMode {
+    flag: bool,
+    preference: bool,
+    restore: Option<Task<()>>,
+}
+
 pub struct PluginHost {
+    safe: SafeMode,
     pub(crate) data_dir: PathBuf,
     pub(crate) secrets: secret::Store,
     /// The source of the install that runs now, if one does. One install runs at a time.
@@ -202,7 +275,7 @@ pub struct PluginHost {
     pub(crate) outdated: BTreeMap<PluginId, String>,
     pub(crate) records: BTreeMap<PluginId, kg_domain::Plugin>,
     pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, RunningCommand>>,
-    // Set once every enabled plugin found at launch has had its start.
+    pub(crate) command_states: BTreeMap<PluginId, BTreeMap<String, commands::CommandState>>,
     pub(crate) started: bool,
     pub(crate) watcher: kg_watch::Watcher,
     pub(crate) active: BTreeMap<PluginId, Active>,
@@ -217,7 +290,6 @@ pub struct PluginHost {
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
 }
 
-/// A point where a test can stop an operation until it chooses to let it go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Hold {
     Keep,
@@ -228,7 +300,6 @@ pub(crate) enum Hold {
     PreviewStart,
 }
 
-/// Waits at `which` when a test set a hold there. Says whether it waited.
 #[cfg(test)]
 pub(crate) async fn hold(host: &Entity<PluginHost>, which: Hold, cx: &mut AsyncApp) -> bool {
     let Some(hold) = host.update(cx, |host, _| host.holds.remove(&which)) else {
@@ -355,6 +426,54 @@ fn dispatch(request: PluginRequest, cx: &mut App) -> Task<Result<OpResult>> {
         PluginRequest::Keymap(op) => {
             cx.spawn(async move |cx| commands::keymap(&host, op, cx).await)
         }
+        PluginRequest::SafeMode(on) => {
+            host.update(cx, |host, cx| host.set_safe_mode_preference(on, cx));
+            Task::ready(Ok(OpResult::Done))
+        }
+        PluginRequest::SafeModeActive => Task::ready(Ok(OpResult::Setting(Value::Bool(
+            host.read(cx).safe_mode(),
+        )))),
+    }
+}
+impl PluginHost {
+    /// Whether safe mode is on for this run, by flag or preference.
+    #[must_use]
+    pub fn safe_mode(&self) -> bool {
+        self.safe.flag || self.safe.preference
+    }
+
+    /// Whether `--safe-mode` forced safe mode for this run.
+    #[must_use]
+    pub fn safe_mode_forced(&self) -> bool {
+        self.safe.flag
+    }
+
+    /// Whether plugins are paused, including while a safe-mode resume is in flight.
+    #[must_use]
+    pub fn plugins_paused(&self) -> bool {
+        self.safe_mode() || self.safe.restore.is_some()
+    }
+
+    pub(crate) fn set_safe_mode_preference(&mut self, on: bool, cx: &mut Context<Self>) {
+        let was = self.safe_mode();
+        self.safe.preference = on;
+        let now = self.safe_mode();
+        if now && !was {
+            self.safe.restore = None;
+            let ids: Vec<PluginId> = self.active.keys().cloned().collect();
+            for id in ids {
+                self.disable_loaded(&id, cx);
+            }
+        } else if was && !now {
+            self.safe.restore = Some(cx.spawn(async move |host, cx| {
+                if let Some(host) = host.upgrade() {
+                    resume_enabled(&host, cx).await;
+                }
+            }));
+        }
+        if now != was {
+            cx.notify();
+        }
     }
 }
 impl PluginHost {
@@ -437,8 +556,7 @@ impl PluginHost {
         self.retarget(id, None);
     }
 
-    /// Stops writes for the plugin until the guard is committed or dropped. Dropping puts back
-    /// what was there, so an early return cannot leave the plugin looking disabled.
+    /// Stops writes until the guard is committed or dropped, restoring what was there.
     pub(crate) fn pause_activation(&mut self, id: &PluginId) -> Paused {
         let gate = self
             .permits
@@ -533,8 +651,7 @@ impl PluginHost {
             .collect();
         async move {
             futures::future::join_all(finished.into_iter().map(|finished| async move {
-                // The channel closes when the program ends; a value is never sent.
-                let _ = finished.recv().await;
+                let _closed = finished.recv().await;
             }))
             .await;
         }
@@ -542,6 +659,7 @@ impl PluginHost {
 
     pub(crate) fn unload(&mut self, id: &PluginId, cx: &mut App) {
         self.running_commands.remove(id);
+        self.command_states.remove(id);
         if let Some(strip) = crate::PluginStrip::global(cx) {
             strip.update(cx, |strip, cx| strip.clear(id, cx));
         }

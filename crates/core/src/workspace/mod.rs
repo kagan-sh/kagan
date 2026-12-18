@@ -139,6 +139,10 @@ pub enum PluginRequest {
     Plugin(PluginOp, Option<Requester>),
     /// A shortcut of a plugin's command, named `<plugin-id>:<command>`
     Keymap(PluginKeymap),
+    /// Sets the plugin-safe-mode preference; `true` pauses plugins, `false` resumes them.
+    SafeMode(bool),
+    /// Reports whether safe mode is active for this run.
+    SafeModeActive,
 }
 
 /// Lets the plugin host serve its operations without core depending on it.
@@ -174,8 +178,7 @@ pub struct Workspace {
     pub(crate) removing: BTreeSet<EnvironmentId>,
     /// Whether the archived delete is removing threads and shrinking the file.
     pub(crate) freeing_space: bool,
-    // The archived delete's questions that wait, so a restore or an archive can withdraw the words
-    // they name.
+    // The archived delete's waiting questions; a restore or archive withdraws the words they name.
     pub(crate) archived_delete_questions: BTreeSet<PendingInteractionId>,
     pub(crate) diffs: std::sync::Arc<crate::diff::Cache>,
     pub(crate) usage: crate::usage::Cache,
@@ -609,9 +612,8 @@ fn shown_preview(
 pub(crate) type RunOutcome = (Option<kg_domain::ThreadId>, Result<OpResult>);
 
 impl Workspace {
-    /// Starts a run in its project. The project counts as preparing until the run is committed
-    /// or fails, so removing the project waits for it. The run finishes even if the caller stops
-    /// waiting.
+    /// Starts a run in its project. It prepares until committed or failed, so removing the project
+    /// waits for it. The run finishes even if the caller stops waiting.
     pub(crate) fn start_run(
         &mut self,
         run: Run,

@@ -69,6 +69,22 @@ impl Kagan {
             .update(cx, |state, cx| state.resize_panel(0, width, window, cx));
     }
 
+    pub(crate) fn set_saved_left_for_test(&mut self, saved: gpui::Pixels) {
+        self.layout.left_width = saved;
+    }
+
+    pub(crate) fn left_probe_for_test(&self, cx: &App) -> (Vec<f32>, f32) {
+        (
+            self.columns
+                .read(cx)
+                .sizes()
+                .iter()
+                .map(|size| f32::from(*size))
+                .collect(),
+            f32::from(self.layout.left_width),
+        )
+    }
+
     pub(crate) fn picker_entity(&self) -> Entity<picker::Picker> {
         self.picker.clone()
     }
