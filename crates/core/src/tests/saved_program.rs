@@ -1,6 +1,6 @@
-use super::{Fixture, approve_pending, op, run_in};
+use super::{Fixture, approve_pending, op};
 #[cfg(unix)]
-use super::{discovered_programs, programs_bin, set_project_program};
+use super::{discovered_programs, programs_bin, run_in, set_project_program};
 use gpui::TestAppContext;
 use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
 

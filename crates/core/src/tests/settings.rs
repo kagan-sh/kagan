@@ -39,19 +39,17 @@ fn key_binding(action: &str, cx: &mut TestAppContext) -> Option<String> {
     })
 }
 
-async fn keymap_check(platform: KeyPlatform, cx: &mut TestAppContext) -> (i32, String, String) {
+async fn keymap_check(
+    platform: Option<KeyPlatform>,
+    cx: &mut TestAppContext,
+) -> (i32, String, String) {
     let OpResult::Cli {
         exit_code,
         stdout,
         stderr,
-    } = op(
-        Op::Keymap(KeymapOp::Check {
-            platform: Some(platform),
-        }),
-        cx,
-    )
-    .await
-    .unwrap()
+    } = op(Op::Keymap(KeymapOp::Check { platform }), cx)
+        .await
+        .unwrap()
     else {
         panic!("check")
     };
@@ -756,16 +754,7 @@ fn an_unreadable_saved_chord_is_judged_as_its_default() {
 #[gpui::test]
 async fn keymap_check_finds_no_collision_in_the_shipped_table(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
-    let OpResult::Cli {
-        exit_code,
-        stdout,
-        stderr,
-    } = op(Op::Keymap(KeymapOp::Check { platform: None }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("check")
-    };
+    let (exit_code, stdout, stderr) = keymap_check(None, cx).await;
     assert_eq!(exit_code, 0);
     assert_eq!(stdout, "No collisions.\n");
     assert_eq!(stderr, "");
@@ -784,7 +773,7 @@ async fn keymap_check_reports_a_stored_collision(cx: &mut TestAppContext) {
     )
     .unwrap();
     fixture.workspace.update(cx, Workspace::reload_keymap);
-    let (exit_code, stdout, stderr) = keymap_check(KeyPlatform::Mac, cx).await;
+    let (exit_code, stdout, stderr) = keymap_check(Some(KeyPlatform::Mac), cx).await;
     assert_eq!(exit_code, 1);
     assert_eq!(stdout, "cmd-b: NewThread and ToggleSidebar\n");
     assert_eq!(stderr, "");

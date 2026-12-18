@@ -691,7 +691,10 @@ async fn acp_prompt_with_only_mentions_queues_behind_a_running_turn(cx: &mut Tes
         &["ses_mention_held"],
         &[holding(), turn(&["ok"], "end_turn")],
     );
-    let id = recorded_first_turn(&fixture, &agent, cx).await;
+    std::fs::write(agent.path("modes"), "record_prompt").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for_first_turn(&id, cx).await;
     let sent = op(
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
@@ -2980,7 +2983,7 @@ async fn a_run_sets_the_agents_option_before_its_first_message(cx: &mut TestAppC
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_run_option"], &[]);
     agent.answering("new", &model_choice("sonnet"));
-    let (thread, sent) = run_with_option(&fixture, &agent, "model", "opus", cx).await;
+    let (thread, sent) = run_with_option(&fixture, &agent, cx).await;
     assert_eq!(sent["params"]["configId"], "model", "{sent}");
     assert_eq!(sent["params"]["value"], "opus", "{sent}");
     let kinds = kinds_of(&thread.id, cx).await;
@@ -3039,7 +3042,7 @@ async fn a_run_waits_for_a_value_the_second_catalog_offers(cx: &mut TestAppConte
         .to_string(),
     )
     .unwrap();
-    let (thread, sent) = run_with_option(&fixture, &agent, "model", "opus", cx).await;
+    let (thread, sent) = run_with_option(&fixture, &agent, cx).await;
     assert_eq!(sent["params"]["value"], "opus", "{sent}");
     assert!(
         options_of(&kinds_of(&thread.id, cx).await)
@@ -4977,33 +4980,22 @@ async fn refused_prompt_after_end(id: &ThreadId, cx: &mut TestAppContext) {
 async fn run_with_option(
     fixture: &Fixture,
     agent: &Agent,
-    option: &str,
-    value: &str,
     cx: &mut TestAppContext,
 ) -> (Thread, Value) {
     let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
         panic!("a run")
     };
     run.options = vec![OptionChoice {
-        id: option.into(),
-        value: value.into(),
+        id: "model".into(),
+        value: "opus".into(),
     }];
     let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
     drive(&started, cx);
-    let thread = expect_thread_from_task(started, cx).await;
-    let sent = read_json(&agent.path("set-config-option"), cx);
-    (thread, sent)
-}
-
-async fn expect_thread_from_task(
-    task: gpui::Task<crate::host::database::Result<OpResult>>,
-    cx: &mut TestAppContext,
-) -> Thread {
-    drive(&task, cx);
-    let OpResult::Thread(thread) = task.await.unwrap() else {
+    let OpResult::Thread(thread) = started.await.unwrap() else {
         panic!("thread")
     };
-    thread
+    let sent = read_json(&agent.path("set-config-option"), cx);
+    (thread, sent)
 }
 
 fn image_attachment() -> Attachment {
@@ -5035,18 +5027,6 @@ async fn wait_for_turn(id: &ThreadId, cx: &mut TestAppContext) -> Vec<EventKind>
         cx,
     )
     .await
-}
-
-async fn recorded_first_turn(
-    fixture: &Fixture,
-    agent: &Agent,
-    cx: &mut TestAppContext,
-) -> ThreadId {
-    std::fs::write(agent.path("modes"), "record_prompt").unwrap();
-    let id = started(fixture, agent, cx).await;
-    send(&id, "one", cx).await;
-    wait_for_first_turn(&id, cx).await;
-    id
 }
 
 async fn continued(

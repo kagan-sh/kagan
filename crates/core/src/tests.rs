@@ -12,6 +12,7 @@ mod cleanup;
 mod details;
 mod diagnostics;
 mod diff;
+mod disk;
 mod environment;
 #[cfg(unix)]
 mod extra;
@@ -478,12 +479,10 @@ fn dispatch_delete(id: &ThreadId, cx: &mut TestAppContext) -> gpui::Task<Result<
     })
 }
 
-fn stop_op(id: &ThreadId) -> Op {
-    Op::Thread(ThreadOp::Stop { id: id.clone() })
-}
-
 async fn stop(id: &ThreadId, cx: &mut TestAppContext) {
-    op(stop_op(id), cx).await.unwrap();
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
 }
 
 async fn expect_thread(operation: Op, cx: &mut TestAppContext) -> Thread {
@@ -507,6 +506,7 @@ async fn expect_project(operation: Op, cx: &mut TestAppContext) -> Project {
     project
 }
 
+#[cfg(unix)]
 async fn set_project_program(fixture: &Fixture, program: &str, cx: &mut TestAppContext) {
     op(
         Op::Project(ProjectOp::SetProgram {
@@ -519,6 +519,7 @@ async fn set_project_program(fixture: &Fixture, program: &str, cx: &mut TestAppC
     .unwrap();
 }
 
+#[cfg(unix)]
 async fn discovered_programs(fixture: &Fixture, cx: &mut TestAppContext) -> ProgramList {
     let OpResult::Programs(list) = op(
         Op::Program(ProgramOp::Discover {

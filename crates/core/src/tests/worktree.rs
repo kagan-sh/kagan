@@ -10,33 +10,22 @@ use crate::Workspace;
 use super::git_in;
 use super::{
     Fixture, answer_approve, commit_file, dispatch_delete, empty_repo, environment_of,
-    expect_thread, op, pending_delete, personal_run, pid_of, program, repo_dir, run_in,
-    started_personal,
+    expect_thread, op, pending_delete, personal_run, pid_of, program, repo_dir, started_personal,
 };
 #[cfg(unix)]
 use super::{
-    GitTrack, approve_setup, archive, consent, events, project_threads, refused_worktree,
+    GitTrack, approve_setup, archive, consent, events, project_threads, refused_worktree, run_in,
     stop_and_wait, tracks_upstream, unarchive, worktree_count, worktree_run,
 };
 #[cfg(unix)]
 use super::{error_rows, stop_archive_and_settle};
 
 #[cfg(unix)]
-async fn repo_with_setup(
-    fixture: &Fixture,
-    setup: &str,
-    cx: &mut TestAppContext,
-) -> std::path::PathBuf {
+async fn started_setup(fixture: &Fixture, setup: &str, cx: &mut TestAppContext) -> Thread {
     let repo = repo_dir(fixture);
     empty_repo(&repo);
     commit_file(&repo, ".kagan/setup", setup);
     approve_setup(fixture, cx).await;
-    repo
-}
-
-#[cfg(unix)]
-async fn started_setup(fixture: &Fixture, setup: &str, cx: &mut TestAppContext) -> Thread {
-    repo_with_setup(fixture, setup, cx).await;
     expect_thread(worktree_run(fixture, Some("notes"), None), cx).await
 }
 

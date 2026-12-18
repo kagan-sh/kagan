@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-pub(crate) fn git(root: &Path, args: &[&str]) {
+pub(super) fn git(root: &Path, args: &[&str]) {
     let status = Command::new("git")
         .current_dir(root)
         .args(args)
@@ -17,7 +17,7 @@ pub(crate) fn git(root: &Path, args: &[&str]) {
     assert!(status.success(), "{args:?}");
 }
 
-pub(crate) fn commit_file(root: &Path, name: &str, body: &str) {
+pub(super) fn commit_file(root: &Path, name: &str, body: &str) {
     fs::write(root.join(name), body).expect("write");
     git(root, &["add", "--", name]);
     git(root, &["commit", "-qm", name]);
