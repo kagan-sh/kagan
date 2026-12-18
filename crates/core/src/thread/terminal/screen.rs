@@ -331,7 +331,9 @@ pub(super) fn keep_screen(workspace: &mut Workspace, id: &ThreadId, cx: &mut Con
 }
 
 pub(crate) fn follow_terminals(workspace: &mut Workspace, cx: &mut Context<Workspace>) {
-    if !workspace.watching {
+    if workspace.watching {
+        workspace.watch.wake();
+    } else {
         workspace.watching = true;
         let wake = workspace.watch.rx.clone();
         watch(wake, cx);

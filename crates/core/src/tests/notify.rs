@@ -4,10 +4,11 @@ use gpui::TestAppContext;
 use kg_domain::*;
 
 use crate::Workspace;
+use crate::thread::Shown;
 
 use super::{
-    Fixture, Reap, ask_options, begin_wait, busy_of, events, finish_wait, op, outcome, script,
-    sent_text, started, wait_for_status, wait_for_waiting, wait_until_busy, waiting_count,
+    Fixture, Reap, ask_options, begin_wait, busy_of, events, finish_wait, op, outcome, screen_with,
+    script, sent_text, started, wait_for_status, wait_for_waiting, wait_until_busy, waiting_count,
 };
 
 const SLEEP: &str = r#"/bin/sh -c "sleep 30""#;
@@ -321,6 +322,59 @@ async fn a_paste_counts_as_a_draft_too(cx: &mut TestAppContext) {
     let sent = sent_to(&parent, cx).await;
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].contains(&child_id.to_string()), "{}", sent[0]);
+}
+
+#[gpui::test]
+async fn a_title_that_lands_before_its_wake_is_set_still_opens_a_turn(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (parent, _parent_run) = started(&fixture, SLEEP, cx).await;
+    let gate = fixture.dir.path().join("gate");
+    let ready = fixture.dir.path().join("ready");
+    let program = script(
+        fixture.dir.path(),
+        "unwoken",
+        &format!(
+            "while [ ! -f '{}' ]; do sleep 0.05; done\n\
+             printf '\\033]0;\\342\\240\\213 working\\007'\n\
+             printf 'spinner\\n'\n\
+             while [ ! -f '{}' ]; do sleep 0.05; done\n\
+             printf '\\033]0;ready\\007'\n\
+             sleep 30",
+            gate.display(),
+            ready.display(),
+        ),
+    );
+    let (child_id, _child_run) = child(&fixture, &program, &parent, false, cx).await;
+    cx.run_until_parked();
+    // The reader can publish before the terminal sets its wake; hold it back, then set it
+    // after the spinner title is on the screen, as the start race leaves it.
+    fixture.workspace.update(cx, |workspace, _| {
+        let Some(Shown::Running(terminal)) = workspace
+            .runs
+            .get(&child_id)
+            .and_then(|run| run.shown.as_ref())
+        else {
+            panic!("the child terminal is running");
+        };
+        terminal.view().on_wake(|| {});
+    });
+    std::fs::write(&gate, "").unwrap();
+    screen_with(&child_id, "spinner", cx).await;
+    let wake = cx.read(|cx| fixture.workspace.read(cx).watch.tx.clone());
+    fixture.workspace.update(cx, |workspace, cx| {
+        let Some(Shown::Running(terminal)) = workspace
+            .runs
+            .get(&child_id)
+            .and_then(|run| run.shown.as_ref())
+        else {
+            panic!("the child terminal is running");
+        };
+        crate::thread::terminal::wake_on(terminal.view(), wake);
+        crate::thread::terminal::follow_terminals(workspace, cx);
+    });
+    wait_until_busy(&fixture, &child_id, cx);
+    std::fs::write(&ready, "").unwrap();
+    wait_for_waiting(&child_id, 1, cx).await;
 }
 
 #[gpui::test]
