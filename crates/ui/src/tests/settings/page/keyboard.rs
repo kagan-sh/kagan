@@ -903,8 +903,8 @@ fn every_key_the_window_binds_is_refused_as_an_override(cx: &mut TestAppContext)
     let (_kagan, _window, _data) = open(cx);
     let taken = cx.update(|cx| kg_plugins::keys::window_keys(cx));
     for (keys, by) in taken {
-        // The inspector is a development binding, and NewThread owns the action under test.
-        if by == "NewThread" || by == "inspector::ToggleInspector" {
+        // NewThread owns the action under test.
+        if by == "NewThread" {
             continue;
         }
         let key = keys.join(" ");
