@@ -1,4 +1,4 @@
 # Layout literals per view file and rule, a count that may only go down.
 # Format: <file> <rule>: <count>. Rules: px, shorthand, rems, const, button,
 # opacity, border, rounded. Regenerate after a migration lowers a file:
-#   sh scripts/view-colors.sh --baseline
+#   python3 -I scripts/check.py view-colors --baseline

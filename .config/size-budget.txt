@@ -1,5 +1,5 @@
 # Product Rust per-file ceilings, allow_expect ceiling and no dead_code allow or expect.
-# Product Rust growth against the PR base is checked by scripts/size-budget.sh --base.
+# Product Rust growth against the PR base is checked by python3 -I scripts/check.py size-budget --base.
 # Cost: terminal and changes-panel idle wakeups: workspace/mod.rs carries the watch wake channel and test tick counter (ceiling 646 after H2).
 # Cost: the workspace refresh generation gate adds one touch per local mutation in thread/mod.rs (ceiling 631), thread/archive.rs (731) and thread/interaction.rs (705), plus the Refresh state and test hold signal in workspace/mod.rs (652).
 # Cost: H2 review fixes wake the watcher on turn changes (acp/mod.rs ceiling 1535) and throttle Screen link reads with a trailing timer (tabs.rs ceiling 628).

@@ -1,7 +1,7 @@
 id: comment
 language: rust
 severity: hint
-message: comment (counted by scripts/comment-check.sh; the per-file count may only go down)
+message: comment (counted by python3 -I scripts/check.py comments; the per-file count may only go down)
 rule:
   any:
     - kind: line_comment
