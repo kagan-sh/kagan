@@ -1,27 +1,25 @@
 ---
 name: kagan-fork-sync
 description: >-
-  Merge the latest upstream changes into kagan's forked git dependencies (kagan-sh/gpui-kit,
-  kagan-sh/gpui-fast, or any other kagan-sh repo pinned by rev in kagan's
-  Cargo.toml), re-pin kagan, update Cargo.lock, and open a pull request. Also reports which of
-  our fork changes upstream has already taken, and when a fork can be dropped for the upstream
-  crate. Use this whenever someone asks to sync, update, rebase or catch up the forks, pull
-  upstream fixes from longbridge (gpui-kit, gpui-fast), bump the fork pins, check how far
-  the forks have drifted, or asks whether kagan can stop using a fork, even if they don't say
-  "fork sync".
+  Merge the latest upstream changes into kagan's forked git dependency (kagan-sh/gpui-fast,
+  or any other kagan-sh repo pinned by rev in kagan's Cargo.toml), re-pin kagan, update
+  Cargo.lock, and open a pull request. Also reports which of our fork changes upstream has
+  already taken, and when a fork can be dropped for the upstream crate. Use this whenever
+  someone asks to sync, update, rebase or catch up the forks, pull upstream fixes from
+  longbridge (gpui-fast), bump the fork pins, check how far the forks have drifted, or asks
+  whether kagan can stop using a fork, even if they don't say "fork sync".
 ---
 
 # Sync kagan's forks with upstream
 
-kagan depends on a few kagan-sh forks, pinned by commit in `Cargo.toml` (both
-`[workspace.dependencies]` and `[patch.crates-io]`). Dependabot cannot update git pins, so
-upstream fixes only arrive when someone merges them by hand. This skill does that merge, re-pins
-kagan, and reports how much of each fork is still ours, so the forks shrink over time instead of
-drifting.
+kagan depends on one kagan-sh fork, pinned by commit in `Cargo.toml` (both
+`[workspace.dependencies]` and `[patch.crates-io]`): `kagan-sh/gpui-fast`. Dependabot cannot
+update git pins, so upstream fixes only arrive when someone merges them by hand. This skill does
+that merge, re-pins kagan, and reports how much of the fork is still ours, so the fork shrinks
+over time instead of drifting.
 
-The pins do not sit on the forks' default branches. A pin is whatever commit kagan builds today,
-often on a feature branch such as `webview-release`. So every sync starts from the pin, never
-from the fork's `main`.
+The pin does not sit on the fork's default branch. A pin is whatever commit kagan builds today,
+often on a feature branch. So every sync starts from the pin, never from the fork's `main`.
 
 `.agents/skills/kagan-fork-sync/scripts/fork_sync.py` does the mechanical part. Each step can run again; finished work is kept.
 It keeps one clone per fork plus `state.json` in `--work` (default `~/.cache/kagan-fork-sync`).
@@ -49,12 +47,12 @@ Run `plan` and read its JSON. For each fork it gives:
 - `drift.files_differing_from_upstream`: files we still change.
 - `drift.can_switch_to_upstream`: true when nothing of ours is left.
 
-If every fork has `behind: 0`, report that and stop.
+If the fork has `behind: 0`, report that and stop.
 
 ## 2. Merge
 
-Run `merge`. It creates `kagan/upstream-sync-<date>` at each pin and merges the upstream default
-branch with a merge commit. It exits 2 when a fork has conflicts. The JSON then names the files
+Run `merge`. It creates `kagan/upstream-sync-<date>` at the pin and merges the upstream default
+branch with a merge commit. It exits 2 when the fork has conflicts. The JSON then names the files
 and the clone path.
 
 To resolve a conflict, first learn what our side was for. Run
@@ -66,10 +64,10 @@ during the build check, and commit. Then `git commit --no-edit` and run `merge` 
 the merge is done and records the new head.
 
 When you are not sure what a conflicted change is for, do not guess. Run `git merge --abort` for
-that fork, leave its pin as it is, sync the others, and list the fork as blocked in the PR with
-the conflicted files.
+that fork, leave its pin as it is, and list the fork as blocked in the PR with the conflicted
+files.
 
-Before pushing, check that each merged fork still compiles for the crates kagan uses. Run
+Before pushing, check that the merged fork still compiles for the crates kagan uses. Run
 `cargo check -p <crate>` in the clone (the crate names are `crates` in `state.json`). A compile
 error found only in kagan costs another round.
 
@@ -105,7 +103,20 @@ Point kagan at upstream instead:
 When only some commits are left (`still_ours` is small), name them in the PR. Each is a
 candidate for a pull request upstream, and every one upstream takes brings the switch closer.
 
-## 6. Open the pull request
+## 6. Vendored code
+
+`vendor/kit/UPSTREAM` records the upstream repository and rev of the GPUI Kit subset vendored as
+`kg-kit`.
+
+- To take an upstream fix: diff upstream between the `UPSTREAM` rev and the new one for the kept
+  modules only, apply the change by hand, run the kit tests and the key tests, then update
+  `UPSTREAM`.
+- To bring back a dropped component for a kagan screen: copy it from upstream at the `UPSTREAM`
+  rev, follow the compiler errors, add it to `UPSTREAM`'s local-changes list, and raise
+  `vendor_ceiling` in `.config/size-budget.txt` with a reason. There is no plugin catalog and no
+  `kg plugin types` step.
+
+## 7. Open the pull request
 
 Open it as a draft, the way your setup requires (ask for sign-off before it goes out, if your setup has one). Title:
 `chore(deps): merge upstream into the forks (<date>)`. The body follows
@@ -124,7 +135,7 @@ The forked dependencies take upstream's fixes: <one line per fork with new behav
 
 | Fork | Commits merged | Ours left | New pin |
 |---|---|---|---|
-| gpui-kit | 87 | 29 | <sha> |
+| gpui-fast | <n> | <m> | <sha> |
 
 Can switch to upstream: <forks, or "none yet">. Blocked: <forks and conflicted files, or "none">.
 ```

@@ -3,7 +3,7 @@
 # Cost: terminal and changes-panel idle wakeups: workspace/mod.rs carries the watch wake channel and test tick counter (ceiling 646 after H2).
 # Cost: H2 review fixes wake the watcher on turn changes (acp/mod.rs ceiling 1535) and throttle Screen link reads with a trailing timer (tabs.rs ceiling 628).
 target 35000
-# Cost: vendor Rust went from epic/decouple-deps's 0 to 200198 (+200198), tests included: the vendored gpui-kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress. The vendor ceiling only shrinks.
+# Cost: vendor Rust went from epic/decouple-deps's 0 to 200198 (+200198), tests included: the vendored GPUI Kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress. The vendor ceiling only shrinks.
 # Cost: plugin file watches added 66 lines to host/activation.rs and 10 to host/mod.rs (ceilings 746 and 615 after H1): per-plugin Watches held in Loaded and closed on unload.
 # Cost: the Windows watch backend added crates/watch/src/windows.rs (ceiling 526) and removed the cfg(unix) watch gates (ceilings activation.rs 732 and host/mod.rs 617 at their new counts).
 # Cost: the Windows PTY safety checks and ungated quoting/environment tests added crates/terminal/src/pty.rs (ceiling 912).
