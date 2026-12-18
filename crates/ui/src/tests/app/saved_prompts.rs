@@ -3,15 +3,13 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp, WindowOp};
 #[cfg(unix)]
 use kg_domain::{SettingsOp, ThreadOp};
-use kg_kit::component::input::InputEvent;
 
 use crate::kagan::Kagan;
-use crate::kagan::commands::search as commands_search;
 use crate::kagan::commands::state as commands_state;
 #[cfg(unix)]
 use crate::tests::kagan::run_shell;
 use crate::tests::kagan::{
-    chord, click, focused_name, label, open, press_key, shows, value_of, wait_until,
+    approve_next, chord, click, focused_name, label, open, press_key, shows, value_of, wait_until,
 };
 use crate::tests::plugin::panels::disabled_of;
 
@@ -27,18 +25,7 @@ fn outcome(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
 }
 
 fn query(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>, text: &str) {
-    let state = cx
-        .update(|cx| commands_search(kagan.read(cx)))
-        .expect("the command list is open");
-    cx.update_window(window, |_, window, cx| {
-        // A test types into the layer's field the way the person does: the value and the change.
-        state.update(cx, |state, cx| {
-            state.set_value(text, window, cx);
-            cx.emit(InputEvent::Change);
-        });
-    })
-    .unwrap();
-    cx.run_until_parked();
+    crate::tests::kagan::type_command_search(cx, window, kagan, text);
 }
 
 fn add(cx: &mut TestAppContext, title: &str, body: &str) -> SavedPrompt {
@@ -65,25 +52,6 @@ fn star_key() -> String {
 
 fn new_key() -> String {
     default_key("NewSavedPrompt")
-}
-
-// Deleting a saved prompt asks the person first, so the test waits for the question and answers it.
-fn approve_delete(cx: &mut TestAppContext) {
-    wait_until(cx, |cx| {
-        cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some())
-    });
-    let id = cx
-        .read(|cx| {
-            Workspace::global(cx)
-                .read(cx)
-                .approvals()
-                .next()
-                .map(|a| a.id.clone())
-        })
-        .expect("the delete is waiting for the person");
-    let answer = cx.update(|cx| Workspace::answer_standalone(id, "approve".into(), cx));
-    cx.foreground_executor().block_test(answer).unwrap();
-    cx.run_until_parked();
 }
 
 fn delete_key() -> String {
@@ -137,7 +105,7 @@ fn the_command_list_opens_saved_prompts_and_can_search_star_delete_and_add(
     wait_until(cx, |cx| shows(cx, window, &delete));
     click(cx, window, &delete);
     cx.run_until_parked();
-    approve_delete(cx);
+    approve_next(cx);
     assert!(cx.update(|cx| commands_state(kagan.read(cx))).is_none());
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
     cx.run_until_parked();
@@ -290,18 +258,14 @@ fn a_saved_prompt_title_over_the_limit_says_so(cx: &mut TestAppContext) {
     );
 }
 
-// The store holds one prompt per title, ignoring case, so a title the list shows keeps Save off in
-// the form's own words instead of coming back from the store in its lowercase message.
-#[gpui::test]
-fn a_title_the_list_already_shows_keeps_save_off(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let one = add(cx, "One", "first body");
-    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
-    cx.run_until_parked();
-    click(cx, window, "saved-prompt-new");
-    cx.run_until_parked();
+fn assert_duplicate_title_keeps_editor(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    title: &str,
+    saved: &str,
+) {
     click(cx, window, "saved-prompt-title");
-    cx.simulate_input(window, " one ");
+    cx.simulate_input(window, title);
     click(cx, window, "saved-prompt-body");
     cx.simulate_input(window, "duplicate body");
     cx.run_until_parked();
@@ -316,10 +280,20 @@ fn a_title_the_list_already_shows_keeps_save_off(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes(window, &chord("SendChat"));
     cx.run_until_parked();
-    assert!(
-        shows(cx, window, "saved-prompt-title"),
-        "a duplicate title saved"
-    );
+    assert!(shows(cx, window, "saved-prompt-title"), "{saved}");
+}
+
+// The store holds one prompt per title, ignoring case, so a title the list shows keeps Save off in
+// the form's own words instead of coming back from the store in its lowercase message.
+#[gpui::test]
+fn a_title_the_list_already_shows_keeps_save_off(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let one = add(cx, "One", "first body");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    click(cx, window, "saved-prompt-new");
+    cx.run_until_parked();
+    assert_duplicate_title_keeps_editor(cx, window, " one ", "a duplicate title saved");
     // An edit keeps its own title: the list holds that name and Save still sends.
     press_key(cx, window, "escape");
     cx.run_until_parked();
@@ -349,26 +323,7 @@ fn a_title_a_search_hides_keeps_save_off(cx: &mut TestAppContext) {
     );
     click(cx, window, "saved-prompt-new");
     cx.run_until_parked();
-    click(cx, window, "saved-prompt-title");
-    cx.simulate_input(window, "Notes");
-    click(cx, window, "saved-prompt-body");
-    cx.simulate_input(window, "duplicate body");
-    cx.run_until_parked();
-    assert_eq!(disabled_of(cx, window, "saved-prompt-save"), Some(true));
-    assert_eq!(
-        label(cx, window, "saved-prompt-needs"),
-        "A saved prompt with this title already exists."
-    );
-    assert!(
-        !shows(cx, window, "saved-prompt-notice"),
-        "the store's own message was shown"
-    );
-    cx.simulate_keystrokes(window, &chord("SendChat"));
-    cx.run_until_parked();
-    assert!(
-        shows(cx, window, "saved-prompt-title"),
-        "a title the search hid saved"
-    );
+    assert_duplicate_title_keeps_editor(cx, window, "Notes", "a title the search hid saved");
 }
 
 // A page is the rows the card shows: nine of these two-line rows fit its cap, so a page moves nine
@@ -686,7 +641,7 @@ fn star_and_delete_act_on_the_selected_row_from_the_keyboard(cx: &mut TestAppCon
     );
     cx.simulate_keystrokes(window, &delete_key());
     cx.run_until_parked();
-    approve_delete(cx);
+    approve_next(cx);
     assert!(cx.update(|cx| commands_state(kagan.read(cx))).is_none());
     let OpResult::SavedPrompts(left) = dispatch(
         cx,
@@ -846,7 +801,7 @@ fn a_delete_from_the_list_closes_it_so_the_question_shows(cx: &mut TestAppContex
         cx.update(|cx| commands_state(kagan.read(cx))).is_none(),
         "the list closes while the question waits"
     );
-    approve_delete(cx);
+    approve_next(cx);
     let OpResult::SavedPrompts(left) = dispatch(
         cx,
         Op::SavedPrompt(SavedPromptOp::Search {

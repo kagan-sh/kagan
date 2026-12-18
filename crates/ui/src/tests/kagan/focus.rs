@@ -6,9 +6,9 @@ use kg_domain::ThreadId;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    chord, click, focused_name, focused_of, label, open, open_empty, role_of, run_shell,
-    set_preference, setup, shown, shows, start_plugin, thread_record, value_of, visible_of,
-    wait_for_mark, wait_until,
+    ask_yes_no, chord, click, focused_name, focused_of, label, open, open_empty, role_of,
+    run_shell, set_preference, setup, shown, shows, start_plugin, thread_record, value_of,
+    visible_of, wait_for_mark, wait_until,
 };
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
@@ -271,9 +271,6 @@ fn a_key_with_nothing_to_do_says_why(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_attention_key_on_the_thread_that_needs_you_says_so(cx: &mut TestAppContext) {
-    use kg_core::Workspace;
-    use kg_domain::{InteractionOption, Op, ThreadOp};
-
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     let other = run_shell(cx);
@@ -282,32 +279,7 @@ fn the_attention_key_on_the_thread_that_needs_you_says_so(cx: &mut TestAppContex
         shows(cx, window, &format!("thread-{}", id.0))
             && shows(cx, window, &format!("thread-{}", other.0))
     });
-    let _asking = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Keep going?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let _asking = ask_yes_no(cx, &id, "Keep going?");
     wait_for_mark(cx, window, &mark, "needs you");
     click(cx, window, &format!("thread-{}", id.0));
     assert_eq!(label(cx, window, &mark), "needs you");

@@ -15,7 +15,7 @@ use crate::kagan::{ArchiveThread, Kagan, StopThread};
 use super::approvals_waiting;
 use super::{
     add_project, bounds_of, click, focused_name, focused_of, label, open, present, press_key,
-    run_child, run_shell, shows, thread_record, wait_until,
+    run_child, run_shell, run_thread, shows, terminal_run, thread_record, wait_until,
 };
 #[cfg(unix)]
 use super::{
@@ -64,15 +64,29 @@ fn wheel(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str, dy: f32) {
     cx.run_until_parked();
 }
 
-#[gpui::test]
-fn the_archived_page_deletes_every_archived_thread_in_one_question(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let first = run_shell(cx);
-    let second = run_shell(cx);
-    archive(cx, &first);
-    archive(cx, &second);
+fn archived_page_of(
+    cx: &mut TestAppContext,
+    threads: usize,
+) -> (
+    gpui::Entity<crate::kagan::Kagan>,
+    gpui::AnyWindowHandle,
+    tempfile::TempDir,
+    Vec<ThreadId>,
+) {
+    let (kagan, window, data) = open(cx);
+    let ids: Vec<ThreadId> = (0..threads).map(|_| run_shell(cx)).collect();
+    for id in &ids {
+        archive(cx, id);
+    }
     click(cx, window, "archived");
     wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    (kagan, window, data, ids)
+}
+
+#[gpui::test]
+fn the_archived_page_deletes_every_archived_thread_in_one_question(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, ids) = archived_page_of(cx, 2);
+    let (first, second) = (&ids[0], &ids[1]);
 
     click(cx, window, "archived-delete");
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
@@ -85,20 +99,15 @@ fn the_archived_page_deletes_every_archived_thread_in_one_question(cx: &mut Test
         !shows(cx, window, "archived-delete"),
         "nothing left to delete"
     );
-    assert!(gone(cx, &first) && gone(cx, &second));
+    assert!(gone(cx, first) && gone(cx, second));
 }
 
 // A restore made while the delete question waits leaves that thread out: the delete reads the set
 // again, so it never removes a thread the person brought back.
 #[gpui::test]
 fn a_thread_restored_while_the_delete_waits_is_kept(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let first = run_shell(cx);
-    let second = run_shell(cx);
-    archive(cx, &first);
-    archive(cx, &second);
-    click(cx, window, "archived");
-    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    let (_kagan, window, _data, ids) = archived_page_of(cx, 2);
+    let (first, second) = (&ids[0], &ids[1]);
     click(cx, window, "archived-delete");
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
 
@@ -112,19 +121,15 @@ fn a_thread_restored_while_the_delete_waits_is_kept(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         cx.update(|cx| Workspace::global(cx).read(cx).approvals().next().is_none())
     });
-    assert!(!gone(cx, &first), "the restored thread was deleted");
-    assert!(gone(cx, &second), "the archived thread was kept");
+    assert!(!gone(cx, first), "the restored thread was deleted");
+    assert!(gone(cx, second), "the archived thread was kept");
 }
 
 // A question the person raises with a page's own button opens with the keyboard on its safe
 // answer, so Enter answers it, Escape closes it and the page stays.
 #[gpui::test]
 fn a_question_from_archived_delete_opens_on_cancel(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let first = run_shell(cx);
-    archive(cx, &first);
-    click(cx, window, "archived");
-    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    let (_kagan, window, _data, _ids) = archived_page_of(cx, 1);
     click(cx, window, "archived-delete");
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
     let id = cx.update(|cx| {
@@ -165,11 +170,7 @@ fn an_op_that_asks_nothing_clears_the_page_question(cx: &mut TestAppContext) {
 // page stays. The question keeps waiting; a second Escape closes the page.
 #[gpui::test]
 fn escape_on_the_page_closes_its_question_drawer_and_keeps_the_page(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let first = run_shell(cx);
-    archive(cx, &first);
-    click(cx, window, "archived");
-    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    let (_kagan, window, _data, _ids) = archived_page_of(cx, 1);
     click(cx, window, "archived-delete");
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
     let (id, _) = question(cx);
@@ -272,11 +273,7 @@ fn a_row_delete_removes_one_thread_after_its_question(cx: &mut TestAppContext) {
 // person declines. Nothing is deleted yet, so the label does not say Deleting….
 #[gpui::test]
 fn delete_all_names_the_count_while_its_question_waits(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let first = run_shell(cx);
-    archive(cx, &first);
-    click(cx, window, "archived");
-    wait_until(cx, |cx| shows(cx, window, "archived-delete"));
+    let (_kagan, window, _data, _ids) = archived_page_of(cx, 1);
     click(cx, window, "archived-delete");
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
     assert_eq!(label(cx, window, "archived-delete"), "Delete all 1…");
@@ -620,48 +617,33 @@ fn a_narrow_row_keeps_its_title_and_restore_under_a_long_project(cx: &mut TestAp
     let folder = data.path().join(name);
     std::fs::create_dir_all(&folder).unwrap();
     let project = add_project(cx, &folder);
-    let run = kg_domain::Run {
-        link: kg_domain::Link::Terminal,
-        project_id: project.id,
-        program: super::terminal::shell().into(),
-        title: Some("A long title that takes its own share of a narrow row".into()),
-        environment: kg_domain::EnvironmentSpec::ProjectDefault,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
-    let kg_domain::OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap()
-    else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    archive(cx, &thread.id);
+    let thread = run_thread(
+        cx,
+        kg_domain::Run {
+            title: Some("A long title that takes its own share of a narrow row".into()),
+            environment: kg_domain::EnvironmentSpec::ProjectDefault,
+            ..terminal_run(project.id, super::terminal::shell())
+        },
+    );
+    archive(cx, &thread);
     click(cx, window, "archived");
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("restore-{}", thread.id.0))
-    });
+    wait_until(cx, |cx| shows(cx, window, &format!("restore-{}", thread.0)));
     cx.simulate_window_resize(window, size(px(680.), px(720.)));
     cx.run_until_parked();
 
-    let caption = format!("thread-project-{}", thread.id.0);
+    let caption = format!("thread-project-{}", thread.0);
     assert_eq!(
         label(cx, window, &caption),
         *name,
         "the whole project name is the caption's name"
     );
-    let title = bounds_of(cx, window, &format!("thread-{}-title", thread.id.0));
+    let title = bounds_of(cx, window, &format!("thread-{}-title", thread.0));
     assert!(
         title.size.width.as_f32() >= crate::theme::fixed::ROW_TITLE_FLOOR - 0.5,
         "the caption took the title down to {} points",
         title.size.width.as_f32()
     );
-    let restore = bounds_of(cx, window, &format!("restore-{}", thread.id.0));
+    let restore = bounds_of(cx, window, &format!("restore-{}", thread.0));
     let caption_bounds = bounds_of(cx, window, &caption);
     assert!(
         caption_bounds.right() <= restore.left(),
@@ -810,51 +792,34 @@ fn the_other_row_of_a_failed_environment_shows_its_line(cx: &mut TestAppContext)
     let (kagan, window, data) = open(cx);
     let first = started_in_a_blocked_worktree(cx, window, &kagan, &data);
     let environment = environment_of(cx, &first).id;
-    let run = Run {
-        link: Link::Terminal,
-        project_id: thread_record(cx, &first).project_id,
-        program: shell().into(),
-        title: Some("Beta".into()),
-        environment: EnvironmentSpec::Reuse {
-            environment_id: environment,
+    let project_id = thread_record(cx, &first).project_id;
+    let second = run_thread(
+        cx,
+        Run {
+            title: Some("Beta".into()),
+            environment: EnvironmentSpec::Reuse {
+                environment_id: environment,
+            },
+            ..terminal_run(project_id, shell())
         },
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
-    let OpResult::Thread(second) = cx.foreground_executor().block_test(task).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    let stop = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Stop {
-                id: second.id.clone(),
-            }),
-            cx,
-        )
-    });
+    );
+    let stop =
+        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: second.clone() }), cx));
     cx.foreground_executor().block_test(stop).unwrap();
     wait_until(cx, |cx| {
-        thread_record(cx, &second.id).status == ThreadStatus::Idle
+        thread_record(cx, &second).status == ThreadStatus::Idle
     });
-    archive(cx, &second.id);
+    archive(cx, &second);
     archive(cx, &first);
     wait_for_removal_error(cx, &first);
     click(cx, window, "archived");
     let line =
         |cx: &mut TestAppContext, id: &ThreadId| shows(cx, window, &format!("removal-{}", id.0));
-    wait_until(cx, |cx| line(cx, &first) != line(cx, &second.id));
+    wait_until(cx, |cx| line(cx, &first) != line(cx, &second));
     let (on, other) = if line(cx, &first) {
-        (first.clone(), second.id.clone())
+        (first.clone(), second.clone())
     } else {
-        (second.id.clone(), first.clone())
+        (second.clone(), first.clone())
     };
     let title = thread_record(cx, &other).title;
     wait_until(cx, |cx| {

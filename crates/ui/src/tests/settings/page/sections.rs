@@ -328,19 +328,7 @@ fn the_cursor_ring_does_not_change_a_row_height(cx: &mut TestAppContext) {
 }
 
 fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> (f32, f32, f32, f32) {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(id.into())).map(|element| {
-            let bounds = element.bounds;
-            (
-                f32::from(bounds.origin.x),
-                f32::from(bounds.origin.y),
-                f32::from(bounds.size.width),
-                f32::from(bounds.size.height),
-            )
-        })
-    })
-    .unwrap()
-    .unwrap()
+    crate::tests::kagan::bounds_found(cx, window, id).unwrap()
 }
 
 #[gpui::test]

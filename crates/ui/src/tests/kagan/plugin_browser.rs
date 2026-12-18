@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::tests::kagan::{
     click, open_panel_menu, open_with_plugins_then, present, run_shell, show_panels, shows,
-    wait_until_reporting,
+    wait_until_reporting, with_sh,
 };
 use crate::tests::plugin::{insert_plugin, plugin};
 
@@ -86,18 +86,6 @@ fn browser_labels(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) -> Vec
             .collect()
     })
     .unwrap()
-}
-
-fn with_sh(cx: &mut TestAppContext) {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(
-                std::path::Path::new(&path),
-                std::path::Path::new("/bin/sh"),
-            );
-        });
-    });
 }
 
 #[track_caller]

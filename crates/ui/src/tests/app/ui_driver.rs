@@ -1,14 +1,9 @@
 use gpui::{ElementId, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, UiOp};
+use kg_domain::{OpError, OpResult, UiOp};
 
 use super::activity::{TIMER_ITEM, install_timer_status};
-use crate::tests::kagan::{host_then, open, shows, wait_until};
-
-fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
-    let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
-    cx.foreground_executor().block_test(task)
-}
+use crate::tests::kagan::{host_then, open, shows, ui, wait_until};
 
 #[gpui::test]
 fn starting_plugins_opens_no_window_before_the_main_window(cx: &mut TestAppContext) {

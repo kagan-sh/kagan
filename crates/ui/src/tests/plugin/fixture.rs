@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use kg_domain::{Plugin, PluginId};
+use gpui::TestAppContext;
+use kg_core::Workspace;
+use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, PluginOp};
 use serde_json::{Value, json};
 
 pub(in crate::tests) fn plugin(id: &str, root: PathBuf, approved: Value) -> Plugin {
@@ -58,5 +60,28 @@ pub(in crate::tests) fn write_plugin(
             root,
             json!({"powers": {}, "downloads": {}, "folders": folders}),
         ),
+    )
+}
+
+pub(in crate::tests) fn install_plugin(
+    cx: &mut TestAppContext,
+    source: &str,
+) -> gpui::Task<Result<OpResult, OpError>> {
+    let source = source.to_owned();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Plugin(PluginOp::Install {
+                source,
+                plugin: None,
+                thread_id: None,
+            }),
+            cx,
+        )
+    })
+}
+
+pub(in crate::tests) fn command_plugin_source(imports: &str, setup: &str, handle: &str) -> String {
+    format!(
+        "import {{ fail, next, reply }} from \"kagan/jobs\";\n{imports}{setup}    (async () => {{\n      for (;;) {{\n        const job = await next();\n        handle(job).then(\n          (value) => reply(job.id, value),\n          (error) => fail(job.id, String(error)),\n        );\n      }}\n    }})();\n\nasync function handle(job) {{\n  if (job.kind !== \"command\") throw new Error(`Unknown job ${{job.kind}}`);\n{handle}}}\n"
     )
 }

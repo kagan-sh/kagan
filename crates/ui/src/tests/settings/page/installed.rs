@@ -10,7 +10,7 @@ use crate::tests::kagan::{
     click, disabled, focused_of, label, open, open_settings, open_with_plugins_then, present,
     press_key, shows, wait_until,
 };
-use crate::tests::plugin::{insert_plugin, plugin};
+use crate::tests::plugin::{insert_plugin, install_plugin, plugin};
 
 const PREFS: &str = "dev.test.prefs";
 
@@ -58,16 +58,7 @@ fn an_install_that_waits_for_approval_names_the_plugin(cx: &mut TestAppContext) 
     );
     open_settings(cx, window);
     click(cx, window, "settings-section-installed");
-    let installing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Plugin(PluginOp::Install {
-                source: folder.display().to_string(),
-                plugin: None,
-                thread_id: None,
-            }),
-            cx,
-        )
-    });
+    let installing = install_plugin(cx, &folder.display().to_string());
     wait_until(cx, |cx| waiting(cx).is_some());
     let note = aria_label(cx, window, "setting-row-install-waiting-note").unwrap_or_default();
     assert!(note.contains("clock-lab"), "the plugin's name: {note}");

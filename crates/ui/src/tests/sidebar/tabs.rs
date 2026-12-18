@@ -7,21 +7,9 @@ use crate::kagan::screen_read::{right_tab, shown_tab, tab_focused, tab_grid, tab
 use crate::kagan::{CloseTerminal, Kagan, NewTerminal, NextTerminal, PreviousTerminal};
 use crate::tests::kagan::{
     bounds_of, click, focused_of, open, open_panel_menu, open_settings, present, run_shell,
-    selected_of, set_preference, show_panels, shows, wait_for_output, wait_until,
+    selected_of, set_preference, show_panels, shows, wait_for_output, wait_until, with_sh,
 };
 use crate::tests::plugin::panels::disabled_of;
-
-fn with_sh(cx: &mut TestAppContext) {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(
-                std::path::Path::new(&path),
-                std::path::Path::new("/bin/sh"),
-            );
-        });
-    });
-}
 
 fn shown(cx: &mut TestAppContext, window: AnyWindowHandle) -> (Entity<Kagan>, ThreadId) {
     with_sh(cx);

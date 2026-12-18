@@ -302,11 +302,7 @@ fn escape_restores_the_old_key(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "setting-row-NewThread-note"));
 }
 
-// A key another command holds is a decision, not a failure: the row says whose it is in the
-// needs tone and offers Use anyway and Cancel.
-#[gpui::test]
-fn a_conflict_offers_use_anyway_and_cancel(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+fn open_conflict(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) -> String {
     open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewThread");
@@ -315,6 +311,15 @@ fn a_conflict_offers_use_anyway_and_cancel(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_millis(1100));
     cx.run_until_parked();
     wait_until(cx, |cx| present(cx, window, "shortcut-NewThread-use"));
+    taken_key
+}
+
+// A key another command holds is a decision, not a failure: the row says whose it is in the
+// needs tone and offers Use anyway and Cancel.
+#[gpui::test]
+fn a_conflict_offers_use_anyway_and_cancel(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let taken_key = open_conflict(cx, window);
     assert_eq!(
         label(cx, window, "setting-row-NewThread-note"),
         format!(
@@ -458,14 +463,7 @@ fn reopening_settings_clears_the_changed_choice(cx: &mut TestAppContext) {
 #[gpui::test]
 fn use_anyway_frees_the_other_command_and_says_so(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    open_settings(cx, window);
-    click(cx, window, "settings-section-keyboard");
-    record(cx, window, "NewThread");
-    let taken_key = chord("ToggleSidebar");
-    cx.simulate_keystrokes(window, &taken_key);
-    cx.executor().advance_clock(Duration::from_millis(1100));
-    cx.run_until_parked();
-    wait_until(cx, |cx| present(cx, window, "shortcut-NewThread-use"));
+    let taken_key = open_conflict(cx, window);
     click(cx, window, "shortcut-NewThread-use");
     wait_until(cx, |cx| binding(cx, "NewThread").is_some());
     assert_eq!(

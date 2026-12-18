@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
-use kg_domain::{Link, ProjectId, Thread, ThreadId, ThreadStatus, Timestamp, Visibility};
+use kg_domain::{Link, Thread, ThreadId, ThreadStatus, Timestamp};
 
 use crate::tests::kagan::{focused_of, host_then, open, present, role_of, run_shell, shows};
 use crate::tests::sidebar::layout::focus_row;
@@ -11,29 +11,16 @@ const MANY: usize = 300;
 
 fn thread(index: usize) -> Thread {
     let at = i64::try_from(index).expect("a small count");
-    Thread {
-        id: ThreadId(format!("thr_many_{index:03}")),
-        project_id: ProjectId("prj_kagan".into()),
-        environment_id: None,
-        title: format!("Many {index:03}"),
-        title_locked: false,
-        provider: "sh".into(),
-        link: Link::Terminal,
-        status: ThreadStatus::Idle,
-        visibility: Visibility::Visible,
-        parent_thread_id: None,
-        quiet: false,
-        notify: kg_domain::ThreadNotify::Default,
-        lifecycle_owner_thread_id: None,
-        section_id: None,
-        pinned: false,
-        last_read_at: None,
-        latest_attention_at: Timestamp(0),
-        mark: kg_domain::ThreadMark::None,
-        archived_at: None,
-        created_at: Timestamp(at),
-        updated_at: Timestamp(at),
-    }
+    let mut thread = crate::tests::kagan::acp_thread(
+        ThreadId(format!("thr_many_{index:03}")),
+        &format!("Many {index:03}"),
+        ThreadStatus::Idle,
+    );
+    thread.provider = "sh".into();
+    thread.link = Link::Terminal;
+    thread.created_at = Timestamp(at);
+    thread.updated_at = Timestamp(at);
+    thread
 }
 
 fn seed_many(dir: &Path, count: usize) {

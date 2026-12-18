@@ -1,5 +1,5 @@
 use crate::kagan::SurfaceCommit;
-use gpui::{AnyWindowHandle, AppContext as _, InputEvent as _, TestAppContext, Window};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, Window};
 use kg_core::Workspace;
 use kg_domain::{OpResult, PluginId, SurfaceItem, SurfaceOp, SurfacePlacement};
 use serde_json::json;
@@ -9,8 +9,8 @@ use super::{
     surfaces, terminal_focused, web_panel_id, web_panel_shown, wide,
 };
 use crate::tests::kagan::{
-    click, focused_of, label, open_with_plugins_then, press_key, run_shell, shows, thread_record,
-    wait_until,
+    click, dispatch_key, focused_of, label, open_with_plugins_then, press_key, run_shell, shows,
+    thread_record, wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -53,6 +53,17 @@ pub(in crate::tests) fn emit_open(
     incoming
 }
 
+pub(in crate::tests) fn emit_open_thread(cx: &mut gpui::App, id: &kg_domain::ThreadId) {
+    let (thread_reply, _thread_in) = async_channel::bounded(1);
+    let ui = kg_plugins::HostUi::global(cx).expect("host");
+    ui.update(cx, |_, cx| {
+        cx.emit(kg_plugins::HostUiEvent::OpenThread {
+            id: id.clone(),
+            reply: thread_reply,
+        });
+    });
+}
+
 pub(in crate::tests) fn assert_replaced(reply: &async_channel::Receiver<Result<(), String>>) {
     let err = replied(reply).unwrap_err();
     assert!(err.contains("replaced"), "{err}");
@@ -64,17 +75,7 @@ pub(in crate::tests) fn tap_then_settings(
     kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) {
     cx.update_window(window, |_, window, cx| {
-        let keystroke = kg_core::parse_key("escape").unwrap();
-        window.dispatch_event(
-            gpui::KeyDownEvent {
-                keystroke: keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.dispatch_event(gpui::KeyUpEvent { keystroke }.to_platform_input(), cx);
+        dispatch_key(window, cx, "escape");
         kagan.update(cx, |kagan, cx| kagan.open_settings(window, cx));
     })
     .unwrap();
@@ -144,14 +145,7 @@ fn a_pending_open_yields_to_a_thread(cx: &mut TestAppContext) {
             let pending = read_list(&kagan, window, cx);
             assert!(!item(&pending, ALPHA, "page").open, "{pending:?}");
             assert!(!item(&pending, ALPHA, "page").visible, "{pending:?}");
-            let (thread_reply, _thread_in) = async_channel::bounded(1);
-            let ui = kg_plugins::HostUi::global(cx).expect("host");
-            ui.update(cx, |_, cx| {
-                cx.emit(kg_plugins::HostUiEvent::OpenThread {
-                    id: second.clone(),
-                    reply: thread_reply,
-                });
-            });
+            emit_open_thread(cx, &second);
             incoming
         })
         .unwrap();

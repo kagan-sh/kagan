@@ -9,6 +9,8 @@ use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Op, OpResult, PreferenceOp, ThreadId};
 use kg_kit::component::ActiveTheme as _;
 
+#[cfg(target_os = "macos")]
+use super::reopen;
 use super::{
     click, count_repaints, grid_text, host_grid, input, line, open, run_shell, set_preference,
     split_command, wait_for_screen, wait_until,
@@ -367,6 +369,24 @@ fn a_light_fjord_terminal_paints_its_light_page_and_not_the_dark_set(cx: &mut Te
     });
 }
 
+fn shown_terminal(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ThreadId,
+) {
+    let (kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        cx.update(|cx| screen_read::terminal_fitted(kagan.read(cx), cx))
+            .is_some()
+    });
+    (kagan, window, data, id)
+}
+
 #[gpui::test]
 fn a_screen_for_another_thread_does_not_repaint_the_shown_one(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
@@ -404,13 +424,7 @@ fn a_screen_for_another_thread_does_not_repaint_the_shown_one(cx: &mut TestAppCo
 
 #[gpui::test]
 fn a_screen_for_the_shown_thread_reads_and_repaints_it(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    wait_until(cx, |cx| {
-        cx.update(|cx| screen_read::terminal_fitted(kagan.read(cx), cx))
-            .is_some()
-    });
+    let (kagan, window, _data, _id) = shown_terminal(cx);
     let view = cx
         .update(|cx| screen_read::terminal_view(kagan.read(cx)))
         .expect("a thread is shown");
@@ -431,13 +445,7 @@ fn a_screen_for_the_shown_thread_reads_and_repaints_it(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn a_resize_reaches_the_host_at_the_size_the_view_fitted(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    wait_until(cx, |cx| {
-        cx.update(|cx| screen_read::terminal_fitted(kagan.read(cx), cx))
-            .is_some()
-    });
+    let (kagan, window, _data, id) = shown_terminal(cx);
     let before = host_dimensions(cx, &id);
 
     // The user's resize: the platform reports the new size, and the window lays out again.
@@ -460,13 +468,7 @@ fn a_resize_reaches_the_host_at_the_size_the_view_fitted(cx: &mut TestAppContext
 
 #[gpui::test]
 fn terminal_text_size_keys_save_and_refit_the_program(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    wait_until(cx, |cx| {
-        cx.update(|cx| screen_read::terminal_fitted(kagan.read(cx), cx))
-            .is_some()
-    });
+    let (_kagan, window, _data, id) = shown_terminal(cx);
     let before = host_dimensions(cx, &id);
     cx.simulate_keystrokes(window, &chord("Bigger"));
     wait_until(cx, |cx| host_dimensions(cx, &id) != before);
@@ -547,15 +549,34 @@ fn a_thread_keeps_its_screen_when_the_window_closes_and_reopens(cx: &mut TestApp
 
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
-    cx.run_until_parked();
-    let task = cx.update(crate::kagan::open);
-    let reopened = cx.foreground_executor().block_test(task).unwrap();
-    cx.run_until_parked();
-    let window = cx.update(|cx| cx.windows()[0]);
+    let (reopened, window) = reopen(cx);
     click(cx, window, &format!("thread-{}", id.0));
     wait_for_screen(cx, &reopened, |cx| {
         grid_text(cx, &reopened).contains("keep-out")
     });
+}
+
+fn pixel_box(window: &gpui::Window, name: &str) -> (f32, f32, f32, f32, f32) {
+    let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
+        .expect("an element")
+        .bounds;
+    let scale = window.scale_factor();
+    let (left, top) = (
+        f32::from(bounds.origin.x) * scale,
+        f32::from(bounds.origin.y) * scale,
+    );
+    let (right, bottom) = (
+        left + f32::from(bounds.size.width) * scale,
+        top + f32::from(bounds.size.height) * scale,
+    );
+    (left, top, right, bottom, scale)
+}
+
+fn inside_element(window: &gpui::Window, name: &str, x: f32, y: f32) -> bool {
+    let (left, top, right, bottom, scale) = pixel_box(window, name);
+    let inside = |l: f32, t: f32, r: f32, b: f32| x > l && x < r && y > t && y < b;
+    inside(left, top, right, bottom)
+        || inside(left * scale, top * scale, right * scale, bottom * scale)
 }
 
 /// Whether a quad of `color` fills the middle of the named element, in window pixels.
@@ -566,25 +587,10 @@ pub(in crate::tests) fn filled_with(
     color: gpui::Hsla,
 ) -> bool {
     cx.update_window(window, |_, window, _| {
-        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
-            .expect("an element")
-            .bounds;
-        let scale = window.scale_factor();
-        let (left, top) = (
-            f32::from(bounds.origin.x) * scale,
-            f32::from(bounds.origin.y) * scale,
-        );
-        let (right, bottom) = (
-            left + f32::from(bounds.size.width) * scale,
-            top + f32::from(bounds.size.height) * scale,
-        );
         window.painted_quads().iter().any(|quad| {
             let middle = quad.bounds.center();
-            let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
-            let inside = |l: f32, t: f32, r: f32, b: f32| x > l && x < r && y > t && y < b;
             quad.background == color.into()
-                && (inside(left, top, right, bottom)
-                    || inside(left * scale, top * scale, right * scale, bottom * scale))
+                && inside_element(window, name, middle.x.as_f32(), middle.y.as_f32())
         })
     })
     .unwrap()
@@ -617,18 +623,7 @@ pub(in crate::tests) fn ringed_inside(
     color: gpui::Hsla,
 ) -> bool {
     cx.update_window(window, |_, window, _| {
-        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
-            .expect("an element")
-            .bounds;
-        let scale = window.scale_factor();
-        let (left, top) = (
-            f32::from(bounds.origin.x) * scale,
-            f32::from(bounds.origin.y) * scale,
-        );
-        let (right, bottom) = (
-            left + f32::from(bounds.size.width) * scale,
-            top + f32::from(bounds.size.height) * scale,
-        );
+        let (left, top, right, bottom, _scale) = pixel_box(window, name);
         window.painted_quads().iter().any(|quad| {
             let (quad_left, quad_top) =
                 (quad.bounds.origin.x.as_f32(), quad.bounds.origin.y.as_f32());
@@ -654,25 +649,10 @@ pub(in crate::tests) fn ringed_with(
     color: gpui::Hsla,
 ) -> bool {
     cx.update_window(window, |_, window, _| {
-        let bounds = crate::ui_registry::find(window, &ElementId::Name(name.into()))
-            .expect("an element")
-            .bounds;
-        let scale = window.scale_factor();
-        let (left, top) = (
-            f32::from(bounds.origin.x) * scale,
-            f32::from(bounds.origin.y) * scale,
-        );
-        let (right, bottom) = (
-            left + f32::from(bounds.size.width) * scale,
-            top + f32::from(bounds.size.height) * scale,
-        );
         window.painted_quads().iter().any(|quad| {
             let middle = quad.bounds.center();
-            let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
-            let inside = |l: f32, t: f32, r: f32, b: f32| x > l && x < r && y > t && y < b;
             quad.border_color == color
-                && (inside(left, top, right, bottom)
-                    || inside(left * scale, top * scale, right * scale, bottom * scale))
+                && inside_element(window, name, middle.x.as_f32(), middle.y.as_f32())
         })
     })
     .unwrap()

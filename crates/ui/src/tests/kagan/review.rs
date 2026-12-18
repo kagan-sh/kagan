@@ -5,14 +5,14 @@ use std::path::Path;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{EnvironmentSpec, Op, OpResult, Run, ThreadOp};
+use kg_domain::Op;
 use kg_kit::component::{ActiveTheme as _, ThemeMode};
 
 use crate::kagan::changes::POLL;
 
 use super::{
-    click, committed_repo, git, label, open, open_lines, painted, repo_thread, run_shell,
-    selected_of, shell, show_panels, shows, value_of, wait_until,
+    click, committed_repo, git, label, open, open_lines, painted, repo_thread, run_in_project,
+    run_shell, selected_of, show_panels, shows, value_of, wait_until,
 };
 use crate::theme::follow_system;
 
@@ -285,10 +285,11 @@ fn the_selected_scope_stays_filled_and_a_zero_count_is_blank(cx: &mut TestAppCon
     assert!(!scope_filled(cx, window, "changes-scope-uncommitted"));
 }
 
-#[gpui::test]
-fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    let (repo, project) = committed_repo(cx, data.path());
+fn committed_feature_branch(
+    cx: &mut TestAppContext,
+    data: &Path,
+) -> (std::path::PathBuf, kg_domain::Project) {
+    let (repo, project) = committed_repo(cx, data);
     git(&repo, &["checkout", "-q", "-b", "feat"]);
     std::fs::write(repo.join("notes.txt"), "on branch\n").unwrap();
     git(&repo, &["add", "notes.txt"]);
@@ -304,27 +305,15 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
             "on branch",
         ],
     );
-    let run = Run {
-        link: kg_domain::Link::Terminal,
-        project_id: project.id,
-        program: shell().into(),
-        title: None,
-        environment: EnvironmentSpec::ProjectDefault,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    };
-    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
-    let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    click(cx, window, &format!("thread-{}", thread.id.0));
+    (repo, project)
+}
+
+#[gpui::test]
+fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (repo, project) = committed_feature_branch(cx, data.path());
+    let thread = run_in_project(cx, project.id);
+    click(cx, window, &format!("thread-{}", thread.0));
     show_panels(cx, window);
     click(cx, window, "changes-header");
     click(cx, window, "changes-scope-branch");
@@ -349,7 +338,7 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
         Workspace::dispatch(
             Op::Diff(kg_domain::DiffOp::List {
                 query: kg_domain::DiffQuery {
-                    thread_id: thread.id.clone(),
+                    thread_id: thread.clone(),
                     scope: kg_domain::DiffScope::Uncommitted,
                     base: None,
                     rev: None,
@@ -363,7 +352,7 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
     cx.update(|cx| {
         kagan.update(cx, |kagan, cx| {
             kagan.finish_list_read_for_test(
-                thread.id.clone(),
+                thread.clone(),
                 kg_domain::DiffScope::Uncommitted,
                 listed,
                 cx,
@@ -378,44 +367,10 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
 #[gpui::test]
 fn open_review_after_a_scope_switch_opens_a_listed_file(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    let (repo, project) = committed_repo(cx, data.path());
-    git(&repo, &["checkout", "-q", "-b", "feat"]);
-    std::fs::write(repo.join("notes.txt"), "on branch\n").unwrap();
-    git(&repo, &["add", "notes.txt"]);
-    git(
-        &repo,
-        &[
-            "-c",
-            "user.name=Kagan",
-            "-c",
-            "user.email=kagan@example.com",
-            "commit",
-            "-qm",
-            "on branch",
-        ],
-    );
+    let (repo, project) = committed_feature_branch(cx, data.path());
     std::fs::write(repo.join("other.txt"), "only uncommitted\n").unwrap();
-    let run = Run {
-        link: kg_domain::Link::Terminal,
-        project_id: project.id,
-        program: shell().into(),
-        title: None,
-        environment: EnvironmentSpec::ProjectDefault,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    };
-    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
-    let OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    click(cx, window, &format!("thread-{}", thread.id.0));
+    let thread = run_in_project(cx, project.id);
+    click(cx, window, &format!("thread-{}", thread.0));
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-other.txt"));
     click(cx, window, "change-other.txt");

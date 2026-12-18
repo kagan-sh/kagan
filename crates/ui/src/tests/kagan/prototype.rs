@@ -1,13 +1,12 @@
 use std::path::Path;
 
 use gpui::{AnyWindowHandle, Bounds, Pixels, TestAppContext, px};
-use kg_domain::{
-    EventKind, Link, ProjectId, Role, Thread, ThreadId, ThreadStatus, Timestamp, Visibility,
-};
+use kg_domain::{EventKind, Role, ThreadId, ThreadStatus, Timestamp};
 
 use super::{
-    bounds_of, click, clipped_of, focused_of, label, open, press_key, scroll_transcript,
-    set_preference, show_panels, shows, value_of, wait_until,
+    acp_thread, bounds_of, click, clipped_of, focused_of, label, open, press_key,
+    reveal_chat as reveal, scroll_transcript, set_preference, show_panels, shows, value_of,
+    wait_until,
 };
 use crate::kagan::chat::prototype::Scripts;
 
@@ -22,29 +21,7 @@ fn seed_chat(data: &Path, text: &str) -> (ThreadId, usize) {
     let mut store = kg_store::Store::open(data.join("kagan.sqlite3")).expect("a store");
     let id = ThreadId("thr_proto".into());
     store
-        .put_thread(&Thread {
-            id: id.clone(),
-            project_id: ProjectId("prj_kagan".into()),
-            environment_id: None,
-            title: "Prototype".into(),
-            title_locked: false,
-            provider: "opencode".into(),
-            link: Link::Acp,
-            status: ThreadStatus::Idle,
-            visibility: Visibility::Visible,
-            parent_thread_id: None,
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: None,
-            latest_attention_at: Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
-        })
+        .put_thread(&acp_thread(id.clone(), "Prototype", ThreadStatus::Idle))
         .expect("a thread");
     store
         .append_events(
@@ -62,21 +39,6 @@ fn seed_chat(data: &Path, text: &str) -> (ThreadId, usize) {
     (id, offset)
 }
 
-// A thread written behind the window's back arrives with the next refresh, which marking it read
-// asks for.
-fn refresh(cx: &mut TestAppContext, id: &ThreadId) {
-    let read = cx.update(|cx| {
-        kg_core::Workspace::dispatch(
-            kg_domain::Op::Thread(kg_domain::ThreadOp::SetPinned {
-                id: id.clone(),
-                pinned: false,
-            }),
-            cx,
-        )
-    });
-    let _ = cx.foreground_executor().block_test(read);
-}
-
 fn show(
     cx: &mut TestAppContext,
     text: &str,
@@ -85,13 +47,6 @@ fn show(
     let (id, offset) = seed_chat(data.path(), text);
     reveal(cx, window, &id);
     (window, id, offset, data)
-}
-
-fn reveal(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) {
-    refresh(cx, id);
-    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
-    click(cx, window, &format!("thread-{}", id.0));
-    wait_until(cx, |cx| shows(cx, window, "chat-transcript"));
 }
 
 fn name(id: &ThreadId, offset: usize, part: &str) -> String {

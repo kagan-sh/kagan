@@ -6,7 +6,9 @@ use std::path::Path;
 use gpui::{TestAppContext, px, size};
 use kg_domain::PluginId;
 
-use super::{click, open_surface, open_with_plugins_then, run_shell, shows, wait_until};
+use super::{
+    click, open_surface, open_with_plugins_then, run_shell, shows, wait_until, yes_option,
+};
 use crate::tests::plugin::{insert_plugin, plugin};
 
 const SIDE: &str = "dev.test.panelstate";
@@ -46,15 +48,6 @@ fn install_side(data: &Path) {
 
 fn thread(id: &kg_domain::ThreadId) -> String {
     format!("thread-{}", id.0)
-}
-
-fn yes() -> kg_domain::InteractionOption {
-    kg_domain::InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    }
 }
 
 #[gpui::test]
@@ -112,7 +105,13 @@ fn a_question_brings_the_panels_forward_and_gives_them_back_when_answered(cx: &m
     let id = run_shell(cx);
     click(cx, window, &thread(&id));
     let asked = cx.update(|cx| {
-        kg_core::Workspace::ask_for_person(Some(&id), None, "Ship it?".into(), vec![yes()], cx)
+        kg_core::Workspace::ask_for_person(
+            Some(&id),
+            None,
+            "Ship it?".into(),
+            vec![yes_option()],
+            cx,
+        )
     });
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     assert!(
@@ -133,7 +132,13 @@ fn a_narrow_panel_the_person_opened_stays_when_a_question_is_answered(cx: &mut T
     let id = run_shell(cx);
     click(cx, window, &thread(&id));
     let asked = cx.update(|cx| {
-        kg_core::Workspace::ask_for_person(Some(&id), None, "Ship it?".into(), vec![yes()], cx)
+        kg_core::Workspace::ask_for_person(
+            Some(&id),
+            None,
+            "Ship it?".into(),
+            vec![yes_option()],
+            cx,
+        )
     });
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
