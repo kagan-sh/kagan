@@ -104,8 +104,10 @@ impl Shared {
     pub(super) fn feed(&self, bytes: &[u8]) -> Vec<u8> {
         let mut screen = lock(&self.screen);
         self.drain(&mut screen);
-        let reply = screen.feed(bytes);
-        self.publish(&screen);
+        let (reply, changed) = screen.feed_changed(bytes);
+        if changed {
+            self.publish(&screen);
+        }
         reply
     }
 
@@ -117,7 +119,7 @@ impl Shared {
             self.build(&screen);
         } else {
             self.wanted.store(true, Ordering::Relaxed);
-            self.changed.store(true, Ordering::Release);
+            self.mark_changed();
         }
         Arc::clone(&lock(&self.frame).grid)
     }
@@ -152,8 +154,13 @@ impl Shared {
         if self.wanted.swap(false, Ordering::Relaxed) {
             self.build(screen);
         }
-        self.changed.store(true, Ordering::Release);
-        self.wake();
+        self.mark_changed();
+    }
+
+    fn mark_changed(&self) {
+        if !self.changed.swap(true, Ordering::AcqRel) {
+            self.wake();
+        }
     }
 
     // Call with the screen locked.

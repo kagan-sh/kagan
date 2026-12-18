@@ -223,6 +223,21 @@ fn cell(cell: &TermCell, colors: &Colors) -> Cell {
     }
 }
 
+pub(crate) fn same_cell(
+    before: &TermCell,
+    after: &TermCell,
+    before_colors: &Colors,
+    after_colors: &Colors,
+) -> bool {
+    cell(before, before_colors) == cell(after, after_colors)
+        && before.flags.contains(Flags::WRAPLINE) == after.flags.contains(Flags::WRAPLINE)
+        && match (before.hyperlink(), after.hyperlink()) {
+            (None, None) => true,
+            (Some(before), Some(after)) => before.uri() == after.uri(),
+            _ => false,
+        }
+}
+
 fn color(color: TermColor, colors: &Colors) -> Color {
     let index = match color {
         TermColor::Spec(rgb) => return rgb_color(rgb),

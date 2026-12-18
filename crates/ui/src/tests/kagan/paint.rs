@@ -320,6 +320,19 @@ pub(in crate::tests) fn point_at(cx: &mut TestAppContext, window: AnyWindowHandl
     cx.run_until_parked();
 }
 
+/// Renders one frame with a refresh so retained views rebuild, then delivers the next-frame
+/// callbacks the frame asked for. Returns how many frames it asked for.
+pub(in crate::tests) fn frames_requested_by_a_draw(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+) -> usize {
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+        window.simulate_next_frame(cx)
+    })
+    .unwrap()
+}
+
 pub(in crate::tests) fn painted(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
