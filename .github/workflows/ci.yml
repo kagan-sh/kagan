@@ -150,7 +150,10 @@ jobs:
       - if: needs.scope.outputs.skip != 'true'
         env:
           npm_config_ignore_scripts: "true"
-        run: npx --yes "jscpd@$(tr -d '[:space:]' < scripts/jscpd-version)" --config .config/jscpd.json
+        run: sh scripts/jscpd-check.sh npx --yes "jscpd@$(tr -d '[:space:]' < scripts/jscpd-version)"
+      - if: needs.scope.outputs.skip != 'true'
+        name: Copy guard selftest
+        run: sh scripts/jscpd-check.sh --selftest
       - if: needs.scope.outputs.skip != 'true'
         name: Size budget
         env:

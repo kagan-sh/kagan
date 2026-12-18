@@ -113,7 +113,7 @@ if [ "$skip" -eq 1 ]; then
   echo "skip rust checks (docs-only diff)"
 else
   if [ "$no_jscpd" -eq 0 ]; then
-    run jscpd jscpd --config .config/jscpd.json
+    run jscpd sh scripts/jscpd-check.sh
   fi
   run size-budget sh scripts/size-budget.sh --base "$base"
   run crate-boundaries sh scripts/crate-boundaries.sh
