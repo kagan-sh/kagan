@@ -102,6 +102,7 @@ impl Workspace {
             .collect()
     }
     pub(crate) async fn refresh(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
+        let (projects_before, environments_before, threads_before) = local_snapshot(this, cx)?;
         let database = crate::workspace::database(this, cx)?;
         let (projects, environments, threads, sections, endings, screens, forks) = database
             .call(|store| {
@@ -116,27 +117,7 @@ impl Workspace {
                 ))
             })
             .await?;
-        let saved = database.call(|store| store.saved_programs()).await?;
-        let icon_paths: Vec<PathBuf> = saved
-            .iter()
-            .filter_map(|program| program.icon.clone())
-            .collect();
-        let icons: BTreeMap<PathBuf, Arc<[u8]>> = cx
-            .background_executor()
-            .spawn(async move {
-                let mut map = BTreeMap::new();
-                for path in icon_paths {
-                    if let Ok((canonical, bytes)) =
-                        crate::host::saved_program::read_validated_icon(&path)
-                    {
-                        let bytes: Arc<[u8]> = Arc::from(bytes.into_boxed_slice());
-                        map.insert(canonical.clone(), bytes.clone());
-                        map.insert(path, bytes);
-                    }
-                }
-                map
-            })
-            .await;
+        let (saved, icons) = saved_icons(&database, cx).await?;
         let unshown = this
             .update(cx, |workspace, cx| {
                 workspace.sections = sections;
@@ -144,24 +125,36 @@ impl Workspace {
                 workspace.saved_icons = icons;
                 sync_entities(
                     &mut workspace.projects,
-                    projects,
-                    |record| &record.id,
+                    projects
+                        .into_iter()
+                        .map(|record| (record.id.clone(), record))
+                        .collect(),
+                    &projects_before,
+                    |project: &Project| &project.record,
                     |project, record, _| project.record = record,
                     |record| Project { record },
                     cx,
                 );
                 sync_entities(
                     &mut workspace.environments,
-                    environments,
-                    |record| &record.id,
+                    environments
+                        .into_iter()
+                        .map(|record| (record.id.clone(), record))
+                        .collect(),
+                    &environments_before,
+                    |environment: &Environment| &environment.record,
                     |environment, record, _| environment.record = record,
                     |record| Environment { record },
                     cx,
                 );
                 sync_entities(
                     &mut workspace.threads,
-                    threads,
-                    |record| &record.id,
+                    threads
+                        .into_iter()
+                        .map(|record| (record.id.clone(), record))
+                        .collect(),
+                    &threads_before,
+                    |thread: &Thread| &thread.record,
                     |thread, record, _| thread.record = record,
                     Thread::new,
                     cx,
@@ -274,27 +267,94 @@ impl Workspace {
     }
 }
 
+async fn saved_icons(
+    database: &crate::host::database::Database,
+    cx: &mut AsyncApp,
+) -> Result<(Vec<SavedProgram>, BTreeMap<PathBuf, Arc<[u8]>>)> {
+    let saved = database.call(|store| store.saved_programs()).await?;
+    let icon_paths: Vec<PathBuf> = saved
+        .iter()
+        .filter_map(|program| program.icon.clone())
+        .collect();
+    let icons = cx
+        .background_executor()
+        .spawn(async move {
+            let mut map = BTreeMap::new();
+            for path in icon_paths {
+                if let Ok((canonical, bytes)) =
+                    crate::host::saved_program::read_validated_icon(&path)
+                {
+                    let bytes: Arc<[u8]> = Arc::from(bytes.into_boxed_slice());
+                    map.insert(canonical.clone(), bytes.clone());
+                    map.insert(path, bytes);
+                }
+            }
+            map
+        })
+        .await;
+    Ok((saved, icons))
+}
+
+type Snapshot = (
+    BTreeMap<ProjectId, kg_domain::Project>,
+    BTreeMap<EnvironmentId, kg_domain::Environment>,
+    BTreeMap<ThreadId, kg_domain::Thread>,
+);
+
+fn local_snapshot(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<Snapshot> {
+    this.read_with(cx, |workspace, cx| {
+        (
+            workspace
+                .projects
+                .iter()
+                .map(|(id, project)| (id.clone(), project.read(cx).record.clone()))
+                .collect(),
+            workspace
+                .environments
+                .iter()
+                .map(|(id, environment)| (id.clone(), environment.read(cx).record.clone()))
+                .collect(),
+            workspace
+                .threads
+                .iter()
+                .map(|(id, thread)| (id.clone(), thread.read(cx).record.clone()))
+                .collect(),
+        )
+    })
+    .map_err(closed)
+}
+
 fn sync_entities<K, R, E: 'static>(
     map: &mut BTreeMap<K, Entity<E>>,
-    records: Vec<R>,
-    id_of: impl Fn(&R) -> &K,
+    records: Vec<(K, R)>,
+    before: &BTreeMap<K, R>,
+    record_of: impl Fn(&E) -> &R,
     update: impl Fn(&mut E, R, &mut Context<E>),
     create: impl Fn(R) -> E,
     cx: &mut App,
 ) where
     K: Ord + Clone,
+    R: PartialEq,
 {
-    let ids: BTreeSet<K> = records.iter().map(|record| id_of(record).clone()).collect();
-    map.retain(|id, _| ids.contains(id));
-    for record in records {
-        let id = id_of(&record);
-        if let Some(entity) = map.get(id) {
-            entity.update(cx, |entity, cx| {
-                update(entity, record, cx);
-                cx.notify();
-            });
-        } else {
-            let id = id.clone();
+    let ids: BTreeSet<K> = records.iter().map(|(id, _)| id.clone()).collect();
+    map.retain(|id, entity| {
+        ids.contains(id)
+            || before
+                .get(id)
+                .is_none_or(|old| record_of(entity.read(cx)) != old)
+    });
+    for (id, record) in records {
+        if let Some(entity) = map.get(&id) {
+            if before
+                .get(&id)
+                .is_some_and(|old| record_of(entity.read(cx)) == old)
+            {
+                entity.update(cx, |entity, cx| {
+                    update(entity, record, cx);
+                    cx.notify();
+                });
+            }
+        } else if !before.contains_key(&id) {
             map.insert(id, cx.new(|_| create(record)));
         }
     }

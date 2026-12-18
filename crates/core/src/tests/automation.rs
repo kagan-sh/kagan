@@ -501,12 +501,11 @@ fn pause_heard(
     cx: &mut TestAppContext,
 ) -> Option<(String, String)> {
     for _ in 0..200 {
-        cx.executor().advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
         if let Ok(event) = paused.try_recv() {
             return Some(event);
         }
-        std::thread::sleep(Duration::from_millis(20));
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
     }
     None
 }
@@ -516,9 +515,10 @@ async fn runs_with_status(
     automation: &AutomationId,
     status: ThreadStatus,
     count: usize,
+    changed: &async_channel::Receiver<()>,
     cx: &mut TestAppContext,
 ) -> bool {
-    for _ in 0..200 {
+    loop {
         cx.executor().advance_clock(Duration::from_millis(50));
         cx.run_until_parked();
         let row = automations(cx)
@@ -534,9 +534,10 @@ async fn runs_with_status(
         {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        if changed.recv().await.is_err() {
+            return false;
+        }
     }
-    false
 }
 
 #[cfg(unix)]
@@ -565,18 +566,26 @@ async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext
         panic!("automation")
     };
     let (told, paused) = async_channel::unbounded();
+    let (signals, changed) = async_channel::unbounded();
     let workspace = fixture.workspace.clone();
     let _subscription = cx.update(move |cx| {
-        cx.subscribe(&workspace, move |_, event: &crate::WorkspaceEvent, _| {
-            if let crate::WorkspaceEvent::AutomationPaused(name, reason) = event {
-                let _ = told.try_send((name.clone(), reason.clone()));
-            }
-        })
+        cx.subscribe(
+            &workspace,
+            move |_, event: &crate::WorkspaceEvent, _| match event {
+                crate::WorkspaceEvent::AutomationPaused(name, reason) => {
+                    let _ = told.try_send((name.clone(), reason.clone()));
+                }
+                crate::WorkspaceEvent::Changed => {
+                    let _ = signals.try_send(());
+                }
+                _ => {}
+            },
+        )
     });
     for run in 1..=3 {
         cx.executor().advance_clock(Duration::from_secs(60));
         assert!(
-            runs_with_status(&automation.id, ThreadStatus::Error, run, cx).await,
+            runs_with_status(&automation.id, ThreadStatus::Error, run, &changed, cx).await,
             "run {run} did not fail"
         );
     }
@@ -613,7 +622,7 @@ async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext
     assert!(!row.failing, "a resume starts a new streak");
     cx.executor().advance_clock(Duration::from_secs(60));
     assert!(
-        runs_with_status(&automation.id, ThreadStatus::Error, 4, cx).await,
+        runs_with_status(&automation.id, ThreadStatus::Error, 4, &changed, cx).await,
         "the first run after a resume starts"
     );
     assert!(!automations(cx).await.remove(0).failing);

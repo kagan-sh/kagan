@@ -19,7 +19,7 @@ All questions answered by the person on 2026-10-08.
 
 ## Thread
 
-A thread is one program running in one environment, with a status (`pending`, `idle`, `starting`, `active`, `stopping`, `error`) and an append-only event log [CONTEXT]. The program line is stored on the thread. An idle ACP chat waits on its agent's lines and connection with no polling wake until a line arrives; after the agent stops writing, the connection still drains for up to two seconds. Unread means its attention is newer than its last read [CONTEXT]. `Stop`, `Cancel`, `Archive` and `Delete` act on the id the command names, or on the thread that runs the command with `--self`; an id that only `KG_THREAD_ID` filled is refused, so an empty variable never names the caller. Every other thread command still takes its id from `KG_THREAD_ID`.
+A thread is one program running in one environment, with a status (`pending`, `idle`, `starting`, `active`, `stopping`, `error`) and an append-only event log [CONTEXT]. The program line is stored on the thread. A workspace refresh applies only records unchanged since it began loading, so a thread status or record changed while it loaded stays. An idle ACP chat waits on its agent's lines and connection with no polling wake until a line arrives; after the agent stops writing, the connection still drains for up to two seconds. Unread means its attention is newer than its last read [CONTEXT]. `Stop`, `Cancel`, `Archive` and `Delete` act on the id the command names, or on the thread that runs the command with `--self`; an id that only `KG_THREAD_ID` filled is refused, so an empty variable never names the caller. Every other thread command still takes its id from `KG_THREAD_ID`.
 
 ### `Get`, `Metadata`, `Events`, `Interactions`
 

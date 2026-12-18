@@ -55,3 +55,39 @@ async fn the_workspace_lists_the_thread_records_it_loaded(cx: &mut TestAppContex
         .read_with(cx, crate::Workspace::thread_records);
     assert!(records.iter().any(|record| record.id == id));
 }
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_refresh_does_not_overwrite_a_thread_changed_while_it_loaded(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, r#"/bin/sh -c "sleep 30""#, cx).await;
+    cx.run_until_parked();
+    let this = fixture.workspace.downgrade();
+    let refresh =
+        cx.update(|cx| cx.spawn(async move |cx| crate::Workspace::refresh(&this, cx).await));
+    for _ in 0..4 {
+        assert!(cx.dispatcher.tick(false));
+    }
+    fixture.workspace.update(cx, |workspace, cx| {
+        workspace
+            .threads
+            .get(&id)
+            .unwrap()
+            .update(cx, |thread, cx| {
+                thread.record.status = ThreadStatus::Error;
+                cx.notify();
+            });
+    });
+    while !refresh.is_ready() {
+        assert!(cx.dispatcher.tick(false));
+    }
+    refresh.await.unwrap();
+    let status = fixture.workspace.read_with(cx, |workspace, cx| {
+        workspace.threads.get(&id).unwrap().read(cx).record.status
+    });
+    assert_eq!(
+        status,
+        ThreadStatus::Error,
+        "a refresh must not put back a status a thread already left"
+    );
+}
