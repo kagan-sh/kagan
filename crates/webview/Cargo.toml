@@ -9,6 +9,7 @@ publish.workspace = true
 gpui-kit.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 async-channel.workspace = true
+thiserror.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true

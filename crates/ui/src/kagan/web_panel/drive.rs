@@ -64,8 +64,12 @@ pub(crate) fn has_page(plugin: &PluginId, panel: &str, cx: &App) -> bool {
     held(plugin, panel, cx).is_some_and(|page| has_fake(plugin, panel) || page.view.is_some())
 }
 
+pub(super) fn own_origin(plugin: &PluginId, url: &str) -> bool {
+    url.is_empty() || crate::web::allows_navigation(&plugin.0, url)
+}
+
 fn is_remote(plugin: &PluginId, url: &str) -> bool {
-    !url.is_empty() && !crate::web::allows_navigation(&plugin.0, url)
+    !own_origin(plugin, url)
 }
 
 fn page_url(plugin: &PluginId, panel: &str, cx: &App) -> Option<String> {

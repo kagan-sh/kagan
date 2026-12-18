@@ -37,7 +37,8 @@ pub(crate) fn failure(error: &str) -> String {
         "The browser needs an X11 window. On Wayland, start kagan where DISPLAY is set (XWayland) without GDK_BACKEND=wayland (e.g. GDK_BACKEND=x11)."
             .to_owned()
     } else {
-        format!("The page could not open: {error}")
+        eprintln!("kg: a web page could not open: {error}");
+        "The page could not open. Close and reopen it to try again.".to_owned()
     }
 }
 
@@ -270,12 +271,20 @@ fn with_loads(
     let Some((loads, mark)) = loads else {
         return builder;
     };
-    builder.with_on_page_load_handler(move |event, _| match event {
+    builder.with_on_page_load_handler(move |event, _| report_load(event, &mark, &loads))
+}
+
+fn report_load(
+    event: kg_webview::PageLoadEvent,
+    mark: &LoadMark,
+    loads: &async_channel::Sender<u64>,
+) {
+    match event {
         kg_webview::PageLoadEvent::Started => mark.started.store(mark.armed.load(Relaxed), Relaxed),
         kg_webview::PageLoadEvent::Finished => {
             let _ = loads.try_send(mark.started.load(Relaxed)); // The watcher may have ended; then no one waits for the mark.
         }
-    })
+    }
 }
 
 pub(crate) fn private(builder: kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder {
@@ -360,10 +369,6 @@ fn open_windows(
     Ok(new_view(view, cx))
 }
 
-fn unborrowed_host_key(borrowed: bool, dispatch: impl FnOnce() -> bool) -> bool {
-    !borrowed && dispatch()
-}
-
 fn build_view(
     builder: kg_webview::WebViewBuilder,
     window: &mut Window,
@@ -372,14 +377,15 @@ fn build_view(
     let handle = window.window_handle();
     let async_cx = std::cell::RefCell::new(cx.to_async());
     let builder = builder.with_host_key_handler(move |keystroke| {
-        unborrowed_host_key(gpui::app_is_borrowed(), || {
-            let mut async_cx = async_cx.borrow_mut();
-            handle
-                .update(&mut *async_cx, |_, window, cx| {
-                    crate::kagan::page_host_key(keystroke, window, cx)
-                })
-                .unwrap_or(false)
-        })
+        if gpui::app_is_borrowed() {
+            return false;
+        }
+        let mut async_cx = async_cx.borrow_mut();
+        handle
+            .update(&mut *async_cx, |_, window, cx| {
+                crate::kagan::page_host_key(keystroke, window, cx)
+            })
+            .unwrap_or(false)
     });
     kg_webview::WebView::build(builder, window, cx).map_err(|error| failure(&error.to_string()))
 }
@@ -467,25 +473,35 @@ impl<K: Eq, M> WebViewPool<K, M> {
         }
     }
 
-    pub(crate) fn evict_oldest_by(
+    // Both pools drain through this one rule: while the counted pages exceed the limit, the
+    // oldest evictable page goes.
+    pub(crate) fn evict_oldest(
         &mut self,
         limit: usize,
         mut order: impl FnMut(&Held<K, M>) -> u64,
+        mut counted: impl FnMut(&Held<K, M>) -> bool,
+        mut evictable: impl FnMut(&Held<K, M>) -> bool,
         cx: &mut App,
-    ) {
-        if self.pages.is_empty() || self.pages.len() < limit {
-            return;
+    ) -> Vec<Held<K, M>> {
+        let mut removed = Vec::new();
+        while self.pages.iter().filter(|page| counted(page)).count() > limit {
+            let Some(index) = self
+                .pages
+                .iter()
+                .enumerate()
+                .filter(|(_, page)| evictable(page))
+                .min_by_key(|(_, page)| order(page))
+                .map(|(index, _)| index)
+            else {
+                break;
+            };
+            let page = self.pages.remove(index);
+            if let Some(view) = &page.view {
+                conceal_view(view, cx);
+            }
+            removed.push(page);
         }
-        let oldest = self
-            .pages
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, page)| order(page))
-            .map_or(0, |(index, _)| index);
-        let dropped = self.pages.remove(oldest);
-        if let Some(view) = dropped.view {
-            conceal_view(&view, cx);
-        }
+        removed
     }
 
     pub(crate) fn sync_visibility(

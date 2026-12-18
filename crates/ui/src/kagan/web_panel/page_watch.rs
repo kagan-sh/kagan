@@ -6,11 +6,12 @@ use gpui::App;
 use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
-use super::native::{self, Pages, SlotMeta};
+use super::native::{self, PageIpc, PageSignal, PageStop, Pages, SlotMeta};
 use crate::web::{self, PageMessage};
 
 pub(super) fn watch(
-    receiver: async_channel::Receiver<Result<String, String>>,
+    receiver: async_channel::Receiver<PageIpc>,
+    signal: PageSignal,
     plugin: PluginId,
     panel: String,
     generation: u64,
@@ -24,15 +25,23 @@ pub(super) fn watch(
             let panel = panel.clone();
             let alive = alive.clone();
             let requests = requests.clone();
+            let signal = signal.clone();
             cx.update(|cx| {
                 if !live(&plugin, &panel, generation, cx) {
                     return;
                 }
+                drain_busy(&plugin, &panel, generation, cx);
                 match message {
-                    Ok(raw) => {
+                    PageIpc::Body(raw) => {
                         receive(&plugin, &panel, &alive, &raw, &requests, cx);
                     }
-                    Err(reason) => failed(&plugin, &panel, generation, reason, cx),
+                    PageIpc::Stop(stop) => {
+                        failed(&plugin, &panel, generation, stop, cx);
+                        return;
+                    }
+                }
+                if let Some(stop) = signal.take() {
+                    failed(&plugin, &panel, generation, stop, cx);
                 }
             });
         }
@@ -75,6 +84,8 @@ fn receive(
             request(plugin, panel, &id, &message, alive, requests, cx);
         }
         Some(PageMessage::Escape) => escape(plugin, panel, cx),
+        Some(PageMessage::TabNext) => leave_page(plugin, panel, gpui::Window::focus_next, cx),
+        Some(PageMessage::TabPrev) => leave_page(plugin, panel, gpui::Window::focus_prev, cx),
         None => eprintln!("kg: the page message was not delivered: a page message must be JSON"),
     }
 }
@@ -89,6 +100,42 @@ fn escape(plugin: &PluginId, panel: &str, cx: &mut App) {
             kagan.close_page(&crate::kagan::surface::ClosePage, window, cx);
         }
     });
+}
+
+fn leave_page(
+    plugin: &PluginId,
+    panel: &str,
+    advance: fn(&mut gpui::Window, &mut App),
+    cx: &mut App,
+) {
+    crate::kagan::with_front(cx, |kagan, window, cx| {
+        if !super::native::page_holds_keyboard(kagan, plugin, panel, window, cx) {
+            return;
+        }
+        super::native::release_page(plugin, panel, cx);
+        advance(window, cx);
+    });
+}
+
+fn drain_busy(plugin: &PluginId, panel: &str, generation: u64, cx: &mut App) {
+    let scripts = {
+        let Some(pages) = cx.try_global::<Pages>() else {
+            return;
+        };
+        let Some(page) = pages.pages.iter().find(|page| {
+            page.meta.plugin == *plugin
+                && page.meta.panel == panel
+                && page.meta.generation == generation
+        }) else {
+            return;
+        };
+        std::mem::take(&mut *page.meta.replies.borrow_mut())
+    };
+    for script in scripts {
+        if let Err(error) = native::evaluate(plugin, panel, &script, cx) {
+            eprintln!("kg: a busy reply to a web panel was not delivered: {error}");
+        }
+    }
 }
 
 fn request(
@@ -153,7 +200,7 @@ fn reply(
     }
 }
 
-fn failed(plugin: &PluginId, panel: &str, generation: u64, reason: String, cx: &mut App) {
+fn failed(plugin: &PluginId, panel: &str, generation: u64, stop: PageStop, cx: &mut App) {
     let Some(index) = cx.try_global::<Pages>().and_then(|pages| {
         pages.pages.iter().position(|page| {
             page.meta.plugin == *plugin
@@ -163,11 +210,23 @@ fn failed(plugin: &PluginId, panel: &str, generation: u64, reason: String, cx: &
     }) else {
         return;
     };
+    if cx.default_global::<Pages>().pages[index].meta.stopped {
+        return;
+    }
+    if let Some(host) = PluginHost::try_global(cx) {
+        host.read(cx).report(
+            plugin,
+            &format!("web panel {panel} for plugin {plugin}: {}", stop.log()),
+            cx,
+        );
+    }
     crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
     let held = &mut cx.default_global::<Pages>().pages[index];
     held.view = None;
-    held.note = Some(reason);
+    held.note = Some(stop.note().to_owned());
     held.meta.live = false;
+    held.meta.stopped = true;
+    let _ = held.meta.signals.take();
     cx.refresh_windows();
 }
 
@@ -209,9 +268,16 @@ fn live(plugin: &PluginId, panel: &str, generation: u64, cx: &App) -> bool {
     }
     cx.try_global::<Pages>().is_some_and(|pages| {
         pages.pages.iter().any(|page| {
-            page.meta.plugin == *plugin
-                && page.meta.panel == panel
-                && page.meta.generation == generation
+            if page.meta.plugin != *plugin
+                || page.meta.panel != panel
+                || page.meta.generation != generation
+            {
+                return false;
+            }
+            let has_view = page.view.is_some();
+            #[cfg(test)]
+            let has_view = has_view || super::tests::simulated(plugin, panel);
+            page.meta.live && has_view
         })
     })
 }

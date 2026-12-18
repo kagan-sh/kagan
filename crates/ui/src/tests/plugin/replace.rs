@@ -565,12 +565,13 @@ fn a_web_page_that_stops_gives_the_built_in_back(cx: &mut TestAppContext) {
         cx,
         Slot::Threads,
         WEB,
-        "its page did not load: the page stopped",
+        "its page did not load: The page stopped.",
     );
     let log = plugin_log(cx, WEB);
+    assert!(log.contains("the page stopped"), "{log}");
     assert!(
-        log.contains("its page did not load: the page stopped"),
-        "{log}"
+        log.contains(WEB),
+        "the plugin log keeps the plugin id: {log}"
     );
     assert!(shows(cx, window, "project-prj_kagan"));
     assert!(!filled(cx, &kagan, Slot::Threads));

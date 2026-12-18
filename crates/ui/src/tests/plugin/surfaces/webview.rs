@@ -11,10 +11,10 @@ use serde_json::json;
 
 #[cfg(target_os = "macos")]
 use super::close_surface;
-use super::{manifest, open_surface, run, wide, write_plugin};
+use super::{manifest, open_surface, run, tab_to, wide, write_plugin};
 use crate::tests::kagan::{
-    approvals_waiting, bounds_of, chord, click, label, open_with_plugins_then, pressed, shows,
-    wait_until,
+    approvals_waiting, bounds_of, chord, click, focused_of, label, open_with_plugins_then,
+    plugin_log, pressed, shows, wait_until,
 };
 
 pub(in crate::tests) const WEB_PANEL: &str = "dev.test.web-panel";
@@ -143,6 +143,131 @@ fn open_stage_page(
     });
     draw_page(cx, window);
     (page, kagan, window, data)
+}
+
+#[gpui::test]
+fn keyboard_reaches_a_plugin_page_and_focuses_it(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let body_id = format!("panel-{WEB_PANEL}-stage-body");
+    assert_eq!(focused_of(cx, window, "surface-close"), Some(true));
+    tab_to(cx, window, &body_id);
+    assert_eq!(focused_of(cx, window, &body_id), Some(true));
+    assert!(page.focused(), "focusing the slot did not focus the page");
+    cx.update_window(window, |_, window, cx| window.focus_next(cx))
+        .unwrap();
+    draw_page(cx, window);
+    assert_ne!(focused_of(cx, window, &body_id), Some(true));
+    assert!(
+        !page.focused(),
+        "focus leaving the slot did not take the keyboard back from the page"
+    );
+}
+
+#[gpui::test]
+fn tab_at_the_page_edge_leaves_the_page(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let body_id = format!("panel-{WEB_PANEL}-stage-body");
+    tab_to(cx, window, &body_id);
+    assert!(cx.update(|cx| page.tab(false, cx)));
+    draw_page(cx, window);
+    assert_ne!(
+        focused_of(cx, window, &body_id),
+        Some(true),
+        "Shift+Tab at the page edge did not leave the page"
+    );
+    assert!(!page.focused(), "the page kept the keyboard after leaving");
+    tab_to(cx, window, &body_id);
+    assert!(cx.update(|cx| page.tab(true, cx)));
+    draw_page(cx, window);
+    assert_ne!(
+        focused_of(cx, window, &body_id),
+        Some(true),
+        "Tab at the page edge did not leave the page"
+    );
+    assert!(!page.focused(), "the page kept the keyboard after leaving");
+}
+
+#[gpui::test]
+fn tab_from_an_unfocused_page_leaves_host_focus_alone(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    assert_eq!(focused_of(cx, window, "surface-close"), Some(true));
+    for forward in [true, false] {
+        assert!(cx.update(|cx| page.tab(forward, cx)));
+        draw_page(cx, window);
+        assert_eq!(
+            focused_of(cx, window, "surface-close"),
+            Some(true),
+            "a background page moved host focus"
+        );
+        assert!(!page.focused(), "a background page took the keyboard");
+    }
+}
+
+#[gpui::test]
+fn a_busy_reply_reaches_a_page_after_a_full_queue(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let expected = crate::web::page_reply("7", &Err("busy".into())).unwrap();
+    let accepted = cx.update(|cx| {
+        for _ in 0..crate::web::PAGE_IPC_QUEUE {
+            assert!(page.accept(r#"["unknown"]"#, cx));
+        }
+        page.accept(r#"["request","7",{"ask":true}]"#, cx)
+    });
+    assert!(accepted);
+    assert!(
+        page.scripts().is_empty(),
+        "the busy reply was delivered before the page could run"
+    );
+    draw_page(cx, window);
+    assert!(
+        page.scripts().iter().any(|script| script == &expected),
+        "the busy reply was lost: {:?}",
+        page.scripts()
+    );
+}
+
+#[gpui::test]
+fn busy_replies_beyond_the_cap_are_dropped(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let flood = crate::web::MAX_PAGE_REQUESTS * 3;
+    let accepted = cx.update(|cx| {
+        for _ in 0..crate::web::PAGE_IPC_QUEUE {
+            assert!(page.accept(r#"["unknown"]"#, cx));
+        }
+        (0..flood).all(|id| page.accept(&format!(r#"["request","{id}",{{"ask":true}}]"#), cx))
+    });
+    assert!(accepted);
+    draw_page(cx, window);
+    assert_eq!(
+        page.scripts().len(),
+        crate::web::MAX_PAGE_REQUESTS,
+        "deferred busy replies were not capped and drained"
+    );
+}
+
+#[gpui::test]
+fn a_stopped_page_logs_once_and_ignores_queued_messages(cx: &mut TestAppContext) {
+    let (page, _kagan, window, _data) = open_stage_page(cx);
+    let plugin = PluginId(WEB_PANEL.into());
+    let slot = format!("panel-{WEB_PANEL}-stage");
+    let sent = cx.update(|cx| {
+        let stop = crate::kagan::page_failed(&plugin, "stage", cx);
+        let again = crate::kagan::page_failed(&plugin, "stage", cx);
+        let escape = page.escape(false, cx);
+        (stop, again, escape)
+    });
+    assert_eq!(sent, (true, true, true));
+    draw_page(cx, window);
+    let log = plugin_log(cx, WEB_PANEL);
+    assert_eq!(
+        log.matches("the page stopped").count(),
+        1,
+        "a stopped page was reported twice: {log}"
+    );
+    assert!(
+        cx.update(|cx| crate::kagan::page_held(&slot, cx)),
+        "a message queued behind Stop was delivered"
+    );
 }
 
 #[gpui::test]
@@ -739,6 +864,85 @@ fn synthetic_input_cannot_answer_an_approval_beside_a_web_panel(cx: &mut TestApp
     assert_eq!(approvals_waiting(cx), 1);
     click(cx, window, &name);
     assert_eq!(cx.foreground_executor().block_test(asked).unwrap(), "yes");
+}
+
+#[gpui::test]
+fn a_snapshot_keeps_the_native_tree_and_notes_a_failed_page(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
+    wide(cx, window);
+    open_surface(cx, WEB_PANEL, "board").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(WEB_PANEL, "board"))
+    });
+    open_surface(cx, WEB_PANEL, "stage").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(WEB_PANEL, "stage"))
+    });
+    let board = crate::kagan::web_panel::fake_page(WEB_PANEL, "board");
+    let stage = crate::kagan::web_panel::fake_page(WEB_PANEL, "stage");
+    stage.controls(vec![FakeControl::new("button", "Send")]);
+    let plugin = PluginId(WEB_PANEL.into());
+    cx.update(|cx| {
+        crate::kagan::testing_page(
+            &plugin,
+            "board",
+            "ui/index.html",
+            &format!("panel-{WEB_PANEL}-board"),
+            true,
+            cx,
+        );
+        crate::kagan::testing_page(
+            &plugin,
+            "stage",
+            "ui/index.html",
+            &format!("panel-{WEB_PANEL}-stage"),
+            true,
+            cx,
+        );
+    });
+    draw_page(cx, window);
+    board.fail_snapshot();
+    let Ok(OpResult::Ui(snapshot)) = ui(cx, UiOp::Snapshot { window: 0 }) else {
+        panic!("a snapshot");
+    };
+    let board_node = panel_node_id(WEB_PANEL, "board");
+    let stage_node = panel_node_id(WEB_PANEL, "stage");
+    assert!(
+        snapshot
+            .elements
+            .iter()
+            .any(|element| element.id.contains("surface-close")),
+        "the native tree was lost: {:?}",
+        snapshot.elements.iter().map(|e| &e.id).collect::<Vec<_>>()
+    );
+    assert!(
+        snapshot
+            .elements
+            .iter()
+            .any(|element| element.id == board_node)
+    );
+    let note = snapshot
+        .elements
+        .iter()
+        .find(|element| element.id == format!("{board_node}/note"))
+        .expect("the failed page is noted");
+    assert_eq!(note.role.as_deref(), Some("Label"));
+    assert!(
+        note.label
+            .as_deref()
+            .is_some_and(|label| label.contains("Close and reopen the panel")),
+        "{:?}",
+        note.label
+    );
+    assert!(
+        snapshot
+            .elements
+            .iter()
+            .any(|element| element.id == format!("{stage_node}/1")),
+        "the healthy page's controls were lost"
+    );
 }
 
 #[cfg(target_os = "macos")]

@@ -478,7 +478,6 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
             reveal: cx.focus_handle(),
         };
         let mut pool = std::mem::take(&mut cx.default_global::<Prototypes>().pool);
-        pool.evict_oldest_by(fixed::PROTOTYPE_WARM, |page| page.meta.seen, cx);
         pool.save(
             None,
             Held {
@@ -495,6 +494,13 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
                     seen: stamp,
                 },
             },
+        );
+        pool.evict_oldest(
+            fixed::PROTOTYPE_WARM,
+            |page| page.meta.seen,
+            |_| true,
+            |_| true,
+            cx,
         );
         cx.default_global::<Prototypes>().pool = pool;
         return placed;
@@ -552,6 +558,15 @@ impl Prototypes {
     }
 }
 
+fn built(
+    result: Result<Entity<kg_webview::WebView>, String>,
+) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
+    match result {
+        Ok(view) => (Some(view), None),
+        Err(error) => (None, Some(crate::web_page::failure(&error))),
+    }
+}
+
 // Tests record the frame's state and build no native page, as the Browser tab does.
 #[cfg(test)]
 fn build(
@@ -570,17 +585,14 @@ fn build(
 ) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
     let html = document.to_owned();
     let own = html.clone();
-    match crate::web_page::open_view(window, cx, move |builder| {
+    built(crate::web_page::open_view(window, cx, move |builder| {
         builder
             .with_transparent(true)
             .with_html(html)
             .with_navigation_handler(move |target| is_own_load(&target, &own))
             .with_file_dialog(false)
             .with_drag_drop(false)
-    }) {
-        Ok(view) => (Some(view), None),
-        Err(error) => (None, Some(crate::web_page::failure(&error))),
-    }
+    }))
 }
 
 #[cfg(test)]

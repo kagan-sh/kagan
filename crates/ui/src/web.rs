@@ -29,6 +29,8 @@ const MARKS: &[(&str, &[u8])] = &[
 ];
 pub(crate) const PAGE_BODY_CAP: usize = kg_plugins::MESSAGE_CAP + 256;
 pub(crate) const MAX_PAGE_REQUESTS: usize = 64;
+pub(crate) const PAGE_IPC_HEADROOM: usize = 64;
+pub(crate) const PAGE_IPC_QUEUE: usize = MAX_PAGE_REQUESTS + PAGE_IPC_HEADROOM;
 
 pub(crate) const REFUSED_SCHEME: &str = "WebView only opens an http or https page.";
 pub(crate) const REFUSED_HOST: &str =
@@ -491,6 +493,13 @@ fn hex_digit(byte: u8) -> Option<u8> {
     }
 }
 
+pub(crate) fn busy_reply(body: &str) -> Option<String> {
+    match decode_page_message(body)? {
+        PageMessage::Request { id, .. } => page_reply(&id, &Err("busy".into())),
+        _ => None,
+    }
+}
+
 // The message goes in as a string literal, so its quotes cannot break the script.
 pub(crate) fn page_event(message: &str) -> Option<String> {
     let literal = serde_json::to_string(message).ok()?;
@@ -503,6 +512,8 @@ pub(crate) enum PageMessage {
     Post(String),
     Request { id: String, message: String },
     Escape,
+    TabNext,
+    TabPrev,
 }
 
 pub(crate) fn decode_page_message(raw: &str) -> Option<PageMessage> {
@@ -510,6 +521,14 @@ pub(crate) fn decode_page_message(raw: &str) -> Option<PageMessage> {
     let parts = value.as_array()?;
     match parts.as_slice() {
         [serde_json::Value::String(kind)] if kind == "escape" => Some(PageMessage::Escape),
+        [
+            serde_json::Value::String(kind),
+            serde_json::Value::String(direction),
+        ] if kind == "tab" => match direction.as_str() {
+            "next" => Some(PageMessage::TabNext),
+            "prev" => Some(PageMessage::TabPrev),
+            _ => None,
+        },
         [serde_json::Value::String(kind), message] if kind == "post" => {
             Some(PageMessage::Post(serde_json::to_string(message).ok()?))
         }
@@ -546,7 +565,7 @@ pub(crate) fn page_reply(
     ))
 }
 
-pub(crate) const BRIDGE: &str = r#"(function(){var cap=1048576,encoder=new TextEncoder(),next=1,inFlight=0,pending=Object.create(null);function bytes(text){return encoder.encode(text).length;}function send(message){var text;try{text=JSON.stringify(message);}catch(e){return null;}return typeof text==="string"?text:null;}function post(message){var text=send(message);if(text===null||bytes(text)>cap)return;window.ipc.postMessage('["post",'+text+']');}function request(message){return new Promise(function(resolve,reject){var text=send(message);if(text===null){reject(new Error("a page message must be JSON"));return;}if(bytes(text)>cap){reject(new Error("a page message is over the "+cap+"-byte limit"));return;}if(inFlight>=64){reject(new Error("the page has 64 requests in flight"));return;}var id=String(next++);pending[id]={resolve:resolve,reject:reject};inFlight++;window.ipc.postMessage('["request","'+id+'",'+text+']');});}window.__kagan_reply=function(id,ok,value){var p=pending[id];if(!p)return;delete pending[id];inFlight--;if(ok)p.resolve(value);else p.reject(new Error(String(value)));};window.kagan=Object.freeze({post:post,request:request});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;setTimeout(function(){if(!event.defaultPrevented)window.ipc.postMessage('["escape"]');},0);},true);var link=document.getElementById("kagan-theme");if(!link){link=document.createElement("link");link.id="kagan-theme";link.rel="stylesheet";link.href=new URL("/__kagan/theme.css",window.location.href).href;var head=document.head||document.documentElement;head.insertBefore(link,head.firstChild);}})();"#;
+pub(crate) const BRIDGE: &str = r#"(function(){var cap=1048576,encoder=new TextEncoder(),next=1,inFlight=0,pending=Object.create(null);function bytes(text){return encoder.encode(text).length;}function send(message){var text;try{text=JSON.stringify(message);}catch(e){return null;}return typeof text==="string"?text:null;}function post(message){var text=send(message);if(text===null)throw new TypeError("a page message must be JSON");if(bytes(text)>cap)throw new TypeError("a page message is over the "+cap+"-byte limit");window.ipc.postMessage('["post",'+text+']');}function request(message){return new Promise(function(resolve,reject){var text=send(message);if(text===null){reject(new TypeError("a page message must be JSON"));return;}if(bytes(text)>cap){reject(new TypeError("a page message is over the "+cap+"-byte limit"));return;}if(inFlight>=64){reject(new Error("the page has 64 requests in flight"));return;}var id=String(next++);pending[id]={resolve:resolve,reject:reject};inFlight++;window.ipc.postMessage('["request","'+id+'",'+text+']');});}window.__kagan_reply=function(id,ok,value){var p=pending[id];if(!p)return;delete pending[id];inFlight--;if(ok)p.resolve(value);else p.reject(new Error(String(value)));};window.kagan=Object.freeze({post:post,request:request});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;setTimeout(function(){if(!event.defaultPrevented)window.ipc.postMessage('["escape"]');},0);},true);function focusables(){var nodes=document.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex],[contenteditable]:not([contenteditable="false"])');return Array.prototype.filter.call(nodes,function(el){if(el.disabled||el.type==="hidden"||el.getAttribute("tabindex")==="-1"||el.getAttribute("aria-hidden")==="true")return false;var style=window.getComputedStyle(el);return style.visibility!=="hidden"&&style.display!=="none";});}window.addEventListener("keydown",function(event){if(event.key!=="Tab"||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey)return;var list=focusables(),i=list.indexOf(document.activeElement);if(!list.length){event.preventDefault();window.ipc.postMessage(event.shiftKey?'["tab","prev"]':'["tab","next"]');return;}if(i<0)return;if(event.shiftKey?i!==0:i!==list.length-1)return;event.preventDefault();window.ipc.postMessage(event.shiftKey?'["tab","prev"]':'["tab","next"]');});var link=document.getElementById("kagan-theme");if(!link){link=document.createElement("link");link.id="kagan-theme";link.rel="stylesheet";link.href=new URL("/__kagan/theme.css",window.location.href).href;var head=document.head||document.documentElement;head.insertBefore(link,head.firstChild);}})();"#;
 
 // Sets the theme tokens, then changes the stylesheet's `?v=` so the view fetches it again.
 pub(crate) fn theme_refresh(cx: &gpui::App) -> String {
