@@ -56,8 +56,8 @@ async fn titled_child(
     let OpResult::Thread(started) = op(request, cx).await.unwrap() else {
         panic!("thread")
     };
-    let pid = super::pid_of(&started.id, cx).expect("the host started the program");
-    (started.id, Reap(pid))
+    let reap = Reap::of(&started.id, cx);
+    (started.id, reap)
 }
 
 async fn sent_to(parent: &ThreadId, cx: &mut TestAppContext) -> Vec<String> {

@@ -171,8 +171,8 @@ async fn started_on(
     .unwrap() else {
         panic!("thread")
     };
-    let pid = super::pid_of(&started.id, cx).expect("the host started the program");
-    (started.id, super::Reap(pid))
+    let reap = super::Reap::of(&started.id, cx);
+    (started.id, reap)
 }
 
 #[cfg(unix)]

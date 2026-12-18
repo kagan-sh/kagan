@@ -160,28 +160,19 @@ async fn a_program_that_exits_leaves_the_thread_idle(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_program_that_exits_with_seven_fails_and_asks_for_attention(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let line = if cfg!(windows) {
-        "cmd.exe /c \"echo REVIEW_FAILURE & exit 7\""
-    } else {
-        "/bin/sh -c \"echo REVIEW_FAILURE; exit 7\""
-    };
-    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
-        panic!("thread")
-    };
-    let created = started.latest_attention_at;
-    for _ in 0..200 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        if thread(&started.id, cx).await.status == ThreadStatus::Error {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let failed = thread(&started.id, cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let created = thread(&id, cx).await.latest_attention_at;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(50));
+    #[cfg(windows)]
+    type_in(&id, "echo REVIEW_FAILURE & exit 7\r\n", cx).await;
+    #[cfg(unix)]
+    type_in(&id, "echo REVIEW_FAILURE; exit 7\n", cx).await;
+    wait_for_status(&id, ThreadStatus::Error, cx).await;
+    let failed = thread(&id, cx).await;
     assert_eq!(failed.status, ThreadStatus::Error);
     assert!(failed.latest_attention_at.0 > created.0, "{failed:?}");
-    let kinds: Vec<EventKind> = events(&started.id, cx)
+    let kinds: Vec<EventKind> = events(&id, cx)
         .await
         .into_iter()
         .map(|event| event.kind)
@@ -195,7 +186,7 @@ async fn a_program_that_exits_with_seven_fails_and_asks_for_attention(cx: &mut T
         EventKind::Failed { error: Some(text) } if text == "the program exited with code 7"
     )));
     assert!(!kinds.iter().any(|kind| matches!(kind, EventKind::Idle)));
-    assert!(pid_of(&started.id, cx).is_none());
+    assert!(pid_of(&id, cx).is_none());
 }
 
 #[cfg(unix)]
