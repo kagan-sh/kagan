@@ -265,6 +265,7 @@ fn updating_a_current_tag_pinned_plugin_returns_done_untouched(cx: &mut TestAppC
         cx,
         data,
         record,
+        &tagged,
         "a current tag-pinned plugin returns Done without a card",
         "a current tag-pinned plugin asks for no approval",
     );
@@ -285,6 +286,7 @@ fn updating_a_current_commit_pinned_plugin_returns_done_untouched(cx: &mut TestA
         cx,
         data,
         record,
+        &head,
         "a current commit-pinned plugin returns Done without a card",
         "a current commit-pinned plugin asks for no approval",
     );
@@ -390,11 +392,11 @@ fn update_current_is_done(
     cx: &mut TestAppContext,
     data: tempfile::TempDir,
     record: Plugin,
+    commit: &str,
     done: &str,
     quiet: &str,
 ) {
     let source = record.source.clone();
-    let commit = record.commit.clone();
     open_record(cx, data, record);
     let updating = update_one(cx, Some(thread()));
     assert_eq!(
@@ -409,7 +411,7 @@ fn update_current_is_done(
     );
     let [record] = records(cx).try_into().unwrap();
     assert_eq!(record.source, source);
-    assert_eq!(record.commit, commit);
+    assert_eq!(record.commit.as_deref(), Some(commit));
 }
 
 #[gpui::test]

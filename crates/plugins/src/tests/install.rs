@@ -47,11 +47,10 @@ fn commit_plugin(repo: &Path, manifest: &serde_json::Value) {
     git(repo, &["commit", "--quiet", "-am", "two"]);
 }
 
-fn install_git_repo(cx: &mut TestAppContext, repo: &Path, reference: &str) -> String {
+fn install_git_repo(cx: &mut TestAppContext, repo: &Path, reference: &str) {
     let source = format!("git:{}@{reference}", repo.display());
     open(cx, &[]);
-    install_approved(cx, source.clone());
-    source
+    install_approved(cx, source);
 }
 
 fn approve_update(cx: &mut TestAppContext) {
