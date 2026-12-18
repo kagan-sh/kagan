@@ -9,9 +9,11 @@ use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Op, OpResult, PreferenceOp, ThreadId};
 use kg_kit::component::ActiveTheme as _;
 
+#[cfg(target_os = "macos")]
+use super::reopen;
 use super::{
-    click, count_repaints, grid_text, host_grid, input, line, open, reopen, run_shell,
-    set_preference, split_command, wait_for_screen, wait_until,
+    click, count_repaints, grid_text, host_grid, input, line, open, run_shell, set_preference,
+    split_command, wait_for_screen, wait_until,
 };
 
 #[cfg(unix)]
