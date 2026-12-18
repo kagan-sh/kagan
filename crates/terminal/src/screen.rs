@@ -111,6 +111,7 @@ pub(crate) struct Screen {
     processor: Processor,
     events: Receiver<Event>,
     title: Option<String>,
+    change: change::Change,
 }
 
 impl Screen {
@@ -120,11 +121,14 @@ impl Screen {
             scrolling_history: scrollback(cols),
             ..Config::default()
         };
+        let term = Term::new(config, &size(cols, rows), Events(sender));
+        let change = change::Change::new(&term);
         Self {
-            term: Term::new(config, &size(cols, rows), Events(sender)),
+            term,
             processor: Processor::new(),
             events,
             title: None,
+            change,
         }
     }
 
@@ -166,11 +170,11 @@ impl Screen {
     fn note(&mut self, event: Event) -> Option<String> {
         match event {
             Event::Title(title) => {
-                self.title = Some(title);
+                self.change.set_title(&mut self.title, Some(title));
                 None
             }
             Event::ResetTitle => {
-                self.title = None;
+                self.change.set_title(&mut self.title, None);
                 None
             }
             event => answer(event),
@@ -188,9 +192,10 @@ impl Screen {
                     ..Config::default()
                 });
                 self.term.resize(size(cols, rows));
+                self.change.invalidate();
             }
-            Edit::Scroll(lines) => self.term.scroll_display(Scroll::Delta(lines)),
-            Edit::Bottom => self.term.scroll_display(Scroll::Bottom),
+            Edit::Scroll(lines) => self.change.scroll(&mut self.term, Scroll::Delta(lines)),
+            Edit::Bottom => self.change.scroll(&mut self.term, Scroll::Bottom),
             Edit::Select {
                 mode,
                 column,

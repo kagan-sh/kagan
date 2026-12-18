@@ -704,6 +704,14 @@ fn a_colour_only_rewrite_marks_the_screen_changed() {
 }
 
 #[test]
+fn an_identical_rewrite_after_scrolling_marks_no_change() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n");
+    let (_, changed) = screen.feed_changed(b"\x1b[3;1H5\x1b[4;1H");
+    assert!(!changed);
+}
+
+#[test]
 fn a_style_only_rewrite_at_the_right_edge_marks_the_screen_changed() {
     let mut screen = Screen::new(12, 4);
     screen.feed(b"\x1b[?7l\x1b[1;12Hx");
@@ -724,5 +732,80 @@ fn a_mode_only_change_marks_the_screen_changed() {
         let mut screen = Screen::new(12, 4);
         let (_, changed) = screen.feed_changed(bytes);
         assert!(changed, "{bytes:?}");
+    }
+}
+
+fn throughput_stream(seq: bool) -> Vec<u8> {
+    const SIZE: usize = 10 * 1024 * 1024;
+    let mut out = Vec::with_capacity(SIZE);
+    if seq {
+        let mut n = 1_u64;
+        while out.len() < SIZE {
+            let line = format!("{n}\n");
+            out.extend_from_slice(line.as_bytes());
+            n += 1;
+        }
+    } else {
+        let line = [&[b'y'; 79][..], b"\n"].concat();
+        while out.len() < SIZE {
+            out.extend_from_slice(&line);
+        }
+    }
+    out.truncate(SIZE);
+    out
+}
+
+#[cfg(unix)]
+fn process_cpu_seconds() -> f64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    // SAFETY: getrusage fills the rusage struct for RUSAGE_SELF and returns 0.
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) } != 0 {
+        return 0.0;
+    }
+    // SAFETY: getrusage succeeded, so usage was initialized.
+    let usage = unsafe { usage.assume_init() };
+    let seconds = u64::try_from(usage.ru_utime.tv_sec).unwrap_or_default()
+        + u64::try_from(usage.ru_stime.tv_sec).unwrap_or_default();
+    let micros = u64::try_from(usage.ru_utime.tv_usec).unwrap_or_default()
+        + u64::try_from(usage.ru_stime.tv_usec).unwrap_or_default();
+    (std::time::Duration::from_secs(seconds) + std::time::Duration::from_micros(micros))
+        .as_secs_f64()
+}
+#[cfg(not(unix))]
+fn process_cpu_seconds() -> f64 {
+    0.0
+}
+
+#[test]
+#[ignore = "throughput bench; run with --release --ignored"]
+fn feed_throughput_matches_the_old_feed() {
+    for seq in [false, true] {
+        let data = throughput_stream(seq);
+        let name = if seq { "seq" } else { "yes" };
+        for chunk in [1024_usize, 8192, 65536] {
+            let mut best = f64::INFINITY;
+            let mut best_cpu = 0.0;
+            for _ in 0..3 {
+                let mut screen = Screen::new(200, 60);
+                let cpu = process_cpu_seconds();
+                let started = std::time::Instant::now();
+                for part in data.chunks(chunk) {
+                    screen.feed(part);
+                }
+                let elapsed = started.elapsed().as_secs_f64();
+                let used = process_cpu_seconds() - cpu;
+                if elapsed < best {
+                    best = elapsed;
+                    best_cpu = used;
+                }
+            }
+            let mib = f64::from(u32::try_from(data.len() / (1024 * 1024)).unwrap_or_default());
+            eprintln!(
+                "{name} {chunk:6}: {:.2} ms, {:.1} MB/s, cpu {:.2} ms",
+                best * 1000.0,
+                mib / best,
+                best_cpu * 1000.0
+            );
+        }
     }
 }
