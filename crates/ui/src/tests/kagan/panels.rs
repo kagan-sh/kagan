@@ -94,12 +94,7 @@ fn a_question_waits_while_the_person_types(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "x");
     cx.run_until_parked();
 
-    let option = InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    };
+    let option = crate::tests::kagan::yes_option();
     let _asked = cx.update(|cx| Workspace::ask(&id, "Ship the change?".into(), vec![option], cx));
     wait_until(cx, |cx| {
         cx.update(|cx| kagan.read(cx).question_titles(cx)) == ["Ship the change?"]
@@ -120,12 +115,7 @@ fn dock_count_tracks_distinct_threads_after_the_window_closes(cx: &mut TestAppCo
     let first = run_shell(cx);
     let second = run_shell(cx);
     click(cx, window, &format!("thread-{}", second.0));
-    let option = InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    };
+    let option = crate::tests::kagan::yes_option();
     let _one = cx.update(|cx| Workspace::ask(&first, "First?".into(), vec![option.clone()], cx));
     let _two = cx.update(|cx| Workspace::ask(&first, "Second?".into(), vec![option.clone()], cx));
     wait_until(cx, |cx| {
@@ -157,12 +147,7 @@ fn dock_count_tracks_distinct_threads_after_the_window_closes(cx: &mut TestAppCo
 fn a_permission_from_another_thread_says_how_long_ago_it_was_asked(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
-    let option = InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    };
+    let option = crate::tests::kagan::yes_option();
     let _asked = cx.update(|cx| {
         Workspace::ask_for_person(Some(&id), None, "Run the tests?".into(), vec![option], cx)
     });
@@ -181,12 +166,7 @@ fn a_permission_from_another_thread_says_how_long_ago_it_was_asked(cx: &mut Test
 fn a_drawer_permission_names_the_command_it_asks_for(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
-    let option = InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    };
+    let option = crate::tests::kagan::yes_option();
     let detail = ApprovalDetail {
         source: None,
         path: None,
@@ -224,12 +204,7 @@ fn a_drawer_permission_jumps_to_the_thread_it_came_from(cx: &mut TestAppContext)
     let (_kagan, window, _data) = open(cx);
     let first = run_shell(cx);
     let second = run_shell(cx);
-    let option = InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    };
+    let option = crate::tests::kagan::yes_option();
     let _asked = cx.update(|cx| {
         Workspace::ask_for_person(
             Some(&second),
@@ -285,12 +260,7 @@ fn questions_from_every_thread_wait_in_needs_you(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let first = run_shell(cx);
     let second = run_shell(cx);
-    let option = InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    };
+    let option = crate::tests::kagan::yes_option();
     let _one = cx.update(|cx| Workspace::ask(&first, "Ship one?".into(), vec![option.clone()], cx));
     let _two = cx.update(|cx| Workspace::ask(&second, "Ship two?".into(), vec![option], cx));
     wait_until(cx, |cx| {
@@ -576,12 +546,7 @@ fn a_failed_preference_read_is_not_an_unset_value(cx: &mut TestAppContext) {
 fn a_question_on_a_hidden_thread_waits_in_needs_you(cx: &mut TestAppContext) {
     let (kagan, _window, _data) = open(cx);
     let id = run_hidden_shell(cx);
-    let option = InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    };
+    let option = crate::tests::kagan::yes_option();
     let _asked = cx.update(|cx| Workspace::ask(&id, "Hidden ask?".into(), vec![option], cx));
     wait_until(cx, |cx| {
         cx.update(|cx| {

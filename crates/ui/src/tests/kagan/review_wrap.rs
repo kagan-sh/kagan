@@ -13,7 +13,7 @@ use crate::kagan::changes::POLL;
 
 #[cfg(unix)]
 use super::send;
-use super::{click, open, repo_thread, row_top, show_panels, shows, wait_until};
+use super::{click, open, reopen, repo_thread, row_top, show_panels, shows, wait_until};
 
 #[gpui::test]
 fn wrap_lines_fits_the_review_and_survives_reopening(cx: &mut TestAppContext) {
@@ -47,11 +47,7 @@ fn wrap_lines_fits_the_review_and_survives_reopening(cx: &mut TestAppContext) {
     assert!(row_top(cx, window, "review-comment-input") < row_top(cx, window, "comment-New-3"));
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
-    cx.run_until_parked();
-    let task = cx.update(crate::kagan::open);
-    let reopened = cx.foreground_executor().block_test(task).unwrap();
-    cx.run_until_parked();
-    let window = cx.update(|cx| cx.windows()[0]);
+    let (reopened, window) = reopen(cx);
     click(cx, window, &format!("thread-{}", thread.0));
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));

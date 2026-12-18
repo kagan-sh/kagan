@@ -6,7 +6,7 @@ use kg_domain::{Op, OpResult, Program, ProgramOp, ProgramSource};
 use super::picker::fixture_programs;
 use super::picker::{open_programs, start_in_plain_folder};
 use crate::tests::kagan::{
-    choice_focused, chord, click, label, open, press_key, shows, value_of, wait_until,
+    approve_next, choice_focused, chord, click, label, open, press_key, shows, value_of, wait_until,
 };
 #[cfg(unix)]
 use crate::tests::kagan::{shown, thread_record};
@@ -44,22 +44,6 @@ fn pinned(cx: &mut TestAppContext, name: &str) -> bool {
     saved(cx)
         .iter()
         .any(|program| program.label == name && program.pinned)
-}
-
-// Deleting a saved program asks the person first, so the test answers the question.
-fn approve_delete(cx: &mut TestAppContext) {
-    let id = cx
-        .read(|cx| {
-            Workspace::global(cx)
-                .read(cx)
-                .approvals()
-                .next()
-                .map(|a| a.id.clone())
-        })
-        .expect("the delete is waiting for the person");
-    let answer = cx.update(|cx| Workspace::answer_standalone(id, "approve".into(), cx));
-    cx.foreground_executor().block_test(answer).unwrap();
-    cx.run_until_parked();
 }
 
 fn row_id(name: &str) -> String {
@@ -155,7 +139,7 @@ fn two_names_sharing_a_line_each_pin_rename_and_delete_their_own_row(cx: &mut Te
 
     open_card_menu(cx, window, "saved-Zulu");
     click(cx, window, "program-delete-saved-Zulu");
-    approve_delete(cx);
+    approve_next(cx);
     wait_until(cx, |cx| {
         saved(cx).iter().all(|program| program.label != "Zulu")
     });
@@ -262,7 +246,7 @@ fn the_delete_chord_deletes_the_selected_saved_program(cx: &mut TestAppContext) 
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "Zulu");
     cx.simulate_keystrokes(window, &chord("DeleteSavedProgram"));
-    approve_delete(cx);
+    approve_next(cx);
     wait_until(cx, |cx| saved(cx).is_empty());
 }
 
@@ -291,6 +275,21 @@ fn enter_in_the_rename_box_renames_once_and_leaves_no_error(cx: &mut TestAppCont
     assert!(!shows(cx, window, "custom-name"), "the rename box closes");
 }
 
+fn select_zulu(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
+) {
+    focus_grid(cx, window, kagan);
+    for _ in 0..10 {
+        if label(cx, window, &row_id("Zulu")).contains("selected") {
+            break;
+        }
+        cx.simulate_keystrokes(window, "right");
+    }
+    assert!(label(cx, window, &row_id("Zulu")).contains("selected"));
+}
+
 #[gpui::test]
 fn pinning_keeps_the_selected_row_in_place(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
@@ -299,14 +298,7 @@ fn pinning_keeps_the_selected_row_in_place(cx: &mut TestAppContext) {
     save(cx, "Zulu", "codex --zulu");
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "codex");
-    focus_grid(cx, window, &kagan);
-    for _ in 0..10 {
-        if label(cx, window, &row_id("Zulu")).contains("selected") {
-            break;
-        }
-        cx.simulate_keystrokes(window, "right");
-    }
-    assert!(label(cx, window, &row_id("Zulu")).contains("selected"));
+    select_zulu(cx, window, &kagan);
 
     open_card_menu(cx, window, "saved-Alpha");
     click(cx, window, "program-pin-saved-Alpha");
@@ -358,14 +350,7 @@ fn a_saved_row_shows_its_menu_only_while_it_is_selected(cx: &mut TestAppContext)
     save(cx, "Zulu", "codex --zulu");
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "codex");
-    focus_grid(cx, window, &kagan);
-    for _ in 0..10 {
-        if label(cx, window, &row_id("Zulu")).contains("selected") {
-            break;
-        }
-        cx.simulate_keystrokes(window, "right");
-    }
-    assert!(label(cx, window, &row_id("Zulu")).contains("selected"));
+    select_zulu(cx, window, &kagan);
     assert!(
         shows(cx, window, "program-actions-saved-Zulu"),
         "the selected row shows its menu"

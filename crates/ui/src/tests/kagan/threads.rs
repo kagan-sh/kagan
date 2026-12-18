@@ -5,8 +5,8 @@ use crate::tests::kagan::open_settings;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, point, px, size};
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, InteractionOption, Op, OpResult, ProjectId, Run, Thread, ThreadId, ThreadOp,
-    Timestamp, Visibility,
+    EnvironmentSpec, Op, OpResult, ProjectId, Run, Thread, ThreadId, ThreadOp, Timestamp,
+    Visibility,
 };
 use kg_kit::component::kbd::Kbd;
 use kg_kit::component::{ActiveTheme as _, WindowExt as _};
@@ -24,6 +24,12 @@ use super::{
     shows, thread_record, value_of, wait_until,
 };
 use crate::kagan::parent::eligible_parents;
+
+fn confirm_archive(cx: &mut TestAppContext, window: AnyWindowHandle, children: &str) {
+    wait_until(cx, |cx| dialog_open(cx, window));
+    assert_eq!(label(cx, window, "archive-children"), children);
+    press_key(cx, window, "enter");
+}
 
 // Archive lives only in a row's `…` menu, so a test that archives from a row opens it first.
 fn archive_from_row(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ThreadId) {
@@ -108,12 +114,7 @@ fn archive_skips_an_owned_thread_and_undo_restores_it(cx: &mut TestAppContext) {
             < row_top(cx, window, &format!("thread-{}", survivor.0))
     );
     cx.dispatch_action(window, ArchiveThread);
-    wait_until(cx, |cx| dialog_open(cx, window));
-    assert_eq!(
-        label(cx, window, "archive-children"),
-        "Also archives 1 child thread."
-    );
-    press_key(cx, window, "enter");
+    confirm_archive(cx, window, "Also archives 1 child thread.");
     wait_until(cx, |cx| {
         thread_record(cx, &owner).archived_at.is_some()
             && thread_record(cx, &dependent).archived_at.is_some()
@@ -285,12 +286,7 @@ fn a_question_on_the_open_thread_appears_in_the_window(cx: &mut TestAppContext) 
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
 
-    let option = InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    };
+    let option = crate::tests::kagan::yes_option();
     let _asked = cx.update(|cx| Workspace::ask(&id, "Ship the change?".into(), vec![option], cx));
     wait_until(cx, |cx| {
         cx.update(|cx| kagan.read(cx).question_titles(cx)) == ["Ship the change?"]
@@ -561,10 +557,10 @@ fn escape_closes_the_move_card_and_returns_the_keyboard(cx: &mut TestAppContext)
     assert_eq!(focused_name(cx, window), opener);
 }
 
-// The card opened from a row's menu takes the keyboard back to that row when Escape closes it.
-#[gpui::test]
-fn escape_from_a_row_menus_move_card_returns_focus_to_the_row(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+fn open_move_card_from_row(
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, tempfile::TempDir, ThreadId) {
+    let (_kagan, window, data) = open(cx);
     let shown_thread = named_thread(cx, "Shown thread");
     let row = named_thread(cx, "Focused row");
     click(cx, window, &format!("thread-{}", shown_thread.0));
@@ -572,6 +568,13 @@ fn escape_from_a_row_menus_move_card_returns_focus_to_the_row(cx: &mut TestAppCo
     click(cx, window, &format!("thread-actions-{row}"));
     cx.run_until_parked();
     cx.simulate_keystrokes(window, "down down down down down enter");
+    (window, data, row)
+}
+
+// The card opened from a row's menu takes the keyboard back to that row when Escape closes it.
+#[gpui::test]
+fn escape_from_a_row_menus_move_card_returns_focus_to_the_row(cx: &mut TestAppContext) {
+    let (window, _data, row) = open_move_card_from_row(cx);
     wait_until(cx, |cx| shows(cx, window, "thread-move-search"));
     cx.simulate_keystrokes(window, "escape");
     wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
@@ -601,14 +604,7 @@ fn escape_from_the_title_menus_move_card_returns_focus_to_the_terminal(cx: &mut 
 // A row's card names the row's thread, even while another thread's header is the one it draws over.
 #[gpui::test]
 fn the_move_card_from_a_row_names_the_row_thread(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let shown_thread = named_thread(cx, "Shown thread");
-    let row = named_thread(cx, "Focused row");
-    click(cx, window, &format!("thread-{}", shown_thread.0));
-    hover_row(cx, window, &format!("thread-{row}"));
-    click(cx, window, &format!("thread-actions-{row}"));
-    cx.run_until_parked();
-    cx.simulate_keystrokes(window, "down down down down down enter");
+    let (window, _data, _row) = open_move_card_from_row(cx);
     wait_until(cx, |cx| shows(cx, window, "thread-move-heading"));
     assert_eq!(
         label(cx, window, "thread-move-heading"),
@@ -1074,12 +1070,7 @@ fn archive_asks_about_the_threads_nested_under_it_and_undo_restores_them(cx: &mu
     click(cx, window, &format!("thread-{}", parent.0));
 
     cx.dispatch_action(window, ArchiveThread);
-    wait_until(cx, |cx| dialog_open(cx, window));
-    assert_eq!(
-        label(cx, window, "archive-children"),
-        "Also archives 2 child threads."
-    );
-    press_key(cx, window, "enter");
+    confirm_archive(cx, window, "Also archives 2 child threads.");
     wait_until(cx, |cx| {
         thread_record(cx, &parent).archived_at.is_some()
             && thread_record(cx, &first).archived_at.is_some()
@@ -1107,12 +1098,7 @@ fn the_row_menu_asks_about_the_threads_nested_under_it(cx: &mut TestAppContext) 
     click(cx, window, &format!("thread-actions-{}", parent.0));
     click(cx, window, "thread-archive");
 
-    wait_until(cx, |cx| dialog_open(cx, window));
-    assert_eq!(
-        label(cx, window, "archive-children"),
-        "Also archives 1 child thread."
-    );
-    press_key(cx, window, "enter");
+    confirm_archive(cx, window, "Also archives 1 child thread.");
     wait_until(cx, |cx| {
         thread_record(cx, &parent).archived_at.is_some()
             && thread_record(cx, &child).archived_at.is_some()
@@ -1133,12 +1119,7 @@ fn the_question_counts_a_visible_thread_under_a_hidden_one(cx: &mut TestAppConte
     assert!(shows(cx, window, &format!("thread-{}", visible.0)));
 
     archive_from_row(cx, window, &parent);
-    wait_until(cx, |cx| dialog_open(cx, window));
-    assert_eq!(
-        label(cx, window, "archive-children"),
-        "Also archives 1 child thread."
-    );
-    press_key(cx, window, "enter");
+    confirm_archive(cx, window, "Also archives 1 child thread.");
     wait_until(cx, |cx| {
         thread_record(cx, &parent).archived_at.is_some()
             && thread_record(cx, &hidden).archived_at.is_some()
@@ -1180,12 +1161,7 @@ fn the_question_counts_a_visible_thread_under_an_archived_one(cx: &mut TestAppCo
     assert!(thread_record(cx, &child).archived_at.is_some());
 
     archive_from_row(cx, window, &parent);
-    wait_until(cx, |cx| dialog_open(cx, window));
-    assert_eq!(
-        label(cx, window, "archive-children"),
-        "Also archives 1 child thread."
-    );
-    press_key(cx, window, "enter");
+    confirm_archive(cx, window, "Also archives 1 child thread.");
     wait_until(cx, |cx| {
         thread_record(cx, &parent).archived_at.is_some()
             && thread_record(cx, &grandchild).archived_at.is_some()
@@ -1590,43 +1566,13 @@ fn a_chat_has_no_stop_in_its_title_bar(cx: &mut TestAppContext) {
 fn seeded_chat(cx: &mut TestAppContext, data: &std::path::Path, id: &str, title: &str) -> ThreadId {
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     let id = ThreadId(id.into());
-    store
-        .put_thread(&kg_domain::Thread {
-            id: id.clone(),
-            project_id: ProjectId("prj_kagan".into()),
-            environment_id: None,
-            title: title.into(),
-            title_locked: false,
-            provider: "opencode".into(),
-            link: kg_domain::Link::Acp,
-            status: kg_domain::ThreadStatus::Active,
-            visibility: Visibility::Visible,
-            parent_thread_id: None,
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: Some(kg_domain::Timestamp(0)),
-            latest_attention_at: kg_domain::Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: kg_domain::Timestamp(0),
-            updated_at: kg_domain::Timestamp(0),
-        })
-        .unwrap();
+    let mut thread =
+        crate::tests::kagan::acp_thread(id.clone(), title, kg_domain::ThreadStatus::Active);
+    thread.last_read_at = Some(kg_domain::Timestamp(0));
+    store.put_thread(&thread).unwrap();
     drop(store);
     // The row was written straight to the store, so read the workspace again.
-    let reload = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::SetPinned {
-                id: id.clone(),
-                pinned: false,
-            }),
-            cx,
-        )
-    });
-    let _ = cx.foreground_executor().block_test(reload);
+    crate::tests::kagan::refresh_thread(cx, &id);
     cx.run_until_parked();
     id
 }

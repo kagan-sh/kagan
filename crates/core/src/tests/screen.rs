@@ -8,7 +8,7 @@ use crate::Workspace;
 
 use super::{
     Fixture, archive, expect_thread, finish_quit, idle_thread, op, pid_of, program, screen_of,
-    screen_with, started, stop_and_wait, thread, type_in, wait_for_status, wait_saved,
+    screen_with, started, stop_and_wait, thread, type_in, wait_for_status, wait_saved, watch_ticks,
 };
 
 #[test]
@@ -742,12 +742,10 @@ async fn a_failed_screen_save_backs_off_instead_of_spinning(cx: &mut TestAppCont
         "/bin/sh -c \"printf 'INJECTED-SCREEN\\n'\""
     };
     let started = expect_thread(fixture.run(line), cx).await;
-    let ticks =
-        |cx: &mut TestAppContext| cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks);
-    let before = ticks(cx);
+    let before = watch_ticks(cx);
     wait_saved(fixture.dir.path(), &started.id, cx);
     restore.join().unwrap();
-    let spent = ticks(cx) - before;
+    let spent = watch_ticks(cx) - before;
     assert!(
         spent < 50,
         "a failed screen save retried in a hot loop: {spent} watch passes"

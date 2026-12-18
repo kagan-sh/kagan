@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 #[cfg(unix)]
 use crate::kagan::commands::found as commands_found;
-use crate::kagan::commands::search as commands_search;
 use crate::kagan::commands::state as commands_state;
 use crate::kagan::{Kagan, screen_read};
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
@@ -14,10 +13,11 @@ use kg_core::Workspace;
 use kg_domain::UiOp;
 use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, WindowOp};
 #[cfg(unix)]
-use kg_domain::{Link, PluginId, Thread, ThreadId, ThreadOp, ThreadStatus, Timestamp};
-use kg_kit::component::input::InputEvent;
+use kg_domain::{PluginId, ThreadId, ThreadOp, ThreadStatus};
 use kg_kit::component::kbd::Kbd;
 
+#[cfg(unix)]
+use crate::tests::kagan::terminal_focused;
 use crate::tests::kagan::{
     chord, click, focused_name, install_navigator, label, open, open_with_plugins_then, press_key,
     shows, value_of, wait_until,
@@ -129,29 +129,11 @@ fn seed_chat(data: &std::path::Path, id: &str, status: ThreadStatus) -> ThreadId
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     let id = ThreadId(id.into());
     store
-        .put_thread(&Thread {
-            id: id.clone(),
-            project_id: kg_domain::ProjectId("prj_kagan".into()),
-            environment_id: None,
-            title: "Header chat".into(),
-            title_locked: false,
-            provider: "opencode".into(),
-            link: Link::Acp,
+        .put_thread(&crate::tests::kagan::acp_thread(
+            id.clone(),
+            "Header chat",
             status,
-            visibility: kg_domain::Visibility::Visible,
-            parent_thread_id: None,
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: None,
-            latest_attention_at: Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
-        })
+        ))
         .unwrap();
     id
 }
@@ -210,18 +192,7 @@ fn dispatch(cx: &mut TestAppContext, op: Op) -> OpResult {
 }
 
 fn query(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>, text: &str) {
-    let state = cx
-        .update(|cx| commands_search(kagan.read(cx)))
-        .expect("the command list is open");
-    cx.update_window(window, |_, window, cx| {
-        // A test types into the layer's field the way the person does: the value and the change.
-        state.update(cx, |state, cx| {
-            state.set_value(text, window, cx);
-            cx.emit(InputEvent::Change);
-        });
-    })
-    .unwrap();
-    cx.run_until_parked();
+    crate::tests::kagan::type_command_search(cx, window, kagan, text);
 }
 
 fn hint_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Option<String> {
@@ -238,18 +209,6 @@ fn keys(chord: &str) -> String {
         .map(|key| Kbd::format(&kg_core::parse_chord(key, KeyPlatform::host()).unwrap()))
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-#[cfg(unix)]
-fn terminal_focused(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    kagan: &Entity<Kagan>,
-) -> bool {
-    cx.update_window(window, |_, window, cx| {
-        screen_read::terminal_focused(kagan.read(cx), window, cx)
-    })
-    .unwrap()
 }
 
 #[cfg(unix)]

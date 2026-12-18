@@ -4,10 +4,7 @@ use std::path::PathBuf;
 
 use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{
-    InteractionOption, Op, OpError, OpResult, PluginId, PluginOp, PreferenceOp, Slot, ThreadId,
-    ThreadOp,
-};
+use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, PreferenceOp, Slot, ThreadId};
 use serde_json::json;
 
 use crate::kagan::{Kagan, replace_read};
@@ -213,33 +210,26 @@ fn back_to_built_in_of(cx: &mut TestAppContext, slot: Slot, plugin: &str, becaus
     );
 }
 
+fn open_web_page(
+    cx: &mut TestAppContext,
+    slot: Slot,
+    id: &str,
+    page: &str,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let (kagan, window, data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    preload(cx, WEB);
+    choose_page(cx, &kagan, window, slot, WEB, id, page);
+    (kagan, window, data)
+}
+
 fn ask(cx: &mut TestAppContext, thread: &ThreadId) -> kg_domain::PendingInteraction {
-    let asking = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: thread.clone(),
-                title: "Keep going?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let asking = crate::tests::kagan::ask_yes_no(cx, thread, "Keep going?");
     asking.detach();
     wait_until(cx, |cx| !pending(cx, thread).is_empty());
     pending(cx, thread).remove(0)
@@ -248,19 +238,7 @@ fn ask(cx: &mut TestAppContext, thread: &ThreadId) -> kg_domain::PendingInteract
 #[cfg(target_os = "macos")]
 #[gpui::test]
 fn a_web_sidebar_takes_the_use_built_in_chord_from_its_page(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
-    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
-    cx.run_until_parked();
-    preload(cx, WEB);
-    choose_page(
-        cx,
-        &kagan,
-        window,
-        Slot::Threads,
-        WEB,
-        "list",
-        "ui/list.html",
-    );
+    let (kagan, window, _data) = open_web_page(cx, Slot::Threads, "list", "ui/list.html");
     draw(cx, window);
     wait_until(cx, |cx| shows(cx, window, &web_frame(WEB, "list")));
     let page = crate::kagan::web_panel::fake_page(WEB, "list");
@@ -276,26 +254,29 @@ fn a_web_sidebar_takes_the_use_built_in_chord_from_its_page(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui::test]
-fn a_web_review_page_keeps_review_scoped_chords(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
+fn open_web_review(
+    cx: &mut TestAppContext,
+    kagan: &Entity<Kagan>,
+    window: AnyWindowHandle,
+    data: &Path,
+) -> String {
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     preload(cx, WEB);
-    let (_thread, _repo) = repo_thread(cx, window, data.path());
-    choose_page(
-        cx,
-        &kagan,
-        window,
-        Slot::Review,
-        WEB,
-        "diff",
-        "ui/diff.html",
-    );
+    let (_thread, _repo) = repo_thread(cx, window, data);
+    choose_page(cx, kagan, window, Slot::Review, WEB, "diff", "ui/diff.html");
     click(cx, window, "change-notes.txt");
     draw(cx, window);
     let frame = web_frame(WEB, "diff");
     wait_until(cx, |cx| shows(cx, window, &frame));
+    frame
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_web_review_page_keeps_review_scoped_chords(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
+    open_web_review(cx, &kagan, window, data.path());
     let page = crate::kagan::web_panel::fake_page(WEB, "diff");
     for action in ["FindInDiff", "NextMatch", "PrevMatch"] {
         let key = chord(action);
@@ -384,23 +365,7 @@ fn a_web_review_fills_the_slot_keeps_the_host_footer_and_receives_props(cx: &mut
         *written.borrow_mut() = path.clone();
         install_web(data, WEB, Some(&path));
     });
-    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
-    cx.run_until_parked();
-    preload(cx, WEB);
-    let (_thread, _repo) = repo_thread(cx, window, data.path());
-    choose_page(
-        cx,
-        &kagan,
-        window,
-        Slot::Review,
-        WEB,
-        "diff",
-        "ui/diff.html",
-    );
-    click(cx, window, "change-notes.txt");
-    draw(cx, window);
-    let frame = web_frame(WEB, "diff");
-    wait_until(cx, |cx| shows(cx, window, &frame));
+    let frame = open_web_review(cx, &kagan, window, data.path());
     assert_eq!(label(cx, window, &frame), "Web diff");
     assert!(filled(cx, &kagan, Slot::Review));
     assert!(page_held(cx, WEB, "diff"));
@@ -508,19 +473,7 @@ fn a_web_replacement_whose_page_fails_to_load_gives_the_built_in_back(cx: &mut T
 
 #[gpui::test]
 fn a_web_replacement_whose_page_cannot_be_served_gives_the_built_in_back(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
-    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
-    cx.run_until_parked();
-    preload(cx, WEB);
-    choose_page(
-        cx,
-        &kagan,
-        window,
-        Slot::Threads,
-        WEB,
-        "list",
-        "ui/list.html",
-    );
+    let (kagan, window, data) = open_web_page(cx, Slot::Threads, "list", "ui/list.html");
     draw(cx, window);
     wait_until(cx, |cx| shows(cx, window, &web_frame(WEB, "list")));
     assert!(filled(cx, &kagan, Slot::Threads));
@@ -540,19 +493,7 @@ fn a_web_replacement_whose_page_cannot_be_served_gives_the_built_in_back(cx: &mu
 
 #[gpui::test]
 fn a_web_page_that_stops_gives_the_built_in_back(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
-    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
-    cx.run_until_parked();
-    preload(cx, WEB);
-    choose_page(
-        cx,
-        &kagan,
-        window,
-        Slot::Threads,
-        WEB,
-        "list",
-        "ui/list.html",
-    );
+    let (kagan, window, _data) = open_web_page(cx, Slot::Threads, "list", "ui/list.html");
     draw(cx, window);
     let frame = web_frame(WEB, "list");
     wait_until(cx, |cx| shows(cx, window, &frame));
@@ -613,19 +554,7 @@ fn a_cold_web_sidebar_opens_after_its_plugin_loads(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn using_the_built_in_forgets_the_replaced_web_page(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
-    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
-    cx.run_until_parked();
-    preload(cx, WEB);
-    choose_page(
-        cx,
-        &kagan,
-        window,
-        Slot::Threads,
-        WEB,
-        "list",
-        "ui/list.html",
-    );
+    let (kagan, window, _data) = open_web_page(cx, Slot::Threads, "list", "ui/list.html");
     draw(cx, window);
     let frame = web_frame(WEB, "list");
     wait_until(cx, |cx| shows(cx, window, &frame));
@@ -645,19 +574,7 @@ fn using_the_built_in_forgets_the_replaced_web_page(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn turning_a_web_replacement_off_gives_the_built_in_back(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, |data| install_web(data, WEB, None));
-    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
-    cx.run_until_parked();
-    preload(cx, WEB);
-    choose_page(
-        cx,
-        &kagan,
-        window,
-        Slot::Threads,
-        WEB,
-        "list",
-        "ui/list.html",
-    );
+    let (kagan, window, _data) = open_web_page(cx, Slot::Threads, "list", "ui/list.html");
     draw(cx, window);
     wait_until(cx, |cx| shows(cx, window, &web_frame(WEB, "list")));
     plugin_op(

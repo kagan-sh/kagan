@@ -7,12 +7,12 @@ publish.workspace = true
 
 [dependencies]
 gpui-fast.workspace = true
-kg-kit.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 async-channel.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+kg-kit.workspace = true
 block2.workspace = true
 objc2 = { workspace = true, features = ["exception", "disable-encoding-assertions"] }
 objc2-app-kit = { workspace = true, features = ["std", "objc2-core-foundation", "block2", "NSAppearance", "NSBitmapImageRep", "NSDragging", "NSEvent", "NSImage", "NSOpenPanel", "NSResponder", "NSView", "NSWindow"] }

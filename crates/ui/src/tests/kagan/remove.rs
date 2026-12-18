@@ -15,7 +15,9 @@ use kg_domain::{EnvironmentStatus, ThreadStatus};
 #[cfg(unix)]
 use crate::kagan::{ArchiveThread, StopThread};
 
-use super::{add_project, approvals_waiting, click, open, send, shows, wait_until};
+use super::{
+    add_project, approvals_waiting, approve_removal, click, open, send, shows, wait_until,
+};
 #[cfg(unix)]
 use super::{
     commit_setup, committed_repo, environment_of, label, scroll_form_to_end, set_program, shell,
@@ -254,19 +256,7 @@ fn project_menu_asks_and_removal_updates_the_sidebar(cx: &mut TestAppContext) {
             cx,
         )
     });
-    wait_until(cx, |cx| approvals_waiting(cx) == 1);
-    let approval = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    let answered = cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx));
-    cx.foreground_executor().block_test(answered).unwrap();
-    cx.foreground_executor().block_test(confirmed).unwrap();
+    approve_removal(cx, confirmed);
     wait_until(cx, |cx| !shows(cx, window, &row));
     assert!(folder.exists());
 }

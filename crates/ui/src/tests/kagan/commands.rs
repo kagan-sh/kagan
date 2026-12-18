@@ -11,7 +11,7 @@ use super::{
     add_project, click, grid_text, install_navigator, open_surface, open_with_plugins_then,
     plugin_log, pressed, run_op, run_shell, shows, wait_for_screen, wait_until,
 };
-use crate::tests::plugin::{insert_plugin, plugin};
+use crate::tests::plugin::{command_plugin_source, insert_plugin, plugin};
 
 #[gpui::test]
 fn a_plugin_key_command_opens_a_thread_and_a_panel_and_runs(cx: &mut TestAppContext) {
@@ -56,29 +56,6 @@ fn a_plugin_command_gets_the_answer_when_its_panel_is_missing(cx: &mut TestAppCo
     );
 }
 
-pub(in crate::tests) const PASTER_SOURCE: &str = r#"import { fail, next, reply } from "kagan/jobs";
-import { log, pasteIntoThread } from "kagan/host";
-    (async () => {
-      for (;;) {
-        const job = await next();
-        handle(job).then(
-          (value) => reply(job.id, value),
-          (error) => fail(job.id, String(error)),
-        );
-      }
-    })();
-
-async function handle(job) {
-  if (job.kind !== "command") throw new Error(`Unknown job ${job.kind}`);
-  if (job.command === "paste") {
-    await pasteIntoThread(job.threadId, "pasted-from-plugin");
-    log("info", "paste ran");
-    return null;
-  }
-  throw new Error(`Unknown command ${job.command}`);
-}
-"#;
-
 pub(in crate::tests) fn install_paster(data: &Path) {
     let root = data.join("plugins").join("paster");
     std::fs::create_dir_all(&root).unwrap();
@@ -95,7 +72,18 @@ pub(in crate::tests) fn install_paster(data: &Path) {
         ]
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(root.join("main.js"), PASTER_SOURCE).unwrap();
+    let source = command_plugin_source(
+        "import { log, pasteIntoThread } from \"kagan/host\";\n",
+        "",
+        r#"  if (job.command === "paste") {
+    await pasteIntoThread(job.threadId, "pasted-from-plugin");
+    log("info", "paste ran");
+    return null;
+  }
+  throw new Error(`Unknown command ${job.command}`);
+"#,
+    );
+    std::fs::write(root.join("main.js"), source).unwrap();
     insert_plugin(
         data,
         &plugin(

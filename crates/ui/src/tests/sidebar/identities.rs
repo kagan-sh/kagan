@@ -1,5 +1,5 @@
 use crate::kagan::screen_read;
-use gpui::{AnyWindowHandle, AppContext as _, Entity, InputEvent as _, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 #[cfg(unix)]
 use kg_core::Workspace;
 #[cfg(unix)]
@@ -8,21 +8,11 @@ use kg_domain::ProjectId;
 use crate::kagan::{ArchiveThread, FocusSidebar, Kagan, TogglePinned};
 
 use crate::tests::kagan::{
-    bounds_of, click, focused_of, grid_text, label, open, present, press_key, run_shell,
-    selected_of, shows, thread_record, value_of, wait_for_screen, wait_until,
+    bounds_of, click, dispatch_key, focused_of, grid_text, label, open, present, press_key,
+    run_shell, selected_of, shows, terminal_focused, thread_record, value_of, wait_for_screen,
+    wait_until,
 };
 use crate::tests::sidebar::layout::focus_row;
-
-fn terminal_focused(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    kagan: &Entity<Kagan>,
-) -> bool {
-    cx.update_window(window, |_, window, cx| {
-        screen_read::terminal_focused(kagan.read(cx), window, cx)
-    })
-    .unwrap()
-}
 
 fn program_receives(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
     cx.simulate_input(window, "qx");
@@ -118,17 +108,7 @@ fn a_failed_rename_keeps_its_error_and_a_later_focus(cx: &mut TestAppContext) {
     );
 
     cx.update_window(window, |_, window, cx| {
-        let keystroke = kg_core::parse_key("enter").unwrap();
-        window.dispatch_event(
-            gpui::KeyDownEvent {
-                keystroke: keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.dispatch_event(gpui::KeyUpEvent { keystroke }.to_platform_input(), cx);
+        dispatch_key(window, cx, "enter");
         let kagan = kagan.clone();
         window.defer(cx, move |window, cx| {
             kagan.update(cx, |kagan, cx| {

@@ -1,14 +1,8 @@
 use gpui::{AppContext as _, TestAppContext, px};
-use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, UI_RESIZE_VISIBLE, UiOp};
+use kg_domain::{OpError, OpResult, UI_RESIZE_VISIBLE, UiOp};
 
 use crate::presentation::{Presentation, set_presentation};
-use crate::tests::kagan::{open, open_then};
-
-fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
-    let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
-    cx.foreground_executor().block_test(task)
-}
+use crate::tests::kagan::{open, open_then, ui};
 
 fn resize() -> UiOp {
     UiOp::Resize {

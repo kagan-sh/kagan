@@ -92,6 +92,15 @@ pub(crate) fn open_diff_lines(kagan: &Kagan) -> Vec<String> {
         .map_or_default(|review| review.shown.lines().map(str::to_owned).collect())
 }
 
+fn line(kind: DiffLineKind, text: &str) -> DiffLine {
+    DiffLine {
+        kind,
+        old: None,
+        new: None,
+        text: text.into(),
+    }
+}
+
 #[test]
 fn folds_unchanged_lines_and_marks_changed_words() {
     let line = |kind, old, new, text: &str| DiffLine {
@@ -131,12 +140,6 @@ fn folds_unchanged_lines_and_marks_changed_words() {
 
 #[test]
 fn pairs_each_replacement_and_leaves_unmatched_lines_unmarked() {
-    let line = |kind, text: &str| DiffLine {
-        kind,
-        old: None,
-        new: None,
-        text: text.into(),
-    };
     let view = DiffFileView {
         path: "a".into(),
         revision: String::new(),
@@ -168,12 +171,6 @@ fn pairs_each_replacement_and_leaves_unmatched_lines_unmarked() {
 
 #[test]
 fn highlights_only_inserted_spaces_at_word_boundaries() {
-    let line = |kind, text: &str| DiffLine {
-        kind,
-        old: None,
-        new: None,
-        text: text.into(),
-    };
     let view = DiffFileView {
         path: "a".into(),
         revision: String::new(),
@@ -199,12 +196,6 @@ fn highlights_only_inserted_spaces_at_word_boundaries() {
 
 #[test]
 fn leaves_unrelated_replacements_unmarked() {
-    let line = |kind, text: &str| DiffLine {
-        kind,
-        old: None,
-        new: None,
-        text: text.into(),
-    };
     let view = DiffFileView {
         path: "a".into(),
         revision: String::new(),
