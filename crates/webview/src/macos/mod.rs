@@ -30,6 +30,10 @@ impl Platform {
     shared_platform_methods!();
     window_keyboard_methods!();
 
+    pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
+        crate::capture::capture_task(&self.executor, |sender| self.raw.snapshot(sender))
+    }
+
     pub(crate) fn build(
         builder: WebViewBuilder,
         focus_handle: FocusHandle,

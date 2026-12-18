@@ -54,10 +54,6 @@ macro_rules! shared_platform_methods {
             self.raw.is_loading()
         }
 
-        pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
-            crate::capture::capture_task(&self.executor, |sender| self.raw.snapshot(sender))
-        }
-
         pub(crate) fn set_geometry(
             &self,
             document: Bounds<Pixels>,

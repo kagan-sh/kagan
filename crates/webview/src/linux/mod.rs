@@ -72,6 +72,13 @@ impl Platform {
     forward_raw_methods!();
     shared_platform_methods!();
 
+    pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
+        crate::capture::capture_task(&self.executor, |sender| {
+            self.raw.snapshot(sender);
+            Ok(())
+        })
+    }
+
     pub(crate) fn build(
         mut builder: WebViewBuilder,
         focus_handle: FocusHandle,
