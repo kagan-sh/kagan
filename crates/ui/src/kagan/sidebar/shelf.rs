@@ -420,7 +420,7 @@ fn plugin_doors(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
             Door {
                 id: id.clone().into(),
                 title: item.title.clone().into(),
-                mark: plugin_mark(&item.plugin, &item.title, cx),
+                mark: plugin_mark(&item.plugin, &item.id, &item.title, cx),
                 kind: Some(kind),
                 opens: Opens::Surface {
                     open: OpenSurface {

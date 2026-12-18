@@ -23,7 +23,7 @@ allow_expect 26
 crates/plugins/src/runtime/ui_host.rs 317
 crates/plugins/src/runtime/process.rs 430
 crates/plugins/src/runtime/threads.rs 341
-crates/plugins/src/runtime/host/activation.rs 276
+crates/plugins/src/runtime/host/activation.rs 281
 crates/plugins/src/runtime/host/mod.rs 617
 crates/ui/src/kagan/sidebar/list.rs 536
 crates/ui/src/theme/catalog.rs 777

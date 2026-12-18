@@ -127,6 +127,7 @@ crates/domain/src/program.rs 36
 crates/domain/src/queue.rs 6
 crates/domain/src/record.rs 49
 crates/domain/src/semver.rs 12
+crates/domain/src/svg/mod.rs 8
 crates/domain/src/text.rs 3
 crates/domain/src/theme.rs 36
 crates/domain/src/update.rs 10

@@ -61,6 +61,8 @@ pub(crate) struct Command {
     #[serde(default)]
     pub(crate) description: Option<String>,
     #[serde(default)]
+    pub(crate) icon: Option<String>,
+    #[serde(default)]
     pub(crate) key: Option<String>,
     #[serde(default)]
     pub(crate) when: CommandWhen,
@@ -91,6 +93,7 @@ pub struct CommandContribution {
     pub id: String,
     pub title: String,
     pub description: Option<String>,
+    pub icon: Option<String>,
     pub key: Option<String>,
     pub when: CommandWhen,
     pub header: bool,
@@ -121,6 +124,7 @@ impl CommandContribution {
             id: command.id.clone(),
             title: command.title.clone(),
             description: command.description.clone(),
+            icon: command.icon.clone(),
             key,
             when: command.when,
             header: command.header,

@@ -1636,3 +1636,142 @@ fn exec_capable_run_grants_and_the_threads_area_say_any_command_runs_as_you() {
         grant.lines()
     );
 }
+
+fn icon_plugin_dir() -> tempfile::TempDir {
+    let dir = plugin_dir();
+    std::fs::create_dir_all(dir.path().join("icons")).unwrap();
+    std::fs::create_dir_all(dir.path().join("ui")).unwrap();
+    std::fs::write(dir.path().join("ui/index.html"), "<p>tool</p>").unwrap();
+    let valid = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M4 12h16\" stroke=\"currentColor\"/></svg>";
+    std::fs::write(dir.path().join("icons/ok.svg"), valid).unwrap();
+    dir
+}
+
+fn read_icon_manifest(dir: &std::path::Path, place: &str, rel: &str) -> Result<(), String> {
+    let mut value = sample_manifest();
+    match place {
+        "command" => {
+            value["commands"] = json!([{ "id": "go", "title": "Go", "when": "thread", "prompt": true, "icon": rel }]);
+        }
+        "panel" => {
+            value["ui"]["panels"] = json!([{ "id": "tool", "title": "Tool", "web": "ui/index.html", "placement": "left", "icon": rel }]);
+        }
+        _ => {
+            value["ui"]["status"] = json!({ "title": "Usage", "icon": rel });
+        }
+    }
+    write_plugin(dir, &value);
+    read_manifest(dir)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+#[test]
+fn manifest_icons_must_be_safe_svgs_inside_the_plugin() {
+    let dir = icon_plugin_dir();
+    for place in ["command", "panel", "status"] {
+        read_icon_manifest(dir.path(), place, "icons/ok.svg").unwrap();
+    }
+
+    for bad in [
+        "",
+        "../ok.svg",
+        "/icons/ok.svg",
+        "icons\\ok.svg",
+        "./icons/ok.svg",
+        "icons/../icons/ok.svg",
+        "icons/ok.png",
+        "icons/missing.svg",
+    ] {
+        for place in ["command", "panel", "status"] {
+            let error = read_icon_manifest(dir.path(), place, bad).unwrap_err();
+            assert!(
+                error.contains("relative .svg path inside the plugin"),
+                "{place} {bad:?}: {error}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        let valid = std::fs::read(dir.path().join("icons/ok.svg")).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("outside.svg");
+        std::fs::write(&target, valid).unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join("icons/escape.svg")).unwrap();
+        std::os::unix::fs::symlink(
+            dir.path().join("icons/ok.svg"),
+            dir.path().join("icons/inside.svg"),
+        )
+        .unwrap();
+        for bad in ["icons/escape.svg", "icons/inside.svg"] {
+            for place in ["command", "panel", "status"] {
+                let error = read_icon_manifest(dir.path(), place, bad).unwrap_err();
+                assert!(
+                    error.contains("relative .svg path inside the plugin"),
+                    "{place} {bad}: {error}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn manifest_icons_refuse_unsafe_svg_content_and_size() {
+    let dir = icon_plugin_dir();
+    let unsafe_svgs = [
+        ("script.svg", "<svg><script>alert(1)</script></svg>"),
+        ("foreign.svg", "<svg><foreignObject>x</foreignObject></svg>"),
+        (
+            "javascript.svg",
+            "<svg><a href=\"javascript:alert(1)\">x</a></svg>",
+        ),
+        ("data.svg", "<svg><a href=\"data:text/html,x\">x</a></svg>"),
+        (
+            "href.svg",
+            "<svg><a href=\"https://example.com/x\">x</a></svg>",
+        ),
+        (
+            "xlink.svg",
+            "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\"><use xlink:href=\"https://example.com/x.svg#y\"/></svg>",
+        ),
+        ("handler.svg", "<svg onload=\"alert(1)\"></svg>"),
+        (
+            "handler-ns.svg",
+            "<svg xmlns:evil=\"x\"><g evil:onclick=\"x\"/></svg>",
+        ),
+        ("binary.svg", "\u{fffd}"),
+    ];
+    for (name, body) in unsafe_svgs {
+        let path = format!("icons/{name}");
+        std::fs::write(dir.path().join(&path), body).unwrap();
+        for place in ["command", "panel", "status"] {
+            let error = read_icon_manifest(dir.path(), place, &path).unwrap_err();
+            assert!(
+                error.contains("icon is not safe SVG") || error.contains("icon is not valid SVG"),
+                "{place} {name}: {error}"
+            );
+        }
+    }
+    let mut oversized = String::from("<svg>");
+    oversized.push_str(&"x".repeat(kg_domain::SAVED_ICON_MAX_BYTES + 1));
+    oversized.push_str("</svg>");
+    std::fs::write(dir.path().join("icons/big.svg"), oversized).unwrap();
+    for place in ["command", "panel", "status"] {
+        let error = read_icon_manifest(dir.path(), place, "icons/big.svg").unwrap_err();
+        assert!(error.contains("larger than 64 KiB"), "{place}: {error}");
+    }
+    std::fs::write(dir.path().join("icons/empty.svg"), "").unwrap();
+    for place in ["command", "panel", "status"] {
+        let error = read_icon_manifest(dir.path(), place, "icons/empty.svg").unwrap_err();
+        assert!(error.contains("icon is empty"), "{place}: {error}");
+    }
+    let mut invalid = vec![b'<', b's', b'v', b'g', b'>'];
+    invalid.extend_from_slice(&[0xff, 0xfe]);
+    invalid.extend_from_slice(b"</svg>");
+    std::fs::write(dir.path().join("icons/invalid.svg"), invalid).unwrap();
+    for place in ["command", "panel", "status"] {
+        let error = read_icon_manifest(dir.path(), place, "icons/invalid.svg").unwrap_err();
+        assert!(error.contains("not valid SVG"), "{place}: {error}");
+    }
+}
