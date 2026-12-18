@@ -122,8 +122,8 @@ pub(crate) async fn activate(
     let paused = host.update(cx, |host, _| host.pause_activation(&record.id));
     let workspace = cx.update(|cx| Workspace::global(cx));
     grant.keep_paths(&stored_grant(&record.id, &workspace, cx).await?);
-    let declared = &discovered.manifest.settings;
-    let (settings, agents) = stored_settings(&record.id, declared, &workspace, cx).await?;
+    let (settings, agents) =
+        stored_settings(&record.id, &discovered.manifest.settings, &workspace, cx).await?;
     load_secrets(host, &record.id, discovered.manifest.settings.secrets(), cx).await;
     let bindings = plugin_setting(&record.id, &workspace, commands::BINDINGS, cx).await?;
     let bindings = bindings
@@ -136,10 +136,7 @@ pub(crate) async fn activate(
     }
     host.update(cx, |host, cx| {
         host.unload(&record.id, cx);
-        let generation = host
-            .active
-            .get(&record.id)
-            .map_or(0, |active| active.generation);
+        let generation = host.active.get(&record.id).map_or(0, |a| a.generation);
         host.begin_activation(&record.id);
         host.warnings.remove(&record.id);
         host.outdated.remove(&record.id);

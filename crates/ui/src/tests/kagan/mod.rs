@@ -64,7 +64,8 @@ pub(in crate::tests) use paint::{
 pub(in crate::tests) use plugins::host;
 pub(in crate::tests) use plugins::{
     PAGE, PAGE_FRAME, add_project, committed_repo, init_repo, install_page, open_lines,
-    open_with_plugins, open_with_plugins_then, repo_thread, run_hidden_shell,
+    open_with_plugins, open_with_plugins_safe_mode_then, open_with_plugins_then, repo_thread,
+    run_hidden_shell,
 };
 pub(in crate::tests) use remove::right_click;
 #[cfg(unix)]
@@ -87,7 +88,8 @@ pub(in crate::tests) use support::{
     yes_no_options, yes_option,
 };
 pub(crate) use support::{
-    host_then, open, open_empty, open_then, run_shell, start_plugin, theme_only, wait_until,
+    host_safe_mode_then, host_then, open, open_empty, open_then, run_shell, start_plugin,
+    theme_only, wait_until,
 };
 pub(crate) use support::{option_values, with_sh};
 #[cfg(unix)]

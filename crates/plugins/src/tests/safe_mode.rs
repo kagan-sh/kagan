@@ -6,7 +6,8 @@ use kg_domain::{Op, OpResult, PluginId, PreferenceOp, prefs};
 use serde_json::json;
 
 use super::{
-    PluginHostGlobal, installed_at, open_kept_mode, records, run, sample_manifest, write_plugin,
+    PluginHostGlobal, hold_at, installed, installed_at, open_kept_mode, plugin_dir, records, run,
+    sample_manifest, set_safe_mode, write_plugin,
 };
 
 const ID: &str = "dev.test.safe";
@@ -153,4 +154,37 @@ fn the_safe_mode_preference_blocks_at_boot_and_switches_live(cx: &mut TestAppCon
         panic!("preference")
     };
     assert_eq!(value, json!(true));
+}
+
+#[gpui::test]
+fn a_finished_resume_from_an_earlier_toggle_does_not_unpause_a_later_resume(
+    cx: &mut TestAppContext,
+) {
+    let plugin = plugin_dir();
+    let record = installed(plugin.path());
+    let data = tempfile::tempdir().unwrap();
+    let keep = tempfile::tempdir().unwrap();
+    let path = data.path().to_path_buf();
+    open_kept_mode(cx, &path, keep, &[record], false);
+    set_safe_mode(cx, true);
+    assert_eq!(host_active(cx), 0);
+
+    let first = hold_at(cx, crate::host::Hold::Activation);
+    set_safe_mode(cx, false);
+    assert_eq!(host_active(cx), 1);
+    set_safe_mode(cx, true);
+    assert_eq!(host_active(cx), 0);
+
+    let second = hold_at(cx, crate::host::Hold::Activation);
+    set_safe_mode(cx, false);
+    assert_eq!(host_active(cx), 1);
+    let _ = first.try_send(());
+    cx.run_until_parked();
+    assert!(
+        cx.read(|cx| cx.global::<PluginHostGlobal>().0.read(cx).plugins_paused()),
+        "an earlier resume unpaused the host"
+    );
+    let _ = second.try_send(());
+    cx.run_until_parked();
+    assert!(!cx.read(|cx| cx.global::<PluginHostGlobal>().0.read(cx).plugins_paused()));
 }

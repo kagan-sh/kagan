@@ -1,5 +1,3 @@
-//! The plugin host: what is active, what each plugin may do, and the operations over it.
-
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -41,16 +39,23 @@ use tools::{call_tool, tools};
 pub(crate) struct PluginHostGlobal(pub(crate) Entity<PluginHost>);
 impl Global for PluginHostGlobal {}
 
-/// Starts the plugin host: reads installed plugins without running them and serves
-/// plugin operations and agent tools for the workspace. Call after `Workspace::open`.
+/// Starts the plugin host without running installed plugins. Call after `Workspace::open`.
 ///
 /// # Errors
 /// When the installed plugin records cannot be read.
 pub fn init(cx: &mut App) -> Task<Result<()>> {
-    init_with_safe_mode(cx, false)
+    init_inner(cx, false)
 }
 
-pub fn init_with_safe_mode(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
+/// Starts the plugin host with safe mode forced for this run.
+///
+/// # Errors
+/// When the installed plugin records cannot be read.
+pub fn init_safe_mode(cx: &mut App) -> Task<Result<()>> {
+    init_inner(cx, true)
+}
+
+fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
     // Tests keep secrets in files, so they never touch the person's keychain.
     #[cfg(not(any(test, feature = "test")))]
     crate::runtime::keychain::use_keychain();
@@ -240,7 +245,7 @@ async fn resume_enabled(host: &Entity<PluginHost>, cx: &mut AsyncApp) {
         }
     }
     host.update(cx, |host, cx| {
-        host.safe.restoring = false;
+        host.safe.restore = None;
         cx.notify();
     });
 }
@@ -249,7 +254,7 @@ async fn resume_enabled(host: &Entity<PluginHost>, cx: &mut AsyncApp) {
 struct SafeMode {
     flag: bool,
     preference: bool,
-    restoring: bool,
+    restore: Option<Task<()>>,
 }
 
 pub struct PluginHost {
@@ -269,7 +274,6 @@ pub struct PluginHost {
     pub(crate) outdated: BTreeMap<PluginId, String>,
     pub(crate) records: BTreeMap<PluginId, kg_domain::Plugin>,
     pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, RunningCommand>>,
-    // Set once every enabled plugin found at launch has had its start.
     pub(crate) started: bool,
     pub(crate) watcher: kg_watch::Watcher,
     pub(crate) active: BTreeMap<PluginId, Active>,
@@ -284,7 +288,6 @@ pub struct PluginHost {
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
 }
 
-/// A point where a test can stop an operation until it chooses to let it go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Hold {
     Keep,
@@ -295,7 +298,6 @@ pub(crate) enum Hold {
     PreviewStart,
 }
 
-/// Waits at `which` when a test set a hold there. Says whether it waited.
 #[cfg(test)]
 pub(crate) async fn hold(host: &Entity<PluginHost>, which: Hold, cx: &mut AsyncApp) -> bool {
     let Some(hold) = host.update(cx, |host, _| host.holds.remove(&which)) else {
@@ -423,49 +425,53 @@ fn dispatch(request: PluginRequest, cx: &mut App) -> Task<Result<OpResult>> {
             cx.spawn(async move |cx| commands::keymap(&host, op, cx).await)
         }
         PluginRequest::SafeMode(on) => {
-            let resume = host.update(cx, |host, cx| host.set_safe_mode_preference(on, cx));
-            if resume {
-                cx.spawn(async move |cx| resume_enabled(&host, cx).await)
-                    .detach();
-            }
+            host.update(cx, |host, cx| host.set_safe_mode_preference(on, cx));
             Task::ready(Ok(OpResult::Done))
         }
+        PluginRequest::SafeModeActive => Task::ready(Ok(OpResult::Setting(Value::Bool(
+            host.read(cx).safe_mode(),
+        )))),
     }
 }
 impl PluginHost {
+    /// Whether safe mode is on for this run, by flag or preference.
     #[must_use]
     pub fn safe_mode(&self) -> bool {
         self.safe.flag || self.safe.preference
     }
 
+    /// Whether `--safe-mode` forced safe mode for this run.
     #[must_use]
     pub fn safe_mode_forced(&self) -> bool {
         self.safe.flag
     }
 
+    /// Whether plugins are paused, including while a safe-mode resume is in flight.
     #[must_use]
     pub fn plugins_paused(&self) -> bool {
-        self.safe_mode() || self.safe.restoring
+        self.safe_mode() || self.safe.restore.is_some()
     }
 
-    pub(crate) fn set_safe_mode_preference(&mut self, on: bool, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn set_safe_mode_preference(&mut self, on: bool, cx: &mut Context<Self>) {
         let was = self.safe_mode();
         self.safe.preference = on;
         let now = self.safe_mode();
-        let restoring = was && !now;
         if now && !was {
-            self.safe.restoring = false;
+            self.safe.restore = None;
             let ids: Vec<PluginId> = self.active.keys().cloned().collect();
             for id in ids {
                 self.disable_loaded(&id, cx);
             }
-        } else if restoring {
-            self.safe.restoring = true;
+        } else if was && !now {
+            self.safe.restore = Some(cx.spawn(async move |host, cx| {
+                if let Some(host) = host.upgrade() {
+                    resume_enabled(&host, cx).await;
+                }
+            }));
         }
         if now != was {
             cx.notify();
         }
-        restoring
     }
 }
 impl PluginHost {
@@ -548,8 +554,7 @@ impl PluginHost {
         self.retarget(id, None);
     }
 
-    /// Stops writes for the plugin until the guard is committed or dropped. Dropping puts back
-    /// what was there, so an early return cannot leave the plugin looking disabled.
+    /// Stops writes until the guard is committed or dropped, restoring what was there.
     pub(crate) fn pause_activation(&mut self, id: &PluginId) -> Paused {
         let gate = self
             .permits
@@ -644,8 +649,7 @@ impl PluginHost {
             .collect();
         async move {
             futures::future::join_all(finished.into_iter().map(|finished| async move {
-                // The channel closes when the program ends; a value is never sent.
-                let _ = finished.recv().await;
+                let _closed = finished.recv().await;
             }))
             .await;
         }

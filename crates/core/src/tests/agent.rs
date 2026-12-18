@@ -1136,6 +1136,9 @@ async fn a_plugin_persona_and_its_tools_reach_the_thread(cx: &mut TestAppContext
                     Ok(OpResult::Output(Some("PLUGIN_PERSONA".into())))
                 }
                 crate::PluginRequest::Commands => Ok(OpResult::PluginCommands(Vec::new())),
+                crate::PluginRequest::SafeModeActive => {
+                    Ok(OpResult::Setting(serde_json::Value::Bool(false)))
+                }
                 crate::PluginRequest::Tools { .. } => Ok(OpResult::Tools {
                     instructions: None,
                     tools: vec![

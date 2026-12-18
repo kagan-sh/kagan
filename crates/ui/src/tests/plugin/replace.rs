@@ -11,8 +11,8 @@ use crate::kagan::{Kagan, replace_read};
 #[cfg(unix)]
 use crate::tests::kagan::repo_thread;
 use crate::tests::kagan::{
-    bounds_of, chord, click, label, open_settings, open_with_plugins_then, pending, plugin_log,
-    present, run_shell, shows, wait_until,
+    bounds_of, chord, click, label, open_settings, open_with_plugins_safe_mode_then,
+    open_with_plugins_then, pending, plugin_log, present, run_shell, shows, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
@@ -600,7 +600,7 @@ fn plugin_records(cx: &mut TestAppContext) -> Vec<kg_domain::Plugin> {
     list
 }
 
-fn assert_safe_mode_banner(cx: &mut TestAppContext, window: AnyWindowHandle) {
+fn assert_safe_mode_banner(cx: &mut TestAppContext, window: AnyWindowHandle, forced: bool) {
     open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     cx.run_until_parked();
@@ -608,7 +608,13 @@ fn assert_safe_mode_banner(cx: &mut TestAppContext, window: AnyWindowHandle) {
         label(cx, window, "setting-row-safe-mode-banner"),
         "Safe mode is on — plugins are paused"
     );
-    assert!(present(cx, window, "plugin-safe-mode-off"));
+    let note = if forced {
+        "Started with --safe-mode. Restart kagan without it to turn plugins back on; grants and data are kept."
+    } else {
+        "No plugin runs and built-in views fill the slots. Grants and data are kept."
+    };
+    assert_eq!(label(cx, window, "setting-row-safe-mode-banner-note"), note);
+    assert_eq!(present(cx, window, "plugin-safe-mode-off"), !forced);
 }
 
 #[gpui::test]
@@ -639,7 +645,7 @@ fn safe_mode_forces_built_in_slots_keeps_grants_and_data_and_the_banner_turns_it
     assert_eq!(plugin_records(cx), before);
     assert_eq!(std::fs::read_to_string(&data_file).unwrap(), "kept");
 
-    assert_safe_mode_banner(cx, window);
+    assert_safe_mode_banner(cx, window, false);
     click(cx, window, "plugin-safe-mode-off");
     wait_until(cx, |cx| {
         cx.read(|cx| {
@@ -672,5 +678,13 @@ fn the_safe_mode_preference_applies_when_the_window_starts(cx: &mut TestAppConte
     assert!(!filled(cx, &kagan, Slot::Threads));
     assert_eq!(saved(cx, Slot::Threads), json!(WEB));
 
-    assert_safe_mode_banner(cx, window);
+    assert_safe_mode_banner(cx, window, false);
+}
+
+#[gpui::test]
+fn the_safe_mode_flag_shows_restart_copy_without_turning_off_button(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_safe_mode_then(cx, |data| {
+        install_web(data, WEB, None);
+    });
+    assert_safe_mode_banner(cx, window, true);
 }

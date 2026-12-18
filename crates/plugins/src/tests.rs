@@ -226,7 +226,11 @@ fn open_kept_mode(
     cx.foreground_executor().block_test(opened).unwrap();
     let started = cx.update(|cx| {
         kg_kit::init(cx);
-        crate::init_with_safe_mode(cx, safe_mode)
+        if safe_mode {
+            crate::init_safe_mode(cx)
+        } else {
+            crate::init(cx)
+        }
     });
     cx.foreground_executor().block_test(started).unwrap();
     // Previews start a kagan from `kg`; a test has none, so a start fails at once instead.
@@ -247,6 +251,18 @@ fn run(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
 
 fn thread() -> ThreadId {
     ThreadId(THREAD.into())
+}
+
+fn set_safe_mode(cx: &mut TestAppContext, on: bool) {
+    run(
+        cx,
+        Op::Preference(kg_domain::PreferenceOp::Set {
+            key: kg_domain::prefs::PLUGIN_SAFE_MODE.into(),
+            value: json!(on),
+        }),
+    )
+    .unwrap();
+    cx.run_until_parked();
 }
 
 fn tool_names(cx: &mut TestAppContext) -> (Option<String>, Vec<String>) {

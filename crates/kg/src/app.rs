@@ -254,7 +254,11 @@ async fn run_session(
                 .detach();
             }
         });
-        let plugins = kg_plugins::init_with_safe_mode(cx, safe_mode);
+        let plugins = if safe_mode {
+            kg_plugins::init_safe_mode(cx)
+        } else {
+            kg_plugins::init(cx)
+        };
         kg_ui::plugins_ready(cx);
         (open_window, plugins)
     });
