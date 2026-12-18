@@ -3,7 +3,7 @@ use kg_domain::{Op, PluginId, PluginOp, RailAction};
 
 use super::{
     PAGES, body, height_of, install_many, install_pages, install_pair, item, narrow, open_surface,
-    run, surfaces, tab_to, wide,
+    run, surfaces, tab_to, web_panel_id, web_panel_shown, wide,
 };
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_of, hint_of, label, open_manage_plugins,
@@ -34,12 +34,13 @@ fn the_shelf_row_switches_between_its_tool_and_the_threads(cx: &mut TestAppConte
         "{:?}",
         surfaces(cx)
     );
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
     assert!(shows(cx, window, "project-prj_kagan"));
     open_shelf(cx, window);
     click(cx, window, &tool());
     wait_until(cx, |cx| shows(cx, window, "project-prj_kagan"));
     assert!(!shows(cx, window, &body(ALPHA, "tool")));
+    assert!(!shows(cx, window, &web_panel_id(ALPHA, "tool")));
 }
 
 #[gpui::test]
@@ -214,7 +215,7 @@ fn a_hidden_door_leaves_the_shelf_but_its_tool_still_opens(cx: &mut TestAppConte
         "{:?}",
         surfaces(cx)
     );
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
 }
 
 #[gpui::test]
@@ -392,7 +393,7 @@ fn a_tool_at_the_minimum_window_stays_in_the_list(cx: &mut TestAppContext) {
     wide(cx, window);
     narrow(cx, window);
     open_surface(cx, ALPHA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
     assert!(item(&surfaces(cx), ALPHA, "tool").visible);
     assert!(!shows(cx, window, "surface-title"));
 }

@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::{
     ALPHA, BLANK, body, close_surface, install_blank, install_pair, item, open_surface, run,
-    surfaces, tab_to, wide, width_of,
+    surfaces, tab_to, web_panel_id, web_panel_shown, wide, width_of,
 };
 use crate::tests::kagan::{
     click, focused_of, open_with_plugins_then, press_key, run_shell, selected_of, shows, wait_until,
@@ -74,7 +74,7 @@ pub(in crate::tests) fn show_thread(cx: &mut TestAppContext, window: AnyWindowHa
 
 pub(in crate::tests) fn focus_page_input(cx: &mut TestAppContext, window: AnyWindowHandle) {
     open_surface(cx, ALPHA, "page").unwrap();
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "page")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "page"));
     assert_eq!(focused_of(cx, window, "surface-close"), Some(true));
     click(cx, window, &body(ALPHA, "page"));
     assert_eq!(focused_of(cx, window, &body(ALPHA, "page")), Some(true));
@@ -85,7 +85,7 @@ fn full_screen_gives_the_right_sidebar_the_window_and_gives_it_back(cx: &mut Tes
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     open_surface(cx, ALPHA, "side").unwrap();
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "side")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "side"));
     let right = width_of(cx, window, "right-sidebar");
 
     click(cx, window, "right-full");
@@ -124,6 +124,7 @@ fn a_failed_open_keeps_the_saved_layout(cx: &mut TestAppContext) {
 
     open_surface(cx, BLANK, "side").unwrap();
     wait_until(cx, |cx| item(&surfaces(cx), BLANK, "side").open);
+    wait_until(cx, |cx| web_panel_shown(cx, window, BLANK, "side"));
     assert!(item(&surfaces(cx), BLANK, "side").visible);
     assert_eq!(saved(cx, "main.left-sidebar"), json!(false));
 }
@@ -133,7 +134,7 @@ fn opening_the_same_surface_again_keeps_its_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     open_surface(cx, ALPHA, "tool").unwrap();
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
     let plugin = PluginId(ALPHA.into());
     let slot = format!("panel-{ALPHA}-tool");
     let page = crate::kagan::web_panel::fake_page(ALPHA, "tool");
@@ -183,12 +184,12 @@ fn enter_and_space_open_a_plugin_row(cx: &mut TestAppContext) {
     press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
     press_key(cx, window, "enter");
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
     close_surface(cx, ALPHA, "tool").unwrap();
     press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
     press_key(cx, window, "space");
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
     close_surface(cx, ALPHA, "tool").unwrap();
 }
 
@@ -213,7 +214,7 @@ fn overlapping_host_opens_keep_the_first_request(cx: &mut TestAppContext) {
     assert!(first.is_ok(), "{first:?}");
     let refused = replied(&replies[1]).unwrap_err();
     assert!(refused.contains("already waiting"), "{refused}");
-    wait_until(cx, |cx| shows(cx, window, &body(ALPHA, "tool")));
+    wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
     assert!(item(&surfaces(cx), ALPHA, "tool").visible);
     assert!(!item(&surfaces(cx), ALPHA, "page").open);
 
@@ -233,7 +234,8 @@ fn overlapping_host_opens_keep_the_first_request(cx: &mut TestAppContext) {
     let refused = replied(&replies[1]).unwrap_err();
     assert!(refused.contains("already waiting"), "{refused}");
     wide(cx, window);
-    assert!(shows(cx, window, &body(ALPHA, "tool")));
+    assert!(web_panel_shown(cx, window, ALPHA, "tool"));
     assert!(!item(&surfaces(cx), ALPHA, "page").open);
     assert!(!shows(cx, window, &body(BLANK, "page")));
+    assert!(!shows(cx, window, &web_panel_id(BLANK, "page")));
 }

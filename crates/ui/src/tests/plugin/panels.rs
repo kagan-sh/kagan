@@ -12,7 +12,7 @@ use crate::tests::kagan::{
     PAGE, PAGE_FRAME, click, install_navigator, install_page, open, open_manage_plugins,
     open_settings, open_with_plugins_then, present, press_key, shows, value_of, wait_until,
 };
-use crate::tests::plugin::surfaces::{manifest, write_plugin};
+use crate::tests::plugin::surfaces::{manifest, web_panel_shown, write_plugin};
 
 const BROKEN: &str = "panel-dev.test.broken-hello";
 const WEB_SOURCE: &str = "// @ts-check\n";
@@ -108,7 +108,7 @@ fn a_plugin_panel_sits_below_the_threads_and_its_button_works(cx: &mut TestAppCo
     cx.run_until_parked();
     open_tool(cx, "dev.test.frame");
     wait_until(cx, |cx| {
-        shows(cx, window, "panel-dev.test.frame-hello-body")
+        web_panel_shown(cx, window, "dev.test.frame", "hello")
     });
     let height = height_of(cx, window, "plugin-tool-body");
     assert!(height > 200., "the panel is {height} points tall");
@@ -143,7 +143,7 @@ fn a_plugin_panel_sits_below_the_threads_and_its_button_works(cx: &mut TestAppCo
     );
     assert_eq!(page.clicked(), vec![1]);
     assert!(
-        shows(cx, window, "panel-dev.test.frame-hello-body"),
+        web_panel_shown(cx, window, "dev.test.frame", "hello"),
         "the panel is still on screen after a click"
     );
 }
@@ -238,9 +238,7 @@ fn a_page_button_sits_inside_its_page(cx: &mut TestAppContext) {
         )
     });
     cx.foreground_executor().block_test(task).unwrap();
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("panel-{PAGE}-page-body"))
-    });
+    wait_until(cx, |cx| web_panel_shown(cx, window, PAGE, "page"));
 
     let frame = bounds_of(cx, window, "surface-page").expect("the page is drawn");
     let body =
@@ -498,9 +496,13 @@ fn a_panel_a_plugin_opens_stays_open_when_a_preference_changes(cx: &mut TestAppC
     cx.run_until_parked();
     crate::tests::kagan::run_navigator(cx, "panel");
     wait_until(cx, |cx| shows(cx, window, "plugin-tool-body"));
+    wait_until(cx, |cx| {
+        web_panel_shown(cx, window, "dev.kagan.navigator", "notes")
+    });
     set_preference(cx, "main.left-width", json!(300.));
     cx.run_until_parked();
     assert!(shows(cx, window, "plugin-tool-body"));
+    assert!(web_panel_shown(cx, window, "dev.kagan.navigator", "notes"));
     assert!(!shows(cx, window, NAVIGATOR_PANEL));
 }
 

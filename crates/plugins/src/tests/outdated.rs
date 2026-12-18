@@ -21,11 +21,13 @@ fn old_ui_manifest() -> serde_json::Value {
     value
 }
 
-const OUTDATED_CASES: [(&str, &str); 4] = [
+const OUTDATED_CASES: [(&str, &str); 6] = [
     ("view", "panel side uses \"view\""),
     ("ui.overlay", "ui.overlay is removed"),
     ("ui.settings", "ui.settings as a view is removed"),
     ("floor", "kagan >=0.26.0 is older than 0.27.0"),
+    ("floor exact", "kagan 0.26.0 is older than 0.27.0"),
+    ("floor caret", "kagan ^0.26.0 is older than 0.27.0"),
 ];
 
 // A manifest with only the named old-UI reason, and no view/floor fallback masking it.
@@ -40,6 +42,8 @@ fn outdated_case(name: &str) -> serde_json::Value {
         "ui.overlay" => value["ui"] = json!({"overlay": "Cover"}),
         "ui.settings" => value["ui"] = json!({"settings": "Prefs"}),
         "floor" => value["kagan"] = json!(">=0.26.0"),
+        "floor exact" => value["kagan"] = json!("0.26.0"),
+        "floor caret" => value["kagan"] = json!("^0.26.0"),
         other => panic!("unknown outdated case {other}"),
     }
     value

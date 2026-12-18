@@ -475,7 +475,12 @@ class Harness:
     def search(self) -> None:
         self.select("Table virtualization bug")
         self.app.key("cmd-shift-f")
+        self.app.wait(lambda snap: snap.one("command-list") is not None, "the thread search")
         self.app.type("Terraform")
+        self.app.wait(
+            lambda snap: "Terraform 1.11 upgrade" in snap.found(),
+            "a result for 'Terraform'",
+        )
         self.app.key("enter")
         self.app.wait(
             lambda snap: snap.selected_thread() == "Terraform 1.11 upgrade",
