@@ -1,15 +1,32 @@
 use super::chord;
 use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{ApprovalDetail, OpError, OpResult, UI_PERSON_ONLY, UiOp};
+use kg_domain::{ApprovalDetail, InteractionOption, OpError, OpResult, UI_PERSON_ONLY, UiOp};
 
 use crate::kagan::AddProject;
 
 use super::{
-    approval_answer, approvals_waiting, approve_install, ask_delete_plugin, click, decline_install,
-    focused_of, hint_of, next_approval, open, run_shell, show_panels, shows, thread_record, ui,
-    value_of, wait_until, yes_no_options,
+    approval_answer, approvals_waiting, ask_delete_plugin, click, decline_install, focused_of,
+    hint_of, next_approval, open, run_shell, show_panels, shows, thread_record, ui, value_of,
+    wait_until, yes_no_options,
 };
+
+fn ask_install_detail(
+    cx: &mut TestAppContext,
+    detail: ApprovalDetail,
+    options: Vec<InteractionOption>,
+) -> gpui::Task<Result<String, OpError>> {
+    cx.update(|cx| {
+        Workspace::ask_for_person_detail(
+            None,
+            None,
+            "Install demo 0.1.0?".into(),
+            Some(detail),
+            options,
+            cx,
+        )
+    })
+}
 
 #[gpui::test]
 fn add_project_opens_the_picker_and_lists_the_folder(cx: &mut TestAppContext) {
@@ -159,7 +176,15 @@ fn an_answer_attempt_fails_and_leaves_the_approval_waiting(cx: &mut TestAppConte
 #[gpui::test]
 fn an_approval_card_shows_its_parts_and_cancels(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    let options = vec![decline_install(), approve_install()];
+    let options = vec![
+        decline_install(),
+        InteractionOption {
+            id: "approve".into(),
+            label: "Install".into(),
+            description: None,
+            role: None,
+        },
+    ];
     let detail = ApprovalDetail {
         source: Some("From a folder on this computer.".into()),
         path: Some("/private/tmp/kagan-demo/demo".into()),
@@ -167,16 +192,7 @@ fn an_approval_card_shows_its_parts_and_cancels(cx: &mut TestAppContext) {
         caution: Some("No index you added lives at github.com/acme.".into()),
         command: None,
     };
-    let asked = cx.update(|cx| {
-        Workspace::ask_for_person_detail(
-            None,
-            None,
-            "Install demo 0.1.0?".into(),
-            Some(detail),
-            options,
-            cx,
-        )
-    });
+    let asked = ask_install_detail(cx, detail, options);
     cx.run_until_parked();
     let id = next_approval(cx).0;
     assert_eq!(
@@ -224,16 +240,7 @@ fn an_approval_lists_five_powers_then_counts_the_rest(cx: &mut TestAppContext) {
         caution: None,
         command: None,
     };
-    let _asked = cx.update(|cx| {
-        Workspace::ask_for_person_detail(
-            None,
-            None,
-            "Install demo 0.1.0?".into(),
-            Some(detail),
-            options,
-            cx,
-        )
-    });
+    let _asked = ask_install_detail(cx, detail, options);
     cx.run_until_parked();
     let id = next_approval(cx).0;
     for (n, power) in powers.iter().take(5).enumerate() {
@@ -265,16 +272,7 @@ fn an_approval_with_no_powers_says_what_the_plugin_cannot_do(cx: &mut TestAppCon
         caution: None,
         command: None,
     };
-    let asked = cx.update(|cx| {
-        Workspace::ask_for_person_detail(
-            None,
-            None,
-            "Install demo 0.1.0?".into(),
-            Some(detail),
-            options,
-            cx,
-        )
-    });
+    let asked = ask_install_detail(cx, detail, options);
     cx.run_until_parked();
     let id = next_approval(cx).0;
     let powers = value_of(cx, window, &format!("approval-powers-{id}")).unwrap_or_default();

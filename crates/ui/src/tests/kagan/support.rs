@@ -51,15 +51,6 @@ pub(in crate::tests) fn decline_install() -> InteractionOption {
     }
 }
 
-pub(in crate::tests) fn approve_install() -> InteractionOption {
-    InteractionOption {
-        id: "approve".into(),
-        label: "Install".into(),
-        description: None,
-        role: None,
-    }
-}
-
 pub(in crate::tests) fn ask_delete_plugin(
     cx: &mut TestAppContext,
 ) -> gpui::Task<Result<String, OpError>> {

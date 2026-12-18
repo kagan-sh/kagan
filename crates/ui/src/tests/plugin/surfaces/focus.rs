@@ -42,7 +42,11 @@ fn the_only_left_tool_focuses_a_trigger_that_is_on_screen(cx: &mut TestAppContex
     settings_keeps_its_focus_when_the_only_tool_goes(cx, window, &kagan);
     a_hidden_sidebar_does_not_focus_tools(cx, window);
     super::panels::disable_leaves_terminal_focus(cx, window, &kagan);
-    removal_of_the_only_tool_focuses_the_door(cx, window);
+    set_plugin(cx, true);
+    focus_tool_button(cx, window);
+    super::panels::remove_alpha(cx);
+    assert!(!present(cx, window, &format!("surface-item-{ALPHA}-tool")));
+    assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }
 
 fn close_keeps_the_tools_trigger(cx: &mut TestAppContext, window: AnyWindowHandle) {
@@ -206,12 +210,4 @@ fn a_replaced_page_open_does_not_restore_the_review(cx: &mut TestAppContext) {
         cx.update(|cx| kagan.read(cx).shown_thread(cx)),
         Some(second)
     );
-}
-
-fn removal_of_the_only_tool_focuses_the_door(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    set_plugin(cx, true);
-    focus_tool_button(cx, window);
-    super::panels::remove_alpha(cx);
-    assert!(!present(cx, window, &format!("surface-item-{ALPHA}-tool")));
-    assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }

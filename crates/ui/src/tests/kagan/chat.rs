@@ -661,26 +661,27 @@ fn a_running_command_previews_its_output(cx: &mut TestAppContext) {
     assert!(!body.contains("line 1\n"), "the first lines scrolled away");
 }
 
+fn failed_turn_events(output: &str) -> Vec<EventKind> {
+    vec![
+        EventKind::TurnStarted,
+        tool(
+            "t1",
+            ToolKind::Execute,
+            ToolStatus::Failed,
+            "Run the tests",
+            Some(serde_json::json!({"command": "cargo t"})),
+            Some(output),
+        ),
+        EventKind::TurnEnded {
+            outcome: kg_domain::TurnOutcome::Failed,
+            error: None,
+        },
+    ]
+}
+
 #[gpui::test]
 fn a_failure_that_ends_the_turn_reads_expanded(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            EventKind::TurnStarted,
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::Failed,
-                "Run the tests",
-                Some(serde_json::json!({"command": "cargo t"})),
-                Some("one failure"),
-            ),
-            EventKind::TurnEnded {
-                outcome: kg_domain::TurnOutcome::Failed,
-                error: None,
-            },
-        ],
-    );
+    let (_kagan, window, _data) = show_chat_with(cx, failed_turn_events("one failure"));
     wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
     assert_eq!(
         label(cx, window, "chat-turn-2"),
@@ -700,43 +701,29 @@ fn a_failure_that_ends_the_turn_reads_expanded(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_old_failed_turn_folds_once_the_next_one_ends(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(
-        cx,
-        vec![
-            EventKind::TurnStarted,
-            tool(
-                "t1",
-                ToolKind::Execute,
-                ToolStatus::Failed,
-                "Run the tests",
-                Some(serde_json::json!({"command": "cargo t"})),
-                Some("one failure"),
-            ),
-            EventKind::TurnEnded {
-                outcome: kg_domain::TurnOutcome::Failed,
-                error: None,
-            },
-            EventKind::TurnStarted,
-            tool(
-                "t2",
-                ToolKind::Read,
-                ToolStatus::Completed,
-                "Read file",
-                Some(serde_json::json!({"file_path": "a.ts"})),
-                Some("one line"),
-            ),
-            EventKind::Message {
-                role: Role::Agent,
-                text: "Done.".into(),
-                message_id: None,
-                attachments: Vec::new(),
-            },
-            EventKind::TurnEnded {
-                outcome: kg_domain::TurnOutcome::Completed,
-                error: None,
-            },
-        ],
-    );
+    let mut events = failed_turn_events("one failure");
+    events.extend([
+        EventKind::TurnStarted,
+        tool(
+            "t2",
+            ToolKind::Read,
+            ToolStatus::Completed,
+            "Read file",
+            Some(serde_json::json!({"file_path": "a.ts"})),
+            Some("one line"),
+        ),
+        EventKind::Message {
+            role: Role::Agent,
+            text: "Done.".into(),
+            message_id: None,
+            attachments: Vec::new(),
+        },
+        EventKind::TurnEnded {
+            outcome: kg_domain::TurnOutcome::Completed,
+            error: None,
+        },
+    ]);
+    let (_kagan, window, _data) = show_chat_with(cx, events);
     wait_until(cx, |cx| shows(cx, window, "chat-turn-5"));
     assert_eq!(
         value_of(cx, window, "chat-turn-2").as_deref(),
@@ -6540,12 +6527,6 @@ fn emit_long_command(cx: &mut TestAppContext, window: AnyWindowHandle, command: 
     wait_until(cx, |cx| shows(cx, window, "chat-row-title-1"));
 }
 
-fn show_long_command_row(cx: &mut TestAppContext, command: &str) -> AnyWindowHandle {
-    let (window, _data) = chat_window(cx, Vec::new());
-    emit_long_command(cx, window, command);
-    window
-}
-
 fn command_row_title(cx: &mut TestAppContext, window: AnyWindowHandle) -> (String, String) {
     let name = label(cx, window, "chat-work-1");
     let title = name
@@ -6583,7 +6564,8 @@ fn mono_width(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) -> f
 fn the_painted_title_keeps_the_cut_titles_whole_width(cx: &mut TestAppContext) {
     // The widest right-hand slot: `busy`, the span and the exit word at once.
     let command = "cargo test --workspace --locked --all-targets";
-    let window = show_long_command_row(cx, command);
+    let (window, _data) = chat_window(cx, Vec::new());
+    emit_long_command(cx, window, command);
     let (name, title) = command_row_title(cx, window);
     let painted = bounds_of(cx, window, "chat-row-title-1");
     let shaped = mono_width(cx, window, &title);
@@ -10876,6 +10858,7 @@ fn an_active_between_turns_chat_asks_for_no_more_frames(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_late_step_after_turn_end_does_not_restart_the_ticker(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_running_chat(cx, Vec::new());
+    let (repaints, _watch) = watch_chat_repaints(cx, &kagan);
     let at = now(cx);
     emit_chat(cx, 1, at, EventKind::TurnStarted);
     emit_chat(
@@ -10906,14 +10889,6 @@ fn a_late_step_after_turn_end_does_not_restart_the_ticker(cx: &mut TestAppContex
         "Worked for 1 s · stopped",
         "the late step does not revive the finished turn"
     );
-    let chat = chat_view(cx, &kagan);
-    let repaints = std::rc::Rc::new(std::cell::Cell::new(0usize));
-    let seen = repaints.clone();
-    let _watch = cx.update(|cx| {
-        cx.observe(&chat, move |_, _| {
-            seen.set(seen.get() + 1);
-        })
-    });
     assert_idle(cx, window, "an active idle chat with a late step");
     let before = repaints.get();
     cx.executor().advance_clock(Duration::from_secs(2));

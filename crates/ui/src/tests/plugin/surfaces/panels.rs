@@ -46,7 +46,12 @@ fn removing_a_focused_plugin_view_moves_focus_and_leaves_other_focus(cx: &mut Te
     disable_moves_focus_to_the_terminal(cx, window, &kagan);
     disable_leaves_terminal_focus(cx, window, &kagan);
     disable_moves_tool_focus_to_the_door(cx, window);
-    removal_moves_focus_to_the_terminal(cx, window, &kagan);
+    set_plugin(cx, true);
+    show_thread(cx, window);
+    focus_page_input(cx, window);
+    remove_alpha(cx);
+    assert!(!shows(cx, window, "surface-page"));
+    assert!(terminal_focused(cx, window, &kagan));
 }
 
 pub(in crate::tests) fn reload_moves_focus_to_close(
@@ -133,17 +138,4 @@ pub(in crate::tests) fn remove_alpha(cx: &mut TestAppContext) {
     cx.foreground_executor().block_test(answered).unwrap();
     cx.foreground_executor().block_test(remove).unwrap();
     cx.run_until_parked();
-}
-
-pub(in crate::tests) fn removal_moves_focus_to_the_terminal(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    kagan: &gpui::Entity<crate::kagan::Kagan>,
-) {
-    set_plugin(cx, true);
-    show_thread(cx, window);
-    focus_page_input(cx, window);
-    remove_alpha(cx);
-    assert!(!shows(cx, window, "surface-page"));
-    assert!(terminal_focused(cx, window, kagan));
 }

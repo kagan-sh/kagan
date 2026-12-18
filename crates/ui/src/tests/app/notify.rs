@@ -3,9 +3,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, SystemNotification, SystemNotificationResponse, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{
-    EnvironmentSpec, NotifyOp, Op, OpResult, ProjectId, Run, ThreadId, ThreadNotify, ThreadOp,
-};
+use kg_domain::{NotifyOp, Op, ProjectId, ThreadId, ThreadNotify, ThreadOp};
 
 use crate::tests::kagan::{
     app_then, host, open_with_plugins, set_preference, shown, thread_record, wait_until,
@@ -133,21 +131,10 @@ fn stop_a_failed_start_and_a_plain_title_do_not_notify(cx: &mut TestAppContext) 
     stop(cx, &id);
     let missing = cx.update(|cx| {
         Workspace::dispatch(
-            Op::Thread(ThreadOp::Run(Box::new(Run {
-                link: kg_domain::Link::Terminal,
-                project_id: ProjectId("prj_kagan".into()),
-                program: "definitely-missing-kg-bin".into(),
-                title: None,
-                environment: EnvironmentSpec::Personal,
-                visibility: None,
-                parent_thread_id: None,
-                quiet: false,
-                lifecycle_owner_thread_id: None,
-                options: Vec::new(),
-                prompt: None,
-                prompt_file: None,
-                metadata: None,
-            }))),
+            Op::Thread(ThreadOp::Run(Box::new(crate::tests::kagan::terminal_run(
+                ProjectId("prj_kagan".into()),
+                "definitely-missing-kg-bin",
+            )))),
             cx,
         )
     });
@@ -328,31 +315,10 @@ fn script(dir: &Path, name: &str, body: &str) -> String {
 }
 
 fn start(cx: &mut TestAppContext, program: &str) -> ThreadId {
-    let task = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Run(Box::new(Run {
-                link: kg_domain::Link::Terminal,
-                project_id: ProjectId("prj_kagan".into()),
-                program: program.into(),
-                title: None,
-                environment: EnvironmentSpec::Personal,
-                visibility: None,
-                parent_thread_id: None,
-                quiet: false,
-                lifecycle_owner_thread_id: None,
-                options: Vec::new(),
-                prompt: None,
-                prompt_file: None,
-                metadata: None,
-            }))),
-            cx,
-        )
-    });
-    let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    thread.id
+    crate::tests::kagan::run_thread(
+        cx,
+        crate::tests::kagan::terminal_run(ProjectId("prj_kagan".into()), program),
+    )
 }
 
 fn stop(cx: &mut TestAppContext, id: &ThreadId) {

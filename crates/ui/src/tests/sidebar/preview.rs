@@ -1,12 +1,9 @@
-use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
-use kg_core::Workspace;
-use kg_domain::{Op, ThreadOp};
-
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
     bounds_of, click, open, open_panel_menu, present, repo_thread, run_shell, shows, value_of,
     wait_until, with_sh,
 };
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 
 fn review_open(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let (kagan, window, data) = open(cx);
@@ -129,32 +126,11 @@ fn a_thread_switch_closes_the_preview(cx: &mut TestAppContext) {
     click(cx, window, "review-preview");
     wait_until(cx, |cx| shows(cx, window, "right-tab-preview"));
 
-    let started = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Run(Box::new(kg_domain::Run {
-                link: kg_domain::Link::Terminal,
-                project_id: kg_domain::ProjectId("prj_kagan".into()),
-                program: "/bin/sh".into(),
-                title: None,
-                environment: kg_domain::EnvironmentSpec::Personal,
-                visibility: None,
-                parent_thread_id: None,
-                quiet: false,
-                lifecycle_owner_thread_id: None,
-                options: Vec::new(),
-                prompt: None,
-                prompt_file: None,
-                metadata: None,
-            }))),
-            cx,
-        )
-    });
-    let kg_domain::OpResult::Thread(thread) = cx.foreground_executor().block_test(started).unwrap()
-    else {
-        panic!("thread")
-    };
-    cx.run_until_parked();
-    click(cx, window, &format!("thread-{}", thread.id.0));
+    let thread = crate::tests::kagan::run_thread(
+        cx,
+        crate::tests::kagan::terminal_run(kg_domain::ProjectId("prj_kagan".into()), "/bin/sh"),
+    );
+    click(cx, window, &format!("thread-{}", thread.0));
     wait_until(cx, |cx| !present(cx, window, "right-tab-preview"));
 }
 

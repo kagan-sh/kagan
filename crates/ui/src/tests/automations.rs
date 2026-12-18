@@ -412,18 +412,7 @@ fn open_nightly_page(
 // The drawn Open of a listed run is a stop of the page's ring too, so Tab never skips it.
 #[gpui::test]
 fn tab_on_a_listed_run_reaches_its_open(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            add_program(&ProjectId("prj_kagan".into()), "Morning", shell(), 60),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (_kagan, window, _data, id) = open_program_automation(cx);
     click(cx, window, &format!("automation-menu-{id}"));
     click(cx, window, "automation-run");
     wait_until(cx, |cx| !rows(cx)[0].runs.is_empty());

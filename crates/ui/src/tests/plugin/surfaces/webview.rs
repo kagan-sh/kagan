@@ -421,8 +421,48 @@ fn open_board_and_stage(
     (board, stage, window, data)
 }
 
+fn publish_board_and_stage(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let plugin = PluginId(WEB_PANEL.into());
+    cx.update(|cx| {
+        crate::kagan::testing_page(
+            &plugin,
+            "board",
+            "ui/index.html",
+            &format!("panel-{WEB_PANEL}-board"),
+            true,
+            cx,
+        );
+        crate::kagan::testing_page(
+            &plugin,
+            "stage",
+            "ui/index.html",
+            &format!("panel-{WEB_PANEL}-stage"),
+            true,
+            cx,
+        );
+    });
+    draw_page(cx, window);
+}
+
 fn panel_node_id(plugin: &str, panel: &str) -> String {
     crate::kagan::web_panel::node_id(&format!("panel-{plugin}-{panel}"))
+}
+
+fn click_board_send(cx: &mut TestAppContext, page: &crate::kagan::web_panel::FakePage) -> String {
+    let node_id = panel_node_id(WEB_PANEL, "board");
+    assert_eq!(
+        ui(
+            cx,
+            UiOp::Click {
+                element_id: format!("{node_id}/1"),
+                within: None,
+                window: 0,
+            },
+        ),
+        Ok(OpResult::Done)
+    );
+    assert_eq!(page.clicked(), vec![1]);
+    node_id
 }
 
 fn open_board(
@@ -524,19 +564,7 @@ fn a_kg_ui_click_on_a_page_ref_reaches_the_page(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
     let (page, _window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
-    let node_id = panel_node_id(WEB_PANEL, "board");
-    assert_eq!(
-        ui(
-            cx,
-            UiOp::Click {
-                element_id: format!("{node_id}/1"),
-                within: None,
-                window: 0,
-            },
-        ),
-        Ok(OpResult::Done)
-    );
-    assert_eq!(page.clicked(), vec![1]);
+    let node_id = click_board_send(cx, &page);
     assert!(
         page.scripts()
             .iter()
@@ -650,26 +678,7 @@ fn a_kg_ui_drag_across_two_panels_is_refused(cx: &mut TestAppContext) {
         FakeControl::new("button", "Card"),
         FakeControl::new("region", "In progress"),
     ]);
-    let plugin = PluginId(WEB_PANEL.into());
-    cx.update(|cx| {
-        crate::kagan::testing_page(
-            &plugin,
-            "board",
-            "ui/index.html",
-            &format!("panel-{WEB_PANEL}-board"),
-            true,
-            cx,
-        );
-        crate::kagan::testing_page(
-            &plugin,
-            "stage",
-            "ui/index.html",
-            &format!("panel-{WEB_PANEL}-stage"),
-            true,
-            cx,
-        );
-    });
-    draw_page(cx, window);
+    publish_board_and_stage(cx, window);
     let board_node = panel_node_id(WEB_PANEL, "board");
     let stage_node = panel_node_id(WEB_PANEL, "stage");
     let crossed = ui(
@@ -1005,19 +1014,7 @@ fn synthetic_input_cannot_answer_an_approval_beside_a_web_panel(cx: &mut TestApp
     let (page, window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
     let asked = ask_delete_plugin(cx);
     cx.run_until_parked();
-    let node_id = panel_node_id(WEB_PANEL, "board");
-    assert_eq!(
-        ui(
-            cx,
-            UiOp::Click {
-                element_id: format!("{node_id}/1"),
-                within: None,
-                window: 0,
-            },
-        ),
-        Ok(OpResult::Done)
-    );
-    assert_eq!(page.clicked(), vec![1]);
+    click_board_send(cx, &page);
     let name = approval_answer(cx);
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
@@ -1049,26 +1046,7 @@ fn a_snapshot_keeps_the_native_tree_and_notes_a_failed_page(cx: &mut TestAppCont
 
     let (board, stage, window, _data) = open_board_and_stage(cx);
     stage.controls(vec![FakeControl::new("button", "Send")]);
-    let plugin = PluginId(WEB_PANEL.into());
-    cx.update(|cx| {
-        crate::kagan::testing_page(
-            &plugin,
-            "board",
-            "ui/index.html",
-            &format!("panel-{WEB_PANEL}-board"),
-            true,
-            cx,
-        );
-        crate::kagan::testing_page(
-            &plugin,
-            "stage",
-            "ui/index.html",
-            &format!("panel-{WEB_PANEL}-stage"),
-            true,
-            cx,
-        );
-    });
-    draw_page(cx, window);
+    publish_board_and_stage(cx, window);
     board.fail_snapshot();
     let Ok(OpResult::Ui(snapshot)) = ui(cx, UiOp::Snapshot { window: 0 }) else {
         panic!("a snapshot");

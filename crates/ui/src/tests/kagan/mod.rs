@@ -76,7 +76,7 @@ pub(in crate::tests) use start::{choice_focused, press_key};
 pub(in crate::tests) use support::app_then;
 pub(in crate::tests) use support::setup_with;
 pub(in crate::tests) use support::{
-    acp_thread, approval_answer, approvals_waiting, approve_install, approve_next, approve_removal,
+    acp_thread, approval_answer, approvals_waiting, approve_next, approve_removal,
     ask_delete_plugin, ask_yes_no, bounds_found, click, click_within, count_repaints,
     decline_install, dispatch_key, draw_frame, git, grid_text, host_grid, host_then, input,
     next_approval, open_change, open_fold, open_manage_plugins, open_panel_menu, open_settings,

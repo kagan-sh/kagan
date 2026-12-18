@@ -71,20 +71,7 @@ fn a_second_start_while_the_first_is_preparing_makes_no_second_thread(cx: &mut T
     set_program(cx, window, &kagan, shell());
     cx.simulate_keystrokes(window, "enter enter");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
-    let listed = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::List {
-                project_id: Some(project.clone()),
-                archived: None,
-                limit: None,
-                before: None,
-            }),
-            cx,
-        )
-    });
-    let OpResult::Threads(threads) = cx.foreground_executor().block_test(listed).unwrap() else {
-        panic!("threads");
-    };
+    let threads = threads_in(cx, &project);
     assert_eq!(threads.len(), 1);
 }
 

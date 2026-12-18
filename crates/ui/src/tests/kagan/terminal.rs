@@ -43,6 +43,20 @@ fn picked_terminal(
     (kagan, window, data, id)
 }
 
+fn copy_selected_word(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
+    let copy = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-shift-c"
+    };
+    cx.simulate_keystrokes(window, copy);
+    wait_for_screen(cx, kagan, |cx| {
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text())
+            .is_some_and(|text| text == "picked")
+    });
+}
+
 #[gpui::test]
 fn the_header_names_the_folder_a_terminal_runs_in(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
@@ -415,18 +429,7 @@ fn the_copy_key_copies_the_selected_word(cx: &mut TestAppContext) {
     cx.update(|cx| Workspace::dispatch(Op::Thread(select), cx))
         .detach();
     cx.run_until_parked();
-
-    let copy = if cfg!(target_os = "macos") {
-        "cmd-c"
-    } else {
-        "ctrl-shift-c"
-    };
-    cx.simulate_keystrokes(window, copy);
-    wait_for_screen(cx, &kagan, |cx| {
-        cx.update(|cx| cx.read_from_clipboard())
-            .and_then(|item| item.text())
-            .is_some_and(|text| text == "picked")
-    });
+    copy_selected_word(cx, window, &kagan);
 }
 
 #[gpui::test]
@@ -439,18 +442,7 @@ fn a_double_click_selects_a_word_that_copies(cx: &mut TestAppContext) {
     release(cx, window, at, 1, Modifiers::default());
     press(cx, window, at, 2, Modifiers::default());
     release(cx, window, at, 2, Modifiers::default());
-
-    let copy = if cfg!(target_os = "macos") {
-        "cmd-c"
-    } else {
-        "ctrl-shift-c"
-    };
-    cx.simulate_keystrokes(window, copy);
-    wait_for_screen(cx, &kagan, |cx| {
-        cx.update(|cx| cx.read_from_clipboard())
-            .and_then(|item| item.text())
-            .is_some_and(|text| text == "picked")
-    });
+    copy_selected_word(cx, window, &kagan);
 }
 
 #[cfg(unix)]

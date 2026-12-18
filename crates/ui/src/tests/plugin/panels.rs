@@ -385,18 +385,7 @@ fn the_install_form_is_disabled_while_an_install_runs_and_follows_the_host(
     assert_eq!(disabled_of(cx, window, "plugin-source"), Some(false));
 }
 
-#[gpui::test]
-fn a_focused_plugin_row_answers_its_keys_through_its_actions(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
-    cx.run_until_parked();
-    open_tool(cx, "dev.test.broken");
-    wait_until(cx, |cx| {
-        plugin_log(cx, "dev.test.broken").contains("boom in load")
-    });
-    open_settings(cx, window);
-    click(cx, window, "settings-section-installed");
-
-    let row = "plugin-row-dev.test.broken";
+fn focus_plugin_row(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str) {
     let mut focused = false;
     for _ in 0..100 {
         cx.simulate_keystrokes(window, "tab");
@@ -407,6 +396,19 @@ fn a_focused_plugin_row_answers_its_keys_through_its_actions(cx: &mut TestAppCon
         }
     }
     assert!(focused, "the plugin row takes focus");
+}
+
+#[gpui::test]
+fn a_focused_plugin_row_answers_its_keys_through_its_actions(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
+    cx.run_until_parked();
+    open_tool(cx, "dev.test.broken");
+    wait_until(cx, |cx| {
+        plugin_log(cx, "dev.test.broken").contains("boom in load")
+    });
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    focus_plugin_row(cx, window, "plugin-row-dev.test.broken");
 
     // Enter is TogglePluginDetails for the row; L is ShowPluginLogs.
     cx.simulate_keystrokes(window, "enter");
@@ -636,18 +638,7 @@ fn x_on_a_plugin_row_asks_before_removing_it(cx: &mut TestAppContext) {
     open_tool(cx, "dev.test.broken");
     open_settings(cx, window);
     click(cx, window, "settings-section-installed");
-
-    let row = "plugin-row-dev.test.broken";
-    let mut focused = false;
-    for _ in 0..100 {
-        cx.simulate_keystrokes(window, "tab");
-        cx.run_until_parked();
-        if focused_of_name(cx, window, row) {
-            focused = true;
-            break;
-        }
-    }
-    assert!(focused, "the plugin row takes focus");
+    focus_plugin_row(cx, window, "plugin-row-dev.test.broken");
     assert_eq!(approvals_waiting(cx), 0);
 
     cx.simulate_keystrokes(window, "x");
