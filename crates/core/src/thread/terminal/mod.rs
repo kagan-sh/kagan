@@ -28,6 +28,12 @@ pub(super) fn wake_sender(
         .ok()
 }
 
+pub(crate) fn wake_on(view: &View, wake: async_channel::Sender<()>) {
+    view.on_wake(move || {
+        let _ = wake.try_send(());
+    });
+}
+
 pub(crate) use exit::{exit_end, exited, request_stop, start_again};
 #[cfg(test)]
 pub(crate) use screen::remember;
@@ -115,9 +121,7 @@ async fn spawn(
     let terminal = Terminal::spawn(launch, cols, rows)
         .map_err(|error| OpError::Failed(start_failure(&program.path, &folder, &error)))?;
     if let Some(wake) = wake {
-        terminal.view().on_wake(move || {
-            let _ = wake.try_send(());
-        });
+        wake_on(terminal.view(), wake);
     }
     Ok(terminal)
 }

@@ -212,16 +212,20 @@ impl Manifest {
                 "ui.settings as a view is removed. {OLD_UI_SENTENCE}"
             ));
         }
-        if let Some(floor) = floor_version(&self.kagan)
-            && let Ok(since) = kg_domain::semver::Version::parse(WEB_UI_SINCE)
-            && (floor.major, floor.minor) < (since.major, since.minor)
-        {
+        if self.old_floor() {
             reasons.push(format!(
                 "kagan {} is older than {WEB_UI_SINCE}. {OLD_UI_SENTENCE}",
                 self.kagan
             ));
         }
         reasons
+    }
+
+    fn old_floor(&self) -> bool {
+        floor_version(&self.kagan).is_some_and(|floor| {
+            kg_domain::semver::Version::parse(WEB_UI_SINCE)
+                .is_ok_and(|since| (floor.major, floor.minor) < (since.major, since.minor))
+        })
     }
 
     fn check(&self, root: &Path, data_dir: &Path) -> Result<(), Error> {
@@ -268,6 +272,9 @@ impl Manifest {
     fn check_kagan(&self) -> Result<(), Error> {
         let requires = kg_domain::semver::VersionReq::parse(&self.kagan)
             .map_err(|error| Error::Invalid(format!("kagan {:?}: {error}", self.kagan)))?;
+        if self.old_floor() {
+            return Ok(());
+        }
         let running = kg_domain::semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
         if !requires.matches(&running) {
             return Err(Error::Invalid(format!(

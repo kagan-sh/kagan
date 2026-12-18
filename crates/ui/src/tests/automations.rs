@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+#[cfg(unix)]
+use crate::tests::kagan::use_fake_providers;
 use gpui::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
 #[cfg(unix)]
@@ -1234,22 +1236,9 @@ fn the_row_is_forty_four_points_and_its_long_sentence_keeps_a_tooltip(cx: &mut T
 #[cfg(unix)]
 #[gpui::test]
 fn a_new_sentence_takes_the_first_installed_program_when_the_list_lands(cx: &mut TestAppContext) {
-    use std::os::unix::fs::PermissionsExt as _;
     let (_kagan, window, data) = open(cx);
     cx.run_until_parked();
-    let bin = data.path().join("programs");
-    std::fs::create_dir_all(&bin).unwrap();
-    for name in ["claude", "fixture-shell"] {
-        let path = bin.join(name);
-        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let shell = bin.join("fixture-shell");
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(&bin, &shell);
-        });
-    });
+    use_fake_providers(cx, data.path(), &["claude"]);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     wait_until(cx, |cx| {
         value_of(cx, window, "automation-program").as_deref() == Some("claude")
@@ -1265,22 +1254,9 @@ fn a_new_sentence_takes_the_first_installed_program_when_the_list_lands(cx: &mut
 #[cfg(unix)]
 #[gpui::test]
 fn the_program_pick_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext) {
-    use std::os::unix::fs::PermissionsExt as _;
     let (_kagan, window, data) = open(cx);
     cx.run_until_parked();
-    let bin = data.path().join("programs");
-    std::fs::create_dir_all(&bin).unwrap();
-    for name in ["claude", "fixture-shell"] {
-        let path = bin.join(name);
-        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let shell = bin.join("fixture-shell");
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(&bin, &shell);
-        });
-    });
+    use_fake_providers(cx, data.path(), &["claude"]);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     wait_until(cx, |cx| {
         value_of(cx, window, "automation-program").as_deref() == Some("claude")

@@ -11,7 +11,7 @@ use crate::tests::kagan::{
     click, focused_of, label, open, press_key, set_program, shell_path, start_plugin,
 };
 #[cfg(unix)]
-use crate::tests::kagan::{grid_text, thread_record};
+use crate::tests::kagan::{grid_text, thread_record, use_environment, use_fake_providers};
 use crate::tests::kagan::{shows, value_of, wait_until};
 
 // The ask with its program list loaded, which is when Build plugin can start anything.
@@ -254,7 +254,8 @@ fn build_plugin_with_a_chat_agent_leaves_the_first_message_in_the_chats_box(
     cx: &mut TestAppContext,
 ) {
     let (_kagan, window, data) = open(cx);
-    plugin_chat_agent(cx, data.path());
+    // A fake agent that answers over ACP, so a build starts a chat rather than a terminal.
+    use_fake_providers(cx, data.path(), &["opencode"]);
     start_plugin(cx);
     wait_until(cx, |cx| ready(cx, window));
     cx.simulate_input(window, "adds a hello button");
@@ -394,39 +395,7 @@ pub(in crate::tests) fn plugin_agent(cx: &mut TestAppContext, data: &Path, scrip
     let program = bin.join("aider");
     std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    use_path(cx, &bin);
-}
-
-// A fake agent that answers over ACP, so a build starts a chat rather than a terminal.
-#[cfg(unix)]
-fn plugin_chat_agent(cx: &mut TestAppContext, data: &Path) {
-    use std::os::unix::fs::PermissionsExt as _;
-    let bin = data.join("chat-bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let program = bin.join("opencode");
-    std::fs::write(
-        &program,
-        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"opencode 1.0.0\"; exit 0; fi\nexec cat >/dev/null\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    use_path(cx, &bin);
-}
-
-/// Finds programs in `bin` only, so the agents on this machine do not matter.
-#[cfg(unix)]
-pub(in crate::tests) fn use_path(cx: &mut TestAppContext, bin: &Path) {
-    use_environment(cx, bin, Path::new("/bin/sh"));
-}
-
-#[cfg(unix)]
-pub(in crate::tests) fn use_environment(cx: &mut TestAppContext, bin: &Path, shell: &Path) {
-    let (bin, shell) = (bin.to_path_buf(), shell.to_path_buf());
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(&bin, &shell);
-        });
-    });
+    use_environment(cx, &bin, Path::new("/bin/sh"));
 }
 
 #[cfg(unix)]

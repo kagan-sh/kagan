@@ -34,7 +34,7 @@ crates/ui/src/kagan/threads.rs 717
 crates/core/src/thread/mod.rs 630
 crates/ui/src/kagan/picker/render.rs 563
 crates/kg/src/socket.rs 642
-crates/plugins/src/authoring/manifest/mod.rs 755
+crates/plugins/src/authoring/manifest/mod.rs 757
 crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 628
 crates/ui/src/kagan/archived.rs 767
@@ -74,4 +74,5 @@ crates/webview/src/windows/webview.rs 906
 crates/watch/src/windows.rs 526
 # Cost: product Rust went from epic/decouple-deps's 159918 to 160064 (+146), tests not counted: `powers.sidecar` manifest parsing and refusals, grant within/intersect/lines, one install card line per entry, and the docs and skill sentences. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 744 for the sidecar check and shown programs.
 # Cost: FX7 raises manifest/mod.rs to 755 for the grant agent-text hash field and its call; the hash itself and the exec-program list live in new manifest/agent_text.rs and manifest/programs.rs.
+# Cost: old non-`>=` kagan floors reach the outdated sentence: manifest/mod.rs is 757 for the shared old-floor check.
 # Cost: product Rust went from epic/decouple-deps's 160055 to 161125 (+1070), tests not counted: the sidecar supervisor and `kagan/sidecar` module and declarations, shared run env helper and helper visibility in `process.rs`, `PluginStatus.kept` and the `Plugin` list note, and the sidecar docs and skill sections. `process.rs` is listed at 712, `host/activation.rs` at 699, `host/mod.rs` at 610 and `ui/kagan/settings/installed.rs` at 553 for the runtime wiring and note.
