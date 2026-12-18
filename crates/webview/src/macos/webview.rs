@@ -166,7 +166,11 @@ impl RawWebView {
     }
 
     fn require_window(&self) -> Result<(), Error> {
-        crate::require_attached(self.webview.window().is_some())
+        if self.webview.window().is_some() {
+            Ok(())
+        } else {
+            Err(crate::not_attached())
+        }
     }
 
     raw_eval_method!();

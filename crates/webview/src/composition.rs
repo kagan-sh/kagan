@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use gpui::{
-    AnyWindowHandle, AsyncApp, Bounds, CompositionSurfaceId, Pixels, Window,
+    AnyWindowHandle, AsyncApp, Bounds, CompositionSurfaceId, DevicePixels, Pixels, Window,
     WindowCompositionSurface,
 };
 
@@ -33,14 +33,16 @@ impl Composition {
         self.scale_factor.set(scale_factor);
     }
 
-    pub(crate) fn set_visible_bounds(&self, visible: Bounds<Pixels>) -> Result<f32, Error> {
-        let scale = self.scale_factor.get();
+    pub(crate) fn scale_factor(&self) -> f32 {
+        self.scale_factor.get()
+    }
+
+    pub(crate) fn set_visible_bounds(&self, visible: Bounds<Pixels>) -> Result<(), Error> {
         self.window_surface
             .platform_surface()
             .map_err(Error::io)?
-            .set_bounds(visible.to_device_pixels(scale))
-            .map_err(Error::io)?;
-        Ok(scale)
+            .set_bounds(visible_device_bounds(visible, self.scale_factor()))
+            .map_err(Error::io)
     }
 
     pub(crate) fn set_visible(&self, visible: bool) -> Result<(), Error> {
@@ -54,6 +56,10 @@ impl Composition {
     pub(crate) fn into_parts(self) -> (WindowCompositionSurface, AnyWindowHandle, AsyncApp) {
         (self.window_surface, self.window, self.cx)
     }
+}
+
+pub(crate) fn visible_device_bounds(visible: Bounds<Pixels>, scale: f32) -> Bounds<DevicePixels> {
+    visible.to_device_pixels(scale)
 }
 
 pub(crate) async fn remove_surface_when_free(

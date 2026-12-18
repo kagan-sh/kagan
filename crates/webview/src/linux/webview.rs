@@ -81,7 +81,11 @@ pub(super) struct RawWebView {
 
 impl RawWebView {
     fn require_window(&self) -> Result<(), Error> {
-        crate::require_attached(self.webview.window().is_some())
+        if self.webview.window().is_some() {
+            Ok(())
+        } else {
+            Err(crate::not_attached())
+        }
     }
 
     pub(super) fn build(builder: WebViewBuilder, parent: &X11Parent) -> Result<Self, Error> {

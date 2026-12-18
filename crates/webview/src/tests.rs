@@ -111,7 +111,8 @@ mod macos {
     use objc2_foundation::NSSize;
 
     use crate::Response;
-    use crate::macos::composition::{document_frame, document_rect, visible_device_bounds};
+    use crate::composition::visible_device_bounds;
+    use crate::macos::composition::{document_frame, document_rect};
     use crate::macos::delegates::response_headers;
 
     #[test]

@@ -89,7 +89,7 @@ macro_rules! raw_eval_method {
             script: &str,
             callback: Option<Box<dyn FnOnce(String) + Send>>,
         ) -> Result<(), Error> {
-            crate::require_attached(self.webview.window().is_some())?;
+            self.require_window()?;
             self.pending_scripts
                 .dispatch(Eval::new(script, callback), |eval| {
                     run_eval(&self.webview, eval);
@@ -156,12 +156,8 @@ impl Error {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn require_attached(attached: bool) -> Result<(), Error> {
-    if attached {
-        Ok(())
-    } else {
-        Err(Error::io("the page is not attached to a window"))
-    }
+pub(crate) fn not_attached() -> Error {
+    Error::io("the page is not attached to a window")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

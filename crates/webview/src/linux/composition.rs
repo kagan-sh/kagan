@@ -39,7 +39,8 @@ impl NativeWebViewSurface {
         document: Bounds<Pixels>,
         visible: Bounds<Pixels>,
     ) -> Result<(), Error> {
-        let scale = self.common.set_visible_bounds(visible)?;
+        let scale = self.common.scale_factor();
+        self.common.set_visible_bounds(visible)?;
         let child = Bounds::new(document.origin - visible.origin, document.size);
         raw.set_document_bounds(child, scale);
         Ok(())

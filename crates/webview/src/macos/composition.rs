@@ -75,14 +75,6 @@ impl NativeWebViewSurface {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn visible_device_bounds(
-    visible: Bounds<Pixels>,
-    scale: f32,
-) -> Bounds<gpui::DevicePixels> {
-    visible.to_device_pixels(scale)
-}
-
 pub(crate) fn document_rect(document: Bounds<Pixels>, visible: Bounds<Pixels>) -> NSRect {
     let offset = document.origin - visible.origin;
     document_frame(
