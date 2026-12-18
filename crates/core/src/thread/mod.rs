@@ -17,7 +17,7 @@ pub(crate) mod queue;
 mod read;
 mod run;
 mod search;
-mod terminal;
+pub(crate) mod terminal;
 pub(crate) mod turn_state;
 
 pub(crate) use agent::note_with;
