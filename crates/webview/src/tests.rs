@@ -9,6 +9,52 @@ use crate::pending::{Eval, Pending, Queued};
 use crate::view::visible_bounds;
 
 #[test]
+fn a_server_error_response_fails_the_page_load() {
+    assert!(crate::failed_response(500));
+    assert!(crate::failed_response(503));
+    assert!(crate::failed_response(599));
+    assert!(!crate::failed_response(404));
+    assert!(!crate::failed_response(200));
+    assert!(!crate::failed_response(0));
+}
+
+#[test]
+fn macos_cancelled_errors_do_not_fail_the_page_load() {
+    assert!(crate::macos_error_is_cancelled(-999, "NSURLErrorDomain"));
+    assert!(!crate::macos_error_is_cancelled(-1004, "NSURLErrorDomain"));
+    assert!(!crate::macos_error_is_cancelled(-999, "kagan"));
+}
+
+#[test]
+fn linux_cancelled_errors_do_not_fail_the_page_load() {
+    assert!(crate::linux_error_is_cancelled("WebKitNetworkError", 302));
+    assert!(crate::linux_error_is_cancelled("WebKitPolicyError", 102));
+    assert!(!crate::linux_error_is_cancelled("WebKitNetworkError", 301));
+    assert!(!crate::linux_error_is_cancelled("WebKitPolicyError", 101));
+    assert!(!crate::linux_error_is_cancelled("WebKitNetworkError", 102));
+}
+
+#[test]
+fn windows_cancelled_navigations_do_not_fail_the_page_load() {
+    assert!(!crate::windows_failure(false, None, 14));
+    assert!(!crate::windows_failure(false, None, 9));
+    assert!(!crate::windows_failure(false, Some(404), 0));
+    assert!(!crate::windows_failure(false, Some(204), 0));
+    assert!(!crate::windows_failure(false, Some(200), 0));
+}
+
+#[test]
+fn windows_server_errors_fail_and_connection_failures_still_fail() {
+    assert!(crate::windows_failure(false, Some(500), 0));
+    assert!(crate::windows_failure(true, Some(503), 0));
+    assert!(crate::windows_failure(false, None, 12));
+    assert!(crate::windows_failure(false, None, 13));
+    assert!(!crate::windows_failure(true, Some(404), 0));
+    assert!(!crate::windows_failure(false, Some(204), 0));
+    assert!(!crate::windows_failure(true, None, 0));
+}
+
+#[test]
 fn visible_bounds_clip_at_fractional_scale() {
     let document = Bounds::new(point(px(0.5), px(0.5)), size(px(80.5), px(40.5)));
     let visible = Bounds::new(point(px(10.5), px(0.5)), size(px(70.5), px(30.0)));

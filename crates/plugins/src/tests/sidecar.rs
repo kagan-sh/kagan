@@ -519,6 +519,16 @@ fn sidecar_crash_restarts_with_exit_code_tail_and_a_new_pid(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
+const ESCAPED_PIPE_HOLDER: &str = r#"python3 -c '
+import os, time
+os.setsid()
+open("held", "w").write(str(os.getpid()))
+while not os.path.exists("release"):
+    time.sleep(0.01)
+' &
+  while [ ! -f held ]; do sleep 0.01; done"#;
+
+#[cfg(unix)]
 #[gpui::test]
 fn stopping_around_the_third_fast_crash_resolves_stopped(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -529,23 +539,18 @@ fn stopping_around_the_third_fast_crash_resolves_stopped(cx: &mut TestAppContext
     install_script(
         cx,
         "third.sh",
-        r#"#!/bin/sh
+        &format!(
+            r#"#!/bin/sh
 n=0
 [ -f runs ] && n=$(cat runs)
 echo $((n + 1)) > runs
 if [ "$n" = "2" ]; then
-  python3 -c '
-import os, time
-os.setsid()
-open("held", "w").write(str(os.getpid()))
-while not os.path.exists("release"):
-    time.sleep(0.01)
-' &
-  while [ ! -f held ]; do sleep 0.01; done
+  {ESCAPED_PIPE_HOLDER}
 fi
 while [ ! -f "crash-$((n + 1))" ]; do sleep 0.01; done
 exit 2
-"#,
+"#
+        ),
     );
     let started = start(cx, &mut port, "third.sh");
     let seq = started["seq"].as_u64().expect("seq");
@@ -701,6 +706,46 @@ fn stop_programs_kills_a_running_sidecar(cx: &mut TestAppContext) {
     });
     cx.foreground_executor().block_test(wait);
     assert!(super::gone(&pid));
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_normal_exit_is_reported_even_when_a_descendant_keeps_the_pipes_open(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let mut port = free_port();
+    let number = port.number();
+    let plugin = sidecar_plugin(&[("holder.sh", number, &[])]);
+    open(cx, &[installed_at(plugin.path())]);
+    install_script(
+        cx,
+        "holder.sh",
+        &format!(
+            r"#!/bin/sh
+if [ ! -f runs ]; then
+  echo run > runs
+  {ESCAPED_PIPE_HOLDER}
+  echo ready
+  exit 0
+fi
+sleep 30
+"
+        ),
+    );
+    let started = start(cx, &mut port, "holder.sh");
+    assert_eq!(started["state"], "running");
+    let seq = started["seq"].as_u64().expect("seq");
+    let receive = dispatched(cx, probe_op("changed", json!([seq])));
+    let restarting = decode(settled(cx, &receive, Duration::ZERO)).expect("restarting");
+    assert_eq!(restarting["state"], "restarting");
+    assert_eq!(restarting["reason"], "crashed");
+    assert_eq!(restarting["exitCode"], 0);
+    let tail = restarting["tail"].as_str().unwrap_or_default();
+    assert!(tail.contains("ready"), "{restarting}");
+    std::fs::write(data_dir(cx).join("release"), "go").unwrap();
+    sidecar_call(cx, "stop", json!([])).unwrap();
+    let held = wait_file(&data_dir(cx).join("held"));
+    let held = held.trim().to_owned();
+    assert!(super::gone(&held));
 }
 
 #[cfg(unix)]

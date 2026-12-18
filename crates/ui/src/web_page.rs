@@ -281,7 +281,7 @@ fn report_load(
 ) {
     match event {
         kg_webview::PageLoadEvent::Started => mark.started.store(mark.armed.load(Relaxed), Relaxed),
-        kg_webview::PageLoadEvent::Finished => {
+        kg_webview::PageLoadEvent::Finished | kg_webview::PageLoadEvent::Failed => {
             let _ = loads.try_send(mark.started.load(Relaxed)); // The watcher may have ended; then no one waits for the mark.
         }
     }

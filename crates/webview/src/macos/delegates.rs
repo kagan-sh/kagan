@@ -339,13 +339,19 @@ define_class!(
         #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
         fn decide_policy_for_navigation_response(
             &self,
-            _webview: &WKWebView,
+            webview: &WKWebView,
             response: &WKNavigationResponse,
             handler: &block2::Block<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
             // SAFETY: the delegate method runs on the main thread with live objects.
             let (can_show, url_response) =
                 unsafe { (response.canShowMIMEType(), response.response()) };
+            if let Some(http) = url_response.downcast_ref::<NSHTTPURLResponse>() {
+                let status = http.statusCode();
+                if u16::try_from(status).is_ok_and(crate::failed_response) {
+                    report_failure(self.ivars().page_load_handler.as_deref(), webview);
+                }
+            }
             let allow = can_show && !is_attachment(&url_response);
             let policy = if allow {
                 WKNavigationResponsePolicy::Allow
@@ -353,6 +359,34 @@ define_class!(
                 WKNavigationResponsePolicy::Cancel
             };
             handler.call((policy,));
+        }
+
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn did_fail_provisional_navigation(
+            &self,
+            webview: &WKWebView,
+            _navigation: &WKNavigation,
+            error: &NSError,
+        ) {
+            report_failure_if_not_cancelled(
+                self.ivars().page_load_handler.as_deref(),
+                error,
+                webview,
+            );
+        }
+
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn did_fail_navigation(
+            &self,
+            webview: &WKWebView,
+            _navigation: &WKNavigation,
+            error: &NSError,
+        ) {
+            report_failure_if_not_cancelled(
+                self.ivars().page_load_handler.as_deref(),
+                error,
+                webview,
+            );
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
@@ -380,6 +414,29 @@ define_class!(
         }
     }
 );
+
+fn error_is_cancelled(error: &NSError) -> bool {
+    crate::macos_error_is_cancelled(error.code(), &error.domain().to_string())
+}
+
+fn report_failure_if_not_cancelled(
+    handler: Option<&dyn Fn(PageLoadEvent, String)>,
+    error: &NSError,
+    webview: &WKWebView,
+) {
+    if !error_is_cancelled(error) {
+        report_failure(handler, webview);
+    }
+}
+
+fn report_failure(handler: Option<&dyn Fn(PageLoadEvent, String)>, webview: &WKWebView) {
+    if let Some(handler) = handler {
+        handler(
+            PageLoadEvent::Failed,
+            url_from_webview(webview).unwrap_or_default(),
+        );
+    }
+}
 
 impl KaganNavigationDelegate {
     pub(super) fn new(

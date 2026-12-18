@@ -6,13 +6,14 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PERMISSION_KIND,
     COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
     COREWEBVIEW2_PERMISSION_STATE_DENY, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
-    COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL, CreateCoreWebView2EnvironmentWithOptions,
-    ICoreWebView2, ICoreWebView2_4, ICoreWebView2_13, ICoreWebView2_21, ICoreWebView2_22,
-    ICoreWebView2CompositionController, ICoreWebView2Controller, ICoreWebView2Controller2,
-    ICoreWebView2Controller3, ICoreWebView2Controller4, ICoreWebView2ControllerOptions3,
-    ICoreWebView2Environment, ICoreWebView2Environment5, ICoreWebView2Environment10,
-    ICoreWebView2EnvironmentOptions, ICoreWebView2Profile2, ICoreWebView2Settings5,
+    COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2_4, ICoreWebView2_13,
+    ICoreWebView2_21, ICoreWebView2_22, ICoreWebView2CompositionController,
+    ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Controller3,
+    ICoreWebView2Controller4, ICoreWebView2ControllerOptions3, ICoreWebView2Environment,
+    ICoreWebView2Environment5, ICoreWebView2Environment10, ICoreWebView2EnvironmentOptions,
+    ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2Profile2, ICoreWebView2Settings5,
     ICoreWebView2Settings6, ICoreWebView2WebResourceRequestedEventArgs,
 };
 use webview2_com::{
@@ -457,12 +458,38 @@ fn add_page_load_handlers(
         started(PageLoadEvent::Started, url);
         Ok(())
     }));
-    let completed = NavigationCompletedEventHandler::create(Box::new(move |webview, _| {
+    let completed = NavigationCompletedEventHandler::create(Box::new(move |webview, args| {
         let Some(webview) = webview else {
             return Ok(());
         };
         let url = url_from_webview(&webview)?;
-        handler(PageLoadEvent::Finished, url);
+        let (success, status, error) = match args.as_ref() {
+            Some(args) => {
+                let mut ok = FALSE;
+                let mut code = 0;
+                let mut error = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+                // SAFETY: the completed event args are live on this UI thread.
+                unsafe {
+                    let success = args.IsSuccess(&raw mut ok).is_ok() && ok.as_bool();
+                    let _ = args.WebErrorStatus(&raw mut error);
+                    let status = args
+                        .cast::<ICoreWebView2NavigationCompletedEventArgs2>()
+                        .ok()
+                        .and_then(|args| args.HttpStatusCode(&raw mut code).ok())
+                        .and_then(|()| u16::try_from(code).ok());
+                    (success, status, error.0)
+                }
+            }
+            None => (true, None, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN.0),
+        };
+        handler(
+            if crate::windows_failure(success, status, error) {
+                PageLoadEvent::Failed
+            } else {
+                PageLoadEvent::Finished
+            },
+            url,
+        );
         Ok(())
     }));
     let mut token = 0i64;
@@ -616,15 +643,14 @@ fn respond_protocol(
     scheme: &str,
     handler: &(dyn Fn(Request) -> Response + Send + Sync),
 ) -> windows::core::Result<()> {
-    // SAFETY: the resource event args are live on this UI thread.
-    let webview_request = unsafe { args.Request()? };
-    // SAFETY: the web resource request is live on this UI thread.
-    let (uri, method) = unsafe {
+    // SAFETY: the resource event args and request are live on this UI thread.
+    let (_webview_request, uri, method) = unsafe {
+        let webview_request = args.Request()?;
         let mut uri = PWSTR::null();
         webview_request.Uri(&raw mut uri)?;
         let mut method = PWSTR::null();
         webview_request.Method(&raw mut method)?;
-        (take_pwstr(uri), take_pwstr(method))
+        (webview_request, take_pwstr(uri), take_pwstr(method))
     };
     if !is_workaround_uri(&uri, scheme) {
         return Ok(());

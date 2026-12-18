@@ -289,6 +289,30 @@ fn a_stopped_page_logs_once_and_ignores_queued_messages(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_load_failure_shows_the_plain_page_note_and_logs_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_web_panel);
+    wide(cx, window);
+    open_surface(cx, WEB_PANEL, "stage").unwrap();
+    let center = web_panel_id(WEB_PANEL, "stage");
+    wait_until(cx, |cx| shows(cx, window, &center));
+    let plugin = PluginId(WEB_PANEL.into());
+    let slot = format!("panel-{WEB_PANEL}-stage");
+    cx.update(|cx| {
+        crate::kagan::testing_page(&plugin, "stage", "ui/index.html", &slot, true, cx);
+        assert!(crate::kagan::page_load_failed(&plugin, "stage", cx));
+    });
+    draw_page(cx, window);
+    let note = cx
+        .update(|cx| crate::kagan::web_panel::failed(&slot, cx))
+        .expect("the failed load was noted");
+    assert!(note.contains("could not load"), "{note}");
+    assert!(note.contains("reload the plugin"), "{note}");
+    let log = plugin_log(cx, WEB_PANEL);
+    assert!(log.contains("the page could not load"), "{log}");
+    assert!(cx.update(|cx| crate::kagan::page_held(&slot, cx)));
+}
+
+#[gpui::test]
 fn a_host_chord_reaches_its_action_while_a_page_is_focused(cx: &mut TestAppContext) {
     let (page, kagan, window, _data) = open_stage_page(cx);
     let before = kagan.read_with(cx, |kagan, _| kagan.left_open());

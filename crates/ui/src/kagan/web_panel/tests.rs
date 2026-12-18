@@ -348,6 +348,10 @@ pub(crate) fn page_failed(plugin: &PluginId, panel: &str, cx: &App) -> bool {
     send_to_page(plugin, panel, PageIpc::Stop(PageStop::Stopped), cx)
 }
 
+pub(crate) fn page_load_failed(plugin: &PluginId, panel: &str, cx: &App) -> bool {
+    send_to_page(plugin, panel, PageIpc::Stop(PageStop::LoadFailed), cx)
+}
+
 pub(crate) fn serve_page(plugin: &PluginId, panel: &str, cx: &mut App) -> bool {
     let Some((file, theme, sender, signals)) = cx.try_global::<Pages>().and_then(|pages| {
         pages
@@ -780,9 +784,22 @@ fn page_stop_notes_are_plain_and_logs_keep_the_detail() {
     let served = PageStop::Serve(404).note();
     assert!(served.contains("Reload the plugin in Settings"), "{served}");
     assert!(!served.contains("404"), "{served}");
+    let load_failed = PageStop::LoadFailed.note();
+    assert!(load_failed.contains("could not load"), "{load_failed}");
+    assert!(load_failed.contains("Close and reopen"), "{load_failed}");
+    assert!(load_failed.contains("reload the plugin"), "{load_failed}");
     assert_eq!(PageStop::Stopped.log(), "the page stopped");
+    assert_eq!(PageStop::LoadFailed.log(), "the page could not load");
     assert_eq!(
         PageStop::Serve(404).log(),
         "the page could not be served (404)"
+    );
+    assert_eq!(
+        PageStop::from_code(PageStop::LoadFailed.code()),
+        Some(PageStop::LoadFailed)
+    );
+    assert_eq!(
+        PageStop::from_code(PageStop::Serve(503).code()),
+        Some(PageStop::Serve(503))
     );
 }

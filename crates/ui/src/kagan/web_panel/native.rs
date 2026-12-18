@@ -22,22 +22,27 @@ const NOT_LOADED_NOTE: &str =
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PageStop {
     Stopped,
+    LoadFailed,
     Serve(u16),
 }
 
 impl PageStop {
-    fn code(self) -> u32 {
+    pub(super) fn code(self) -> u32 {
         match self {
             Self::Stopped => 1,
-            Self::Serve(status) => u32::from(status) + 2,
+            Self::LoadFailed => 2,
+            Self::Serve(status) => u32::from(status) + 3,
         }
     }
 
-    fn from_code(code: u32) -> Option<Self> {
+    pub(super) fn from_code(code: u32) -> Option<Self> {
         match code {
             0 => None,
             1 => Some(Self::Stopped),
-            code => Some(Self::Serve(u16::try_from(code - 2).unwrap_or(u16::MAX))),
+            2 => Some(Self::LoadFailed),
+            code => Some(Self::Serve(
+                u16::try_from(code.saturating_sub(3)).unwrap_or(u16::MAX),
+            )),
         }
     }
 
@@ -45,6 +50,9 @@ impl PageStop {
         match self {
             Self::Stopped => {
                 "The page stopped. Close and reopen the panel, or toggle it in the Plugins list, to try again."
+            }
+            Self::LoadFailed => {
+                "The page could not load. Close and reopen the panel, or reload the plugin in Settings → Plugins, to try again."
             }
             Self::Serve(_) => {
                 "The page could not be served. Reload the plugin in Settings → Plugins."
@@ -55,6 +63,7 @@ impl PageStop {
     pub(super) fn log(self) -> String {
         match self {
             Self::Stopped => "the page stopped".to_owned(),
+            Self::LoadFailed => "the page could not load".to_owned(),
             Self::Serve(status) => format!("the page could not be served ({status})"),
         }
     }
@@ -73,6 +82,11 @@ impl PageSignal {
     pub(super) fn take(&self) -> Option<PageStop> {
         PageStop::from_code(self.0.swap(0, Ordering::SeqCst))
     }
+}
+
+fn stop_page(signals: &PageSignal, sender: &async_channel::Sender<PageIpc>, stop: PageStop) {
+    signals.set(stop);
+    let _ = sender.try_send(PageIpc::Stop(stop));
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -702,6 +716,8 @@ fn build(
     let signals = PageSignal::default();
     let (sender, receiver) = ipc_channel();
     let ipc = sender.clone();
+    let load_sender = sender.clone();
+    let load_signals = signals.clone();
     let protocol_sender = sender.clone();
     #[cfg(target_os = "macos")]
     let stopped_sender = sender.clone();
@@ -737,6 +753,11 @@ fn build(
             .with_file_dialog(false)
             .with_drag_drop(false)
             .with_initialization_script(BRIDGE)
+            .with_on_page_load_handler(move |event, _| {
+                if event == kg_webview::PageLoadEvent::Failed {
+                    stop_page(&load_signals, &load_sender, PageStop::LoadFailed);
+                }
+            })
             .with_ipc_handler(move |request: kg_webview::IpcRequest| {
                 let uri = request.uri().to_owned();
                 let body = request.into_body();
@@ -749,8 +770,7 @@ fn build(
             });
         #[cfg(target_os = "macos")]
         let builder = builder.with_termination_handler(move || {
-            stopped_signals.set(PageStop::Stopped);
-            let _ = stopped_sender.try_send(PageIpc::Stop(PageStop::Stopped));
+            stop_page(&stopped_signals, &stopped_sender, PageStop::Stopped);
         });
         builder
     })?;
@@ -808,9 +828,7 @@ impl PageProtocol {
         let css = self.theme.get();
         let served = web::serve(&self.root, &self.plugin, method, uri, &self.grants, &css);
         if method == "GET" && uri == self.url && served.status != 200 {
-            let stop = PageStop::Serve(served.status);
-            self.signals.set(stop);
-            let _ = self.sender.try_send(PageIpc::Stop(stop));
+            stop_page(&self.signals, &self.sender, PageStop::Serve(served.status));
         }
         http_response(served)
     }

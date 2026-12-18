@@ -3,10 +3,12 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use futures::FutureExt as _;
+use futures::future::{Either, select};
 use futures::io::{AsyncRead, AsyncReadExt as _};
 use gpui::{BackgroundExecutor, Task};
 use kg_process::Process;
@@ -338,18 +340,27 @@ pub(crate) fn bind_port(port: u16) -> Result<(), HostError> {
 
 type Tail = Arc<Mutex<VecDeque<u8>>>;
 
+struct Reader {
+    _task: Task<()>,
+    drain: Sender<Sender<()>>,
+}
+
 struct ChildRun {
     process: Process,
     pid: u32,
-    readers: Vec<Task<()>>,
+    readers: Vec<Reader>,
     tail: Tail,
 }
 
 impl ChildRun {
     async fn finish(mut self) -> String {
         self.process.kill();
-        for reader in self.readers.drain(..) {
-            let () = reader.await;
+        let _ = self.process.child().status().await;
+        for reader in &self.readers {
+            let (done, drained) = async_channel::bounded(1);
+            if reader.drain.send(done).await.is_ok() {
+                let _ = drained.recv().await;
+            }
         }
         let ring = self.tail.lock().unwrap_or_else(PoisonError::into_inner);
         String::from_utf8_lossy(&ring.iter().copied().collect::<Vec<_>>()).into_owned()
@@ -392,25 +403,75 @@ fn spawn_child(
     })
 }
 
+enum DrainEvent {
+    Eof,
+    Read(usize),
+    Drain(Option<Sender<()>>),
+}
+
 fn drain(
     mut pipe: impl AsyncRead + Unpin + Send + 'static,
     tail: Tail,
     executor: &BackgroundExecutor,
-) -> Task<()> {
-    executor.spawn(async move {
+) -> Reader {
+    let (drain, requests) = async_channel::unbounded::<Sender<()>>();
+    let task = executor.spawn(async move {
         let mut buffer = [0_u8; 4096];
         loop {
-            match pipe.read(&mut buffer).await {
-                Ok(0) | Err(_) => break,
-                Ok(read) => {
-                    let mut ring = tail.lock().unwrap_or_else(PoisonError::into_inner);
-                    ring.extend(buffer[..read].iter().copied());
-                    let excess = ring.len().saturating_sub(OUTPUT_TAIL);
-                    ring.drain(..excess);
+            let event = {
+                let request = std::pin::pin!(requests.recv());
+                let read = std::pin::pin!(pipe.read(&mut buffer));
+                match select(request, read).await {
+                    Either::Left((request, _read)) => DrainEvent::Drain(request.ok()),
+                    Either::Right((read, _request)) => match read {
+                        Ok(0) | Err(_) => DrainEvent::Eof,
+                        Ok(read) => DrainEvent::Read(read),
+                    },
+                }
+            };
+            match event {
+                DrainEvent::Read(read) => append_tail(&tail, &buffer[..read]),
+                DrainEvent::Eof | DrainEvent::Drain(None) => break,
+                DrainEvent::Drain(Some(done)) => {
+                    let eof = drain_ready(&mut pipe, &tail, &mut buffer).await;
+                    let _ = done.send(()).await;
+                    if eof {
+                        break;
+                    }
                 }
             }
         }
-    })
+    });
+    Reader { _task: task, drain }
+}
+
+const DRAIN_BUDGET: usize = 64 * 1024;
+
+async fn drain_ready(
+    pipe: &mut (impl AsyncRead + Unpin),
+    tail: &Tail,
+    buffer: &mut [u8; 4096],
+) -> bool {
+    let mut remaining = DRAIN_BUDGET;
+    while remaining > 0 {
+        let want = buffer.len().min(remaining);
+        match futures::poll!(std::pin::pin!(pipe.read(&mut buffer[..want]))) {
+            Poll::Pending => return false,
+            Poll::Ready(Ok(0) | Err(_)) => return true,
+            Poll::Ready(Ok(read)) => {
+                append_tail(tail, &buffer[..read]);
+                remaining -= read;
+            }
+        }
+    }
+    false
+}
+
+fn append_tail(tail: &Tail, bytes: &[u8]) {
+    let mut ring = tail.lock().unwrap_or_else(PoisonError::into_inner);
+    ring.extend(bytes.iter().copied());
+    let excess = ring.len().saturating_sub(OUTPUT_TAIL);
+    ring.drain(..excess);
 }
 
 enum WaitOutcome {
@@ -451,5 +512,84 @@ async fn wait_backoff(
     futures::select_biased! {
         message = killed.recv().fuse() => Backoff::Control(control(message)),
         () = executor.timer(delay).fuse() => Backoff::Ready,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll};
+
+    use futures::io::AsyncRead;
+    use gpui::TestAppContext;
+
+    struct HeldPipe {
+        bytes: Vec<u8>,
+    }
+
+    impl AsyncRead for HeldPipe {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buffer: &mut [u8],
+        ) -> Poll<std::io::Result<usize>> {
+            if self.bytes.is_empty() {
+                return Poll::Pending;
+            }
+            let read = self.bytes.len().min(buffer.len());
+            buffer[..read].copy_from_slice(&self.bytes[..read]);
+            self.bytes.drain(..read);
+            Poll::Ready(Ok(read))
+        }
+    }
+
+    struct EndlessPipe(usize);
+
+    impl AsyncRead for EndlessPipe {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buffer: &mut [u8],
+        ) -> Poll<std::io::Result<usize>> {
+            assert!(self.0 < super::DRAIN_BUDGET, "drain read past its budget");
+            let read = buffer.len().min(super::DRAIN_BUDGET - self.0);
+            self.0 += read;
+            Poll::Ready(Ok(read))
+        }
+    }
+
+    #[gpui::test]
+    fn a_drain_reads_buffered_bytes_until_the_held_open_pipe_pends(cx: &mut TestAppContext) {
+        let tail: super::Tail = Arc::new(Mutex::new(VecDeque::new()));
+        let mut pipe = HeldPipe {
+            bytes: b"ready\n".to_vec(),
+        };
+        let (eof, tail) = cx.foreground_executor().block_test(async move {
+            let mut buffer = [0_u8; 4096];
+            let eof = super::drain_ready(&mut pipe, &tail, &mut buffer).await;
+            let ring = tail.lock().unwrap();
+            (
+                eof,
+                String::from_utf8(ring.iter().copied().collect()).unwrap(),
+            )
+        });
+        assert!(!eof);
+        assert_eq!(tail, "ready\n");
+    }
+
+    #[gpui::test]
+    fn a_drain_stops_at_its_byte_budget_when_the_writer_never_stops(cx: &mut TestAppContext) {
+        let tail: super::Tail = Arc::new(Mutex::new(VecDeque::new()));
+        let mut pipe = EndlessPipe(0);
+        let (eof, len) = cx.foreground_executor().block_test(async move {
+            let mut buffer = [0_u8; 4096];
+            let eof = super::drain_ready(&mut pipe, &tail, &mut buffer).await;
+            let ring = tail.lock().unwrap();
+            (eof, ring.len())
+        });
+        assert!(!eof);
+        assert_eq!(len, super::OUTPUT_TAIL);
     }
 }
