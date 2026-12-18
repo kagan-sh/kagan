@@ -28,6 +28,8 @@ use super::{
     scroll_transcript, selected_of, set_preference, show_panels, shown, shows, shows_within,
     thread_record, value_of, visible_of, wait_until,
 };
+#[cfg(unix)]
+use super::{use_environment, use_fake_providers};
 use crate::kagan::{ContinueInNewThread, EditMessage};
 use crate::tests::sidebar::layout::span;
 
@@ -10963,30 +10965,6 @@ fn enter_on_the_composer_remove_button_clears_the_pill(cx: &mut TestAppContext) 
 }
 
 #[cfg(unix)]
-fn handoff_bin(data: &std::path::Path, agents: &[&str]) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-    let bin = data.join("handoff-bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    for agent in agents {
-        let path = bin.join(agent);
-        // Stay up with stdout open until the test closes the pipes, so the thread outlives its
-        // first prompt.
-        std::fs::write(&path, "#!/bin/sh\nwhile IFS= read -r _; do :; done\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    bin
-}
-
-#[cfg(unix)]
-fn use_handoff_bin(cx: &mut TestAppContext, bin: &std::path::Path) {
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(bin, std::path::Path::new("/bin/sh"));
-        });
-    });
-}
-
-#[cfg(unix)]
 fn seed_provider_thread(
     data: &std::path::Path,
     id: &str,
@@ -11039,8 +11017,7 @@ fn show_handoff_chat(
     ThreadId,
 ) {
     let (kagan, window, data) = open(cx);
-    let bin = handoff_bin(data.path(), agents);
-    use_handoff_bin(cx, &bin);
+    use_fake_providers(cx, data.path(), agents);
     let id = seed_provider_thread(
         data.path(),
         "thr_chat",
@@ -11394,8 +11371,7 @@ fn handoff_submit_failure_keeps_state_and_shows_a_note(cx: &mut TestAppContext) 
 #[gpui::test]
 fn stopped_thread_keeps_chip_and_hands_off_through_submit(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    let bin = handoff_bin(data.path(), &["claude", "opencode"]);
-    use_handoff_bin(cx, &bin);
+    use_fake_providers(cx, data.path(), &["claude", "opencode"]);
     let id = seed_provider_thread(
         data.path(),
         "thr_chat",
@@ -11516,8 +11492,6 @@ fn reopening_picker_in_handoff_checks_only_the_target(cx: &mut TestAppContext) {
 #[gpui::test]
 fn handoff_submit_with_cached_non_default_model_forwards_option(cx: &mut TestAppContext) {
     let (_kagan, window, data, id) = show_handoff_chat(cx, &["claude", "opencode"], Vec::new());
-    let bin = handoff_bin(data.path(), &["claude", "opencode"]);
-    use_handoff_bin(cx, &bin);
     let seeded = seed_provider_thread(
         data.path(),
         "thr_opencode",
@@ -11801,7 +11775,7 @@ fn start_standin_chat(
     )
     .unwrap();
     std::fs::set_permissions(bin.join("opencode"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    use_handoff_bin(cx, &bin);
+    use_environment(cx, &bin, std::path::Path::new("/bin/sh"));
     let run = Run {
         link: Link::Acp,
         project_id: kg_domain::ProjectId("prj_kagan".into()),
