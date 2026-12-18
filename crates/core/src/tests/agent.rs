@@ -992,7 +992,7 @@ async fn a_second_project_keeps_the_first_catalog_and_its_links(cx: &mut TestApp
     let second_thread = expect_thread(
         Op::Thread(ThreadOp::Run(Box::new(run_in(
             second.id.clone(),
-            &second_program.display().to_string(),
+            second_program.display().to_string(),
         )))),
         cx,
     )

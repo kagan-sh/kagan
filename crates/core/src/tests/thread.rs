@@ -1407,8 +1407,7 @@ async fn a_rename_drops_bidi_marks_from_the_title(cx: &mut TestAppContext) {
 }
 
 async fn started_thread(fixture: &Fixture, cx: &mut TestAppContext) -> Thread {
-    let started = expect_thread(fixture.run(program()), cx).await;
-    started
+    expect_thread(fixture.run(program()), cx).await
 }
 
 async fn child_of(fixture: &Fixture, parent: &ThreadId, cx: &mut TestAppContext) -> Thread {
@@ -1416,8 +1415,7 @@ async fn child_of(fixture: &Fixture, parent: &ThreadId, cx: &mut TestAppContext)
         panic!("a run")
     };
     run.parent_thread_id = Some(parent.clone());
-    let child = expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await;
-    child
+    expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await
 }
 
 async fn parent_event_counts(ids: [&ThreadId; 2], cx: &mut TestAppContext) -> [usize; 2] {

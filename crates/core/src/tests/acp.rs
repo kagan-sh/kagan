@@ -1074,7 +1074,7 @@ async fn a_claude_chat_refuses_its_own_subagents_and_appends_the_note(cx: &mut T
     let agent = Agent::named("claude", &["ses_guard"], &[], None);
     write_initialize(
         &agent,
-        json!({ "loadSession": true, "sessionCapabilities": { "systemPrompt": {} } }),
+        &json!({ "loadSession": true, "sessionCapabilities": { "systemPrompt": {} } }),
     );
     fixture.workspace.update(cx, |workspace, _| {
         workspace.use_program_environment(agent.bin(), Path::new(super::program()));
@@ -1132,7 +1132,7 @@ async fn a_claude_chat_session_offers_kagans_skills_as_a_plugin(cx: &mut TestApp
     let agent = Agent::named("claude", &["ses_plugin"], &[], None);
     write_initialize(
         &agent,
-        json!({ "loadSession": true, "sessionCapabilities": { "systemPrompt": {} } }),
+        &json!({ "loadSession": true, "sessionCapabilities": { "systemPrompt": {} } }),
     );
     fixture.workspace.update(cx, |workspace, _| {
         workspace.use_program_environment(agent.bin(), Path::new(super::program()));
@@ -1175,7 +1175,7 @@ async fn agent_integration_off_leaves_a_claude_chat_without_the_guard(cx: &mut T
     let agent = Agent::named("claude", &["ses_plain"], &[], None);
     write_initialize(
         &agent,
-        json!({ "sessionCapabilities": { "systemPrompt": {} } }),
+        &json!({ "sessionCapabilities": { "systemPrompt": {} } }),
     );
     fixture.workspace.update(cx, |workspace, _| {
         workspace.use_program_environment(agent.bin(), Path::new(super::program()));
@@ -2216,7 +2216,7 @@ async fn acp_stop_during_an_open_turn_asks_for_nothing(cx: &mut TestAppContext) 
 async fn acp_quit_leaves_the_turn_to_resume(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_quit"], &[holding()]);
-    write_initialize(&agent, json!({ "loadSession": true }));
+    write_initialize(&agent, &json!({ "loadSession": true }));
     let id = started(&fixture, &agent, cx).await;
     send(&id, "one", cx).await;
     wait_for_first_turn(&id, cx).await;
@@ -2249,7 +2249,7 @@ async fn acp_quit_leaves_the_turn_to_resume(cx: &mut TestAppContext) {
 async fn a_quit_while_a_tool_runs_closes_the_turn_at_the_next_open(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_stale"], &[running_tool()]);
-    write_initialize(&agent, json!({ "loadSession": true }));
+    write_initialize(&agent, &json!({ "loadSession": true }));
     let id = started(&fixture, &agent, cx).await;
     send(&id, "one", cx).await;
     wait_for(
@@ -2288,7 +2288,7 @@ async fn an_archived_thread_closes_the_turn_and_its_parent_hears_one_end(cx: &mu
     let (parent, _reap) = super::started(&fixture, super::program(), cx).await;
     wait_for_status(&parent, ThreadStatus::Active, cx).await;
     let agent = Agent::new(&["ses_archived"], &[running_tool()]);
-    write_initialize(&agent, json!({ "loadSession": true }));
+    write_initialize(&agent, &json!({ "loadSession": true }));
     let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
         panic!("a run")
     };
@@ -2348,7 +2348,7 @@ async fn a_parent_hears_a_child_was_interrupted_by_a_restart(cx: &mut TestAppCon
     let (parent, _reap) = super::started(&fixture, super::program(), cx).await;
     wait_for_status(&parent, ThreadStatus::Active, cx).await;
     let agent = Agent::new(&["ses_child"], &[holding()]);
-    write_initialize(&agent, json!({ "loadSession": true }));
+    write_initialize(&agent, &json!({ "loadSession": true }));
     let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
         panic!("a run")
     };
@@ -4036,7 +4036,7 @@ async fn acp_prompt_carries_an_image_and_a_text_file(cx: &mut TestAppContext) {
     let agent = Agent::new(&["ses_files"], &[turn(&["got it"], "end_turn")]);
     write_initialize(
         &agent,
-        json!({ "promptCapabilities": {"image": true, "embeddedContext": true} }),
+        &json!({ "promptCapabilities": {"image": true, "embeddedContext": true} }),
     );
     let id = started(&fixture, &agent, cx).await;
     let note = agent.path("note.txt");
@@ -4118,7 +4118,7 @@ async fn acp_prompt_carries_an_image_and_a_text_file(cx: &mut TestAppContext) {
 async fn acp_prompt_links_a_file_the_agent_takes_no_embedded_text_for(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_link"], &[turn(&["got it"], "end_turn")]);
-    write_initialize(&agent, json!({ "promptCapabilities": { "image": true } }));
+    write_initialize(&agent, &json!({ "promptCapabilities": { "image": true } }));
     let id = started(&fixture, &agent, cx).await;
     let note = agent.path("note.txt");
     std::fs::write(&note, "hello\n").unwrap();
@@ -4155,7 +4155,7 @@ async fn acp_prompt_links_a_file_that_is_not_text(cx: &mut TestAppContext) {
     let agent = Agent::new(&["ses_bytes"], &[turn(&["got it"], "end_turn")]);
     write_initialize(
         &agent,
-        json!({ "promptCapabilities": { "image": true, "embeddedContext": true } }),
+        &json!({ "promptCapabilities": { "image": true, "embeddedContext": true } }),
     );
     let id = started(&fixture, &agent, cx).await;
     let blob = agent.path("blob.bin");
@@ -4924,7 +4924,7 @@ fn continue_op(id: &ThreadId, after: Option<u64>, title: Option<&str>) -> Op {
     })
 }
 
-fn write_initialize(agent: &Agent, capabilities: Value) {
+fn write_initialize(agent: &Agent, capabilities: &Value) {
     std::fs::write(agent.path("initialize.json"), capabilities.to_string()).unwrap();
 }
 
