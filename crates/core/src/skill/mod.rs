@@ -122,7 +122,21 @@ pub(crate) async fn catalog(
             ))
         })
         .map_err(closed)??;
-    let plugins = database.call(|store| store.plugins()).await?;
+    let active = crate::dispatch::forward(this, crate::PluginRequest::SafeModeActive, cx).await?;
+    let safe_mode = match active {
+        OpResult::Setting(serde_json::Value::Bool(on)) => on,
+        _ => matches!(
+            database
+                .call(|store| store.setting(kg_domain::prefs::PLUGIN_SAFE_MODE))
+                .await?,
+            Some(serde_json::Value::Bool(true))
+        ),
+    };
+    let plugins = if safe_mode {
+        Vec::new()
+    } else {
+        database.call(|store| store.plugins()).await?
+    };
     let OpResult::PluginCommands(commands) =
         crate::dispatch::forward(this, crate::PluginRequest::Commands, cx).await?
     else {

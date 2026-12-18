@@ -308,7 +308,16 @@ impl Kagan {
     }
 
     pub(super) fn sync_replaced(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !PluginHost::try_global(cx).is_some_and(|host| host.read(cx).started()) {
+        let Some(host) = PluginHost::try_global(cx) else {
+            return;
+        };
+        if !host.read(cx).started() {
+            return;
+        }
+        if host.read(cx).plugins_paused() {
+            for slot in Slot::ALL {
+                self.take_mounted(slot, cx);
+            }
             return;
         }
         for slot in Slot::ALL {

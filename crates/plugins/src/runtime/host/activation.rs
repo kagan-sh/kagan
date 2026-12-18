@@ -74,6 +74,9 @@ pub(crate) async fn activate(
     discovered: Option<Discovered>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
+    if host.read_with(cx, |host, _| host.safe_mode()) {
+        return Ok(());
+    }
     let discovered = if let Some(discovered) = discovered {
         discovered
     } else {
@@ -119,8 +122,8 @@ pub(crate) async fn activate(
     let paused = host.update(cx, |host, _| host.pause_activation(&record.id));
     let workspace = cx.update(|cx| Workspace::global(cx));
     grant.keep_paths(&stored_grant(&record.id, &workspace, cx).await?);
-    let declared = &discovered.manifest.settings;
-    let (settings, agents) = stored_settings(&record.id, declared, &workspace, cx).await?;
+    let (settings, agents) =
+        stored_settings(&record.id, &discovered.manifest.settings, &workspace, cx).await?;
     load_secrets(host, &record.id, discovered.manifest.settings.secrets(), cx).await;
     let bindings = plugin_setting(&record.id, &workspace, commands::BINDINGS, cx).await?;
     let bindings = bindings
@@ -128,12 +131,12 @@ pub(crate) async fn activate(
         .transpose()
         .map_err(|error| OpError::Failed(error.to_string()))?
         .unwrap_or_default();
+    if host.read_with(cx, |host, _| host.safe_mode()) {
+        return Ok(());
+    }
     host.update(cx, |host, cx| {
         host.unload(&record.id, cx);
-        let generation = host
-            .active
-            .get(&record.id)
-            .map_or(0, |active| active.generation);
+        let generation = host.active.get(&record.id).map_or(0, |a| a.generation);
         host.begin_activation(&record.id);
         host.warnings.remove(&record.id);
         host.outdated.remove(&record.id);

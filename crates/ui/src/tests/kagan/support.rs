@@ -357,6 +357,16 @@ pub(crate) fn host_then(cx: &mut TestAppContext, install: impl FnOnce(&Path)) ->
     data
 }
 
+pub(crate) fn host_safe_mode_then(
+    cx: &mut TestAppContext,
+    install: impl FnOnce(&Path),
+) -> tempfile::TempDir {
+    let data = app_then(cx, install);
+    let started = cx.update(kg_plugins::init_safe_mode);
+    cx.foreground_executor().block_test(started).unwrap();
+    data
+}
+
 fn open_workspace(cx: &mut TestAppContext, data: &Path) {
     let opened = cx.update(|cx| {
         Workspace::open(

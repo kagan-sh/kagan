@@ -123,6 +123,11 @@ async fn plugin_status_is_a_boolean(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn plugin_safe_mode_is_a_boolean(cx: &mut TestAppContext) {
+    boolean_preference("plugin-safe-mode", json!(true), cx).await;
+}
+
+#[gpui::test]
 async fn terminal_font_size_accepts_only_whole_points_in_range(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for value in [json!(8), json!(25), json!(12.5), json!("12")] {

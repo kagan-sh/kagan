@@ -280,9 +280,8 @@ fn a_load_that_fails_after_command_state_leaves_no_stale_toggle_or_title(cx: &mu
     let id = PluginId(PLUGIN.into());
     let loaded =
         cx.update(|cx| crate::PluginHost::global(cx).update(cx, |host, cx| host.load(&id, cx)));
-    let err = match cx.foreground_executor().block_test(loaded) {
-        Ok(_) => panic!("a top-level throw must fail the load"),
-        Err(err) => err,
+    let Err(err) = cx.foreground_executor().block_test(loaded) else {
+        panic!("a top-level throw must fail the load");
     };
     assert!(err.to_string().contains("boom"), "{err}");
     assert!(!command_on(cx, &id, None));

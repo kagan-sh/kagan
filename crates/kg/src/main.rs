@@ -31,13 +31,25 @@ struct Cli {
     /// Print compact JSON; failures print the error envelope
     #[arg(long, global = true)]
     json: bool,
+    #[command(flatten)]
+    launch: Launch,
+    #[arg(
+        long,
+        global = true,
+        help = "Start kagan with plugins paused and built-in views; grants and data are kept"
+    )]
+    safe_mode: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(clap::Args)]
+struct Launch {
     #[arg(long, hide = true)]
     headless: bool,
     /// Start with windows that are never shown, for `kg ui` to drive and capture
     #[arg(long, hide = true, conflicts_with = "headless")]
     offscreen: bool,
-    #[command(subcommand)]
-    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -328,13 +340,13 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(error) => return refuse(&error),
     };
-    if cli.headless || cli.offscreen {
-        let presentation = if cli.offscreen {
+    if cli.launch.headless || cli.launch.offscreen || (cli.safe_mode && cli.command.is_none()) {
+        let presentation = if cli.launch.offscreen {
             kg_ui::Presentation::Offscreen
         } else {
             kg_ui::Presentation::Window
         };
-        return match app::run(presentation) {
+        return match app::run(presentation, cli.safe_mode) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("kg: {error:#}");
@@ -354,11 +366,11 @@ fn main() -> ExitCode {
                 })
             })
             .map_err(OpError::from),
-        Command::Op(op) => cli::run(*op, cli.json),
+        Command::Op(op) => cli::run(*op, cli.json, cli.safe_mode),
         Command::Plugin(arguments) => {
             let typed = arguments.clone();
             plugin_cli(arguments)
-                .and_then(|op| cli::run(op, cli.json))
+                .and_then(|op| cli::run(op, cli.json, cli.safe_mode))
                 .map_err(|error| match error {
                     OpError::NotFound(message) => OpError::NotFound(match suggestion(&typed) {
                         Some(name) => format!("{message}; did you mean {name}?"),
