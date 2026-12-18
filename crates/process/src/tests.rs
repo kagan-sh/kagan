@@ -68,6 +68,46 @@ fn killing_a_tree_ends_a_background_job_of_its_leader() -> std::io::Result<()> {
 
 #[cfg(unix)]
 #[test]
+fn killing_a_tree_ends_a_grandchild_that_called_setsid() -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt as _;
+    let path = TempPath::new("tree-setsid");
+    let mut command = std::process::Command::new("sh");
+    command.args([
+        "-c",
+        "perl -MPOSIX=setsid -e 'POSIX::setsid(); open my $file, q(>), $ARGV[0]; print $file $$; close $file; sleep 300' \"$1\" & wait",
+        "sh",
+    ]);
+    command.arg(&path.0);
+    // SAFETY: setsid touches no memory of ours; it makes the shell the leader of its own session.
+    unsafe {
+        command.pre_exec(|| {
+            rustix::process::setsid()
+                .map(drop)
+                .map_err(std::io::Error::from)
+        });
+    }
+    let mut leader = command.spawn()?;
+    let pid = read_pid(&path.0)?;
+    let _reap = Reap(pid);
+    if !alive(pid) {
+        return Err(std::io::Error::other("setsid grandchild was not alive"));
+    }
+    kill_tree(leader.id());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while alive(pid) {
+        if Instant::now() >= deadline {
+            return Err(std::io::Error::other(format!(
+                "setsid grandchild {pid} survived kill_tree"
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    leader.wait()?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn killing_the_leader_ends_the_process() -> std::io::Result<()> {
     let mut child = std::process::Command::new("sleep").arg("30").spawn()?;
     crate::kill_leader(child.id());
