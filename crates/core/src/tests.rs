@@ -581,6 +581,7 @@ async fn thread_list(cx: &mut TestAppContext) -> Vec<Thread> {
     threads
 }
 
+#[cfg(unix)]
 async fn project_threads(fixture: &Fixture, cx: &mut TestAppContext) -> Vec<Thread> {
     let OpResult::Threads(threads) = op(
         Op::Thread(ThreadOp::List {
