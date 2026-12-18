@@ -318,6 +318,7 @@ impl Fetched {
             kg_core::private_data_folder(&plugins.join(&id.0))?;
             std::fs::rename(staging.keep(), &kept)?;
         }
+        kg_core::private_data_folder(&kept)?;
         Ok((kept.join(subfolder), discovered))
     }
 }
@@ -514,23 +515,56 @@ fn select(root: &Path, selected: Option<&Path>) -> Result<PathBuf> {
         .map_err(|error| OpError::Invalid(error.to_string()))
 }
 
-/// Hides the user and password in every URL in `text`, so a git error cannot show a credential.
+/// Hides URL credentials in `text`: userinfo and every query value, so an error or log cannot show one.
 pub(crate) fn redact(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("://") {
         let (head, tail) = rest.split_at(at + 3);
-        out.push_str(head);
         let end = tail
-            .find(|c: char| c == '/' || c == '\'' || c == '"' || c.is_whitespace())
+            .find(|c: char| {
+                c.is_whitespace() || matches!(c, '\'' | '"' | '<' | '>' | '(' | ')' | '`')
+            })
             .unwrap_or(tail.len());
-        let (authority, after) = tail.split_at(end);
+        let (url, after) = tail.split_at(end);
+        out.push_str(head);
+        let (authority, rest_of_url) = match url.find(['/', '?', '#']) {
+            Some(index) => url.split_at(index),
+            None => (url, ""),
+        };
         match authority.rfind('@') {
             Some(index) => {
                 out.push_str("***");
                 out.push_str(&authority[index..]);
             }
             None => out.push_str(authority),
+        }
+        let (path, fragment) = match rest_of_url.split_once('#') {
+            Some((before, fragment)) => (before, Some(fragment)),
+            None => (rest_of_url, None),
+        };
+        match path.split_once('?') {
+            Some((before, query)) => {
+                out.push_str(before);
+                out.push('?');
+                for (index, pair) in query.split('&').enumerate() {
+                    if index > 0 {
+                        out.push('&');
+                    }
+                    match pair.split_once('=') {
+                        Some((key, _)) => {
+                            out.push_str(key);
+                            out.push_str("=***");
+                        }
+                        None => out.push_str(pair),
+                    }
+                }
+            }
+            None => out.push_str(path),
+        }
+        if let Some(fragment) = fragment {
+            out.push('#');
+            out.push_str(fragment);
         }
         rest = after;
     }
@@ -550,5 +584,14 @@ mod redact_tests {
         assert!(!shown.contains("user:"), "{shown}");
         assert!(shown.contains("***@git.example.test/x.git/"), "{shown}");
         assert_eq!(redact("no link here"), "no link here");
+    }
+
+    #[test]
+    fn url_query_values_are_hidden() {
+        let text = "Web UI available at http://127.0.0.1:47321?tkn=abc123 and https://example.test/a?x=1&token=secret#top";
+        assert_eq!(
+            redact(text),
+            "Web UI available at http://127.0.0.1:47321?tkn=*** and https://example.test/a?x=***&token=***#top"
+        );
     }
 }
