@@ -100,6 +100,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 ### Core and storage
 
 - SQLite is the truth; GPUI entities are rebuilt when the app opens. One background worker serves SQLite on the GPUI executor; the window observes entities and never polls.
+- Blocking HTTP waits (update checks and downloads, usage reads) run on their own threads, never GPUI's shared background workers, so a slow reply cannot delay unrelated background work.
 - The event log is append-only. A rewind hides rows from reads but keeps them in the store.
 - A data directory from a newer kagan, or a pre-release build, is refused before any write.
 - Archive and worktree removal share one 10-second grace. Both deadlines persist across restarts; archive stops the run but never deletes files.
@@ -111,6 +112,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 ### ACP and terminal
 
 - The host owns every thread terminal. Clients never see raw output: they ask for a grid, send keys and sizes, and hear screen events at most about 30 times a second. A read never waits on the pty; scroll, selection and paste edits wait in a queue the reader applies before its next parse.
+- An idle ACP chat waits on its agent's line channel and connection with no polling timer or wake until a line or connection event arrives; after the agent stops writing, shutdown still drains the connection for up to two seconds.
 - Writes are bounded: 4 MiB of queued input per program, 1 MiB per message, 10,000 lines and 2,000,000 cells of history. The cursor is not painted after the program ends.
 - A thread is either terminal (pty, the default) or ACP chat (no pty). One prompt runs at a time; while a chat reply runs, sends wait in a 32-deep persisted queue and drain oldest-first. Steer sends one row now and cancels the running turn.
 - Turns come from the title spinner (busy versus plain), not from program output. Exit or Stop ends an open turn; stopping a thread that is still starting leaves it idle.

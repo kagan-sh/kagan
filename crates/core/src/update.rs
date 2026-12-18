@@ -148,7 +148,9 @@ impl Updater {
         self.checked = Some(cx.background_executor().now());
         let endpoint = self.endpoint.clone();
         let key = self.key.clone();
-        let fetch = cx.background_spawn(async move { manifest(&endpoint, &key) });
+        let fetch = cx.background_spawn(async move {
+            crate::blocking::off_thread(move || manifest(&endpoint, &key)).await
+        });
         cx.spawn(async move |this, cx| {
             let found = fetch.await;
             this.update(cx, |this, cx| match found {
@@ -218,15 +220,18 @@ impl Updater {
         let key = self.key.clone();
         let mut target = self.target.clone();
         let work = cx.background_spawn(async move {
-            target
-                .prepare()
-                .map_err(|error| UpdateError::Step(error.to_string()))?;
-            let bytes = get(&asset.url)?;
-            verify(&bytes, &asset.signature, &key)?;
-            let staged = target
-                .stage(&bytes)
-                .map_err(|error| UpdateError::Step(error.to_string()))?;
-            Ok::<_, UpdateError>((target, staged))
+            crate::blocking::off_thread(move || {
+                target
+                    .prepare()
+                    .map_err(|error| UpdateError::Step(error.to_string()))?;
+                let bytes = get(&asset.url)?;
+                verify(&bytes, &asset.signature, &key)?;
+                let staged = target
+                    .stage(&bytes)
+                    .map_err(|error| UpdateError::Step(error.to_string()))?;
+                Ok::<_, UpdateError>((target, staged))
+            })
+            .await
         });
         cx.spawn(async move |this, cx| {
             let staged = work.await;

@@ -314,7 +314,9 @@ pub(crate) async fn run(
         .into_iter()
         .map(|provider| {
             let sources = sources.clone();
-            let task = cx.background_spawn(async move { read(provider, &sources, now) });
+            let task = cx.background_spawn(async move {
+                crate::blocking::off_thread(move || read(provider, &sources, now)).await
+            });
             (provider, task)
         })
         .collect();
