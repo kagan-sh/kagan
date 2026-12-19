@@ -1841,6 +1841,7 @@ fn a_browser_op_needs_a_plain_thread_and_a_web_address() {
         crate::check(&Op::Browser(BrowserOp::Open {
             url: url.into(),
             thread_id: ThreadId("thr_1".into()),
+            tab: None,
         }))
     };
     assert_eq!(
@@ -1852,12 +1853,14 @@ fn a_browser_op_needs_a_plain_thread_and_a_web_address() {
         crate::check(&Op::Browser(BrowserOp::Goto {
             url: "example.com".into(),
             thread_id: ThreadId("not plain".into()),
+            tab: None,
         })),
         Err("thread id must be a plain identifier".into())
     );
     assert_eq!(
         crate::check(&Op::Browser(BrowserOp::Snapshot {
             thread_id: ThreadId("thr_1".into()),
+            tab: None,
         })),
         Ok(())
     );
@@ -1871,6 +1874,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Type {
             text: String::new(),
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("text must not be empty".into())
     );
@@ -1878,6 +1882,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Type {
             text: "x".repeat(1024 * 1024 + 1),
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("text is over 1 MiB".into())
     );
@@ -1887,6 +1892,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
             text: Some("x".into()),
             file: Some("a".into()),
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("pass the text or --file, not both".into())
     );
@@ -1896,6 +1902,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
             text: None,
             file: None,
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("pass the text or --file".into())
     );
@@ -1905,6 +1912,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
             text: Some("x".repeat(1024 * 1024 + 1)),
             file: None,
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("text is over 1 MiB".into())
     );
@@ -1914,6 +1922,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
             text: Some("ada@example.com".into()),
             file: None,
             thread_id: thread_id(),
+            tab: None,
         })),
         Ok(())
     );
@@ -1921,6 +1930,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Press {
             key: " ".into(),
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("key must not be empty".into())
     );
@@ -1928,6 +1938,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Scroll {
             dy: f32::NAN,
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("scroll must be a number".into())
     );
@@ -1935,6 +1946,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Scroll {
             dy: f32::INFINITY,
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("scroll must be a number".into())
     );
@@ -1942,6 +1954,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Click {
             ref_id: 2,
             thread_id: thread_id(),
+            tab: None,
         })),
         Ok(())
     );
@@ -1950,6 +1963,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         text: Some("ada".into()),
         file: None,
         thread_id: thread_id(),
+        tab: None,
     }))
     .unwrap();
     assert_eq!(fill["browser"]["fill"]["ref"], 2);
@@ -1964,12 +1978,14 @@ fn browser_input_at_the_edges_is_accepted() {
         Op::Browser(BrowserOp::Press {
             key: key.into(),
             thread_id: thread_id(),
+            tab: None,
         })
     };
     assert_eq!(
         crate::check(&Op::Browser(BrowserOp::Type {
             text: "x".repeat(1024 * 1024),
             thread_id: thread_id(),
+            tab: None,
         })),
         Ok(())
     );
@@ -1977,6 +1993,7 @@ fn browser_input_at_the_edges_is_accepted() {
         crate::check(&Op::Browser(BrowserOp::Type {
             text: "a".into(),
             thread_id: thread_id(),
+            tab: None,
         })),
         Ok(())
     );
@@ -1985,6 +2002,7 @@ fn browser_input_at_the_edges_is_accepted() {
         crate::check(&Op::Browser(BrowserOp::Scroll {
             dy: 120.0,
             thread_id: thread_id(),
+            tab: None,
         })),
         Ok(())
     );

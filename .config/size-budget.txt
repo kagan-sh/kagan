@@ -72,7 +72,7 @@ crates/ui/src/kagan/automations/draft.rs 430
 crates/core/src/thread/agent.rs 431
 crates/core/src/thread/run.rs 637
 crates/core/src/workspace/mod.rs 670
-crates/ui/src/web_page.rs 526
+crates/ui/src/web_page.rs 566
 crates/terminal/src/pty.rs 293
 crates/ui/src/kagan/web_panel/native.rs 490
 crates/ui/src/ui_driver.rs 816
@@ -90,7 +90,9 @@ crates/watch/src/windows.rs 544
 # Cost: S5 sender provenance adds MessageOrigin and the message origin field to crates/domain/src/event.rs (605), origin plumbing to crates/core/src/workspace/mod.rs (670) and crates/core/src/thread/mod.rs (634), and the plugin dispatch path to crates/plugins/src/runtime/threads.rs (344).
 # Cost: the native approval strip over center web panels adds the strip, pending summary and focus routing to crates/ui/src/kagan/replace.rs (ceiling 650).
 # Cost: RUST-01/02/04/06/19 add batch launch checks and their tests to crates/terminal/src/pty.rs (ceiling 293), X11 ownership and error traps to crates/webview/src/linux/webview.rs (ceiling 582), symlink checks to crates/watch/src/windows.rs (ceiling 544), MountError traits to crates/plugins/src/runtime/host/mod.rs (ceiling 704), and background port binding to crates/plugins/src/runtime/sidecar/supervisor.rs (ceiling 610).
+# Cost: multi-tab browser and passkey banner add passkey event wiring in crates/ui/src/web_page.rs (ceiling 566) and tab targeting in crates/ui/src/kagan/browser/agent.rs (ceiling 691), with the tab model, strip, passkey banner and tab operations in separate browser modules.
 # Cost: UX polish slice A adds the right overlay scrim and shadow plus overlay full screen, the separate drawer overflow and add-panel controls, the browser address overflow menu and empty state, the settings section heading, and the gallery scroll fades: crates/ui/src/kagan/browser.rs (ceiling 605, including its actions menu in `holds_focus`), crates/ui/src/kagan/design.rs (ceiling 627), crates/ui/src/kagan/settings.rs (ceiling 539) and crates/ui/src/kagan/shell.rs (ceiling 612).
 crates/ui/src/kagan/browser.rs 605
+crates/ui/src/kagan/browser/agent.rs 691
 crates/ui/src/kagan/shell.rs 612
 # Cost: RUST-07/28 background attachment staging and cached chat card/agent state add 40 lines to crates/ui/src/kagan/chat/attach.rs (ceiling 994), and RUST-28 embeds the cards entity in crates/ui/src/kagan/chat/composer.rs (ceiling 749); RUST-19's held-paste assertion adds a test-only accessor in crates/ui/src/terminal.rs (ceiling 727).

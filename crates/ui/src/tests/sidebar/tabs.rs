@@ -477,3 +477,134 @@ fn closing_an_unselected_tab_keeps_the_selected_tab(cx: &mut TestAppContext) {
     assert_eq!(selected_of(cx, window, "details-header"), Some(true));
     assert_eq!(cx.update(|cx| right_tab(kagan.read(cx))), "Some(Details)");
 }
+
+fn browser_address(cx: &mut TestAppContext, kagan: &Entity<Kagan>) -> String {
+    cx.update(|cx| crate::kagan::screen_read::browser_address(kagan.read(cx), cx))
+}
+
+fn browser_tabs(cx: &mut TestAppContext, kagan: &Entity<Kagan>) -> Vec<(u32, bool, String)> {
+    cx.update(|cx| kagan.read(cx).browser_tabs_for_test())
+}
+
+#[gpui::test]
+fn browser_tabs_add_switch_and_close(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    let (kagan, _) = shown(cx, window);
+    add(cx, window, "right-add-browser");
+    let tabs = browser_tabs(cx, &kagan);
+    assert_eq!(tabs.len(), 1);
+    let first = tabs[0].0;
+    assert_eq!(
+        selected_of(cx, window, &format!("browser-tab-{first}")),
+        Some(true)
+    );
+    assert_eq!(
+        crate::tests::kagan::label(cx, window, &format!("browser-tab-{first}")),
+        "New tab"
+    );
+
+    click(cx, window, "browser-tab-add");
+    let second = browser_tabs(cx, &kagan)[1].0;
+    assert_eq!(
+        selected_of(cx, window, &format!("browser-tab-{second}")),
+        Some(true)
+    );
+    assert_eq!(
+        selected_of(cx, window, &format!("browser-tab-{first}")),
+        Some(false)
+    );
+    click(cx, window, "browser-tab-add");
+    let third = browser_tabs(cx, &kagan)[2].0;
+    assert_eq!(
+        selected_of(cx, window, &format!("browser-tab-{third}")),
+        Some(true)
+    );
+
+    click(cx, window, &format!("browser-tab-{first}"));
+    assert_eq!(
+        selected_of(cx, window, &format!("browser-tab-{first}")),
+        Some(true)
+    );
+    assert_eq!(
+        selected_of(cx, window, &format!("browser-tab-{third}")),
+        Some(false)
+    );
+
+    click(cx, window, &format!("browser-tab-close-{second}"));
+    assert!(!present(cx, window, &format!("browser-tab-{second}")));
+    assert_eq!(
+        selected_of(cx, window, &format!("browser-tab-{first}")),
+        Some(true)
+    );
+
+    click(cx, window, &format!("browser-tab-close-{first}"));
+    assert!(!present(cx, window, &format!("browser-tab-{first}")));
+    assert_eq!(
+        selected_of(cx, window, &format!("browser-tab-{third}")),
+        Some(true)
+    );
+
+    click(cx, window, &format!("browser-tab-close-{third}"));
+    assert!(!present(cx, window, &format!("browser-tab-{third}")));
+    let fresh = browser_tabs(cx, &kagan);
+    assert_eq!(fresh.len(), 1);
+    assert!(fresh[0].1);
+    assert_eq!(fresh[0].2, "New tab");
+    assert!(present(cx, window, &format!("browser-tab-{}", fresh[0].0)));
+}
+
+#[gpui::test]
+fn browser_tabs_keep_their_own_address_and_note(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    let (kagan, _) = shown(cx, window);
+    add(cx, window, "right-add-browser");
+    let first = browser_tabs(cx, &kagan)[0].0;
+    cx.simulate_input(window, "alpha.example");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        crate::tests::kagan::label(cx, window, &format!("browser-tab-{first}")),
+        "alpha.example"
+    );
+    assert!(shows(cx, window, "browser-note"));
+
+    click(cx, window, "browser-tab-add");
+    let second = browser_tabs(cx, &kagan)[1].0;
+    assert_eq!(browser_address(cx, &kagan), "");
+    assert!(!present(cx, window, "browser-note"));
+    cx.simulate_input(window, "beta.example");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        crate::tests::kagan::label(cx, window, &format!("browser-tab-{second}")),
+        "beta.example"
+    );
+
+    click(cx, window, &format!("browser-tab-{first}"));
+    assert_eq!(browser_address(cx, &kagan), "https://alpha.example/");
+    assert_eq!(
+        crate::tests::kagan::label(cx, window, &format!("browser-tab-{first}")),
+        "alpha.example"
+    );
+
+    click(cx, window, &format!("browser-tab-{second}"));
+    assert_eq!(browser_address(cx, &kagan), "https://beta.example/");
+}
+
+#[gpui::test]
+fn browser_tabs_keep_their_own_passkey_banner(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    let (kagan, _) = shown(cx, window);
+    add(cx, window, "right-add-browser");
+    let first = browser_tabs(cx, &kagan)[0].0;
+    cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    assert!(shows(cx, window, "browser-passkey"));
+    click(cx, window, "browser-tab-add");
+    assert!(!present(cx, window, "browser-passkey"));
+    click(cx, window, &format!("browser-tab-{first}"));
+    assert!(shows(cx, window, "browser-passkey"));
+}

@@ -225,3 +225,18 @@ fn a_full_pool_evicts_the_oldest_hidden_page_through_the_one_rule(cx: &mut gpui:
         assert_eq!(keys, ["a", "b", "c", "e"]);
     });
 }
+
+#[test]
+fn the_passkey_script_wraps_public_key_ceremonies_and_reports_failures() {
+    let script = super::browser_events::PASSKEY_SCRIPT;
+    assert!(script.contains(r#"["get", "create"]"#));
+    assert!(script.contains("options.publicKey"));
+    assert!(script.contains("kagan:passkey-blocked"));
+    assert!(script.contains("window.ipc.postMessage"));
+    assert!(script.contains("original.apply(this, arguments)"));
+    assert_eq!(
+        super::browser_events::event_from_ipc("kagan:passkey-blocked\n"),
+        Some(crate::web_page::BrowserEvent::PasskeyBlocked)
+    );
+    assert_eq!(super::browser_events::event_from_ipc("other"), None);
+}

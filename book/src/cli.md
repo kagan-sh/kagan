@@ -4553,6 +4553,10 @@ Commands:
   scroll      Scroll the page by dy pixels
   screenshot  Capture only the Browser tab's page to a PNG
   close       Stop driving; the page stays as the person's
+  tabs        List the Browser's tabs
+  tab-new     Open a new Browser tab, optionally at a URL
+  tab-select  Select the Browser tab with this id
+  tab-close   Close a Browser tab; the active tab when id is omitted
   help        Print this message or the help of the given subcommand(s)
 
 Options:
@@ -4571,7 +4575,7 @@ Options:
 ```text
 Give this thread the Browser tab's page and load a URL
 
-Usage: kg browser open <URL> <THREAD_ID>
+Usage: kg browser open [OPTIONS] <URL> <THREAD_ID>
 
 Arguments:
   <URL>
@@ -4581,6 +4585,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4590,13 +4597,16 @@ Options:
 ```text
 The page this thread drives: thread, url, title, and whether the tab is drawn
 
-Usage: kg browser status <THREAD_ID>
+Usage: kg browser status [OPTIONS] <THREAD_ID>
 
 Arguments:
   <THREAD_ID>
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4606,13 +4616,16 @@ Options:
 ```text
 Controls and text on the page, each control with a ref for the next command
 
-Usage: kg browser snapshot <THREAD_ID>
+Usage: kg browser snapshot [OPTIONS] <THREAD_ID>
 
 Arguments:
   <THREAD_ID>
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4622,7 +4635,7 @@ Options:
 ```text
 Load another URL in the page
 
-Usage: kg browser goto <URL> <THREAD_ID>
+Usage: kg browser goto [OPTIONS] <URL> <THREAD_ID>
 
 Arguments:
   <URL>
@@ -4632,6 +4645,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4641,13 +4657,16 @@ Options:
 ```text
 Go back in the page's history
 
-Usage: kg browser back <THREAD_ID>
+Usage: kg browser back [OPTIONS] <THREAD_ID>
 
 Arguments:
   <THREAD_ID>
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4657,13 +4676,16 @@ Options:
 ```text
 Go forward in the page's history
 
-Usage: kg browser forward <THREAD_ID>
+Usage: kg browser forward [OPTIONS] <THREAD_ID>
 
 Arguments:
   <THREAD_ID>
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4673,13 +4695,16 @@ Options:
 ```text
 Load the page again
 
-Usage: kg browser reload <THREAD_ID>
+Usage: kg browser reload [OPTIONS] <THREAD_ID>
 
 Arguments:
   <THREAD_ID>
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4689,7 +4714,7 @@ Options:
 ```text
 Click the control with this ref
 
-Usage: kg browser click <ref> <THREAD_ID>
+Usage: kg browser click [OPTIONS] <ref> <THREAD_ID>
 
 Arguments:
   <ref>
@@ -4699,6 +4724,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4721,6 +4749,9 @@ Options:
       --file <PATH>
           Read the text from this path, or `-` for stdin
 
+      --tab <ID>
+          
+
       --thread-id <THREAD_ID>
           [env: KG_THREAD_ID=]
 
@@ -4733,7 +4764,7 @@ Options:
 ```text
 Insert text into the focused control
 
-Usage: kg browser type <TEXT> <THREAD_ID>
+Usage: kg browser type [OPTIONS] <TEXT> <THREAD_ID>
 
 Arguments:
   <TEXT>
@@ -4743,6 +4774,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4752,7 +4786,7 @@ Options:
 ```text
 Press enter, escape, tab, a letter, or an arrow
 
-Usage: kg browser press <KEY> <THREAD_ID>
+Usage: kg browser press [OPTIONS] <KEY> <THREAD_ID>
 
 Arguments:
   <KEY>
@@ -4762,6 +4796,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4771,7 +4808,7 @@ Options:
 ```text
 Choose a <select> option by value or label
 
-Usage: kg browser select <ref> <OPTION> <THREAD_ID>
+Usage: kg browser select [OPTIONS] <ref> <OPTION> <THREAD_ID>
 
 Arguments:
   <ref>
@@ -4784,6 +4821,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4793,7 +4833,7 @@ Options:
 ```text
 Scroll the page by dy pixels
 
-Usage: kg browser scroll <DY> <THREAD_ID>
+Usage: kg browser scroll [OPTIONS] <DY> <THREAD_ID>
 
 Arguments:
   <DY>
@@ -4803,6 +4843,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4822,6 +4865,9 @@ Options:
       --path <PATH>
           File to write. Omit to write under the data directory
 
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4838,6 +4884,79 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+  -h, --help
+          Print help
+```
+
+## `kg browser tabs`
+
+```text
+List the Browser's tabs
+
+Usage: kg browser tabs <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg browser tab-new`
+
+```text
+Open a new Browser tab, optionally at a URL
+
+Usage: kg browser tab-new [OPTIONS] <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --url <URL>
+          
+
+  -h, --help
+          Print help
+```
+
+## `kg browser tab-select`
+
+```text
+Select the Browser tab with this id
+
+Usage: kg browser tab-select <id> <THREAD_ID>
+
+Arguments:
+  <id>
+          
+
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg browser tab-close`
+
+```text
+Close a Browser tab; the active tab when id is omitted
+
+Usage: kg browser tab-close [OPTIONS] <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```

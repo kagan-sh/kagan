@@ -63,11 +63,12 @@ fn an_idle_drive_ends_before_the_next_command(cx: &mut TestAppContext) {
                         url: "https://example.com/".into(),
                         used: stale(now),
                     });
-                    kagan.browser.page.close();
+                    kagan.browser.tabs.active_mut().page = super::super::page::BrowserPage::Closed;
                     if begin {
                         kagan
                             .begin_open(
                                 &owner,
+                                None,
                                 &page_url("example.com").expect("a URL"),
                                 now,
                                 window,
@@ -75,7 +76,7 @@ fn an_idle_drive_ends_before_the_next_command(cx: &mut TestAppContext) {
                             )
                             .map(|_| ())
                     } else {
-                        kagan.require(&owner, now, window, cx).map(|_| ())
+                        kagan.require(&owner, None, now, window, cx).map(|_| ())
                     }
                 })
             })
@@ -117,11 +118,12 @@ fn another_thread_is_refused_with_the_owners_name(cx: &mut TestAppContext) {
                         url: String::new(),
                         used: now,
                     });
-                    kagan.browser.page.close();
+                    kagan.browser.tabs.active_mut().page = super::super::page::BrowserPage::Closed;
                     if begin {
                         kagan
                             .begin_open(
                                 &caller,
+                                None,
                                 &page_url("example.com").expect("a URL"),
                                 now,
                                 window,
@@ -129,7 +131,7 @@ fn another_thread_is_refused_with_the_owners_name(cx: &mut TestAppContext) {
                             )
                             .map(|_| ())
                     } else {
-                        kagan.require(&caller, now, window, cx).map(|_| ())
+                        kagan.require(&caller, None, now, window, cx).map(|_| ())
                     }
                 })
             })
@@ -158,6 +160,7 @@ fn a_browser_screenshot_writes_a_png_from_the_fake_page_host(cx: &mut TestAppCon
     let explicit = Op::Browser(BrowserOp::Screenshot {
         path: Some(path.clone()),
         thread_id: owner.clone(),
+        tab: None,
     });
     let task = cx.update(|cx| Workspace::dispatch(explicit, cx));
     assert_eq!(
@@ -173,6 +176,7 @@ fn a_browser_screenshot_writes_a_png_from_the_fake_page_host(cx: &mut TestAppCon
     let defaulted = Op::Browser(BrowserOp::Screenshot {
         path: None,
         thread_id: owner,
+        tab: None,
     });
     let task = cx.update(|cx| Workspace::dispatch(defaulted, cx));
     let Ok(OpResult::Capture {
@@ -192,5 +196,146 @@ fn a_browser_screenshot_writes_a_png_from_the_fake_page_host(cx: &mut TestAppCon
     assert_eq!(
         image::open(&path).expect("screenshot is a PNG").to_rgba8(),
         image
+    );
+}
+
+#[gpui::test]
+fn browser_tabs_list_create_select_close_and_default_to_the_active_tab(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, _| {
+            kagan.drive_browser_for_test(owner.clone(), "https://example.test/start");
+        });
+    });
+    let dispatch = |cx: &mut TestAppContext, op: BrowserOp| {
+        let task = cx.update(|cx| Workspace::dispatch(Op::Browser(op), cx));
+        cx.foreground_executor().block_test(task)
+    };
+    let tabs = |cx: &mut TestAppContext| {
+        let Ok(OpResult::BrowserTabs(tabs)) = dispatch(
+            cx,
+            BrowserOp::Tabs {
+                thread_id: owner.clone(),
+            },
+        ) else {
+            panic!("browser tabs");
+        };
+        tabs
+    };
+
+    let first = tabs(cx);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].id, 1);
+    assert!(first[0].active);
+    assert_eq!(first[0].url, "https://example.test/start");
+    assert_eq!(first[0].title, "example.test");
+
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::TabNew {
+                url: None,
+                thread_id: owner.clone()
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    let created = tabs(cx);
+    assert_eq!(created.len(), 2);
+    assert_eq!(created[1].id, 2);
+    assert!(created[1].active);
+    assert_eq!(created[1].title, "New tab");
+
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::TabSelect {
+                tab: 1,
+                thread_id: owner.clone()
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    let selected = tabs(cx);
+    assert!(selected[0].active);
+    assert!(!selected[1].active);
+
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::Status {
+                tab: Some(99),
+                thread_id: owner.clone()
+            }
+        ),
+        Err(OpError::NotFound("tab 99 does not exist".into()))
+    );
+
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::TabClose {
+                tab: None,
+                thread_id: owner.clone()
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    let remaining = tabs(cx);
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, 2);
+    assert!(remaining[0].active);
+
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::TabClose {
+                tab: Some(2),
+                thread_id: owner.clone()
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    let fresh = tabs(cx);
+    assert_eq!(fresh.len(), 1);
+    assert_ne!(fresh[0].id, 2);
+    assert!(fresh[0].active);
+    assert_eq!(fresh[0].title, "New tab");
+}
+
+#[gpui::test]
+fn close_ends_the_drive_after_a_new_empty_tab(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, _| {
+            kagan.drive_browser_for_test(owner.clone(), "https://example.test/start");
+        });
+    });
+    let dispatch = |cx: &mut TestAppContext, op: BrowserOp| {
+        let task = cx.update(|cx| Workspace::dispatch(Op::Browser(op), cx));
+        cx.foreground_executor().block_test(task)
+    };
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::TabNew {
+                url: None,
+                thread_id: owner.clone(),
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::Close {
+                thread_id: owner.clone(),
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    assert!(
+        cx.update(|cx| kagan.read(cx).browser_driver_for_test().is_none()),
+        "close ends the drive on an empty active tab"
     );
 }

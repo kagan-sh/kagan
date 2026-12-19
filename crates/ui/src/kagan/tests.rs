@@ -168,6 +168,7 @@ impl Kagan {
 
     /// Makes `thread` the one driving the browser. No native page is built, so the tests can read the state.
     pub(crate) fn drive_browser_for_test(&mut self, thread: kg_domain::ThreadId, url: &str) {
+        self.browser_set_active_url_for_test(url);
         self.browser.agent = Some(super::browser::Agent {
             thread,
             url: url.to_owned(),

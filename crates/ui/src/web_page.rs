@@ -3,6 +3,8 @@ use std::sync::{
     atomic::{AtomicU64, Ordering::Relaxed},
 };
 
+use browser_events::{PASSKEY_SCRIPT, event_from_ipc};
+
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Window, div,
@@ -13,7 +15,11 @@ struct LoadMark {
     started: AtomicU64,
 }
 
-type LoadSignal = (async_channel::Sender<u64>, Arc<LoadMark>);
+struct LoadSignal {
+    loads: async_channel::Sender<u64>,
+    mark: Arc<LoadMark>,
+    events: async_channel::Sender<BrowserEvent>,
+}
 
 type LoadWait = (
     async_channel::Sender<u64>,
@@ -112,6 +118,7 @@ pub(crate) struct WebPage {
     loads: async_channel::Sender<u64>,
     finished: async_channel::Receiver<u64>,
     mark: Arc<LoadMark>,
+    events: async_channel::Receiver<BrowserEvent>,
 }
 
 // kg-webview reports WebKit's `Committed` event as its `Started` event, so a load it reported is one
@@ -168,6 +175,10 @@ impl WebPage {
 
     pub(crate) fn view(&self) -> &Entity<kg_webview::WebView> {
         &self.view
+    }
+
+    pub(crate) fn events(&self) -> async_channel::Receiver<BrowserEvent> {
+        self.events.clone()
     }
 
     pub(crate) fn url(&self, cx: &App) -> String {
@@ -295,10 +306,20 @@ fn with_loads(
     builder: kg_webview::WebViewBuilder,
     loads: Option<LoadSignal>,
 ) -> kg_webview::WebViewBuilder {
-    let Some((loads, mark)) = loads else {
+    let Some(LoadSignal {
+        loads,
+        mark,
+        events,
+    }) = loads
+    else {
         return builder;
     };
-    builder.with_on_page_load_handler(move |event, _| report_load(event, &mark, &loads))
+    builder.with_on_page_load_handler(move |event, _| {
+        if event == kg_webview::PageLoadEvent::Started {
+            let _ = events.try_send(BrowserEvent::Navigated);
+        }
+        report_load(event, &mark, &loads);
+    })
 }
 
 fn report_load(
@@ -337,18 +358,35 @@ pub(crate) fn open_browser(
 ) -> Result<Entity<WebPage>, String> {
     let (loads, finished) = async_channel::unbounded();
     let mark = Arc::new(LoadMark::opening());
+    let (events, received) = async_channel::unbounded();
+    let ipc_events = events.clone();
     let view = open_surface(
         WebSurfaceKind::Browser,
         window,
         cx,
-        configure,
-        Some((loads.clone(), Arc::clone(&mark))),
+        move |builder| {
+            configure(
+                builder
+                    .with_initialization_script(PASSKEY_SCRIPT)
+                    .with_ipc_handler(move |request: kg_webview::IpcRequest| {
+                        if let Some(event) = event_from_ipc(&request.into_body()) {
+                            let _ = ipc_events.try_send(event);
+                        }
+                    }),
+            )
+        },
+        Some(LoadSignal {
+            loads: loads.clone(),
+            mark: Arc::clone(&mark),
+            events,
+        }),
     )?;
     Ok(cx.new(|_| WebPage {
         view,
         loads,
         finished,
         mark,
+        events: received,
     }))
 }
 
@@ -513,7 +551,10 @@ pub(crate) fn panel_body(note: Option<AnyElement>, page: Option<AnyElement>) -> 
     }
 }
 
+mod browser_events;
 mod pool;
+
+pub(crate) use browser_events::BrowserEvent;
 
 pub(crate) use pool::{
     Held, SyncAction, WebSurfaceState, WebViewPool, conceal_global_at, conceal_view, reveal_view,

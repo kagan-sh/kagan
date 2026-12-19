@@ -46,7 +46,9 @@ pub use automation::{
     Automation, AutomationOp, AutomationRun, AutomationTime, Clock, FAILED_RUNS_LIMIT,
     INTERVAL_MAX, RunKind, link_valid,
 };
-pub use browser::{BrowserControl, BrowserOp, BrowserSnapshot, BrowserView, PageAction};
+pub use browser::{
+    BrowserControl, BrowserOp, BrowserSnapshot, BrowserTabView, BrowserView, PageAction,
+};
 pub use check::check;
 pub use config::ConfigOp;
 pub use diagnostics::DiagnosticsOp;
@@ -308,6 +310,7 @@ pub enum OpResult {
     Theme(ThemeSettings),
     Ui(UiSnapshot),
     Browser(BrowserView),
+    BrowserTabs(Vec<BrowserTabView>),
     BrowserSnapshot(BrowserSnapshot),
     /// The controls and text a web panel's page showed a surface snapshot.
     SurfaceSnapshot(BrowserSnapshot),

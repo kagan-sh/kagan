@@ -1,4 +1,4 @@
-use gpui::Entity;
+use gpui::{Entity, EntityId};
 
 use crate::web_page::WebPage;
 
@@ -7,6 +7,8 @@ pub(in crate::kagan) enum BrowserPage {
     #[default]
     Closed,
     Open(Entity<WebPage>),
+    #[cfg(test)]
+    Fake(EntityId),
 }
 
 impl BrowserPage {
@@ -14,6 +16,8 @@ impl BrowserPage {
         match self {
             Self::Closed => None,
             Self::Open(page) => Some(page),
+            #[cfg(test)]
+            Self::Fake(_) => None,
         }
     }
 
@@ -21,20 +25,17 @@ impl BrowserPage {
         self.entity().cloned()
     }
 
-    pub(super) fn is_closed(&self) -> bool {
-        matches!(self, Self::Closed)
-    }
-
-    pub(super) fn is_open(&self, page: &Entity<WebPage>) -> bool {
-        matches!(self, Self::Open(open) if open == page)
+    pub(super) fn id(&self) -> Option<EntityId> {
+        match self {
+            Self::Closed => None,
+            Self::Open(page) => Some(page.entity_id()),
+            #[cfg(test)]
+            Self::Fake(id) => Some(*id),
+        }
     }
 
     pub(super) fn open(&mut self, page: Entity<WebPage>) {
         *self = Self::Open(page);
-    }
-
-    pub(super) fn close(&mut self) {
-        *self = Self::Closed;
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -42,6 +43,8 @@ impl BrowserPage {
         match std::mem::replace(self, Self::Closed) {
             Self::Open(page) => Some(page),
             Self::Closed => None,
+            #[cfg(test)]
+            Self::Fake(_) => None,
         }
     }
 

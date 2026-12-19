@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::check::carried_text;
 use super::{TEXT_MAX, ThreadId};
 
-/// One fixed DOM action on a page, as the Browser tab and a web panel both run it. Its text
-/// borrows the command that named it.
+/// One fixed DOM action on a page, as the Browser tab and a web panel both run it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PageAction<'a> {
     Click { ref_id: u32 },
@@ -18,44 +17,64 @@ pub enum PageAction<'a> {
     Scroll { dy: f32 },
 }
 
-/// What a thread may do with the Browser tab's one page.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum BrowserOp {
     /// Give this thread the Browser tab's page and load a URL
     Open {
         url: String,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
     /// The page this thread drives: thread, url, title, and whether the tab is drawn
     Status {
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
     /// Controls and text on the page, each control with a ref for the next command
     Snapshot {
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
     /// Load another URL in the page
     Goto {
         url: String,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
     /// Go back in the page's history
     Back {
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
     /// Go forward in the page's history
     Forward {
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
     /// Load the page again
     Reload {
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
@@ -64,6 +83,9 @@ pub enum BrowserOp {
         #[arg(value_name = "ref")]
         #[serde(rename = "ref")]
         ref_id: u32,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
@@ -80,18 +102,27 @@ pub enum BrowserOp {
         #[arg(long, value_name = "PATH")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<PathBuf>,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(long, env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
     /// Insert text into the focused control
     Type {
         text: String,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
     /// Press enter, escape, tab, a letter, or an arrow
     Press {
         key: String,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
@@ -101,6 +132,9 @@ pub enum BrowserOp {
         #[serde(rename = "ref")]
         ref_id: u32,
         option: String,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
@@ -108,6 +142,9 @@ pub enum BrowserOp {
     Scroll {
         #[arg(allow_hyphen_values = true)]
         dy: f32,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
@@ -115,11 +152,40 @@ pub enum BrowserOp {
     Screenshot {
         #[arg(long, help = "File to write. Omit to write under the data directory")]
         path: Option<PathBuf>,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
     /// Stop driving; the page stays as the person's
     Close {
+        #[arg(env = "KG_THREAD_ID")]
+        thread_id: ThreadId,
+    },
+    #[command(about = "List the Browser's tabs")]
+    Tabs {
+        #[arg(env = "KG_THREAD_ID")]
+        thread_id: ThreadId,
+    },
+    #[command(about = "Open a new Browser tab, optionally at a URL")]
+    TabNew {
+        #[arg(long, value_name = "URL")]
+        url: Option<String>,
+        #[arg(env = "KG_THREAD_ID")]
+        thread_id: ThreadId,
+    },
+    #[command(about = "Select the Browser tab with this id")]
+    TabSelect {
+        #[arg(value_name = "id")]
+        tab: u32,
+        #[arg(env = "KG_THREAD_ID")]
+        thread_id: ThreadId,
+    },
+    #[command(about = "Close a Browser tab; the active tab when id is omitted")]
+    TabClose {
+        #[arg(long, value_name = "ID")]
+        tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
@@ -131,12 +197,12 @@ impl BrowserOp {
     pub fn thread(&self) -> &ThreadId {
         match self {
             Self::Open { thread_id, .. }
-            | Self::Status { thread_id }
-            | Self::Snapshot { thread_id }
+            | Self::Status { thread_id, .. }
+            | Self::Snapshot { thread_id, .. }
             | Self::Goto { thread_id, .. }
-            | Self::Back { thread_id }
-            | Self::Forward { thread_id }
-            | Self::Reload { thread_id }
+            | Self::Back { thread_id, .. }
+            | Self::Forward { thread_id, .. }
+            | Self::Reload { thread_id, .. }
             | Self::Click { thread_id, .. }
             | Self::Fill { thread_id, .. }
             | Self::Type { thread_id, .. }
@@ -144,7 +210,37 @@ impl BrowserOp {
             | Self::Select { thread_id, .. }
             | Self::Scroll { thread_id, .. }
             | Self::Screenshot { thread_id, .. }
-            | Self::Close { thread_id } => thread_id,
+            | Self::Close { thread_id }
+            | Self::Tabs { thread_id }
+            | Self::TabNew { thread_id, .. }
+            | Self::TabSelect { thread_id, .. }
+            | Self::TabClose { thread_id, .. } => thread_id,
+        }
+    }
+
+    /// The tab this verb names with `--tab`, or `None` for the active tab or a tab verb.
+    #[must_use]
+    pub fn tab(&self) -> Option<u32> {
+        match self {
+            Self::Open { tab, .. }
+            | Self::Status { tab, .. }
+            | Self::Snapshot { tab, .. }
+            | Self::Goto { tab, .. }
+            | Self::Back { tab, .. }
+            | Self::Forward { tab, .. }
+            | Self::Reload { tab, .. }
+            | Self::Click { tab, .. }
+            | Self::Fill { tab, .. }
+            | Self::Type { tab, .. }
+            | Self::Press { tab, .. }
+            | Self::Select { tab, .. }
+            | Self::Scroll { tab, .. }
+            | Self::Screenshot { tab, .. } => *tab,
+            Self::Close { .. }
+            | Self::Tabs { .. }
+            | Self::TabNew { .. }
+            | Self::TabSelect { .. }
+            | Self::TabClose { .. } => None,
         }
     }
 
@@ -172,7 +268,11 @@ impl BrowserOp {
             | Self::Forward { .. }
             | Self::Reload { .. }
             | Self::Screenshot { .. }
-            | Self::Close { .. } => return None,
+            | Self::Close { .. }
+            | Self::Tabs { .. }
+            | Self::TabNew { .. }
+            | Self::TabSelect { .. }
+            | Self::TabClose { .. } => return None,
         })
     }
 }
@@ -187,6 +287,16 @@ pub struct BrowserView {
     pub title: String,
     /// Whether the driven page is the tab on screen.
     pub shown: bool,
+}
+
+/// One Browser tab as `tabs` lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserTabView {
+    pub id: u32,
+    pub active: bool,
+    pub url: String,
+    pub title: String,
 }
 
 /// Controls and text read from the page. Text is what a person can read on it.
@@ -229,7 +339,11 @@ pub(super) fn check_page_action(action: &PageAction<'_>) -> Result<(), String> {
 
 pub(super) fn browser_check(op: &BrowserOp) -> Result<(), String> {
     match op {
-        BrowserOp::Open { url, .. } | BrowserOp::Goto { url, .. } if url.trim().is_empty() => {
+        BrowserOp::Open { url, .. }
+        | BrowserOp::Goto { url, .. }
+        | BrowserOp::TabNew { url: Some(url), .. }
+            if url.trim().is_empty() =>
+        {
             Err("type a web address, such as example.com".into())
         }
         BrowserOp::Fill { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
