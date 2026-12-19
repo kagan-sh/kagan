@@ -5,10 +5,12 @@ use crate::Workspace;
 
 #[cfg(unix)]
 use super::stopped_worktree;
+#[cfg(unix)]
+use super::wait_until_settled;
 use super::{
     Fixture, SshRewrite, answer_approve, dispatch_delete, environment_of, expect_project,
     expect_thread, git_in, hold_removal, op, pending_delete, program, run_in, started,
-    started_personal, stop, thread, wait_until_gone, wait_until_settled,
+    started_personal, stop, thread, wait_until_gone,
 };
 #[cfg(unix)]
 use super::{archive, empty_repo, hold_run, remove_project, repo_dir, stop_and_wait, worktree_run};
