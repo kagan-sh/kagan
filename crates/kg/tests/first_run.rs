@@ -2,11 +2,7 @@
 #![cfg(unix)]
 #![cfg_attr(
     unix,
-    expect(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "a test stops at the first broken step"
-    )
+    expect(clippy::unwrap_used, reason = "a test stops at the first broken step")
 )]
 
 #[cfg(unix)]
@@ -192,7 +188,7 @@ fn first_run_commands() -> Vec<Vec<String>> {
 
 #[cfg(target_os = "macos")]
 fn distinct_colours(path: &Path) -> usize {
-    let image = image::open(path).expect("the capture is a PNG").to_rgba8();
+    let image = image::open(path).unwrap().to_rgba8();
     image
         .pixels()
         .map(|pixel| pixel.0)
