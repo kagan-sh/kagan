@@ -36,9 +36,14 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_Globalizati
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 gpui-fast-platform.workspace = true
+objc2-foundation = { workspace = true, features = ["NSRunLoop"] }
 
 [[test]]
 name = "macos_webview_keys"
+harness = false
+
+[[test]]
+name = "macos_remove_data_store"
 harness = false
 
 [lints]
