@@ -124,9 +124,12 @@ impl MasterPty {
 }
 
 impl PtyPair {
-    #[expect(
-        clippy::cast_lossless,
-        reason = "TIOCSCTTY is c_uint on macOS while ioctl takes c_ulong"
+    #[cfg_attr(
+        target_os = "macos",
+        expect(
+            clippy::cast_lossless,
+            reason = "TIOCSCTTY is c_uint on macOS while ioctl takes c_ulong"
+        )
     )]
     pub(crate) fn spawn_command(&self, builder: CommandBuilder) -> io::Result<Child> {
         let mut command = builder.into_command();

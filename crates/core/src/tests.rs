@@ -2406,6 +2406,7 @@ fn wait_until_gone(path: &Path, cx: &mut TestAppContext) {
     panic!("{} was never removed", path.display());
 }
 
+#[cfg(unix)]
 fn wait_until_settled(cx: &mut TestAppContext) {
     for _ in 0..400 {
         cx.executor()

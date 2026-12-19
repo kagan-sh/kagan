@@ -16,7 +16,8 @@ target 35000
 # Cost: vendor Rust fell from 93678 to 80085 (-13593) by removing the unreferenced widget, input sub-widget and touch-selection code required by RUST-08/09/11 and the vendor safety/upstream cleanup.
 # Cost: RUST-10/12/13 stripped unused vendor/kit text subsystems and widgets, removed the theme registry and unused deps, and replaced the kit controls in kagan: vendor Rust fell from 80085 to 67150 (-12935). Native controls add lines to kagan/controls.rs (ceiling 699) and kagan/ask_form.rs (ceiling 605).
 # Cost: review fixes delete unused theme parsing and give the font-weight parse error a typed error: vendor Rust fell from 67150 to 67123 (-27).
-vendor_ceiling 67123
+# Cost: stage 5 CI hygiene inlines the kg-kit a11y text tests into a11y_text.rs so cargo shear links them: vendor Rust rose from 67123 to 67160 (+37).
+vendor_ceiling 67160
 # Cost: the audit web panel and webview fixes added lines to crates/ui/src/kagan/web_panel/native.rs (ceiling 915, including the shared bounded deferred busy reply helper), crates/ui/src/ui_driver.rs (744), web_page.rs (587), web.rs (647), kagan/chat/prototype.rs (599, via the one pool eviction rule and one build result mapping), and crates/webview/src/macos/delegates.rs (913) plus the Linux webview (606) and GTK pump (mod.rs ceiling 398).
 # Cost: Wave R4 performance work shares the Arc grid and caches shaped glyph lines in crates/ui/src/terminal.rs (ceiling 722) and detaches plugin boot behind a readiness gate in crates/plugins/src/runtime/host/mod.rs (ceiling 763).
 # Cost: the loading page background added page_background and its builder call in crates/ui/src/web_page.rs (ceiling 611 after panel_builder/browser_builder split), painted_background and with_background_color in crates/webview/src/lib.rs, live theme repaint in web_panel/native.rs (ceiling 937), and set_background_color in each platform's webview (Linux ceiling 665, Windows ceiling 953).

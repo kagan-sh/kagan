@@ -60,7 +60,7 @@ fn a_blocked_removal_is_shown_and_can_be_tried_again(cx: &mut TestAppContext) {
     click(cx, window, &format!("retry-removal-{}", environment.id.0));
     wait_until(cx, |cx| {
         environment = environment_of(cx, &thread);
-        !environment.path.exists()
+        !environment.path.exists() && environment.error.is_none()
     });
     assert!(!environment.path.exists(), "{environment:?}");
     assert!(environment.error.is_none(), "{environment:?}");
