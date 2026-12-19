@@ -1,9 +1,5 @@
 #![cfg(unix)]
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "a test stops at the first broken step"
-)]
+#![expect(clippy::unwrap_used, reason = "a test stops at the first broken step")]
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};

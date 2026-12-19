@@ -24,10 +24,10 @@ vendor_ceiling 80085
 # Cost: kg ui page-ref drag shares the page script path with click and rigs a page drag (ceiling ui_driver.rs 811).
 # Cost: page drags share the held-drag refusal and drop-side fraction (ceiling ui_driver.rs 816).
 # Cost: H6 failed-load and dead-server notes route through the FX5 page-failure path in web_panel/native.rs (ceiling 933); kg-webview reports failed loads on macOS (delegates.rs ceiling 970), Linux (webview.rs ceiling 652) and Windows (webview.rs ceiling 933), with the supervisor drain readers at 595 lines.
-allow_expect 26
+allow_expect 24
 # Cost: S3 exclusive slot indicators and openNewThread add host indicator resolution and sidebar DTO fields (ui_host.rs ceiling 319, threads.rs ceiling 342).
-crates/plugins/src/runtime/ui_host.rs 321
-crates/plugins/src/runtime/process.rs 430
+crates/plugins/src/runtime/ui_host.rs 343
+crates/plugins/src/runtime/process.rs 434
 crates/plugins/src/runtime/threads.rs 345
 crates/plugins/src/runtime/host/activation.rs 284
 crates/plugins/src/runtime/host/mod.rs 763
@@ -36,9 +36,9 @@ crates/ui/src/kagan/sidebar/list.rs 540
 crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 171
 crates/ui/src/kagan/chat/edit.rs 787
-crates/domain/src/event.rs 605
+crates/domain/src/event.rs 606
 crates/domain/src/op/thread.rs 508
-crates/store/src/store/thread.rs 719
+crates/store/src/store/thread.rs 720
 crates/ui/src/kagan/chat/part.rs 995
 crates/ui/src/kagan/chat/body.rs 739
 crates/ui/src/kagan/chat/attach.rs 994
@@ -50,7 +50,7 @@ crates/ui/src/kagan/picker/render.rs 563
 crates/kg/src/socket.rs 322
 crates/plugins/src/authoring/manifest/mod.rs 270
 crates/core/src/automation/mod.rs 650
-crates/core/src/environment/mod.rs 628
+crates/core/src/environment/mod.rs 634
 crates/ui/src/kagan/archived.rs 767
 crates/ui/src/kagan/ask_card.rs 927
 crates/ui/src/kagan/shown.rs 142
@@ -69,19 +69,19 @@ crates/ui/src/kagan/controls.rs 675
 crates/ui/src/kagan/settings/installed.rs 589
 crates/ui/src/kagan/automations/mod.rs 719
 crates/ui/src/kagan/automations/draft.rs 430
-crates/core/src/thread/agent.rs 431
+crates/core/src/thread/agent.rs 434
 crates/core/src/thread/run.rs 637
-crates/core/src/workspace/mod.rs 670
-crates/ui/src/web_page.rs 566
+crates/core/src/workspace/mod.rs 696
+crates/ui/src/web_page.rs 568
 crates/terminal/src/pty.rs 293
-crates/ui/src/kagan/web_panel/native.rs 490
+crates/ui/src/kagan/web_panel/native.rs 500
 crates/ui/src/ui_driver.rs 816
 crates/ui/src/web.rs 651
 crates/webview/src/macos/delegates.rs 499
-crates/webview/src/linux/webview.rs 582
+crates/webview/src/linux/webview.rs 605
 crates/webview/src/linux/mod.rs 398
-crates/webview/src/windows/mod.rs 353
-crates/webview/src/windows/webview.rs 499
+crates/webview/src/windows/mod.rs 361
+crates/webview/src/windows/webview.rs 509
 crates/watch/src/windows.rs 544
 # Cost: product Rust went from epic/decouple-deps's 159918 to 160064 (+146), tests not counted: `powers.sidecar` manifest parsing and refusals, grant within/intersect/lines, one install card line per entry, and the docs and skill sentences. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 744 for the sidecar check and shown programs.
 # Cost: FX7 raises manifest/mod.rs to 755 for the grant agent-text hash field and its call; the hash itself and the exec-program list live in new manifest/agent_text.rs and manifest/programs.rs.
@@ -96,3 +96,6 @@ crates/ui/src/kagan/browser.rs 605
 crates/ui/src/kagan/browser/agent.rs 691
 crates/ui/src/kagan/shell.rs 612
 # Cost: RUST-07/28 background attachment staging and cached chat card/agent state add 40 lines to crates/ui/src/kagan/chat/attach.rs (ceiling 994), and RUST-28 embeds the cards entity in crates/ui/src/kagan/chat/composer.rs (ceiling 749); RUST-19's held-paste assertion adds a test-only accessor in crates/ui/src/terminal.rs (ceiling 727).
+crates/core/src/http.rs 622
+crates/domain/src/op/check.rs 604
+# Cost: Wave R5 Rust maintainability adds lock/log helpers, typed errors, Debug impls, webview parity fixes, and bool-to-enum changes across crates; ceilings raised for the listed files.

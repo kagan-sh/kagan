@@ -149,7 +149,7 @@ impl Store {
     /// stderr, since nothing else can tell the person.
     pub(crate) fn note(&self, id: &PluginId, level: crate::Level, message: &str) {
         if let Err(error) = self.log(id, level, message) {
-            eprintln!("kg: plugin log: {error}");
+            kg_core::log::error(format_args!("plugin log: {error}"));
         }
     }
 

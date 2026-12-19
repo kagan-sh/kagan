@@ -23,7 +23,7 @@ impl RawWebView {
     }
 }
 
-fn surface_image(surface: &gtk::cairo::Surface) -> Result<Vec<u8>, CaptureError> {
+fn surface_image(surface: &gtk::cairo::Surface) -> Result<crate::Image, CaptureError> {
     let image = ImageSurface::try_from(surface.clone()).map_err(|_| CaptureError::Unavailable)?;
     image.flush();
     let width = u32::try_from(image.width()).map_err(|_| CaptureError::Unavailable)?;
@@ -33,14 +33,30 @@ fn surface_image(surface: &gtk::cairo::Surface) -> Result<Vec<u8>, CaptureError>
     if !matches!(format, Format::ARgb32 | Format::Rgb24) {
         return Err(CaptureError::Unavailable);
     }
+    let row_bytes = usize::try_from(width)
+        .ok()
+        .and_then(|width| width.checked_mul(4))
+        .ok_or(CaptureError::Unavailable)?;
+    if stride < row_bytes {
+        return Err(CaptureError::Unavailable);
+    }
+    let height_usize = usize::try_from(height).map_err(|_| CaptureError::Unavailable)?;
     let mut pixels = Vec::new();
+    pixels.reserve(
+        height_usize
+            .checked_mul(stride)
+            .ok_or(CaptureError::Unavailable)?,
+    );
     image
         .with_data(|data| {
-            pixels.reserve(usize::try_from(height).unwrap_or(0) * stride);
-            for y in 0..usize::try_from(height).unwrap_or(0) {
+            for y in 0..height_usize {
                 let row_start = y * stride;
-                let row_end = row_start + usize::try_from(width).unwrap_or(0) * 4;
-                let row = &data[row_start..row_end];
+                let Some(row_end) = row_start.checked_add(row_bytes) else {
+                    return;
+                };
+                let Some(row) = data.get(row_start..row_end) else {
+                    return;
+                };
                 for pixel in row.as_chunks::<4>().0 {
                     let (red, green, blue, alpha) = if format == Format::Rgb24 {
                         (pixel[2], pixel[1], pixel[0], 255)
@@ -63,7 +79,8 @@ fn surface_image(surface: &gtk::cairo::Surface) -> Result<Vec<u8>, CaptureError>
             }
         })
         .map_err(|error| CaptureError::Failed(error.to_string()))?;
-    let image =
-        image::RgbaImage::from_raw(width, height, pixels).ok_or(CaptureError::Unavailable)?;
-    crate::capture::encode_png(&image)
+    if pixels.len() != height_usize.saturating_mul(row_bytes) {
+        return Err(CaptureError::Unavailable);
+    }
+    image::RgbaImage::from_raw(width, height, pixels).ok_or(CaptureError::Unavailable)
 }

@@ -157,6 +157,14 @@ pub(crate) fn empty_row(id: &'static str, name: &str, text: String, cx: &App) ->
         .into_any_element()
 }
 
+#[derive(Default)]
+pub(crate) struct ListOptions {
+    pub(crate) min_h: Option<Pixels>,
+    pub(crate) pad_right: Option<Pixels>,
+    pub(crate) fade_ids: Option<(&'static str, &'static str)>,
+    pub(crate) facts: Option<Facts>,
+}
+
 pub(crate) fn scrolled_list(
     id: &'static str,
     scroll: &ScrollHandle,
@@ -165,45 +173,39 @@ pub(crate) fn scrolled_list(
     fill: Hsla,
     cx: &App,
 ) -> gpui::Div {
-    scrolled_list_with(
-        id,
-        scroll,
-        max_h,
-        px(0.),
-        px(0.),
-        rows,
-        fill,
-        None,
-        None,
-        cx,
-    )
+    scrolled_list_with(id, scroll, max_h, rows, fill, ListOptions::default(), cx)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shared scrollable-list primitive with optional min-height, gutter, fade IDs, and facts"
-)]
 pub(crate) fn scrolled_list_with(
     id: &'static str,
     scroll: &ScrollHandle,
     max_h: Pixels,
-    min_h: Pixels,
-    pad_right: Pixels,
     rows: Vec<AnyElement>,
     fill: Hsla,
-    fade_ids: Option<(&'static str, &'static str)>,
-    facts: Option<Facts>,
+    options: ListOptions,
     cx: &App,
 ) -> gpui::Div {
+    let ListOptions {
+        min_h,
+        pad_right,
+        fade_ids,
+        facts,
+    } = options;
     let offset = scroll.offset().y;
     let above = offset < px(0.);
     let below = offset > -scroll.max_offset().y + px(fixed::SCROLL_EDGE);
-    let list = v_flex()
-        .id(id)
-        .w_full()
-        .max_h(max_h)
-        .when(min_h > px(0.), |l| l.min_h(min_h))
-        .when(pad_right > px(0.), |l| l.pr(pad_right))
+    let list = v_flex().id(id).w_full().max_h(max_h);
+    let list = if let Some(min_h) = min_h {
+        list.min_h(min_h)
+    } else {
+        list
+    };
+    let list = if let Some(pad_right) = pad_right {
+        list.pr(pad_right)
+    } else {
+        list
+    };
+    let list = list
         .track_scroll(scroll)
         .overflow_y_scroll()
         .children(rows)

@@ -19,7 +19,7 @@ struct Unread(HashSet<String>);
 impl Unread {
     fn once(&mut self, key: &str, line: impl FnOnce() -> String) {
         if self.0.insert(key.to_owned()) {
-            eprintln!("kg: {}", line());
+            crate::log::error(format_args!("{}", line()));
         }
     }
 }

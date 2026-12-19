@@ -37,11 +37,25 @@ fn leaks_token(key: &OsStr) -> bool {
     key == "SSH_AUTH_SOCK" || key.starts_with("GH_")
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProgramOrigin {
+    HostSearch,
+    DataDir,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EnvMode {
+    Isolated,
+    Inherit,
+}
+
 fn filtered_env(
     vars: impl Iterator<Item = (OsString, OsString)>,
-    inherit: bool,
-    from_data: bool,
+    env: EnvMode,
+    origin: ProgramOrigin,
 ) -> Vec<(OsString, OsString)> {
+    let inherit = matches!(env, EnvMode::Inherit);
+    let from_data = matches!(origin, ProgramOrigin::DataDir);
     vars.filter(|(key, _)| {
         !is_kagan_env(key) && (inherit || env_allowed(key)) && (!from_data || !leaks_token(key))
     })
@@ -50,19 +64,19 @@ fn filtered_env(
 
 pub(crate) fn command(
     program: &Path,
-    from_data: bool,
+    origin: ProgramOrigin,
     args: &[String],
     cwd: &Path,
-    inherit: bool,
+    env_mode: EnvMode,
     extra: Vec<(OsString, OsString)>,
 ) -> Result<Command, HostError> {
     let path = kg_process::user_path().and_then(|path| absolute_only(&path));
     let mut env = with_path(
-        filtered_env(std::env::vars_os(), inherit, from_data),
+        filtered_env(std::env::vars_os(), env_mode, origin),
         path.as_deref(),
     );
     env.extend(extra);
-    let program = if from_data {
+    let program = if matches!(origin, ProgramOrigin::DataDir) {
         program.to_owned()
     } else {
         find_program(program, path.as_deref(), pathext().as_deref())
@@ -143,12 +157,20 @@ mod tests {
             (OsString::from("HOME"), OsString::from("/home")),
         ];
         assert_eq!(
-            filtered_env(vars.iter().cloned(), false, false),
+            filtered_env(
+                vars.iter().cloned(),
+                EnvMode::Isolated,
+                ProgramOrigin::HostSearch
+            ),
             [(OsString::from("HOME"), OsString::from("/home"))],
             "the allowlist keeps HOME and drops the host's own names"
         );
         assert_eq!(
-            filtered_env(vars.iter().cloned(), true, false),
+            filtered_env(
+                vars.iter().cloned(),
+                EnvMode::Inherit,
+                ProgramOrigin::HostSearch
+            ),
             [(OsString::from("HOME"), OsString::from("/home"))],
             "env inherit still drops the host's own names"
         );
@@ -221,7 +243,7 @@ mod tests {
                 std::ffi::OsString::from(value),
             )
         });
-        let kept: Vec<_> = filtered_env(vars, false, false)
+        let kept: Vec<_> = filtered_env(vars, EnvMode::Isolated, ProgramOrigin::HostSearch)
             .into_iter()
             .map(|(key, value)| {
                 (
@@ -267,7 +289,11 @@ mod tests {
             (OsString::from("KG_SOCKET"), OsString::from("/sock")),
             (OsString::from("HOME"), OsString::from("/home")),
         ];
-        let host = filtered_env(vars.iter().cloned(), true, false);
+        let host = filtered_env(
+            vars.iter().cloned(),
+            EnvMode::Inherit,
+            ProgramOrigin::HostSearch,
+        );
         for token in ["GH_TOKEN", "SSH_AUTH_SOCK"] {
             assert!(
                 host.iter().any(|(key, _)| key == OsStr::new(token)),
@@ -275,7 +301,11 @@ mod tests {
             );
         }
         assert_eq!(
-            filtered_env(vars.iter().cloned(), true, true),
+            filtered_env(
+                vars.iter().cloned(),
+                EnvMode::Inherit,
+                ProgramOrigin::DataDir
+            ),
             [(OsString::from("HOME"), OsString::from("/home"))],
             "a data binary drops tokens and host names"
         );

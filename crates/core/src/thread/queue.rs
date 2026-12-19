@@ -307,7 +307,7 @@ pub(crate) async fn drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut 
     match next {
         Some(Next::Row(row)) => {
             if let Err(error) = send_row(this, id, 0, row, cx).await {
-                eprintln!("kg: could not send a waiting message: {error}");
+                crate::log::error(format_args!("could not send a waiting message: {error}"));
             }
         }
         // A drain already has a row out for its prompt; it sends the next one when that ends.

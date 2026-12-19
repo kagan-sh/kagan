@@ -26,7 +26,7 @@ mod keymap;
 mod lifecycle;
 mod plugins;
 pub(crate) mod questions;
-pub use questions::NO_ONE_HERE;
+pub use questions::{ConfirmRole, NO_ONE_HERE};
 pub(crate) mod recovery;
 mod screens;
 mod state;
@@ -118,6 +118,24 @@ pub(crate) enum Request {
 type Envelope = (Request, Sender<Result<OpResult>>);
 
 /// The operations core hands to the plugin host.
+impl std::fmt::Debug for PluginRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match self {
+            Self::Warnings => "Warnings",
+            Self::Commands => "Commands",
+            Self::Tools { .. } => "Tools",
+            Self::CallTool { .. } => "CallTool",
+            Self::Instruct { .. } => "Instruct",
+            Self::Logs => "Logs",
+            Self::Plugin(..) => "Plugin",
+            Self::Keymap(..) => "Keymap",
+            Self::SafeMode(..) => "SafeMode",
+            Self::SafeModeActive => "SafeModeActive",
+        };
+        f.write_str(name)
+    }
+}
+
 pub enum PluginRequest {
     Warnings,
     /// The `kg` commands of every running plugin, for the generated plugin-commands skill.
@@ -153,6 +171,14 @@ pub(crate) enum PreviewMode {
     Off,
     Headless,
     Interactive,
+}
+
+impl std::fmt::Debug for Workspace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Workspace")
+            .field("data_dir", &self.data_dir)
+            .finish_non_exhaustive()
+    }
 }
 
 pub struct Workspace {
@@ -476,8 +502,8 @@ impl Workspace {
             id: id.clone(),
             title: title.clone(),
         });
-        if let Err(message) = kg_domain::check(&op) {
-            return Task::ready(Err(OpError::Invalid(message)));
+        if let Err(error) = kg_domain::check(&op) {
+            return Task::ready(Err(OpError::Invalid(error.to_string())));
         }
         let Some(global) = cx.try_global::<WorkspaceGlobal>() else {
             return Task::ready(Err(OpError::Failed("workspace is not open".into())));
@@ -509,8 +535,8 @@ impl Workspace {
         origin: Option<MessageOrigin>,
         cx: &mut App,
     ) -> Task<Result<OpResult>> {
-        if let Err(message) = kg_domain::check(&op) {
-            return Task::ready(Err(OpError::Invalid(message)));
+        if let Err(error) = kg_domain::check(&op) {
+            return Task::ready(Err(OpError::Invalid(error.to_string())));
         }
         let Some(global) = cx.try_global::<WorkspaceGlobal>() else {
             return Task::ready(Err(OpError::Failed("workspace is not open".into())));

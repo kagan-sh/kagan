@@ -122,7 +122,9 @@ fn focus_page(plugin: &PluginId, panel: &str, cx: &mut App) {
         return;
     };
     if let Err(error) = view.read(cx).focus() {
-        eprintln!("kg: a web panel could not take keyboard focus: {error}");
+        kg_core::log::error(format_args!(
+            "a web panel could not take keyboard focus: {error}"
+        ));
     }
 }
 
@@ -209,7 +211,9 @@ pub(super) fn evaluate(
     if super::tests::fake_known(plugin, panel) {
         let url = super::tests::fake_url(plugin, panel);
         if !super::drive::own_origin(plugin, &url) {
-            eprintln!("kg: a web panel message was dropped: the page is not the plugin's own");
+            kg_core::log::error(format_args!(
+                "a web panel message was dropped: the page is not the plugin's own"
+            ));
             return Ok(());
         }
         super::tests::record_script(plugin, panel, script);
@@ -220,9 +224,9 @@ pub(super) fn evaluate(
     };
     let url = view.read(cx).url();
     if !super::drive::own_origin(plugin, &url) {
-        eprintln!(
-            "kg: a web panel message for {plugin} {panel} was dropped: the page is not the plugin's own"
-        );
+        kg_core::log::error(format_args!(
+            "a web panel message for {plugin} {panel} was dropped: the page is not the plugin's own"
+        ));
         return Ok(());
     }
     view.update(cx, |view, _| {
@@ -466,13 +470,19 @@ fn paint_theme(view: &Entity<kg_webview::WebView>, cx: &mut App) {
     let script = web::theme_refresh(cx);
     view.update(cx, |view, _| {
         if let Err(error) = view.set_theme(native) {
-            eprintln!("kg: a web panel could not take the theme: {error}");
+            kg_core::log::error(format_args!(
+                "a web panel could not take the theme: {error}"
+            ));
         }
         if let Err(error) = view.set_background_color(background) {
-            eprintln!("kg: a web panel could not take the background color: {error}");
+            kg_core::log::error(format_args!(
+                "a web panel could not take the background color: {error}"
+            ));
         }
         if let Err(error) = view.evaluate_script(&script) {
-            eprintln!("kg: a web panel could not refresh its colors: {error}");
+            kg_core::log::error(format_args!(
+                "a web panel could not refresh its colors: {error}"
+            ));
         }
     });
 }

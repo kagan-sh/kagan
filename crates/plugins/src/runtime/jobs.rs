@@ -19,9 +19,7 @@ type Fields = Map<String, Value>;
 pub(crate) type Reply = Result<Value, String>;
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    kg_process::lock(mutex)
 }
 
 pub(crate) const PAGE_PENDING_CAP: usize = 32;

@@ -171,7 +171,9 @@ fn later(cx: &mut App) {
     if crate::synthetic::refuse_for_person() {
         return;
     }
-    let download = Updater::global(cx).update(cx, |updater, cx| updater.download(true, cx));
+    let download = Updater::global(cx).update(cx, |updater, cx| {
+        updater.download(kg_core::InstallWhen::AtQuit, cx)
+    });
     cx.spawn(async move |cx| {
         if let Err(error) = download.await {
             cx.update(|cx| say(format!("Could not install the update: {error}"), cx));
@@ -220,7 +222,7 @@ fn install(cx: &mut App) {
         if matches!(updater.state(), UpdateState::Ready { .. }) {
             gpui::Task::ready(Ok(()))
         } else {
-            updater.download(false, cx)
+            updater.download(kg_core::InstallWhen::Now, cx)
         }
     });
     cx.spawn(async move |cx| {

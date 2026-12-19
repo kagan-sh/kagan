@@ -130,13 +130,14 @@ pub(crate) fn page_point(origin: Point<Pixels>, position: Point<Pixels>, scale: 
 
 fn rounded_i32(value: f64) -> i32 {
     let rounded = value.round();
-    if rounded.is_finite() && rounded >= f64::from(i32::MIN) && rounded <= f64::from(i32::MAX) {
-        // SAFETY: the value is finite and inside the i32 range.
-        unsafe { rounded.to_int_unchecked::<i32>() }
-    } else if rounded.is_sign_negative() {
+    if rounded.is_nan() {
+        0
+    } else if rounded >= f64::from(i32::MAX) {
+        i32::MAX
+    } else if rounded <= f64::from(i32::MIN) {
         i32::MIN
     } else {
-        i32::MAX
+        rounded as i32
     }
 }
 

@@ -15,14 +15,38 @@ struct Field {
     any: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum CronError {
+    #[error("a cron expression has five fields: minute hour day month weekday")]
+    FieldCount,
+    #[error("the {field} field is empty")]
+    Empty { field: &'static str },
+    #[error("the {field} step must be at least 1")]
+    ZeroStep { field: &'static str },
+    #[error("the {field} field needs a number from {low} to {high}")]
+    NotANumber {
+        field: &'static str,
+        low: u8,
+        high: u8,
+    },
+    #[error("the {field} field is from {low} to {high}")]
+    OutOfRange {
+        field: &'static str,
+        low: u8,
+        high: u8,
+    },
+    #[error("the {field} range starts after it ends")]
+    ReversedRange { field: &'static str },
+}
+
 impl Field {
-    fn parse(text: &str, low: u8, high: u8, name: &str) -> Result<Self, String> {
+    fn parse(text: &str, low: u8, high: u8, name: &'static str) -> Result<Self, CronError> {
         let mut values = 0_u64;
         let mut any = false;
         for part in text.split(',') {
             let part = part.trim();
             if part.is_empty() {
-                return Err(format!("the {name} field is empty"));
+                return Err(CronError::Empty { field: name });
             }
             if part == "*" {
                 any = true;
@@ -33,14 +57,14 @@ impl Field {
                 Some((body, step)) => {
                     let step = number(step, name, low, high)?;
                     if step == 0 {
-                        return Err(format!("the {name} step must be at least 1"));
+                        return Err(CronError::ZeroStep { field: name });
                     }
                     (body, step)
                 }
                 None => (part, 1),
             };
             if body.is_empty() {
-                return Err(format!("the {name} field is empty"));
+                return Err(CronError::Empty { field: name });
             }
             let (first, last) = if body == "*" {
                 (low, high)
@@ -54,10 +78,14 @@ impl Field {
                 (value, if step == 1 { value } else { high })
             };
             if !(low..=high).contains(&first) || !(low..=high).contains(&last) {
-                return Err(format!("the {name} field is from {low} to {high}"));
+                return Err(CronError::OutOfRange {
+                    field: name,
+                    low,
+                    high,
+                });
             }
             if first > last {
-                return Err(format!("the {name} range starts after it ends"));
+                return Err(CronError::ReversedRange { field: name });
             }
             let mut value = first;
             loop {
@@ -89,9 +117,12 @@ impl Field {
     }
 }
 
-fn number(text: &str, name: &str, low: u8, high: u8) -> Result<u8, String> {
-    text.parse::<u8>()
-        .map_err(|_| format!("the {name} field needs a number from {low} to {high}"))
+fn number(text: &str, name: &'static str, low: u8, high: u8) -> Result<u8, CronError> {
+    text.parse::<u8>().map_err(|_| CronError::NotANumber {
+        field: name,
+        low,
+        high,
+    })
 }
 
 fn range_bits(low: u8, high: u8) -> u64 {
@@ -102,10 +133,10 @@ impl Cron {
     /// # Errors
     ///
     /// The expression does not have five fields, or a field names something out of its range.
-    pub fn parse(expression: &str) -> Result<Self, String> {
+    pub fn parse(expression: &str) -> Result<Self, CronError> {
         let fields: Vec<&str> = expression.split_whitespace().collect();
         if fields.len() != FIELDS {
-            return Err("a cron expression has five fields: minute hour day month weekday".into());
+            return Err(CronError::FieldCount);
         }
         Ok(Self {
             minutes: Field::parse(fields[0], 0, 59, "minute")?,
@@ -130,6 +161,14 @@ impl Cron {
                 (false, true) => self.days.matches(day),
                 (false, false) => self.days.matches(day) || self.weekdays.matches(weekday),
             }
+    }
+}
+
+impl std::str::FromStr for Cron {
+    type Err = CronError;
+
+    fn from_str(expression: &str) -> Result<Self, Self::Err> {
+        Self::parse(expression)
     }
 }
 
@@ -196,11 +235,12 @@ mod tests {
             ("0 9 * * 5-1", "range"),
         ] {
             let error = Cron::parse(expression).unwrap_err();
-            assert!(error.contains(field), "{expression:?}: {error}");
+            assert!(error.to_string().contains(field), "{expression:?}: {error}");
         }
         assert_eq!(
-            Cron::parse("0 999 * * *").unwrap_err(),
+            Cron::parse("0 999 * * *").unwrap_err().to_string(),
             "the hour field needs a number from 0 to 23"
         );
+        assert_eq!("*/15 * * * *".parse::<Cron>(), Cron::parse("*/15 * * * *"));
     }
 }

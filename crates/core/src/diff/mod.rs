@@ -111,10 +111,7 @@ fn cached<T>(
     right: &str,
     f: impl FnOnce(&mut Entry) -> T,
 ) -> T {
-    let mut guard = cache
-        .inner
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = kg_process::lock(&cache.inner);
     if guard.entries.len() >= MAX_ENTRIES && !guard.entries.contains_key(key) {
         guard.entries.clear();
         guard.bytes = 0;

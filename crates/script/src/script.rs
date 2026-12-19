@@ -1,5 +1,6 @@
 use std::{
     cell::RefCell,
+    fmt,
     path::Path,
     rc::Rc,
     time::{Duration, Instant},
@@ -51,6 +52,14 @@ pub struct Script {
     timers: SharedTimers,
     module_error: Rc<RefCell<Option<String>>>,
     limits: Limits,
+}
+
+impl fmt::Debug for Script {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Script")
+            .field("limits", &self.limits)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Drop for Script {

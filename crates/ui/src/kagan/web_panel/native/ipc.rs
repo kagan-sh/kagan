@@ -103,18 +103,20 @@ pub(in crate::kagan::web_panel) fn accept_ipc(
         return;
     }
     if body.len() > web::PAGE_BODY_CAP {
-        eprintln!(
-            "kg: the page sent {} bytes; the cap is {}",
+        kg_core::log::error(format_args!(
+            "the page sent {} bytes; the cap is {}",
             body.len(),
             kg_plugins::MESSAGE_CAP
-        );
+        ));
         return;
     }
     match sender.try_send(PageIpc::Body(body.to_owned())) {
         Ok(()) | Err(async_channel::TrySendError::Closed(_)) => {}
         Err(async_channel::TrySendError::Full(_)) => match web::busy_reply(body) {
             Some(script) => busy(script),
-            None => eprintln!("kg: the page message was dropped: the queue is full"),
+            None => kg_core::log::error(format_args!(
+                "the page message was dropped: the queue is full"
+            )),
         },
     }
 }

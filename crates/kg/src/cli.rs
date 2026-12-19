@@ -320,7 +320,7 @@ pub(crate) fn take_value_with(
 ) -> Result<Op, OpError> {
     // A name or a thread the op refuses is refused before anything is read.
     if matches!(op, Op::Env(EnvOp::Set { value: None, .. })) {
-        kg_domain::check(&op).map_err(OpError::Invalid)?;
+        kg_domain::check(&op).map_err(|error| OpError::Invalid(error.to_string()))?;
     }
     match op {
         Op::Plugin(PluginOp::Config {

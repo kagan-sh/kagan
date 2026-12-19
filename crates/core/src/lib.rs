@@ -24,6 +24,7 @@ mod usage;
 mod workspace;
 
 pub use dispatch::ui::{UiDispatch, UiJob};
+pub use kg_process::{lock, log};
 pub use kg_terminal::{
     Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, ZeroWidth, link_scheme,
 };
@@ -33,7 +34,7 @@ pub use private_data_folder::private_data_folder;
 pub use settings::keys::{host_os, is_known_key, os, parse_chord, parse_key};
 pub use settings::{fixed_owner, keymap_file, keymap_warnings};
 pub use skill::hash_tree;
-pub use update::{Target, Updater};
+pub use update::{InstallWhen, Target, Updater};
 #[cfg(any(test, feature = "test"))]
 pub use usage::{
     advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
@@ -43,8 +44,8 @@ pub use workspace::approval::{Approval, Requester};
 pub use workspace::entity::{Environment, Project, Thread};
 
 pub use workspace::{
-    NO_ONE_HERE, Permit, PluginDispatch, PluginRequest, Workspace, WorkspaceEvent, seed_preview,
-    seed_preview_interactive,
+    ConfirmRole, NO_ONE_HERE, Permit, PluginDispatch, PluginRequest, Workspace, WorkspaceEvent,
+    seed_preview, seed_preview_interactive,
 };
 
 // How long the person must stop typing before held questions show, and before a child's line

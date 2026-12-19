@@ -50,7 +50,7 @@ pub(crate) fn failure(error: &str) -> String {
         "The browser needs an X11 window. On Wayland, start kagan where DISPLAY is set (XWayland) without GDK_BACKEND=wayland (e.g. GDK_BACKEND=x11)."
             .to_owned()
     } else {
-        eprintln!("kg: a web page could not open: {error}");
+        kg_core::log::error(format_args!("a web page could not open: {error}"));
         "The page could not open. Close and reopen it to try again.".to_owned()
     }
 }
@@ -498,7 +498,9 @@ fn restrain(view: &Entity<kg_webview::WebView>, cx: &App) {
         kg_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
     };
     if let Err(error) = view.read(cx).set_theme(native) {
-        eprintln!("kg: the browser page could not take the theme: {error}");
+        kg_core::log::error(format_args!(
+            "the browser page could not take the theme: {error}"
+        ));
     }
 }
 

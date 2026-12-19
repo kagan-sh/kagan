@@ -81,7 +81,7 @@ pub(super) async fn persist(
             }
             Err(error) => {
                 failed = true;
-                eprintln!("kg: could not keep the screen: {error}");
+                crate::log::error(format_args!("could not keep the screen: {error}"));
             }
         }
     }
@@ -257,12 +257,16 @@ async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) -> 
     } = pass;
     for id in started {
         if let Err(error) = Workspace::events(this, id, vec![EventKind::TurnStarted], cx).await {
-            eprintln!("kg: could not record that a turn started: {error}");
+            crate::log::error(format_args!(
+                "could not record that a turn started: {error}"
+            ));
         }
     }
     for (id, turn) in waited {
         if let Err(error) = waiting(this, id, turn, cx).await {
-            eprintln!("kg: could not record that a thread is waiting: {error}");
+            crate::log::error(format_args!(
+                "could not record that a thread is waiting: {error}"
+            ));
         }
     }
     let failed = persist(this, keep, cx).await;
@@ -273,7 +277,9 @@ async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) -> 
         if let Ok(submitted) = submitted
             && let Err(error) = submitted.await
         {
-            eprintln!("kg: could not record how a program ended: {error}");
+            crate::log::error(format_args!(
+                "could not record how a program ended: {error}"
+            ));
         }
     }
     failed

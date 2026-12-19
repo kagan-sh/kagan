@@ -808,12 +808,12 @@ fn feed_throughput_matches_the_old_feed() {
                 }
             }
             let mib = f64::from(u32::try_from(data.len() / (1024 * 1024)).unwrap_or_default());
-            eprintln!(
+            kg_process::log::error(format_args!(
                 "{name} {chunk:6}: {:.2} ms, {:.1} MB/s, cpu {:.2} ms",
                 best * 1000.0,
                 mib / best,
                 best_cpu * 1000.0
-            );
+            ));
         }
     }
 }

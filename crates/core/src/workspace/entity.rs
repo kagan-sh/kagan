@@ -1,5 +1,6 @@
 use crate::thread::turn_state::{Source, TurnState};
 
+#[derive(Debug)]
 pub struct Project {
     pub(crate) record: kg_domain::Project,
 }
@@ -11,6 +12,7 @@ impl Project {
     }
 }
 
+#[derive(Debug)]
 pub struct Environment {
     pub(crate) record: kg_domain::Environment,
 }
@@ -22,6 +24,7 @@ impl Environment {
     }
 }
 
+#[derive(Debug)]
 pub struct Thread {
     pub(crate) record: kg_domain::Thread,
     pub(crate) busy: bool,

@@ -74,13 +74,13 @@ impl RawWebView {
             incognito,
             data_directory,
             navigation_handler,
-            file_dialog: _,
+            file_dialog,
             initialization_scripts,
             ipc_handler,
             custom_protocol,
             new_window_handler,
             page_load_handler,
-            termination_handler: _,
+            termination_handler,
             host_key_handler: _,
         } = builder;
         let (display, xdisplay) = display_and_xdisplay()?;
@@ -117,11 +117,15 @@ impl RawWebView {
         wire(
             &webview,
             &manager,
-            navigation_handler,
-            new_window_handler,
-            page_load_handler,
+            Handlers {
+                navigation: navigation_handler,
+                new_window: new_window_handler,
+                page_load: page_load_handler,
+                termination: termination_handler,
+            },
             &initialization_scripts,
             pending_scripts.clone(),
+            file_dialog,
         );
         if drag_drop == Allowed::No {
             connect_drag_block(&webview);
@@ -398,15 +402,27 @@ fn configure_settings(webview: &WebView) {
     }
 }
 
+struct Handlers {
+    navigation: Option<Box<dyn Fn(String) -> bool>>,
+    new_window: Option<Box<dyn Fn(String) -> crate::NewWindowResponse>>,
+    page_load: Option<Box<dyn Fn(PageLoadEvent, String)>>,
+    termination: Option<Box<dyn Fn()>>,
+}
+
 fn wire(
     webview: &WebView,
     manager: &UserContentManager,
-    navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
-    new_window_handler: Option<Box<dyn Fn(String) -> crate::NewWindowResponse>>,
-    page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
+    handlers: Handlers,
     initialization_scripts: &[String],
     pending_scripts: Pending,
+    file_dialog: Allowed,
 ) {
+    let Handlers {
+        navigation: navigation_handler,
+        new_window: new_window_handler,
+        page_load: page_load_handler,
+        termination: termination_handler,
+    } = handlers;
     let close_view = webview.clone();
     webview.connect_close(move |_| {
         // SAFETY: the view is valid for the duration of the signal.
@@ -435,6 +451,9 @@ fn wire(
             true
         });
     }
+    if let Some(handler) = termination_handler {
+        webview.connect_web_process_terminated(move |_, _| handler());
+    }
     if let Some(handler) = new_window_handler {
         webview.connect_create(move |_view, action| {
             let url = action
@@ -459,9 +478,13 @@ fn wire(
         }
         true
     });
-    webview.connect_run_file_chooser(|_view, request| {
-        request.cancel();
-        true
+    webview.connect_run_file_chooser(move |_view, request| {
+        if file_dialog == Allowed::No {
+            request.cancel();
+            true
+        } else {
+            false
+        }
     });
     for script in initialization_scripts {
         add_script(manager, script);

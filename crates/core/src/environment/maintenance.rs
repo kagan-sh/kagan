@@ -392,7 +392,7 @@ async fn tell_removal(
         })
         .collect();
     if let Err(error) = Workspace::events(this, thread, kinds, cx).await {
-        eprintln!("kg: could not record the removal notice: {error}");
+        crate::log::error(format_args!("could not record the removal notice: {error}"));
     }
 }
 

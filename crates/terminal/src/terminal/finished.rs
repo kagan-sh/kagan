@@ -6,7 +6,7 @@ use super::shared::{Shared, lock};
 use super::view::View;
 
 /// The screen of a program that has ended. It keeps no pty, so input is not possible.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Finished {
     pub(super) view: View,
 }

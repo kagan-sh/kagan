@@ -144,6 +144,16 @@ pub struct HostModule {
     declarations: Option<String>,
 }
 
+impl fmt::Debug for HostModule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HostModule")
+            .field("name", &self.name)
+            .field("functions", &self.functions.names())
+            .field("declarations", &self.declarations.as_ref().map(String::len))
+            .finish()
+    }
+}
+
 impl HostModule {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -210,6 +220,14 @@ pub struct HostGlobal {
     module: HostModule,
 }
 
+impl fmt::Debug for HostGlobal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HostGlobal")
+            .field("module", &self.module)
+            .finish()
+    }
+}
+
 impl HostGlobal {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -274,6 +292,17 @@ pub struct HostModules {
     globals: BTreeMap<String, GlobalBinding>,
     log: Option<LogSink>,
     data_dir: Option<PathBuf>,
+}
+
+impl fmt::Debug for HostModules {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HostModules")
+            .field("modules", &self.modules.keys().collect::<Vec<_>>())
+            .field("globals", &self.globals.keys().collect::<Vec<_>>())
+            .field("log", &self.log.is_some())
+            .field("data_dir", &self.data_dir)
+            .finish()
+    }
 }
 
 impl HostModules {

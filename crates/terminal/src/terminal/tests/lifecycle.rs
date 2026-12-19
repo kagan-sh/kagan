@@ -360,6 +360,6 @@ fn a_missing_program_fails_to_spawn() {
         cwd: None,
         env: Vec::new(),
     };
-    let error = Terminal::spawn(launch, 80, 24).err().expect("spawned");
+    let error = Terminal::spawn(launch, 80, 24).expect_err("spawned");
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
 }

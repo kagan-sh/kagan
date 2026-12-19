@@ -59,7 +59,11 @@ impl Active {
                 .paths
                 .iter()
                 .filter(|(key, path)| {
-                    self.settings.borrow().get(*key).and_then(Value::as_str) == path.to_str()
+                    self.settings
+                        .borrow()
+                        .get(*key)
+                        .and_then(Value::as_str)
+                        .is_some_and(|held| path.to_str() == Some(held))
                 })
                 .map(|(_, path)| path.clone()),
         );

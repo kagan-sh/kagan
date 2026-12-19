@@ -133,20 +133,19 @@ pub(super) fn https_get(
 ) -> Result<Response, HttpError> {
     let program = active_program();
     let body_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
-    let (status, response_headers, content_length) = run_curl(
-        &program,
+    let (status, response_headers, content_length) = run_curl(&CurlJob {
+        program: &program,
         url,
         method,
         body,
         headers,
         request,
         deadline,
-        body_file.path(),
-        request.cancel,
-        HttpErrors::ReturnStatus,
-        request.limit,
+        output: body_file.path(),
+        http_errors: HttpErrors::ReturnStatus,
+        limit: request.limit,
         address,
-    )?;
+    })?;
     let mut file = std::fs::File::open(body_file.path()).map_err(HttpError::Io)?;
     let mut body = Vec::new();
     std::io::Read::by_ref(&mut file)
@@ -175,42 +174,53 @@ pub(super) fn https_download_to(
     address: Option<SocketAddr>,
 ) -> Result<CurlHead, HttpError> {
     let program = active_program();
-    run_curl(
-        &program,
+    run_curl(&CurlJob {
+        program: &program,
         url,
-        "GET",
-        &[],
+        method: "GET",
+        body: &[],
         headers,
         request,
         deadline,
         output,
-        request.cancel,
-        HttpErrors::Fail,
+        http_errors: HttpErrors::Fail,
         limit,
         address,
-    )
+    })
 }
 
 type CurlHead = (u16, Vec<(String, String)>, Option<u64>);
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the curl transport takes the request and its output target"
-)]
-fn run_curl(
-    program: &str,
-    url: &Url,
-    method: &str,
-    body: &[u8],
-    headers: &[(String, String)],
-    request: &Request<'_>,
+#[derive(Clone, Copy)]
+struct CurlJob<'a> {
+    program: &'a str,
+    url: &'a Url,
+    method: &'a str,
+    body: &'a [u8],
+    headers: &'a [(String, String)],
+    request: &'a Request<'a>,
     deadline: Instant,
-    output: &Path,
-    cancel: Option<&AtomicBool>,
+    output: &'a Path,
     http_errors: HttpErrors,
     limit: u64,
     address: Option<SocketAddr>,
-) -> Result<CurlHead, HttpError> {
+}
+
+fn run_curl(job: &CurlJob<'_>) -> Result<CurlHead, HttpError> {
+    let CurlJob {
+        program,
+        url,
+        method,
+        body,
+        headers,
+        request,
+        deadline,
+        output,
+        http_errors,
+        limit,
+        address,
+    } = *job;
+    let cancel = request.cancel;
     let config = curl_config(url, headers)?;
     let head_file = tempfile::NamedTempFile::new().map_err(HttpError::Io)?;
     let upload = upload_body(body)?;
@@ -293,8 +303,12 @@ fn run_curl(
         });
     }
     write_result.map_err(|error| HttpError::Curl(error.to_string()))?;
+    read_head(head_file.path())
+}
+
+fn read_head(path: &Path) -> Result<CurlHead, HttpError> {
     let mut head = Vec::new();
-    std::fs::File::open(head_file.path())
+    std::fs::File::open(path)
         .map_err(HttpError::Io)?
         .take(MAX_HEAD as u64 + 1)
         .read_to_end(&mut head)

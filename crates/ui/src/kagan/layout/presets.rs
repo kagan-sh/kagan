@@ -56,7 +56,7 @@ fn read_presets(dir: &Path) -> (Vec<PresetEntry>, Vec<String>) {
                 preset,
             }),
             Err(error) => {
-                eprintln!("kg: layout preset {id} was skipped: {error}");
+                kg_core::log::error(format_args!("layout preset {id} was skipped: {error}"));
                 skipped.push(id.to_owned());
             }
         }

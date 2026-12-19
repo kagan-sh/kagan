@@ -477,16 +477,16 @@ impl Picker {
             "program-list",
             &self.scroll,
             px(height),
-            px(0.),
-            px(0.),
             items,
             cx.theme().popover,
-            None,
-            Some(Facts {
-                role: Role::ListBox,
-                focus: Some(self.grid.clone()),
-                ..Facts::button("Programs")
-            }),
+            design::popover::ListOptions {
+                facts: Some(Facts {
+                    role: Role::ListBox,
+                    focus: Some(self.grid.clone()),
+                    ..Facts::button("Programs")
+                }),
+                ..Default::default()
+            },
             cx,
         )
         .into_any_element()

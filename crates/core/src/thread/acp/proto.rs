@@ -402,7 +402,9 @@ async fn drive(
                                 session_tx.unbounded_send(SessionEvent::Notification(notification));
                         }
                         Err(_) => {
-                            eprintln!("kg: the agent sent a message kagan could not read");
+                            crate::log::error(format_args!(
+                                "the agent sent a message kagan could not read"
+                            ));
                         }
                     }
                 }
@@ -418,7 +420,9 @@ async fn drive(
                         let _ =
                             session_tx.unbounded_send(SessionEvent::Request(request, responder));
                     } else {
-                        eprintln!("kg: the agent sent a request kagan could not read");
+                        crate::log::error(format_args!(
+                            "the agent sent a request kagan could not read"
+                        ));
                         let _ = responder
                             .respond_error(RpcError::invalid_params("invalid permission request"));
                     }

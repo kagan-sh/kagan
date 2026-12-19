@@ -4,7 +4,7 @@ pub enum PluginState {
     Outdated { reason: String },
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct PluginStatus {
     pub id: kg_domain::PluginId,
     /// The name its manifest gives it.

@@ -41,6 +41,7 @@ pub struct StatusItem {
     pub icon: Option<String>,
 }
 
+#[derive(Debug)]
 pub struct PluginStrip {
     items: BTreeMap<PluginId, StatusItem>,
 }

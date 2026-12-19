@@ -1,6 +1,6 @@
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use crate::Grid;
 use crate::screen::{Edit, SNAPSHOT_MAX, Screen};
@@ -198,14 +198,16 @@ pub(super) fn store_frame(frame: &Mutex<Frame>, version: u64, grid: Grid) {
 }
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    kg_process::lock(mutex)
 }
 
-// Takes the lock only if nobody holds it now. A poisoned lock is still taken.
+// Takes the lock only if nobody holds it now.
 pub(super) fn try_lock<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
     match mutex.try_lock() {
         Ok(guard) => Some(guard),
-        Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+        Err(TryLockError::Poisoned(_)) => {
+            panic!("a shared lock was poisoned by a panicking holder")
+        }
         Err(TryLockError::WouldBlock) => None,
     }
 }

@@ -213,7 +213,7 @@ pub(crate) fn load_fonts(cx: &mut App) {
         Cow::Borrowed(mono_bold.as_slice()),
         Cow::Borrowed(serif.as_slice()),
     ]) {
-        eprintln!("kg: the bundled fonts could not load: {error}");
+        kg_core::log::error(format_args!("the bundled fonts could not load: {error}"));
     }
 }
 

@@ -673,6 +673,24 @@ fn a_status_command_must_be_an_always_command_the_plugin_declares() {
     std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
     let changed = Grant::of(&read_manifest(dir.path()).unwrap());
     assert!(!changed.within(&grant), "a changed command asks again");
+    assert!(
+        changed.intersect(&grant).status_command.is_none(),
+        "intersect drops a status command the grants disagree on"
+    );
+}
+
+#[test]
+fn fetch_host_case_is_ignored_when_comparing_and_intersecting_grants() {
+    let dir = plugin_dir();
+    let upper = grant_with(dir.path(), &|value| {
+        value["powers"]["fetch"] = json!([{ "host": "API.GitHub.com", "methods": ["GET"] }]);
+    });
+    let lower = grant_with(dir.path(), &|value| {
+        value["powers"]["fetch"] = json!([{ "host": "api.github.com", "methods": ["GET"] }]);
+    });
+    assert!(upper.within(&lower));
+    assert!(lower.within(&upper));
+    assert_eq!(lower.intersect(&upper).powers.fetch, lower.powers.fetch);
 }
 
 #[test]

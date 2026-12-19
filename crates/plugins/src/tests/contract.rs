@@ -1202,7 +1202,7 @@ fn a_load_and_a_hundred_jobs_stay_within_the_budget(cx: &mut TestAppContext) {
         assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
     }
     let jobs = started.elapsed();
-    eprintln!("timing: S0 load {load:?}; 100 jobs {jobs:?}");
+    kg_core::log::error(format_args!("timing: S0 load {load:?}; 100 jobs {jobs:?}"));
     assert!(load < Duration::from_secs(5), "load took {load:?}");
     assert!(jobs < Duration::from_secs(1), "100 jobs took {jobs:?}");
 }

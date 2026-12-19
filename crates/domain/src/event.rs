@@ -568,6 +568,7 @@ pub const MODE_CATEGORY: &str = "mode";
 
 /// The one rule that decides whether an option lets the agent act without asking. ACP carries no
 /// risk flag, so a word in the option's id or name decides, for every agent alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModeRisk;
 
 impl ModeRisk {

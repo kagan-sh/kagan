@@ -19,7 +19,6 @@ pub(crate) const DECLARATIONS: &str = "export function readFile(path: string, en
 struct Fs {
     read: Vec<Root>,
     data: Root,
-    data_path: PathBuf,
 }
 
 pub(crate) fn module(
@@ -45,7 +44,6 @@ pub(crate) fn module(
     let fs = Arc::new(Fs {
         read: roots,
         data: data_root,
-        data_path: data.to_path_buf(),
     });
     host(module, &fs)
 }
@@ -210,7 +208,7 @@ fn options_flag(args: &HostArguments, name: &str) -> Result<bool, HostError> {
 
 impl Fs {
     fn shown(&self, path: &Path) -> String {
-        path.strip_prefix(&self.data_path)
+        path.strip_prefix(&self.data.path)
             .map_or_else(|_| ".".into(), |relative| relative.display().to_string())
     }
 
@@ -224,7 +222,7 @@ impl Fs {
         if path.is_absolute() {
             path.to_path_buf()
         } else {
-            self.data_path.join(path)
+            self.data.path.join(path)
         }
     }
 

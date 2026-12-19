@@ -23,3 +23,23 @@ pub const UNSET_ENV: [&str; 3] = ["KG_ENVIRONMENT_ID", "KG_DATA_DIR", "KG_NO_STA
 pub use job::Job;
 #[cfg(unix)]
 pub use tree::{kill_leader, kill_tree, pid_of};
+
+#[expect(
+    clippy::expect_used,
+    clippy::missing_panics_doc,
+    reason = "poisoned mutex indicates a prior panic"
+)]
+pub fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .expect("a shared lock was poisoned by a panicking holder")
+}
+
+pub mod log {
+    use std::fmt;
+    use std::io::Write as _;
+
+    pub fn error(args: fmt::Arguments<'_>) {
+        let _ = writeln!(std::io::stderr(), "kg: {args}");
+    }
+}

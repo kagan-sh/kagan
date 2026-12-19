@@ -117,7 +117,10 @@ fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
                 match result {
                     Ok(binding) => Some(binding),
                     Err(error) => {
-                        eprintln!("kg: could not bind shortcut {}: {error}", shortcut.action);
+                        kg_core::log::error(format_args!(
+                            "could not bind shortcut {}: {error}",
+                            shortcut.action
+                        ));
                         None
                     }
                 }

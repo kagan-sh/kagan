@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvOp, OpError, OpResult, ProjectId};
@@ -22,7 +22,7 @@ const KEPT: &str = "environment.json.unreadable";
 static WRITES: Mutex<()> = Mutex::new(());
 
 fn writes() -> MutexGuard<'static, ()> {
-    WRITES.lock().unwrap_or_else(PoisonError::into_inner)
+    kg_process::lock(&WRITES)
 }
 
 #[derive(Default, Serialize, Deserialize)]

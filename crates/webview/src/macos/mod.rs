@@ -46,7 +46,7 @@ impl Platform {
         let composition = match NativeWebViewSurface::new(&raw, window, cx) {
             Ok(surface) => Some(surface),
             Err(error) => {
-                eprintln!("kg: WebView composition unavailable: {error}");
+                crate::log::error(format_args!("WebView composition unavailable: {error}"));
                 None
             }
         };

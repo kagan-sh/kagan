@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, WeakEntity};
-use kg_domain::{EnvironmentId, ProjectId, SavedProgram, ThreadId, ThreadIndicator};
+use kg_domain::{
+    EnvironmentId, ProjectId, SavedProgram, ThreadActivity, ThreadId, ThreadIndicator,
+};
 use kg_store::ScreenRow;
 
 use crate::host::database::{Database, Result};
@@ -60,10 +62,13 @@ impl Workspace {
         );
         ThreadIndicator::of(
             thread,
-            self.thread(&thread.id)
-                .is_some_and(|thread| thread.read(cx).busy()),
-            self.program_ended(&thread.id),
-            asked,
+            ThreadActivity {
+                busy: self
+                    .thread(&thread.id)
+                    .is_some_and(|thread| thread.read(cx).busy()),
+                ended: self.program_ended(&thread.id),
+                asked,
+            },
         )
     }
     #[must_use]

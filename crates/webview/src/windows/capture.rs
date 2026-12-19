@@ -20,7 +20,8 @@ impl RawWebView {
             let handler = CapturePreviewCompletedHandler::create(Box::new(move |code| {
                 let result = code
                     .and_then(|()| stream_bytes(&captured))
-                    .map_err(|error| CaptureError::Failed(error.to_string()));
+                    .map_err(|error| CaptureError::Failed(error.to_string()))
+                    .and_then(|bytes| crate::capture::decode_png(&bytes));
                 let _ = sender.try_send(result);
                 Ok(())
             }));

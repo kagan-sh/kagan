@@ -195,10 +195,10 @@ impl<O: Output> Lines<O> {
             let kept = taken.min(room);
             if kept < taken && !self.noted {
                 self.noted = true;
-                eprintln!(
-                    "kg: the agent sent more than {} KiB on one line, so kagan cut it",
+                crate::log::error(format_args!(
+                    "the agent sent more than {} KiB on one line, so kagan cut it",
                     LINE_MAX / 1024
-                );
+                ));
             }
             line.extend_from_slice(&self.ahead[..kept]);
             self.ahead.drain(..taken);

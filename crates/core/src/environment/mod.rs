@@ -348,7 +348,10 @@ async fn retry_setup(
                     } else if doomed.exists()
                         && let Err(error) = std::fs::remove_dir_all(&doomed)
                     {
-                        eprintln!("kg: could not remove {}: {error}", doomed.display());
+                        crate::log::error(format_args!(
+                            "could not remove {}: {error}",
+                            doomed.display()
+                        ));
                     }
                 })
                 .await;
@@ -592,15 +595,18 @@ fn abandon_worktree(project: &Path, path: &Path, branch: &str) {
         Some(path),
         None,
     ) {
-        eprintln!("kg: could not remove worktree {}: {error}", path.display());
+        crate::log::error(format_args!(
+            "could not remove worktree {}: {error}",
+            path.display()
+        ));
     }
     if path.exists()
         && let Err(error) = std::fs::remove_dir_all(path)
     {
-        eprintln!("kg: could not remove {}: {error}", path.display());
+        crate::log::error(format_args!("could not remove {}: {error}", path.display()));
     }
     if let Err(error) = git(project, &["branch", "-D"], None, Some(branch)) {
-        eprintln!("kg: could not delete branch {branch}: {error}");
+        crate::log::error(format_args!("could not delete branch {branch}: {error}"));
     }
 }
 #[cfg(test)]

@@ -65,6 +65,21 @@ enum UpdateError {
 struct UpdaterGlobal(Entity<Updater>);
 impl Global for UpdaterGlobal {}
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallWhen {
+    Now,
+    AtQuit,
+}
+
+impl std::fmt::Debug for Updater {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Updater")
+            .field("version", &self.version)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
 pub struct Updater {
     version: Version,
     target: Target,
@@ -188,7 +203,8 @@ impl Updater {
     /// Downloads the offered version, checks its signature and puts it beside this copy. A
     /// download already done only changes whether it installs at quit.
     /// Not an `Op`: only the person installs, from the window.
-    pub fn download(&mut self, at_quit: bool, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn download(&mut self, when: InstallWhen, cx: &mut Context<Self>) -> Task<Result<()>> {
+        let at_quit = matches!(when, InstallWhen::AtQuit);
         if let UpdateState::Ready { version, notes, .. } = self.state.clone() {
             self.set(
                 UpdateState::Ready {
@@ -293,10 +309,10 @@ impl Updater {
             if let Some(staged) = staged
                 && let Err(error) = target.replace(&staged)
             {
-                eprintln!("kg: could not install the update: {error}");
+                crate::log::error(format_args!("could not install the update: {error}"));
             }
             if restart && let Err(error) = target.relaunch() {
-                eprintln!("kg: could not start kagan again: {error}");
+                crate::log::error(format_args!("could not start kagan again: {error}"));
             }
         })
     }

@@ -58,10 +58,7 @@ impl Discoveries {
             .and_then(|meta| meta.modified())
             .ok();
         {
-            let entries = self
-                .entries
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let entries = kg_process::lock(&self.entries);
             if let Some(entry) = entries.get(folder)
                 && entry.stamp == stamp
                 && entry.checked.elapsed() < DISCOVERY_TTL
@@ -87,10 +84,7 @@ impl Discoveries {
         #[cfg(test)]
         self.loads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut entries = kg_process::lock(&self.entries);
         if entries.len() >= MAX_DISCOVERIES && !entries.contains_key(folder) {
             entries.clear();
         }
@@ -106,18 +100,12 @@ impl Discoveries {
     }
 
     pub(crate) fn invalidate(&self, folder: &Path) {
-        self.entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(folder);
+        kg_process::lock(&self.entries).remove(folder);
     }
 
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len()
+        kg_process::lock(&self.entries).len()
     }
 
     #[cfg(test)]
@@ -127,10 +115,7 @@ impl Discoveries {
 
     #[cfg(test)]
     pub(crate) fn expire(&self) {
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut entries = kg_process::lock(&self.entries);
         let past = DISCOVERY_TTL + Duration::from_secs(1);
         for entry in entries.values_mut() {
             entry.checked = Instant::now()

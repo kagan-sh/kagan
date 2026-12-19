@@ -139,24 +139,34 @@ pub struct SavedProgram {
 
 pub const SAVED_ICON_MAX_BYTES: usize = 64 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SavedNameError {
+    #[error("a saved program needs a name")]
+    Empty,
+    #[error("a saved program name is at most {max} characters")]
+    TooLong { max: usize },
+    #[error("a saved program name has no control or bidi characters")]
+    Unsafe,
+}
+
 /// The name a saved program is kept under: trimmed, not empty, at most [`SAVED_NAME_MAX`]
 /// characters, and free of control characters.
 ///
 /// # Errors
 ///
 /// The name is empty, longer than [`SAVED_NAME_MAX`], or holds a control character.
-pub fn saved_name(name: &str) -> Result<String, String> {
+pub fn saved_name(name: &str) -> Result<String, SavedNameError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("a saved program needs a name".into());
+        return Err(SavedNameError::Empty);
     }
     if name.chars().count() > SAVED_NAME_MAX {
-        return Err(format!(
-            "a saved program name is at most {SAVED_NAME_MAX} characters"
-        ));
+        return Err(SavedNameError::TooLong {
+            max: SAVED_NAME_MAX,
+        });
     }
     if name.chars().any(crate::unsafe_char) {
-        return Err("a saved program name has no control or bidi characters".into());
+        return Err(SavedNameError::Unsafe);
     }
     Ok(name.to_owned())
 }

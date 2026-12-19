@@ -35,9 +35,7 @@ fn overrides() -> &'static Mutex<Programs> {
 
 #[cfg(all(test, unix))]
 pub(crate) fn set_program(cwd: &Path, name: &str, path: Option<PathBuf>) {
-    let mut map = overrides()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut map = kg_process::lock(overrides());
     match path {
         Some(path) => {
             map.insert((cwd.to_owned(), name.to_owned()), path);

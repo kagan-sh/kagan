@@ -3,7 +3,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -31,6 +31,7 @@ use stream::{dup_fd, set_nonblocking};
 use stream::{thread_read, thread_write};
 pub use view::{Kept, KeptLine, View};
 
+#[derive(Debug)]
 pub struct Launch {
     pub program: OsString,
     pub args: Vec<OsString>,
@@ -100,6 +101,14 @@ fn wait_fds(
     Ok((Some(dup_fd(fd)?), Some(dup_fd(fd)?)))
 }
 
+impl std::fmt::Debug for Terminal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Terminal")
+            .field("process_id", &self.process_id)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Terminal {
     /// # Errors
     ///
@@ -153,7 +162,7 @@ impl Terminal {
                 exit_watch.wake();
             })
         {
-            eprintln!("kg: could not watch a program for exit: {error}");
+            kg_process::log::error(format_args!("could not watch a program for exit: {error}"));
         }
         let ended = Arc::new(AtomicBool::new(false));
         let write_stop = Arc::new(AtomicBool::new(false));
@@ -354,7 +363,7 @@ impl Terminal {
         if let Some(ending) = self.ending() {
             // Teardown joins the IO threads, so it runs off the caller's thread.
             if let Err(error) = std::thread::Builder::new().spawn(move || ending.finish()) {
-                eprintln!("kg: could not end the program's pty: {error}");
+                kg_process::log::error(format_args!("could not end the program's pty: {error}"));
             }
         }
         Finished { view }
@@ -365,7 +374,7 @@ impl Terminal {
             child: self
                 .child
                 .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
+                .unwrap_or_else(|_| panic!("a shared lock was poisoned by a panicking holder"))
                 .take()?,
             master: self.master.take(),
             input: self.input.clone(),
@@ -397,9 +406,9 @@ fn contain(
     match assign(process_id) {
         Ok(job) => Containment::Job(job),
         Err(error) => {
-            eprintln!(
-                "kg: program {process_id} is not in a job object, so stopping it ends only the program: {error}"
-            );
+            kg_process::log::error(format_args!(
+                "program {process_id} is not in a job object, so stopping it ends only the program: {error}"
+            ));
             Containment::Unavailable(error)
         }
     }
@@ -415,7 +424,7 @@ impl Drop for Terminal {
         #[cfg(unix)]
         kg_process::kill_tree(self.process_id);
         if let Err(error) = std::thread::Builder::new().spawn(move || ending.finish()) {
-            eprintln!("kg: could not end the program's pty: {error}");
+            kg_process::log::error(format_args!("could not end the program's pty: {error}"));
         }
     }
 }

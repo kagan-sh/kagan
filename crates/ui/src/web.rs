@@ -633,17 +633,11 @@ mod theme_cell {
         }
 
         pub(crate) fn get(&self) -> String {
-            match self.0.lock() {
-                Ok(guard) => guard.clone(),
-                Err(poison) => poison.into_inner().clone(),
-            }
+            kg_core::lock(&self.0).clone()
         }
 
         pub(crate) fn set(&self, css: String) {
-            match self.0.lock() {
-                Ok(mut guard) => *guard = css,
-                Err(poison) => *poison.into_inner() = css,
-            }
+            *kg_core::lock(&self.0) = css;
         }
     }
 }

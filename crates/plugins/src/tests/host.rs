@@ -1427,10 +1427,10 @@ fn the_refreshed_generation_is_not_stale_while_loading(cx: &mut TestAppContext) 
     let load = host.update(cx, |host, cx| host.load(&id, cx));
     let refreshed = cx.read(|cx| host.read(cx).load_generation(&id));
     assert_ne!(before, refreshed);
-    assert!(cx.read(|cx| host.read(cx).mount_stale(&id, before.unwrap(), false)));
-    assert!(!cx.read(|cx| host.read(cx).mount_stale(&id, refreshed.unwrap(), false)));
+    assert!(cx.read(|cx| host.read(cx).mount_stale(&id, before.unwrap(), None)));
+    assert!(!cx.read(|cx| host.read(cx).mount_stale(&id, refreshed.unwrap(), None)));
     cx.foreground_executor().block_test(load).unwrap();
-    assert!(!cx.read(|cx| host.read(cx).mount_stale(&id, refreshed.unwrap(), false)));
+    assert!(!cx.read(|cx| host.read(cx).mount_stale(&id, refreshed.unwrap(), None)));
 }
 
 #[gpui::test]
@@ -1504,7 +1504,7 @@ fn a_failed_load_is_not_stale_for_its_slot(cx: &mut TestAppContext) {
         .unwrap_err();
     assert!(error.to_string().contains("boom in load"), "{error}");
     assert!(
-        !cx.read(|cx| host.read(cx).mount_stale(&id, generation, false)),
+        !cx.read(|cx| host.read(cx).mount_stale(&id, generation, None)),
         "the failed slot is remounted before it can show the error"
     );
 }

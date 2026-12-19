@@ -30,7 +30,9 @@ impl RawWebView {
             // An offscreen window gets no screen updates, so wait for them only on a presented window.
             configuration.setAfterScreenUpdates(presented);
             let handler = RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
-                let _ = sender.try_send(snapshot_bytes(image, error));
+                let pixels = snapshot_bytes(image, error)
+                    .and_then(|bytes| crate::capture::decode_png(&bytes));
+                let _ = sender.try_send(pixels);
             });
             webview.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &handler);
         }

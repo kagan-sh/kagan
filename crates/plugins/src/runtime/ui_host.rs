@@ -66,6 +66,22 @@ pub struct ToastAction {
     pub command: String,
 }
 
+impl std::fmt::Debug for HostUiEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match self {
+            Self::OpenThread { .. } => "OpenThread",
+            Self::OpenNewThread { .. } => "OpenNewThread",
+            Self::ChatDraft { .. } => "ChatDraft",
+            Self::OpenPanel { .. } => "OpenPanel",
+            Self::Toast { .. } => "Toast",
+            Self::Comment { .. } => "Comment",
+            Self::PostPage { .. } => "PostPage",
+            Self::LoadPage { .. } => "LoadPage",
+        };
+        f.write_str(name)
+    }
+}
+
 pub enum HostUiEvent {
     OpenThread {
         id: ThreadId,
@@ -122,6 +138,12 @@ pub struct ReviewComment {
     pub start: u32,
     pub end: u32,
     pub text: String,
+}
+
+impl std::fmt::Debug for HostUi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostUi").finish_non_exhaustive()
+    }
 }
 
 pub struct HostUi {

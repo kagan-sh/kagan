@@ -58,9 +58,7 @@ fn open_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
 
 pub(crate) fn install(on_signal: impl Fn() + Send + 'static) -> io::Result<()> {
     let (read_fd, write_fd) = open_pipe()?;
-    let mut guard = WRITE_OWNER
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = kg_process::lock(&WRITE_OWNER);
     WRITE_FD.store(write_fd.as_raw_fd(), Ordering::SeqCst);
     *guard = Some(write_fd);
     drop(guard);

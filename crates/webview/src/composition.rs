@@ -84,7 +84,9 @@ pub(crate) async fn remove_surface_when_free(
         }) {
             Ok(Ok(())) => return,
             Ok(Err(error)) => {
-                eprintln!("kg: cannot release WebView composition surface: {error}");
+                crate::log::error(format_args!(
+                    "cannot release WebView composition surface: {error}"
+                ));
                 return;
             }
             Err(_) => {
@@ -94,5 +96,7 @@ pub(crate) async fn remove_surface_when_free(
             }
         }
     }
-    eprintln!("kg: cannot release WebView composition surface: the window stayed busy");
+    crate::log::error(format_args!(
+        "cannot release WebView composition surface: the window stayed busy"
+    ));
 }

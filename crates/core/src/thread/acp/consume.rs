@@ -84,7 +84,9 @@ pub(super) async fn consume(
         };
         let outcome = record(this, &id, event, again, at, cx).await;
         if let Err(error) = outcome {
-            eprintln!("kg: could not record what the agent said: {error}");
+            crate::log::error(format_args!(
+                "could not record what the agent said: {error}"
+            ));
         }
     }
     flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
@@ -181,7 +183,9 @@ async fn flush_thoughts(
             message_id,
         };
         if let Err(error) = record(this, id, event, again, at, cx).await {
-            eprintln!("kg: could not record what the agent said: {error}");
+            crate::log::error(format_args!(
+                "could not record what the agent said: {error}"
+            ));
         }
     }
 }
@@ -402,7 +406,9 @@ async fn permission(
             .map_err(closed)?
         }
         Err(error) => {
-            eprintln!("kg: could not ask about the agent's tool call: {error}");
+            crate::log::error(format_args!(
+                "could not ask about the agent's tool call: {error}"
+            ));
             None
         }
     };

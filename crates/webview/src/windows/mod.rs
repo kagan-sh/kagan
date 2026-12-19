@@ -7,7 +7,8 @@ use std::{
 
 use gpui::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, BackgroundExecutor, Bounds, Hitbox,
-    HitboxBehavior, Pixels, PlatformInput, Point, Task, Window, WindowCompositionSurface,
+    HitboxBehavior, MouseDownEvent, Pixels, PlatformInput, Point, Task, Window,
+    WindowCompositionSurface,
 };
 use raw_window_handle::RawWindowHandle;
 use windows::Win32::Foundation::HWND;
@@ -105,13 +106,13 @@ impl Platform {
 
     pub(crate) fn load_url(&mut self, url: &str) {
         if let Err(error) = self.raw.load_url(url) {
-            eprintln!("kg: the page could not load: {error}");
+            crate::log::error(format_args!("the page could not load: {error}"));
         }
     }
 
     pub(crate) fn load_html(&mut self, html: &str) {
         if let Err(error) = self.raw.load_html(html) {
-            eprintln!("kg: the page could not load: {error}");
+            crate::log::error(format_args!("the page could not load: {error}"));
         }
     }
 
@@ -136,8 +137,7 @@ impl Platform {
     }
 
     pub(crate) fn is_loading(&self) -> bool {
-        let _ = self;
-        false
+        self.raw.is_loading()
     }
 
     pub(crate) fn capture(&self) -> Task<Result<Image, CaptureError>> {
@@ -180,8 +180,13 @@ impl Platform {
         self.paint_cursor(&layer, window);
     }
 
-    pub(crate) fn on_mouse_down_outside(&self, _bounds: Bounds<Pixels>, _window: &mut Window) {
-        let _ = self;
+    pub(crate) fn on_mouse_down_outside(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+        let raw = Rc::clone(&self.raw);
+        window.on_mouse_event(move |event: &MouseDownEvent, _, _, _| {
+            if !bounds.contains(&event.position) {
+                let _ = raw.release_keyboard();
+            }
+        });
     }
 
     pub(crate) fn quiet_dialogs(&self) -> Result<(), Error> {
@@ -349,5 +354,8 @@ fn remove_user_data(path: &Path) {
             Err(_) => std::thread::sleep(Duration::from_millis(50)),
         }
     }
-    eprintln!("kg: could not remove WebView2 data at {}", path.display());
+    crate::log::error(format_args!(
+        "could not remove WebView2 data at {}",
+        path.display()
+    ));
 }

@@ -30,6 +30,7 @@ const ARCHIVED_THREADS: &str = "WITH RECURSIVE archived(id) AS ( \
       ON threads.lifecycle_owner_thread_id = archived.id \
       OR threads.parent_thread_id = archived.id)";
 
+#[derive(Debug)]
 pub struct Seed {
     pub from: ThreadId,
     pub before: Option<u64>,

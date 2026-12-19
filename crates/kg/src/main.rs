@@ -1,3 +1,8 @@
+#![expect(
+    clippy::print_stderr,
+    reason = "the CLI prints errors and notices to stderr"
+)]
+
 mod app;
 mod cli;
 #[cfg(target_os = "macos")]

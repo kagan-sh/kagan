@@ -157,7 +157,9 @@ fn stop_then(cx: &mut App, done: fn(&mut App)) {
             decline(cx);
             cx.remove_global::<Quitting>();
             if let Err(error) = result {
-                eprintln!("kg: could not stop programs before quitting: {error}");
+                kg_core::log::error(format_args!(
+                    "could not stop programs before quitting: {error}"
+                ));
             }
             done(cx);
         });

@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
@@ -377,7 +377,7 @@ impl ChildRun {
                 let _ = drained.recv().await;
             }
         }
-        let ring = self.tail.lock().unwrap_or_else(PoisonError::into_inner);
+        let ring = kg_process::lock(&self.tail);
         String::from_utf8_lossy(&ring.iter().copied().collect::<Vec<_>>()).into_owned()
     }
 }
@@ -391,10 +391,10 @@ fn spawn_child(
 ) -> Result<ChildRun, HostError> {
     let command = crate::process::command(
         resolved,
-        true,
+        crate::process::ProgramOrigin::DataDir,
         args,
         &shared.data_dir,
-        false,
+        crate::process::EnvMode::Isolated,
         extra.to_vec(),
     )?;
     let mut process = Process::spawn(command, Stdio::null(), Stdio::piped(), Stdio::piped())
@@ -483,7 +483,7 @@ async fn drain_ready(
 }
 
 fn append_tail(tail: &Tail, bytes: &[u8]) {
-    let mut ring = tail.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut ring = kg_process::lock(tail);
     ring.extend(bytes.iter().copied());
     let excess = ring.len().saturating_sub(OUTPUT_TAIL);
     ring.drain(..excess);

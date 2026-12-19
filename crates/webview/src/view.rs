@@ -9,6 +9,16 @@ use gpui::{
 
 use crate::{CaptureError, Error, Image, Platform, Theme, WebViewBuilder};
 
+impl std::fmt::Debug for WebView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebView")
+            .field("visible", &self.visible.get())
+            .field("zoom", &self.zoom.get())
+            .field("bounds", &self.bounds)
+            .finish_non_exhaustive()
+    }
+}
+
 pub struct WebView {
     focus_handle: FocusHandle,
     platform: Platform,
@@ -102,8 +112,12 @@ impl WebView {
     /// # Errors
     /// The platform web engine could not change the zoom.
     pub fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
+        if !zoom.is_finite() || zoom <= 0.0 {
+            return Err(Error::io("the page zoom must be positive"));
+        }
+        self.platform.set_zoom(zoom)?;
         self.zoom.set(zoom);
-        self.platform.set_zoom(zoom)
+        Ok(())
     }
 
     #[must_use]
@@ -135,7 +149,9 @@ impl WebView {
 
     pub fn release_keyboard(&self) {
         if let Err(error) = self.platform.release_keyboard() {
-            eprintln!("kg: a web panel could not give keyboard focus back: {error}");
+            crate::log::error(format_args!(
+                "a web panel could not give keyboard focus back: {error}"
+            ));
         }
     }
 
@@ -276,6 +292,12 @@ pub struct WebViewElement {
     parent: Entity<WebView>,
 }
 
+impl std::fmt::Debug for WebViewElement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebViewElement").finish_non_exhaustive()
+    }
+}
+
 impl WebViewElement {
     pub fn new(parent: Entity<WebView>, _window: &mut Window, _cx: &mut App) -> Self {
         Self { parent }
@@ -344,7 +366,7 @@ impl Element for WebViewElement {
         if let Err(error) = parent.platform.set_geometry(bounds, visible, scale) {
             parent.clip.set(Bounds::default());
             if !parent.geometry_failed.replace(true) {
-                eprintln!("kg: WebView geometry update failed: {error}");
+                crate::log::error(format_args!("WebView geometry update failed: {error}"));
             }
             let _ = parent.platform.set_visible(false);
             return None;

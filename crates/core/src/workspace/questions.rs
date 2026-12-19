@@ -30,6 +30,21 @@ pub(crate) struct Waiting {
     pub(crate) for_a_person: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfirmRole {
+    Primary,
+    Destructive,
+}
+
+impl ConfirmRole {
+    fn option_role(self) -> OptionRole {
+        match self {
+            Self::Primary => OptionRole::Primary,
+            Self::Destructive => OptionRole::Destructive,
+        }
+    }
+}
+
 impl Workspace {
     /// Answers a pending question. Not an `Op`, so the socket and MCP cannot answer.
     /// Only the window calls this, as a person's choice.
@@ -183,7 +198,7 @@ impl Workspace {
     }
 
     #[must_use]
-    pub fn confirm_options(verb: &str, destructive: bool) -> Vec<InteractionOption> {
+    pub fn confirm_options(verb: &str, role: ConfirmRole) -> Vec<InteractionOption> {
         vec![
             InteractionOption {
                 id: InteractionOption::DECLINE.into(),
@@ -195,11 +210,7 @@ impl Workspace {
                 id: InteractionOption::APPROVE.into(),
                 label: verb.into(),
                 description: None,
-                role: Some(if destructive {
-                    OptionRole::Destructive
-                } else {
-                    OptionRole::Primary
-                }),
+                role: Some(role.option_role()),
             },
         ]
     }
@@ -210,10 +221,10 @@ impl Workspace {
         question: String,
         detail: Option<ApprovalDetail>,
         verb: &str,
-        destructive: bool,
+        role: ConfirmRole,
         cx: &mut App,
     ) -> Task<Result<()>> {
-        let options = Self::confirm_options(verb, destructive);
+        let options = Self::confirm_options(verb, role);
         let refusal = format!("declined: {question}");
         let asked =
             Self::ask_for_person_detail(thread_id, requester, question, detail, options, cx);
@@ -285,7 +296,7 @@ pub(crate) async fn ask_archived_delete(
         Workspace::standalone(
             question,
             None,
-            Workspace::confirm_options("Delete", true),
+            Workspace::confirm_options("Delete", ConfirmRole::Destructive),
             requester,
             cx,
         )
@@ -324,7 +335,7 @@ pub(crate) async fn approve(
             question,
             None,
             verb,
-            true,
+            ConfirmRole::Destructive,
             cx,
         )
     })

@@ -77,15 +77,15 @@ pub(super) fn preset_row(window: &mut Window, cx: &mut App) -> Row {
                 .data_dir()
                 .join("layouts");
             if let Err(error) = std::fs::create_dir_all(&dir) {
-                eprintln!("kg: could not make the layouts folder: {error}");
+                kg_core::log::error(format_args!("could not make the layouts folder: {error}"));
                 return;
             }
             match url::Url::from_file_path(&dir) {
                 Ok(url) => cx.open_url(url.as_str()),
-                Err(()) => eprintln!(
-                    "kg: the layouts folder path is not absolute: {}",
+                Err(()) => kg_core::log::error(format_args!(
+                    "the layouts folder path is not absolute: {}",
                     dir.display()
-                ),
+                )),
             }
         });
     let control = h_flex()

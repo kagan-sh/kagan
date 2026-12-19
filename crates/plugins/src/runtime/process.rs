@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 mod env;
-pub(crate) use env::{command, env_options};
+pub(crate) use env::{EnvMode, ProgramOrigin, command, env_options};
 
 use crate::area::{from_host, to_host, with_app};
 use crate::manifest::{Env, Grant, KG_REFUSAL, Program, ProgramSource, is_kg};
@@ -221,10 +221,10 @@ fn probe_pathext(candidate: PathBuf) -> PathBuf {
 
 struct Call {
     program: PathBuf,
-    from_data: bool,
+    origin: ProgramOrigin,
     args: Vec<String>,
     cwd: PathBuf,
-    inherit: bool,
+    env: EnvMode,
     extra: Vec<(OsString, OsString)>,
     input: Option<String>,
     timeout: Duration,
@@ -245,9 +245,9 @@ fn call(
     if is_kg(&entry.name) {
         return Err(HostError::new(KG_REFUSAL));
     }
-    let (program, from_data) = match entry.from {
-        ProgramSource::Path => (PathBuf::from(program), false),
-        ProgramSource::Data => (resolve_data(&entry.name, data_dir)?, true),
+    let (program, origin) = match entry.from {
+        ProgramSource::Path => (PathBuf::from(program), ProgramOrigin::HostSearch),
+        ProgramSource::Data => (resolve_data(&entry.name, data_dir)?, ProgramOrigin::DataDir),
     };
     let args: Vec<String> =
         serde_json::from_value(from_host(arguments.value(1)?)).map_err(error)?;
@@ -259,10 +259,14 @@ fn call(
     let timeout = capped_timeout(options.timeout_ms)?;
     Ok(Call {
         program,
-        from_data,
+        origin,
         args,
         cwd,
-        inherit: matches!(entry.env, Some(Env::Inherit)),
+        env: if matches!(entry.env, Some(Env::Inherit)) {
+            EnvMode::Inherit
+        } else {
+            EnvMode::Isolated
+        },
         extra,
         input: options.stdin,
         timeout,
@@ -283,10 +287,10 @@ fn run(
     module.async_function("run", move |arguments| {
         let Call {
             program,
-            from_data,
+            origin,
             args,
             cwd,
-            inherit,
+            env,
             extra,
             input,
             timeout,
@@ -302,7 +306,7 @@ fn run(
                     return Err(HostError::new(UNLOADED));
                 }
                 let mut process = Process::spawn(
-                    command(&program, from_data, &args, &cwd, inherit, extra)?,
+                    command(&program, origin, &args, &cwd, env, extra)?,
                     Stdio::piped(),
                     Stdio::piped(),
                     Stdio::piped(),

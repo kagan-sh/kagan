@@ -267,7 +267,8 @@ async fn add(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     database.project(&project_id).await?;
-    link_valid(new.link, &new.program, &new.options).map_err(OpError::Invalid)?;
+    link_valid(new.link, &new.program, &new.options)
+        .map_err(|error| OpError::Invalid(error.to_string()))?;
     approve_risky(requester, new.name.trim(), &new.options, cx).await?;
     let now = time(this, cx)?;
     let when = time_of(
@@ -349,7 +350,7 @@ async fn update(
         automation.time = when;
     }
     link_valid(automation.link, &automation.program, &automation.options)
-        .map_err(OpError::Invalid)?;
+        .map_err(|error| OpError::Invalid(error.to_string()))?;
     if touches_run {
         approve_risky(requester, &automation.name, &automation.options, cx).await?;
     }
@@ -425,7 +426,7 @@ async fn tick(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<()> {
     let due = match database.call(move |store| store.due_automations(now)).await {
         Ok(due) => due,
         Err(error) => {
-            eprintln!("kg: could not read the automations: {error}");
+            crate::log::error(format_args!("could not read the automations: {error}"));
             return Some(());
         }
     };
@@ -557,7 +558,7 @@ async fn fire(
 
 fn report<T>(result: Result<T>) {
     if let Err(error) = result {
-        eprintln!("kg: an automation could not finish: {error}");
+        crate::log::error(format_args!("an automation could not finish: {error}"));
     }
 }
 

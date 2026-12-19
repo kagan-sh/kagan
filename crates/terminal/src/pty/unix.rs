@@ -124,7 +124,7 @@ impl MasterPty {
 }
 
 impl PtyPair {
-    #[allow(
+    #[expect(
         clippy::cast_lossless,
         reason = "TIOCSCTTY is c_uint on macOS while ioctl takes c_ulong"
     )]

@@ -84,7 +84,7 @@ fn sidebar_threads_carry_the_host_indicator_and_label_in_precedence_order() {
             .position(|thread| thread.id == item.id)
             .unwrap();
         let (busy, ended, asked) = specs[index].2;
-        ThreadIndicator::of(item, busy, ended, asked)
+        ThreadIndicator::of(item, kg_domain::ThreadActivity { busy, ended, asked })
     });
     let value = serde_json::to_value(view).unwrap();
     let rows = value["threads"].as_array().unwrap();

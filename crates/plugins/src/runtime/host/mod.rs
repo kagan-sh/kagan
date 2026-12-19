@@ -275,6 +275,14 @@ struct SafeMode {
     restore: Option<Task<()>>,
 }
 
+impl std::fmt::Debug for PluginHost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PluginHost")
+            .field("data_dir", &self.data_dir)
+            .finish_non_exhaustive()
+    }
+}
+
 pub struct PluginHost {
     safe: SafeMode,
     pub(crate) data_dir: PathBuf,
@@ -581,10 +589,7 @@ impl Paused {
 
 impl Drop for Paused {
     fn drop(&mut self) {
-        let mut gate = self
-            .gate
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut gate = kg_process::lock(&self.gate);
         if self.armed && *gate == Some(PAUSED) {
             *gate = self.was;
         }
@@ -596,11 +601,7 @@ impl PluginHost {
     pub fn activation(&self, id: &PluginId) -> Option<u64> {
         self.permits
             .get(id)
-            .and_then(|permit| {
-                *permit
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-            })
+            .and_then(|permit| *kg_process::lock(permit))
             .filter(|activation| *activation != PAUSED)
     }
 
@@ -624,10 +625,7 @@ impl PluginHost {
             .entry(id.clone())
             .or_insert_with(|| Arc::new(Mutex::new(None)))
             .clone();
-        let was = gate
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .replace(PAUSED);
+        let was = kg_process::lock(&gate).replace(PAUSED);
         Paused {
             gate,
             was,
@@ -646,9 +644,7 @@ impl PluginHost {
             .permits
             .entry(id.clone())
             .or_insert_with(|| Arc::new(Mutex::new(None)));
-        *permit
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = activation;
+        *kg_process::lock(permit) = activation;
     }
 }
 impl PluginHost {

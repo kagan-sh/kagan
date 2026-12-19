@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
@@ -10,7 +10,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, ContentLoadingEventHandler,
     DownloadStartingEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
-    NewWindowRequestedEventHandler, PermissionRequestedEventHandler,
+    NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
     WebMessageReceivedEventHandler, take_pwstr,
 };
 use windows::{
@@ -18,7 +18,7 @@ use windows::{
     core::{HSTRING, Interface as _, PWSTR},
 };
 
-use crate::{Error, IpcRequest, PageLoadEvent};
+use crate::{Allowed, Error, IpcRequest, PageLoadEvent};
 
 use super::protocol::add_protocol;
 use super::webview::url_from_webview;
@@ -30,6 +30,9 @@ pub(super) struct Wire {
     pub(super) ipc_handler: Option<Box<dyn Fn(IpcRequest)>>,
     pub(super) custom_protocol: Option<crate::CustomProtocol>,
     pub(super) initialization_scripts: Vec<String>,
+    pub(super) file_dialog: Allowed,
+    pub(super) termination_handler: Option<Box<dyn Fn()>>,
+    pub(super) loading: Rc<Cell<bool>>,
 }
 
 pub(super) fn wire(
@@ -44,6 +47,9 @@ pub(super) fn wire(
         ipc_handler,
         custom_protocol,
         initialization_scripts,
+        file_dialog,
+        termination_handler,
+        loading,
     } = wire;
     if let Some(handler) = navigation_handler {
         add_navigation_handler(webview, handler)?;
@@ -51,21 +57,24 @@ pub(super) fn wire(
     if let Some(handler) = new_window_handler {
         add_new_window_handler(webview, handler)?;
     }
-    if let Some(handler) = page_load_handler {
-        add_page_load_handlers(webview, handler)?;
-    }
+    add_page_load_handlers(webview, page_load_handler, loading)?;
     if let Some(handler) = ipc_handler {
         add_ipc(webview, handler)?;
     }
     if let Some((name, handler)) = custom_protocol {
         add_protocol(webview, env, &name, handler)?;
     }
+    if file_dialog == Allowed::No {
+        add_script(webview, FILE_DIALOG_BLOCK_SCRIPT.to_owned())?;
+    }
     for script in initialization_scripts {
         add_script(webview, script)?;
     }
-    add_permission_and_download_handlers(webview)?;
+    add_permission_and_download_handlers(webview, termination_handler)?;
     Ok(())
 }
+
+const FILE_DIALOG_BLOCK_SCRIPT: &str = "(() => { const isFile = (el) => el instanceof HTMLInputElement && el.type === 'file'; const showPicker = HTMLInputElement.prototype.showPicker; if (showPicker) HTMLInputElement.prototype.showPicker = function (...args) { if (isFile(this)) return; return showPicker.apply(this, args); }; document.addEventListener('click', (event) => { if (isFile(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); } }, true); })();";
 
 fn add_navigation_handler(
     webview: &ICoreWebView2,
@@ -131,19 +140,29 @@ fn add_new_window_handler(
 
 fn add_page_load_handlers(
     webview: &ICoreWebView2,
-    handler: Box<dyn Fn(PageLoadEvent, String)>,
+    handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
+    loading: Rc<Cell<bool>>,
 ) -> Result<(), Error> {
-    let handler = Rc::<dyn Fn(PageLoadEvent, String)>::from(handler);
-    let started = Rc::clone(&handler);
-    let loading = ContentLoadingEventHandler::create(Box::new(move |webview, _| {
+    let handler = handler.map(Rc::<dyn Fn(PageLoadEvent, String)>::from);
+    let started_handler = handler.clone();
+    let loading_started = Rc::clone(&loading);
+    let started = ContentLoadingEventHandler::create(Box::new(move |webview, _| {
+        loading_started.set(true);
         let Some(webview) = webview else {
             return Ok(());
         };
         let url = url_from_webview(&webview)?;
-        started(PageLoadEvent::Started, url);
+        if let Some(handler) = &started_handler {
+            handler(PageLoadEvent::Started, url);
+        }
         Ok(())
     }));
+    let loading_completed = loading;
     let completed = NavigationCompletedEventHandler::create(Box::new(move |webview, args| {
+        loading_completed.set(false);
+        let Some(handler) = &handler else {
+            return Ok(());
+        };
         let Some(webview) = webview else {
             return Ok(());
         };
@@ -181,7 +200,7 @@ fn add_page_load_handlers(
     // SAFETY: the webview is live and AddRefs these handlers for its lifetime.
     unsafe {
         webview
-            .add_ContentLoading(&loading, &raw mut token)
+            .add_ContentLoading(&started, &raw mut token)
             .map_err(Error::io)?;
         webview
             .add_NavigationCompleted(&completed, &raw mut token)
@@ -212,7 +231,17 @@ pub(super) fn configure_settings(webview: &ICoreWebView2) -> Result<(), Error> {
     Ok(())
 }
 
-fn add_permission_and_download_handlers(webview: &ICoreWebView2) -> Result<(), Error> {
+fn add_permission_and_download_handlers(
+    webview: &ICoreWebView2,
+    termination_handler: Option<Box<dyn Fn()>>,
+) -> Result<(), Error> {
+    let termination = termination_handler.map(|handler| {
+        let handler = Rc::<dyn Fn()>::from(handler);
+        ProcessFailedEventHandler::create(Box::new(move |_, _| {
+            handler();
+            Ok(())
+        }))
+    });
     let permission = PermissionRequestedEventHandler::create(Box::new(|_, args| {
         let Some(args) = args else {
             return Ok(());
@@ -247,6 +276,11 @@ fn add_permission_and_download_handlers(webview: &ICoreWebView2) -> Result<(), E
             .map_err(Error::io)?
             .add_DownloadStarting(&download, &raw mut token)
             .map_err(Error::io)?;
+        if let Some(termination) = &termination {
+            webview
+                .add_ProcessFailed(termination, &raw mut token)
+                .map_err(Error::io)?;
+        }
     }
     Ok(())
 }
