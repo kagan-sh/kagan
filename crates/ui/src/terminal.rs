@@ -47,10 +47,58 @@ struct Glyphs {
     font: Font,
     font_size: Pixels,
     terminal: TerminalColors,
+    cell_width: Pixels,
     lines: Vec<Option<ShapedLine>>,
     text: String,
     styles: Vec<(usize, Style)>,
     text_runs: Vec<TextRun>,
+}
+
+impl Glyphs {
+    fn new(
+        grid: &Arc<Grid>,
+        font: &Font,
+        font_size: Pixels,
+        terminal: TerminalColors,
+        cell_width: Pixels,
+    ) -> Self {
+        Self {
+            grid: Arc::clone(grid),
+            font: font.clone(),
+            font_size,
+            terminal,
+            cell_width,
+            lines: vec![None; grid.lines.len()],
+            text: String::new(),
+            styles: Vec::new(),
+            text_runs: Vec::new(),
+        }
+    }
+
+    fn reuse(
+        &mut self,
+        grid: &Arc<Grid>,
+        font: &Font,
+        font_size: Pixels,
+        terminal: &TerminalColors,
+        cell_width: Pixels,
+    ) {
+        let same = Arc::ptr_eq(&self.grid, grid)
+            && self.font_size == font_size
+            && self.font == *font
+            && self.terminal == *terminal
+            && self.cell_width == cell_width;
+        if same {
+            return;
+        }
+        self.grid = Arc::clone(grid);
+        self.font = font.clone();
+        self.font_size = font_size;
+        self.terminal = *terminal;
+        self.cell_width = cell_width;
+        self.lines.clear();
+        self.lines.resize(grid.lines.len(), None);
+    }
 }
 
 pub(crate) struct TerminalView {
@@ -628,33 +676,10 @@ impl TerminalView {
             .read(cx)
             .palette
             .terminal();
-        let same = self.glyphs.as_ref().is_some_and(|glyphs| {
-            Arc::ptr_eq(&glyphs.grid, grid)
-                && glyphs.font_size == font_size
-                && glyphs.font == *font
-                && glyphs.terminal == terminal
-        });
-        if !same {
-            let glyphs = self.glyphs.get_or_insert_with(|| Glyphs {
-                grid: Arc::clone(grid),
-                font: font.clone(),
-                font_size,
-                terminal,
-                lines: Vec::new(),
-                text: String::new(),
-                styles: Vec::new(),
-                text_runs: Vec::new(),
-            });
-            glyphs.grid = Arc::clone(grid);
-            glyphs.font = font.clone();
-            glyphs.font_size = font_size;
-            glyphs.terminal = terminal;
-            glyphs.lines.clear();
-            glyphs.lines.resize(grid.lines.len(), None);
-        }
-        let Some(glyphs) = self.glyphs.as_mut() else {
-            return;
-        };
+        let glyphs = self
+            .glyphs
+            .get_or_insert_with(|| Glyphs::new(grid, font, font_size, terminal, cell.width));
+        glyphs.reuse(grid, font, font_size, &terminal, cell.width);
         let Glyphs {
             lines,
             text,

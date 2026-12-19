@@ -404,65 +404,83 @@ pub enum MountError {
     Failed(String),
 }
 
-fn dispatch(request: PluginRequest, cx: &mut App) -> Task<Result<OpResult>> {
+fn after_boot(
+    host: &Entity<PluginHost>,
+    cx: &mut App,
+    run: impl AsyncFnOnce(Entity<PluginHost>, &mut AsyncApp) -> Result<OpResult> + 'static,
+) -> Task<Result<OpResult>> {
+    let host = host.clone();
+    let wait = host.update(cx, |host, _| host.wait_started());
+    cx.spawn(async move |cx| {
+        if let Some(wait) = wait {
+            let _ = wait.await;
+        }
+        run(host, cx).await
+    })
+}
+
+pub(crate) fn dispatch(request: PluginRequest, cx: &mut App) -> Task<Result<OpResult>> {
     let host = cx.global::<PluginHostGlobal>().0.clone();
     match request {
-        PluginRequest::Warnings => Task::ready(Ok(OpResult::Warnings({
-            let host = host.read(cx);
-            let tool_notes = host.tool_notes();
-            host.records
-                .keys()
-                .filter_map(|id| {
-                    host.outdated
-                        .get(id)
-                        .map(|reason| format!("plugin {id}: outdated: {reason}"))
-                        .or_else(|| {
-                            host.failure(id)
-                                .or_else(|| tool_notes.get(id).cloned())
-                                .map(|error| format!("plugin {id}: {error}"))
-                        })
-                })
-                .collect()
-        }))),
-        PluginRequest::Commands => Task::ready(Ok(OpResult::PluginCommands(
-            plugin_commands::running(host.read(cx)),
-        ))),
-        PluginRequest::Tools { thread_id } => {
-            cx.spawn(async move |cx| tools(&host, &thread_id, cx).await)
-        }
+        PluginRequest::Warnings => after_boot(&host, cx, async move |host, cx| {
+            Ok(OpResult::Warnings(host.read_with(cx, |host, _| {
+                let tool_notes = host.tool_notes();
+                host.records
+                    .keys()
+                    .filter_map(|id| {
+                        host.outdated
+                            .get(id)
+                            .map(|reason| format!("plugin {id}: outdated: {reason}"))
+                            .or_else(|| {
+                                host.failure(id)
+                                    .or_else(|| tool_notes.get(id).cloned())
+                                    .map(|error| format!("plugin {id}: {error}"))
+                            })
+                    })
+                    .collect()
+            })))
+        }),
+        PluginRequest::Commands => after_boot(&host, cx, async move |host, cx| {
+            Ok(OpResult::PluginCommands(
+                host.read_with(cx, |host, _| plugin_commands::running(host)),
+            ))
+        }),
+        PluginRequest::Tools { thread_id } => after_boot(&host, cx, async move |host, cx| {
+            tools(&host, &thread_id, cx).await
+        }),
         PluginRequest::CallTool {
             thread_id,
             name,
             input,
-        } => cx.spawn(async move |cx| call_tool(&host, &thread_id, &name, input, cx).await),
+        } => after_boot(&host, cx, async move |host, cx| {
+            call_tool(&host, &thread_id, &name, input, cx).await
+        }),
         PluginRequest::Instruct {
             thread_id,
             project_id,
-        } => cx.spawn(async move |cx| instruct(&host, &thread_id, &project_id, cx).await),
-        PluginRequest::Logs => cx.spawn(async move |cx| logs(&host, cx).await),
-        PluginRequest::Plugin(op, requester) => {
-            let wait = host.update(cx, |host, _| host.wait_started());
-            cx.spawn(async move |cx| {
-                if let Some(wait) = wait {
-                    let _ = wait.await;
-                }
-                ops::run(&host, op, requester, cx).await
-            })
-        }
-        PluginRequest::Keymap(op) => {
-            cx.spawn(async move |cx| commands::keymap(&host, op, cx).await)
-        }
-        PluginRequest::SafeMode(on) => {
+        } => after_boot(&host, cx, async move |host, cx| {
+            instruct(&host, &thread_id, &project_id, cx).await
+        }),
+        PluginRequest::Logs => after_boot(&host, cx, async move |host, cx| logs(&host, cx).await),
+        PluginRequest::Plugin(op, requester) => after_boot(&host, cx, async move |host, cx| {
+            ops::run(&host, op, requester, cx).await
+        }),
+        PluginRequest::Keymap(op) => after_boot(&host, cx, async move |host, cx| {
+            commands::keymap(&host, op, cx).await
+        }),
+        PluginRequest::SafeMode(on) => after_boot(&host, cx, async move |host, cx| {
             host.update(cx, |host, cx| host.set_safe_mode_preference(on, cx));
-            Task::ready(Ok(OpResult::Done))
-        }
-        PluginRequest::SafeModeActive => Task::ready(Ok(OpResult::Setting(Value::Bool(
-            host.read(cx).safe_mode(),
-        )))),
+            Ok(OpResult::Done)
+        }),
+        PluginRequest::SafeModeActive => after_boot(&host, cx, async move |host, cx| {
+            Ok(OpResult::Setting(Value::Bool(
+                host.read_with(cx, |host, _| host.safe_mode()),
+            )))
+        }),
     }
 }
 impl PluginHost {
-    fn mark_started(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn mark_started(&mut self, cx: &mut Context<Self>) {
         self.started = true;
         for waiter in self.started_waiters.drain(..) {
             let _ = waiter.send(());

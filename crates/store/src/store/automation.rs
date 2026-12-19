@@ -173,7 +173,7 @@ impl super::Store {
     }
 
     // The page draws the last ten runs and the last result of each automation, so a long-lived
-    // automation never reads its whole history on every status change. One query fills every row.
+    // automation never reads its whole history on every status change. Two queries fill every row.
     fn fill_runs(&self, automations: &mut [Automation]) -> Result<()> {
         if automations.is_empty() {
             return Ok(());

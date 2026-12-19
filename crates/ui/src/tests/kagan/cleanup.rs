@@ -1,7 +1,4 @@
 #[cfg(unix)]
-use std::time::Duration;
-
-#[cfg(unix)]
 use gpui::Entity;
 use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
@@ -722,14 +719,9 @@ fn started_in_a_blocked_worktree(
 // Waits until the thread's environment records that its removal failed.
 #[cfg(unix)]
 fn wait_for_removal_error(cx: &mut TestAppContext, thread: &ThreadId) {
-    for _ in 0..40 {
-        cx.executor().advance_clock(Duration::from_secs(1));
-        cx.run_until_parked();
-        if environment_of(cx, thread).status == EnvironmentStatus::Error {
-            return;
-        }
-    }
-    panic!("the removal of {thread:?} never failed");
+    wait_until(cx, |cx| {
+        environment_of(cx, thread).status == EnvironmentStatus::Error
+    });
 }
 
 // An archived thread whose folder could not be removed, so its row shows the removal line.
