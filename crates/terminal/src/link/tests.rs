@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Cell, Color, Weight};
+use crate::{Cell, Color, Weight, ZeroWidth};
 
 fn found(text: &str) -> Vec<&str> {
     links(text).into_iter().map(|range| &text[range]).collect()
@@ -34,7 +34,7 @@ fn row(text: &str) -> Vec<Cell> {
     text.chars()
         .map(|c| Cell {
             c,
-            zerowidth: Vec::new(),
+            zerowidth: ZeroWidth::default(),
             fg: Color::Foreground,
             bg: Color::Background,
             weight: Weight::Normal,

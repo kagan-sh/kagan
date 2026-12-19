@@ -684,7 +684,7 @@ pub(in crate::tests) fn count_repaints(
     (count, subscription)
 }
 
-pub(in crate::tests) fn host_grid(cx: &mut TestAppContext, id: &ThreadId) -> Grid {
+pub(in crate::tests) fn host_grid(cx: &mut TestAppContext, id: &ThreadId) -> std::sync::Arc<Grid> {
     cx.update(|cx| Workspace::global(cx).read(cx).grid(id, None))
         .expect("the host holds a screen")
 }

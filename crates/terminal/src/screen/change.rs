@@ -41,7 +41,8 @@ impl Fields {
 
 pub(super) struct Change {
     pub(super) title_rev: u64,
-    shadow: Option<Shadow>,
+    shadow: Shadow,
+    valid: bool,
     damage: Vec<LineDamageBounds>,
 }
 
@@ -49,7 +50,8 @@ impl Change {
     pub(super) fn new(term: &Term<Events>) -> Self {
         Self {
             title_rev: 0,
-            shadow: Some(Shadow::capture(term)),
+            shadow: Shadow::capture(term),
+            valid: true,
             damage: Vec::new(),
         }
     }
@@ -64,11 +66,11 @@ impl Change {
 
     pub(super) fn scroll(&mut self, term: &mut Term<Events>, scroll: Scroll) {
         term.scroll_display(scroll);
-        self.shadow = None;
+        self.valid = false;
     }
 
     pub(super) fn invalidate(&mut self) {
-        self.shadow = None;
+        self.valid = false;
     }
 }
 
@@ -90,8 +92,8 @@ impl Shadow {
     pub(super) fn capture<T: EventListener>(term: &Term<T>) -> Self {
         let cols = term.columns();
         let rows = term.screen_lines();
-        let offset = term.grid().display_offset();
         let grid = term.grid();
+        let offset = grid.display_offset();
         let mut cells = Vec::with_capacity(cols.saturating_mul(rows));
         for row in 0..rows {
             cells.extend(grid[viewport_line(row, offset)][..].iter().cloned());
@@ -103,6 +105,20 @@ impl Shadow {
             cells,
             colors: *term.colors(),
         }
+    }
+
+    fn capture_into<T: EventListener>(&mut self, term: &Term<T>) {
+        self.cols = term.columns();
+        self.rows = term.screen_lines();
+        let grid = term.grid();
+        self.offset = grid.display_offset();
+        self.cells.clear();
+        self.cells.reserve(self.cols.saturating_mul(self.rows));
+        for row in 0..self.rows {
+            self.cells
+                .extend(grid[viewport_line(row, self.offset)][..].iter().cloned());
+        }
+        self.colors = *term.colors();
     }
 
     fn same_colors<T: EventListener>(&self, term: &Term<T>) -> bool {
@@ -207,7 +223,7 @@ impl Screen {
     }
 
     pub(crate) fn feed_changed(&mut self, bytes: &[u8]) -> (Vec<u8>, bool) {
-        if self.change.shadow.is_none() && bytes.len() <= SMALL_INPUT {
+        if !self.change.valid && bytes.len() <= SMALL_INPUT {
             self.sync_shadow();
         }
         let before = Fields::now(self);
@@ -219,47 +235,47 @@ impl Screen {
             self.refresh_cheap(before.offset, &after);
             return (reply, true);
         }
-        let Some(mut shadow) = self.change.shadow.take() else {
-            self.sync_shadow();
-            return (reply, true);
-        };
-        if shadow.offset != after.offset {
+        if !self.change.valid || self.change.shadow.offset != after.offset {
             self.sync_shadow();
             return (reply, true);
         }
         let full = self.take_damage();
+        let change = &mut self.change;
+        let shadow = &mut change.shadow;
         let colors = shadow.same_colors(&self.term);
         let changed = if full || after.offset != 0 {
             shadow.changed_all(&self.term, colors)
         } else {
-            shadow.changed_bounds(&self.term, &self.change.damage, colors)
+            shadow.changed_bounds(&self.term, &change.damage, colors)
         };
         if changed {
-            shadow.refresh(&self.term, full || after.offset != 0, &self.change.damage);
-            self.change.shadow = Some(shadow);
+            shadow.refresh(&self.term, full || after.offset != 0, &change.damage);
             return (reply, true);
         }
         let changed = shadow.reconcile(&self.term);
-        self.change.shadow = Some(shadow);
         (reply, changed)
     }
 
     fn refresh_cheap(&mut self, offset: usize, after: &Fields) {
-        let Some(mut shadow) = self.change.shadow.take() else {
-            return;
-        };
-        if offset != after.offset || shadow.offset != after.offset {
+        if !self.change.valid || offset != after.offset || after.offset != 0 {
+            self.change.valid = false;
             return;
         }
-        if self.take_damage() || after.offset != 0 {
+        if self.change.shadow.offset != after.offset {
+            self.change.valid = false;
             return;
         }
-        shadow.refresh(&self.term, false, &self.change.damage);
-        self.change.shadow = Some(shadow);
+        if self.take_damage() {
+            self.change.valid = false;
+            return;
+        }
+        let change = &mut self.change;
+        change.shadow.refresh(&self.term, false, &change.damage);
     }
 
     fn sync_shadow(&mut self) {
-        self.change.shadow = Some(Shadow::capture(&self.term));
+        self.change.shadow.capture_into(&self.term);
+        self.change.valid = true;
     }
 
     fn take_damage(&mut self) -> bool {
@@ -271,5 +287,25 @@ impl Screen {
                 false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn syncing_reuses_the_shadow_buffer() {
+        let mut screen = Screen::new(80, 24);
+        assert!(screen.feed_changed(b"hello").1);
+        let pointer = screen.change.shadow.cells.as_ptr();
+        screen.change.invalidate();
+        assert!(screen.feed_changed(b"!").1);
+        assert_eq!(screen.change.shadow.cells.as_ptr(), pointer);
+
+        let mut shadow = Shadow::capture(&screen.term);
+        let pointer = shadow.cells.as_ptr();
+        shadow.capture_into(&screen.term);
+        assert_eq!(shadow.cells.as_ptr(), pointer);
     }
 }

@@ -121,6 +121,83 @@ fn an_update_replaces_the_name_text_time_environment_and_options() {
 }
 
 #[test]
+fn a_listed_automation_keeps_its_own_runs_and_failure_streak() {
+    let mut store = store();
+    let mut first = saved(AutomationTime::Every { minutes: 15 });
+    first.id = AutomationId("auto_first".into());
+    let mut second = saved(AutomationTime::Every { minutes: 30 });
+    second.id = AutomationId("auto_second".into());
+    second.name = "Evening".into();
+    store.insert_automation(&first).unwrap();
+    store.insert_automation(&second).unwrap();
+    let add_run = |store: &mut crate::Store,
+                   automation: &AutomationId,
+                   thread_id: &str,
+                   at: i64,
+                   status: ThreadStatus| {
+        store.put_thread(&thread(thread_id, at)).unwrap();
+        store
+            .set_thread_status(&ThreadId(thread_id.into()), status, Timestamp(at))
+            .unwrap();
+        store
+            .record_automation_run(
+                automation,
+                &ThreadId(thread_id.into()),
+                Timestamp(at),
+                None,
+                RunKind::Scheduled,
+            )
+            .unwrap();
+    };
+    for at in 1..=12 {
+        let status = if at >= 10 {
+            ThreadStatus::Error
+        } else {
+            ThreadStatus::Idle
+        };
+        add_run(
+            &mut store,
+            &first.id,
+            &format!("thr_first_{at}"),
+            at,
+            status,
+        );
+    }
+    for (at, status) in [
+        (1, ThreadStatus::Error),
+        (2, ThreadStatus::Error),
+        (3, ThreadStatus::Idle),
+    ] {
+        add_run(
+            &mut store,
+            &second.id,
+            &format!("thr_second_{at}"),
+            at,
+            status,
+        );
+    }
+    let loaded = store.automations(None).unwrap();
+    let loaded_first = loaded.iter().find(|row| row.id == first.id).unwrap();
+    assert_eq!(loaded_first.runs.len(), 10);
+    assert_eq!(loaded_first.runs.first().unwrap().at, Timestamp(3));
+    assert_eq!(loaded_first.runs.last().unwrap().at, Timestamp(12));
+    assert!(loaded_first.failing);
+    let loaded_second = loaded.iter().find(|row| row.id == second.id).unwrap();
+    assert_eq!(loaded_second.runs.len(), 3);
+    assert!(!loaded_second.failing);
+
+    let mut due = saved(AutomationTime::Every { minutes: 15 });
+    due.id = second.id.clone();
+    due.next_at = Some(Timestamp(1));
+    store.update_automation(&due).unwrap();
+    let due = store.due_automations(Timestamp(10)).unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].id, second.id);
+    assert_eq!(due[0].runs, loaded_second.runs);
+    assert!(!due[0].failing);
+}
+
+#[test]
 fn only_unpaused_automations_that_are_due_are_loaded() {
     let store = store();
     let mut due = saved(AutomationTime::Every { minutes: 1 });

@@ -1,5 +1,5 @@
 use gpui::{FontStyle, FontWeight, TestAppContext, font, px, size};
-use kg_core::{Cell, Color, Weight};
+use kg_core::{Cell, Color, Weight, ZeroWidth};
 
 use super::pointer::cell_at;
 use super::{
@@ -25,7 +25,7 @@ fn a_fit_is_sent_only_when_the_window_fits_and_the_size_changes() {
 fn cell(c: char) -> Cell {
     Cell {
         c,
-        zerowidth: Vec::new(),
+        zerowidth: ZeroWidth::default(),
         fg: Color::Foreground,
         bg: Color::Background,
         weight: Weight::Normal,
@@ -55,7 +55,7 @@ fn cells_of_one_style_are_one_run() {
     let mut bold = cell('b');
     bold.weight = Weight::Bold;
     let mut accent = cell('e');
-    accent.zerowidth = vec!['\u{301}'];
+    accent.zerowidth = vec!['\u{301}'].into();
     let line = [cell('a'), cell('a'), bold, accent];
     let (text, styles) = runs(&line);
     assert_eq!(text, "aabe\u{301}");

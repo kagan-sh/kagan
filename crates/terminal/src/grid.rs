@@ -52,13 +52,60 @@ pub enum Motion {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
     pub c: char,
-    pub zerowidth: Vec<char>,
+    pub zerowidth: ZeroWidth,
     pub fg: Color,
     pub bg: Color,
     pub weight: Weight,
     pub italic: bool,
     pub underline: bool,
     pub strikeout: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ZeroWidth(Option<Box<ZeroWidthChars>>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ZeroWidthChars(Box<[char]>);
+
+impl ZeroWidth {
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.as_ref().map_or(0, |chars| chars.0.len())
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[char] {
+        self.0.as_ref().map_or(&[], |chars| &chars.0)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = char> + '_ {
+        self.as_slice().iter().copied()
+    }
+}
+
+impl From<&[char]> for ZeroWidth {
+    fn from(chars: &[char]) -> Self {
+        if chars.is_empty() {
+            Self::default()
+        } else {
+            Self(Some(Box::new(ZeroWidthChars(chars.into()))))
+        }
+    }
+}
+
+impl From<Vec<char>> for ZeroWidth {
+    fn from(chars: Vec<char>) -> Self {
+        if chars.is_empty() {
+            Self::default()
+        } else {
+            Self(Some(Box::new(ZeroWidthChars(chars.into_boxed_slice()))))
+        }
+    }
 }
 
 /// Inverse video is already applied.
@@ -207,7 +254,7 @@ fn cell(cell: &TermCell, colors: &Colors) -> Cell {
         } else {
             cell.c
         },
-        zerowidth: cell.zerowidth().map_or_else(Vec::new, <[char]>::to_vec),
+        zerowidth: cell.zerowidth().map_or_default(ZeroWidth::from),
         fg,
         bg,
         weight: if flags.contains(Flags::BOLD) {

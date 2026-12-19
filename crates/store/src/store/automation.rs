@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
+
 use kg_domain::{
     Automation, AutomationId, AutomationRun, FAILED_RUNS_LIMIT, ProjectId, RunKind, ThreadId,
     ThreadStatus, Timestamp,
 };
-use rusqlite::{OptionalExtension as _, Row, params};
+use rusqlite::{OptionalExtension as _, Row, params, params_from_iter};
 
 use super::{found, not_found};
 use crate::Result;
@@ -65,9 +67,7 @@ impl super::Store {
         let mut automations = statement
             .query_map(params![project.map(Text)], automation_row)?
             .collect::<Result<Vec<_>, _>>()?;
-        for automation in &mut automations {
-            self.fill_runs(automation)?;
-        }
+        self.fill_runs(&mut automations)?;
         Ok(automations)
     }
 
@@ -78,9 +78,7 @@ impl super::Store {
         let mut automations = statement
             .query_map([now.0], automation_row)?
             .collect::<Result<Vec<_>, _>>()?;
-        for automation in &mut automations {
-            self.fill_runs(automation)?;
-        }
+        self.fill_runs(&mut automations)?;
         Ok(automations)
     }
 
@@ -91,7 +89,7 @@ impl super::Store {
             .query_row([Text(id)], automation_row)
             .optional()?;
         if let Some(automation) = &mut automation {
-            self.fill_runs(automation)?;
+            self.fill_runs(std::slice::from_mut(automation))?;
         }
         Ok(automation)
     }
@@ -174,56 +172,81 @@ impl super::Store {
         found(changed, "automation", id)
     }
 
-    fn fill_runs(&self, automation: &mut Automation) -> Result<()> {
-        automation.runs = self.runs(&automation.id)?;
-        automation.failing = self.failing(&automation.id)?;
-        Ok(())
-    }
-
-    fn failing(&self, id: &AutomationId) -> Result<bool> {
-        let mut statement = self.conn.prepare_cached(
-            "SELECT threads.status FROM automation_runs
-             JOIN automations ON automations.id = automation_runs.automation_id
-             JOIN threads ON threads.id = automation_runs.thread_id
-             WHERE automation_runs.automation_id = ?1
-               AND automation_runs.started_at >= automations.streak_from
-             ORDER BY automation_runs.started_at DESC, automation_runs.thread_id DESC
-             LIMIT ?2",
-        )?;
-        let statuses = statement
-            .query_map(
-                params![
-                    Text(id),
-                    i64::try_from(FAILED_RUNS_LIMIT).unwrap_or(i64::MAX)
-                ],
-                |row| row.get::<_, Text<ThreadStatus>>("status"),
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(statuses.len() == FAILED_RUNS_LIMIT
-            && statuses
-                .iter()
-                .all(|status| status.0 == ThreadStatus::Error))
-    }
-
-    // The page draws the last ten runs and the last result, so a long-lived automation never
-    // reads its whole history on every status change.
-    fn runs(&self, id: &AutomationId) -> Result<Vec<AutomationRun>> {
-        let mut statement = self.conn.prepare_cached(
-            "SELECT thread_id, started_at, manual FROM (
-                 SELECT thread_id, started_at, manual FROM automation_runs
-                 WHERE automation_id = ?1 ORDER BY started_at DESC, thread_id DESC LIMIT 10
-             ) ORDER BY started_at, thread_id",
-        )?;
-        let runs = statement
-            .query_map([Text(id)], |row| {
-                Ok(AutomationRun {
-                    thread_id: row.get::<_, Text<_>>("thread_id")?.0,
+    // The page draws the last ten runs and the last result of each automation, so a long-lived
+    // automation never reads its whole history on every status change. One query fills every row.
+    fn fill_runs(&self, automations: &mut [Automation]) -> Result<()> {
+        if automations.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<&str> = automations
+            .iter()
+            .map(|automation| automation.id.0.as_str())
+            .collect();
+        let placeholders = (1..=ids.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut runs_statement = self.conn.prepare(&format!(
+            "SELECT automation_id, thread_id, started_at, manual FROM (
+                 SELECT automation_id, thread_id, started_at, manual,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY automation_id
+                            ORDER BY started_at DESC, thread_id DESC
+                        ) AS position
+                 FROM automation_runs
+                 WHERE automation_id IN ({placeholders})
+             ) WHERE position <= 10
+             ORDER BY automation_id, started_at, thread_id"
+        ))?;
+        let mut runs: BTreeMap<AutomationId, Vec<AutomationRun>> = BTreeMap::new();
+        for row in runs_statement.query_map(params_from_iter(ids.iter().copied()), |row| {
+            Ok((
+                row.get::<_, Text<AutomationId>>("automation_id")?.0,
+                AutomationRun {
+                    thread_id: row.get::<_, Text<ThreadId>>("thread_id")?.0,
                     at: Timestamp(row.get("started_at")?),
                     manual: row.get("manual")?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(runs)
+                },
+            ))
+        })? {
+            let (id, run) = row?;
+            runs.entry(id).or_default().push(run);
+        }
+        let mut failing_statement = self.conn.prepare(&format!(
+            "SELECT automation_id, status FROM (
+                 SELECT automation_runs.automation_id AS automation_id,
+                        threads.status AS status,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY automation_runs.automation_id
+                            ORDER BY automation_runs.started_at DESC,
+                                     automation_runs.thread_id DESC
+                        ) AS position
+                 FROM automation_runs
+                 JOIN automations ON automations.id = automation_runs.automation_id
+                 JOIN threads ON threads.id = automation_runs.thread_id
+                 WHERE automation_runs.automation_id IN ({placeholders})
+                   AND automation_runs.started_at >= automations.streak_from
+             ) WHERE position <= {FAILED_RUNS_LIMIT}"
+        ))?;
+        let mut failures: BTreeMap<AutomationId, (usize, bool)> = BTreeMap::new();
+        for row in failing_statement.query_map(params_from_iter(ids.iter().copied()), |row| {
+            Ok((
+                row.get::<_, Text<AutomationId>>("automation_id")?.0,
+                row.get::<_, Text<ThreadStatus>>("status")?.0,
+            ))
+        })? {
+            let (id, status) = row?;
+            let entry = failures.entry(id).or_insert((0, true));
+            entry.0 += 1;
+            entry.1 &= status == ThreadStatus::Error;
+        }
+        for automation in automations {
+            automation.runs = runs.remove(&automation.id).unwrap_or_default();
+            automation.failing = failures
+                .get(&automation.id)
+                .is_some_and(|(count, all_error)| *count == FAILED_RUNS_LIMIT && *all_error);
+        }
+        Ok(())
     }
 
     pub fn is_automation_thread(&self, thread_id: &ThreadId) -> Result<bool> {

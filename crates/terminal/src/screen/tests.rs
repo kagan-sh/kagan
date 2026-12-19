@@ -630,22 +630,30 @@ fn a_resize_under_a_full_screen_program_keeps_the_cell_budget() {
     );
 }
 
-#[test]
-fn a_combining_mark_on_the_previous_cell_marks_the_screen_changed() {
+fn combining_mark_after(base: &[u8]) -> Screen {
     let mut screen = Screen::new(12, 4);
-    assert!(screen.feed_changed(b"e").1);
+    assert!(screen.feed_changed(base).1);
     let (_, changed) = screen.feed_changed("\u{301}".as_bytes());
     assert!(changed);
-    assert_eq!(screen.grid().lines[0][0].zerowidth, ['\u{301}']);
+    screen
+}
+
+#[test]
+fn a_combining_mark_on_the_previous_cell_marks_the_screen_changed() {
+    let screen = combining_mark_after(b"e");
+    assert_eq!(
+        screen.grid().lines[0][0].zerowidth.as_slice(),
+        &['\u{301}'][..]
+    );
 }
 
 #[test]
 fn a_combining_mark_on_a_wide_base_cell_marks_the_screen_changed() {
-    let mut screen = Screen::new(12, 4);
-    assert!(screen.feed_changed("日".as_bytes()).1);
-    let (_, changed) = screen.feed_changed("\u{301}".as_bytes());
-    assert!(changed);
-    assert_eq!(screen.grid().lines[0][0].zerowidth, ['\u{301}']);
+    let screen = combining_mark_after("日".as_bytes());
+    assert_eq!(
+        screen.grid().lines[0][0].zerowidth.as_slice(),
+        &['\u{301}'][..]
+    );
 }
 
 #[test]

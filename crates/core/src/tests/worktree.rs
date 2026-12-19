@@ -11,6 +11,7 @@ use super::git_in;
 use super::{
     Fixture, answer_approve, commit_file, dispatch_delete, empty_repo, environment_of,
     expect_thread, op, pending_delete, personal_run, pid_of, program, repo_dir, started_personal,
+    wait_until_gone,
 };
 #[cfg(unix)]
 use super::{
@@ -807,7 +808,7 @@ async fn a_personal_folder_does_not_run_teardown(cx: &mut TestAppContext) {
     answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(!marker.exists());
-    assert!(!folder.exists());
+    wait_until_gone(&folder, cx);
 }
 
 #[cfg(unix)]

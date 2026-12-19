@@ -528,11 +528,15 @@ impl Workspace {
 
     /// A terminal's screen as cells, for a window in this process: the program's, or an extra one by number.
     #[must_use]
-    pub fn grid(&self, id: &ThreadId, terminal: Option<u32>) -> Option<kg_terminal::Grid> {
+    pub fn grid(
+        &self,
+        id: &ThreadId,
+        terminal: Option<u32>,
+    ) -> Option<std::sync::Arc<kg_terminal::Grid>> {
         if let Some(number) = terminal {
-            return super::extra::find(self, id, number).map(|terminal| terminal.view().grid());
+            return super::extra::find(self, id, number).map(|terminal| terminal.view().grid_arc());
         }
-        self.shown(id).map(|shown| shown.view().grid())
+        self.shown(id).map(|shown| shown.view().grid_arc())
     }
 }
 

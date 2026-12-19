@@ -2262,18 +2262,18 @@ async fn stop_archive_and_settle(
 ) -> Environment {
     stop_and_wait(thread, cx).await;
     archive(thread, cx).await;
-    let mut folder = environment_of(environment_id, cx).await;
     for _ in 0..40 {
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(1));
         cx.run_until_parked();
-        folder = environment_of(environment_id, cx).await;
+        let folder = environment_of(environment_id, cx).await;
         if folder.status == EnvironmentStatus::Error || !folder.path.exists() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    folder
+    wait_until_settled(cx);
+    environment_of(environment_id, cx).await
 }
 
 #[cfg(unix)]
@@ -2398,7 +2398,6 @@ async fn stopped_worktree(
     (thread.id, folder)
 }
 
-#[cfg(unix)]
 fn wait_until_gone(path: &Path, cx: &mut TestAppContext) {
     for _ in 0..400 {
         cx.executor()
@@ -2410,6 +2409,22 @@ fn wait_until_gone(path: &Path, cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     panic!("{} was never removed", path.display());
+}
+
+fn wait_until_settled(cx: &mut TestAppContext) {
+    for _ in 0..400 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        let settled = cx.read(|cx| {
+            Workspace::try_global(cx).is_none_or(|workspace| workspace.read(cx).removing.is_empty())
+        });
+        if settled {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("removals were never settled");
 }
 const TOOL_THREAD: &str = "thr_tool";
 

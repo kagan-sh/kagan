@@ -3,17 +3,17 @@ mod keys;
 mod mouse;
 mod pointer;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     App, AppContext as _, BorderStyle, Bounds, Context, Entity, EventEmitter, FocusHandle,
     Focusable, Font, FontStyle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, Pixels, Render, Role, SharedString, StrikethroughStyle,
-    Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas,
-    div, fill, outline, point, px, size,
+    MouseButton, ParentElement as _, Pixels, Render, Role, ShapedLine, SharedString,
+    StrikethroughStyle, Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle,
+    Window, actions, canvas, div, fill, outline, point, px, size,
 };
 use kg_core::{Cell, Color, Grid, Weight, Workspace, WorkspaceEvent};
-use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
+use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, TerminalColors, ThreadId, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
 
 use crate::theme::terminal_color;
@@ -42,10 +42,22 @@ fn is_new_fit(sent: Option<(u16, u16)>, cols: u16, rows: u16) -> bool {
     fits_program(cols, rows) && sent != Some((cols, rows))
 }
 
+struct Glyphs {
+    grid: Arc<Grid>,
+    font: Font,
+    font_size: Pixels,
+    terminal: TerminalColors,
+    lines: Vec<Option<ShapedLine>>,
+    text: String,
+    styles: Vec<(usize, Style)>,
+    text_runs: Vec<TextRun>,
+}
+
 pub(crate) struct TerminalView {
     thread: ThreadId,
     terminal: Option<u32>,
-    grid: Rc<Grid>,
+    grid: Arc<Grid>,
+    glyphs: Option<Glyphs>,
     size: Option<(u16, u16)>,
     font_size: u8,
     focus: FocusHandle,
@@ -77,7 +89,8 @@ impl TerminalView {
         let mut this = Self {
             thread,
             terminal,
-            grid: Rc::default(),
+            grid: Arc::default(),
+            glyphs: None,
             size: None,
             font_size,
             focus: cx.focus_handle(),
@@ -121,7 +134,7 @@ impl TerminalView {
 
     #[cfg(test)]
     pub(crate) fn grid(&self) -> &Grid {
-        &self.grid
+        self.grid.as_ref()
     }
 
     #[cfg(test)]
@@ -140,8 +153,8 @@ impl TerminalView {
         else {
             return;
         };
-        if *self.grid != grid {
-            self.grid = Rc::new(grid);
+        if !Arc::ptr_eq(&self.grid, &grid) {
+            self.grid = grid;
             cx.notify();
         }
     }
@@ -297,7 +310,8 @@ impl TerminalView {
 
     // The canvas that paints the screen and sets the program's size to the room it has.
     fn screen(&self, view: Entity<Self>, cx: &mut Context<Self>) -> impl IntoElement {
-        let grid = self.grid.clone();
+        let grid = Arc::clone(&self.grid);
+        let paint_view = view.clone();
         let focus = self.focus.clone();
         // An extra terminal closes when its shell ends, so it is live while it is shown.
         let live = self.terminal.is_some()
@@ -350,7 +364,9 @@ impl TerminalView {
                                     },
                                 );
                             }
-                            paint_glyphs(&grid, bounds, &font, font_size, cell, window, cx);
+                            paint_view.update(cx, |terminal, cx| {
+                                terminal.paint_glyphs(&grid, bounds, &font, cell, window, cx);
+                            });
                         },
                     )
                     .size_full(),
@@ -486,21 +502,36 @@ impl Style {
     }
 }
 
+#[cfg(test)]
 fn runs(line: &[Cell]) -> (String, Vec<(usize, Style)>) {
     let mut text = String::new();
-    let mut runs: Vec<(usize, Style)> = Vec::new();
+    let mut styles = Vec::new();
+    runs_into(line, &mut text, &mut styles);
+    (text, styles)
+}
+
+fn runs_into(line: &[Cell], text: &mut String, styles: &mut Vec<(usize, Style)>) {
+    text.clear();
+    text.reserve(
+        line.iter()
+            .map(|cell| 1 + cell.zerowidth.len())
+            .sum::<usize>(),
+    );
+    styles.clear();
+    styles.reserve(line.len());
     for cell in line {
         let start = text.len();
         text.push(cell.c);
-        text.extend(&cell.zerowidth);
+        for extra in cell.zerowidth.iter() {
+            text.push(extra);
+        }
         let len = text.len() - start;
         let style = Style::of(cell);
-        match runs.last_mut() {
+        match styles.last_mut() {
             Some((run, last)) if *last == style => *run += len,
-            _ => runs.push((len, style)),
+            _ => styles.push((len, style)),
         }
     }
-    (text, runs)
 }
 
 fn backgrounds(line: &[Cell]) -> Vec<(usize, usize, Color)> {
@@ -582,29 +613,83 @@ fn paint(
     }
 }
 
-fn paint_glyphs(
-    grid: &Grid,
-    bounds: Bounds<Pixels>,
-    font: &Font,
-    font_size: Pixels,
-    cell: gpui::Size<Pixels>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    for (index, line) in grid.lines.iter().enumerate() {
-        let (text, styles) = runs(line);
-        let styles: Vec<TextRun> = styles
-            .into_iter()
-            .map(|(len, style)| text_run(len, style, font, cx))
-            .collect();
-        let shaped = window.text_system().shape_line(
-            SharedString::from(text),
-            font_size,
-            &styles,
-            Some(cell.width),
-        );
-        let origin = bounds.origin + point(px(0.), cell.height * steps(index));
-        let _ = shaped.paint(origin, cell.height, TextAlign::Left, None, window, cx); // A line that fails to paint is drawn again on the next frame.
+impl TerminalView {
+    fn paint_glyphs(
+        &mut self,
+        grid: &Arc<Grid>,
+        bounds: Bounds<Pixels>,
+        font: &Font,
+        cell: gpui::Size<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let font_size = px(f32::from(self.font_size));
+        let terminal = crate::theme::ThemeState::global(cx)
+            .read(cx)
+            .palette
+            .terminal();
+        let same = self.glyphs.as_ref().is_some_and(|glyphs| {
+            Arc::ptr_eq(&glyphs.grid, grid)
+                && glyphs.font_size == font_size
+                && glyphs.font == *font
+                && glyphs.terminal == terminal
+        });
+        if !same {
+            let glyphs = self.glyphs.get_or_insert_with(|| Glyphs {
+                grid: Arc::clone(grid),
+                font: font.clone(),
+                font_size,
+                terminal,
+                lines: Vec::new(),
+                text: String::new(),
+                styles: Vec::new(),
+                text_runs: Vec::new(),
+            });
+            glyphs.grid = Arc::clone(grid);
+            glyphs.font = font.clone();
+            glyphs.font_size = font_size;
+            glyphs.terminal = terminal;
+            glyphs.lines.clear();
+            glyphs.lines.resize(grid.lines.len(), None);
+        }
+        let Some(glyphs) = self.glyphs.as_mut() else {
+            return;
+        };
+        let Glyphs {
+            lines,
+            text,
+            styles,
+            text_runs,
+            ..
+        } = glyphs;
+        for (index, line) in grid.lines.iter().enumerate() {
+            if lines[index].is_none() {
+                runs_into(line, text, styles);
+                text_runs.clear();
+                text_runs.reserve(styles.len());
+                text_runs.extend(
+                    styles
+                        .iter()
+                        .map(|(len, style)| text_run(*len, *style, font, cx)),
+                );
+                let shaped = window.text_system().shape_line(
+                    SharedString::from(text.as_str()),
+                    font_size,
+                    text_runs,
+                    Some(cell.width),
+                );
+                lines[index] = Some(shaped);
+            }
+            let origin = bounds.origin + point(px(0.), cell.height * steps(index));
+            let failed = lines[index].as_ref().is_some_and(|shaped| {
+                shaped
+                    .paint(origin, cell.height, TextAlign::Left, None, window, cx)
+                    .is_err()
+            });
+            if failed {
+                lines[index] = None;
+            }
+        }
     }
 }
 

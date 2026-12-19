@@ -335,13 +335,14 @@ impl super::Store {
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM fork_points WHERE thread_id = ?1", [Text(id)])?;
+        let mut insert = tx.prepare_cached(
+            "INSERT INTO fork_points (thread_id, seq, conversation, cursor)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
         for (seq, cursor) in points {
-            tx.execute(
-                "INSERT INTO fork_points (thread_id, seq, conversation, cursor)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![Text(id), seq, Text(conversation), Text(cursor)],
-            )?;
+            insert.execute(params![Text(id), seq, Text(conversation), Text(cursor)])?;
         }
+        drop(insert);
         tx.commit()?;
         Ok(())
     }

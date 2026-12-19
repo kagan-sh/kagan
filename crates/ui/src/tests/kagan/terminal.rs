@@ -902,12 +902,12 @@ fn the_keyboard_copy_says_so_with_copy_on_select_off(cx: &mut TestAppContext) {
 // a word typed across the edge is missed.
 #[test]
 fn a_row_the_terminal_wrapped_reads_as_one_line() {
-    use kg_core::{Cell, Color, Grid, Weight};
+    use kg_core::{Cell, Color, Grid, Weight, ZeroWidth};
     let row = |text: &str| {
         text.chars()
             .map(|c| Cell {
                 c,
-                zerowidth: Vec::new(),
+                zerowidth: ZeroWidth::default(),
                 fg: Color::Foreground,
                 bg: Color::Background,
                 weight: Weight::Normal,

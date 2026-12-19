@@ -72,7 +72,7 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
         secrets: secret::Store::new(keyring_core::get_default_store(), data_dir.clone()),
         data_dir: data_dir.clone(),
         installing: Rc::default(),
-        indexes: index::load(&data_dir),
+        indexes: Ok(Vec::new()),
         install_stop: Rc::default(),
         identities: BTreeMap::new(),
         warnings: BTreeMap::new(),
@@ -81,6 +81,7 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
         running_commands: BTreeMap::new(),
         command_states: BTreeMap::new(),
         started: false,
+        started_waiters: Vec::new(),
         watcher: kg_watch::Watcher::default(),
         active: BTreeMap::new(),
         previews: crate::runtime::preview::Previews::new(&workspace, cx),
@@ -99,7 +100,18 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
     workspace.update(cx, |workspace, _| {
         workspace.set_plugin_host(Rc::new(dispatch));
     });
-    cx.spawn(async move |cx| boot(host, records, data_dir, cx).await)
+    let booted = host.clone();
+    cx.spawn(async move |cx| {
+        let result = boot(host, records, data_dir, cx).await;
+        if result.is_err() {
+            booted.update(cx, |host, cx| {
+                if !host.started {
+                    host.mark_started(cx);
+                }
+            });
+        }
+        result
+    })
 }
 
 async fn boot(
@@ -109,8 +121,15 @@ async fn boot(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let plugins = kg_core::plugins_dir(&data_dir);
+    let data = data_dir.clone();
+    let indexes = cx.background_spawn(async move { index::load(&data) });
     cx.background_spawn(async move { source::clear_staging(&plugins) })
         .await;
+    let indexes = indexes.await;
+    host.update(cx, |host, cx| {
+        host.indexes = indexes;
+        cx.notify();
+    });
     let saved = cx
         .update(|cx| {
             Workspace::dispatch(
@@ -128,14 +147,15 @@ async fn boot(
     let records = records.await?;
     let known: BTreeSet<_> = records.iter().map(|record| record.id.clone()).collect();
     web_store::retry_orphan_stores(&data_dir, &known, cx).await;
-    for mut record in records {
+    let reads = records.iter().map(|record| {
         let root = record.root.clone();
         let data = data_dir.clone();
-        let mut outdated = None;
-        if let Ok(manifest) = cx
-            .background_spawn(async move { manifest::read(&root, &data) })
-            .await
-        {
+        cx.background_spawn(async move { manifest::read(&root, &data) })
+    });
+    let manifests = futures::future::join_all(reads).await;
+    for (mut record, manifest) in records.into_iter().zip(manifests) {
+        let mut outdated = false;
+        if let Ok(manifest) = manifest {
             let reason = manifest.outdated();
             let skills = if reason.is_some() {
                 Vec::new()
@@ -169,20 +189,17 @@ async fn boot(
                     host.secrets
                         .note_later(&id, crate::Level::Warn, &message, cx);
                 });
-                outdated = Some(());
+                outdated = true;
             }
         }
         host.update(cx, |host, _| {
             host.records.insert(record.id.clone(), record.clone());
         });
-        if record.enabled && outdated.is_none() {
+        if record.enabled && !outdated {
             start_record(&host, &record, cx).await;
         }
     }
-    host.update(cx, |host, cx| {
-        host.started = true;
-        cx.notify();
-    });
+    host.update(cx, PluginHost::mark_started);
     let with_status: Vec<PluginId> = host.read_with(cx, |host, _| {
         host.active
             .iter()
@@ -277,6 +294,7 @@ pub struct PluginHost {
     pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, RunningCommand>>,
     pub(crate) command_states: BTreeMap<PluginId, BTreeMap<String, commands::CommandState>>,
     pub(crate) started: bool,
+    started_waiters: Vec<futures::channel::oneshot::Sender<()>>,
     pub(crate) watcher: kg_watch::Watcher,
     pub(crate) active: BTreeMap<PluginId, Active>,
     pub(crate) previews: crate::runtime::preview::Previews,
@@ -423,7 +441,13 @@ fn dispatch(request: PluginRequest, cx: &mut App) -> Task<Result<OpResult>> {
         } => cx.spawn(async move |cx| instruct(&host, &thread_id, &project_id, cx).await),
         PluginRequest::Logs => cx.spawn(async move |cx| logs(&host, cx).await),
         PluginRequest::Plugin(op, requester) => {
-            cx.spawn(async move |cx| ops::run(&host, op, requester, cx).await)
+            let wait = host.update(cx, |host, _| host.wait_started());
+            cx.spawn(async move |cx| {
+                if let Some(wait) = wait {
+                    let _ = wait.await;
+                }
+                ops::run(&host, op, requester, cx).await
+            })
         }
         PluginRequest::Keymap(op) => {
             cx.spawn(async move |cx| commands::keymap(&host, op, cx).await)
@@ -438,6 +462,23 @@ fn dispatch(request: PluginRequest, cx: &mut App) -> Task<Result<OpResult>> {
     }
 }
 impl PluginHost {
+    fn mark_started(&mut self, cx: &mut Context<Self>) {
+        self.started = true;
+        for waiter in self.started_waiters.drain(..) {
+            let _ = waiter.send(());
+        }
+        cx.notify();
+    }
+
+    fn wait_started(&mut self) -> Option<futures::channel::oneshot::Receiver<()>> {
+        if self.started {
+            return None;
+        }
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        self.started_waiters.push(sender);
+        Some(receiver)
+    }
+
     /// Whether safe mode is on for this run, by flag or preference.
     #[must_use]
     pub fn safe_mode(&self) -> bool {

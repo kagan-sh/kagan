@@ -8,7 +8,7 @@ mod terminal;
 #[cfg(unix)]
 mod tree;
 
-pub use grid::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight};
+pub use grid::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight, ZeroWidth};
 pub use link::{LinkScheme, link_scheme, links};
 pub use screen::{MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, SNAPSHOT_MAX, SelectMode, Snapshot};
 pub use terminal::{Containment, Exit, Finished, Kept, KeptLine, Launch, Terminal, View};

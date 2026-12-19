@@ -25,7 +25,7 @@ mod workspace;
 
 pub use dispatch::ui::{UiDispatch, UiJob};
 pub use kg_terminal::{
-    Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, link_scheme,
+    Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, ZeroWidth, link_scheme,
 };
 pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir, previews_dir};
 pub use preview::{human_size, image_size, preview_image, preview_note};
