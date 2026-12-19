@@ -15,12 +15,17 @@ pub(crate) enum Captured {
 }
 
 impl Captured {
+    #[cfg(target_os = "linux")]
+    fn into_image(self) -> Image {
+        match self {
+            Self::Rgba(image) => image,
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
     fn into_image(self) -> Result<Image, CaptureError> {
         match self {
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
             Self::Png(bytes) => decode_png(&bytes),
-            #[cfg(target_os = "linux")]
-            Self::Rgba(image) => Ok(image),
         }
     }
 }
@@ -44,6 +49,7 @@ impl fmt::Display for CaptureError {
 
 impl std::error::Error for CaptureError {}
 
+#[cfg(any(not(target_os = "linux"), test))]
 pub(crate) fn decode_png(bytes: &[u8]) -> Result<Image, CaptureError> {
     image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
         .map(image::DynamicImage::into_rgba8)
@@ -79,11 +85,18 @@ pub(crate) fn capture_task(
         })
         .detach();
     executor.spawn(async move {
-        receiver
+        let captured = receiver
             .recv()
             .await
-            .map_err(|_| CaptureError::Unavailable)?
-            .and_then(Captured::into_image)
+            .map_err(|_| CaptureError::Unavailable)?;
+        #[cfg(target_os = "linux")]
+        {
+            captured.map(Captured::into_image)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            captured.and_then(Captured::into_image)
+        }
     })
 }
 

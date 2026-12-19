@@ -142,10 +142,9 @@ impl Platform {
         })
     }
 
-    pub(crate) fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
+    pub(crate) fn set_zoom(&self, zoom: f64) {
         self.zoom.set(zoom);
         self.raw.match_scale_factor(self.scale_factor.get(), zoom);
-        Ok(())
     }
 
     pub(crate) fn focus(&self) -> Result<(), Error> {

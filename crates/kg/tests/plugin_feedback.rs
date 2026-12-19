@@ -1,5 +1,8 @@
 #![cfg(unix)]
-#![expect(clippy::unwrap_used, reason = "a test stops at the first broken step")]
+#![cfg_attr(
+    unix,
+    expect(clippy::unwrap_used, reason = "a test stops at the first broken step")
+)]
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixListener;

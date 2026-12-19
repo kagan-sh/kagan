@@ -45,8 +45,7 @@ fn surface_image(surface: &gtk::cairo::Surface) -> Result<crate::Image, CaptureE
     let expected = height_usize
         .checked_mul(row_bytes)
         .ok_or(CaptureError::Unavailable)?;
-    let mut pixels = Vec::new();
-    pixels.reserve(expected);
+    let mut pixels = Vec::with_capacity(expected);
     image
         .with_data(|data| {
             for y in 0..height_usize {
