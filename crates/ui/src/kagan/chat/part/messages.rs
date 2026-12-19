@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use gpui::SharedString;
-use kg_domain::{Attachment, Role, Timestamp};
+use kg_domain::{Role, Timestamp};
 
+use super::super::attach::Staged;
 use super::{Row, RowKind};
 
 // A message as the meridian's ledger reads it: the row it sits at, who spoke, when, and the line
@@ -28,14 +29,14 @@ pub(super) fn after(rows: &[Rc<Row>], from: usize) -> impl Iterator<Item = Messa
                 role,
                 text,
                 at,
-                attachments,
+                staged,
                 ..
             } => Some(MessageMark {
                 index,
                 key: row.id,
                 role: *role,
                 at: *at,
-                line: first_line(text, attachments),
+                line: first_line(text, staged),
             }),
             _ => None,
         })
@@ -43,13 +44,13 @@ pub(super) fn after(rows: &[Rc<Row>], from: usize) -> impl Iterator<Item = Messa
 
 // The first line a message opens with, or what it carries when it has no words: a message of a
 // file alone is named by that file, so the meridian never calls it empty.
-pub(super) fn first_line(text: &str, attachments: &[Attachment]) -> SharedString {
+pub(super) fn first_line(text: &str, staged: &[Staged]) -> SharedString {
     text.lines()
         .find(|line| !line.trim().is_empty())
         .map_or_else(
-            || match attachments {
+            || match staged {
                 [] => "Empty message".into(),
-                [one] => one.name().into(),
+                [one] => one.attachment.name().into(),
                 many => format!("{} files", many.len()).into(),
             },
             |line| line.trim().into(),

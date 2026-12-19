@@ -27,7 +27,7 @@ pub(super) fn tab_body(
     let body = match tab {
         Tab::Questions => Some(kagan.render_needs(window, cx).into_any_element()),
         Tab::Changes => Some(kagan.render_changes(window, cx).into_any_element()),
-        Tab::Details => Some(kagan.render_details(cx)),
+        Tab::Details => Some(kagan.details.clone().into_any_element()),
         Tab::Browser => return Some(kagan.render_browser(cx)),
         Tab::Terminal(number) => {
             let view = kagan.tabs.view(*number)?.clone();

@@ -4,8 +4,6 @@ use super::chord;
 use crate::kagan::review_read;
 #[cfg(unix)]
 use crate::kagan::screen_read;
-#[cfg(unix)]
-use std::time::Duration;
 
 use gpui::point;
 use gpui::{AppContext as _, ElementId, TestAppContext, px, size};
@@ -491,12 +489,11 @@ fn a_held_paste_reaches_the_program_after_its_new_size(cx: &mut TestAppContext) 
         .unwrap();
     let sent = view.update(cx, |view, cx| view.paste_after_fit("x".into(), cx));
     cx.simulate_window_resize(window, size(px(900.), px(720.)));
-    // Long enough for the program to answer a paste that was not held.
-    for _ in 0..10 {
-        cx.executor().advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(30));
-    }
+    cx.run_until_parked();
+    assert!(
+        cx.update(|cx| view.read(cx).holds_paste()),
+        "the paste left the box before the terminal was drawn"
+    );
     assert!(
         !grid_text(cx, &kagan).contains("size"),
         "pasted before the terminal was drawn"

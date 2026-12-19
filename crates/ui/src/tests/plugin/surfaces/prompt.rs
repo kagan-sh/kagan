@@ -335,7 +335,7 @@ fn the_program_the_person_picks_is_the_agent_that_starts(cx: &mut TestAppContext
 #[cfg(unix)]
 #[gpui::test]
 fn a_second_build_while_starting_starts_one_thread(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
+    let (kagan, window, data) = open(cx);
     plugin_agent(cx, data.path(), "printf 'Ready> '; read line; sleep 30");
     start_plugin(cx);
     wait_until(cx, |cx| ready(cx, window));
@@ -346,8 +346,9 @@ fn a_second_build_while_starting_starts_one_thread(cx: &mut TestAppContext) {
         crate::ui_dispatch::click(window, &id, cx).unwrap();
     })
     .unwrap();
-    wait_until(cx, |cx| thread_count(cx) == 1);
-    pump_for(cx, std::time::Duration::from_secs(2));
+    wait_until(cx, |cx| {
+        thread_count(cx) == 1 && grid_text(cx, &kagan).contains("Build a kagan plugin that")
+    });
     assert_eq!(thread_count(cx), 1);
 }
 
@@ -407,15 +408,4 @@ pub(in crate::tests) fn wait_for_plugin(
         crate::tests::kagan::grid_text(cx, kagan).contains("Ready>")
     });
     cx.update(|cx| kagan.read(cx).shown_thread(cx)).unwrap()
-}
-
-#[cfg(unix)]
-pub(in crate::tests) fn pump_for(cx: &mut TestAppContext, duration: std::time::Duration) {
-    let until = std::time::Instant::now() + duration;
-    while std::time::Instant::now() < until {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
 }

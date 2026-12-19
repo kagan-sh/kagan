@@ -1616,11 +1616,15 @@ fn a_mark_with_no_words_is_named_by_its_attachment() {
         size: 33,
     };
     assert_eq!(
-        messages::first_line("\n", &[file("trace.log")]).as_ref(),
+        messages::first_line("\n", &[Staged::new(file("trace.log"))]).as_ref(),
         "trace.log"
     );
     assert_eq!(
-        messages::first_line("", &[file("a.log"), file("b.log")]).as_ref(),
+        messages::first_line(
+            "",
+            &[Staged::new(file("a.log")), Staged::new(file("b.log"))]
+        )
+        .as_ref(),
         "2 files"
     );
 }

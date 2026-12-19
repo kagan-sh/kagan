@@ -255,15 +255,8 @@ impl Layout {
     // The rows a list `view` points tall shows with `offset` points above it.
     fn window(&self, offset: f32, view: f32) -> Range<usize> {
         let bottom = offset + view;
-        let start = self
-            .rows
-            .iter()
-            .position(|(_, span)| span.end() > offset)
-            .unwrap_or(self.rows.len());
-        let shown = self.rows[start..]
-            .iter()
-            .take_while(|(_, span)| span.top < bottom)
-            .count();
+        let start = self.rows.partition_point(|(_, span)| span.end() <= offset);
+        let shown = self.rows[start..].partition_point(|(_, span)| span.top < bottom);
         let start = start.saturating_sub(fixed::LIST_OVERSCAN);
         start..(start + shown + 2 * fixed::LIST_OVERSCAN).min(self.rows.len())
     }
@@ -273,9 +266,15 @@ impl Layout {
 // that moves the keyboard to a row the window has yet to scroll to lands on it at once.
 fn lay_out(sidebar: &mut Sidebar, rows: &[Row], window: &mut Window, cx: &mut App) {
     sidebar.layout = Layout::new(rows, cx);
-    for id in sidebar.layout.ids() {
-        let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id));
-        sidebar.row_focus.insert(id.to_owned(), focus);
+    let missing: Vec<String> = sidebar
+        .layout
+        .ids()
+        .filter(|id| !sidebar.row_focus.contains_key(*id))
+        .map(str::to_owned)
+        .collect();
+    for id in missing {
+        let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id.as_str()));
+        sidebar.row_focus.insert(id, focus);
     }
 }
 

@@ -129,6 +129,11 @@ impl TerminalView {
         self.reads
     }
 
+    #[cfg(test)]
+    pub(crate) fn holds_paste(&self) -> bool {
+        self.held.is_some()
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         #[cfg(test)]
         {

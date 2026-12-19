@@ -95,7 +95,7 @@ fn a_review_page_still_refreshes_the_open_details_tab(cx: &mut TestAppContext) {
     wait_until(cx, |cx| present(cx, window, "details-branch"));
     let branch = head(&repo);
     assert_eq!(
-        cx.update(|cx| kagan.read(cx).details_branch_for_test()),
+        cx.update(|cx| kagan.read(cx).details_branch_for_test(cx)),
         Some(branch)
     );
     cx.update_window(window, |_, window, cx| {
@@ -114,7 +114,7 @@ fn a_review_page_still_refreshes_the_open_details_tab(cx: &mut TestAppContext) {
         .unwrap();
     wait_until(cx, |cx| {
         cx.executor().advance_clock(POLL);
-        cx.update(|cx| kagan.read(cx).details_branch_for_test())
+        cx.update(|cx| kagan.read(cx).details_branch_for_test(cx))
             .as_deref()
             == Some("topic")
     });

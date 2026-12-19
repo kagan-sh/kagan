@@ -1,7 +1,5 @@
 #[cfg(unix)]
 use std::path::Path;
-#[cfg(unix)]
-use std::time::Duration;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use gpui::{
@@ -44,15 +42,10 @@ fn a_blocked_removal_is_shown_and_can_be_tried_again(cx: &mut TestAppContext) {
     cx.dispatch_action(window, ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &thread).archived_at.is_some());
     let mut environment = environment_of(cx, &thread);
-    for _ in 0..40 {
-        cx.executor().advance_clock(Duration::from_secs(1));
-        cx.run_until_parked();
+    wait_until(cx, |cx| {
         environment = environment_of(cx, &thread);
-        if environment.status == EnvironmentStatus::Error {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+        environment.status == EnvironmentStatus::Error
+    });
     let reason = environment.error.as_deref().unwrap_or("");
     assert!(reason.contains("kept-marker"), "{reason}");
     assert!(reason.contains("git-ignore"), "{reason}");
@@ -65,14 +58,10 @@ fn a_blocked_removal_is_shown_and_can_be_tried_again(cx: &mut TestAppContext) {
     assert!(!label(cx, window, &removal).contains("kept-marker"));
     std::fs::remove_file(environment.path.join("kept-marker")).unwrap();
     click(cx, window, &format!("retry-removal-{}", environment.id.0));
-    for _ in 0..40 {
-        cx.run_until_parked();
+    wait_until(cx, |cx| {
         environment = environment_of(cx, &thread);
-        if !environment.path.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+        !environment.path.exists()
+    });
     assert!(!environment.path.exists(), "{environment:?}");
     assert!(environment.error.is_none(), "{environment:?}");
     cx.run_until_parked();

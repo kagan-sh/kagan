@@ -5,11 +5,12 @@ use gpui::{
     div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{Attachment, EventKind, Link, Op, OpResult, Role, ThreadOp};
+use kg_domain::{EventKind, Link, Op, OpResult, Role, ThreadOp};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
 use kg_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 
 use super::ChatView;
+use super::attach::Staged;
 use crate::design::note::ComposerNote;
 use crate::design::{Button, SpaceStep, space};
 use crate::kagan::controls::confirm_footer;
@@ -19,10 +20,7 @@ use crate::ui_registry::Facts;
 
 pub(super) enum EditTarget {
     Queued(u64),
-    Sent {
-        seq: u64,
-        attachments: Vec<Attachment>,
-    },
+    Sent { seq: u64, staged: Vec<Staged> },
 }
 
 pub(super) struct Editing {
@@ -184,14 +182,14 @@ impl ChatView {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let Some((text, attachments, kagan)) = weak
+        let Some((text, staged, kagan)) = weak
             .read_with(cx, |this, _| {
                 this.editing.as_ref().and_then(|editing| {
                     (editing.sent_seq() == Some(seq)).then(|| {
                         (
                             editing.text.clone(),
                             match &editing.target {
-                                EditTarget::Sent { attachments, .. } => attachments.clone(),
+                                EditTarget::Sent { staged, .. } => staged.clone(),
                                 EditTarget::Queued(_) => Vec::new(),
                             },
                             this.kagan.clone(),
@@ -208,7 +206,7 @@ impl ChatView {
             .read_with(cx, |this, _| this.editing_loading())
             .unwrap_or(false);
         let words = text.read(cx).value().to_string();
-        let files = super::message::file_chips(seq, &words, &attachments, &kagan, window, cx);
+        let files = super::message::file_chips(seq, &words, &staged, &kagan, window, cx);
         let cancel_weak = weak.clone();
         let cancel = if loading {
             Button::quiet("chat-edit-cancel", "Cancel")
@@ -311,26 +309,23 @@ impl ChatView {
     ) {
         let found = self.transcript.rows.iter().find_map(|row| match &row.kind {
             super::part::RowKind::Message {
-                role,
-                text,
-                attachments,
-                ..
+                role, text, staged, ..
             } if row.id == seq && *role == kg_domain::Role::User => {
-                Some((text.clone(), attachments.clone()))
+                Some((text.clone(), staged.clone()))
             }
             _ => None,
         });
-        let Some((text_value, attachments)) = found else {
+        let Some((text_value, staged)) = found else {
             return;
         };
-        self.start_sent(seq, text_value, attachments, window, cx);
+        self.start_sent(seq, text_value, staged, window, cx);
     }
 
     fn start_sent(
         &mut self,
         seq: u64,
         text_value: String,
-        attachments: Vec<Attachment>,
+        staged: Vec<Staged>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -360,7 +355,7 @@ impl ChatView {
             }
         });
         self.editing = Some(Editing {
-            target: EditTarget::Sent { seq, attachments },
+            target: EditTarget::Sent { seq, staged },
             text,
             _watch: watch,
         });
@@ -454,7 +449,7 @@ impl ChatView {
         let (text, holds_files) = match self.editing.as_ref() {
             Some(editing) => {
                 let text = editing.text.read(cx).value().trim().to_owned();
-                let holds_files = matches!(&editing.target, EditTarget::Sent { attachments, .. } if !attachments.is_empty());
+                let holds_files = matches!(&editing.target, EditTarget::Sent { staged, .. } if !staged.is_empty());
                 (text, holds_files)
             }
             None => return,
@@ -539,7 +534,8 @@ impl ChatView {
             return;
         };
         let text = editing.text.read(cx).value().trim().to_owned();
-        let holds_files = matches!(&editing.target, EditTarget::Sent { attachments, .. } if !attachments.is_empty());
+        let holds_files =
+            matches!(&editing.target, EditTarget::Sent { staged, .. } if !staged.is_empty());
         if text.is_empty() && !holds_files {
             self.notice = Some(ComposerNote::hint("A message needs text or a file."));
             cx.notify();

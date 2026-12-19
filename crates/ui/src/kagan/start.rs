@@ -154,6 +154,7 @@ pub(super) struct StartState {
     branch_watch: Option<Subscription>,
     branches: Branches,
     pub(super) busy: FolderUse,
+    busy_epoch: u64,
     setup_epoch: u64,
     setup_task: Option<Task<()>>,
     setup: Option<PinnedSetup>,

@@ -205,6 +205,23 @@ pub(super) fn meta(kind: &WorkKind, tool: &ToolRow, now: Option<Timestamp>) -> O
     }
 }
 
+pub(super) fn mcp_items(call: &ToolCall) -> Option<usize> {
+    if !matches!(of(call), WorkKind::Mcp { .. }) {
+        return None;
+    }
+    let output = call.output.as_deref()?;
+    let value = serde_json::from_str::<serde_json::Value>(output).ok()?;
+    let list = match &value {
+        serde_json::Value::Array(items) => Some(items.as_slice()),
+        serde_json::Value::Object(map) => map
+            .get("items")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::as_slice),
+        _ => None,
+    };
+    list.map(<[serde_json::Value]>::len)
+}
+
 pub(super) fn lines(call: &ToolCall) -> Option<usize> {
     if call.kind != Some(ToolKind::Read) {
         return None;

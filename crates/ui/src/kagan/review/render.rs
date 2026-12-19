@@ -265,8 +265,10 @@ impl Kagan {
         }
         let side_by_side = self.review_side_by_side(cx);
         let rows: Vec<AnyElement> = if side_by_side {
-            super::rows::split_rows(&review.rows)
-                .into_iter()
+            review
+                .split
+                .iter()
+                .copied()
                 .map(|row| self.review_split_row(&review.rows, row, cx))
                 .collect()
         } else {

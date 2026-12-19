@@ -168,19 +168,7 @@ fn link(
 
 fn mcp_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     let output = tool.call.output.as_deref()?;
-    let items = serde_json::from_str::<serde_json::Value>(output)
-        .ok()
-        .and_then(|value| {
-            let list = match &value {
-                serde_json::Value::Array(items) => Some(items),
-                serde_json::Value::Object(map) => {
-                    map.get("items").and_then(serde_json::Value::as_array)
-                }
-                _ => None,
-            };
-            list.map(Vec::len)
-        });
-    let count = items.map(|items| {
+    let count = tool.mcp_items.map(|items| {
         let id = format!("chat-items-{row}");
         div()
             .id(gpui::ElementId::Name(id.into()))
