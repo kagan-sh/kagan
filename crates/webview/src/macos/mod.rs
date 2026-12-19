@@ -7,6 +7,7 @@ mod capture;
 pub(crate) mod composition;
 mod delegates;
 pub(crate) mod input;
+pub(crate) mod keys;
 pub(crate) mod scheme;
 mod webview;
 
@@ -14,6 +15,7 @@ pub(crate) use webview::remove_data_store;
 
 use composition::NativeWebViewSurface;
 use input::PageClicks;
+use keys::PageKeys;
 use webview::RawWebView;
 
 use crate::{CaptureError, Error, Image, Theme, WebViewBuilder};
@@ -24,6 +26,7 @@ pub(crate) struct Platform {
     scale_factor: Cell<f32>,
     executor: BackgroundExecutor,
     _clicks: Option<PageClicks>,
+    _keys: Option<PageKeys>,
     _release_keyboard: gpui::Subscription,
 }
 
@@ -59,6 +62,7 @@ impl Platform {
             window,
             cx,
         );
+        let keys = keys::forward_key_down(raw.webview.clone());
         let weak = Rc::downgrade(&raw);
         let release_keyboard = window.on_focus_out(&release_focus, cx, move |_, _, _| {
             if let Some(raw) = weak.upgrade() {
@@ -71,6 +75,7 @@ impl Platform {
             scale_factor: Cell::new(window.scale_factor()),
             executor: cx.background_executor().clone(),
             _clicks: clicks,
+            _keys: keys,
             _release_keyboard: release_keyboard,
         })
     }

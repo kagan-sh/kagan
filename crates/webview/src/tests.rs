@@ -728,3 +728,49 @@ fn a_mac_command_chord_becomes_a_gpui_keystroke() {
     let escape = crate::macos::input::key_from_parts("\u{1b}", Modifiers::default(), 0x1b);
     assert_eq!(escape.key, "escape");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn function_keys_route_to_window_and_host_chords_consume_before_gpui_key_equivalents() {
+    use crate::macos::keys::{PageKeyAction, page_key_down_action};
+    use gpui::Modifiers;
+
+    let plain = Modifiers::default();
+    assert_eq!(
+        page_key_down_action(plain, || panic!("plain typing must not hit host handler")),
+        PageKeyAction::PassThrough
+    );
+
+    let arrow = Modifiers {
+        function: true,
+        ..Modifiers::default()
+    };
+    assert_eq!(
+        page_key_down_action(arrow, || false),
+        PageKeyAction::SendToWindow
+    );
+    assert_eq!(
+        page_key_down_action(arrow, || true),
+        PageKeyAction::Consumed
+    );
+
+    let cmd = Modifiers {
+        platform: true,
+        ..Modifiers::default()
+    };
+    assert_eq!(page_key_down_action(cmd, || true), PageKeyAction::Consumed);
+    assert_eq!(
+        page_key_down_action(cmd, || false),
+        PageKeyAction::PassThrough
+    );
+
+    let cmd_arrow = Modifiers {
+        platform: true,
+        function: true,
+        ..Modifiers::default()
+    };
+    assert_eq!(
+        page_key_down_action(cmd_arrow, || false),
+        PageKeyAction::PassThrough
+    );
+}

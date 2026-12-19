@@ -8,7 +8,7 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-    NSAutoresizingMaskOptions, NSColor, NSTitlebarSeparatorStyle, NSView,
+    NSColor, NSTitlebarSeparatorStyle, NSView,
 };
 use objc2_foundation::{
     NSDate, NSError, NSJSONSerialization, NSJSONWritingOptions, NSNumber,
@@ -28,10 +28,12 @@ use super::delegates::{
     KaganNavigationDelegate, KaganScriptMessageHandler, KaganUIDelegate, KaganWebView,
 };
 use super::input::release_keyboard;
+use super::keys::KaganWebViewHost;
 use super::scheme::{KaganSchemeHandler, make_scheme_handler};
 
 pub(super) struct RawWebView {
     pub(super) webview: Retained<KaganWebView>,
+    host: Retained<KaganWebViewHost>,
     manager: Retained<WKUserContentController>,
     window_view: Retained<NSView>,
     transparent: bool,
@@ -124,13 +126,14 @@ impl RawWebView {
         unsafe {
             webview.setNavigationDelegate(Some(ProtocolObject::from_ref(&*navigation_delegate)));
             webview.setUIDelegate(Some(ProtocolObject::from_ref(&*ui_delegate)));
-            webview.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
             webview.setAllowsBackForwardNavigationGestures(false);
             webview.setAllowsLinkPreview(true);
         }
+        let host = KaganWebViewHost::new(mtm, &webview);
 
         let raw = Self {
             webview,
+            host,
             manager,
             window_view,
             transparent,
@@ -141,7 +144,7 @@ impl RawWebView {
             _scheme_handler: scheme_handler,
         };
 
-        raw.window_view.addSubview(&raw.webview);
+        raw.window_view.addSubview(&raw.host);
         if let Some(ns_window) = raw.window_view.window() {
             ns_window.setTitlebarSeparatorStyle(NSTitlebarSeparatorStyle::None);
         }
@@ -248,7 +251,7 @@ impl RawWebView {
     }
 
     pub(super) fn set_visible(&self, visible: bool) {
-        self.webview.setHidden(!visible);
+        self.host.setHidden(!visible);
     }
 
     pub(super) fn focus(&self) -> Result<(), Error> {
@@ -269,12 +272,12 @@ impl RawWebView {
     }
 
     pub(super) fn parent_view(&self) -> Option<Retained<NSView>> {
-        // SAFETY: called on the main thread while the webview may be attached.
-        unsafe { self.webview.superview() }
+        // SAFETY: called on the main thread while the host view may be attached.
+        unsafe { self.host.superview() }
     }
 
     pub(super) fn set_frame(&self, frame: objc2_foundation::NSRect) {
-        self.webview.setFrame(frame);
+        self.host.setFrame(frame);
     }
 
     pub(super) fn set_document_bounds(&self, bounds: gpui::Bounds<gpui::Pixels>, _scale: f32) {
@@ -282,9 +285,9 @@ impl RawWebView {
         let y = f64::from(bounds.origin.y);
         let width = f64::from(bounds.size.width);
         let height = f64::from(bounds.size.height);
-        // SAFETY: the webview and its parent view are live main-thread objects.
+        // SAFETY: the host and its parent view are live main-thread objects.
         unsafe {
-            let Some(parent) = self.webview.superview() else {
+            let Some(parent) = self.host.superview() else {
                 return;
             };
             let frame = parent.frame();
@@ -293,7 +296,7 @@ impl RawWebView {
             } else {
                 frame.size.height - y - height
             };
-            self.webview.setFrame(objc2_foundation::NSRect::new(
+            self.host.setFrame(objc2_foundation::NSRect::new(
                 objc2_foundation::NSPoint::new(x, y),
                 objc2_foundation::NSSize::new(width, height),
             ));
@@ -307,7 +310,7 @@ impl RawWebView {
     }
 
     pub(super) fn set_window_attached(&self, parent: &NSView) {
-        parent.addSubview(&self.webview);
+        parent.addSubview(&self.host);
     }
 
     pub(super) fn page_for_clicks(&self) -> Retained<WKWebView> {
@@ -487,7 +490,7 @@ impl Drop for RawWebView {
                 self.manager
                     .removeScriptMessageHandlerForName(ns_string!("ipc"));
             }
-            self.webview.removeFromSuperview();
+            self.host.removeFromSuperview();
         }
     }
 }

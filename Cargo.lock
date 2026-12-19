@@ -4095,6 +4095,7 @@ dependencies = [
  "block2 0.6.2",
  "gdkx11",
  "gpui-fast",
+ "gpui-fast-platform",
  "gtk",
  "image",
  "javascriptcore-rs",

@@ -285,7 +285,7 @@ fn page_input(
     Some((Some(input), down))
 }
 
-fn modifiers(flags: NSEventModifierFlags) -> gpui::Modifiers {
+pub(super) fn modifiers(flags: NSEventModifierFlags) -> gpui::Modifiers {
     gpui::Modifiers {
         control: flags.contains(NSEventModifierFlags::Control),
         alt: flags.contains(NSEventModifierFlags::Option),
