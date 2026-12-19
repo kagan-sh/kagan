@@ -1,9 +1,5 @@
 #[cfg(not(target_os = "macos"))]
-fn main() {
-    if std::env::args().any(|arg| arg == "--list") {
-        return;
-    }
-}
+fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
@@ -41,6 +37,7 @@ mod macos {
 
     const SHIFT: u64 = 0x0002_0000;
     const ALT: u64 = 0x0008_0000;
+    const PRIVATE_SOURCE_STATE_ID: i32 = -1;
     const READ_INPUT: &str = "(() => { const el = document.getElementById('t'); return Array.from(el.value).map(c => c.codePointAt(0).toString(16)).join(',') + '|' + el.selectionStart + '|' + el.selectionEnd; })()";
 
     fn must<T, E: std::fmt::Display>(result: Result<T, E>, label: &str) -> T {
@@ -85,13 +82,15 @@ mod macos {
             string_length: usize,
             unicode_string: *const u16,
         );
+        fn CGEventSourceCreate(state_id: i32) -> *mut std::ffi::c_void;
         fn CFRelease(cf: *const std::ffi::c_void);
     }
 
     fn cg_key_event(virtual_key: u16, flags: u64, unicode: Option<char>) -> Retained<NSEvent> {
         // SAFETY: CoreGraphics event creation/release and NSEvent conversion run on the main thread.
         unsafe {
-            let cg = CGEventCreateKeyboardEvent(std::ptr::null(), virtual_key, true);
+            let source = CGEventSourceCreate(PRIVATE_SOURCE_STATE_ID);
+            let cg = CGEventCreateKeyboardEvent(source, virtual_key, true);
             assert!(!cg.is_null(), "CGEventCreateKeyboardEvent returned null");
             if flags != 0 {
                 let current = CGEventGetFlags(cg);
@@ -104,6 +103,9 @@ mod macos {
             }
             let event: Option<Retained<NSEvent>> = msg_send![class!(NSEvent), eventWithCGEvent: cg];
             CFRelease(cg);
+            if !source.is_null() {
+                CFRelease(source);
+            }
             some(event, "NSEvent from CGEvent")
         }
     }
