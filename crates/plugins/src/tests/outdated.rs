@@ -1,17 +1,20 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, PluginOp, UpdateTarget};
+use kg_domain::{Op, OpError, OpResult, OutdatedPlugin, Plugin, PluginId, PluginOp, UpdateTarget};
 use serde_json::json;
 
 use super::preview::within;
 use super::{
     ID, answer, call, check_plugin, git, install, installed_at, open, open_kept, plugin_dir,
-    plugin_op, read_manifest, records, sample_manifest, thread, tool_names, write_plugin,
+    plugin_op, plugin_update, read_manifest, records, run, sample_manifest, thread, tool_names,
+    write_plugin,
 };
 use crate::manifest::{Grant, OLD_UI_SENTENCE};
+use crate::migrate::migrate;
+use crate::source::Source;
 
 fn old_ui_manifest() -> serde_json::Value {
     let mut value = sample_manifest();
@@ -486,6 +489,240 @@ fn updating_an_outdated_plugin_from_a_folder_with_old_ui_is_refused(cx: &mut Tes
     let updating = update_one(cx, None);
     let error = updating.wait_err(cx);
     assert!(error.contains(OLD_UI_SENTENCE), "{error}");
+}
+
+#[test]
+fn retired_standalone_sources_rewrite_to_the_plugins_monorepo() {
+    for slug in [
+        "acp-registry",
+        "auto-name",
+        "canvas",
+        "kanban",
+        "timeline",
+        "vscodium",
+    ] {
+        for base in [
+            format!("https://github.com/kagan-sh/{slug}"),
+            format!("https://github.com/kagan-sh/{slug}/"),
+            format!("https://github.com/kagan-sh/{slug}.git"),
+            format!("https://github.com/kagan-sh/{slug}.git/"),
+            format!("ssh://git@github.com/kagan-sh/{slug}"),
+            format!("ssh://git@github.com/kagan-sh/{slug}.git"),
+            format!("git@github.com:kagan-sh/{slug}"),
+            format!("git@github.com:kagan-sh/{slug}.git"),
+        ] {
+            for reference in ["main", "v0.1.0", "0123456789abcdef0123456789abcdef01234567"] {
+                let text = format!("git:{base}@{reference}");
+                let source = Source::parse(&text).unwrap();
+                let (source, subfolder) = migrate(&source).unwrap_or_else(|| panic!("{text}"));
+                let Source::Git { url, reference } = source else {
+                    panic!("{text} is not git")
+                };
+                assert_eq!(url, "https://github.com/kagan-sh/plugins", "{text}");
+                assert_eq!(reference, "main", "{text}");
+                assert_eq!(
+                    format!("git:{url}@{reference}"),
+                    "git:https://github.com/kagan-sh/plugins@main",
+                    "{text}"
+                );
+                assert_eq!(subfolder, Path::new("plugins").join(slug), "{text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn other_git_sources_are_not_rewritten() {
+    for url in [
+        "https://github.com/kagan-sh/plugins",
+        "https://github.com/kagan-sh/plugins/tree/main/plugins/canvas",
+        "https://github.com/kagan-sh/browser-automation",
+        "https://github.com/kagan-sh/canvas-extra",
+        "https://github.com/acme/canvas",
+        "https://gitlab.com/kagan-sh/canvas",
+        "git@github.com:kagan-sh/kagan",
+        "ssh://git@github.com/kagan-sh/plugins",
+    ] {
+        let text = format!("git:{url}@main");
+        let source = Source::parse(&text).unwrap();
+        assert!(migrate(&source).is_none(), "{text}");
+    }
+    let local = Source::parse("/tmp/canvas").unwrap();
+    assert!(migrate(&local).is_none());
+}
+
+struct Retired {
+    _repo: tempfile::TempDir,
+    data: tempfile::TempDir,
+    _personas: tempfile::TempDir,
+    data_path: PathBuf,
+    plugins: PathBuf,
+    record: Plugin,
+    old_commit: String,
+    new_commit: String,
+    monorepo: String,
+    personas_path: PathBuf,
+}
+
+fn retired_manifest(version: &str) -> serde_json::Value {
+    let mut manifest = sample_manifest();
+    manifest["version"] = json!(version);
+    manifest["settings"]["personasDir"] = json!({"type": "folder", "title": "Personas"});
+    manifest
+}
+
+fn retired_fixture(enabled: bool) -> Retired {
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
+    write_plugin(
+        &repo.path().join("plugins/kanban"),
+        &retired_manifest("2.0.0"),
+    );
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "--quiet", "-m", "monorepo"]);
+    let new_commit = git(repo.path(), &["rev-parse", "HEAD"]);
+    let monorepo = dunce::canonicalize(repo.path())
+        .unwrap()
+        .display()
+        .to_string();
+
+    let data = tempfile::tempdir().unwrap();
+    let data_path = dunce::canonicalize(data.path()).unwrap();
+    let plugins = kg_core::plugins_dir(&data_path);
+    let old_commit = "1111111111111111111111111111111111111111".to_owned();
+    let id = PluginId(ID.into());
+    let root = crate::source::checkout(&plugins, &id, &old_commit);
+    write_plugin(&root, &retired_manifest("1.0.0"));
+    let manifest = crate::manifest::read(&root, &data_path).unwrap();
+    let personas = tempfile::tempdir().unwrap();
+    let personas_path = dunce::canonicalize(personas.path()).unwrap();
+    let mut grant = Grant::of(&manifest);
+    grant
+        .paths
+        .insert("personasDir".into(), personas_path.clone());
+    let record = Plugin {
+        id,
+        root,
+        source: "git:https://github.com/kagan-sh/kanban@v0.1.0".into(),
+        commit: Some(old_commit.clone()),
+        enabled,
+        approved: serde_json::to_value(&grant).unwrap(),
+        skills: Vec::new(),
+        error: None,
+        note: None,
+        state: None,
+    };
+    Retired {
+        _repo: repo,
+        data,
+        _personas: personas,
+        data_path,
+        plugins,
+        record,
+        old_commit,
+        new_commit,
+        monorepo,
+        personas_path,
+    }
+}
+
+#[gpui::test]
+fn a_retired_standalone_plugin_updates_from_the_monorepo(cx: &mut TestAppContext) {
+    let Retired {
+        _repo,
+        data,
+        _personas,
+        data_path,
+        plugins,
+        record,
+        old_commit,
+        new_commit,
+        monorepo,
+        personas_path,
+    } = retired_fixture(true);
+    let _target = crate::migrate::set_monorepo(&monorepo);
+    open_kept(cx, &data_path, data, &[record]);
+
+    let OpResult::Outdated {
+        plugins: behind,
+        failed,
+    } = run(cx, Op::Plugin(PluginOp::Outdated)).unwrap()
+    else {
+        panic!("outdated")
+    };
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(
+        behind,
+        vec![OutdatedPlugin {
+            id: PluginId(ID.into()),
+            name: "Echo".into(),
+            current: old_commit,
+            latest: new_commit.clone(),
+        }]
+    );
+
+    assert_eq!(
+        run(
+            cx,
+            Op::Plugin(plugin_update(UpdateTarget::One(PluginId(ID.into())), None))
+        )
+        .unwrap(),
+        OpResult::Done
+    );
+    let [record] = records(cx).try_into().unwrap();
+    assert_eq!(record.source, format!("git:{monorepo}@main"));
+    assert_eq!(record.commit.as_deref(), Some(new_commit.as_str()));
+    assert_eq!(
+        record.root,
+        crate::source::checkout(&plugins, &PluginId(ID.into()), &new_commit).join("plugins/kanban")
+    );
+    assert!(record.enabled);
+    let approved: Grant = serde_json::from_value(record.approved).unwrap();
+    assert_eq!(approved.paths.get("personasDir"), Some(&personas_path));
+    assert_eq!(status(cx).state, crate::PluginState::Ready);
+    assert_eq!(
+        call(cx, "echo", json!({ "text": "hi" })).unwrap(),
+        OpResult::ToolReply {
+            text: format!("{ID} hi true"),
+            is_error: false
+        }
+    );
+}
+
+#[gpui::test]
+fn update_all_migrates_a_retired_plugin_and_keeps_its_folder_paths(cx: &mut TestAppContext) {
+    let Retired {
+        _repo,
+        data,
+        _personas,
+        data_path,
+        plugins,
+        record,
+        new_commit,
+        monorepo,
+        personas_path,
+        ..
+    } = retired_fixture(false);
+    let _target = crate::migrate::set_monorepo(&monorepo);
+    open_kept(cx, &data_path, data, &[record]);
+
+    assert_eq!(
+        run(cx, Op::Plugin(plugin_update(UpdateTarget::All, None))).unwrap(),
+        OpResult::Updated {
+            updated: vec![PluginId(ID.into())],
+            failed: vec![],
+            needs_approval: vec![],
+        }
+    );
+    let [record] = records(cx).try_into().unwrap();
+    assert_eq!(record.source, format!("git:{monorepo}@main"));
+    assert_eq!(
+        record.root,
+        crate::source::checkout(&plugins, &PluginId(ID.into()), &new_commit).join("plugins/kanban")
+    );
+    assert!(!record.enabled);
+    let approved: Grant = serde_json::from_value(record.approved).unwrap();
+    assert_eq!(approved.paths.get("personasDir"), Some(&personas_path));
 }
 
 #[gpui::test]
